@@ -1,1 +1,1 @@
-Workspace { members: ["core", "node", "checks/sysio"] }
+Workspace { members: ["core", "node", "checks/sysio", "web"] }
