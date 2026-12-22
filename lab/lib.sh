@@ -9,6 +9,7 @@
 set -u
 : "${LAB:=lab$$}"
 : "${PLEXUS:=/root/plexus-bin}"
+[ -x "$PLEXUS" ] || { echo "no program at $PLEXUS: run lab/build.sh first"; exit 1; }
 STATE=$(mktemp -d "/tmp/$LAB.XXXX")
 PIDS=()
 FAILED=0
@@ -29,6 +30,11 @@ wire() { # NS_A IF_A NS_B IF_B
   in_ns "$1" ip link set "$2" up
   in_ns "$3" ip link set "$4" up
 }
+
+# A run that was killed leaves its namespaces behind.
+sweep() { ip netns list | awk '{print $1}' | grep "^$LAB-" | while read -r n; do ip netns pids "$n" | xargs -r kill 2>/dev/null; ip netns del "$n"; done; }
+sweep
+trap 'exit 1' TERM INT
 
 space() { ip netns add "$(ns "$1")"; in_ns "$1" ip link set lo up; }
 
@@ -51,6 +57,10 @@ nat() {
   in_ns "$1" iptables -A FORWARD -i lan -j ACCEPT
   in_ns "$1" iptables -A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT
   in_ns "$1" iptables -P FORWARD DROP
+  # Like a home router, ignore strangers. Answering them would claim the port and break hole punching.
+  in_ns "$1" iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+  in_ns "$1" iptables -A INPUT -i lan -j ACCEPT
+  in_ns "$1" iptables -P INPUT DROP
 }
 
 behind() {
@@ -119,7 +129,7 @@ finish() {
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done
   wait 2>/dev/null
   [ "$FAILED" -gt 0 ] && for f in "$STATE"/*.log; do echo "--- $(basename "$f")"; tail -15 "$f"; done
-  ip netns list | awk '{print $1}' | grep "^$LAB-" | xargs -r -n1 ip netns del
+  sweep
   rm -rf "$STATE"
   echo "$PASSED passed, $FAILED failed"
   [ "$FAILED" -eq 0 ]
