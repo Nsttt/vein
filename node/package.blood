@@ -3,5 +3,5 @@ Package {
     version: "0.1.0"
     entry: "plexusd.main"
     deps: [Dep { name: "plexus" }]
-    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg"] }
+    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset"] }
 }

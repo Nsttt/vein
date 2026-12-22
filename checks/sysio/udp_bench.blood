@@ -1,0 +1,98 @@
+/// Measures `Udp` through loopback: batches of 64 against one system call per packet.
+namespace sysio_checks.udp
+
+priv const PACKET: u64 = 1400
+priv const RUN_NS: u64 = 1_500_000_000
+
+/// Sends rounds of `batch` packets from `a` to `b`, reading each round before the next.
+priv fn measure(label: str, mut a: plexusd.Udp, mut b: plexusd.Udp, to: plexus.Endpoint, batch: u64)
+    needs { std.sys.Stdio, std.os.Libc, plexusd.UdpSys } {
+    let packet: [u8; 1400] = [0x5a; 1400]
+    let warm: u64 = 256
+    let round: u64 = 0
+    let received: u64 = 0
+    let bad: u64 = 0
+    let allocs: u64 = 0
+    let start: u64 = 0
+    loop {
+        if round == warm {
+            allocs = std.perf.heap_allocs()
+            start = std.perf.now_ns()
+            received = 0
+        }
+        if round > warm && round % 64 == 0 && std.perf.now_ns() - start > RUN_NS { break }
+        for i in 0..batch {
+            packet[0] = (round + i).to_u8()
+            a.queue(to, packet)
+        }
+        a.flush()
+        let got: u64 = 0
+        let tries: u64 = 0
+        while got < batch && tries < 1000 {
+            let n = b.receive()
+            for i in 0..n {
+                let d = b.datagram(i)
+                if d.len != PACKET || d[0] != (round + got + i).to_u8() { bad += 1 }
+            }
+            got += n
+            tries += 1
+        }
+        received += got
+        round += 1
+    }
+    let ns = std.perf.now_ns() - start
+    let made = std.perf.heap_allocs() - allocs
+    let pps = received * 1000 / (ns / 1_000_000)
+    std.sys.Stdio.eprintln("$label: $pps packets/s, ${pps * PACKET * 8 / 1_000_000} Mbit/s, $made allocations, $bad wrong, ${a.dropped()} dropped")
+}
+
+/// The same rounds through `std.sys.Net`: one `sendto` and one `recvfrom` per packet.
+priv fn measure_std(to_port: u16, from: std.os.Fd, into: std.os.Fd) needs { std.sys.Stdio, std.sys.Net } fails { std.sys.IoError } {
+    let packet: [u8; 1400] = [0x5a; 1400]
+    let to = std.sys.SocketAddr.localhost(to_port)
+    let got = std.bytes.Bytes.with_capacity(4096)
+    let received: u64 = 0
+    let start = std.perf.now_ns()
+    while std.perf.now_ns() - start < RUN_NS {
+        for _i in 0..64 { let _ = std.sys.Net.send_to(from, to, packet)? }
+        for _i in 0..64 {
+            got.clear()
+            let _ = std.sys.Net.recv_from(into, mut got, 2047)?
+            received += 1
+        }
+    }
+    let pps = received * 1000 / ((std.perf.now_ns() - start) / 1_000_000)
+    std.sys.Stdio.eprintln("std.sys.Net, one call per packet, IPv4: $pps packets/s, ${pps * PACKET * 8 / 1_000_000} Mbit/s")
+}
+
+priv fn run() needs { std.sys.Net, std.sys.Stdio, std.os.Libc, plexusd.UdpSys } fails { plexusd.UdpError } {
+    let a = plexusd.Udp.open(0)?
+    defer plexusd.Udp.close(move a)
+    let b = plexusd.Udp.open(0)?
+    defer plexusd.Udp.close(move b)
+    let port = b.local_port()
+    let v4 = plexus.Endpoint.v4(127, 0, 0, 1, port)
+    let v6 = plexus.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port }
+    for _pass in 0..2 {
+        measure("batches of 64, IPv4", mut a, mut b, v4, 64)
+        measure("batches of 1, IPv4", mut a, mut b, v4, 1)
+        measure("batches of 64, IPv6", mut a, mut b, v6, 64)
+        measure("batches of 1, IPv6", mut a, mut b, v6, 1)
+    }
+}
+
+/// Prints one line per case. Takes about 15 seconds.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, plexusd.UdpSys } {
+        let ok = try { run()?; true } catch { e => { std.sys.Stdio.eprintln(e.message()); false } }
+        let std_ok = try {
+            let from = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+            defer std.sys.Net.close_quiet(move from)
+            let into = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+            defer std.sys.Net.close_quiet(move into)
+            measure_std(std.sys.Net.local_port(into)?, from, into)?
+            true
+        } catch { e => { std.sys.Stdio.eprintln("$e"); false } }
+        if ok && std_ok { 0 } else { 1 }
+    }
+}
