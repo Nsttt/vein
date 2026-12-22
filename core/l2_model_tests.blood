@@ -1,0 +1,195 @@
+namespace plexus.l2
+
+/// Every order in which one broadcast can cross a mesh, with the real `Switch` making each
+/// decision. The model only carries frames: a node's `Flood` puts one copy in flight to every
+/// other member, and an arriving copy goes through `inbound`.
+///
+/// A bridge also hands the frame to its LAN, and the LAN may hand it back at any time (a hub, or
+/// a second cable), which is how a loop through a bridge would start.
+priv const NODES: u64 = 4
+
+@derive(Copy, Eq)
+priv enum Mutant {
+    None
+    /// Sends accepted frames on to the other members.
+    Relays
+    /// The same, and believes any source MAC.
+    RelaysBlindly
+}
+
+@derive(Copy, Eq)
+priv enum Law {
+    /// No node hands one frame to its TAP twice, and in the end every other node has it once.
+    Once
+    /// Only the origin sends: at most one copy per other member, ever.
+    OneHop
+}
+
+priv struct Mesh {
+    config: plexus.NetConfig
+    switches: Vec<Switch>
+    /// Node 0 is a bridge.
+    bridged: bool
+    mutant: Mutant
+    laws: Vec<Law>
+}
+
+@derive(Copy, Eq, Hash)
+priv struct Air {
+    /// Who sent the broadcast, once someone has.
+    origin: Option<u8>
+    /// It came from a machine on the bridge's LAN rather than from the node itself.
+    behind: bool
+    /// Bit `from * NODES + to`: a copy is on its way.
+    flying: u16
+    /// Copies handed to each TAP, counted up to 3.
+    got: [u8; 4]
+    /// Copies sent in total, counted up to 15.
+    sent: u8
+}
+
+@derive(Copy, Eq, Show)
+priv enum Move {
+    Send { origin: u8, behind: bool }
+    Arrive { from: u8, to: u8 }
+    /// The bridge's LAN gives the frame back.
+    Echo
+}
+
+priv fn mesh(who: [u8], bridged: bool, mutant: Mutant, laws: Vec<Law>) -> Mesh {
+    let bridges: [u8; 1] = [if bridged { who[0] } else { 0 }]
+    let config = network(who, bridges)
+    let switches: Vec<Switch> = []
+    for n in who { switches.push(switch_of(n, config)) }
+    Mesh { config, switches, bridged, mutant, laws: laws.clone() }
+}
+
+/// The broadcast as it looks on every link. Nothing on the way changes it.
+priv fn broadcast_of(a: Air) -> std.bytes.Bytes {
+    eth(BROADCAST, if a.behind { STATION } else { MACS[(a.origin ?? 0).to_u64() + 1] })
+}
+
+/// Puts a copy in flight from `from` to every member but itself and `except`.
+priv fn spread(m: Mesh, mut a: Air, from: u64, except: u64) {
+    for to in 0..m.switches.len() {
+        if to == from || to == except { continue }
+        a.flying |= 1u16 << (from * NODES + to).to_u16()
+        a.sent = std.num.min(a.sent + 1, 15)
+    }
+}
+
+priv fn transmit(m: Mesh, mut a: Air, from: u64) {
+    let s = m.switches[from].clone()
+    match out(mut s, m.config, broadcast_of(a), T0) {
+        .Flood => spread(m, mut a, from, from),
+        .Drop(_) => {},
+        // Anything else would be a broken switch, so make it break a law.
+        _ => a.sent = 15,
+    }
+}
+
+priv fn arrive(m: Mesh, mut a: Air, from: u64, to: u64) {
+    a.flying &= ~(1u16 << (from * NODES + to).to_u16())
+    let s = m.switches[to].clone()
+    let refused = s.inbound(m.config, from.to_u32(), broadcast_of(a), T0).is_some()
+    if refused && !(m.mutant is .RelaysBlindly) { return }
+    a.got[to] = std.num.min(a.got[to] + 1, 3)
+    if !(m.mutant is .None) { spread(m, mut a, to, from) }
+}
+
+impl verify.Model<Air, Move> for Mesh {
+    fn init(_m: Self, mut out: Vec<Air>) {
+        out.push(Air { origin: .None, behind: false, flying: 0, got: [0; 4], sent: 0 })
+    }
+
+    fn actions(m: Self, a: Air, mut out: Vec<Move>) {
+        if a.origin is .None {
+            for n in 0..m.switches.len() { out.push(.Send { origin: n.to_u8(), behind: false }) }
+            if m.bridged { out.push(.Send { origin: 0, behind: true }) }
+            return
+        }
+        for from in 0..NODES {
+            for to in 0..NODES {
+                if (a.flying >> (from * NODES + to).to_u16()) & 1 == 1 { out.push(.Arrive { from: from.to_u8(), to: to.to_u8() }) }
+            }
+        }
+        if m.bridged && a.got[0] > 0 { out.push(.Echo) }
+    }
+
+    fn step(m: Self, a: Air, move_: Move) -> Option<Air> {
+        let next = a
+        match move_ {
+            .Send { origin, behind } => {
+                next.origin = .Some(origin)
+                next.behind = behind
+                transmit(m, mut next, origin.to_u64())
+            },
+            .Arrive { from, to } => arrive(m, mut next, from.to_u64(), to.to_u64()),
+            .Echo => transmit(m, mut next, 0),
+        }
+        .Some(next)
+    }
+
+    fn check(m: Self, a: Air, mut broken: Vec<verify.FailureId>) {
+        let .Some(origin) = a.origin else { return }
+        let others = m.switches.len() - 1
+        for law in m.laws {
+            match law {
+                .Once => for n in 0..m.switches.len() {
+                    let done = a.flying == 0 && n != origin.to_u64()
+                    if a.got[n] > 1 { broken.push(verify.FailureId.invariant("tap", .Custom("twice"))) }
+                    if done && a.got[n] == 0 { broken.push(verify.FailureId.invariant("tap", .Custom("missed"))) }
+                    if n == origin.to_u64() && a.got[n] > 0 { broken.push(verify.FailureId.invariant("tap", .Custom("own"))) }
+                },
+                .OneHop => if a.sent.to_u64() > others { broken.push(verify.FailureId.invariant("wire", .Custom("circulates"))) },
+            }
+        }
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Goal { Quiet }
+
+@derive(Copy, Eq)
+priv enum Fair { Link }
+
+impl verify.Temporal<Air, Move, Goal, Fair> for Mesh {
+    fn holds(_m: Self, g: Goal, a: Air) -> bool { a.origin.is_some() && a.flying == 0 }
+    fn law(_m: Self, move_: Move) -> Option<Fair> { if move_ is .Echo { .None } else { .Some(.Link) } }
+    fn properties(_m: Self, mut props: Vec<verify.Property<Goal>>, mut fair: Vec<verify.Fairness<Fair>>) {
+        // Once a frame is sent, the wire goes silent and stays silent.
+        props.push(.EventuallyAlways { pred: .Quiet })
+        fair.push(.Weak { law: .Link })
+    }
+}
+
+test "a broadcast reaches every node once and then the wire is silent" {
+    let edges: u64 = 0
+    for (size, bridged) in [(3u64, false), (3, true), (4, false), (4, true)] {
+        let who: [u8; 4] = [1, 2, 3, 4]
+        let sp = verify.spec<Mesh, Air, Move>(mesh(who[0..size], bridged, .None, [.Once, .OneHop]))
+        let space = sp.explore(.{ name: "mesh", deadlock: false })
+        sp.liveness(space, .{ name: "mesh" })
+        // One start, then every subset of the copies already delivered, for each origin.
+        let origins = size + if bridged { 1 } else { 0 }
+        assert space.states_len() == 1 + origins * (1u64 << (size - 1))
+        edges += space.generated_edges()
+    }
+    assert edges > 100
+}
+
+test "a switch that forwards from wire to wire is caught" {
+    let who: [u8; 3] = [1, 2, 3]
+    let relays = verify.spec<Mesh, Air, Move>(mesh(who, true, .Relays, [.OneHop]))
+        .try_explore(.{ name: "relays", deadlock: false }).verdict
+    let twice = verify.spec<Mesh, Air, Move>(mesh(who, true, .RelaysBlindly, [.Once]))
+        .try_explore(.{ name: "blind", deadlock: false }).verdict
+    // With the safety laws off, liveness finds the endless circulation by itself.
+    let forever = verify.spec<Mesh, Air, Move>(mesh(who, false, .RelaysBlindly, []))
+    let space = forever.explore(.{ name: "forever", deadlock: false })
+    verify.assert_all_break([
+        verify.breaks("relays", relays, op: .Some("wire"), kind: .Some(.Custom("circulates"))),
+        verify.breaks("relays blindly", twice, op: .Some("tap"), kind: .None),
+        verify.breaks("circulates forever", forever.try_liveness(space, .{ name: "forever" }), op: .None, kind: .Some(.Liveness)),
+    ])
+}
