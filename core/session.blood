@@ -1,0 +1,175 @@
+/// Transport sessions: the data packets that follow a handshake, and the window that refuses replays.
+namespace plexus.session
+
+/// What `seal` adds to a plaintext: a 16-byte header and a 16-byte tag.
+pub const OVERHEAD: u64 = 32
+
+/// The age at which the initiator starts a new handshake.
+priv const REKEY_AFTER: u64 = 120 * plexus.SECOND
+/// The age at which a session refuses every packet.
+priv const REJECT_AFTER: u64 = 180 * plexus.SECOND
+/// The packet count that asks for a new handshake.
+priv const REKEY_PACKETS: u64 = 1u64 << 60
+/// The first counter that is never used: 2^64 - 2^13.
+priv const COUNTER_LIMIT: u64 = 0xffff_ffff_ffff_e000
+
+priv const HEADER: u64 = 16
+priv const TRANSPORT: u32 = 4
+
+/// Why a packet was refused.
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Length
+    Type
+    Decrypt
+    Replay
+    Expired
+}
+
+// The ring is written over plain words, a word size and a reach, so the tests can prove it on a
+// ring small enough to explore. `last` is the highest counter accepted, or 0 before the first.
+
+/// Whether `counter` is new: above `last`, or within `reach` below it and not yet marked.
+@inline
+priv fn ring_fresh(words: [u64], shift: u32, reach: u64, last: u64, counter: u64) -> bool {
+    if counter > last { return true }
+    if last - counter > reach { return false }
+    let bit = counter & ((1u64 << shift) - 1)
+    (words[(counter >> shift) % words.len] >> bit) & 1 == 0
+}
+
+/// Marks `counter` if it is new. Moving forward clears the words it enters, at most the whole ring.
+@inline
+priv fn ring_accept(mut words: [u64], shift: u32, reach: u64, mut last: u64, counter: u64) -> bool {
+    if !ring_fresh(words, shift, reach, last, counter) { return false }
+    let at = counter >> shift
+    if counter > last {
+        let from = last >> shift
+        let steps = std.num.min(at - from, words.len)
+        for i in 1..=steps { words[(from + i) % words.len] = 0 }
+        last = counter
+    }
+    words[at % words.len] |= 1u64 << (counter & ((1u64 << shift) - 1))
+    true
+}
+
+priv const WORDS: u64 = 32
+priv const WORD_SHIFT: u32 = 6
+/// How far a counter may trail the highest one. One word is given up so that the word being filled
+/// never also holds counters that still count.
+priv const REACH: u64 = (WORDS - 1) * 64
+
+/// The counters seen lately: 2048 bits in a ring of words, as in RFC 6479.
+pub struct ReplayWindow {
+    priv words: [u64; 32]
+    priv last: u64
+}
+
+/// A window that has seen nothing.
+pub fn ReplayWindow.new() -> ReplayWindow { ReplayWindow { words: [0; 32], last: 0 } }
+
+/// Whether `accept` would take `counter`.
+pub fn ReplayWindow.fresh(w: ReplayWindow, counter: u64) -> bool {
+    ring_fresh(w.words, WORD_SHIFT, REACH, w.last, counter)
+}
+
+/// Marks `counter` as seen. False if it was seen before or is too old to tell.
+pub fn ReplayWindow.accept(mut w: ReplayWindow, counter: u64) -> bool {
+    ring_accept(mut w.words, WORD_SHIFT, REACH, mut w.last, counter)
+}
+
+/// One pair of transport keys and what has passed under them.
+pub struct Session {
+    pub keys: plexus.TransportKeys
+    pub initiator: bool
+    pub born: u64
+    /// Packets sent, which is also the next counter.
+    pub sent: u64
+    pub window: ReplayWindow
+    /// Whether the peer is known to hold the keys. A responder learns it from the first packet.
+    pub confirmed: bool
+}
+
+/// A session born at `now`.
+pub fn Session.new(move keys: plexus.TransportKeys, initiator: bool, now: u64) -> Session {
+    Session { keys, initiator, born: now, sent: 0, window: ReplayWindow.new(), confirmed: initiator }
+}
+
+/// WireGuard's nonce: four zero bytes, then the counter.
+@inline
+priv fn nonce_of(counter: u64) -> [u8; 12] {
+    let n: [u8; 12] = [0; 12]
+    std.bytes.store_u64_le_slice(mut n, 4, counter)
+    n
+}
+
+/// Appends one type 4 packet holding `plain`, which the caller has padded.
+pub fn Session.seal(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error } {
+    if s.expired(now) { fail .Expired }
+    if plain.len > std.crypto.CHACHA20_POLY1305_MAX_LEN { fail .Length }
+    let start = out.len()
+    let counter = s.sent
+    out.reserve(OVERHEAD + plain.len)
+    out.push_u32_le(TRANSPORT)
+    out.push_u32_le(s.keys.peer_index)
+    out.push_u64_le(counter)
+    std.crypto.chacha20_poly1305_seal(s.keys.send, nonce_of(counter), "", plain, mut out) catch {
+        _ => {
+            out.truncate(start)
+            fail .Length
+        }
+    }
+    s.sent = counter + 1
+}
+
+/// Checks and decrypts one type 4 packet, and appends its plaintext. On failure `out` keeps its
+/// length and the counter stays unseen. The header is not under the tag, so a packet for another
+/// index is refused here, as `Decrypt`.
+pub fn Session.open(mut s: Session, packet: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error } {
+    if packet.len < OVERHEAD { fail .Length }
+    if std.bytes.load_u32_le(packet, 0) != TRANSPORT { fail .Type }
+    if std.bytes.load_u32_le(packet, 4) != s.keys.local_index { fail .Decrypt }
+    if s.expired(now) { fail .Expired }
+    let counter = std.bytes.load_u64_le(packet, 8)
+    // An honest peer never gets this far. It is `Replay`, because a forged packet must not make the
+    // caller think that the session is over.
+    if counter >= COUNTER_LIMIT || !s.window.fresh(counter) { fail .Replay }
+    std.crypto.chacha20_poly1305_open(s.keys.recv, nonce_of(counter), "", packet[HEADER..packet.len], mut out) catch {
+        std.crypto.AeadOpenError.BadTag => fail .Decrypt
+        std.crypto.AeadOpenError.InputTooLong => fail .Length
+    }
+    let _ = s.window.accept(counter)
+    s.confirmed = true
+}
+
+/// Time since the session was born, or 0 if `now` is earlier.
+@inline
+priv fn age(s: Session, now: u64) -> u64 { if now > s.born { now - s.born } else { 0 } }
+
+/// Whether it is time for a new handshake. Only the initiator goes by age, so that both sides do
+/// not start one at once.
+pub fn Session.wants_rekey(s: Session, now: u64) -> bool {
+    s.sent >= REKEY_PACKETS || (s.initiator && age(s, now) >= REKEY_AFTER)
+}
+
+/// Whether the session is too old or has no counters left. It then refuses to seal and to open.
+pub fn Session.expired(s: Session, now: u64) -> bool {
+    s.sent >= COUNTER_LIMIT || age(s, now) >= REJECT_AFTER
+}
+
+/// Erases the keys and leaves the session expired, so nothing is ever sealed under a zero key.
+pub fn Session.wipe(mut s: Session) {
+    s.keys.wipe()
+    s.sent = COUNTER_LIMIT
+}
+
+/// The receiver index of a type 2, 3 or 4 message, which names the handshake or session it is for.
+pub fn receiver_index(packet: [u8]) -> Option<u32> {
+    if packet.len < 8 { return .None }
+    let kind = std.bytes.load_u32_le(packet, 0)
+    if kind == 2 && packet.len == 92 { return .Some(std.bytes.load_u32_le(packet, 8)) }
+    if (kind == 3 && packet.len == 64) || (kind == TRANSPORT && packet.len >= OVERHEAD) {
+        return .Some(std.bytes.load_u32_le(packet, 4))
+    }
+    .None
+}

@@ -1,0 +1,68 @@
+namespace plexus.session
+
+/// The largest payload of a 1440-byte UDP datagram.
+priv const BENCH_LEN: u64 = 1408
+
+priv fn bench_session(initiator: bool) -> Session {
+    let keys = plexus.TransportKeys { send: [7; 32], recv: [7; 32], local_index: 1, peer_index: 1 }
+    Session.new(move keys, initiator, 0)
+}
+
+/// Seals one 1408-byte plaintext per step.
+pub fn bench_seal_1408(mut b: std.perf.Bencher) -> u64 {
+    let s = bench_session(true)
+    let plain = std.bytes.Bytes.zeroed(BENCH_LEN)
+    let out = std.bytes.Bytes.with_capacity(BENCH_LEN + OVERHEAD)
+    let sum: u64 = 0
+    b.set_bytes_per_iter(BENCH_LEN)
+    while b.step() {
+        out.clear()
+        if (try s.seal(plain, 0, mut out)) is .Err(_) { return 0 }
+        sum ^= std.bytes.load_u64_le(out, BENCH_LEN + 24)
+    }
+    sum
+}
+
+/// Opens one 1408-byte packet per step. The window is replaced each time so the packet stays new,
+/// which adds a 264-byte store to the figure.
+pub fn bench_open_1408(mut b: std.perf.Bencher) -> u64 {
+    let s = bench_session(true)
+    let plain = std.bytes.Bytes.zeroed(BENCH_LEN)
+    let packet = std.bytes.Bytes.with_capacity(BENCH_LEN + OVERHEAD)
+    if (try s.seal(plain, 0, mut packet)) is .Err(_) { return 0 }
+    let out = std.bytes.Bytes.with_capacity(BENCH_LEN)
+    let sum: u64 = 0
+    b.set_bytes_per_iter(BENCH_LEN)
+    while b.step() {
+        out.clear()
+        s.window = ReplayWindow.new()
+        if (try s.open(packet, 0, mut out)) is .Err(_) { return 0 }
+        sum = sum.wrapping_add(out.byte(BENCH_LEN - 1).to_u64() + 1)
+    }
+    sum
+}
+
+/// The cipher alone, to show what the session adds to it.
+pub fn bench_seal_1408_bare(mut b: std.perf.Bencher) -> u64 {
+    let key: [u8; 32] = [7; 32]
+    let plain = std.bytes.Bytes.zeroed(BENCH_LEN)
+    let out = std.bytes.Bytes.with_capacity(BENCH_LEN + OVERHEAD)
+    let sum: u64 = 0
+    b.set_bytes_per_iter(BENCH_LEN)
+    while b.step() {
+        out.clear()
+        if (try std.crypto.chacha20_poly1305_seal(key, [0; 12], "", plain, mut out)) is .Err(_) { return 0 }
+        sum ^= std.bytes.load_u64_le(out, BENCH_LEN + 8)
+    }
+    sum
+}
+
+/// Marks counters in order, the common case.
+pub fn bench_window_in_order(mut b: std.perf.Bencher) -> u64 {
+    let w = ReplayWindow.new()
+    let c: u64 = 0
+    while b.step() {
+        if w.accept(c) { c += 1 }
+    }
+    c
+}
