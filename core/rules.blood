@@ -13,6 +13,8 @@ priv const ARP: u16 = 0x0806
 priv const IPV4: u16 = 0x0800
 priv const IPV6: u16 = 0x86dd
 priv const VLAN: u16 = 0x8100
+/// The outer tag of 802.1ad.
+priv const PROVIDER_VLAN: u16 = 0x88a8
 
 priv const ICMP: u8 = 1
 priv const TCP: u8 = 6
@@ -331,13 +333,16 @@ priv struct Packet {
     flags: u8
 }
 
-/// The frame type behind an optional 802.1Q tag, and where its payload starts. `.None` for a runt.
+/// The frame type behind up to two VLAN tags, and where its payload starts. `.None` for a runt, and for more tags,
+/// which no LAN sends. Linux takes off every tag for VLAN 0 and reads the packet inside, so a filter that stops at
+/// the first one can be walked past.
 priv fn ether(frame: [u8]) -> Option<(u16, u64)> {
-    if frame.len < 14 { return .None }
-    let t = std.bytes.load_u16_be(frame, 12)
-    if t != VLAN { return .Some((t, 14)) }
-    if frame.len < 18 { return .None }
-    .Some((std.bytes.load_u16_be(frame, 16), 18))
+    for at in [12u64, 16, 20] {
+        if frame.len < at + 2 { return .None }
+        let t = std.bytes.load_u16_be(frame, at)
+        if t != VLAN && t != PROVIDER_VLAN { return .Some((t, at + 2)) }
+    }
+    .None
 }
 
 priv fn examine(frame: [u8]) -> Packet {
@@ -392,6 +397,20 @@ priv fn examine_v6(mut p: Packet, frame: [u8], start: u64) {
     p.from_lo = std.bytes.load_u64_be(frame, start + 16)
     p.to_hi = std.bytes.load_u64_be(frame, start + 24)
     p.to_lo = std.bytes.load_u64_be(frame, start + 32)
+    let .Some((next, at, offset)) = v6_transport(frame, start, end) else {
+        p.has_proto = .Hidden
+        p.has_ports = .Hidden
+        p.has_flags = .Hidden
+        return
+    }
+    p.has_proto = .Seen
+    p.proto = next
+    examine_transport(mut p, frame, at, end, offset)
+}
+
+/// Walks the extension headers of the IPv6 packet from `start` to `end`: the transport protocol, where it begins, and
+/// the fragment offset. `.None` when a header runs past the end. The caller has checked the fixed header and `end`.
+priv fn v6_transport(frame: [u8], start: u64, end: u64) -> Option<(u8, u64, u16)> {
     let next = frame[start + 6]
     let at = start + 40
     let offset: u16 = 0
@@ -407,18 +426,11 @@ priv fn examine_v6(mut p: Packet, frame: [u8], start: u64) {
         } else {
             (frame[at + 1].to_u64() + 1) * 8
         }
-        if size > end - at {
-            p.has_proto = .Hidden
-            p.has_ports = .Hidden
-            p.has_flags = .Hidden
-            return
-        }
+        if size > end - at { return .None }
         next = frame[at]
         at += size
     }
-    p.has_proto = .Seen
-    p.proto = next
-    examine_transport(mut p, frame, at, end, offset)
+    .Some((next, at, offset))
 }
 
 /// Hop-by-hop, routing, fragment, authentication, destination options, mobility, HIP and shim6.

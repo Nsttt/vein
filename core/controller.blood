@@ -38,10 +38,12 @@ pub enum HostError {
     BadAddress
     BadSettings
     TooManyRules
+    /// Shares a key or a MAC with another member.
+    Clash
 }
 
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
-/// list needs a ceiling.
+/// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
 pub const MAX_APPLICANTS: u64 = 2048
 pub const CHUNK: u64 = 1024
 
@@ -92,18 +94,21 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
     fail .Full
 }
 
-/// Signs the current state under the next revision. Every change to a network ends here.
-pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) {
-    h.revision += 1
+/// Signs the current state under the next revision. Every change to a network ends here. On failure
+/// nothing was signed and the old blob stands, so the caller must undo its change.
+pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     let members: Vec<Member> = []
     for a in h.applicants {
         if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
     }
     let c = NetConfig {
-        id: h.id, revision: h.revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
+        id: h.id, revision: h.revision + 1, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
     }
-    h.signed = c.sign(by)
+    let signed = c.sign(by)
+    if signed.is_empty() { fail .BadSettings }
+    h.revision += 1
+    h.signed = move signed
     h.hash = std.crypto.blake2s_256(h.signed)
 }
 
@@ -113,6 +118,8 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     let count: u64 = 0
     for a in h.applicants { if a.authorized { count += 1 } }
     if !h.applicants[i].authorized && count >= MAX_MEMBERS { fail .Full }
+    let old_v4 = h.applicants[i].v4
+    let was = h.applicants[i].authorized
     if v4 != 0 && v4 != h.applicants[i].v4 {
         if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
         h.applicants[i].v4 = v4
@@ -120,28 +127,53 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
         h.applicants[i].v4 = next_v4(h)?
     }
     h.applicants[i].authorized = true
-    h.publish(by, wall)
+    // Its keys are the only thing here that nobody has checked against the others.
+    h.publish(by, wall) catch { _ => {
+        h.applicants[i].v4 = old_v4
+        h.applicants[i].authorized = was
+        fail .Clash
+    } }
 }
 
 pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
+    let was = h.applicants[i].authorized
     h.applicants[i].authorized = false
-    h.publish(by, wall)
+    h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; fail e } }
 }
 
 /// Changes what a member may do or is called.
 pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     if name.len() > 63 { fail .BadSettings }
+    let old_bridge = h.applicants[i].bridge
+    let old_name = std.mem.replace(mut h.applicants[i].name, name.clone())
     h.applicants[i].bridge = bridge
-    h.applicants[i].name = name.clone()
-    h.publish(by, wall)
+    h.publish(by, wall) catch { e => {
+        h.applicants[i].bridge = old_bridge
+        h.applicants[i].name = move old_name
+        fail e
+    } }
 }
 
 pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall: u64) fails { HostError } {
     if rules.len() > 256 { fail .TooManyRules }
-    h.rules = move rules
-    h.publish(by, wall)
+    let old = std.mem.replace(mut h.rules, move rules)
+    h.publish(by, wall) catch { e => { h.rules = move old; fail e } }
+}
+
+/// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
+/// will ask again.
+priv fn forget_oldest(mut h: Hosted) -> bool {
+    let oldest: Option<u64> = .None
+    for i in 0..h.applicants.len() {
+        // An address means it was a member once.
+        if h.applicants[i].authorized || h.applicants[i].v4 != 0 || !h.applicants[i].name.is_empty() || h.applicants[i].bridge { continue }
+        if oldest is .Some(o) && h.applicants[o].asked_at <= h.applicants[i].asked_at { continue }
+        oldest = .Some(i)
+    }
+    let .Some(o) = oldest else { return false }
+    h.applicants.try_remove(o).is_some()
 }
 
 /// Records that `who` asked to join and says where they stand.
@@ -152,7 +184,10 @@ pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetS
     }
     // Two keys with one short address cannot both be managed by address, so the first one keeps it.
     if h.find(who.addr()) is .Some(_) { return .Denied }
-    if h.applicants.len() >= MAX_APPLICANTS { return .Denied }
+    // One session key can have many signing keys, so its holder could apply again and again. No config may
+    // list a key twice.
+    if h.applicants.any({ a => a.key.x == who.x || a.key.ed == who.ed }) { return .Denied }
+    if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }
     h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
     if !h.open { return .Pending }
     try { h.authorize(who.addr(), 0, by, wall)?; NetState.Ok } catch { _ => NetState.Denied }

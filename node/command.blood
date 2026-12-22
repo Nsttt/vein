@@ -95,6 +95,7 @@ priv fn host_message(e: plexus.HostError) -> CommandError {
         .BadAddress => "that address is outside the subnet, reserved or taken"
         .BadSettings => "bad settings: use a subnet from /8 to /30 and names of at most 63 bytes"
         .TooManyRules => "at most 256 rules"
+        .Clash => "it has the same key or MAC address as another member"
     } }
 }
 

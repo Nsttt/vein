@@ -1,0 +1,170 @@
+/// The address guard: what a member may say about the IP addresses of the others.
+namespace plexus.l2
+
+/// `frame` sent by member `n` instead: the same bytes behind another source MAC.
+priv fn sent_by(n: u64, frame: [u8]) -> std.bytes.Bytes {
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(frame)
+    let mac = hex(MACS[n])
+    for i in 0..6u64 { f.set(6 + i, mac.byte(i)) }
+    f
+}
+
+/// `frame` with `tags`, in hex, between the MACs and the frame type.
+priv fn tagged(tags: str, frame: [u8]) -> std.bytes.Bytes {
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(frame[0..12])
+    f.push_bytes(hex(tags))
+    f.push_bytes(frame[12..])
+    f
+}
+
+/// Tags after which Linux 7.0 still delivers the packet as untagged IP, tried on a TAP device.
+priv const HARMLESS: [str; 5] = ["", "81000000", "8100000081000000", "88a80000", "88a8000081000000"]
+
+test "a member cannot answer for another member's address" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    // Member 2's own ARP reply and neighbour advertisement, from the Python script, then the same from member 3.
+    for text in [ARP_ANSWER, NA_ANSWER, NA_PROBE_ANSWER] {
+        for tags in HARMLESS {
+            let f = tagged(tags, hex(text))
+            assert s.inbound(c, 1, f, T0) == .None
+            assert s.inbound(c, 2, sent_by(3, f), T0) == .Some(.SpoofedAddress)
+        }
+    }
+    // The bytes are the same when the address is ours: member 1 asks as itself, member 2 as member 1.
+    let two = switch_of(2, c)
+    for text in [ARP_ASK, NS_ASK, ARP_OWN_CLAIM] {
+        assert two.inbound(c, 0, hex(text), T0) == .None
+        assert two.inbound(c, 2, sent_by(3, hex(text)), T0) == .Some(.SpoofedAddress)
+        assert s.inbound(c, 2, sent_by(3, hex(text)), T0) == .Some(.SpoofedAddress)
+    }
+    // Asking whether an address is free claims nothing.
+    assert s.inbound(c, 2, sent_by(3, hex(ARP_PROBE)), T0) == .None
+    assert s.inbound(c, 2, sent_by(3, hex(NS_PROBE)), T0) == .None
+}
+
+/// An IPv6 packet from `from` to member 1, sent by member 3.
+priv fn from6(from: str, next: u8, body: [u8]) -> std.bytes.Bytes {
+    let f = hex("${MACS[1]}${MACS[3]}86dd60000000")
+    f.push_u16_be(body.len.to_u16())
+    f.push_byte(next)
+    f.push_byte(255)
+    f.push_bytes(hex(from))
+    f.push_bytes(hex(NS_ASK[44..76]))
+    f.push_bytes(body)
+    f
+}
+
+test "an advertisement cannot hide behind extension headers" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    let link_local = "fe800000000000000000000000000003"
+    let two = NA_ANSWER[44..76]
+    // From a link-local address, so only the target is another member's.
+    let claim = hex("8800000060000000${two}02010202020202ff")
+    let ask = hex("8000000060000000${two}02010202020202ff")
+    for (next, chain) in [
+        (58u8, hex("")),
+        (0, hex("3a00010400000000")),
+        (60, hex("3a01010c000000000000000000000000")),
+        (43, hex("3a00000000000000")),
+        (0, hex("3c000104000000003a00010400000000")),
+        (44, hex("3a00000100000001")),
+    ] {
+        for (body, expect) in [(claim.clone(), Option.Some(DropReason.SpoofedAddress)), (ask.clone(), .None)] {
+            let all = chain.clone()
+            all.push_bytes(body)
+            assert s.inbound(c, 2, from6(link_local, next, all), T0) == expect
+        }
+    }
+    // Cut short, it hides who it speaks for. A receiver refuses it too, unless a second fragment follows.
+    assert s.inbound(c, 2, from6(link_local, 58, claim.view_range(0, 23)), T0) == .Some(.SpoofedAddress)
+    assert s.inbound(c, 2, from6(link_local, 58, []), T0) == .Some(.SpoofedAddress)
+    assert s.inbound(c, 2, from6(link_local, 0, hex("3a05")), T0) == .Some(.SpoofedAddress)
+    // Later fragments carry no header to judge.
+    let later = hex("3a00001100000001")
+    later.push_bytes(claim)
+    assert s.inbound(c, 2, from6(link_local, 44, later), T0) == .None
+}
+
+test "a member may route for addresses nobody owns, and a bridge for all" {
+    let c = network([1, 2, 3, 4], [4])
+    c.members[1].v4 = 0
+    let s = switch_of(1, c)
+    for (from, a, expect) in [
+        (2u32, [10u8, 0, 0, 3], Option<DropReason>.None),
+        (2, [10, 0, 0, 1], .Some(.SpoofedAddress)),
+        (2, [10, 0, 0, 4], .Some(.SpoofedAddress)),
+        // Member 2 has no IPv4 address, so 10.0.0.2 is nobody's.
+        (2, [10, 0, 0, 2], .None),
+        (2, [10, 0, 0, 77], .None),
+        (2, [192, 168, 1, 1], .None),
+        (2, [0, 0, 0, 0], .None),
+        (3, [10, 0, 0, 1], .None),
+        (3, [10, 0, 0, 3], .None),
+    ] {
+        for tag in [false, true] {
+            let f = packet4(.{ proto: 17, from: a, tag }, b"\x00\x35\x00\x35\x00\x08\x00\x00")
+            let mine = sent_by(from.to_u64() + 1, f)
+            let to = hex(MACS[1])
+            for i in 0..6u64 { mine.set(i, to.byte(i)) }
+            assert s.inbound(c, from, mine, T0) == expect
+        }
+    }
+}
+
+test "the guard agrees with a plain search of the member list" {
+    verify.property(seed: 31, trials: 20_000) { mut t =>
+        let c = network([1, 2, 3, 4], if t.bool() { [4u8] } else { [2u8] })
+        let me = 1 + t.pick(4)
+        let s = switch_of(me.to_u8(), c)
+        let from = 1 + t.pick(4)
+        if from == me { return true }
+        // Speak as one of the members, or as number 5, who is not in the list.
+        let as_who = 1 + t.pick(5)
+        let v6 = net().v6(key(as_who.to_u8()).addr())
+        let kind = t.pick(4)
+        let g = hex("${MACS[me]}${MACS[from]}")
+        for _ in 0..t.pick(3) { g.push_bytes(if t.bool() { b"\x81\x00\x00\x00" } else { b"\x88\xa8\x20\x07" }) }
+        if kind == 0 {
+            g.push_bytes(hex("08060001080006040001"))
+            g.push_bytes(hex(MACS[from]))
+            g.push_u32_be(0x0a00_0000 + as_who.to_u32())
+            g.push_bytes(hex("0000000000000a000009"))
+        } else if kind == 1 {
+            g.push_bytes(hex("0800450000140000000040fd0000"))
+            g.push_u32_be(0x0a00_0000 + as_who.to_u32())
+            g.push_u32_be(0x0a00_0009)
+        } else {
+            g.push_bytes(hex("86dd60000000"))
+            g.push_u16_be(24)
+            g.push_bytes(b"\x3a\xff")
+            // As the source of an echo request, or as the target of an advertisement.
+            if kind == 2 { g.push_bytes(v6) } else { g.push_bytes(hex("fe800000000000000000000000000001")) }
+            g.push_bytes(hex("ff020000000000000000000000000001"))
+            g.push_bytes(if kind == 2 { b"\x80\x00\x00\x00\x00\x00\x00\x00" } else { b"\x88\x00\x00\x00\x00\x00\x00\x00" })
+            g.push_bytes(v6)
+        }
+        let expect: Option<DropReason> = if as_who != from && as_who != 5 && !c.members[from - 1].bridge { .Some(.SpoofedAddress) } else { .None }
+        s.inbound(c, (from - 1).to_u32(), g, T0) == expect
+    }
+}
+
+test "the guard allocates nothing" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    let frames: Vec<std.bytes.Bytes> = [
+        hex(ARP_ANSWER), hex(NA_ANSWER), sent_by(3, hex(ARP_ANSWER)), sent_by(3, hex(NA_ANSWER)), sent_by(3, hex(NS_PROBE)),
+    ]
+    let before = std.perf.heap_allocs()
+    let dropped: u64 = 0
+    for round in 0..1000u64 {
+        for i in 0..frames.len() {
+            if s.inbound(c, if i < 2 { 1 } else { 2 }, frames[i], T0 + round * plexus.SECOND) is .Some(_) { dropped += 1 }
+        }
+    }
+    let spent = std.perf.heap_allocs() - before
+    assert spent == 0 && dropped == 2000
+}
