@@ -10,23 +10,24 @@ crash() { local pid="PID_$1"; kill -9 "${!pid}"; wait "${!pid}" 2>/dev/null; }
 back_within() { # SECONDS FROM ADDRESS
   local start; start=$(date +%s%N)
   wait_for "$1" in_ns "$2" ping -c1 -W0.5 "$3" || return 1
-  echo "      back after $(( ($(date +%s%N) - start) / 1000000 )) ms" >&2
+  echo "      back after $(( ($(date +%s%N) - start) / 1000000 )) ms"
 }
+timed() { check "$@"; grep 'back after' "$STATE/last"; }
 revision() { plexus_in "$1" networks --json | grep -o '"revision":[0-9]*' | cut -d: -f2; }
 
 check "alice and bob are direct" wait_for 15 bash -c "$(declare -f path_is plexus_in in_ns ns address_of); LAB=$LAB PLEXUS=$PLEXUS STATE=$STATE; ip netns exec $LAB-alice ping -c1 -W1 10.77.0.2 >/dev/null; path_is alice bob direct"
-check "carol reaches bob through the root" back_within 10 carol 10.77.0.2
+timed "carol reaches bob through the root" back_within 10 carol 10.77.0.2
 
 in_ns gw2 iptables -t raw -A PREROUTING -s 198.51.100.11 -j DROP
-check "the direct path dies one way" back_within 12 alice 10.77.0.2
+timed "the direct path dies one way" back_within 12 alice 10.77.0.2
 in_ns gw2 iptables -t raw -F PREROUTING
 
 crash bob; node bob --root "$ROOT"
-check "bob crashes and restarts" back_within 17 alice 10.77.0.2
+timed "bob crashes and restarts" back_within 17 alice 10.77.0.2
 
 back_within 10 carol 10.77.0.2 2>/dev/null
 crash root; node root --serve-root
-check "the root crashes and restarts" back_within 28 carol 10.77.0.2
+timed "the root crashes and restarts" back_within 28 carol 10.77.0.2
 
 crash ctl; node ctl --root "$ROOT"
 wait_for 5 plexus_in ctl status
