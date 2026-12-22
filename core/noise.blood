@@ -1,0 +1,495 @@
+/// The WireGuard handshake: Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s with its MACs and cookies.
+/// Section numbers refer to the WireGuard paper. Nothing here allocates.
+namespace plexus.noise
+
+/// Bytes in a type 1 message.
+pub const INITIATION_LEN: u64 = 148
+/// Bytes in a type 2 message.
+pub const RESPONSE_LEN: u64 = 92
+/// Bytes in a type 3 message.
+pub const COOKIE_LEN: u64 = 64
+
+priv const CONSTRUCTION: [u8; 37] = b"Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s"
+priv const IDENTIFIER: [u8; 34] = b"WireGuard v1 zx2c4 Jason@zx2c4.com"
+priv const LABEL_MAC1: [u8; 8] = b"mac1----"
+priv const LABEL_COOKIE: [u8; 8] = b"cookie--"
+// Every handshake key seals one message, so the nonce is always zero.
+priv const ZERO_NONCE: [u8; 12] = [0; 12]
+// Both the cookie secret and a received cookie live this long.
+priv const COOKIE_LIFE: u64 = 120 * plexus.SECOND
+
+/// Why a handshake message was refused.
+@derive(Copy, Eq, Show)
+pub enum Error {
+    Length
+    Type
+    Mac
+    Decrypt
+    LowOrder
+}
+
+/// An X25519 key pair. Not `Copy`: wipe it when it retires.
+pub struct Keypair {
+    priv secret: [u8; 32]
+    pub public: [u8; 32]
+}
+
+/// Builds the pair for `secret` and wipes the argument.
+pub fn Keypair.from_secret(mut secret: [u8; 32]) -> Keypair {
+    let k = Keypair { secret, public: std.crypto.x25519_public(secret) }
+    std.mem.volatile_zero(mut secret)
+    k
+}
+
+/// Erases the secret half.
+pub fn Keypair.wipe(mut k: Keypair) { std.mem.volatile_zero(mut k.secret) }
+
+// A wiped handshake has an all-zero key that anyone can compute, so its stage must refuse use.
+@derive(Copy, Eq)
+priv enum Stage {
+    AwaitResponse
+    AwaitRespond
+    Spent
+}
+
+/// A handshake in progress. Not `Copy`: wipe it when it ends.
+pub struct Handshake {
+    priv stage: Stage
+    priv chain: [u8; 32]
+    priv hash: [u8; 32]
+    priv ephemeral: Keypair
+    priv peer: [u8; 32]
+    priv peer_ephemeral: [u8; 32]
+    priv local: u32
+    priv remote: u32
+}
+
+/// Erases every secret. The handshake then refuses use, and only `local_index` still works.
+pub fn Handshake.wipe(mut h: Handshake) {
+    h.stage = .Spent
+    std.mem.volatile_zero(mut h.chain)
+    std.mem.volatile_zero(mut h.hash)
+    h.ephemeral.wipe()
+}
+
+/// The index we chose for this handshake. Zero on the responder until `respond`.
+pub fn Handshake.local_index(h: Handshake) -> u32 { h.local }
+
+/// What an initiation proves: who sent it and when.
+pub struct Initiation {
+    pub peer: [u8; 32]
+    pub tai64n: [u8; 12]
+    pub handshake: Handshake
+}
+
+// Callers check the length first.
+priv fn array32(m: [u8], at: u64) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut out, m[at..at + 32])
+    out
+}
+
+priv fn hash2(a: [u8], b: [u8]) -> [u8; 32] {
+    let s = std.crypto.Blake2s.new()
+    s.update(a)
+    s.update(b)
+    s.finish()
+}
+
+/// HMAC-BLAKE2s of `a || b`. This is RFC 2104 HMAC, not BLAKE2's own keyed mode.
+priv fn hmac(key: [u8; 32], a: [u8], b: [u8]) -> [u8; 32] {
+    let pad: [u8; 64] = [0x36; 64]
+    for i in 0..32u64 { pad[i] ^= key[i] }
+    let inner = std.crypto.Blake2s.new()
+    inner.update(pad)
+    inner.update(a)
+    inner.update(b)
+    let digest = inner.finish()
+    for i in 0..64u64 { pad[i] ^= 0x36 ^ 0x5c }
+    let out = hash2(pad, digest)
+    std.mem.volatile_zero(mut pad)
+    std.mem.volatile_zero(mut digest)
+    out
+}
+
+// KDF1 of section 5.4: `chain` becomes the first output.
+priv fn kdf1(mut chain: [u8; 32], input: [u8]) {
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    std.mem.volatile_zero(mut root)
+}
+
+priv fn kdf2(mut chain: [u8; 32], input: [u8], mut second: [u8; 32]) {
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    second = hmac(root, chain, b"\x02")
+    std.mem.volatile_zero(mut root)
+}
+
+priv fn kdf3(mut chain: [u8; 32], input: [u8], mut second: [u8; 32], mut third: [u8; 32]) {
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    second = hmac(root, chain, b"\x02")
+    third = hmac(root, second, b"\x03")
+    std.mem.volatile_zero(mut root)
+}
+
+/// BLAKE2s-128 in keyed mode: the paper's MAC. Every key here is a 16 or 32-byte array.
+priv fn mac(key: [u8], a: [u8], b: [u8]) -> [u8; 16] requires key.len == 16 || key.len == 32 {
+    let out: [u8; 16] = [0; 16]
+    // `requires` rules out both errors.
+    let s = std.crypto.Blake2s.new_keyed(key, out.len()) catch {
+        std.crypto.Blake2sError.InvalidKeyLength | std.crypto.Blake2sError.InvalidOutputLength => return out
+    }
+    s.update(a)
+    s.update(b)
+    s.finish_into_wipe(mut out)
+    out
+}
+
+priv fn diffie_hellman(secret: [u8; 32], public: [u8; 32], mut out: [u8; 32]) fails { Error } {
+    std.crypto.x25519_shared_into(secret, public, mut out) catch {
+        std.crypto.X25519Error.LowOrderPoint => fail .LowOrder
+    }
+}
+
+priv fn seal(key: [u8; 32], nonce: [u8; 12], aad: [u8], plain: [u8], mut out: [u8]) fails { Error } {
+    std.crypto.chacha20_poly1305_seal_into(key, nonce, aad, plain, mut out) catch {
+        std.crypto.AeadSealError.InputTooLong => fail .Length
+    }
+}
+
+priv fn open(key: [u8; 32], nonce: [u8; 12], aad: [u8], sealed: [u8], mut out: [u8]) fails { Error } {
+    if sealed.len < 16 || out.len != sealed.len - 16 { fail .Length }
+    std.crypto.chacha20_poly1305_open_into(key, nonce, aad, sealed, mut out) catch { _ => fail .Decrypt }
+}
+
+/// HChaCha20 (draft-irtf-cfrg-xchacha, section 2.2). The block function adds its input words at
+/// the end and HChaCha20 does not, so subtracting the known ones gives the subkey.
+@overflow(wrap)
+priv fn hchacha20(key: [u8; 32], nonce: [u8]) -> [u8; 32] {
+    let tail: [u8; 12] = [0; 12]
+    let _ = std.slice.copy_bytes(mut tail, nonce[4..16])
+    let block: [u8; 64] = [0; 64]
+    std.crypto.chacha20_block(key, std.bytes.load_u32_le(nonce, 0), tail, mut block)
+    let sigma: [u8; 16] = b"expand 32-byte k"
+    let out: [u8; 32] = [0; 32]
+    for i in 0..4u64 {
+        let first = std.bytes.load_u32_le(block, i * 4) - std.bytes.load_u32_le(sigma, i * 4)
+        let last = std.bytes.load_u32_le(block, 48 + i * 4) - std.bytes.load_u32_le(nonce, i * 4)
+        std.bytes.store_u32_le_slice(mut out, i * 4, first)
+        std.bytes.store_u32_le_slice(mut out, 16 + i * 4, last)
+    }
+    std.mem.volatile_zero(mut block)
+    out
+}
+
+// The inner nonce of XChaCha20-Poly1305: four zero bytes, then the last 8 of the 24.
+priv fn xnonce(nonce: [u8]) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    let _ = std.slice.copy_bytes(mut out[4..12], nonce[16..24])
+    out
+}
+
+priv fn xseal(key: [u8; 32], nonce: [u8], aad: [u8], plain: [u8], mut out: [u8]) fails { Error } {
+    let sub = hchacha20(key, nonce)
+    defer std.mem.volatile_zero(mut sub)
+    seal(sub, xnonce(nonce), aad, plain, mut out)?
+}
+
+priv fn xopen(key: [u8; 32], nonce: [u8], aad: [u8], sealed: [u8], mut out: [u8]) fails { Error } {
+    let sub = hchacha20(key, nonce)
+    defer std.mem.volatile_zero(mut sub)
+    open(sub, xnonce(nonce), aad, sealed, mut out)?
+}
+
+// The type word is a type byte and three reserved zeros, as the Linux kernel reads it.
+priv fn check_shape(message: [u8], kind: u32, len: u64) fails { Error } {
+    if message.len != len { fail .Length }
+    if std.bytes.load_u32_le(message, 0) != kind { fail .Type }
+}
+
+// For a type 1 or 2 message of the right length.
+priv fn check_handshake(message: [u8]) fails { Error } {
+    if message.len != INITIATION_LEN && message.len != RESPONSE_LEN { fail .Length }
+    let kind = std.bytes.load_u32_le(message, 0)
+    if kind == 1 { check_shape(message, 1, INITIATION_LEN)? } else { check_shape(message, 2, RESPONSE_LEN)? }
+}
+
+// mac1 covers all before it, mac2 covers mac1 too. Both sit at the end.
+priv fn put_mac1(mut out: [u8], receiver: [u8; 32]) {
+    let end = out.len - 32
+    let tag = mac(hash2(LABEL_MAC1, receiver), out[0..end], b"")
+    let _ = std.slice.copy_bytes(mut out[end..end + 16], tag)
+    std.mem.volatile_zero(mut out[end + 16..end + 32])
+}
+
+priv fn mac1_matches(message: [u8], key: [u8; 32]) -> bool {
+    let end = message.len - 32
+    std.crypto.ct_eq_fixed(mac(key, message[0..end], b""), message[end..end + 16])
+}
+
+priv fn begin(responder: [u8; 32], move ephemeral: Keypair, stage: Stage) -> Handshake {
+    let chain = std.crypto.blake2s_256(CONSTRUCTION)
+    let hash = hash2(hash2(chain, IDENTIFIER), responder)
+    Handshake { stage, chain, hash, ephemeral, peer: [0; 32], peer_ephemeral: [0; 32], local: 0, remote: 0 }
+}
+
+/// Writes a complete type 1 message with mac1 set and mac2 zero. `out` holds `INITIATION_LEN` bytes.
+pub fn initiate(
+    local: Keypair, peer: [u8; 32], move ephemeral: Keypair, index: u32, tai64n: [u8; 12], mut out: [u8],
+) -> Handshake fails { Error } {
+    let h = begin(peer, move ephemeral, .AwaitResponse)
+    h.peer = peer
+    h.local = index
+    write_initiation(mut h, local, tai64n, mut out) catch { e => { h.wipe(); fail e } }
+    h
+}
+
+priv fn write_initiation(mut h: Handshake, local: Keypair, tai64n: [u8; 12], mut out: [u8]) fails { Error } {
+    if out.len != INITIATION_LEN { fail .Length }
+    let shared: [u8; 32] = [0; 32]
+    let key: [u8; 32] = [0; 32]
+    defer std.mem.volatile_zero(mut shared)
+    defer std.mem.volatile_zero(mut key)
+    std.bytes.store_u32_le_slice(mut out, 0, 1)
+    std.bytes.store_u32_le_slice(mut out, 4, h.local)
+    let _ = std.slice.copy_bytes(mut out[8..40], h.ephemeral.public)
+    kdf1(mut h.chain, h.ephemeral.public)
+    h.hash = hash2(h.hash, h.ephemeral.public)
+
+    diffie_hellman(h.ephemeral.secret, h.peer, mut shared)?
+    kdf2(mut h.chain, shared, mut key)
+    seal(key, ZERO_NONCE, h.hash, local.public, mut out[40..88])?
+    h.hash = hash2(h.hash, out[40..88])
+
+    diffie_hellman(local.secret, h.peer, mut shared)?
+    kdf2(mut h.chain, shared, mut key)
+    seal(key, ZERO_NONCE, h.hash, tai64n, mut out[88..116])?
+    h.hash = hash2(h.hash, out[88..116])
+    put_mac1(mut out, h.peer)
+}
+
+/// Checks mac1, then decrypts. Does not check the timestamp or whether the peer is known.
+pub fn read_initiation(local: Keypair, message: [u8]) -> Initiation fails { Error } {
+    check_shape(message, 1, INITIATION_LEN)?
+    if !mac1_matches(message, hash2(LABEL_MAC1, local.public)) { fail .Mac }
+    // Ours is not made until `respond`.
+    let h = begin(local.public, Keypair { secret: [0; 32], public: [0; 32] }, .AwaitRespond)
+    let stamp: [u8; 12] = [0; 12]
+    decrypt_initiation(mut h, local, message, mut stamp) catch { e => { h.wipe(); fail e } }
+    Initiation { peer: h.peer, tai64n: stamp, handshake: h }
+}
+
+priv fn decrypt_initiation(
+    mut h: Handshake, local: Keypair, message: [u8], mut stamp: [u8; 12],
+) fails { Error } {
+    let shared: [u8; 32] = [0; 32]
+    let key: [u8; 32] = [0; 32]
+    defer std.mem.volatile_zero(mut shared)
+    defer std.mem.volatile_zero(mut key)
+    h.remote = std.bytes.load_u32_le(message, 4)
+    h.peer_ephemeral = array32(message, 8)
+    kdf1(mut h.chain, h.peer_ephemeral)
+    h.hash = hash2(h.hash, h.peer_ephemeral)
+
+    diffie_hellman(local.secret, h.peer_ephemeral, mut shared)?
+    kdf2(mut h.chain, shared, mut key)
+    open(key, ZERO_NONCE, h.hash, message[40..88], mut h.peer)?
+    h.hash = hash2(h.hash, message[40..88])
+
+    diffie_hellman(local.secret, h.peer, mut shared)?
+    kdf2(mut h.chain, shared, mut key)
+    open(key, ZERO_NONCE, h.hash, message[88..116], mut stamp)?
+    h.hash = hash2(h.hash, message[88..116])
+}
+
+/// Responder: writes a complete type 2 message and returns the session keys. `out` holds
+/// `RESPONSE_LEN` bytes. The handshake is wiped either way.
+pub fn respond(
+    mut h: Handshake, psk: [u8; 32], move ephemeral: Keypair, index: u32, mut out: [u8],
+) -> plexus.TransportKeys fails { Error } {
+    defer h.wipe()
+    defer ephemeral.wipe()
+    if out.len != RESPONSE_LEN { fail .Length }
+    if h.stage != .AwaitRespond { fail .Decrypt }
+    h.local = index
+    let ee: [u8; 32] = [0; 32]
+    let se: [u8; 32] = [0; 32]
+    let key: [u8; 32] = [0; 32]
+    defer std.mem.volatile_zero(mut ee)
+    defer std.mem.volatile_zero(mut se)
+    defer std.mem.volatile_zero(mut key)
+    diffie_hellman(ephemeral.secret, h.peer_ephemeral, mut ee)?
+    diffie_hellman(ephemeral.secret, h.peer, mut se)?
+    mix_response(mut h.chain, mut h.hash, ephemeral.public, ee, se, psk, mut key)
+    std.bytes.store_u32_le_slice(mut out, 0, 2)
+    std.bytes.store_u32_le_slice(mut out, 4, index)
+    std.bytes.store_u32_le_slice(mut out, 8, h.remote)
+    let _ = std.slice.copy_bytes(mut out[12..44], ephemeral.public)
+    seal(key, ZERO_NONCE, h.hash, b"", mut out[44..60])?
+    put_mac1(mut out, h.peer)
+    let keys = plexus.TransportKeys { send: [0; 32], recv: h.chain, local_index: index, peer_index: h.remote }
+    // The first output is the initiator's sending key.
+    kdf2(mut keys.recv, b"", mut keys.send)
+    keys
+}
+
+// The mixes both sides make for the response, up to the key that seals its empty payload.
+priv fn mix_response(
+    mut chain: [u8; 32], mut hash: [u8; 32], ephemeral: [u8; 32],
+    ee: [u8; 32], se: [u8; 32], psk: [u8; 32], mut key: [u8; 32],
+) {
+    let tau: [u8; 32] = [0; 32]
+    kdf1(mut chain, ephemeral)
+    hash = hash2(hash, ephemeral)
+    kdf1(mut chain, ee)
+    kdf1(mut chain, se)
+    kdf3(mut chain, psk, mut tau, mut key)
+    hash = hash2(hash, tau)
+    std.mem.volatile_zero(mut tau)
+}
+
+/// Initiator: checks the response and returns the session keys. On failure `h` stays usable, so a
+/// forged response cannot kill a handshake. After success, wipe `h` so a replay is not accepted.
+pub fn read_response(
+    h: Handshake, local: Keypair, psk: [u8; 32], message: [u8],
+) -> plexus.TransportKeys fails { Error } {
+    check_shape(message, 2, RESPONSE_LEN)?
+    if !mac1_matches(message, hash2(LABEL_MAC1, local.public)) { fail .Mac }
+    if h.stage != .AwaitResponse || std.bytes.load_u32_le(message, 8) != h.local { fail .Decrypt }
+    let peer_ephemeral = array32(message, 12)
+    let chain = h.chain
+    let hash = h.hash
+    let ee: [u8; 32] = [0; 32]
+    let se: [u8; 32] = [0; 32]
+    let key: [u8; 32] = [0; 32]
+    defer std.mem.volatile_zero(mut chain)
+    defer std.mem.volatile_zero(mut hash)
+    defer std.mem.volatile_zero(mut ee)
+    defer std.mem.volatile_zero(mut se)
+    defer std.mem.volatile_zero(mut key)
+    diffie_hellman(h.ephemeral.secret, peer_ephemeral, mut ee)?
+    diffie_hellman(local.secret, peer_ephemeral, mut se)?
+    mix_response(mut chain, mut hash, peer_ephemeral, ee, se, psk, mut key)
+    let empty: [u8; 0] = []
+    open(key, ZERO_NONCE, hash, message[44..60], mut empty)?
+    let keys = plexus.TransportKeys {
+        send: chain, recv: [0; 32], local_index: h.local, peer_index: std.bytes.load_u32_le(message, 4),
+    }
+    kdf2(mut keys.send, b"", mut keys.recv)
+    keys
+}
+
+/// `wall_ns` (Unix time) as a TAI64N label, with the 10 s offset WireGuard uses.
+pub fn tai64n(wall_ns: u64) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    std.bytes.store_u64_be_slice(mut out, 0, 0x4000_0000_0000_000a + wall_ns / plexus.SECOND)
+    std.bytes.store_u32_be_slice(mut out, 8, (wall_ns % plexus.SECOND).to_u32())
+    out
+}
+
+/// The loaded responder's side of section 5.4.7: makes a sender prove it owns its address first.
+pub struct CookieGate {
+    priv mac1_key: [u8; 32]
+    priv cookie_key: [u8; 32]
+    priv secret: [u8; 32]
+    priv born: u64
+}
+
+/// A gate for messages addressed to `local_public`.
+pub fn CookieGate.new(local_public: [u8; 32], mut d: plexus.Drbg, now: u64) -> CookieGate {
+    let g = CookieGate {
+        mac1_key: hash2(LABEL_MAC1, local_public), cookie_key: hash2(LABEL_COOKIE, local_public),
+        secret: [0; 32], born: now,
+    }
+    d.fill(mut g.secret)
+    g
+}
+
+/// Whether `message` is a well-formed handshake message with a valid mac1.
+pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool {
+    (try check_handshake(message)) is .Ok(_) && mac1_matches(message, g.mac1_key)
+}
+
+priv fn young(born: u64, now: u64) -> bool { now >= born && now - born < COOKIE_LIFE }
+
+// The cookie `from` must hold: a MAC of its address under a secret that changes every 2 minutes.
+priv fn cookie_for(mut g: CookieGate, from: plexus.Endpoint, now: u64, mut d: plexus.Drbg) -> [u8; 16] {
+    if !young(g.born, now) {
+        d.fill(mut g.secret)
+        g.born = now
+    }
+    let port: [u8; 2] = [(from.port >> 8).to_u8(), (from.port & 255).to_u8()]
+    mac(g.secret, from.ip, port)
+}
+
+/// Whether `message` carries the current cookie of `from` in mac2.
+pub fn CookieGate.mac2_ok(
+    mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg,
+) -> bool {
+    if (try check_handshake(message)) is .Err(_) { return false }
+    let cookie = cookie_for(mut g, from, now, mut d)
+    let end = message.len - 16
+    std.crypto.ct_eq_fixed(mac(cookie, message[0..end], b""), message[end..end + 16])
+}
+
+/// Writes the type 3 message that gives `from` its cookie. `out` holds `COOKIE_LEN` bytes.
+/// Fails `.Mac` unless mac1 is valid, so strangers get no answer.
+pub fn CookieGate.reply(
+    mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg, mut out: [u8],
+) fails { Error } {
+    if out.len != COOKIE_LEN { fail .Length }
+    check_handshake(message)?
+    if !mac1_matches(message, g.mac1_key) { fail .Mac }
+    let cookie = cookie_for(mut g, from, now, mut d)
+    let nonce: [u8; 24] = [0; 24]
+    d.fill(mut nonce)
+    std.bytes.store_u32_le_slice(mut out, 0, 3)
+    let _ = std.slice.copy_bytes(mut out[4..8], message[4..8])
+    let _ = std.slice.copy_bytes(mut out[8..32], nonce)
+    let mac1 = message.len - 32
+    xseal(g.cookie_key, nonce, message[mac1..mac1 + 16], cookie, mut out[32..64])?
+}
+
+/// The sender's side: keeps the cookie a loaded peer gave us.
+pub struct CookieJar {
+    priv cookie_key: [u8; 32]
+    priv cookie: [u8; 16]
+    priv born: u64
+    priv held: bool
+    priv mac1: [u8; 16]
+    priv awaiting: bool
+}
+
+/// An empty jar for messages sent to `peer`.
+pub fn CookieJar.new(peer: [u8; 32]) -> CookieJar {
+    CookieJar {
+        cookie_key: hash2(LABEL_COOKIE, peer), cookie: [0; 16], born: 0, held: false, mac1: [0; 16], awaiting: false,
+    }
+}
+
+/// Sets mac2 on an outgoing handshake message when a cookie younger than 120 s is held, else
+/// zeroes it. Remembers mac1, which a cookie reply must answer.
+pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64) {
+    if (try check_handshake(message)) is .Err(_) { return }
+    let end = message.len - 16
+    let _ = std.slice.copy_bytes(mut j.mac1, message[end - 16..end])
+    j.awaiting = true
+    let tag: [u8; 16] = [0; 16]
+    if j.held && young(j.born, now) { tag = mac(j.cookie, message[0..end], b"") }
+    let _ = std.slice.copy_bytes(mut message[end..end + 16], tag)
+}
+
+/// Opens a cookie reply to the last stamped message. Each message earns one cookie, so a
+/// replayed reply cannot renew an old one.
+pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error } {
+    check_shape(reply, 3, COOKIE_LEN)?
+    if !j.awaiting { fail .Decrypt }
+    let cookie: [u8; 16] = [0; 16]
+    xopen(j.cookie_key, reply[8..32], j.mac1, reply[32..64], mut cookie)?
+    j.cookie = cookie
+    j.born = now
+    j.held = true
+    j.awaiting = false
+}

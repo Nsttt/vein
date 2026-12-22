@@ -1,0 +1,57 @@
+namespace plexus
+
+priv fn counting_seed() -> [u8; 32] {
+    let s: [u8; 32] = [0; 32]
+    for i in 0..32u64 { s[i] = i.to_u8() }
+    s
+}
+
+test "drbg output matches the Python model across rekeys" {
+    let seed = counting_seed()
+    let d = Drbg.new(mut seed)
+    assert seed == [0; 32]
+    let out: [u8; 1500] = [0; 1500]
+    d.fill(mut out)
+    assert std.enc.hex_str(out[0..32]) == V_DRBG_HEAD
+    assert std.enc.hex_str(out[464..496]) == V_DRBG_ACROSS
+    assert std.enc.hex_32(std.crypto.sha256(out)) == V_DRBG_HASH
+}
+
+test "drbg gives one stream however it is read" {
+    verify.property(seed: 7, trials: 60) { mut t =>
+        let (s1, s2) = (counting_seed(), counting_seed())
+        let whole = Drbg.new(mut s1)
+        let parts = Drbg.new(mut s2)
+        let a: [u8; 1500] = [0; 1500]
+        let b: [u8; 1500] = [0; 1500]
+        whole.fill(mut a)
+        let at: u64 = 0
+        while at < 1500 {
+            let n = std.num.min(t.uint_span(0, 600), 1500 - at)
+            parts.fill(mut b[at..at + n])
+            at += n
+            if n == 0 {
+                parts.fill(mut b[at..at + 1])
+                at += 1
+            }
+        }
+        a == b
+    }
+}
+
+test "drbg numbers are little-endian reads of the stream" {
+    let seed = counting_seed()
+    let d = Drbg.new(mut seed)
+    // The stream starts 2b23cce7 a26023ab3f0eef69.
+    assert d.u32() == 0xe7cc232b
+    assert d.u64() == 0x69ef0e3fab2360a2
+}
+
+test "drbg keeps no byte it has given out" {
+    let seed = counting_seed()
+    let d = Drbg.new(mut seed)
+    let out: [u8; 100] = [0; 100]
+    d.fill(mut out)
+    for i in 0..132u64 { assert d.buffer[i] == 0 }
+    assert d.key != counting_seed()
+}

@@ -1,0 +1,436 @@
+namespace plexus.noise
+
+// The fixed inputs of lab/vectors/noise_vectors.py.
+priv const INDEX_I: u32 = 0x11223344
+priv const INDEX_R: u32 = 0xa1b2c3d4
+
+priv fn run_of(from: u8) -> [u8; 32] {
+    let s: [u8; 32] = [0; 32]
+    for i in 0..32u64 { s[i] = from + i.to_u8() }
+    s
+}
+
+priv fn pair(from: u8) -> Keypair {
+    let s = run_of(from)
+    Keypair.from_secret(mut s)
+}
+
+priv fn alice() -> Keypair { pair(1) }
+priv fn bob() -> Keypair { pair(65) }
+priv fn alice_ephemeral() -> Keypair { pair(129) }
+priv fn bob_ephemeral() -> Keypair { pair(193) }
+
+priv fn rng() -> plexus.Drbg {
+    let s = run_of(0)
+    plexus.Drbg.new(mut s)
+}
+
+priv fn stamp() -> [u8; 12] { tai64n(1_700_000_000_123_456_789) }
+
+priv fn start(mut m: [u8; 148]) -> Handshake fails { Error } {
+    initiate(alice(), bob().public, alice_ephemeral(), INDEX_I, stamp(), mut m)?
+}
+
+priv fn answer(init: [u8; 148], psk: [u8; 32], mut m: [u8; 92]) -> plexus.TransportKeys fails { Error } {
+    let got = read_initiation(bob(), init)?
+    respond(mut got.handshake, psk, bob_ephemeral(), INDEX_R, mut m)?
+}
+
+priv fn flip(mut b: [u8], bit: u64) { b[bit / 8] ^= 1u8 << (bit % 8).to_u8() }
+
+priv fn unhex(text: str) -> Vec<u8> { std.enc.hex_decode_vec(text) ?? [] }
+
+test "hmac-blake2s matches Python's hmac module" {
+    let long: [u8; 200] = [0; 200]
+    for i in 0..200u64 { long[i] = i.to_u8() }
+    assert std.enc.hex_32(hmac(run_of(0), b"", b"")) == V_HMAC_EMPTY
+    assert std.enc.hex_32(hmac(run_of(0), b"abc", b"")) == V_HMAC_SHORT
+    assert std.enc.hex_32(hmac(run_of(0), long, b"")) == V_HMAC_LONG
+    assert std.enc.hex_32(hmac(run_of(0), long[0..70], long[70..])) == V_HMAC_LONG
+}
+
+test "the kdf outputs match the Python model" {
+    let a = run_of(0)
+    let b = run_of(0)
+    let c = run_of(0)
+    let second: [u8; 32] = [0; 32]
+    let other: [u8; 32] = [0; 32]
+    let third: [u8; 32] = [0; 32]
+    kdf1(mut a, b"plexus")
+    kdf2(mut b, b"plexus", mut other)
+    kdf3(mut c, b"plexus", mut second, mut third)
+    assert a == b && b == c && second == other
+    assert std.enc.hex_32(a) == V_KDF_1
+    assert std.enc.hex_32(second) == V_KDF_2
+    assert std.enc.hex_32(third) == V_KDF_3
+}
+
+test "hchacha20 matches draft-irtf-cfrg-xchacha 2.2.1" {
+    let nonce = unhex("000000090000004a0000000031415927")
+    assert std.enc.hex_32(hchacha20(run_of(0), nonce)) == "82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc"
+}
+
+test "xchacha20-poly1305 matches draft-irtf-cfrg-xchacha A.3.1" {
+    let plain: str = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+    let aad = unhex("50515253c0c1c2c3c4c5c6c7")
+    let nonce = unhex("404142434445464748494a4b4c4d4e4f5051525354555657")
+    let sealed: [u8; 130] = [0; 130]
+    xseal(run_of(128), nonce, aad, plain, mut sealed)?
+    assert std.enc.hex_str(sealed[0..114]) == "bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52e"
+    assert std.enc.hex_str(sealed[114..130]) == "c0875924c1c7987947deafd8780acf49"
+    let back: [u8; 114] = [0; 114]
+    xopen(run_of(128), nonce, aad, sealed, mut back)?
+    assert back.eq(plain)
+}
+
+test "tai64n labels match the Python model" {
+    assert std.enc.hex_str(stamp()) == V_STAMP
+    assert std.enc.hex_str(tai64n(0)) == "400000000000000a00000000"
+    assert std.enc.hex_str(tai64n(std.u64.MAX)) == "400000044b82fa132a4ae5ff"
+}
+
+test "a keypair wipes its seed and then itself" {
+    let s = run_of(1)
+    let k = Keypair.from_secret(mut s)
+    assert s == [0; 32]
+    assert std.enc.hex_32(k.public) == V_PUB_I
+    assert std.enc.hex_32(bob().public) == V_PUB_R
+    k.wipe()
+    assert k.secret == [0; 32]
+}
+
+priv fn expect_vectors(psk: [u8; 32], response: str, i_to_r: str, r_to_i: str) needs { std.test.Asserts } fails { Error } {
+    let init: [u8; 148] = [0xaa; 148]
+    let resp: [u8; 92] = [0xaa; 92]
+    let h = start(mut init)?
+    assert h.local_index() == INDEX_I
+    assert std.enc.hex_str(init) == V_INIT
+    let got = read_initiation(bob(), init)?
+    assert std.enc.hex_32(got.peer) == V_PUB_I
+    assert std.enc.hex_str(got.tai64n) == V_STAMP
+    let theirs = respond(mut got.handshake, psk, bob_ephemeral(), INDEX_R, mut resp)?
+    assert got.handshake.local_index() == INDEX_R
+    assert std.enc.hex_str(resp) == response
+    let ours = read_response(h, alice(), psk, resp)?
+    assert std.enc.hex_32(ours.send) == i_to_r && std.enc.hex_32(ours.recv) == r_to_i
+    assert std.enc.hex_32(theirs.recv) == i_to_r && std.enc.hex_32(theirs.send) == r_to_i
+    assert ours.local_index == INDEX_I && ours.peer_index == INDEX_R
+    assert theirs.local_index == INDEX_R && theirs.peer_index == INDEX_I
+}
+
+test "the whole handshake matches the Python model byte for byte" {
+    expect_vectors([0; 32], V_RESP_ZERO, V_I_TO_R_ZERO, V_R_TO_I_ZERO)?
+    expect_vectors(run_of(224), V_RESP_PSK, V_I_TO_R_PSK, V_R_TO_I_PSK)?
+}
+
+test "any flipped bit in an initiation is refused" {
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    // mac2 (the last 16 bytes) only matters to a loaded responder. The cookie test covers it.
+    for bit in 0..(132 * 8u64) {
+        let bad = init
+        flip(mut bad, bit)
+        let want: Error = if bit < 32 { .Type } else { .Mac }
+        assert (try read_initiation(bob(), bad)).err() == .Some(want)
+    }
+}
+
+// mac1 is keyed by a public value, so an attacker can always fix it up. The AEAD must hold alone.
+test "a flipped bit under a repaired mac1 is still refused" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let _ = answer(init, [0; 32], mut resp)?
+    for at in 8..116u64 {
+        let bad = init
+        flip(mut bad, at * 8 + at % 8)
+        put_mac1(mut bad, bob().public)
+        assert (try read_initiation(bob(), bad)).err() == .Some(.Decrypt)
+    }
+    for at in 8..60u64 {
+        let bad = resp
+        flip(mut bad, at * 8 + at % 8)
+        put_mac1(mut bad, alice().public)
+        assert (try read_response(h, alice(), [0; 32], bad)).err() == .Some(.Decrypt)
+    }
+}
+
+test "forged responses are refused and leave the handshake usable" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let theirs = answer(init, [0; 32], mut resp)?
+    for bit in 0..(76 * 8u64) {
+        let bad = resp
+        flip(mut bad, bit)
+        let want: Error = if bit < 32 { .Type } else { .Mac }
+        assert (try read_response(h, alice(), [0; 32], bad)).err() == .Some(want)
+    }
+    let ours = read_response(h, alice(), [0; 32], resp)?
+    assert ours.send == theirs.recv && ours.recv == theirs.send
+}
+
+test "a wrong preshared key fails at the initiator" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let _ = answer(init, run_of(224), mut resp)?
+    assert (try read_response(h, alice(), [0; 32], resp)).err() == .Some(.Decrypt)
+    assert (try read_response(h, alice(), run_of(224), resp)) is .Ok(_)
+}
+
+test "messages for someone else are refused" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let _ = answer(init, [0; 32], mut resp)?
+    assert (try read_initiation(alice(), init)).err() == .Some(.Mac)
+    assert (try read_response(h, bob(), [0; 32], resp)).err() == .Some(.Mac)
+}
+
+test "a finished handshake cannot be used again" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let got = read_initiation(bob(), init)?
+    // The wrong half of the handshake is refused too.
+    assert (try respond(mut start(mut init)?, [0; 32], bob_ephemeral(), 1, mut resp)).err() == .Some(.Decrypt)
+    let _ = respond(mut got.handshake, [0; 32], bob_ephemeral(), INDEX_R, mut resp)?
+    assert got.handshake.chain == [0; 32] && got.handshake.hash == [0; 32]
+    let again: [u8; 92] = [0; 92]
+    assert (try respond(mut got.handshake, [0; 32], bob_ephemeral(), INDEX_R, mut again)).err() == .Some(.Decrypt)
+    assert again == [0; 92]
+    h.wipe()
+    assert h.chain == [0; 32] && h.hash == [0; 32] && h.ephemeral.secret == [0; 32]
+    assert (try read_response(h, alice(), [0; 32], resp)).err() == .Some(.Decrypt)
+    assert h.local_index() == INDEX_I
+}
+
+test "wrong buffer lengths fail instead of trapping" {
+    let long: [u8; 200] = [0; 200]
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    for n in [0u64, 147, 149, 200] {
+        assert (try initiate(alice(), bob().public, alice_ephemeral(), 1, stamp(), mut long[0..n])).err() == .Some(.Length)
+        assert (try read_initiation(bob(), long[0..n])).err() == .Some(.Length)
+    }
+    for n in [0u64, 91, 93, 200] {
+        let got = read_initiation(bob(), init)?
+        assert (try respond(mut got.handshake, [0; 32], bob_ephemeral(), 1, mut long[0..n])).err() == .Some(.Length)
+    }
+}
+
+// The u-coordinates whose multiples by any clamped scalar are zero, from RFC 7748's security
+// notes and cr.yp.to/ecdh.html, with the two values above p that reduce to 0 and 1.
+priv const LOW_ORDER: [str; 7] = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+    "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+]
+
+test "low-order points are refused everywhere" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let _ = answer(init, [0; 32], mut resp)?
+    for text in LOW_ORDER {
+        let point: [u8; 32] = [0; 32]
+        let _ = std.enc.hex_decode(text, mut point)?
+        let out: [u8; 148] = [0; 148]
+        assert (try initiate(alice(), point, alice_ephemeral(), 1, stamp(), mut out)).err() == .Some(.LowOrder)
+
+        // As the initiator's ephemeral, and as its static key inside an otherwise valid message.
+        let bad = init
+        let _ = std.slice.copy_bytes(mut bad[8..40], point)
+        put_mac1(mut bad, bob().public)
+        assert (try read_initiation(bob(), bad)).err() == .Some(.LowOrder)
+        let evil = alice()
+        evil.public = point
+        let _ = initiate(evil, bob().public, alice_ephemeral(), 1, stamp(), mut out)?
+        assert (try read_initiation(bob(), out)).err() == .Some(.LowOrder)
+
+        // As the responder's ephemeral.
+        let forged = resp
+        let _ = std.slice.copy_bytes(mut forged[12..44], point)
+        put_mac1(mut forged, alice().public)
+        assert (try read_response(h, alice(), [0; 32], forged)).err() == .Some(.LowOrder)
+    }
+}
+
+// Random bytes, given the right length, type and mac1 often enough to reach every layer.
+priv fn draw_message(mut t: std.Tape) -> std.bytes.Bytes {
+    let len = [0u64, 1, 4, 31, 32, 63, 64, 65, 91, 92, 93, 147, 148, 149, 300][t.pick(15)]
+    let out = std.bytes.Bytes.with_capacity(300)
+    for _ in 0..len { out.push_byte(t.draw<u8>()) }
+    let raw = out.slice_mut(0, len)
+    if len >= 4 && t.pick(4) != 0 {
+        let kind: u32 = if len == 148 { 1 } else if len == 92 { 2 } else { 3 }
+        std.bytes.store_u32_le_slice(mut raw, 0, kind)
+    }
+    if len >= 32 && t.pick(2) == 0 {
+        let to = if len == 148 { bob().public } else { alice().public }
+        put_mac1(mut raw, to)
+    }
+    out
+}
+
+test "arbitrary bytes are refused and never trap" {
+    let init: [u8; 148] = [0; 148]
+    let h = start(mut init)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    verify.property(seed: 11, trials: 400) { mut t =>
+        let m = draw_message(mut t)
+        let d = rng()
+        let g = CookieGate.new(bob().public, mut d, 0)
+        let j = CookieJar.new(bob().public)
+        let sent = init
+        j.stamp(mut sent, 0)
+        let reply: [u8; 64] = [0; 64]
+        let _ = g.mac1_ok(m)
+        let _ = try g.reply(m, from, t.draw<u64>(), mut d, mut reply)
+        let stamped = m.clone()
+        let raw = stamped.slice_mut(0, m.len())
+        j.stamp(mut raw, t.draw<u64>())
+        (try read_initiation(bob(), m)) is .Err(_)
+            && (try read_response(h, alice(), [0; 32], m)) is .Err(_)
+            && (try j.accept(m, t.draw<u64>())) is .Err(_)
+            && !g.mac2_ok(m, from, t.draw<u64>(), mut d)
+    }
+}
+
+test "a cookie round trip matches the Python model" {
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let d = rng()
+    let g = CookieGate.new(bob().public, mut d, 0)
+    let j = CookieJar.new(bob().public)
+    j.stamp(mut init, 0)
+    assert std.enc.hex_str(init) == V_INIT
+    assert g.mac1_ok(init) && !g.mac2_ok(init, from, 1, mut d)
+    let reply: [u8; 64] = [0; 64]
+    g.reply(init, from, 1, mut d, mut reply)?
+    assert std.enc.hex_str(reply) == V_COOKIE_REPLY
+    j.accept(reply, 2)?
+    j.stamp(mut init, 3)
+    assert std.enc.hex_str(init[132..148]) == V_INIT_MAC2
+    assert g.mac2_ok(init, from, 4, mut d)
+    // The cookie does not get in the way of the handshake itself.
+    assert (try read_initiation(bob(), init)) is .Ok(_)
+
+    for bit in 0..(148 * 8u64) {
+        let bad = init
+        flip(mut bad, bit)
+        assert !g.mac2_ok(bad, from, 4, mut d)
+    }
+}
+
+test "a cookie is only good from the address it was sent to" {
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let d = rng()
+    let g = CookieGate.new(bob().public, mut d, 0)
+    let j = CookieJar.new(bob().public)
+    j.stamp(mut init, 0)
+    let reply: [u8; 64] = [0; 64]
+    g.reply(init, from, 0, mut d, mut reply)?
+    j.accept(reply, 0)?
+    j.stamp(mut init, 0)
+    assert g.mac2_ok(init, from, 0, mut d)
+    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 8, 51820), 0, mut d)
+    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 7, 51821), 0, mut d)
+    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 7, 27850), 0, mut d)
+}
+
+test "cookies expire on both sides after 120 seconds" {
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let life = 120 * plexus.SECOND
+    let d = rng()
+    let g = CookieGate.new(bob().public, mut d, 0)
+    let j = CookieJar.new(bob().public)
+    j.stamp(mut init, 0)
+    let reply: [u8; 64] = [0; 64]
+    g.reply(init, from, 0, mut d, mut reply)?
+    j.accept(reply, 5)?
+    j.stamp(mut init, life + 4)
+    assert g.mac2_ok(init, from, life - 1, mut d)
+    assert !g.mac2_ok(init, from, life, mut d)
+    j.stamp(mut init, life + 5)
+    assert init[132..148].eq([0u8; 16])
+}
+
+test "a cookie reply must answer the last message, and only once" {
+    let init: [u8; 148] = [0; 148]
+    let _ = start(mut init)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let d = rng()
+    let g = CookieGate.new(bob().public, mut d, 0)
+    let j = CookieJar.new(bob().public)
+    let reply: [u8; 64] = [0; 64]
+    g.reply(init, from, 0, mut d, mut reply)?
+    assert (try j.accept(reply, 0)).err() == .Some(.Decrypt)
+    j.stamp(mut init, 0)
+    // The receiver index (bytes 4 to 8) is the caller's to look up, and nothing covers it.
+    for bit in 0..(64 * 8u64) {
+        if bit >= 32 && bit < 64 { continue }
+        let bad = reply
+        flip(mut bad, bit)
+        assert (try j.accept(bad, 0)).err() == .Some(if bit < 32 { Error.Type } else { Error.Decrypt })
+    }
+    j.accept(reply, 0)?
+    assert (try j.accept(reply, 1)).err() == .Some(.Decrypt)
+
+    let other: [u8; 148] = [0; 148]
+    let _ = initiate(alice(), bob().public, pair(3), 9, stamp(), mut other)?
+    j.stamp(mut other, 0)
+    assert (try j.accept(reply, 1)).err() == .Some(.Decrypt)
+}
+
+test "the gate answers only messages with a valid mac1" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let _ = start(mut init)?
+    let _ = answer(init, [0; 32], mut resp)?
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let d = rng()
+    let bobs = CookieGate.new(bob().public, mut d, 0)
+    let alices = CookieGate.new(alice().public, mut d, 0)
+    assert bobs.mac1_ok(init) && !bobs.mac1_ok(resp)
+    assert alices.mac1_ok(resp) && !alices.mac1_ok(init)
+    let reply: [u8; 64] = [0; 64]
+    assert (try alices.reply(init, from, 0, mut d, mut reply)).err() == .Some(.Mac)
+    assert (try bobs.reply(init, from, 0, mut d, mut reply[0..63])).err() == .Some(.Length)
+    assert reply == [0; 64]
+    alices.reply(resp, from, 0, mut d, mut reply)?
+    assert reply[4..8].eq(resp[4..8])
+}
+
+@budget(max_heap_allocs: 0)
+priv fn handshake_without_heap() -> bool fails { Error } {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let reply: [u8; 64] = [0; 64]
+    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let d = rng()
+    let g = CookieGate.new(bob().public, mut d, 0)
+    let j = CookieJar.new(bob().public)
+    let h = start(mut init)?
+    j.stamp(mut init, 0)
+    g.reply(init, from, 0, mut d, mut reply)?
+    j.accept(reply, 0)?
+    j.stamp(mut init, 0)
+    let theirs = answer(init, [0; 32], mut resp)?
+    let ours = read_response(h, alice(), [0; 32], resp)?
+    g.mac1_ok(init) && g.mac2_ok(init, from, 0, mut d) && ours.send == theirs.recv
+}
+
+test "a handshake with cookies allocates nothing" {
+    assert handshake_without_heap()?
+}
