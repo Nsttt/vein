@@ -35,3 +35,4 @@ before=$(revision alice)
 plexus_in ctl net name "$NET" "$(address_of alice)" renamed >/dev/null
 newer() { [ "$(revision alice)" -gt "$before" ]; }
 check "the controller crashes, restarts and changes the network" wait_for 30 newer
+complete

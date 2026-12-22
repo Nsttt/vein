@@ -63,3 +63,4 @@ for tags in "" 81000000 8100000081000000 88a80000; do
   refute "the rule holds behind tags '$tags'" heard_tagged "$tags" 10.77.0.3
 done
 check "alice still reaches bob" in_ns alice ping -c2 -i0.2 -W3 10.77.0.2
+complete

@@ -30,3 +30,4 @@ check "ping over ZeroTier" wait_for 10 in_ns alice ping -c1 -W1 "$IP"
 in_ns bob iperf3 -s -D >/dev/null
 for r in 1 2 3; do in_ns alice iperf3 -c "$IP" -t "$SECS" -J | jq '.end.sum_received.bits_per_second / 1e6 | floor'; done | sort -n | tr '\n' ' '
 echo "Mbit/s TCP, ping $(in_ns alice ping -q -c200 -i0.002 "$IP" | awk -F/ '/^rtt/ {print $5}') ms"
+complete

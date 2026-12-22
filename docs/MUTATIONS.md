@@ -16,7 +16,7 @@ status is 0 when the only survivors are the ones marked equivalent.
 |---|---|---|---|---|---|
 | before | 150 | 79 | 38 | 41 | 0 |
 | with the new tests | 186 | 79 | 78 | 1 | 0 |
-| after the engine was hardened | 250 | 86 | 83 | 3 | 0 |
+| after the engine was hardened | 251 | 86 | 83 | 3 | 0 |
 
 The suspicion was right. The modules with their own tests (`l2`, `rules`, `session`, `noise`, `wire`, `netconf`) caught
 every mutant except N01. The engine was only tested through the simulator with honest nodes, and missed 32 of 35. The

@@ -695,7 +695,8 @@ priv fn patience(tries: u64) -> u64 { if tries <= 2 { SECOND } else if tries <= 
 priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].backoff_until > now.mono || n.peers[at].yield_until > now.mono { return }
-    if n.peers[at].pending != NONE
+    // 0 stands for "try again now", also on a machine whose clock has only just started.
+    if n.peers[at].pending != NONE && n.peers[at].pending_sent != 0
         && n.peers[at].pending_sent + patience(n.peers[at].tries) + n.peers[at].pending_jitter > now.mono { return }
     // Trouble of a minute ago says nothing about now.
     if n.peers[at].pending_sent + 60 * SECOND < now.mono { n.peers[at].tries = 0 }

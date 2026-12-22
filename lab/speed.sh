@@ -31,3 +31,4 @@ for w in bare wireguard plexus; do
     {t[NR] = $1; r[NR] = $2} END {printf "%-10s %6d Mbit/s median (%d to %d)   ping %s ms\n", w, t[int((NR + 1) / 2)], t[1], t[NR], r[int((NR + 1) / 2)]}'
 done
 echo "load $(cut -d' ' -f1-3 /proc/loadavg)"
+complete

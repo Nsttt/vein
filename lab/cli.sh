@@ -283,3 +283,4 @@ check "and does not outlive one that stops" sh -c '[ -n "$1" ] && ! kill -0 "$1"
 in_ns root ip link set eth0 down; stop bob; node bob --root "$ROOT"
 check "with the root gone, a restarted node keeps its interfaces" wait_for 5 has_ip bob plx0
 expect "and says no root answers" 0 "roots up  0 of 1" bob status
+complete

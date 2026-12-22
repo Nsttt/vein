@@ -457,8 +457,9 @@ priv fn load_up(mut n: Node, now: Now) fails { plexus.noise.Error } {
     }
 }
 
-test "a loaded node asks for a cookie, and the sender returns with it at once" {
-    let now = Now { mono: 60 * SECOND, wall: 1_700_000_000 * SECOND }
+/// `uptime` is where the clock stands. It counts from when the machine started, so it can be small.
+priv fn check_cookie_retry(uptime: u64) needs { std.test.Asserts } fails { plexus.noise.Error } {
+    let now = Now { mono: uptime, wall: 1_700_000_000 * SECOND }
     let root = lone_node(1, true, now)
     let client = lone_node(2, false, now)
     let at_root = Endpoint.v4(192, 0, 2, 1, 1)
@@ -482,6 +483,9 @@ test "a loaded node asks for a cookie, and the sender returns with it at once" {
     assert response.datagrams.len() == 1
     assert response.datagram(response.datagrams[0]).len == plexus.noise.RESPONSE_LEN
 }
+
+test "a loaded node asks for a cookie, and the sender returns with it at once" { check_cookie_retry(60 * SECOND)? }
+test "a cookie works at once on a machine that has just started" { check_cookie_retry(500 * MILLI)? }
 
 // ---- Paths ----
 
