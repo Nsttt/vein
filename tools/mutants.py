@@ -1,0 +1,231 @@
+"""The mutants `mutate.py` tries. `old` must occur exactly once in the file.
+
+`equivalent` says why no test can or should see the change. The script fails if a test sees it anyway.
+"""
+
+MUTANTS = []
+
+
+def mutant(id, file, what, old, new, equivalent=None):
+    m = {"id": id, "file": f"core/{file}.blood", "what": what, "old": old, "new": new}
+    if equivalent:
+        m["equivalent"] = equivalent
+    MUTANTS.append(m)
+
+
+# ---- engine: who is believed ----
+
+mutant("E01", "engine", "accept frames from non-members",
+       "let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }",
+       "let .Some(m) = n.networks[k].seats.get_cloned(i) else { push_frame(mut out, k.to_u32(), frame); return }")
+mutant("E02", "engine", "keep the seats of removed members",
+       "        n.networks[k].seats.clear()\n", "")
+mutant("E03", "engine", "skip the handshake timestamp check",
+       "if !(std.bytes.cmp(init.tai64n, n.peers[at].last_tai) is .Greater)\n        || (",
+       "if (")
+mutant("E04", "engine", "answer handshakes from strangers",
+       "if known is .None && !n.is_root && n.hosted.is_empty() {", "if false && known is .None {")
+mutant("E05", "engine", "accept a card for another session key",
+       "            if public.x != n.peers[at].x { return }\n", "")
+mutant("E06", "engine", "let any peer send NET_STATUS",
+       "    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n"
+       "    let .Some(k) = network_at(n, net) else { return }\n    if !(status is .Ok)",
+       "    let .Some(k) = network_at(n, net) else { return }\n    if !(status is .Ok)")
+mutant("E07", "engine", "let any peer send NET_CHUNK",
+       "    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n"
+       "    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()",
+       "    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()")
+mutant("E08", "engine", "accept a lower revision",
+       "    if !n.networks[k].config.is_empty() && c.revision <= n.networks[k].config[0].revision { return false }\n", "")
+mutant("E09", "engine", "fetch a revision we already have",
+       "if revision <= have {", "if revision < have {")
+mutant("E10", "engine", "accept the config of another network by the same controller",
+       "if c.id != net || c.revision != revision { return }", "if c.revision != revision { return }")
+mutant("E11", "engine", "skip the config hash",
+       "    if std.crypto.blake2s_256(done[0].bytes) != done[0].hash { return }\n", "")
+mutant("E12", "engine", "give the member list to anyone who asks",
+       "    if !n.hosted[h].is_member(who) { return }\n", "")
+mutant("E13", "engine", "believe UNREACHABLE from any peer",
+       "        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n",
+       "        .Unreachable { addr } => {\n")
+mutant("E14", "engine", "ignore UNREACHABLE",
+       "        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n",
+       "        .Unreachable { addr } => {\n            if n.peers[at].live { return }\n")
+mutant("E15", "engine", "accept RELAYED from any peer",
+       "if !n.peers[at].root || !(route is .Direct(_)) { return }", "if !(route is .Direct(_)) { return }")
+mutant("E16", "engine", "relay for others without being a root",
+       "        .Relay { dst, packet } => {\n            if !n.is_root { return }\n",
+       "        .Relay { dst, packet } => {\n")
+mutant("E17", "engine", "take endpoints from peers that share no network",
+       "        .Endpoints { raw } => {\n            if !n.peers[at].shared { return }\n",
+       "        .Endpoints { raw } => {\n")
+mutant("E18", "engine", "probe multicast and loopback addresses",
+       "if !may_probe(e) || is_overlay", "if is_overlay")
+mutant("E19", "engine", "probe addresses inside our own network",
+       "|| is_overlay(n, e) ||", "||")
+
+# ---- engine: sessions, paths and time ----
+
+mutant("E20", "engine", "never rekey with a member",
+       "if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {", "if false {")
+mutant("E21", "engine", "never rekey with a root",
+       "    if session { start_handshake(mut n, i, now, mut out) }\n", "    let _ = session\n")
+mutant("E22", "engine", "never send a keepalive",
+       "if n.peers[at].owed != 0 && ", "if false && ")
+mutant("E23", "engine", "never notice a silent peer",
+       "if n.peers[at].unanswered != 0 && n.peers[at].unanswered + DEAD_AFTER < t {", "if false {")
+mutant("E24", "engine", "drop what is sent while a handshake runs",
+       "if n.peers[at].waiting.len() < MAX_QUEUE {", "if false {")
+mutant("E25", "engine", "never ask for a cookie under load",
+       "if n.handshakes <= CALM_HANDSHAKES { return true }", "if n.handshakes > 0 { return true }")
+mutant("E26", "engine", "do not retry at once when a cookie arrives",
+       "        // Try again at once, now with a cookie.\n        n.peers[at].pending_sent = 0\n", "        {}\n")
+mutant("E27", "engine", "never expire a direct path",
+       "p.direct is .Some(_) && p.direct_ack + DIRECT_TTL > now", "p.direct is .Some(_) && p.direct_ack <= now")
+mutant("E28", "engine", "send on a direct path that has expired",
+       "if p.direct is .Some(e) && p.direct_ack + ttl > now {", "if p.direct is .Some(e) && ttl > 0 {")
+mutant("E29", "engine", "leave a path for one that is no faster",
+       "if rtt + rtt / 4 >= n.peers[at].rtt { return }", "{}")
+mutant("E30", "engine", "a root keeps the first address of a client",
+       "            if n.is_root && !n.peers[at].root {\n                n.peers[at].direct = .Some(from)",
+       "            if n.is_root && !n.peers[at].root {\n"
+       "                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }")
+mutant("E31", "engine", "never ask again for a lost config chunk",
+       "if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }", "if asked != 0 { continue }")
+mutant("E32", "engine", "send unknown unicast to every member, not to bridges",
+       "if plan is .Bridges && !n.networks[k].config[0].members[m].bridge { continue }", "{}")
+mutant("E33", "engine", "forward broadcasts from wire to wire",
+       "    push_frame(mut out, k.to_u32(), frame)\n}",
+       "    push_frame(mut out, k.to_u32(), frame)\n"
+       "    if frame[0] & 1 == 0 { return }\n"
+       "    let again = std.bytes.Bytes.new()\n"
+       "    put_frame(mut again, tag, frame)\n"
+       "    for j in 0..n.networks[k].peers.len() {\n"
+       "        if j != m.to_u64() { send_frame(mut n, k, j.to_u32(), again, now, mut out) }\n"
+       "    }\n}")
+mutant("E34", "engine", "keep sessions with peers of a network we left",
+       "    settle_peers(mut n, now)\n}\n\n/// Loads a config",
+       "    let _ = now\n}\n\n/// Loads a config")
+mutant("E35", "engine", "evict members when the peer table is full",
+       "if n.peers[i].live && !is_needed(n.peers[i]) && ", "if n.peers[i].live && ")
+
+# ---- controller ----
+
+mutant("C01", "controller", "admit everyone to a closed network",
+       "    if !h.open { return .Pending }\n", "")
+mutant("C02", "controller", "assign an address outside the subnet",
+       "if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) {", "if v4_taken(h, v4) {")
+mutant("C03", "controller", "assign one address twice",
+       "if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) {", "if !usable_v4(h.v4_net, h.v4_prefix, v4) {")
+mutant("C04", "controller", "keep removed members in the signed list",
+       "if a.authorized { members.push(", "if a.v4 != 0 || a.authorized { members.push(")
+mutant("C05", "controller", "give the config to applicants who are not authorized",
+       "if seat is .Some(i) { h.applicants[i].authorized } else { false }", "seat is .Some(_)")
+mutant("C06", "controller", "keep any number of applicants",
+       "    if h.applicants.len() >= MAX_APPLICANTS { return .Denied }\n", "")
+mutant("C07", "controller", "publish a change under the same revision",
+       "    h.revision += 1\n", "    if h.revision == 0 { h.revision = 1 }\n")
+
+# ---- l2 ----
+
+mutant("L01", "l2", "let members use any source MAC",
+       ".None => if !bridge { return .Some(.SpoofedSource) },", ".None => {},")
+mutant("L02", "l2", "let a bridge use a member's MAC",
+       ".Some(o) => if o != from {", ".Some(o) => if o != from && !bridge {")
+mutant("L03", "l2", "deliver frames meant for someone else",
+       "if !s.peers[me.to_u64()].bridge || find(s.macs, 0, to).is_some() { return .Some(.NoRoute) }", "{}")
+mutant("L04", "l2", "do not limit broadcasts from the wire",
+       "if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }", "{}")
+mutant("L05", "l2", "skip the rules on frames from the wire",
+       "if !allowed(c.rules, frame) { return .Some(.Rule) }", "{}")
+mutant("L06", "l2", "never forget a MAC behind a bridge",
+       "        if since(now, x.seen) >= MAX_AGE {\n", "        if since(now, x.seen) == std.u64.MAX {\n")
+mutant("L07", "l2", "answer ARP for our own address",
+       "    if member == me { return .None }\n", "    let _ = me\n")
+
+# ---- rules ----
+
+mutant("R01", "rules", "let through packets that hide a field a rule names",
+       ".Unknown => return false,", ".Unknown => {},")
+mutant("R02", "rules", "match syn on SYN+ACK too",
+       "p.flags & 0x12 != 0x02", "p.flags & 0x02 != 0x02")
+mutant("R03", "rules", "leave out the last port of a range",
+       "p.dport > r.dport_hi", "p.dport >= r.dport_hi")
+mutant("R04", "rules", "match an IPv4 range on a mapped IPv6 address",
+       "|| is_v4(c) != (family == 4) {", "|| (family == 4 && !is_v4(c)) {")
+
+# ---- session ----
+
+mutant("S01", "session", "mark a replay counter before the tag is checked",
+       "|| !s.window.fresh(counter) {", "|| !s.window.accept(counter) {")
+mutant("S02", "session", "accept replays",
+       "|| !s.window.fresh(counter) {", "{")
+mutant("S03", "session", "never expire a session by age",
+       "s.sent >= COUNTER_LIMIT || age(s, now) >= REJECT_AFTER", "s.sent >= COUNTER_LIMIT || now == std.u64.MAX")
+mutant("S04", "session", "both sides ask to rekey",
+       "(s.initiator && age(s, now) >= REKEY_AFTER)", "age(s, now) >= REKEY_AFTER")
+mutant("S05", "session", "a window one counter too wide",
+       "if last - counter > reach {", "if last - counter > reach + 1 {")
+
+# ---- noise ----
+
+mutant("N01", "noise", "compare mac1 in variable time",
+       "std.crypto.ct_eq_fixed(mac(key, message[0..end], b\"\"), message[end..end + 16])",
+       "std.slice.eq(mac(key, message[0..end], b\"\"), message[end..end + 16])",
+       equivalent="Equivalent: the result is the same and only the time differs, which these tests do not measure.")
+mutant("N02", "noise", "skip mac1 on an initiation",
+       "    check_shape(message, 1, INITIATION_LEN)?\n"
+       "    if !mac1_matches(message, hash2(LABEL_MAC1, local.public)) { fail .Mac }\n",
+       "    check_shape(message, 1, INITIATION_LEN)?\n")
+mutant("N03", "noise", "a cookie is good from any port",
+       "    mac(g.secret, from.ip, port)\n", "    let _ = port\n    mac(g.secret, from.ip, b\"\")\n")
+mutant("N04", "noise", "accept a cookie reply twice",
+       "    j.held = true\n    j.awaiting = false\n", "    j.held = true\n")
+mutant("N05", "noise", "leave the chaining key in a wiped handshake",
+       "    std.mem.volatile_zero(mut h.chain)\n", "")
+mutant("N06", "noise", "the cookie secret never changes",
+       "        d.fill(mut g.secret)\n        g.born = now\n", "        g.born = now\n        let _ = d\n")
+
+# ---- wire ----
+
+mutant("W01", "wire", "accept padding that is not zero",
+       "    for b in plain[end..] { if b != 0 { return .None } }\n", "")
+mutant("W02", "wire", "accept bytes after the last field",
+       "    if r.remaining() != 0 { return .None }\n    .Some(m)", "    .Some(m)")
+mutant("W03", "wire", "accept more than 16 endpoints",
+       "if count > MAX_ENDPOINTS || ", "if ")
+
+# ---- netconf ----
+
+mutant("F01", "netconf", "skip the controller's signature",
+       "    if !controller.verify(CONFIG_CONTEXT, signed[..end], signed[end..]) { fail .Value }\n", "")
+mutant("F02", "netconf", "let any controller sign for a network",
+       "    if c.id.controller != controller.addr() { fail .Value }\n", "")
+mutant("F03", "netconf", "accept two members with one MAC",
+       "|| repeats(mut macs) ||", "||")
+mutant("F04", "netconf", "accept a member address outside the subnet",
+       "if c.v4_net == 0 || (m.v4 & ~hosts) != c.v4_net { fail .Value }", "if c.v4_net == 0 { fail .Value }")
+mutant("F05", "netconf", "accept two spellings of one X25519 key",
+       "        if !x_canonical(m.key.x) { fail .Value }\n", "")
+
+# ---- the simulated internet ----
+
+mutant("M01", "sim", "a symmetric NAT maps like a cone",
+       "let symmetric = w.gateways[g].kind is .Symmetric", "let symmetric = false")
+mutant("M02", "sim", "a NAT lets in everything",
+       "return if admitted { .Some(m.inside) } else { .None }", "return if admitted || m.used > 0 { .Some(m.inside) } else { .None }")
+mutant("M03", "sim", "a port-restricted NAT filters by address only",
+       "            .AddressRestricted => m.contacts.any({ c => c.ip == from.ip })\n"
+       "            .PortRestricted | .Symmetric => m.contacts.contains(from)",
+       "            .AddressRestricted | .PortRestricted => m.contacts.any({ c => c.ip == from.ip })\n"
+       "            .Symmetric => m.contacts.contains(from)")
+mutant("M04", "sim", "an address-restricted NAT filters by port too",
+       "            .AddressRestricted => m.contacts.any({ c => c.ip == from.ip })\n"
+       "            .PortRestricted | .Symmetric => m.contacts.contains(from)",
+       "            .AddressRestricted | .PortRestricted | .Symmetric => m.contacts.contains(from)")
+mutant("M05", "sim", "an expired NAT mapping still lets packets in",
+       "if m.port != port || m.used + MAPPING_TTL <= w.now { continue }", "if m.port != port { continue }")
+mutant("M06", "sim", "nothing is ever lost",
+       "    if chance(mut w, w.loss) {\n", "    if chance(mut w, w.loss) && w.now == 0 {\n")
+mutant("M07", "sim", "a full cone NAT filters by address",
+       "            .Open | .FullCone => true\n", "            .Open | .FullCone => m.contacts.any({ c => c.ip == from.ip })\n")
