@@ -92,6 +92,10 @@ other members can add anyone.
          | member_count u16be | members
     member = x[32] | ed[32] | v4 u32be (0: none) | flags u8 (bit 0: bridge) | name_len u8 | name
 
+A new revision is one more than the last, or the controller's clock in Unix milliseconds if that is higher. So
+revisions keep rising even when a controller loses its saved state or gets an old copy of it back. The controller
+saves a change to the disk before it tells anyone.
+
 Limits: 1024 members, 256 rules, names of at most 63 bytes of UTF-8. Decoding is strict: unknown flags, duplicate
 members or IPs, trailing bytes and out-of-range values are refused.
 
@@ -105,6 +109,10 @@ members or IPs, trailing bytes and out-of-range values are refused.
 - Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
 - Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
+
+The node sets the interface up: the derived MAC, the MTU, the two addresses, and `accept_ra` off. With `accept_ra`
+on, as Linux has it by default, a router advertisement from any member would give every other member an address and
+a default route through it. If the setting cannot be turned off, the interface stays down.
 
 Rule text, one rule per line, `#` starts a comment:
 
@@ -260,12 +268,28 @@ module, with tests beside it in `*_tests.blood`.
 
     pub linear struct Tap;  Tap.open(name: str) -> Tap; Tap.read(t, mut buf: [u8]) -> Option<u64>  // .None: nothing ready
     Tap.write(t, frame: [u8]) -> bool; Tap.fd(t) -> i32; Tap.close(move t)
-    pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])
+    pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])   // and accept_ra off
     pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
     // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
     Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> plexus.Endpoint
     Udp.queue(mut u, to: plexus.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
     Udp.local_port(u) -> u16; Udp.fd(u) -> i32; Udp.close(move u)
+
+### The rest of node/, `namespace plexusd`
+
+- `main.blood` reads the command line. The exit status is 0 for done, 1 for failed and 2 for wrong usage.
+- `command.blood` runs the commands. It checks the words of a request again, since any process of the same user can
+  write to the control socket. A change to a hosted network is saved before members hear of it, and taken back if it
+  cannot be saved.
+- `daemon.blood` is the event loop: one thread, and nothing in it waits for a client or a DNS
+  server. (It does wait for `ip`, and for the disk when a network changes.) The control socket takes one line of JSON, `{"words":[...],"json":bool}`, and answers
+  `{"code":N,"text":"..."}`. It serves root and the user that runs the node.
+- `roots.blood` looks up roots by name, in a second copy of the program because the system resolver blocks. A name
+  that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
+- `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
+  into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
+  skipped.
+- `links.blood` gives each joined network an interface name, which it keeps until it is left.
 
 ## 8. House rules
 

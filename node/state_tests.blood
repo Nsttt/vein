@@ -1,0 +1,185 @@
+namespace plexusd
+
+priv fn identity(b: u8) -> plexus.Identity {
+    let secret: [u8; 64] = [b; 64]
+    plexus.Identity.from_secret(mut secret)
+}
+
+priv fn node(b: u8) -> plexus.Node {
+    plexus.Node.new(identity(b), plexus.Drbg.new(mut [b; 32]), false, plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 })
+}
+
+priv fn mode_of(path: str) -> u32 needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.open(path, std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move fd)
+    std.sys.stat_mode(fd.fstat()?).to_u32() & 511
+}
+
+test "RootLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest" {
+    let key = identity(1).public.text()
+    let a = RootLine.parse("$key@root.example:9797")?
+    assert a.host == "root.example" && a.port == 9797 && a.key == identity(1).public
+    let b = RootLine.parse("$key@[2001:db8::1]:1")?
+    assert b.host == "2001:db8::1" && b.port == 1
+    assert RootLine.parse("$key@10.0.0.1:65535")?.host == "10.0.0.1"
+    for bad in ["", "@", ":", "@:", "$key", "$key@", "$key@host", "$key@:1", "$key@host:", "$key@host:0", "$key@host:65536",
+        "$key@host:x", "$key@[]:1", "$key@[:1", "$key@]:1", "x@host:1", "@host:1", "é@é:1"] {
+        assert (try RootLine.parse(bad)).is_err()
+    }
+}
+
+test "open_dir makes the directory private and leaves a shared one alone" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        // 0700 is 448, 0755 is 493.
+        let new = t.join("a/b/state")?
+        open_dir(new)?
+        assert mode_of(new)? == 448
+        let empty = t.join("empty")?
+        std.os.mkdir(empty, 493)?
+        open_dir(empty)?
+        assert mode_of(empty)? == 448
+        let shared_dir = t.join("shared")?
+        std.os.mkdir(shared_dir, 493)?
+        std.sys.write_text(std.path.join(shared_dir, "file"), "x")?
+        assert (try open_dir(shared_dir)).is_err()
+        assert mode_of(shared_dir)? == 493
+    }
+}
+
+test "lock_dir lets one holder in at a time" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        let first = lock_dir(t.path())?
+        let second: Option<str> = try {
+            let fd = lock_dir(t.path())?
+            std.os.close_quiet(move fd)
+            .None
+        } catch { e => .Some(e.message) }
+        std.os.close_quiet(move first)
+        assert second == .Some("another node is already running in ${t.path()}")
+        let third = lock_dir(t.path())?
+        std.os.close_quiet(move third)
+    }
+}
+
+test "load_identity makes one secret, keeps it, and refuses a damaged file" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        let first = load_identity(t.path())?
+        assert load_identity(t.path())?.public == first.public
+        // 0600 is 384.
+        let path = t.join("identity")?
+        assert mode_of(path)? == 384
+        assert !std.sys.Fs.exists("$path.new")?
+        let digits = std.enc.hex_str(Vec.filled(64, 7u8))
+        for bad in ["", "00", "${digits}0", digits.replace("0707", "0g07")] {
+            std.sys.write_text(path, bad)?
+            assert (try load_identity(t.path())).is_err()
+        }
+        std.sys.write_text(path, "$digits\n")?
+        assert load_identity(t.path())?.public == identity(7).public
+    }
+}
+
+test "load_roots skips comments and names the bad line" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert load_roots(t.path())?.is_empty()
+        let key = identity(1).public.text()
+        std.sys.write_text(t.join("roots")?, "# mine\n\n  $key@a.example:1  \n$key@b.example:2\n")?
+        let list = load_roots(t.path())?
+        assert list.len() == 2 && list[0].host == "a.example" && list[1].port == 2
+        std.sys.write_text(t.join("roots")?, "# mine\nnonsense\n")?
+        let said: str = try { let _ = load_roots(t.path())?; "" } catch { StateError { message } => message }
+        assert said == "${t.join("roots")?}, line 2: \"nonsense\" is not KEY@HOST:PORT"
+    }
+}
+
+test "networks come back as they were saved" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        let now = plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let n = node(1)
+        let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
+        n.hosted[0].rules = plexus.l2.parse_rules("drop tcp dport 23\naccept arp")?
+        assert n.hosted[0].admit(identity(2).public, n.identity, now.wall) == .Pending
+        n.hosted[0].authorize(identity(2).public.addr(), 0x0a4d_0005, n.identity, now.wall)?
+        n.hosted[0].set_member(identity(2).public.addr(), true, "é \"b\"", n.identity, now.wall)?
+        assert n.hosted[0].admit(identity(3).public, n.identity, now.wall) == .Pending
+        save_hosted(t.path(), n.hosted[0])?
+        let elsewhere = plexus.NetId { controller: identity(9).public.addr(), number: 7 }
+        save_joined(t.path(), n, id, "plx4")?
+        save_joined(t.path(), n, elsewhere, "plx0")?
+
+        let back = node(1)
+        let out = plexus.Outbox.new()
+        let links = load_networks(t.path(), mut back, now, mut out)?
+        assert back.hosted.len() == 1 && links.len() == 2
+        let h = back.hosted[0]
+        assert h.id == id && h.name == "lab" && !h.open && h.v4_net == 0x0a4d_0000 && h.v4_prefix == 24
+        assert h.revision == n.hosted[0].revision && h.signed == n.hosted[0].signed && h.hash == n.hosted[0].hash
+        assert h.rules == n.hosted[0].rules && h.applicants.len() == 2
+        assert h.applicants[0].key == identity(2).public && h.applicants[0].v4 == 0x0a4d_0005
+        assert h.applicants[0].bridge && h.applicants[0].authorized && h.applicants[0].name == "é \"b\""
+        assert h.applicants[1].key == identity(3).public && !h.applicants[1].authorized
+        assert links[link_at(links, id) ?? 9].name == "plx4" && links[link_at(links, elsewhere) ?? 9].name == "plx0"
+        assert mode_of(t.join("hosted")?)? == 448 && mode_of(t.join("hosted/$id.json")?)? == 384
+
+        forget(t.path(), "networks", elsewhere)?
+        forget(t.path(), "networks", elsewhere)?
+        let third = node(1)
+        assert load_networks(t.path(), mut third, now, mut out)?.len() == 1
+        // Another identity cannot sign for this network, so it must not try.
+        let stranger = node(2)
+        assert (try load_networks(t.path(), mut stranger, now, mut out)).is_err()
+    }
+}
+
+test "a damaged joined network is skipped, a damaged hosted one stops the start" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("plexus")?
+        defer std.test.TempDir.close_quiet(move t)
+        let now = plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let n = node(1)
+        let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
+        save_joined(t.path(), n, id, "plx0")?
+        save_hosted(t.path(), n.hosted[0])?
+        let out = plexus.Outbox.new()
+        std.sys.write_text(t.join("networks/$id.json")?, "{\"id\":\"")?
+        let a = node(1)
+        assert load_networks(t.path(), mut a, now, mut out)?.is_empty() && a.hosted.len() == 1
+        let good = std.sys.Fs.read_text(t.join("hosted/$id.json")?)?
+        let revision = n.hosted[0].revision
+        let half: view str = good[..good.len() / 2]
+        for bad in ["", "{}", half.to_owned(), good.replace("\"revision\":$revision", "\"revision\":${revision + 1}"),
+            good.replace("\"signed\":\"01", "\"signed\":\"02")] {
+            std.sys.write_text(t.join("hosted/$id.json")?, bad)?
+            let b = node(1)
+            assert (try load_networks(t.path(), mut b, now, mut out)).is_err()
+        }
+    }
+}
+
+test "a revision never falls, whatever the clock does" {
+    let me = identity(1)
+    let h = plexus.Hosted.new(plexus.NetId { controller: me.public.addr(), number: 1 }, "lab", 0x0a4d_0000, 24, false)?
+    let last: u64 = 0
+    // Forward, the same moment twice, back to 1970, and forward again, in nanoseconds.
+    for wall in [1_800_000_000_000_000_000u64, 1_800_000_000_000_000_000, 0, 1_800_000_001_000_000_000] {
+        h.publish(me, wall)
+        assert h.revision > last
+        assert plexus.open_config(h.signed, me.public)?.revision == h.revision
+        last = h.revision
+    }
+    // Restored from a copy made before those changes, one change passes them all.
+    let old = plexus.Hosted.new(h.id, "lab", 0x0a4d_0000, 24, false)?
+    old.revision = 3
+    old.publish(me, 1_800_000_002_000_000_000)
+    assert old.revision > last
+}

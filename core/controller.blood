@@ -94,7 +94,9 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
 
 /// Signs the current state under the next revision. Every change to a network ends here.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) {
-    h.revision += 1
+    // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
+    // ignore a revision below the one they have.
+    h.revision = std.num.max(h.revision + 1, wall / MILLI)
     let members: Vec<Member> = []
     for a in h.applicants {
         if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
