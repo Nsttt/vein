@@ -111,6 +111,12 @@ expect "networks says so" 0 "waiting for authorization" alice networks
 plexus_in ctl net allow lab "$(address_of alice)" >/dev/null
 check "and comes back with its address" wait_for 5 in_ns alice ip -4 addr show dev plx0 to 10.77.0.1 up
 
+echo "--- Many changes"
+BOB=$(address_of bob); cp "$STATE/ctl/hosted/$NET.json" "$STATE/old.json"
+# A change per call, more than one a second.
+for k in $(seq 30); do plexus_in ctl net name lab "$BOB" "bob$k" >/dev/null; done
+check "alice follows thirty quick changes" wait_for 5 up_to_date alice
+
 echo "--- Router advertisements"
 cat >"$STATE/ra.py" <<'P'
 # One router advertisement: prefix 2001:db8:bad::/64 for addresses, router lifetime 1800 s.
@@ -219,10 +225,6 @@ wait $HOARD; prlimit --pid "$PID_ctl" --nofile=1024:1024
 check "and it listens again" wait_for 7 plexus_in ctl status
 
 echo "--- Crashes of the controller"
-BOB=$(address_of bob); cp "$STATE/ctl/hosted/$NET.json" "$STATE/old.json"
-# A change per call, more than one a second.
-for k in $(seq 30); do plexus_in ctl net name lab "$BOB" "bob$k" >/dev/null; done
-check "alice follows thirty quick changes" wait_for 60 up_to_date alice
 before=$(revision); worst=ok
 for i in 1 2 3 4 5 6; do
   (for k in 1 2 3 4 5 6 7 8; do plexus_in ctl net name lab "$BOB" "bob$i$k" >/dev/null 2>&1; done) & CHANGER=$!
@@ -235,7 +237,8 @@ check "killed during changes, its revision never goes back" same "$worst" ok
 stop ctl; cp "$STATE/old.json" "$STATE/ctl/hosted/$NET.json"; node ctl --root "$ROOT"; wait_for 5 plexus_in ctl status
 check "an old backup is behind the members" [ "$(revision)" -lt "$(seen_revision alice)" ]
 plexus_in ctl net name lab "$BOB" robert >/dev/null
-check "and they follow it after one change" wait_for 60 up_to_date alice
+# Alice has to notice that her session is dead, open a new one, and reach her next poll.
+check "and they follow it after one change" wait_for 90 up_to_date alice
 mkdir "$STATE/full"; mount -t tmpfs -o size=128k,mode=700 none "$STATE/full"; public full 9; node full --root "$ROOT"
 wait_for 5 plexus_in full status; plexus_in full net new tiny 10.5.0.0/24 >/dev/null
 dd if=/dev/zero of="$STATE/full/fill" bs=1k 2>/dev/null
@@ -270,6 +273,13 @@ check "it says the name does not resolve" wait_for 5 grep -q 'cannot find root r
 expect "networks says what it waits for" 0 "looking for the controller" late networks
 echo '198.51.100.1 root.lab' >>"/etc/netns/$(ns late)/hosts"
 check "the name resolves later and the network comes up" wait_for 20 has_ip late plx0
+sed -i '/root.lab/d' "/etc/netns/$(ns late)/hosts"; stop late; node late --root "${ROOT%@*}@root.lab:9797"
+looking() { CHILD=$(pgrep -P "$PID_late"); }
+check "a lookup runs in a second copy" wait_for 3 looking
+stop late KILL; node late --root "${ROOT%@*}@root.lab:9797"
+check "which does not hold the directory of a killed node" wait_for 1 plexus_in late status
+wait_for 12 looking; stop late
+check "and does not outlive one that stops" sh -c '[ -n "$1" ] && ! kill -0 "$1"' _ "$CHILD"
 in_ns root ip link set eth0 down; stop bob; node bob --root "$ROOT"
 check "with the root gone, a restarted node keeps its interfaces" wait_for 5 has_ip bob plx0
 expect "and says no root answers" 0 "roots up  0 of 1" bob status
