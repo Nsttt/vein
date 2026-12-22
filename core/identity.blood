@@ -81,14 +81,22 @@ pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -
     std.crypto.ed25519_verify_bytes(p.ed, signed_bytes(context, message), signature) is .Valid
 }
 
-/// The keys in a card, once its length and signature check out.
+/// The keys in a card, once its length, the encoding of `x` and the signature check out.
 pub fn read_card(card: [u8]) -> Public fails { BadInput } {
     if card.len() != CARD_LEN { fail .Length }
     let keys: [u8; 64] = [0; 64]
     std.slice.copy_from(mut keys, card[0..64])
     let p = Public.from_octets(keys)
-    if !p.verify(CARD_CONTEXT, keys, card[64..128]) { fail .Value }
+    if !x_canonical(p.x) || !p.verify(CARD_CONTEXT, keys, card[64..128]) { fail .Value }
     p
+}
+
+/// Whether `x` is below 2^255 - 19. X25519 reduces anything else, so a second spelling of a key would
+/// have its own address and pass for another node.
+priv fn x_canonical(x: [u8; 32]) -> bool {
+    if x[31] != 0x7f { return x[31] < 0x7f }
+    for i in 1..31u64 { if x[i] != 0xff { return true } }
+    x[0] < 0xed
 }
 
 /// Both keys as 103 base32 digits.
