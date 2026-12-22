@@ -1,0 +1,165 @@
+/// The controller side of a network: who is in, which addresses they hold, and the signed blob that says so.
+/// Any node can host networks. The ids it hands out start with its own address.
+namespace plexus
+
+/// Someone who asked to join, authorized or not.
+pub struct Applicant {
+    pub key: Public
+    pub addr: Addr
+    pub name: str
+    pub v4: u32
+    pub bridge: bool
+    pub authorized: bool
+    pub asked_at: u64
+}
+
+/// One network this node controls.
+pub struct Hosted {
+    pub id: NetId
+    pub name: str
+    /// Admit anyone who asks.
+    pub open: bool
+    pub mtu: u16
+    pub v4_net: u32
+    pub v4_prefix: u8
+    pub rules: Vec<Rule>
+    pub applicants: Vec<Applicant>
+    pub revision: u64
+    pub signed: Vec<u8>
+    pub hash: [u8; 32]
+}
+
+@derive(Copy, Eq, Show)
+pub enum HostError {
+    NoNetwork
+    NoMember
+    Full
+    /// Outside the subnet, reserved, or already held by someone else.
+    BadAddress
+    BadSettings
+    TooManyRules
+}
+
+/// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
+/// list needs a ceiling.
+pub const MAX_APPLICANTS: u64 = 2048
+pub const CHUNK: u64 = 1024
+
+priv fn mask_of(prefix: u8) -> u32 {
+    if prefix == 0 { 0 } else { 0xffff_ffffu32 << (32 - prefix.to_u32()) }
+}
+
+/// Whether `ip` can belong to a member of `net`/`prefix`.
+pub fn usable_v4(net: u32, prefix: u8, ip: u32) -> bool {
+    let mask = mask_of(prefix)
+    if ip == 0 || ip & mask != net & mask { return false }
+    prefix >= 31 || (ip & ~mask != 0 && ip & ~mask != ~mask)
+}
+
+pub fn Hosted.new(id: NetId, name: str, v4_net: u32, v4_prefix: u8, open: bool) -> Hosted fails { HostError } {
+    if v4_prefix < 8 || v4_prefix > 30 || name.len() > 63 { fail .BadSettings }
+    Hosted {
+        id, name: name.clone(), open, mtu: DEFAULT_MTU,
+        v4_net: v4_net & mask_of(v4_prefix), v4_prefix,
+        rules: [], applicants: [], revision: 0, signed: [], hash: [0; 32],
+    }
+}
+
+priv fn seat_of(h: Hosted, who: Public) -> Option<u64> {
+    for i in 0..h.applicants.len() { if h.applicants[i].key == who { return .Some(i) } }
+    .None
+}
+
+fn Hosted.find(h: Hosted, who: Addr) -> Option<u64> {
+    for i in 0..h.applicants.len() { if h.applicants[i].addr == who { return .Some(i) } }
+    .None
+}
+
+priv fn v4_taken(h: Hosted, ip: u32) -> bool {
+    h.applicants.any({ a => a.v4 == ip })
+}
+
+/// The lowest free address. Addresses stay with a member that is deauthorized, so letting it back
+/// in does not renumber it.
+priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
+    let mask = mask_of(h.v4_prefix)
+    let last = h.v4_net | ~mask
+    let ip = h.v4_net + 1
+    while ip < last {
+        if !v4_taken(h, ip) { return ip }
+        ip += 1
+    }
+    fail .Full
+}
+
+/// Signs the current state under the next revision. Every change to a network ends here.
+pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) {
+    h.revision += 1
+    let members: Vec<Member> = []
+    for a in h.applicants {
+        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
+    }
+    let c = NetConfig {
+        id: h.id, revision: h.revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
+        v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
+    }
+    h.signed = c.sign(by)
+    h.hash = std.crypto.blake2s_256(h.signed)
+}
+
+/// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
+pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    let count: u64 = 0
+    for a in h.applicants { if a.authorized { count += 1 } }
+    if !h.applicants[i].authorized && count >= MAX_MEMBERS { fail .Full }
+    if v4 != 0 && v4 != h.applicants[i].v4 {
+        if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
+        h.applicants[i].v4 = v4
+    } else if h.applicants[i].v4 == 0 {
+        h.applicants[i].v4 = next_v4(h)?
+    }
+    h.applicants[i].authorized = true
+    h.publish(by, wall)
+}
+
+pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    h.applicants[i].authorized = false
+    h.publish(by, wall)
+}
+
+/// Changes what a member may do or is called.
+pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    if name.len() > 63 { fail .BadSettings }
+    h.applicants[i].bridge = bridge
+    h.applicants[i].name = name.clone()
+    h.publish(by, wall)
+}
+
+pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall: u64) fails { HostError } {
+    if rules.len() > 256 { fail .TooManyRules }
+    h.rules = move rules
+    h.publish(by, wall)
+}
+
+/// Records that `who` asked to join and says where they stand.
+pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetState {
+    let seat = seat_of(h, who)
+    if seat is .Some(i) {
+        return if h.applicants[i].authorized { .Ok } else { .Pending }
+    }
+    // Two keys with one short address cannot both be managed by address, so the first one keeps it.
+    if h.find(who.addr()) is .Some(_) { return .Denied }
+    if h.applicants.len() >= MAX_APPLICANTS { return .Denied }
+    h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
+    if !h.open { return .Pending }
+    try { h.authorize(who.addr(), 0, by, wall)?; NetState.Ok } catch { _ => NetState.Denied }
+}
+
+/// Whether `who` may read this network's config.
+pub fn Hosted.is_member(h: Hosted, who: Public) -> bool {
+    let seat = seat_of(h, who)
+    if seat is .Some(i) { h.applicants[i].authorized } else { false }
+}
