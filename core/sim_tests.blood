@@ -215,10 +215,16 @@ test "a pair that opened sessions to each other at once falls silent afterwards"
 }
 
 /// How long after a move the pair is direct again, in steps of 200 ms, or 0 if it takes over a minute. `phase`
-/// shifts the move against the timers.
-fn rounds_until_direct_after_move(phase: u64) -> u64 {
+/// shifts the move against the timers, and `skew` sets the two members' timers that many ms apart.
+fn rounds_until_direct_after_move(phase: u64, skew: u64) -> u64 {
     let l = lab(17, [.PortRestricted, .PortRestricted])
     l.w.run(5 * plexus.SECOND)
+    chatter(mut l, 0, 1, 20, 1)
+    // A host that is asleep when its timer should fire fires it on waking.
+    let sleeper = l.members[1].to_u64()
+    l.w.hosts[sleeper].online = false
+    l.w.run(skew * plexus.MILLI)
+    l.w.hosts[sleeper].online = true
     chatter(mut l, 0, 1, 30 + phase, 1)
     let elsewhere = l.w.add_gateway(.PortRestricted)
     let mover = l.members[0]
@@ -235,9 +241,11 @@ fn rounds_until_direct_after_move(phase: u64) -> u64 {
 
 test "a member that changes networks is direct again soon after its old path dies" {
     for phase in [0u64, 20, 40, 60, 80] {
-        let rounds = rounds_until_direct_after_move(phase)
-        // The old path lives for 15 s. Then the new address has to be learned, told and punched.
-        if rounds == 0 || rounds > 85 { std.test.fail_msg("direct after ${rounds * 200} ms at phase $phase") }
+        for skew in [0u64, 1500, 3000, 4500] {
+            let rounds = rounds_until_direct_after_move(phase, skew)
+            // The old path lives for 15 s. Then the new address has to be learned, told and punched.
+            if rounds == 0 || rounds > 85 { std.test.fail_msg("direct after ${rounds * 200} ms at phase $phase, skew $skew") }
+        }
     }
 }
 

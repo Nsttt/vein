@@ -39,8 +39,8 @@ echo "      $(since "$START") s after the command"
 check "with the same IPv4, IPv6 and MAC" [ "$BEFORE" = "$(identity_of alice)" ]
 check "directly again" wait_for 10 path_is bob alice direct
 kill -INT "$OTHERS"; wait "$OTHERS"
-grep 'packet loss' "$STATE/others" | sed 's/^/      bob and carol, all along: /'
-check "bob and carol lost nothing meanwhile" grep -q ' 0% packet loss' "$STATE/others"
+check "bob and carol lost nothing meanwhile" unbroken "$STATE/others"
+sed 's/^/      /' "$STATE/last"
 
 # This time she cannot hear the controller, so she still believes she is a member.
 strand gw1

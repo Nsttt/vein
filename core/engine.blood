@@ -1343,6 +1343,9 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         n.peers[at].direct = .None
         if n.peers[at].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
         offer_endpoints(mut n, i, now, mut out)
+        // The peer may have told us its new address while we still trusted the old path, and will not say it again.
+        n.peers[at].punch_until = t + PUNCH_FOR
+        n.peers[at].next_probe = t
         // Perhaps we are the one who moved. The roots can tell.
         for r in n.roots { n.peers[r.to_u64()].next_probe = 0 }
     }

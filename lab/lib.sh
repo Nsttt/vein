@@ -188,6 +188,16 @@ network_says() { plexus_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut 
 # Passes when every ping of COMMAND had an answer. Shows the summary line.
 lossless() { "$@" >"$STATE/lossless"; grep 'packet loss' "$STATE/lossless"; grep -q ' 0% packet loss' "$STATE/lossless"; }
 
+# Whether a ping that was stopped with SIGINT had every answer. It counts the request that was still on its way
+# as lost, so look for holes in the sequence numbers, and forgive only the last two.
+unbroken() { # FILE
+  awk '/icmp_seq=/ { match($0, /icmp_seq=[0-9]+/); n = substr($0, RSTART + 9, RLENGTH - 9) + 0
+                     if (n > last + 1) { print "lost " last + 1 " to " n - 1 ", before " $1; bad = 1 }
+                     if (n > last) last = n }
+       /packets transmitted/ { sent = $1 }
+       END { print last " answered of " sent " sent"; exit bad || !last || sent - last > 2 }' "$1"
+}
+
 # The longest silence, in seconds, between replies in the output of `ping -D`, from the time FROM on.
 longest_gap() { # FILE FROM
   tr -d '[]' <"$1" | awk -v from="$2" '/ time=/ { if (last && $1 > from && $1 - last > gap) gap = $1 - last; last = $1 } END { printf "%.1f", gap }'

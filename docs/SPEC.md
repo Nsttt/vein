@@ -56,6 +56,9 @@ An empty plaintext is a WireGuard keepalive.
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 
+The side that did not open a session answers a HELLO, in the session the HELLO came in. Peers that open sessions
+to each other at once may each be using the other's, so answering in the current one could go on for ever.
+
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
 NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
 The frame tag is the first 4 bytes of `BLAKE2s-256("plexus tag v1" || netid)`.
@@ -74,7 +77,8 @@ To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, whi
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
 roots, and its local addresses), then both PROBE every candidate directly. A PROBE_ACK from an endpoint
 proves that path works both ways, and traffic moves to it. A direct path with no ack for 15 s is dropped and
-traffic falls back to the relay.
+traffic falls back to the relay. A node that drops a path probes its roots at once, since its own address may have
+changed, offers its ENDPOINTS again if it has, and punches at the last ones it was told.
 
 A node answers handshakes only from public keys it knows: configured roots, and members of its networks. Roots and
 controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.

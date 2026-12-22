@@ -26,8 +26,8 @@ check "with the root back, carol reaches dave again" wait_for 25 answered_since 
 echo "      $(since "$BACK") s after the root returned"
 stop_ping carol
 stop_ping alice
-grep 'packet loss' "$STATE/alice-bob" | sed 's/^/      alice and bob, all along: /'
-check "alice and bob lost nothing" grep -q ' 0% packet loss' "$STATE/alice-bob"
+check "alice and bob lost nothing all along" unbroken "$STATE/alice-bob"
+sed 's/^/      /' "$STATE/last"
 check "and are still direct" path_is alice bob direct
 
 # Both at once, to save time: they are different pairs.
