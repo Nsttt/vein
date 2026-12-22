@@ -7,7 +7,7 @@ priv const HELP: str = """
 plexus: a virtual Ethernet switch across the internet
 
 Run a node
-  plexus up [--root KEY@HOST:PORT]... [--port N] [--serve-root]
+  plexus up [--root KEY@HOST:PORT]... [--port N] [--serve-root] [--advertise IP:PORT]
   plexus id                          address, and the KEY others use to name this node as a root
 
 Use a running node
@@ -29,6 +29,7 @@ Control a network from the node that made it
 Options
   --dir DIR    where the node keeps its identity and networks (default $$PLEXUS_DIR or /var/lib/plexus)
   --port N     UDP port (default 9797, 0 picks one)
+  --advertise  a public address that reaches this node, for example through a port forward
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """
@@ -41,6 +42,18 @@ priv fn value_of(args: Vec<str>, mut i: u64) -> str fails { Usage } {
     i += 1
     if i >= args.len() { fail Usage { message: "${args[i - 1]} needs a value" } }
     args[i].clone()
+}
+
+priv fn parse_endpoint(text: str) -> Option<plexus.Endpoint> {
+    let read = try std.sys.SocketAddr.parse_bytes(text)
+    match read {
+        .Ok(.V4 { ip, port }) => {
+            let o = ip.octets()
+            .Some(plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port))
+        }
+        .Ok(.V6 { ip, port, .. }) => .Some(plexus.Endpoint { ip: ip.octets(), port })
+        .Err(_) => .None
+    }
 }
 
 pub fn main() -> u8 {
@@ -58,6 +71,7 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
     let port = DEFAULT_PORT
     let roots: Vec<RootLine> = []
     let is_root = false
+    let advertise: Vec<plexus.Endpoint> = []
     let json = false
     let words: Vec<str> = []
     let i: u64 = 0
@@ -70,6 +84,11 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
                 if port > 65535 { fail Usage { message: "\"$text\" is not a port" } }
             }
             "--root" => { roots.push(RootLine.parse(value_of(args, mut i)?)?) }
+            "--advertise" => {
+                let text = value_of(args, mut i)?
+                let .Some(at) = parse_endpoint(text) else { fail Usage { message: "\"$text\" is not IP:PORT" } }
+                advertise.push(at)
+            }
             "--serve-root" => { is_root = true }
             "--json" => { json = true }
             "--help" | "-h" => { words = ["help"]; break }
@@ -86,7 +105,7 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
     }
     if words[0] == "up" {
         roots.append_move(load_roots(dir)?)
-        return run(Options { dir, port: port.to_u16(), roots: move roots, is_root })
+        return run(Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise })
     }
     if words[0] == "id" {
         let me = load_identity(dir)?

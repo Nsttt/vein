@@ -6,6 +6,8 @@ pub struct Options {
     pub port: u16
     pub roots: Vec<RootLine>
     pub is_root: bool
+    /// Public addresses the operator says reach this node.
+    pub advertise: Vec<plexus.Endpoint>
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -55,12 +57,12 @@ priv fn resolve(host: str, port: u16) -> Option<plexus.Endpoint> needs { std.sys
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
 /// must not run through itself.
-priv fn local_endpoints(n: plexus.Node, port: u16) -> Vec<plexus.Endpoint> needs { std.sys.Net } {
+priv fn local_endpoints(n: plexus.Node, port: u16, advertise: Vec<plexus.Endpoint>) -> Vec<plexus.Endpoint> needs { std.sys.Net } {
     let ours: Vec<u32> = []
     for w in n.network_infos() {
         if n.config(w.number) is .Some(c) { for m in c.members { if m.key == n.identity.public { ours.push(m.v4) } } }
     }
-    let list: Vec<plexus.Endpoint> = []
+    let list = advertise.clone()
     let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
     for a in found {
         let o = a.octets()
@@ -121,7 +123,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     defer close_clients(move clients)
     let out = plexus.Outbox.new()
     load_networks(o.dir, mut n, read_clock(), mut out)?
-    n.set_local(local_endpoints(n, udp.local_port()))
+    n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
     log("address ${n.address()}, UDP port ${udp.local_port()}${if o.is_root { ", serving as a root" } else { "" }}")
     act(o.dir, mut n, mut udp, mut ports, mut poll, mut out)
 
@@ -135,7 +137,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
             next_tick = now.mono + TICK_NS
             if now.mono >= next_local {
                 next_local = now.mono + 30 * plexus.SECOND
-                n.set_local(local_endpoints(n, udp.local_port()))
+                n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
             }
             drop_stalled(mut clients, mut poll, now.mono)
             n.tick(now, mut out)
