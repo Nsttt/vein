@@ -1,0 +1,447 @@
+/// The virtual Ethernet switch of one network: where a frame goes, what it may claim to be, and
+/// the ARP and neighbour discovery answers a member never needs the wire for.
+namespace plexus.l2
+
+/// Why the switch dropped a frame.
+@derive(Copy, Eq, Show)
+pub enum DropReason {
+    /// Too short for an Ethernet header.
+    Runt
+    /// Longer than the network's MTU allows.
+    Oversize
+    /// The source MAC is not one the sender may use.
+    SpoofedSource
+    /// A flow rule said drop.
+    Rule
+    /// Over the broadcast and multicast limit.
+    Storm
+    /// A bridge handed back a frame that came from this network.
+    Loop
+    /// No member or bridge is behind the destination MAC.
+    NoRoute
+    /// This node or the sender is not in the member list.
+    NotMember
+}
+
+/// What to do with a frame from the TAP. `Bridges` and `Flood` never include this node.
+@derive(Copy, Eq, Show)
+pub enum Plan {
+    Drop(DropReason)
+    /// Write `reply` to the TAP. Nothing goes on the wire.
+    Answer
+    /// Send to one member, by index in the config.
+    Unicast(u32)
+    /// Send to every bridge member.
+    Bridges
+    /// Send to every member.
+    Flood
+}
+
+/// How long a MAC behind a bridge is remembered after its last frame.
+priv const MAX_AGE: u64 = 300 * plexus.SECOND
+/// MACs learned per network, shared out evenly between its bridges.
+priv const MAX_STATIONS: u64 = 4096
+/// Storm control: 1000 broadcast or multicast frames a second, in bursts of up to 2000.
+priv const FRAME_COST: u64 = plexus.MILLI
+priv const BURST: u64 = 2000 * FRAME_COST
+
+/// Nanoseconds from `then` to `now`, or 0 if the clock went back.
+priv fn since(now: u64, then: u64) -> u64 { if now > then { now - then } else { 0 } }
+
+/// A token bucket that counts credit in nanoseconds, so nothing is lost to rounding.
+@derive(Copy)
+priv struct Bucket {
+    credit: u64
+    at: u64
+}
+
+priv fn take(mut b: Bucket, now: u64) -> bool {
+    b.credit = std.num.min(BURST, b.credit + std.num.min(BURST, since(now, b.at)))
+    b.at = std.num.max(b.at, now)
+    if b.credit < FRAME_COST { return false }
+    b.credit -= FRAME_COST
+    true
+}
+
+/// A sorted table row: a MAC or IPv4 address in `lo`, or an IPv6 address in both words.
+///
+/// Sorted tables instead of hash tables: a lookup in a full table takes 13 steps whatever
+/// MACs an attacker picks, with no hash key to keep secret.
+@derive(Copy, Eq, Ord)
+priv struct Row {
+    hi: u64
+    lo: u64
+    member: u32
+}
+
+/// The first row at or after `(hi, lo)`. If two members ever collide, the one listed first wins.
+priv fn find(rows: Vec<Row>, hi: u64, lo: u64) -> Option<u32> {
+    let from: u64 = 0
+    let to = rows.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if rows[mid].hi < hi || (rows[mid].hi == hi && rows[mid].lo < lo) { from = mid + 1 } else { to = mid }
+    }
+    if from < rows.len() && rows[from].hi == hi && rows[from].lo == lo { .Some(rows[from].member) } else { .None }
+}
+
+@derive(Copy)
+priv struct Peer {
+    mac: u64
+    bridge: bool
+    /// How many learned MACs are behind this bridge.
+    stations: u64
+    storm: Bucket
+}
+
+/// A MAC learned behind bridge `member`.
+@derive(Copy)
+priv struct Station {
+    mac: u64
+    member: u32
+    seen: u64
+}
+
+/// The switch of one network on one node.
+pub struct Switch {
+    priv id: plexus.NetId
+    priv me: plexus.Addr
+    /// This node's index in the member list.
+    priv index: Option<u32>
+    priv peers: Vec<Peer>
+    priv macs: Vec<Row>
+    priv v4s: Vec<Row>
+    priv v6s: Vec<Row>
+    /// Sorted by MAC. Never holds a member's own MAC.
+    priv stations: Vec<Station>
+    /// Bridges other than this node.
+    priv bridges: u64
+    priv tap: Bucket
+    priv swept: u64
+}
+
+/// A switch that drops everything until `configure` gives it a member list.
+pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch {
+    Switch {
+        id,
+        me,
+        index: .None,
+        peers: [],
+        macs: [],
+        v4s: [],
+        v6s: [],
+        stations: [],
+        bridges: 0,
+        tap: Bucket { credit: BURST, at: 0 },
+        swept: 0,
+    }
+}
+
+/// Rebuilds the address tables from `c`. Learned MACs stay if their bridge is still a bridge and
+/// no member owns them now. Call it whenever the config changes, before passing `c` to anything else.
+pub fn Switch.configure(mut s: Switch, c: plexus.NetConfig, now: u64) {
+    let old_peers = std.mem.take(mut s.peers)
+    let old_v6s = std.mem.take(mut s.v6s)
+    let old_stations = std.mem.take(mut s.stations)
+    // From an old member index to the new one.
+    let moved: Vec<Option<u32>> = Vec.filled(old_peers.len(), .None)
+    s.macs.clear()
+    s.v4s.clear()
+    s.index = .None
+    s.bridges = 0
+    for i in 0..c.members.len() {
+        let member = i.to_u32()
+        let addr = c.members[i].key.addr()
+        let mac = s.id.mac(addr)
+        let v6 = s.id.v6(addr)
+        let hi = std.bytes.load_u64_be(v6, 0)
+        let lo = std.bytes.load_u64_be(v6, 8)
+        let storm = Bucket { credit: BURST, at: now }
+        if find(old_v6s, hi, lo) is .Some(old) {
+            moved[old.to_u64()] = .Some(member)
+            storm = old_peers[old.to_u64()].storm
+        }
+        s.peers.push(Peer { mac: mac_bits(mac.b, 0), bridge: c.members[i].bridge, stations: 0, storm })
+        s.macs.push(Row { hi: 0, lo: mac_bits(mac.b, 0), member })
+        s.v6s.push(Row { hi, lo, member })
+        if c.members[i].v4 != 0 { s.v4s.push(Row { hi: 0, lo: c.members[i].v4.to_u64(), member }) }
+        if addr == s.me {
+            s.index = .Some(member)
+        } else if c.members[i].bridge {
+            s.bridges += 1
+        }
+    }
+    s.macs.sort()
+    s.v4s.sort()
+    s.v6s.sort()
+    if s.bridges == 0 { return }
+    s.stations.reserve(MAX_STATIONS)
+    for old in old_stations {
+        let .Some(member) = moved[old.member.to_u64()] else { continue }
+        let i = member.to_u64()
+        if !s.peers[i].bridge || find(s.macs, 0, old.mac).is_some() { continue }
+        if since(now, old.seen) >= MAX_AGE || s.peers[i].stations >= MAX_STATIONS / s.bridges { continue }
+        s.peers[i].stations += 1
+        s.stations.push(Station { mac: old.mac, member, seen: old.seen })
+    }
+}
+
+/// Decides where a frame from the TAP goes. On `Answer`, `reply` holds the ARP or neighbour
+/// discovery answer; otherwise it is empty.
+pub fn Switch.outbound(
+    mut s: Switch,
+    c: plexus.NetConfig,
+    frame: [u8],
+    now: u64,
+    mut reply: std.bytes.Bytes,
+) -> Plan {
+    reply.clear()
+    let .Some(me) = s.index else { return .Drop(.NotMember) }
+    if bad_size(frame, c.mtu) is .Some(why) { return .Drop(why) }
+    sweep(mut s, now)
+    let to = mac_bits(frame, 0)
+    let from = mac_bits(frame, 6)
+    if from != s.peers[me.to_u64()].mac {
+        if !s.peers[me.to_u64()].bridge || !usable(from) { return .Drop(.SpoofedSource) }
+        // Another member's frame came back in through the bridged LAN.
+        if find(s.macs, 0, from).is_some() { return .Drop(.Loop) }
+        // The machine is on our side now, so stop sending its traffic to another bridge.
+        forget(mut s, from)
+    }
+    if answer(s, me, frame, mut reply) { return .Answer }
+    if !allowed(c.rules, frame) { return .Drop(.Rule) }
+    if is_group(to) { return if take(mut s.tap, now) { .Flood } else { .Drop(.Storm) } }
+    if find(s.macs, 0, to) is .Some(member) { return if member == me { .Drop(.NoRoute) } else { .Unicast(member) } }
+    let i = station_at(s.stations, to)
+    if i < s.stations.len() && s.stations[i].mac == to && since(now, s.stations[i].seen) < MAX_AGE {
+        return .Unicast(s.stations[i].member)
+    }
+    if s.bridges > 0 { .Bridges } else { .Drop(.NoRoute) }
+}
+
+/// Checks a frame that member `from` sent. `.None` means deliver it to the TAP, and only there:
+/// no result asks for a frame from the wire to be sent on, so the mesh cannot loop.
+pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason> {
+    let .Some(me) = s.index else { return .Some(.NotMember) }
+    if from.to_u64() >= s.peers.len() || from == me { return .Some(.NotMember) }
+    if bad_size(frame, c.mtu) is .Some(why) { return .Some(why) }
+    sweep(mut s, now)
+    let to = mac_bits(frame, 0)
+    let source = mac_bits(frame, 6)
+    let bridge = s.peers[from.to_u64()].bridge
+    if !usable(source) { return .Some(.SpoofedSource) }
+    let owner = find(s.macs, 0, source)
+    match owner {
+        .Some(o) => if o != from { return .Some(if bridge && o == me { .Loop } else { .SpoofedSource }) },
+        .None => if !bridge { return .Some(.SpoofedSource) },
+    }
+    if !is_group(to) && to != s.peers[me.to_u64()].mac {
+        // Only a bridge has other machines behind it, and a member is never one of them.
+        if !s.peers[me.to_u64()].bridge || find(s.macs, 0, to).is_some() { return .Some(.NoRoute) }
+    }
+    if !allowed(c.rules, frame) { return .Some(.Rule) }
+    if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }
+    if owner.is_none() { learn(mut s, source, from, now) }
+    .None
+}
+
+/// The MACs learned behind bridges, with the bridge's member index, in MAC order.
+pub fn Switch.learned(s: Switch) -> Vec<(plexus.Mac, u32)> {
+    let out: Vec<(plexus.Mac, u32)> = Vec.with_capacity(s.stations.len())
+    for x in s.stations {
+        let m = plexus.Mac { b: [0; 6] }
+        for i in 0..6u64 { m.b[i] = ((x.mac >> (40 - 8 * i)) & 255).to_u8() }
+        out.push((m, x.member))
+    }
+    out
+}
+
+// ---- Frames ----
+
+/// The MAC at `at` as a 48-bit number.
+priv fn mac_bits(b: [u8], at: u64) -> u64 {
+    (std.bytes.load_u16_be(b, at).to_u64() << 32) | std.bytes.load_u32_be(b, at + 2).to_u64()
+}
+
+priv fn is_group(mac: u64) -> bool { mac & 0x0100_0000_0000 != 0 }
+
+/// Whether a machine can have this MAC: not a group address and not zero.
+priv fn usable(mac: u64) -> bool { mac != 0 && !is_group(mac) }
+
+priv fn bad_size(frame: [u8], mtu: u16) -> Option<DropReason> {
+    let .Some((_, payload)) = ether(frame) else { return .Some(.Runt) }
+    if frame.len > payload + mtu.to_u64() { .Some(.Oversize) } else { .None }
+}
+
+// ---- Learned MACs ----
+
+/// The index of the first station at or after `mac`.
+priv fn station_at(list: Vec<Station>, mac: u64) -> u64 {
+    let from: u64 = 0
+    let to = list.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if list[mid].mac < mac { from = mid + 1 } else { to = mid }
+    }
+    from
+}
+
+/// Records that `mac` is behind bridge `member`. A bridge with its share of the table full
+/// cannot add more, so it cannot push out what is known about the others.
+priv fn learn(mut s: Switch, mac: u64, member: u32, now: u64) {
+    let i = station_at(s.stations, mac)
+    let known = i < s.stations.len() && s.stations[i].mac == mac
+    if known && s.stations[i].member == member {
+        s.stations[i].seen = now
+        return
+    }
+    if known { drop_station(mut s, i) }
+    if s.peers[member.to_u64()].stations >= MAX_STATIONS / s.bridges { return }
+    s.peers[member.to_u64()].stations += 1
+    s.stations.insert_copy(i, Station { mac, member, seen: now }) ?? {}
+}
+
+priv fn forget(mut s: Switch, mac: u64) {
+    let i = station_at(s.stations, mac)
+    if i < s.stations.len() && s.stations[i].mac == mac { drop_station(mut s, i) }
+}
+
+priv fn drop_station(mut s: Switch, i: u64) {
+    let x = s.stations[i]
+    s.peers[x.member.to_u64()].stations -= 1
+    let _ = s.stations.remove_copy(i) ?? x
+}
+
+/// Removes stations past their age, at most once a second.
+priv fn sweep(mut s: Switch, now: u64) {
+    if s.stations.len() == 0 || since(now, s.swept) < plexus.SECOND { return }
+    s.swept = now
+    let kept: u64 = 0
+    for i in 0..s.stations.len() {
+        let x = s.stations[i]
+        if since(now, x.seen) >= MAX_AGE {
+            s.peers[x.member.to_u64()].stations -= 1
+        } else {
+            s.stations[kept] = x
+            kept += 1
+        }
+    }
+    s.stations.truncate(kept)
+}
+
+// ---- ARP and neighbour discovery ----
+
+/// Writes the answer to an ARP request or neighbour solicitation for another member's address.
+/// Our own address gets no answer: the kernel answers for it, and answering a probe for it would
+/// tell the kernel that the address is taken. Tagged frames belong to other LANs and are left alone.
+priv fn answer(s: Switch, me: u32, frame: [u8], mut reply: std.bytes.Bytes) -> bool {
+    match std.bytes.load_u16_be(frame, 12) {
+        ARP => answer_arp(s, me, frame, mut reply),
+        IPV6 => answer_solicitation(s, me, frame, mut reply),
+        _ => false,
+    }
+}
+
+/// The MAC to answer with: the owner's, unless that is us or the question went to someone else.
+priv fn answer_mac(s: Switch, me: u32, owner: Option<u32>, frame: [u8]) -> Option<u64> {
+    let .Some(member) = owner else { return .None }
+    if member == me { return .None }
+    let mac = s.peers[member.to_u64()].mac
+    let to = mac_bits(frame, 0)
+    if is_group(to) || to == mac { .Some(mac) } else { .None }
+}
+
+priv fn push_mac(mut out: std.bytes.Bytes, mac: u64) {
+    out.push_u16_be((mac >> 32).to_u16())
+    out.push_u32_be(mac.to_u32())
+}
+
+/// Ethernet, IPv4, 6-byte and 4-byte addresses, request.
+priv const ARP_REQUEST: u64 = 0x0001_0800_0604_0001
+
+priv fn answer_arp(s: Switch, me: u32, frame: [u8], mut reply: std.bytes.Bytes) -> bool {
+    if frame.len < 42 || std.bytes.load_u64_be(frame, 14) != ARP_REQUEST { return false }
+    let wanted = std.bytes.load_u32_be(frame, 38)
+    let .Some(mac) = answer_mac(s, me, find(s.v4s, 0, wanted.to_u64()), frame) else { return false }
+    reply.push_bytes(frame[6..12])
+    push_mac(mut reply, mac)
+    reply.push_u16_be(ARP)
+    reply.push_u64_be(ARP_REQUEST + 1)
+    push_mac(mut reply, mac)
+    reply.push_u32_be(wanted)
+    // The asker's own MAC and IP, as it gave them.
+    reply.push_bytes(frame[22..32])
+    true
+}
+
+priv fn answer_solicitation(s: Switch, me: u32, frame: [u8], mut reply: std.bytes.Bytes) -> bool {
+    if frame.len < 78 || frame[14] >> 4 != 6 { return false }
+    let size = std.bytes.load_u16_be(frame, 18).to_u64()
+    if size < 24 || 54 + size > frame.len { return false }
+    // A hop limit of 255 proves that no router forwarded it.
+    if frame[20] != ICMP6 || frame[21] != 255 || frame[54] != 135 || frame[55] != 0 { return false }
+    let hi = std.bytes.load_u64_be(frame, 62)
+    let lo = std.bytes.load_u64_be(frame, 70)
+    let .Some(mac) = answer_mac(s, me, find(s.v6s, hi, lo), frame) else { return false }
+    let probe = std.bytes.load_u64_be(frame, 22) == 0 && std.bytes.load_u64_be(frame, 30) == 0
+    if frame[22] == 255 || !options_ok(frame[78..54 + size], probe) { return false }
+    if checksum(frame[22..54], frame[54..54 + size]) != 0 { return false }
+
+    // Someone probing for a free address has none to answer to yet, so all nodes get the answer.
+    if probe { push_mac(mut reply, 0x3333_0000_0001) } else { reply.push_bytes(frame[6..12]) }
+    push_mac(mut reply, mac)
+    reply.push_u16_be(IPV6)
+    reply.push_u32_be(0x6000_0000)
+    reply.push_u16_be(32)
+    reply.push_byte(ICMP6)
+    reply.push_byte(255)
+    reply.push_bytes(frame[62..78])
+    if probe {
+        reply.push_u64_be(0xff02_0000_0000_0000)
+        reply.push_u64_be(1)
+    } else {
+        reply.push_bytes(frame[22..38])
+    }
+    // Neighbour advertisement, checksum filled in below.
+    reply.push_u32_be(0x8800_0000)
+    // Override, and solicited when there is someone who asked.
+    reply.push_u32_be(if probe { 0x2000_0000 } else { 0x6000_0000 })
+    reply.push_bytes(frame[62..78])
+    // Target link-layer address option.
+    reply.push_u16_be(0x0201)
+    push_mac(mut reply, mac)
+    let sum = checksum(reply.view_range(22, 54), reply.view_range(54, 86))
+    reply.put_u16_be(56, sum)
+    true
+}
+
+/// Whether every option has a length, and a probe names no source MAC (RFC 4861, section 7.1.1).
+priv fn options_ok(options: [u8], probe: bool) -> bool {
+    let at: u64 = 0
+    while at < options.len {
+        if options.len - at < 8 { return false }
+        let size = options[at + 1].to_u64() * 8
+        if size == 0 || size > options.len - at || (probe && options[at] == 1) { return false }
+        at += size
+    }
+    true
+}
+
+/// The ICMPv6 checksum over the two addresses, the pseudo-header and `body`. It is 0 for a body
+/// that already holds the right checksum.
+priv fn checksum(addresses: [u8], body: [u8]) -> u16 {
+    let sum = sum16(addresses) + sum16(body) + body.len + ICMP6.to_u64()
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    (0xffff - sum).to_u16()
+}
+
+priv fn sum16(b: [u8]) -> u64 {
+    let sum: u64 = 0
+    let i: u64 = 0
+    while i + 1 < b.len {
+        sum += std.bytes.load_u16_be(b, i).to_u64()
+        i += 2
+    }
+    if i < b.len { sum += b[i].to_u64() << 8 }
+    sum
+}

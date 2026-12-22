@@ -1,0 +1,411 @@
+namespace plexus.l2
+
+priv fn hex(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let _ = try out.push_hex_decoded(text)
+    out
+}
+
+priv fn mapped(a: u8, b: u8, c: u8, d: u8, prefix: u8) -> plexus.Cidr {
+    plexus.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d], prefix }
+}
+
+/// The error for the only bad line in `text`, or "" when it parses.
+priv fn refusal(text: str) -> str {
+    try {
+        let _ = parse_rules(text)?
+        ""
+    } catch {
+        RuleError { line, message } => "$line: $message",
+    }
+}
+
+priv fn verdict(rules: str, frame: [u8]) -> bool fails { RuleError } { allowed(parse_rules(rules)?, frame) }
+
+/// What a test packet should look like. `l4` is everything after the IP header.
+@derive(Copy)
+priv struct Spec4 {
+    proto: u8
+    from: [u8; 4] = [10, 0, 0, 1]
+    to: [u8; 4] = [10, 0, 0, 2]
+    /// Flags and fragment offset, as on the wire.
+    fragment: u16 = 0
+    options: u64 = 0
+    tag: bool = false
+    /// Bytes after the IP packet, which are not part of it.
+    trailer: u64 = 0
+}
+
+priv fn packet4(p: Spec4, l4: [u8]) -> std.bytes.Bytes {
+    let f = hex("020000000002020000000001")
+    if p.tag { f.push_bytes(b"\x81\x00\x20\x05") }
+    f.push_u16_be(0x0800)
+    f.push_byte((0x45 + p.options).to_u8())
+    f.push_byte(0)
+    f.push_u16_be((20 + 4 * p.options + l4.len).to_u16())
+    f.push_u16_be(0)
+    f.push_u16_be(p.fragment)
+    f.push_byte(64)
+    f.push_byte(p.proto)
+    f.push_u16_be(0)
+    f.push_bytes(p.from)
+    f.push_bytes(p.to)
+    for i in 0..p.options { f.push_u32_be(0x01010101) }
+    f.push_bytes(l4)
+    for i in 0..p.trailer { f.push_byte(0xee) }
+    f
+}
+
+/// An IPv6 packet from fd00::1 to fd00::2 whose first header is `next`.
+priv fn packet6(next: u8, body: [u8]) -> std.bytes.Bytes {
+    let f = hex("02000000000202000000000186dd60000000")
+    f.push_u16_be(body.len.to_u16())
+    f.push_byte(next)
+    f.push_byte(64)
+    for last in [1u64, 2] {
+        f.push_u64_be(0xfd00_0000_0000_0000)
+        f.push_u64_be(last)
+    }
+    f.push_bytes(body)
+    f
+}
+
+/// A 20-byte TCP header with no payload.
+priv fn tcp(sport: u16, dport: u16, flags: u8) -> std.bytes.Bytes {
+    let h = std.bytes.Bytes.new()
+    h.push_u16_be(sport)
+    h.push_u16_be(dport)
+    h.push_u64_be(0)
+    h.push_byte(0x50)
+    h.push_byte(flags)
+    h.push_bytes([0u8; 6])
+    h
+}
+
+priv const SYN: u8 = 0x02
+priv const ACK: u8 = 0x10
+
+test "each term parses to its field" {
+    let rules = parse_rules("
+        # one-way ssh, then nothing
+        accept tcp syn from 10.1.0.0/16 to 10.2.3.4 dport 22   # admins
+        drop ipv6 udp sport 5353 dport 8000-8080
+        accept arp
+        drop ethertype 0x88CC
+        accept ipv6 icmp6 from fe80::/10
+        accept proto 47
+        drop
+    ")?
+    assert rules.len() == 7
+    assert rules[0] == plexus.Rule { syn: true, proto: .Some(6), from: .Some(mapped(10, 1, 0, 0, 112)), to: .Some(mapped(10, 2, 3, 4, 128)), dport_lo: 22, dport_hi: 22, ..blank(true) }
+    assert rules[1] == plexus.Rule { ethertype: .Some(0x86dd), proto: .Some(17), sport_lo: 5353, sport_hi: 5353, dport_lo: 8000, dport_hi: 8080, ..blank(false) }
+    assert rules[2] == plexus.Rule { ethertype: .Some(0x0806), ..blank(true) }
+    assert rules[3] == plexus.Rule { ethertype: .Some(0x88cc), ..blank(false) }
+    assert rules[4] == plexus.Rule { ethertype: .Some(0x86dd), proto: .Some(58), from: .Some(plexus.Cidr { ip: [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 10 }), ..blank(true) }
+    assert rules[5] == plexus.Rule { proto: .Some(47), ..blank(true) }
+    assert rules[6] == blank(false)
+    assert parse_rules("")?.len() == 0
+}
+
+test "errors name the line and the word" {
+    assert refusal("accept\n\nallow tcp") == "3: a rule starts with accept or drop, not 'allow'"
+    assert refusal("drop tpc") == "1: 'tpc' is not a rule term"
+    assert refusal("drop from") == "1: 'from' needs a value"
+    assert refusal("drop dport 22") == "1: sport and dport need tcp or udp"
+    assert refusal("drop icmp sport 0-65535") == "1: sport and dport need tcp or udp"
+    assert refusal("drop tcp udp") == "1: 'udp' is a second protocol"
+    assert refusal("drop arp ipv4") == "1: 'ipv4' is a second frame type"
+    assert refusal("drop udp syn") == "1: syn needs tcp"
+    assert refusal("drop arp from 10.0.0.0/8") == "1: only ipv4 and ipv6 frames have a protocol and IP addresses"
+    assert refusal("drop ipv4 from fd00::/8") == "1: the frame type and the address are of different IP versions"
+    assert refusal("drop from 10.0.0.0/8 to fd00::/8") == "1: from and to mix IPv4 and IPv6"
+    assert refusal("drop from 10.0.0.0/8 from 10.0.0.0/8") == "1: 'from' appears twice"
+}
+
+test "bad values are refused" {
+    for bad in ["10.0.0.0/33", "10.0.0/8", "10.0.0.1/", "/8", "10.0.0.0/08", "10.0.0.0/+8", "fd00::/129", "fd00:::/8", "x", ".", ":", "1.2.3.4/8/8", "é"] {
+        assert refusal("drop from $bad") == "1: '$bad' is not an address range like 10.0.0.0/8 or fd00::/8"
+    }
+    for bad in ["65536", "-1", "1-", "-", "9-8", "1-2-3", "+1", "01", "99999999999999999999", "22,23"] {
+        assert refusal("drop tcp dport $bad") == "1: '$bad' is not a port or a range like 8000-8080"
+    }
+    for bad in ["0x", "88cc", "0x88c", "0x88ccc", "0x88cg", "0X88cc"] {
+        assert refusal("drop ethertype $bad") == "1: '$bad' is not a frame type like 0x88cc"
+    }
+    assert refusal("drop proto 256") == "1: '256' is not a protocol number (0 to 255)"
+}
+
+test "a rule list holds at most 256 rules" {
+    let text: str = ""
+    for i in 0..256u64 { text.push("drop\n") }
+    assert parse_rules(text)?.len() == 256
+    text.push("# still fine\n")
+    assert parse_rules(text)?.len() == 256
+    text.push("drop\n")
+    assert refusal(text) == "258: a network has at most 256 rules"
+}
+
+test "rules print in canonical form" {
+    for (given, canonical) in [
+        ("accept dport 22 tcp to 10.0.0.1 from 10.0.0.0/8 ethertype 0x0800", "accept ipv4 tcp from 10.0.0.0/8 to 10.0.0.1/32 dport 22"),
+        ("drop proto 6 syn sport 1-2", "drop tcp syn sport 1-2"),
+        ("drop ethertype 0x0a0B", "drop ethertype 0x0a0b"),
+        ("accept from 0.0.0.0/0", "accept from 0.0.0.0/0"),
+        ("accept from ::/0 to fd00:0:0::1", "accept from ::/0 to fd00::1/128"),
+        ("accept udp dport 0-65535", "accept udp"),
+        ("accept proto 1", "accept icmp"),
+        ("accept proto 0", "accept proto 0"),
+    ] {
+        assert rule_text(parse_rules(given)?[0]) == canonical
+    }
+}
+
+priv fn draw_cidr(mut t: std.Tape, v4: bool) -> plexus.Cidr {
+    let c = mapped(t.draw<u8>(), t.draw<u8>(), t.draw<u8>(), t.draw<u8>(), (96 + t.pick(33)).to_u8())
+    if !v4 {
+        for i in 0..16u64 { if t.bool() { c.ip[i] = t.draw<u8>() } }
+        c.ip[0] = 0xfd
+        c.prefix = t.pick(129).to_u8()
+    }
+    c
+}
+
+/// Any rule the grammar can express.
+priv fn draw_rule(mut t: std.Tape) -> plexus.Rule {
+    let r = blank(t.bool())
+    if t.pick(4) == 0 {
+        r.ethertype = .Some(t.draw<u16>())
+        return if contradiction(r).is_none() { r } else { blank(true) }
+    }
+    let v4 = t.bool()
+    if t.bool() { r.ethertype = .Some(if v4 { IPV4 } else { IPV6 }) }
+    if t.bool() { r.from = .Some(draw_cidr(mut t, v4)) }
+    if t.bool() { r.to = .Some(draw_cidr(mut t, v4)) }
+    if t.bool() { r.proto = .Some(t.draw<u8>()) }
+    if t.bool() {
+        r.proto = .Some(if t.bool() { TCP } else { UDP })
+        let a = t.draw<u16>()
+        let b = t.draw<u16>()
+        r.sport_lo = std.num.min(a, b)
+        r.sport_hi = std.num.max(a, b)
+        if t.bool() {
+            r.dport_lo = b
+            r.dport_hi = b
+        }
+    }
+    r.syn = (r.proto is .None | .Some(TCP)) && t.bool()
+    r
+}
+
+test "text round-trips to the same rule" {
+    verify.property(seed: 11, trials: 3000) { mut t =>
+        let r = draw_rule(mut t)
+        let back = parse_rules(rule_text(r)) ?? []
+        back.len() == 1 && back[0] == r
+    }
+}
+
+test "any text parses or is refused, and never traps" {
+    let words: [str; 16] = ["accept", "drop", "tcp", "syn", "from", "to", "sport", "dport", "proto", "ethertype", "10.0.0.0/8", "::/0", "0x0800", "22-23", "#", "\n"]
+    verify.property(seed: 12, trials: 3000) { mut t =>
+        let text: str = if t.bool() { "accept " } else { "" }
+        for i in 0..t.pick(8) {
+            if t.pick(3) == 0 { text.push(t.utf8(6)) } else { text.push(words[t.pick(16)]) }
+            if t.pick(4) != 0 { text.push(" ") }
+        }
+        let rules = parse_rules(text) ?? []
+        rules.len() <= 8
+    }
+}
+
+test "first match wins and the default is accept" {
+    let ssh = packet4(.{ proto: 6 }, tcp(40000, 22, SYN))
+    let web = packet4(.{ proto: 6 }, tcp(40000, 80, SYN))
+    assert verdict("accept tcp dport 22\ndrop tcp", ssh)?
+    assert !verdict("accept tcp dport 22\ndrop tcp", web)?
+    assert !verdict("drop tcp\naccept tcp dport 22", ssh)?
+    assert verdict("drop udp", ssh)?
+    assert verdict("", ssh)?
+    assert !verdict("drop", ssh)?
+}
+
+test "syn rules make connections one-way" {
+    let rules = "drop tcp syn to 10.0.0.2"
+    assert !verdict(rules, packet4(.{ proto: 6 }, tcp(1, 2, SYN)))?
+    // SYN with ECN setup bits is still an opening packet.
+    assert !verdict(rules, packet4(.{ proto: 6 }, tcp(1, 2, SYN | 0xc0)))?
+    assert verdict(rules, packet4(.{ proto: 6 }, tcp(1, 2, SYN | ACK)))?
+    assert verdict(rules, packet4(.{ proto: 6 }, tcp(1, 2, ACK)))?
+    assert verdict(rules, packet4(.{ proto: 6, to: [10, 0, 0, 3] }, tcp(1, 2, SYN)))?
+    assert verdict(rules, packet4(.{ proto: 17 }, tcp(1, 2, SYN)))?
+}
+
+test "a VLAN tag and IP options do not hide a packet" {
+    for tag in [false, true] {
+        for options in [0u64, 1, 10] {
+            let p = Spec4 { proto: 6, tag, options }
+            assert !verdict("drop ipv4 tcp from 10.0.0.1 dport 22", packet4(p, tcp(9, 22, ACK)))?
+            assert verdict("drop ipv4 tcp from 10.0.0.1 dport 22", packet4(p, tcp(22, 9, ACK)))?
+        }
+    }
+    // Two tags: the frame type is the inner tag's, so it can be dropped by number.
+    let twice = hex("0200000000020200000000018100000181000002080045000000")
+    assert !verdict("drop ethertype 0x8100", twice)?
+    assert verdict("drop ipv4", twice)?
+}
+
+test "padding after the IP packet is not read as its header" {
+    let short = packet4(.{ proto: 17, trailer: 26 }, b"\x00\x35\x00\x35\x00\x08\x00\x00")
+    assert !verdict("drop udp sport 53", short)?
+    let empty = packet4(.{ proto: 6, trailer: 26 }, [])
+    assert verdict("drop tcp dport 61166 # 0xeeee\naccept", packet4(.{ proto: 1, trailer: 26 }, []))?
+    assert !verdict("accept tcp dport 61166", empty)?
+}
+
+test "later fragments never match ports or syn" {
+    // Offset 185 (1480 bytes), last fragment.
+    let later = packet4(.{ proto: 6, fragment: 185 }, tcp(40000, 22, SYN))
+    assert verdict("drop tcp dport 22", later)?
+    assert verdict("drop tcp syn", later)?
+    assert !verdict("accept tcp dport 22\ndrop", later)?
+    assert !verdict("drop tcp", later)?
+    // The first fragment holds the header and is judged by it.
+    let first = packet4(.{ proto: 6, fragment: 0x2000 }, tcp(40000, 22, SYN))
+    assert !verdict("drop tcp dport 22", first)?
+    assert !verdict("drop tcp syn", first)?
+}
+
+test "fragments cut to hide the TCP flags are dropped by syn rules" {
+    // RFC 1858: 8 bytes of TCP first, the flags in the fragment at offset 1.
+    let head = tcp(40000, 22, SYN)
+    let tiny = packet4(.{ proto: 6, fragment: 0x2000 }, head.view_range(0, 8))
+    let rest = packet4(.{ proto: 6, fragment: 1 }, head.view_range(8, 20))
+    for f in [tiny, rest] {
+        assert !verdict("accept tcp syn from 10.9.9.9\ndrop tcp syn", f)?
+        // Nothing asks about the flags, so there is nothing to hide.
+        assert verdict("drop tcp syn from 10.9.9.9", f)?
+        assert verdict("accept from 10.0.0.1\ndrop tcp syn", f)?
+        assert verdict("drop udp", f)?
+    }
+}
+
+test "IPv6 extension headers are walked" {
+    let head = tcp(40000, 22, SYN)
+    let hop = hex("3c00010400000000")          // hop-by-hop, next: destination options
+    let options = hex("2b01000000000000000000000000000000")
+    options.truncate(16)                       // destination options, 16 bytes, next: routing
+    let routing = hex("3300040000000000")      // routing, next: authentication
+    let auth = hex("2c040000000000010000000100000000000000000000000000")
+    auth.truncate(24)                          // authentication, (4 + 2) * 4 bytes, next: fragment
+    let fragment = hex("0600000100000001")     // fragment, offset 0, more to come, next: TCP
+    let body = std.bytes.Bytes.new()
+    for part in [hop, options, routing, auth, fragment, head] { body.push_bytes(part) }
+    let f = packet6(0, body)
+    assert !verdict("drop ipv6 tcp syn from fd00::1 to fd00::/64 dport 22", f)?
+    assert verdict("drop ipv6 tcp dport 23", f)?
+    assert verdict("drop udp", f)?
+
+    // A chain cut off anywhere hides what follows, so a rule about it drops the packet.
+    for cut in 0..56u64 {
+        let short = packet6(0, body.view_range(0, cut))
+        assert !verdict("drop tcp", short)?
+        assert !verdict("accept tcp", short)?
+        assert verdict("drop from fd00::7", short)?
+    }
+
+    // Offset 185: TCP, but with no ports to look at.
+    let later = packet6(44, hex("060005c80000000100160016"))
+    assert !verdict("drop tcp", later)?
+    assert verdict("drop tcp sport 22", later)?
+}
+
+test "address families do not mix" {
+    // ::ffff:10.0.0.1 in an IPv6 header is not the IPv4 host 10.0.0.1.
+    let f = packet6(59, [])
+    let at = f.len() - 32
+    f.put_u64_be(at, 0)
+    f.put_u64_be(at + 8, 0xffff_0a00_0001)
+    assert verdict("drop from 10.0.0.0/8", f)?
+    assert verdict("drop from 0.0.0.0/0", f)?
+    assert !verdict("drop from ::/0", f)?
+    let four = packet4(.{ proto: 1 }, [])
+    assert verdict("drop from ::/0", four)?
+    assert !verdict("drop from 0.0.0.0/0", four)?
+}
+
+test "prefixes match bit by bit" {
+    // Against a model that compares one bit at a time.
+    verify.property(seed: 13, trials: 5000) { mut t =>
+        let c = draw_cidr(mut t, t.bool())
+        let a = c.ip
+        if t.bool() { a[t.pick(16)] ^= 1u8 << t.pick(8).to_u8() }
+        let family: u8 = if std.sys.Ipv6Addr.from_octets(a).text().starts_with("::ffff:") { 4 } else { 6 }
+        let same = true
+        for i in 0..c.prefix.to_u64() {
+            let mask = 128u8 >> (i % 8).to_u8()
+            if a[i / 8] & mask != c.ip[i / 8] & mask { same = false }
+        }
+        let expect = same && (family == 4) == is_v4(c)
+        in_range(c, family, std.bytes.load_u64_be(a, 0), std.bytes.load_u64_be(a, 8)) == expect
+    }
+}
+
+test "matching agrees with a plain reading of the packet" {
+    // The model reads the values the packet was built from, never the packet.
+    verify.property(seed: 14, trials: 5000) { mut t =>
+        let rules: Vec<plexus.Rule> = []
+        let texts = ["10.0.0.0/30", "10.0.0.2/32", "10.0.0.0/31"]
+        for i in 0..1 + t.pick(4) {
+            let r = blank(t.bool())
+            if t.pick(3) == 0 { r.ethertype = .Some(if t.pick(4) == 0 { IPV6 } else { IPV4 }) }
+            if t.pick(3) == 0 { r.from = parse_cidr(texts[t.pick(3)]) }
+            if t.pick(3) == 0 { r.to = parse_cidr(texts[t.pick(3)]) }
+            if t.bool() { r.proto = .Some(if t.bool() { TCP } else { UDP }) }
+            if r.proto.is_some() && t.bool() {
+                r.dport_lo = t.pick(4).to_u16()
+                r.dport_hi = r.dport_lo + t.pick(3).to_u16()
+            }
+            if !(r.proto is .Some(UDP)) && t.pick(3) == 0 { r.syn = true }
+            rules.push(r)
+        }
+        let from = t.pick(4)
+        let to = t.pick(4)
+        let is_tcp = t.bool()
+        let dport = t.pick(6)
+        let flags = t.draw<u8>()
+        let later = t.pick(5) == 0
+        let p = Spec4 {
+            proto: if is_tcp { 6 } else { 17 },
+            from: [10, 0, 0, from.to_u8()],
+            to: [10, 0, 0, to.to_u8()],
+            fragment: if later { 200 } else { 0 },
+            options: t.pick(11),
+            tag: t.bool(),
+            trailer: t.pick(9),
+        }
+        let frame = packet4(p, tcp(7, dport.to_u16(), flags))
+
+        let expect = true
+        for r in rules {
+            let ok = (r.ethertype is .None | .Some(IPV4))
+                && host_in(r.from, from)
+                && host_in(r.to, to)
+                && (r.proto.is_none() || (r.proto is .Some(TCP)) == is_tcp)
+                && (r.dport_hi == 65535 || (!later && dport >= r.dport_lo.to_u64() && dport <= r.dport_hi.to_u64()))
+                && (!r.syn || (is_tcp && !later && (flags >> 1) % 2 == 1 && (flags >> 4) % 2 == 0))
+            if ok {
+                expect = r.accept
+                break
+            }
+        }
+        allowed(rules, frame) == expect
+    }
+}
+
+/// Whether 10.0.0.`host` is in one of the three ranges the test above uses.
+priv fn host_in(c: Option<plexus.Cidr>, host: u64) -> bool {
+    match c {
+        .None => true,
+        .Some(range) => if range.prefix == 126 { host < 4 } else if range.prefix == 127 { host < 2 } else { host == 2 },
+    }
+}

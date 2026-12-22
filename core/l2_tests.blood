@@ -1,0 +1,509 @@
+namespace plexus.l2
+
+// Expected bytes built from RFC 826, RFC 4861 and docs/SPEC.md section 1 by a separate Python
+// script, and read back with tcpdump (every ICMPv6 checksum reported ok). Member n has X25519 key
+// [n; 32], Ed25519 key [128 + n; 32] and IPv4 address 10.0.0.n, on network 1 of controller [7; 10].
+priv const ARP_ASK: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000010000000000000a000002"
+priv const ARP_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f27402370a000001"
+priv const ARP_PROBE: str = "ffffffffffff6274f2740237080600010800060400016274f2740237000000000000000000000a000002"
+priv const ARP_PROBE_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f274023700000000"
+priv const ARP_CLAIM: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000020000000000000a000002"
+priv const ARP_CLAIM_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f27402370a000002"
+priv const ARP_OWN_PROBE: str = "ffffffffffff6274f2740237080600010800060400016274f2740237000000000000000000000a000001"
+priv const ARP_OWN_CLAIM: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000010000000000000a000001"
+priv const NS_ASK: str = "3333ffc13b756274f274023786dd6000000000203afffd76b642a30e6c1e10044f5f7e03521aff0200000000000000000001ffc13b758700e96d00000000fd76b642a30e95070ec078ac5bc13b7501016274f2740237"
+priv const NA_ANSWER: str = "6274f27402379e8dc47a14f586dd6000000000203afffd76b642a30e95070ec078ac5bc13b75fd76b642a30e6c1e10044f5f7e03521a8800965860000000fd76b642a30e95070ec078ac5bc13b7502019e8dc47a14f5"
+priv const NS_PROBE: str = "3333ffc13b756274f274023786dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ffc13b75870033ff00000000fd76b642a30e95070ec078ac5bc13b75"
+priv const NA_PROBE_ANSWER: str = "3333000000019e8dc47a14f586dd6000000000203afffd76b642a30e95070ec078ac5bc13b75ff0200000000000000000000000000018800c9bc20000000fd76b642a30e95070ec078ac5bc13b7502019e8dc47a14f5"
+priv const NS_PROBE_WITH_MAC: str = "3333ffc13b756274f274023786dd6000000000203aff00000000000000000000000000000000ff0200000000000000000001ffc13b758700dbd500000000fd76b642a30e95070ec078ac5bc13b7501016274f2740237"
+priv const NS_EMPTY_OPTION: str = "3333ffc13b756274f274023786dd6000000000203afffd76b642a30e6c1e10044f5f7e03521aff0200000000000000000001ffc13b758700e96e00000000fd76b642a30e95070ec078ac5bc13b7501006274f2740237"
+priv const NS_OWN_PROBE: str = "3333ff03521a6274f274023786dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ff03521a8700362300000000fd76b642a30e6c1e10044f5f7e03521a"
+
+priv const MACS: [str; 5] = ["", "6274f2740237", "9e8dc47a14f5", "9a859f54c9a5", "5a58c2e7e55a"]
+
+/// A machine behind a bridge.
+priv const STATION: str = "02aaaaaaaa01"
+priv const BROADCAST: str = "ffffffffffff"
+
+priv const T0: u64 = 5_000 * plexus.SECOND
+
+priv fn net() -> plexus.NetId { plexus.NetId { controller: plexus.Addr { b: [7; 10] }, number: 1 } }
+
+priv fn key(n: u8) -> plexus.Public { plexus.Public { x: [n; 32], ed: [128 + n; 32] } }
+
+/// A network of the members numbered in `who`. Those in `bridges` are bridges.
+priv fn network(who: [u8], bridges: [u8]) -> plexus.NetConfig {
+    let members: Vec<plexus.Member> = []
+    for n in who {
+        let bridge = false
+        for b in bridges { if b == n { bridge = true } }
+        members.push(plexus.Member { key: key(n), v4: 0x0a00_0000 + n.to_u32(), bridge, name: "m$n" })
+    }
+    plexus.NetConfig {
+        id: net(),
+        revision: 1,
+        issued_at: 0,
+        mtu: 1320,
+        v4_net: 0x0a00_0000,
+        v4_prefix: 24,
+        name: "test",
+        rules: [],
+        members,
+    }
+}
+
+/// The switch of member `n`, configured at `T0`.
+priv fn switch_of(n: u8, c: plexus.NetConfig) -> Switch {
+    let s = Switch.new(net(), key(n).addr())
+    s.configure(c, T0)
+    s
+}
+
+/// A 60-byte frame of an experimental type.
+priv fn eth(to: str, from: str) -> std.bytes.Bytes {
+    let f = hex("$to${from}88b5")
+    f.resize(60, 0)
+    f
+}
+
+priv fn out(mut s: Switch, c: plexus.NetConfig, frame: [u8], now: u64) -> Plan {
+    let reply = std.bytes.Bytes.new()
+    s.outbound(c, frame, now, mut reply)
+}
+
+/// The learned table as text, one `mac>member` per entry.
+priv fn stations(s: Switch) -> str {
+    let text: str = ""
+    for (mac, member) in s.learned() { text.push("${mac.text()}>$member ") }
+    text
+}
+
+/// The answer to a frame from the TAP in hex, or "" when there is none.
+priv fn answer_to(mut s: Switch, c: plexus.NetConfig, frame: str) -> str {
+    let reply = std.bytes.Bytes.new()
+    let plan = s.outbound(c, hex(frame), T0, mut reply)
+    let text = std.bytes.Bytes.new()
+    for b in reply.view_of() { text.push_hex(b.to_u64(), 2, .Lower) }
+    if plan is .Answer { text.to_str() ?? "?" } else { "" }
+}
+
+test "addresses follow the spec" {
+    for n in 1..5u8 {
+        assert net().mac(key(n).addr()).text().replace(":", "") == MACS[n.to_u64()]
+    }
+}
+
+test "ARP requests for members are answered" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    assert answer_to(mut s, c, ARP_ASK) == ARP_ANSWER
+    // Probing or claiming an address another member owns gets an answer: that is the conflict.
+    assert answer_to(mut s, c, ARP_PROBE) == ARP_PROBE_ANSWER
+    assert answer_to(mut s, c, ARP_CLAIM) == ARP_CLAIM_ANSWER
+    // Our own address must look free to our kernel.
+    assert answer_to(mut s, c, ARP_OWN_PROBE) == ""
+    assert answer_to(mut s, c, ARP_OWN_CLAIM) == ""
+    assert out(mut s, c, hex(ARP_OWN_CLAIM), T0) == .Flood
+}
+
+test "neighbour solicitations for members are answered" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    assert answer_to(mut s, c, NS_ASK) == NA_ANSWER
+    assert answer_to(mut s, c, NS_PROBE) == NA_PROBE_ANSWER
+    assert answer_to(mut s, c, NS_OWN_PROBE) == ""
+    assert out(mut s, c, hex(NS_OWN_PROBE), T0) == .Flood
+}
+
+test "a checked kernel cache entry is asked by unicast and answered too" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    assert answer_to(mut s, c, "${MACS[2]}${ARP_ASK[12..]}") == ARP_ANSWER
+    assert answer_to(mut s, c, "${MACS[2]}${NS_ASK[12..]}") == NA_ANSWER
+    // Asked of member 3, about member 2: not ours to answer.
+    assert out(mut s, c, hex("${MACS[3]}${ARP_ASK[12..]}"), T0) == .Unicast(2)
+}
+
+test "questions about unknown addresses and malformed ones go out unanswered" {
+    // Member 2 is gone, so its addresses may be behind a bridge.
+    let c = network([1, 3], [])
+    let s = switch_of(1, c)
+    assert out(mut s, c, hex(ARP_ASK), T0) == .Flood
+    assert out(mut s, c, hex(NS_ASK), T0) == .Flood
+
+    let full = network([1, 2, 3], [])
+    s.configure(full, T0)
+    // Flip each bit of the fixed ARP fields, then of a solicitation from its length to its end.
+    let arp = hex(ARP_ASK)
+    for i in 12..22u64 {
+        for bit in 0..8u8 {
+            arp.set(i, arp.byte(i) ^ (1u8 << bit))
+            assert !(out(mut s, full, arp, T0) is .Answer)
+            arp.set(i, arp.byte(i) ^ (1u8 << bit))
+        }
+    }
+    let ns = hex(NS_ASK)
+    for i in 18..86u64 {
+        for bit in 0..8u8 {
+            ns.set(i, ns.byte(i) ^ (1u8 << bit))
+            assert !(out(mut s, full, ns, T0) is .Answer)
+            ns.set(i, ns.byte(i) ^ (1u8 << bit))
+        }
+    }
+    ns.set(14, 0x40)
+    assert !(out(mut s, full, ns, T0) is .Answer)
+    ns.set(14, 0x60)
+    // Right checksums, but RFC 4861 section 7.1.1 refuses both.
+    assert out(mut s, full, hex(NS_PROBE_WITH_MAC), T0) == .Flood
+    assert out(mut s, full, hex(NS_EMPTY_OPTION), T0) == .Flood
+    for n in 14..42u64 { assert !(out(mut s, full, arp.view_range(0, n), T0) is .Answer) }
+    for n in 14..86u64 { assert !(out(mut s, full, ns.view_range(0, n), T0) is .Answer) }
+    assert out(mut s, full, arp, T0) == .Answer
+    assert out(mut s, full, ns, T0) == .Answer
+}
+
+test "a tagged ARP request belongs to another LAN" {
+    let c = network([1, 2], [])
+    let s = switch_of(1, c)
+    assert out(mut s, c, hex("${ARP_ASK[0..24]}81000005${ARP_ASK[24..]}"), T0) == .Flood
+}
+
+test "frames go to the owner of the destination" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    assert out(mut s, c, eth(MACS[2], MACS[1]), T0) == .Unicast(1)
+    assert out(mut s, c, eth(MACS[3], MACS[1]), T0) == .Unicast(2)
+    assert out(mut s, c, eth(BROADCAST, MACS[1]), T0) == .Flood
+    assert out(mut s, c, eth("333300000001", MACS[1]), T0) == .Flood
+    assert out(mut s, c, eth(MACS[1], MACS[1]), T0) == .Drop(.NoRoute)
+    assert out(mut s, c, eth(STATION, MACS[1]), T0) == .Drop(.NoRoute)
+    assert out(mut s, c, eth(MACS[2], STATION), T0) == .Drop(.SpoofedSource)
+    assert out(mut s, c, eth(MACS[2], MACS[3]), T0) == .Drop(.SpoofedSource)
+
+    let bridged = network([1, 2, 3], [3])
+    s.configure(bridged, T0)
+    assert out(mut s, bridged, eth(STATION, MACS[1]), T0) == .Bridges
+    // The only bridge has no other bridge to ask.
+    let b = switch_of(3, bridged)
+    assert out(mut b, bridged, eth(STATION, MACS[3]), T0) == .Drop(.NoRoute)
+}
+
+test "nothing passes without membership" {
+    let c = network([1, 2], [2])
+    let s = Switch.new(net(), key(1).addr())
+    assert out(mut s, c, eth(BROADCAST, MACS[1]), T0) == .Drop(.NotMember)
+    assert s.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .Some(.NotMember)
+    let outsider = switch_of(4, c)
+    assert out(mut outsider, c, eth(BROADCAST, MACS[4]), T0) == .Drop(.NotMember)
+    assert outsider.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .Some(.NotMember)
+    s.configure(c, T0)
+    assert s.inbound(c, 0, eth(BROADCAST, MACS[1]), T0) == .Some(.NotMember)
+    assert s.inbound(c, 2, eth(BROADCAST, MACS[2]), T0) == .Some(.NotMember)
+    assert s.inbound(c, std.u32.MAX, eth(BROADCAST, MACS[2]), T0) == .Some(.NotMember)
+    assert s.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .None
+}
+
+test "frame sizes are limited to the MTU" {
+    let c = network([1, 2], [])
+    let s = switch_of(1, c)
+    let f = eth(MACS[1], MACS[2])
+    for (size, tag, expect) in [
+        (13u64, false, Option.Some(DropReason.Runt)),
+        (14, false, .None),
+        (1334, false, .None),
+        (1335, false, .Some(.Oversize)),
+        (17, true, .Some(.Runt)),
+        (18, true, .None),
+        (1338, true, .None),
+        (1339, true, .Some(.Oversize)),
+    ] {
+        f.resize(size, 0)
+        if size > 13 { f.put_u16_be(12, if tag { 0x8100 } else { 0x88b5 }) }
+        assert s.inbound(c, 1, f, T0) == expect
+    }
+    let empty: [u8; 0] = []
+    assert s.inbound(c, 1, empty, T0) == .Some(.Runt)
+    assert out(mut s, c, empty, T0) == .Drop(.Runt)
+}
+
+test "members send only from their own MAC" {
+    let c = network([1, 2, 3, 4], [4])
+    let s = switch_of(1, c)
+    assert s.inbound(c, 1, eth(MACS[1], MACS[2]), T0) == .None
+    assert s.inbound(c, 1, eth(MACS[1], MACS[3]), T0) == .Some(.SpoofedSource)
+    assert s.inbound(c, 1, eth(MACS[1], MACS[1]), T0) == .Some(.SpoofedSource)
+    assert s.inbound(c, 1, eth(MACS[1], STATION), T0) == .Some(.SpoofedSource)
+    // A bridge may use its own MAC and any MAC that no member owns.
+    assert s.inbound(c, 3, eth(MACS[1], MACS[4]), T0) == .None
+    assert s.inbound(c, 3, eth(MACS[1], STATION), T0) == .None
+    assert s.inbound(c, 3, eth(MACS[1], MACS[2]), T0) == .Some(.SpoofedSource)
+    assert s.inbound(c, 3, eth(MACS[1], MACS[1]), T0) == .Some(.Loop)
+    assert s.inbound(c, 3, eth(MACS[1], BROADCAST), T0) == .Some(.SpoofedSource)
+    assert s.inbound(c, 3, eth(MACS[1], "000000000000"), T0) == .Some(.SpoofedSource)
+    assert stations(s) == "02:aa:aa:aa:aa:01>3 "
+}
+
+test "the wire reaches only this node and what it bridges" {
+    let c = network([1, 2, 3], [3])
+    let s = switch_of(1, c)
+    assert s.inbound(c, 1, eth(MACS[3], MACS[2]), T0) == .Some(.NoRoute)
+    assert s.inbound(c, 1, eth(STATION, MACS[2]), T0) == .Some(.NoRoute)
+    let b = switch_of(3, c)
+    assert b.inbound(c, 1, eth(STATION, MACS[2]), T0) == .None
+    assert b.inbound(c, 1, eth(MACS[1], MACS[2]), T0) == .Some(.NoRoute)
+}
+
+test "a bridge sends for its LAN but not for members" {
+    let c = network([1, 2, 3], [3])
+    let b = switch_of(3, c)
+    assert out(mut b, c, eth(MACS[1], STATION), T0) == .Unicast(0)
+    assert out(mut b, c, eth(BROADCAST, STATION), T0) == .Flood
+    // Member 1's broadcast, echoed by the LAN.
+    assert out(mut b, c, eth(BROADCAST, MACS[1]), T0) == .Drop(.Loop)
+    assert out(mut b, c, eth(MACS[1], BROADCAST), T0) == .Drop(.SpoofedSource)
+}
+
+test "stations are learned, move between bridges and age out" {
+    let c = network([1, 2, 3], [2, 3])
+    let s = switch_of(1, c)
+    let to = eth(STATION, MACS[1])
+    assert out(mut s, c, to, T0) == .Bridges
+    assert s.inbound(c, 1, eth(MACS[1], STATION), T0) == .None
+    assert out(mut s, c, to, T0) == .Unicast(1)
+    let t1 = T0 + 100 * plexus.SECOND
+    assert s.inbound(c, 2, eth(BROADCAST, STATION), t1) == .None
+    assert out(mut s, c, to, t1) == .Unicast(2)
+    assert stations(s) == "02:aa:aa:aa:aa:01>2 "
+    // 300 s after the last frame, to the nanosecond.
+    let end = t1 + 300 * plexus.SECOND
+    assert out(mut s, c, to, end - 1) == .Unicast(2)
+    assert out(mut s, c, to, end) == .Bridges
+    assert out(mut s, c, to, end + plexus.SECOND) == .Bridges
+    assert stations(s) == ""
+}
+
+test "a dropped frame teaches nothing" {
+    let c = network([1, 2], [2])
+    c.rules = parse_rules("drop ethertype 0x88b5")?
+    let s = switch_of(1, c)
+    assert s.inbound(c, 1, eth(BROADCAST, STATION), T0) == .Some(.Rule)
+    assert out(mut s, c, eth(BROADCAST, MACS[1]), T0) == .Drop(.Rule)
+    assert stations(s) == ""
+}
+
+test "a station that moves behind this bridge is forgotten" {
+    let c = network([1, 2, 3], [1, 2])
+    let s = switch_of(1, c)
+    assert s.inbound(c, 1, eth(BROADCAST, STATION), T0) == .None
+    assert stations(s) == "02:aa:aa:aa:aa:01>1 "
+    assert out(mut s, c, eth(MACS[3], STATION), T0) == .Unicast(2)
+    assert stations(s) == ""
+}
+
+test "a new config keeps the learned MACs that still make sense" {
+    let c = network([1, 2, 3], [2, 3])
+    let s = switch_of(1, c)
+    s.inbound(c, 1, eth(BROADCAST, "02aaaaaaaa02"), T0) is .None
+    s.inbound(c, 2, eth(BROADCAST, "02aaaaaaaa03"), T0) is .None
+    s.inbound(c, 2, eth(BROADCAST, MACS[4]), T0) is .None
+    assert stations(s) == "02:aa:aa:aa:aa:02>1 02:aa:aa:aa:aa:03>2 5a:58:c2:e7:e5:5a>2 "
+    // Member 4 joins, so its MAC is its own now. The list is reordered.
+    let bigger = network([4, 3, 2, 1], [2, 3])
+    s.configure(bigger, T0 + plexus.SECOND)
+    assert stations(s) == "02:aa:aa:aa:aa:02>2 02:aa:aa:aa:aa:03>1 "
+    assert out(mut s, bigger, eth(MACS[4], MACS[1]), T0) == .Unicast(0)
+    // Member 2 stops being a bridge.
+    let fewer = network([1, 2, 3], [3])
+    s.configure(fewer, T0 + 2 * plexus.SECOND)
+    assert stations(s) == "02:aa:aa:aa:aa:03>2 "
+    // Too old, or the bridge left.
+    let same = s.clone()
+    same.configure(fewer, T0 + 300 * plexus.SECOND)
+    assert stations(same) == ""
+    s.configure(network([1, 2], []), T0 + 3 * plexus.SECOND)
+    assert stations(s) == ""
+}
+
+/// A broadcast from the station with number `n`, up to 2^32 of them.
+priv fn from_station(mut f: std.bytes.Bytes, n: u32) {
+    f.put_u16_be(6, 0x02bb)
+    f.put_u32_be(8, n)
+}
+
+test "one bridge cannot fill the table for the others" {
+    let c = network([1, 2, 3], [2, 3])
+    let s = switch_of(1, c)
+    let f = eth(MACS[1], STATION)
+    // In a scattered order, so inserts land all over the table.
+    for n in 0..5000u32 {
+        from_station(mut f, n.wrapping_mul(2654435761))
+        assert s.inbound(c, 1, f, T0) == .None
+    }
+    assert s.learned().len() == 2048
+    for n in 0..5000u32 {
+        from_station(mut f, n.wrapping_mul(2654435761) ^ 0x8000_0000)
+        s.inbound(c, 2, f, T0) is .None
+    }
+    let held = s.learned()
+    assert held.len() == 4096
+    let second: u64 = 0
+    for i in 0..held.len() {
+        if held[i].1 == 2 { second += 1 }
+        if i > 0 { assert held[i - 1].0 < held[i].0 }
+    }
+    assert second == 2048
+    // Room again once they age out.
+    let later = T0 + 301 * plexus.SECOND
+    s.inbound(c, 1, eth(MACS[1], STATION), later) is .None
+    assert stations(s) == "02:aa:aa:aa:aa:01>1 "
+    // With a third bridge the shares shrink, and a config change applies that.
+    let three = network([1, 2, 3, 4], [2, 3, 4])
+    let again = switch_of(1, c)
+    for n in 0..2048u32 {
+        from_station(mut f, n)
+        again.inbound(c, 1, f, T0) is .None
+    }
+    again.configure(three, T0)
+    assert again.learned().len() == 1365
+}
+
+test "the learned table agrees with a plain map" {
+    verify.property(seed: 21, trials: 300) { mut t =>
+        let c = network([1, 2, 3], [1, 2, 3])
+        let s = switch_of(1, c)
+        // Station to (bridge, last seen), the obvious way.
+        let model: Map<u64, (u32, u64)> = []
+        let now = T0
+        let ok = true
+        for step in 0..40u64 {
+            now += t.pick(60) * plexus.SECOND
+            let n = t.pick(6)
+            let f = eth(MACS[1], STATION)
+            f.set(11, n.to_u8())
+            let from = t.pick(3).to_u32()
+            if from == 0 {
+                f.put_u16_be(0, 0x02cc)
+                let _ = out(mut s, c, f, now)
+                let _ = model.remove(n)
+            } else {
+                let _ = s.inbound(c, from, f, now)
+                model.insert(n, (from, now))
+            }
+            let ask = t.pick(6)
+            let q = eth(STATION, MACS[1])
+            q.set(5, ask.to_u8())
+            let expect: Plan = match model.lookup(ask) {
+                .Some((bridge, seen)) => if now - seen < MAX_AGE { .Unicast(bridge) } else { .Bridges },
+                .None => .Bridges,
+            }
+            if out(mut s, c, q, now) != expect { ok = false }
+        }
+        ok
+    }
+}
+
+test "broadcast is limited to 1000 a second after a burst of 2000" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    let mine = eth(BROADCAST, MACS[1])
+    let theirs = eth("333300000001", MACS[2])
+    for i in 0..2000u64 {
+        assert out(mut s, c, mine, T0) == .Flood
+        assert s.inbound(c, 1, theirs, T0) == .None
+    }
+    assert out(mut s, c, mine, T0) == .Drop(.Storm)
+    assert s.inbound(c, 1, theirs, T0) == .Some(.Storm)
+    // Unicast and the other members are not affected, and a new config gives no fresh burst.
+    assert out(mut s, c, eth(MACS[2], MACS[1]), T0) == .Unicast(1)
+    assert s.inbound(c, 1, eth(MACS[1], MACS[2]), T0) == .None
+    assert s.inbound(c, 2, eth(BROADCAST, MACS[3]), T0) == .None
+    s.configure(c, T0)
+    assert out(mut s, c, mine, T0) == .Drop(.Storm)
+    assert s.inbound(c, 1, theirs, T0) == .Some(.Storm)
+    // Half a millisecond is not enough, and the time is not lost either.
+    let half = plexus.MILLI / 2
+    assert out(mut s, c, mine, T0 + half) == .Drop(.Storm)
+    assert out(mut s, c, mine, T0 + 2 * half) == .Flood
+    let passed: u64 = 0
+    for i in 1..10_001u64 {
+        if s.inbound(c, 1, theirs, T0 + i * plexus.MILLI / 10) is .None { passed += 1 }
+    }
+    assert passed == 1000
+    // A clock that jumps back or far ahead does no harm.
+    assert s.inbound(c, 1, theirs, 0) == .Some(.Storm)
+    assert s.inbound(c, 1, theirs, std.u64.MAX) == .None
+}
+
+test "random frames never trap" {
+    let c = network([1, 2, 3], [1, 3])
+    c.rules = parse_rules("
+        accept tcp syn from 10.0.0.0/8 dport 22
+        drop udp to fd00::/8 sport 1-1000
+        drop icmp6 from fe80::/10
+        accept arp
+    ")?
+    let seeds: Vec<std.bytes.Bytes> = [
+        hex(ARP_ASK), hex(NS_ASK), hex(NS_PROBE), eth(BROADCAST, STATION),
+        packet4(.{ proto: 6, options: 3 }, tcp(1, 22, 2)), packet4(.{ proto: 17, tag: true }, tcp(1, 22, 2)),
+        packet6(0, hex("2b0001040000000033000004000000002c0400000000000100000001000000000000000000000000060000000000000100160016")),
+    ]
+    verify.property(seed: 22, trials: 20_000) { mut t =>
+        let s = switch_of(1, c)
+        let f = seeds[t.pick(seeds.len())].clone()
+        for i in 0..t.pick(6) { f.set(t.pick(f.len()), t.draw<u8>()) }
+        // Lengths and next-header bytes at their extremes find the most.
+        if t.bool() { f.set(12 + t.pick(f.len() - 12), if t.bool() { 255 } else { 0 }) }
+        if t.pick(3) == 0 { f.truncate(t.pick(f.len() + 1)) }
+        if t.pick(8) == 0 { f = std.bytes.Bytes.from_vec(t.bytes(90)) }
+        let reply = std.bytes.Bytes.new()
+        let plan = s.outbound(c, f, T0, mut reply)
+        let _ = s.inbound(c, t.pick(4).to_u32(), f, T0)
+        let _ = allowed(c.rules, f)
+        (plan is .Answer) == (reply.len() != 0)
+    }
+}
+
+/// Every hot path once. Returns how many frames got through, so nothing is optimized away.
+priv fn traffic(mut s: Switch, c: plexus.NetConfig, frames: Vec<std.bytes.Bytes>, now: u64, mut reply: std.bytes.Bytes) -> u64 {
+    let passed: u64 = 0
+    for i in 0..frames.len() {
+        if !(s.outbound(c, frames[i], now, mut reply) is .Drop(_)) { passed += 1 }
+        for from in 1..4u32 { if s.inbound(c, from, frames[i], now) is .None { passed += 1 } }
+    }
+    passed
+}
+
+test "forwarding allocates nothing once warm" {
+    let c = network([1, 2, 3, 4], [1, 3, 4])
+    c.rules = parse_rules("
+        drop tcp syn from 10.0.0.9 dport 22
+        drop ipv6 udp from fd00::9 sport 9
+        drop ethertype 0x9999
+    ")?
+    let s = switch_of(1, c)
+    let frames: Vec<std.bytes.Bytes> = [
+        hex(ARP_ASK), hex(NS_ASK), eth(MACS[2], MACS[1]), eth(BROADCAST, MACS[1]), eth(STATION, MACS[1]),
+        eth(MACS[1], MACS[2]), eth(BROADCAST, STATION), eth(MACS[1], STATION),
+        packet4(.{ proto: 6 }, tcp(1, 22, 2)), packet6(17, tcp(1, 22, 2)),
+    ]
+    let reply = std.bytes.Bytes.with_capacity(128)
+    let f = eth(MACS[1], STATION)
+    let start = std.perf.heap_allocs()
+    s.learned().len().black_box()
+    let grown = std.bytes.Bytes.with_capacity(4096 + frames.len())
+    let before = std.perf.heap_allocs()
+    // The counter does count.
+    assert before > start && grown.cap() > 4096
+    let passed: u64 = 0
+    // New stations every round, moves, expiry sweeps and a full table.
+    for round in 0..3000u32 {
+        let now = T0 + round.to_u64() * plexus.SECOND / 5
+        passed += traffic(mut s, c, frames, now, mut reply)
+        from_station(mut f, round.wrapping_mul(2654435761))
+        if s.inbound(c, 2 + round % 2, f, now) is .None { passed += 1 }
+    }
+    let spent = std.perf.heap_allocs() - before
+    assert spent == 0
+    assert passed > 30_000
+    assert s.learned().len() > 1000
+}
