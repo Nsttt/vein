@@ -1,0 +1,6 @@
+Package {
+    name: "plexusweb"
+    version: "0.1.0"
+    deps: [Dep { name: "plexus" }]
+    ffi: Ffi { symbols: ["plx_*"] }
+}

@@ -1,0 +1,236 @@
+/// What the page reads: the demo's state, and what happened since the last call, as JSON.
+/// Times are microseconds since the simulation started.
+namespace plexusweb
+
+priv const MICRO: u64 = 1000
+
+priv fn put_text(mut o: std.bytes.Bytes, s: str) { std.json.push_str_with(mut o, s, std.json.PutStrOptions {}) }
+
+priv fn put_field(mut o: std.bytes.Bytes, name: str, value: str) {
+    o.push_str(",\"")
+    o.push_str(name)
+    o.push_str("\":")
+    put_text(mut o, value)
+}
+
+priv fn put_number(mut o: std.bytes.Bytes, name: str, value: u64) {
+    o.push_str(",\"")
+    o.push_str(name)
+    o.push_str("\":")
+    o.push_u64(value)
+}
+
+priv fn put_flag(mut o: std.bytes.Bytes, name: str, value: bool) {
+    o.push_str(",\"")
+    o.push_str(name)
+    o.push_str(if value { "\":true" } else { "\":false" })
+}
+
+/// Separates items of a list.
+priv fn put_comma(mut o: std.bytes.Bytes, first: bool) { if !first { o.push_byte(',') } }
+
+pub fn v4_text(ip: u32) -> str { "${ip >> 24}.${(ip >> 16) & 255}.${(ip >> 8) & 255}.${ip & 255}" }
+
+priv fn endpoint_text(e: plexus.Endpoint) -> str {
+    "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}"
+}
+
+priv fn put_hex(mut o: std.bytes.Bytes, data: [u8], most: u64) {
+    let digits: view str = "0123456789abcdef"
+    o.push_byte('"')
+    for i in 0..std.num.min(data.len, most) {
+        o.push_byte(digits.byte((data[i] >> 4).to_u64()))
+        o.push_byte(digits.byte((data[i] & 15).to_u64()))
+    }
+    o.push_byte('"')
+}
+
+priv fn nat_name(n: plexus.sim.Nat) -> str {
+    match n {
+        .Open => "open"
+        .FullCone => "full"
+        .AddressRestricted => "address"
+        .PortRestricted => "port"
+        .Symmetric => "symmetric"
+    }
+}
+
+priv fn host_of(d: Demo, a: plexus.Addr) -> Option<u32> {
+    for i in 0..d.w.hosts.len() { if d.w.hosts[i].node.address() == a { return .Some(i.to_u32()) } }
+    .None
+}
+
+/// Everything there is to know right now.
+pub fn Demo.state(d: Demo, mut o: std.bytes.Bytes) {
+    let c = CONTROLLER.to_u64()
+    o.push_str("{\"t\":")
+    o.push_u64(d.w.now / MICRO)
+    put_field(mut o, "net", d.net.text())
+    put_number(mut o, "rev", d.w.hosts[c].node.hosted[0].revision)
+    put_flag(mut o, "open", d.w.hosts[c].node.hosted[0].open)
+    put_number(mut o, "loss", d.w.loss)
+    put_number(mut o, "extra", d.extra / plexus.MILLI)
+    put_number(mut o, "delivered", d.w.delivered)
+    put_number(mut o, "dropped", d.w.lost)
+    o.push_str(",\"hosts\":[")
+    let first = true
+    for i in 0..d.machines.len() {
+        if d.machines[i].gone { continue }
+        put_comma(mut o, first)
+        first = false
+        put_host(d, i.to_u32(), mut o)
+    }
+    o.push_str("]}")
+}
+
+priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
+    let i = h.to_u64()
+    let now = d.w.clock()
+    o.push_str("{\"i\":")
+    o.push_u64(i)
+    put_field(mut o, "name", d.machines[i].name)
+    put_field(mut o, "role", if h == ROOT { "root" } else if h == CONTROLLER { "controller" } else { "machine" })
+    put_field(mut o, "nat", nat_name(d.machines[i].nat))
+    put_flag(mut o, "on", d.w.hosts[i].online)
+    put_field(mut o, "addr", d.w.hosts[i].node.address().text())
+    put_field(mut o, "lan", endpoint_text(d.w.hosts[i].endpoint))
+    put_number(mut o, "refused", d.w.hosts[i].node.refused)
+    // Where the root last heard it from, which is what the rest of the internet can reach.
+    let who = d.w.hosts[i].node.address()
+    for p in d.w.hosts[ROOT.to_u64()].node.peer_infos(now) {
+        if p.addr == .Some(who) && p.path is .Some(plexus.Route.Direct(e)) { put_field(mut o, "seen", endpoint_text(e)) }
+    }
+    if h > CONTROLLER {
+        let seat = applicant(d, h)
+        put_flag(mut o, "asked", seat is .Some(_))
+        put_flag(mut o, "listed", if seat is .Some(k) { d.w.hosts[CONTROLLER.to_u64()].node.hosted[0].applicants[k].authorized } else { false })
+        put_field(mut o, "mac", mac_of(d, h).text())
+        let config = d.w.hosts[i].node.config(0)
+        put_flag(mut o, "member", config is .Some(_))
+        if config is .Some(c) {
+            put_field(mut o, "v4", v4_text(d.address_of(h)))
+            put_number(mut o, "rev", c.revision)
+        }
+    }
+    o.push_str(",\"peers\":[")
+    let first = true
+    for p in d.w.hosts[i].node.peer_infos(now) {
+        let .Some(a) = p.addr else { continue }
+        let .Some(other) = host_of(d, a) else { continue }
+        put_comma(mut o, first)
+        first = false
+        o.push_str("{\"h\":")
+        o.push_u64(other.to_u64())
+        put_flag(mut o, "up", p.up)
+        put_flag(mut o, "shared", p.shared)
+        if p.path is .Some(plexus.Route.Direct(e)) {
+            put_field(mut o, "path", "direct")
+            put_field(mut o, "at", endpoint_text(e))
+        } else if p.path is .Some(plexus.Route.Relay { root: _, addr: _ }) { put_field(mut o, "path", "relay") }
+        if p.rtt_ns > 0 { put_number(mut o, "rtt", p.rtt_ns / MICRO) }
+        if d.trips.find_index({ t => t.0 == h && t.1 == other }) is .Some(k) { put_number(mut o, "ping", d.trips[k].2 / MICRO) }
+        put_number(mut o, "rx", p.rx_bytes)
+        put_number(mut o, "tx", p.tx_bytes)
+        o.push_byte('}')
+    }
+    o.push_str("]}")
+}
+
+priv fn put_event(d: Demo, e: plexus.Event, mut o: std.bytes.Bytes) {
+    let peer: Option<plexus.Addr> = .None
+    let kind = match e {
+        .PeerUp(a) => { peer = .Some(a); "up" }
+        .PathDirect(a, _) => { peer = .Some(a); "direct" }
+        .PathRelayed(a) => { peer = .Some(a); "relayed" }
+        .NetworkUp(_) => "joined"
+        .NetworkDown(_) => "removed"
+        .HostedChanged(_) => "changed"
+    }
+    put_field(mut o, "kind", kind)
+    if peer is .Some(a) && host_of(d, a) is .Some(h) { put_number(mut o, "peer", h.to_u64()) }
+    if e is .PathDirect(_, at) { put_field(mut o, "at", endpoint_text(at)) }
+}
+
+/// What happened since [[Demo.forget_log]]: packets, how they ended, what nodes reported, and pings.
+pub fn Demo.log(d: Demo, mut o: std.bytes.Bytes) {
+    o.push_str("{\"hops\":[")
+    for i in 0..d.w.hops.len() {
+        let h = d.w.hops[i]
+        put_comma(mut o, i == 0)
+        // id, from, to, sent, lands, size, inside kind, relayed, lost, stays on a LAN
+        o.push_byte('[')
+        o.push_u64(h.id)
+        for n in [h.from.to_u64(), h.to.to_u64(), h.at / MICRO, h.lands / MICRO, h.size.to_u64(), h.cargo.kind.to_u64(),
+            flag(h.cargo.relayed), flag(h.lost), flag(h.lan)] {
+            o.push_byte(',')
+            o.push_u64(n)
+        }
+        o.push_byte(']')
+    }
+    o.push_str("],\"fates\":[")
+    for i in 0..d.w.fates.len() {
+        put_comma(mut o, i == 0)
+        o.push_byte('[')
+        o.push_u64(d.w.fates[i].0)
+        o.push_str(match d.w.fates[i].1 {
+            .Delivered => ",0]"
+            .Blocked => ",1]"
+            .Offline => ",2]"
+        })
+    }
+    o.push_str("],\"events\":[")
+    for i in 0..d.w.events.len() {
+        put_comma(mut o, i == 0)
+        o.push_str("{\"t\":")
+        o.push_u64(d.w.events[i].0 / MICRO)
+        put_number(mut o, "h", d.w.events[i].1.to_u64())
+        put_event(d, d.w.events[i].2, mut o)
+        o.push_byte('}')
+    }
+    o.push_str("],\"pings\":[")
+    for i in 0..d.outcomes.len() {
+        let p = d.outcomes[i]
+        put_comma(mut o, i == 0)
+        o.push_str("{\"id\":")
+        o.push_u64(p.id.to_u64())
+        put_number(mut o, "from", p.from.to_u64())
+        put_number(mut o, "to", p.to.to_u64())
+        put_number(mut o, "t", p.at / MICRO)
+        put_field(mut o, "end", match p.verdict {
+            .Answered => "answered"
+            .Silent => "silent"
+            .OffNetwork => "off-network"
+            .NoSuchMember => "no-such-member"
+        })
+        put_number(mut o, "rtt", p.rtt / MICRO)
+        put_flag(mut o, "direct", p.direct)
+        o.push_byte('}')
+    }
+    o.push_byte(']')
+    if !d.w.sample.is_empty() {
+        o.push_str(",\"sample\":{\"t\":")
+        o.push_u64(d.w.sample[0].at / MICRO)
+        put_number(mut o, "from", d.w.sample[0].from.to_u64())
+        put_number(mut o, "to", d.w.sample[0].to.to_u64())
+        put_number(mut o, "size", d.w.sample[0].sealed.len())
+        put_number(mut o, "tried", d.w.sample[0].tried.to_u64())
+        put_number(mut o, "opened", d.w.sample[0].opened.to_u64())
+        // The first 16 bytes are the WireGuard header; the sealed part starts after it.
+        o.push_str(",\"sealed\":")
+        put_hex(mut o, d.w.sample[0].sealed, 1500)
+        o.push_str(",\"frame\":")
+        put_hex(mut o, d.w.sample[0].frame, 1500)
+        o.push_byte('}')
+    }
+    o.push_byte('}')
+}
+
+priv fn flag(b: bool) -> u64 { if b { 1 } else { 0 } }
+
+pub fn Demo.forget_log(mut d: Demo) {
+    d.w.hops.clear()
+    d.w.fates.clear()
+    d.w.events.clear()
+    d.w.sample.clear()
+    d.outcomes.clear()
+}

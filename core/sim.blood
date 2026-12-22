@@ -62,6 +62,8 @@ priv struct Flight {
     /// The gateway the packet is still inside of, when it stays on a LAN.
     lan: Option<u32>
     source: u32
+    /// The [[Hop]] this is drawn as, or 0.
+    hop: u64
     bytes: Vec<u8>
 }
 
@@ -85,12 +87,28 @@ pub struct Arrival {
 /// One datagram seen on the wire, for drawing. `kind` is the WireGuard message type.
 @derive(Copy)
 pub struct Hop {
+    /// Counts from 1. [[World.fates]] uses it to say how the packet ended.
+    pub id: u64
     pub at: u64
+    /// When it will reach the other side.
+    pub lands: u64
     pub from: u32
     pub to: u32
     pub kind: u8
+    pub cargo: Cargo
     pub size: u32
     pub lost: bool
+    pub lan: bool
+}
+
+/// How a packet that was not lost on the way ended.
+@derive(Copy, Eq, Show)
+pub enum Fate {
+    Delivered
+    /// The gateway had no opening for it.
+    Blocked
+    /// The machine is off.
+    Offline
 }
 
 pub struct World {
@@ -108,6 +126,10 @@ pub struct World {
     pub arrivals: Vec<Arrival>
     pub hops: Vec<Hop>
     pub log_hops: bool
+    pub fates: Vec<(u64, Fate)>
+    /// The last frame a root forwarded, when `log_hops` is set: one item or none.
+    pub sample: Vec<Sample>
+    priv hop_count: u64
     pub events: Vec<(u64, u32, plexus.Event)>
     /// Every datagram sent, when `log_wire` is set.
     pub wire: Vec<Vec<u8>>
@@ -126,7 +148,8 @@ priv const PORT: u16 = 9797
 pub fn World.new(seed: u64) -> World {
     World {
         now: plexus.SECOND, hosts: [], gateways: [], flights: [], cuts: [], random: std.rand.seeded(seed),
-        loss: 0, duplicate: 0, jitter: 0, arrivals: [], hops: [], log_hops: false, events: [],
+        loss: 0, duplicate: 0, jitter: 0, arrivals: [], hops: [], log_hops: false,
+        fates: [], sample: [], hop_count: 0, events: [],
         wire: [], log_wire: false, delivered: 0, lost: 0, next_tick: plexus.SECOND,
     }
 }
@@ -298,17 +321,17 @@ priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, bytes: [u8]) {
             from = map_out(mut w, g.to_u64(), from, to)
         }
     } else if to.ip[12] == 192 && to.ip[13] == 168 { return }
+    if lan is .None && nearest(w, to) is .Some(t) { delay += w.hosts[t.to_u64()].delay }
     if chance(mut w, w.loss) {
         w.lost += 1
-        note_hop(mut w, host, to, lan, bytes, true)
+        let _ = note_hop(mut w, host, to, lan, bytes, delay, true)
         return
     }
-    note_hop(mut w, host, to, lan, bytes, false)
-    if lan is .None && nearest(w, to) is .Some(t) { delay += w.hosts[t.to_u64()].delay }
+    let hop = note_hop(mut w, host, to, lan, bytes, delay, false)
     let copies = if chance(mut w, w.duplicate) { 2u64 } else { 1u64 }
     for _c in 0..copies {
         let extra = if w.jitter > 0 { w.random.below(w.jitter) } else { 0 }
-        launch(mut w, Flight { at: w.now + delay + extra, from, to, lan, source: host, bytes: bytes.to_vec() })
+        launch(mut w, Flight { at: w.now + delay + extra, from, to, lan, source: host, hop, bytes: bytes.to_vec() })
     }
 }
 
@@ -377,13 +400,19 @@ priv fn resolve(w: World, from: plexus.Endpoint, to: plexus.Endpoint, lan: Optio
     host_at(w, to, .None)
 }
 
-priv fn note_hop(mut w: World, from: u32, to: plexus.Endpoint, lan: Option<u32>, bytes: [u8], lost: bool) {
-    if !w.log_hops || w.hops.len() >= 4096 { return }
+/// Logs a packet for drawing and returns its number, or 0.
+priv fn note_hop(mut w: World, from: u32, to: plexus.Endpoint, lan: Option<u32>, bytes: [u8], delay: u64, lost: bool) -> u64 {
+    if !w.log_hops || w.hops.len() >= 4096 || bytes.is_empty() { return 0 }
     // For drawing, a packet a gateway will refuse still flies towards the gateway's host.
     let target = if lan is .Some(_) { host_at(w, to, lan) } else { nearest(w, to) }
-    if target is .Some(t) {
-        w.hops.push(Hop { at: w.now, from, to: t, kind: bytes[0], size: bytes.len.to_u32(), lost })
-    }
+    let .Some(t) = target else { return 0 }
+    let cargo = look_inside(mut w, from, t, bytes)
+    w.hop_count += 1
+    w.hops.push(Hop {
+        id: w.hop_count, at: w.now, lands: w.now + delay, from, to: t, kind: bytes[0], cargo,
+        size: bytes.len.to_u32(), lost, lan: lan is .Some(_),
+    })
+    w.hop_count
 }
 
 priv fn nearest(w: World, to: plexus.Endpoint) -> Option<u32> {
@@ -394,6 +423,13 @@ priv fn nearest(w: World, to: plexus.Endpoint) -> Option<u32> {
     }
     host_at(w, to, .None)
 }
+
+priv fn note_fate(mut w: World, hop: u64, fate: Fate) {
+    if hop != 0 && w.fates.len() < 4096 { w.fates.push((hop, fate)) }
+}
+
+/// Packets on their way right now.
+pub fn World.in_flight(w: World) -> u64 { w.flights.len() }
 
 /// Runs the world for `span` nanoseconds.
 pub fn World.run(mut w: World, span: u64) {
@@ -419,13 +455,14 @@ priv fn land(mut w: World) {
     if move last is .Some(f) {
         // A gateway decides when the packet arrives, not when it was sent.
         let target = resolve(w, f.from, f.to, f.lan)
-        let .Some(host) = target else { w.lost += 1; return }
-        if !w.hosts[host.to_u64()].online { w.lost += 1; return }
+        let .Some(host) = target else { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
+        if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
             let loss = w.cuts[k].loss
-            if chance(mut w, loss) { w.lost += 1; return }
+            if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Lost); return }
         }
         w.delivered += 1
+        note_fate(mut w, f.hop, .Delivered)
         let from = f.from
         w.with_node(host) { mut n, now, mut out => n.on_datagram(from, f.bytes, now, mut out) }
     }

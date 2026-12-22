@@ -180,6 +180,6 @@ test "a revision never falls, whatever the clock does" {
     // Restored from a copy made before those changes, one change passes them all.
     let old = plexus.Hosted.new(h.id, "lab", 0x0a4d_0000, 24, false)?
     old.revision = 3
-    old.publish(me, 1_800_000_002_000_000_000)
+    old.publish(me, 1_800_000_002_000_000_000)?
     assert old.revision > last
 }

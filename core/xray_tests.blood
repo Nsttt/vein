@@ -1,0 +1,58 @@
+namespace plexus.sim
+
+test "packets are labelled by what is in them, and a root cannot open what it forwards" {
+    let l = lab(31, [.Symmetric, .Symmetric])
+    l.w.run(5 * plexus.SECOND)
+    l.w.log_hops = true
+    let f = frame_to(l, 0, mac_of(l, 1), 0x5a)
+    l.w.send_frame(l.members[0], 0, f)
+    l.w.run(500 * plexus.MILLI)
+    assert got(l, 1, 0x5a) == 1
+    // Request and answer of the handshake, then the frame, each in two hops through the root.
+    for want in [HANDSHAKE | 1, HANDSHAKE | 2, 0x20u8] {
+        let n: u64 = 0
+        for h in l.w.hops {
+            if h.cargo.kind != want { continue }
+            n += 1
+            assert h.cargo.relayed && h.kind == 4 && (h.from == ROOT || h.to == ROOT)
+        }
+        assert n == 2
+    }
+    assert l.w.sample.len() == 1
+    assert l.w.sample[0].from == l.members[0] && l.w.sample[0].to == l.members[1] && l.w.sample[0].root == ROOT
+    assert l.w.sample[0].frame == f
+    // A send and a receive key for the controller and each member.
+    assert l.w.sample[0].tried == 6 && l.w.sample[0].opened == 0
+}
+
+test "every packet that is not lost has one fate" {
+    let l = lab(32, [.PortRestricted, .PortRestricted])
+    l.w.log_hops = true
+    l.w.run(5 * plexus.SECOND)
+    chatter(mut l, 0, 1, 20, 1)
+    l.w.loss = 200
+    l.w.hosts[ROOT.to_u64()].online = false
+    chatter(mut l, 0, 1, 150, 2)
+    l.w.loss = 1000
+    l.w.run(plexus.SECOND)
+    let flown: u64 = 0
+    let offline: u64 = 0
+    for h in l.w.hops { if !h.lost { flown += 1 } }
+    for f in l.w.fates { if f.1 is .Offline { offline += 1 } }
+    assert l.w.hops.len() < 4096 && flown > 300
+    assert l.w.fates.len() == flown && offline > 0
+}
+
+test "logging packets does not change the history" {
+    let quiet = lab(33, [.PortRestricted, .Symmetric])
+    let drawn = lab(33, [.PortRestricted, .Symmetric])
+    drawn.w.log_hops = true
+    quiet.w.loss = 100
+    drawn.w.loss = 100
+    quiet.w.run(5 * plexus.SECOND)
+    drawn.w.run(5 * plexus.SECOND)
+    chatter(mut quiet, 0, 1, 50, 1)
+    chatter(mut drawn, 0, 1, 50, 1)
+    assert quiet.w.delivered == drawn.w.delivered && quiet.w.lost == drawn.w.lost
+    assert got(quiet, 1, 1) == got(drawn, 1, 1)
+}
