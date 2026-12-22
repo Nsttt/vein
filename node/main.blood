@@ -1,6 +1,103 @@
+/// The `plexus` program.
 namespace plexusd
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("plexus ${plexus.PROTOCOL_VERSION}")
-    0
+priv const DEFAULT_PORT: u64 = 9797
+
+priv const HELP: str = """
+plexus: a virtual Ethernet switch across the internet
+
+Run a node
+  plexus up [--root KEY@HOST:PORT]... [--port N] [--serve-root]
+  plexus id                          address, and the KEY others use to name this node as a root
+
+Use a running node
+  plexus status
+  plexus peers | networks            add --json for scripts
+  plexus join NETWORK
+  plexus leave NETWORK
+
+Control a network from the node that made it
+  plexus net new NAME SUBNET [open]  prints the network id; open lets anyone join
+  plexus net list
+  plexus net members NETWORK
+  plexus net allow NETWORK MEMBER [IP]
+  plexus net deny NETWORK MEMBER
+  plexus net name NETWORK MEMBER NAME
+  plexus net bridge NETWORK MEMBER on|off
+  plexus net rules NETWORK [FILE]    show the rules, or replace them
+
+Options
+  --dir DIR    where the node keeps its identity and networks (default $$PLEXUS_DIR or /var/lib/plexus)
+  --port N     UDP port (default 9797, 0 picks one)
+
+This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
+"""
+
+priv struct Usage {
+    message: str
+}
+
+priv fn value_of(args: Vec<str>, mut i: u64) -> str fails { Usage } {
+    i += 1
+    if i >= args.len() { fail Usage { message: "${args[i - 1]} needs a value" } }
+    args[i].clone()
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
+        try { start(std.os.args())? } catch {
+            Usage { message } => { std.sys.Stdio.eprintln("plexus: $message"); 2 }
+            StateError { message } => { std.sys.Stdio.eprintln("plexus: $message"); 1 }
+            std.sys.IoError { .. } => 1
+        }
+    }
+}
+
+priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } fails { Usage, StateError, std.sys.IoError } {
+    let dir = std.sys.Env.var("PLEXUS_DIR") ?? "/var/lib/plexus"
+    let port = DEFAULT_PORT
+    let roots: Vec<RootLine> = []
+    let is_root = false
+    let json = false
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < args.len() {
+        match args[i] {
+            "--dir" => { dir = value_of(args, mut i)? }
+            "--port" => {
+                let text = value_of(args, mut i)?
+                port = std.num.parse_u64(text) ?? 65536
+                if port > 65535 { fail Usage { message: "\"$text\" is not a port" } }
+            }
+            "--root" => { roots.push(RootLine.parse(value_of(args, mut i)?)?) }
+            "--serve-root" => { is_root = true }
+            "--json" => { json = true }
+            "--help" | "-h" => { words = ["help"]; break }
+            _ => {
+                if args[i].starts_with("--") { fail Usage { message: "unknown option ${args[i]}: try plexus help" } }
+                words.push(args[i].clone())
+            }
+        }
+        i += 1
+    }
+    if words.is_empty() || words[0] == "help" {
+        std.sys.Stdio.write_out(HELP[1..])?
+        return 0
+    }
+    if words[0] == "up" {
+        roots.append_move(load_roots(dir)?)
+        return run(Options { dir, port: port.to_u16(), roots: move roots, is_root })
+    }
+    if words[0] == "id" {
+        let me = load_identity(dir)?
+        std.sys.Stdio.write_out("address  ${me.public.addr()}\nkey      ${me.public.text()}\n")?
+        return 0
+    }
+    // The node may not be able to read the caller's files, so the client reads them.
+    if words.len() == 4 && words[0] == "net" && words[1] == "rules" {
+        words[3] = try { std.sys.Fs.read_text(words[3])? } catch { _ => fail Usage { message: "cannot read ${words[3]}" } }
+    }
+    let a = ask(dir, Request { words: move words, json })
+    if a.code == 0 { std.sys.Stdio.write_out(a.text)? } else { std.sys.Stdio.eprintln(a.text.trim()) }
+    a.code
 }

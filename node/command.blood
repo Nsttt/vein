@@ -1,0 +1,291 @@
+/// The commands a running node takes over its control socket.
+namespace plexusd
+
+/// What a command answers: text for a person or a script, and an exit status.
+@derive(std.Json)
+pub struct Answer {
+    pub code: u8
+    pub text: str
+}
+
+priv struct CommandError {
+    message: str
+}
+
+@derive(std.Json)
+priv struct PeerRow {
+    address: str
+    role: str
+    up: bool
+    path: str
+    rtt_ms: f64
+    rx_bytes: u64
+    tx_bytes: u64
+}
+
+@derive(std.Json)
+priv struct NetworkRow {
+    id: str
+    name: str
+    interface: str
+    state: str
+    address: str
+    ipv6: str
+    members: u64
+    revision: u64
+    dropped: u64
+}
+
+@derive(std.Json)
+priv struct MemberRow {
+    address: str
+    name: str
+    ip: str
+    authorized: bool
+    bridge: bool
+}
+
+pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
+
+priv fn v6_text(ip: [u8; 16]) -> str { std.sys.Ipv6Addr.from_octets(ip).text() }
+
+pub fn endpoint_text(e: plexus.Endpoint) -> str {
+    if e.is_v4() { return "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}" }
+    "[${v6_text(e.ip)}]:${e.port}"
+}
+
+/// The TAP that carries network number `n`.
+pub fn interface_name(n: u32) -> str { "plx${n}" }
+
+priv fn parse_v4(text: str) -> u32 fails { CommandError } {
+    try {
+        match std.sys.IpAddr.parse_bytes(text)? {
+            .V4(a) => a.addr
+            .V6(_) => fail CommandError { message: "\"$text\" is not an IPv4 address" }
+        }
+    } catch {
+        CommandError { message } => fail CommandError { message }
+        std.Malformed { .. } => fail CommandError { message: "\"$text\" is not an IPv4 address" }
+    }
+}
+
+priv fn parse_member(text: str) -> plexus.Addr fails { CommandError } {
+    try { plexus.Addr.parse(text)? } catch { _ => fail CommandError { message: "\"$text\" is not a node address (16 characters)" } }
+}
+
+/// Accepts a full network id, or the name of a network this node hosts.
+priv fn hosted_index(n: plexus.Node, text: str) -> u64 fails { CommandError } {
+    let found: Option<u64> = .None
+    for i in 0..n.hosted.len() {
+        if n.hosted[i].id.text() == text { return i }
+        if n.hosted[i].name == text {
+            if found is .Some(_) { fail CommandError { message: "more than one network is called \"$text\": use its id" } }
+            found = .Some(i)
+        }
+    }
+    let .Some(i) = found else { fail CommandError { message: "this node does not host \"$text\"" } }
+    i
+}
+
+priv fn host_message(e: plexus.HostError) -> CommandError {
+    CommandError { message: match e {
+        .NoNetwork => "no such network"
+        .NoMember => "no such member: it has to ask to join first"
+        .Full => "the network is full"
+        .BadAddress => "that address is outside the subnet, reserved or taken"
+        .BadSettings => "bad settings: use a subnet from /8 to /30 and names of at most 63 bytes"
+        .TooManyRules => "at most 256 rules"
+    } }
+}
+
+/// Lines up `rows` under `head`.
+priv fn table(head: Vec<str>, rows: Vec<Vec<str>>) -> str {
+    let widths = [h.len() for h in head]
+    for r in rows { for i in 0..r.len() { widths[i] = std.num.max(widths[i], r[i].len()) } }
+    let out: str = ""
+    push_row(mut out, head, widths)
+    for r in rows { push_row(mut out, r, widths) }
+    out
+}
+
+priv fn push_row(mut out: str, row: Vec<str>, widths: Vec<u64>) {
+    for i in 0..row.len() {
+        out.push(row[i])
+        if i + 1 < row.len() { for _p in row[i].len()..widths[i] + 2 { out.push(" ") } }
+    }
+    out.push("\n")
+}
+
+priv fn path_text(p: Option<plexus.Route>) -> str {
+    match p {
+        .None => "-"
+        .Some(.Direct(e)) => "direct ${endpoint_text(e)}"
+        .Some(.Relay { .. }) => "relayed"
+    }
+}
+
+priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
+
+priv fn state_text(s: plexus.NetState) -> str {
+    match s {
+        .Ok => "ok"
+        .Pending => "waiting for authorization"
+        .Denied => "denied"
+        .Unknown => "looking for the controller"
+    }
+}
+
+priv fn show_peers(n: plexus.Node, now: plexus.Now, json: bool) -> str {
+    let rows: Vec<PeerRow> = []
+    for p in n.peer_infos(now) {
+        rows.push(PeerRow {
+            address: if p.addr is .Some(a) { a.text() } else { "?" },
+            role: if p.root { "root" } else if p.shared { "member" } else { "other" },
+            up: p.up, path: path_text(p.path), rtt_ms: (p.rtt_ns / 1000).to_f64() / 1000.0,
+            rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
+        })
+    }
+    if json { return "${std.json.encode(rows)}\n" }
+    table(["ADDRESS", "ROLE", "UP", "RTT MS", "RECEIVED", "SENT", "PATH"], [
+        [r.address.clone(), r.role.clone(), yes(r.up), "${r.rtt_ms}", "${r.rx_bytes}", "${r.tx_bytes}", r.path.clone()] for r in rows
+    ])
+}
+
+priv fn show_networks(n: plexus.Node, json: bool) -> str {
+    let rows: Vec<NetworkRow> = []
+    for w in n.network_infos() {
+        let row = NetworkRow {
+            id: w.id.text(), name: "", interface: interface_name(w.number), state: state_text(w.state), address: "-",
+            ipv6: v6_text(w.id.v6(n.address())), members: 0, revision: 0, dropped: w.dropped,
+        }
+        if n.config(w.number) is .Some(c) {
+            row.name = c.name.clone()
+            row.members = c.members.len()
+            row.revision = c.revision
+            for m in c.members {
+                if m.key == n.identity.public && m.v4 != 0 { row.address = "${v4_text(m.v4)}/${c.v4_prefix}" }
+            }
+        }
+        rows.push(move row)
+    }
+    if json { return "${std.json.encode(rows)}\n" }
+    table(["NETWORK", "NAME", "INTERFACE", "ADDRESS", "MEMBERS", "STATE"], [
+        [r.id.clone(), r.name.clone(), r.interface.clone(), r.address.clone(), "${r.members}", r.state.clone()] for r in rows
+    ])
+}
+
+priv fn show_members(h: plexus.Hosted, json: bool) -> str {
+    let rows = [MemberRow {
+        address: a.addr.text(), name: a.name.clone(), ip: if a.v4 == 0 { "-" } else { v4_text(a.v4) },
+        authorized: a.authorized, bridge: a.bridge,
+    } for a in h.applicants]
+    if json { return "${std.json.encode(rows)}\n" }
+    table(["ADDRESS", "NAME", "IP", "AUTHORIZED", "BRIDGE"], [
+        [r.address.clone(), r.name.clone(), r.ip.clone(), yes(r.authorized), yes(r.bridge)] for r in rows
+    ])
+}
+
+priv fn need(words: Vec<str>, count: u64, usage: str) fails { CommandError } {
+    if words.len() < count { fail CommandError { message: "usage: plexus $usage" } }
+}
+
+/// Runs one command. `words` leaves out the program name and the options the client handled.
+pub fn execute(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> Answer
+    needs { std.sys.Fs } {
+    try {
+        Answer { code: 0, text: run_command(words, json, dir, mut n, now, mut out)? }
+    } catch {
+        CommandError { message } => Answer { code: 1, text: "plexus: $message\n" }
+        StateError { message } => Answer { code: 1, text: "plexus: $message\n" }
+    }
+}
+
+priv fn run_command(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> str
+    needs { std.sys.Fs } fails { CommandError, StateError } {
+    need(words, 1, "COMMAND")?
+    match words[0] {
+        "status" => {
+            let peers = n.peer_infos(now)
+            let direct = peers.filter({ p => p.shared && p.up && p.path is .Some(plexus.Route.Direct(_)) }).len()
+            let relayed = peers.filter({ p => p.shared && p.up && p.path is .Some(plexus.Route.Relay { .. }) }).len()
+            let roots = peers.filter({ p => p.root && p.up }).len()
+            "address   ${n.address()}\nroots up  $roots\npeers     $direct direct, $relayed relayed\nnetworks  ${n.network_infos().len()}\nrefused   ${n.refused} packets\n"
+        }
+        "peers" => show_peers(n, now, json)
+        "networks" => show_networks(n, json)
+        "join" => {
+            need(words, 2, "join NETWORK")?
+            let id = try { plexus.NetId.parse(words[1])? } catch { _ => fail CommandError { message: "\"${words[1]}\" is not a network id (20 characters)" } }
+            let number = n.join(id)
+            save_joined(dir, n, id)?
+            "joined $id on ${interface_name(number)}\n"
+        }
+        "leave" => {
+            need(words, 2, "leave NETWORK")?
+            let id = try { plexus.NetId.parse(words[1])? } catch { _ => fail CommandError { message: "\"${words[1]}\" is not a network id (20 characters)" } }
+            n.leave(id, now)
+            forget(dir, "networks", id)?
+            out.events.push(plexus.Event.NetworkDown(id))
+            "left $id\n"
+        }
+        "net" => run_net(words, json, dir, mut n, now, mut out)?
+        _ => fail CommandError { message: "unknown command \"${words[0]}\": try plexus help" }
+    }
+}
+
+priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> str
+    needs { std.sys.Fs } fails { CommandError, StateError } {
+    need(words, 2, "net new|list|members|allow|deny|bridge|name|rules")?
+    if words[1] == "new" {
+        need(words, 4, "net new NAME SUBNET [open]")?
+        let slash = words[3].find("/") ?? words[3].len()
+        if slash == words[3].len() { fail CommandError { message: "write the subnet as 10.1.2.0/24" } }
+        let prefix = std.num.parse_u64(words[3][slash + 1..]) ?? 0
+        if prefix > 32 { fail CommandError { message: "write the subnet as 10.1.2.0/24" } }
+        let base = parse_v4(words[3][0..slash])?
+        let id = try { n.host(words[2], base, prefix.to_u8(), words.len() > 4 && words[4] == "open", now)? } catch { e => fail host_message(e) }
+        save_hosted(dir, n.hosted[n.hosted.len() - 1])?
+        return "$id\n"
+    }
+    if words[1] == "list" {
+        return table(["NETWORK", "NAME", "SUBNET", "MEMBERS", "ACCESS"], [
+            [h.id.text(), h.name.clone(), "${v4_text(h.v4_net)}/${h.v4_prefix}",
+                "${h.applicants.filter({ a => a.authorized }).len()}", if h.open { "open" } else { "by approval" }] for h in n.hosted
+        ])
+    }
+    need(words, 3, "net ${words[1]} NETWORK ...")?
+    let h = hosted_index(n, words[2])?
+    let wall = now.wall
+    match words[1] {
+        "members" => { return show_members(n.hosted[h], json) }
+        "allow" => {
+            need(words, 4, "net allow NETWORK MEMBER [IP]")?
+            let who = parse_member(words[3])?
+            let ip: u32 = if words.len() > 4 { parse_v4(words[4])? } else { 0 }
+            try { n.hosted[h].authorize(who, ip, n.identity, wall)? } catch { e => fail host_message(e) }
+        }
+        "deny" => {
+            need(words, 4, "net deny NETWORK MEMBER")?
+            let who = parse_member(words[3])?
+            try { n.hosted[h].deauthorize(who, n.identity, wall)? } catch { e => fail host_message(e) }
+        }
+        "bridge" | "name" => {
+            need(words, 5, "net bridge NETWORK MEMBER on|off, or net name NETWORK MEMBER NAME")?
+            let who = parse_member(words[3])?
+            let .Some(a) = n.hosted[h].applicants.find_index({ a => a.addr == who }) else { fail host_message(.NoMember) }
+            let bridge = if words[1] == "bridge" { words[4] == "on" } else { n.hosted[h].applicants[a].bridge }
+            let name = if words[1] == "name" { words[4].clone() } else { n.hosted[h].applicants[a].name.clone() }
+            try { n.hosted[h].set_member(who, bridge, name, n.identity, wall)? } catch { e => fail host_message(e) }
+        }
+        "rules" => {
+            if words.len() < 4 { return std.text.join(["${plexus.l2.rule_text(r)}\n" for r in n.hosted[h].rules], "") }
+            let rules = try { plexus.l2.parse_rules(words[3])? } catch {
+                plexus.l2.RuleError { line, message } => fail CommandError { message: "line $line: $message" }
+            }
+            try { n.hosted[h].set_rules(move rules, n.identity, wall)? } catch { e => fail host_message(e) }
+        }
+        _ => fail CommandError { message: "unknown command \"net ${words[1]}\": try plexus help" }
+    }
+    n.announce(h, now, mut out)
+    "ok\n"
+}
