@@ -1,0 +1,322 @@
+namespace plexus
+
+/// One of each message, from lab/vectors.
+priv fn wire_vectors() -> Vec<Vec<u8>> {
+    [
+        unhex(VEC_HELLO), unhex(VEC_PROBE), unhex(VEC_PROBE_ACK), unhex(VEC_WHOIS), unhex(VEC_WHOIS_OK),
+        unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
+        unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_FRAME),
+    ]
+}
+
+/// Writes a decoded message back. The slices in `m` may borrow anything but `out`.
+priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
+    match m {
+        .Hello { version, root, card } => {
+            let at = out.len()
+            put_hello(mut out, root, card)
+            // The writer only speaks our version.
+            let slot = out.slice_mut(at + 4, at + 5)
+            slot[0] = version
+        }
+        .Probe { txid } => put_probe(mut out, txid)
+        .ProbeAck { txid, seen } => put_probe_ack(mut out, txid, seen)
+        .Whois { addr } => put_whois(mut out, addr)
+        .WhoisOk { card } => put_whois_ok(mut out, card)
+        .Relay { dst, packet } => put_relay(mut out, dst, packet)
+        .Relayed { src, packet } => put_relayed(mut out, src, packet)
+        .Endpoints { raw } => {
+            let list: Vec<Endpoint> = []
+            let i: u64 = 0
+            while endpoint_at(raw, i) is .Some(e) {
+                list.push(e)
+                i += 1
+            }
+            put_endpoints(mut out, list)
+        }
+        .Unreachable { addr } => put_unreachable(mut out, addr)
+        .NetHello { net, have } => put_net_hello(mut out, net, have)
+        .NetStatus { net, status, revision, size, hash } => put_net_status(mut out, net, status, revision, size, hash)
+        .NetGet { net, revision, chunk } => put_net_get(mut out, net, revision, chunk)
+        .NetChunk { net, revision, chunk, bytes } => put_net_chunk(mut out, net, revision, chunk, bytes)
+        .Frame { tag, frame } => put_frame(mut out, tag, frame)
+    }
+}
+
+/// True when `plain` is refused, or decodes to a value that encodes to the same bytes.
+priv fn refused_or_canonical(plain: [u8], mut scratch: std.bytes.Bytes) -> bool {
+    let .Some(m) = read_message(plain) else { return true }
+    scratch.clear()
+    put_again(mut scratch, m)
+    std.bytes.eq(scratch, plain)
+}
+
+test "writers match the vectors" {
+    let net = vector_net()
+    let root = vector_identity()
+    let peer = vector_peer()
+    let to = peer.public.addr()
+    let v4 = Endpoint.v4(203, 0, 113, 7, 51820)
+    let v6 = Endpoint { ip: [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 443 }
+    let config = unhex(VEC_CONFIG)
+    let frame: Vec<u8> = [i.to_u8() for i in 0..60u64]
+    let out = std.bytes.Bytes.new()
+    put_hello(mut out, true, root.card())
+    put_probe(mut out, 0x0102030405060708)
+    put_probe_ack(mut out, 0x0102030405060708, v4)
+    put_whois(mut out, to)
+    put_whois_ok(mut out, peer.card())
+    put_relay(mut out, to, b"packet")
+    put_relayed(mut out, net.controller, b"packet")
+    put_endpoints(mut out, [v4, v6])
+    put_unreachable(mut out, to)
+    put_net_hello(mut out, net, 9)
+    put_net_status(mut out, net, .Pending, 9, config.len().to_u32(), config_hash(config))
+    put_net_get(mut out, net, 9, 2)
+    put_net_chunk(mut out, net, 9, 2, b"chunk")
+    put_frame(mut out, net.tag(), frame)
+    // They land back to back, so this also checks that padding counts from each message's start.
+    let want = std.bytes.Bytes.new()
+    for v in wire_vectors() { want.push_bytes(v) }
+    assert std.enc.hex_str(out) == std.enc.hex_str(want)
+}
+
+test "the reader returns the vectors' fields" {
+    let net = vector_net()
+    let peer = vector_peer().public.addr()
+    let v = wire_vectors()
+    assert read_message(v[0]) is .Some(.Hello { version, root, card }) && version == 1 && root && read_card(card)? == vector_identity().public
+    assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
+    assert read_message(v[5]) is .Some(.Relay { dst, packet }) && dst == peer && std.bytes.eq(packet, b"packet")
+    assert read_message(v[7]) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 2 && endpoint_at(raw, 1) is .Some(e) && e.port == 443
+    assert read_message(v[10]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 455 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
+    assert read_message(v[12]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
+    assert read_message(v[13]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
+}
+
+test "every message round-trips" {
+    verify.property(seed: 21, trials: 3000) { mut t => round_trips(mut t) }
+}
+
+/// Draws one message, writes it, and compares every field that comes back.
+priv fn round_trips(mut t: std.Tape) -> bool {
+    let out = std.bytes.Bytes.new()
+    let addr = draw_addr(mut t)
+    let net = NetId { controller: draw_addr(mut t), number: t.draw<u16>() }
+    let n = t.draw<u64>()
+    let chunk = t.draw<u16>()
+    let data = t.bytes(120)
+    let card: [u8; 128] = [0; 128]
+    for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
+    let same = match t.pick(14) {
+        0 => {
+            let flag = t.bool()
+            put_hello(mut out, flag, card)
+            read_message(out) is .Some(.Hello { version, root, card: c }) && version == PROTOCOL_VERSION && root == flag && std.bytes.eq(c, card)
+        }
+        1 => {
+            put_probe(mut out, n)
+            read_message(out) is .Some(.Probe { txid }) && txid == n
+        }
+        2 => {
+            let e = draw_endpoint(mut t)
+            put_probe_ack(mut out, n, e)
+            read_message(out) is .Some(.ProbeAck { txid, seen }) && txid == n && seen == e
+        }
+        3 => {
+            put_whois(mut out, addr)
+            read_message(out) is .Some(.Whois { addr: a }) && a == addr
+        }
+        4 => {
+            put_whois_ok(mut out, card)
+            read_message(out) is .Some(.WhoisOk { card: c }) && std.bytes.eq(c, card)
+        }
+        5 => {
+            put_relay(mut out, addr, data)
+            read_message(out) is .Some(.Relay { dst, packet }) && dst == addr && std.bytes.eq(packet, data)
+        }
+        6 => {
+            put_relayed(mut out, addr, data)
+            read_message(out) is .Some(.Relayed { src, packet }) && src == addr && std.bytes.eq(packet, data)
+        }
+        7 => {
+            let list = t.vec<Endpoint>(16) { mut t => draw_endpoint(mut t) }
+            put_endpoints(mut out, list)
+            read_message(out) is .Some(.Endpoints { raw }) && lists(raw, list)
+        }
+        8 => {
+            put_unreachable(mut out, addr)
+            read_message(out) is .Some(.Unreachable { addr: a }) && a == addr
+        }
+        9 => {
+            put_net_hello(mut out, net, n)
+            read_message(out) is .Some(.NetHello { net: w, have }) && w == net && have == n
+        }
+        10 => {
+            let state = [NetState.Ok, NetState.Pending, NetState.Denied, NetState.Unknown][t.pick(4)]
+            let size = t.draw<u32>()
+            let h = std.crypto.blake2s_256(data)
+            put_net_status(mut out, net, state, n, size, h)
+            read_message(out) is .Some(.NetStatus { net: w, status, revision, size: z, hash }) && w == net && status == state && revision == n && z == size && hash == h
+        }
+        11 => {
+            put_net_get(mut out, net, n, chunk)
+            read_message(out) is .Some(.NetGet { net: w, revision, chunk: c }) && w == net && revision == n && c == chunk
+        }
+        12 => {
+            t.assume(data.len() > 0)
+            put_net_chunk(mut out, net, n, chunk, data)
+            read_message(out) is .Some(.NetChunk { net: w, revision, chunk: c, bytes }) && w == net && revision == n && c == chunk && std.bytes.eq(bytes, data)
+        }
+        _ => {
+            put_frame(mut out, n.to_u32(), data)
+            read_message(out) is .Some(.Frame { tag, frame }) && tag == n.to_u32() && std.bytes.eq(frame, data)
+        }
+    }
+    same && out.len() % 16 == 0
+}
+
+priv fn lists(raw: [u8], want: Vec<Endpoint>) -> bool {
+    if endpoint_count(raw) != want.len() || endpoint_at(raw, want.len()) != .None { return false }
+    for i in 0..want.len() { if endpoint_at(raw, i) != .Some(want[i]) { return false } }
+    true
+}
+
+priv fn draw_endpoint(mut t: std.Tape) -> Endpoint {
+    let e = Endpoint { ip: [0; 16], port: t.draw<u16>() }
+    for i in 0..16u64 { e.ip[i] = t.draw<u8>() }
+    e
+}
+
+test "no truncation or extension of a message decodes" {
+    assert read_message([]).is_none()
+    for v in wire_vectors() {
+        assert read_message(v).is_some()
+        for n in 0..v.len() { assert read_message(v[..n]).is_none() }
+        let long = v.clone()
+        for _ in 0..32u64 {
+            long.push(0)
+            assert read_message(long).is_none()
+        }
+    }
+}
+
+test "every single-byte change is refused or canonical" {
+    let scratch = std.bytes.Bytes.new()
+    for v in wire_vectors() {
+        let bad = v.clone()
+        for i in 0..v.len() {
+            for x in 0..256u64 {
+                bad[i] = x.to_u8()
+                assert refused_or_canonical(bad, mut scratch)
+            }
+            bad[i] = v[i]
+        }
+    }
+}
+
+test "random bytes are refused or canonical" {
+    verify.property(seed: 22, trials: 4000) { mut t =>
+        let scratch = std.bytes.Bytes.new()
+        refused_or_canonical(t.bytes(200), mut scratch)
+    }
+}
+
+test "random bodies behind a valid header are refused or canonical" {
+    verify.property(seed: 23, trials: 6000) { mut t =>
+        let kinds: [u8; 15] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21]
+        let body = t.bytes(180)
+        let plain = std.bytes.Bytes.new()
+        plain.push_byte(kinds[t.pick(15)])
+        plain.push_byte(0)
+        plain.push_u16_be(body.len().to_u16())
+        plain.push_bytes(body)
+        while plain.len() % 16 != 0 { plain.push_byte(0) }
+        let scratch = std.bytes.Bytes.new()
+        refused_or_canonical(plain, mut scratch)
+    }
+}
+
+/// `body` framed as message `kind`.
+priv fn framed(kind: u8, body: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = [kind, 0]
+    out.push_u16_be(body.len().to_u16())
+    for b in body { out.push(b) }
+    while out.len() % 16 != 0 { out.push(0) }
+    out
+}
+
+test "the reader refuses values the format does not define" {
+    let zeros: Vec<u8> = std.bytes.Bytes.zeroed(2000).into_vec()
+    // The control case for each length, then the refusals.
+    assert read_message(framed(0x01, zeros[..130])).is_some()
+    let hello: Vec<u8> = zeros[..130].to_vec()
+    hello[1] = 2
+    assert read_message(framed(0x01, hello)).is_none()
+    assert read_message(framed(0x08, zeros[..1])).is_some()
+    let list: Vec<u8> = zeros[..1 + 17 * 18].to_vec()
+    list[0] = 17
+    assert read_message(framed(0x08, list)).is_none()
+    list[0] = 16
+    assert read_message(framed(0x08, list[..1 + 16 * 18])).is_some()
+    assert read_message(framed(0x08, list)).is_none()
+    let status: Vec<u8> = zeros[..57].to_vec()
+    status[12] = 3
+    assert read_message(framed(0x11, status)).is_some()
+    status[12] = 4
+    assert read_message(framed(0x11, status)).is_none()
+    assert read_message(framed(0x13, zeros[..22])).is_none()
+    assert read_message(framed(0x13, zeros[..22 + 1024])).is_some()
+    assert read_message(framed(0x13, zeros[..22 + 1025])).is_none()
+    assert read_message(framed(0x00, [])).is_none()
+    assert read_message(framed(0x45, zeros[..16])).is_none()
+    let probe = framed(0x02, zeros[..8])
+    probe[1] = 1
+    assert read_message(probe).is_none()
+    probe[1] = 0
+    probe[15] = 1
+    assert read_message(probe).is_none()
+}
+
+test "endpoint_at survives any index" {
+    let raw: [u8; 36] = [9; 36]
+    assert endpoint_at(raw, 1) == .Some(Endpoint { ip: [9; 16], port: 0x0909 })
+    for i in [2u64, 3, std.u64.MAX / 18, std.u64.MAX] { assert endpoint_at(raw, i).is_none() }
+    assert endpoint_at(raw[..35], 1).is_none()
+}
+
+test "writers refuse a body the format cannot hold" {
+    let big: Vec<u8> = std.bytes.Bytes.zeroed(65536).into_vec()
+    let net = vector_net()
+    let out = std.bytes.Bytes.new()
+    put_hello(mut out, false, big[..127])
+    put_whois_ok(mut out, big[..129])
+    put_relay(mut out, net.controller, big[..65526])
+    put_relayed(mut out, net.controller, big[..65526])
+    put_frame(mut out, 1, big[..65532])
+    put_net_chunk(mut out, net, 1, 0, [])
+    put_net_chunk(mut out, net, 1, 0, big[..1025])
+    assert out.is_empty()
+    put_relay(mut out, net.controller, big[..65525])
+    assert read_message(out) is .Some(.Relay { packet, .. }) && packet.len() == 65525
+    out.clear()
+    let many: Vec<Endpoint> = [Endpoint.v4(10, 0, 0, i.to_u8(), 1) for i in 0..20u64]
+    put_endpoints(mut out, many)
+    assert read_message(out) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 16 && endpoint_at(raw, 15) == .Some(many[15])
+}
+
+@budget(max_heap_allocs: 0)
+priv fn frame_and_relay_warm(mut out: std.bytes.Bytes, to: Addr, frame: [u8]) -> u64 {
+    out.clear()
+    put_frame(mut out, 7, frame)
+    let got = if read_message(out) is .Some(.Frame { frame: f, .. }) { f.len() } else { 0 }
+    out.clear()
+    put_relay(mut out, to, frame)
+    got + if read_message(out) is .Some(.Relay { packet, .. }) { packet.len() } else { 0 }
+}
+
+test "frames and relays allocate nothing once warm" {
+    let frame: Vec<u8> = std.bytes.Bytes.zeroed(1338).into_vec()
+    let out = std.bytes.Bytes.with_capacity(2048)
+    assert frame_and_relay_warm(mut out, Addr { b: [1; 10] }, frame) == 2676
+}

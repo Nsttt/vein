@@ -1,0 +1,308 @@
+/// The inner message format: what a session's plaintext holds.
+///
+///     type u8 | zero u8 | len u16be | body[len] | zero padding to a multiple of 16
+///
+/// `read_message` takes bytes from any peer, so it must never trap. Each value has one encoding.
+namespace plexus
+
+/// Bytes before the body.
+pub const MESSAGE_HEADER: u64 = 4
+/// Most endpoints one ENDPOINTS message may list.
+pub const MAX_ENDPOINTS: u64 = 16
+/// Bytes of an endpoint on the wire.
+pub const ENDPOINT_LEN: u64 = 18
+/// Bytes of a signed config in every NET_CHUNK but the last.
+pub const CHUNK_LEN: u64 = 1024
+
+priv const MSG_HELLO: u8 = 0x01
+priv const MSG_PROBE: u8 = 0x02
+priv const MSG_PROBE_ACK: u8 = 0x03
+priv const MSG_WHOIS: u8 = 0x04
+priv const MSG_WHOIS_OK: u8 = 0x05
+priv const MSG_RELAY: u8 = 0x06
+priv const MSG_RELAYED: u8 = 0x07
+priv const MSG_ENDPOINTS: u8 = 0x08
+priv const MSG_UNREACHABLE: u8 = 0x09
+priv const MSG_NET_HELLO: u8 = 0x10
+priv const MSG_NET_STATUS: u8 = 0x11
+priv const MSG_NET_GET: u8 = 0x12
+priv const MSG_NET_CHUNK: u8 = 0x13
+priv const MSG_FRAME: u8 = 0x20
+
+/// What a controller says about the asking node's place in a network.
+@derive(Copy, Eq, Show)
+pub enum NetState {
+    Ok
+    Pending
+    Denied
+    Unknown
+}
+
+/// A decoded inner message. Slices borrow the input. Cards are not checked here: use `read_card`.
+@derive(Copy)
+pub enum Message {
+    Hello { version: u8, root: bool, card: [u8] }
+    Probe { txid: u64 }
+    ProbeAck { txid: u64, seen: Endpoint }
+    Whois { addr: Addr }
+    WhoisOk { card: [u8] }
+    Relay { dst: Addr, packet: [u8] }
+    Relayed { src: Addr, packet: [u8] }
+    Endpoints { raw: [u8] }
+    Unreachable { addr: Addr }
+    NetHello { net: NetId, have: u64 }
+    NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] }
+    NetGet { net: NetId, revision: u64, chunk: u16 }
+    NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] }
+    Frame { tag: u32, frame: [u8] }
+}
+
+/// Decodes one plaintext. `.None` for anything malformed, and for the empty keepalive.
+pub fn read_message(plain: [u8]) -> Option<Message> {
+    let head = std.bytes.Reader.new(plain)
+    let kind = head.u8()?
+    if head.u8()? != 0 { return .None }
+    let len = head.u16_be()?.to_u64()
+    if plain.len() != padded_len(len) { return .None }
+    let end = MESSAGE_HEADER + len
+    for b in plain[end..] { if b != 0 { return .None } }
+    let body = plain[MESSAGE_HEADER..end]
+    let r = std.bytes.Reader.new(body)
+    let m: Message = match kind {
+        MSG_HELLO => {
+            let version = r.u8()?
+            let flags = r.u8()?
+            if flags > 1 { return .None }
+            .Hello { version, root: flags == 1, card: take_card(mut r, body)? }
+        }
+        MSG_PROBE => .Probe { txid: r.u64_be()? }
+        MSG_PROBE_ACK => .ProbeAck { txid: r.u64_be()?, seen: take_endpoint(mut r)? }
+        MSG_WHOIS => .Whois { addr: take_addr(mut r)? }
+        MSG_WHOIS_OK => .WhoisOk { card: take_card(mut r, body)? }
+        MSG_RELAY => .Relay { dst: take_addr(mut r)?, packet: take_rest(mut r, body) }
+        MSG_RELAYED => .Relayed { src: take_addr(mut r)?, packet: take_rest(mut r, body) }
+        MSG_ENDPOINTS => {
+            let count = r.u8()?.to_u64()
+            if count > MAX_ENDPOINTS || r.remaining() != count * ENDPOINT_LEN { return .None }
+            .Endpoints { raw: take_rest(mut r, body) }
+        }
+        MSG_UNREACHABLE => .Unreachable { addr: take_addr(mut r)? }
+        MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()? }
+        MSG_NET_STATUS => .NetStatus {
+            net: take_net_id(mut r)?
+            status: net_state(r.u8()?)?
+            revision: r.u64_be()?
+            size: r.u32_be()?
+            hash: take_32(mut r)?
+        }
+        MSG_NET_GET => .NetGet { net: take_net_id(mut r)?, revision: r.u64_be()?, chunk: r.u16_be()? }
+        MSG_NET_CHUNK => {
+            let net = take_net_id(mut r)?
+            let revision = r.u64_be()?
+            let chunk = r.u16_be()?
+            // No config has an empty chunk, so an empty one is never an answer.
+            if r.remaining() == 0 || r.remaining() > CHUNK_LEN { return .None }
+            .NetChunk { net, revision, chunk, bytes: take_rest(mut r, body) }
+        }
+        MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
+        _ => return .None
+    }
+    if r.remaining() != 0 { return .None }
+    .Some(m)
+}
+
+/// How many endpoints `Message.Endpoints.raw` holds.
+pub fn endpoint_count(raw: [u8]) -> u64 { raw.len() / ENDPOINT_LEN }
+
+/// Endpoint `i` of `Message.Endpoints.raw`, or `.None` past the end.
+pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint> {
+    if i >= endpoint_count(raw) { return .None }
+    let r = std.bytes.Reader.new(raw[i * ENDPOINT_LEN..(i + 1) * ENDPOINT_LEN])
+    take_endpoint(mut r)
+}
+
+// Writers append one complete, padded message to `out`. A body the format cannot hold (over 65535
+// bytes, a card that is not 128 bytes, a chunk that is empty or over 1024) writes nothing: such
+// input can come from a peer, and a trap would take the daemon down.
+
+/// Appends a HELLO.
+pub fn put_hello(mut out: std.bytes.Bytes, root: bool, card: [u8]) {
+    if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, 2 + CARD_LEN) { return }
+    out.push_byte(PROTOCOL_VERSION)
+    out.push_byte(if root { 1 } else { 0 })
+    out.push_bytes(card)
+    close_message(mut out, 2 + CARD_LEN)
+}
+
+/// Appends a PROBE.
+pub fn put_probe(mut out: std.bytes.Bytes, txid: u64) {
+    if !open_message(mut out, MSG_PROBE, 8) { return }
+    out.push_u64_be(txid)
+    close_message(mut out, 8)
+}
+
+/// Appends a PROBE_ACK. `seen` is where the probe came from.
+pub fn put_probe_ack(mut out: std.bytes.Bytes, txid: u64, seen: Endpoint) {
+    if !open_message(mut out, MSG_PROBE_ACK, 8 + ENDPOINT_LEN) { return }
+    out.push_u64_be(txid)
+    push_endpoint(mut out, seen)
+    close_message(mut out, 8 + ENDPOINT_LEN)
+}
+
+/// Appends a WHOIS.
+pub fn put_whois(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_WHOIS, addr.b, []) }
+
+/// Appends a WHOIS_OK.
+pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8]) {
+    if card.len() == CARD_LEN { put_parts(mut out, MSG_WHOIS_OK, card, []) }
+}
+
+/// Appends a RELAY.
+pub fn put_relay(mut out: std.bytes.Bytes, dst: Addr, packet: [u8]) { put_parts(mut out, MSG_RELAY, dst.b, packet) }
+
+/// Appends a RELAYED.
+pub fn put_relayed(mut out: std.bytes.Bytes, src: Addr, packet: [u8]) {
+    put_parts(mut out, MSG_RELAYED, src.b, packet)
+}
+
+/// Appends an ENDPOINTS with the first `MAX_ENDPOINTS` of `list`.
+pub fn put_endpoints(mut out: std.bytes.Bytes, list: [Endpoint]) {
+    let count = std.num.min(list.len(), MAX_ENDPOINTS)
+    if !open_message(mut out, MSG_ENDPOINTS, 1 + count * ENDPOINT_LEN) { return }
+    out.push_byte(count.to_u8())
+    for e in list[0..count] { push_endpoint(mut out, e) }
+    close_message(mut out, 1 + count * ENDPOINT_LEN)
+}
+
+/// Appends an UNREACHABLE.
+pub fn put_unreachable(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_UNREACHABLE, addr.b, []) }
+
+/// Appends a NET_HELLO.
+pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {
+    if !open_message(mut out, MSG_NET_HELLO, 20) { return }
+    out.push_bytes(net.octets())
+    out.push_u64_be(have)
+    close_message(mut out, 20)
+}
+
+/// Appends a NET_STATUS. `size` and `hash` describe the signed config.
+pub fn put_net_status(
+    mut out: std.bytes.Bytes, net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32],
+) {
+    if !open_message(mut out, MSG_NET_STATUS, 57) { return }
+    out.push_bytes(net.octets())
+    out.push_byte(match status { .Ok => 0, .Pending => 1, .Denied => 2, .Unknown => 3 })
+    out.push_u64_be(revision)
+    out.push_u32_be(size)
+    out.push_bytes(hash)
+    close_message(mut out, 57)
+}
+
+/// Appends a NET_GET.
+pub fn put_net_get(mut out: std.bytes.Bytes, net: NetId, revision: u64, chunk: u16) {
+    if !open_message(mut out, MSG_NET_GET, 22) { return }
+    out.push_bytes(net.octets())
+    out.push_u64_be(revision)
+    out.push_u16_be(chunk)
+    close_message(mut out, 22)
+}
+
+/// Appends a NET_CHUNK.
+pub fn put_net_chunk(mut out: std.bytes.Bytes, net: NetId, revision: u64, chunk: u16, bytes: [u8]) {
+    let len = bytes.len()
+    if len == 0 || len > CHUNK_LEN || !open_message(mut out, MSG_NET_CHUNK, 22 + len) { return }
+    out.push_bytes(net.octets())
+    out.push_u64_be(revision)
+    out.push_u16_be(chunk)
+    out.push_bytes(bytes)
+    close_message(mut out, 22 + len)
+}
+
+/// Appends a FRAME.
+pub fn put_frame(mut out: std.bytes.Bytes, tag: u32, frame: [u8]) {
+    let len = 4 + frame.len()
+    if !open_message(mut out, MSG_FRAME, len) { return }
+    out.push_u32_be(tag)
+    out.push_bytes(frame)
+    close_message(mut out, len)
+}
+
+/// The plaintext length of a message with a `len`-byte body.
+priv fn padded_len(len: u64) -> u64 { (MESSAGE_HEADER + len + 15) / 16 * 16 }
+
+/// Writes the header, or nothing when the length field cannot hold `len`.
+priv fn open_message(mut out: std.bytes.Bytes, kind: u8, len: u64) -> bool {
+    if len > 0xffff { return false }
+    out.push_byte(kind)
+    out.push_byte(0)
+    out.push_u16_be(len.to_u16())
+    true
+}
+
+priv fn close_message(mut out: std.bytes.Bytes, len: u64) {
+    out.resize(out.len() + padded_len(len) - MESSAGE_HEADER - len, 0)
+}
+
+/// A whole message whose body is `a || b`.
+priv fn put_parts(mut out: std.bytes.Bytes, kind: u8, a: [u8], b: [u8]) {
+    let len = a.len() + b.len()
+    if !open_message(mut out, kind, len) { return }
+    out.push_bytes(a)
+    out.push_bytes(b)
+    close_message(mut out, len)
+}
+
+priv fn push_endpoint(mut out: std.bytes.Bytes, e: Endpoint) {
+    out.push_bytes(e.ip)
+    out.push_u16_be(e.port)
+}
+
+priv fn net_state(code: u8) -> Option<NetState> {
+    match code {
+        0 => .Some(.Ok)
+        1 => .Some(.Pending)
+        2 => .Some(.Denied)
+        3 => .Some(.Unknown)
+        _ => .None
+    }
+}
+
+/// The unread end of `body`, which `r` reads. A slice taken from `r` itself would keep `r` borrowed.
+priv fn take_rest(mut r: std.bytes.Reader, body: [u8]) -> [u8] from { body } {
+    let at = r.pos()
+    let _ = r.skip(r.remaining())
+    body[at..]
+}
+
+priv fn take_card(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
+    if r.remaining() != CARD_LEN { return .None }
+    .Some(take_rest(mut r, body))
+}
+
+priv fn take_addr(mut r: std.bytes.Reader) -> Option<Addr> {
+    let a = Addr { b: [0; 10] }
+    std.slice.copy_from(mut a.b, r.take(10)?)
+    .Some(a)
+}
+
+priv fn take_net_id(mut r: std.bytes.Reader) -> Option<NetId> {
+    let controller = take_addr(mut r)?
+    .Some(NetId { controller, number: r.u16_be()? })
+}
+
+priv fn take_16(mut r: std.bytes.Reader) -> Option<[u8; 16]> {
+    let b: [u8; 16] = [0; 16]
+    std.slice.copy_from(mut b, r.take(16)?)
+    .Some(b)
+}
+
+priv fn take_32(mut r: std.bytes.Reader) -> Option<[u8; 32]> {
+    let b: [u8; 32] = [0; 32]
+    std.slice.copy_from(mut b, r.take(32)?)
+    .Some(b)
+}
+
+priv fn take_endpoint(mut r: std.bytes.Reader) -> Option<Endpoint> {
+    let ip = take_16(mut r)?
+    .Some(Endpoint { ip, port: r.u16_be()? })
+}
