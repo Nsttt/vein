@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHECK_LIMIT = 180
 TEST_LIMIT = 300
 # A mutant that loops forever fails every test it reaches, at this many seconds each.
-ONE_TEST_LIMIT = 10
+ONE_TEST_LIMIT = 90
 
 
 def run(args, cwd, limit):

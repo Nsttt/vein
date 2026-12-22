@@ -100,12 +100,16 @@ plexus alice net rules lan
 Clean up:
 
 ```sh
-kill $(jobs -p)
-wait
-for m in root alice bob; do ip netns del $m; done
+for m in root alice bob; do
+  kill $(ip netns pids $m)
+  ip netns del $m
+done
 ip link del demo
 rm -r /tmp/demo rules.txt
 ```
+
+If a node has a port forward, or sits behind the same router as its root, tell the others where to reach it with
+`--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside.
 
 `plexus help` lists every command. `--json` gives output for scripts. A node runs in the foreground and keeps its
 key and networks in `/var/lib/plexus`, or in `--dir`. Keep a copy of the controller's directory: without it nobody
@@ -129,7 +133,8 @@ can change the network any more.
 - **Sessions.** Two nodes make a session with the WireGuard handshake and packet format. Keys change every two
   minutes, and old ones are wiped.
 - **Paths.** The first packets go through a root. Meanwhile both nodes learn how the internet sees them and send
-  probes to each other. That opens their routers, and traffic moves to the direct path. If the direct path dies,
+  probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
+  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
   traffic goes back to the root.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A root cannot add anyone.
@@ -142,17 +147,26 @@ The code in `core/` does no I/O. Packets and the time go in, packets come out. `
 
 ## How it is tested
 
-- `blood test --release` runs the unit tests. Expected values come from RFCs, from Python programs in
+- `tools/test.sh` runs the unit tests. Expected values come from RFCs, from Python programs in
   `lab/vectors/`, or from slow and simple models of the same thing.
-- `core/sim.blood` is a made-up internet with latency and five kinds of routers. It is deterministic, so a failure
+- `core/sim.blood` is a made-up internet with latency and six kinds of routers. It is deterministic, so a failure
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
-  joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/cli.sh` tries
-  every command and its errors, kills nodes in the middle of changes, fills the disk, deletes interfaces, and
-  misuses the control socket.
+  joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
+  brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
+  middle of changes, fills the disk, deletes interfaces, and misuses the control socket. `lab/all.sh` runs twelve of
+  them side by side.
+- `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
+- `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
+  [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
+- Once, by hand, it ran between a home network and a rented server somewhere else. It found a direct
+  path in the end, and what was wrong at first became the sixth kind of router in the simulator.
+
+`web/index.html` is the same engine in a web page, on the made-up internet. Open it in a browser.
 
 To run the labs, build with `lab/build.sh`, then run a script as root. They need iptables, iperf3, arping and
-python3 as well.
+python3 as well. On a Mac, `lab/docker.sh` does all of that in a container.
 
 All of this is testing by its authors. It is not an audit.
 
@@ -182,13 +196,13 @@ What ZeroTier has and this does not:
 - 1024 members and 256 rules in a network.
 - One controller per network, with no spare. While it is off the network keeps working, but nobody can be added or
   removed.
-- Members ask for changes every 30 seconds. The controller tells those it is connected to at once. After it
-  restarts, it can take a minute until all have the latest list. A member that cannot reach the controller keeps the
+- The controller tells everyone about a change at once, and repeats it to those who do not react. Members also ask
+  every 60 seconds. A member that cannot reach the controller keeps the
   list it has, for as long as that takes.
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
-- A stranger who knows a network's id can ask to join, and its controller keeps up to 2048 such requests. After that
-  it takes no new ones, and there is no command to clear them.
+- A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
+  replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
 - A root sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened. That traffic stays on the root.
 - Nodes on one LAN find each other over IPv4 only.
