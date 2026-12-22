@@ -1,0 +1,421 @@
+namespace plexus.session
+
+// Packet bytes come from OpenSSL 3.5 (node's crypto module, "chacha20-poly1305"): key 40 41 .. 5f,
+// receiver index a1b2c3d4, plaintext byte i is 7 * i mod 256.
+priv const EMPTY_AT_0: str = "04000000d4c3b2a10000000000000000f6875690c6312675b993ad05b8843c11"
+priv const P32_AT_1: str = "04000000d4c3b2a10100000000000000f978313a9638efb4fdff8a67719e19af3fcf4f5aaec91539803b7684e1ca66898e7e5f4c755051d641fcfff29e90e538"
+priv const P1408_AT: u64 = 0x0102030405060708
+priv const P1408_SHA256: str = "189bfb9a282398e3f31acf274f73e6119f777a17894eb2274a4f5df87e0406a7"
+
+priv const T0: u64 = 5_000_000_000
+
+priv fn hex(text: str) -> std.bytes.Bytes fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    let _ = b.push_hex_decoded(text)?
+    b
+}
+
+priv fn pattern(n: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(n)
+    for i in 0..n { b.push_byte((i * 7 & 255).to_u8()) }
+    b
+}
+
+priv fn keys_of(send_first: u8, recv_first: u8, local_index: u32, peer_index: u32) -> plexus.TransportKeys {
+    let k = plexus.TransportKeys { send: [0; 32], recv: [0; 32], local_index, peer_index }
+    for i in 0..32u64 {
+        k.send[i] = send_first + i.to_u8()
+        k.recv[i] = recv_first + i.to_u8()
+    }
+    k
+}
+
+/// The initiator, whose peer has index a1b2c3d4.
+priv fn left() -> Session { Session.new(keys_of(0x40, 0x80, 0x11223344, 0xa1b2c3d4), true, T0) }
+
+/// The responder at the other end.
+priv fn right() -> Session { Session.new(keys_of(0x80, 0x40, 0xa1b2c3d4, 0x11223344), false, T0) }
+
+priv fn seal_error(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) -> Option<Error> {
+    (try s.seal(plain, now, mut out)).err()
+}
+
+priv fn open_error(mut s: Session, packet: [u8], now: u64, mut out: std.bytes.Bytes) -> Option<Error> {
+    (try s.open(packet, now, mut out)).err()
+}
+
+test "packets match OpenSSL byte for byte" {
+    let s = left()
+    let out = std.bytes.Bytes.new()
+    s.seal("", T0, mut out)?
+    assert std.bytes.eq(out, hex(EMPTY_AT_0)?)
+    out.clear()
+    s.seal(pattern(32), T0, mut out)?
+    assert std.bytes.eq(out, hex(P32_AT_1)?)
+    assert s.sent == 2
+    out.clear()
+    s.sent = P1408_AT
+    s.seal(pattern(1408), T0, mut out)?
+    assert out.len() == 1440
+    assert std.bytes.eq(std.crypto.sha256(out), hex(P1408_SHA256)?)
+}
+
+test "the peer opens packets from OpenSSL" {
+    let s = right()
+    let out = std.bytes.Bytes.new()
+    assert !s.confirmed
+    s.open(hex(P32_AT_1)?, T0, mut out)?
+    assert std.bytes.eq(out, pattern(32))
+    assert s.confirmed
+    s.open(hex(EMPTY_AT_0)?, T0, mut out)?
+    assert out.len() == 32
+}
+
+test "every size round-trips both ways and appends after what is there" {
+    let a = left()
+    let b = right()
+    assert a.confirmed && !b.confirmed
+    for n in [0u64, 1, 16, 64, 112, 128, 144, 176, 192, 193, 208, 432, 448, 464, 960, 1152, 1168, 1408, 1472, 9008] {
+        let plain = pattern(n)
+        let packet = std.bytes.Bytes.new()
+        packet.push_str("ab")
+        a.seal(plain, T0, mut packet)?
+        assert packet.len() == 2 + n + OVERHEAD
+        let got = std.bytes.Bytes.new()
+        got.push_str("xyz")
+        b.open(packet.view_range(2, packet.len()), T0, mut got)?
+        assert std.bytes.eq(got.view_range(0, 3), "xyz") && std.bytes.eq(got.view_range(3, got.len()), plain)
+        packet.clear()
+        got.clear()
+        b.seal(plain, T0, mut packet)?
+        a.open(packet, T0, mut got)?
+        assert std.bytes.eq(got, plain)
+    }
+}
+
+test "packets may arrive out of order, but each only once" {
+    let a = left()
+    let b = right()
+    let packets: Vec<std.bytes.Bytes> = []
+    for i in 0..5u64 {
+        let p = std.bytes.Bytes.new()
+        a.seal(pattern(16 * i), T0, mut p)?
+        packets.push(move p)
+    }
+    let out = std.bytes.Bytes.new()
+    for i in [3u64, 0, 4, 2, 1] {
+        out.clear()
+        b.open(packets[i], T0, mut out)?
+        assert std.bytes.eq(out, pattern(16 * i))
+    }
+    out.clear()
+    for p in packets { assert open_error(mut b, p, T0, mut out) == .Some(.Replay) }
+    assert out.is_empty()
+}
+
+test "a packet with any bit changed is refused and leaves no mark" {
+    for n in [32u64, 256] {
+        let a = left()
+        let b = right()
+        a.sent = 5000
+        let packet = std.bytes.Bytes.new()
+        a.seal(pattern(n), T0, mut packet)?
+        let out = std.bytes.Bytes.new()
+        out.push_str("kept")
+        for i in 0..packet.len() {
+            for bit in 0..8u8 {
+                let was = packet.byte(i)
+                packet.set(i, was ^ (1u8 << bit))
+                let want: Error = if i < 4 { .Type } else { .Decrypt }
+                assert open_error(mut b, packet, T0, mut out) == .Some(want)
+                packet.set(i, was)
+            }
+        }
+        assert std.bytes.eq(out, "kept") && !b.confirmed
+        for cut in 0..packet.len() {
+            let want: Error = if cut < OVERHEAD { .Length } else { .Decrypt }
+            assert open_error(mut b, packet.view_range(0, cut), T0, mut out) == .Some(want)
+        }
+        // A forged counter that had moved the window would make this one too old.
+        b.open(packet, T0, mut out)?
+        assert std.bytes.eq(out.view_range(4, out.len()), pattern(n))
+        assert open_error(mut b, packet, T0, mut out) == .Some(.Replay)
+    }
+}
+
+test "a session ends at exactly 180 seconds" {
+    let a = left()
+    let b = right()
+    let end = T0 + 180_000_000_000
+    let packet = std.bytes.Bytes.new()
+    a.seal(pattern(16), end - 1, mut packet)?
+    a.seal(pattern(16), end - 1, mut packet)?
+    let out = std.bytes.Bytes.new()
+    b.open(packet.view_range(0, 48), end - 1, mut out)?
+    assert !a.expired(end - 1) && a.expired(end) && a.expired(std.u64.MAX)
+    assert seal_error(mut a, pattern(16), end, mut packet) == .Some(.Expired)
+    assert open_error(mut b, packet.view_range(48, 96), end, mut out) == .Some(.Expired)
+    assert packet.len() == 96 && out.len() == 16 && a.sent == 2
+    // A clock behind the birth reads as age zero.
+    assert !a.expired(0) && !a.wants_rekey(0)
+}
+
+test "only the initiator asks for a new handshake at 120 seconds" {
+    let a = left()
+    let b = right()
+    let due = T0 + 120_000_000_000
+    assert !a.wants_rekey(due - 1) && a.wants_rekey(due)
+    assert !b.wants_rekey(due) && !b.wants_rekey(due + 59_999_999_999)
+}
+
+test "either side asks for a new handshake after 2^60 packets" {
+    let b = right()
+    b.sent = 1_152_921_504_606_846_975
+    assert !b.wants_rekey(T0)
+    b.seal("", T0, mut std.bytes.Bytes.new())?
+    assert b.wants_rekey(T0) && !b.expired(T0)
+}
+
+test "a full send counter fails and never wraps" {
+    let a = left()
+    let limit: u64 = 18_446_744_073_709_543_424
+    a.sent = limit - 1
+    let out = std.bytes.Bytes.new()
+    a.seal("", T0, mut out)?
+    assert std.bytes.load_u64_le(out, 8) == limit - 1
+    for _ in 0..3u64 { assert seal_error(mut a, "", T0, mut out) == .Some(.Expired) }
+    a.sent = std.u64.MAX
+    assert seal_error(mut a, "", T0, mut out) == .Some(.Expired)
+    assert a.sent == std.u64.MAX && out.len() == 32
+}
+
+test "the last counter opens, and one past the limit is refused even with a good tag" {
+    let b = right()
+    let limit: u64 = 18_446_744_073_709_543_424
+    let out = std.bytes.Bytes.new()
+    for counter in [limit, std.u64.MAX, limit - 1] {
+        let packet = std.bytes.Bytes.new()
+        packet.push_u32_le(4)
+        packet.push_u32_le(0xa1b2c3d4)
+        packet.push_u64_le(counter)
+        std.crypto.chacha20_poly1305_seal(keys_of(0x40, 0, 0, 0).send, nonce_of(counter), "", "", mut packet)?
+        let want: Option<Error> = if counter == limit - 1 { .None } else { .Some(.Replay) }
+        assert open_error(mut b, packet, T0, mut out) == want
+    }
+}
+
+test "a wiped session holds no keys and does nothing" {
+    let a = left()
+    let packet = std.bytes.Bytes.new()
+    let b = right()
+    b.seal("", T0, mut packet)?
+    a.wipe()
+    assert a.keys.send == [0; 32] && a.keys.recv == [0; 32]
+    let out = std.bytes.Bytes.new()
+    assert seal_error(mut a, "", T0, mut out) == .Some(.Expired)
+    assert open_error(mut a, packet, T0, mut out) == .Some(.Expired)
+    assert out.is_empty()
+}
+
+test "the receiver index is found in types 2, 3 and 4 only" {
+    let m: [u8; 148] = [0; 148]
+    for i in 4..148u64 { m[i] = i.to_u8() }
+    for kind in 0..256u64 {
+        m[0] = kind.to_u8()
+        for len in 0..149u64 {
+            let want: Option<u32> = if kind == 2 && len == 92 {
+                .Some(0x0b0a0908)
+            } else if (kind == 3 && len == 64) || (kind == 4 && len >= 32) {
+                .Some(0x07060504)
+            } else {
+                .None
+            }
+            assert receiver_index(m[0..len]) == want
+        }
+    }
+    m[0] = 4
+    m[2] = 1
+    assert receiver_index(m) == .None
+}
+
+test "arbitrary bytes never open and never trap" {
+    verify.property(seed: 11, trials: 400) { mut t =>
+        let s = right()
+        let packet = t.bytes(400)
+        // Most random bytes stop at the type, so give some a header that gets further.
+        if t.bool() && packet.len() >= 16 {
+            packet.put_u32_le(0, 4)
+            if t.bool() { packet.put_u32_le(4, 0xa1b2c3d4) }
+            if t.bool() { packet.put_u64_le(8, 0u64.wrapping_sub(t.uint_span(0, 20_000))) }
+        }
+        let out = std.bytes.Bytes.new()
+        let _ = receiver_index(packet)
+        let refused = open_error(mut s, packet, t.draw<u64>(), mut out) is .Some(_)
+        refused && out.is_empty() && !s.confirmed && s.window.last == 0 && s.window.fresh(0)
+    }
+}
+
+test "seal and open allocate nothing once warm" {
+    let a = left()
+    let b = right()
+    let plain = pattern(1408)
+    let small = pattern(64)
+    let packet = std.bytes.Bytes.with_capacity(1408 + OVERHEAD)
+    let out = std.bytes.Bytes.with_capacity(1408)
+    let good: u64 = 0
+    let refused: u64 = 0
+    let before = std.perf.heap_allocs()
+    let copied = std.perf.buffer_copies()
+    for i in 0..200u64 {
+        packet.clear()
+        out.clear()
+        if i % 2 == 0 { a.seal(plain, T0, mut packet)? } else { a.seal(small, T0, mut packet)? }
+        packet.set(20, packet.byte(20) ^ 1)
+        if open_error(mut b, packet, T0, mut out) == .Some(.Decrypt) { refused += 1 }
+        packet.set(20, packet.byte(20) ^ 1)
+        b.open(packet, T0, mut out)?
+        if out.len() == packet.len() - OVERHEAD { good += 1 }
+        if open_error(mut b, packet, T0, mut out) == .Some(.Replay) { refused += 1 }
+    }
+    assert std.perf.heap_allocs() == before
+    assert std.perf.buffer_copies() == copied
+    assert good == 200 && refused == 400
+    // The counter does count: a buffer without room takes one allocation.
+    let cold = std.bytes.Bytes.new()
+    a.seal(plain, T0, mut cold)?
+    assert std.perf.heap_allocs() == before + 1
+}
+
+// The window against a naive model: every counter ever accepted, and the rule in words.
+
+priv struct Naive {
+    seen: Vec<u64>
+    highest: u64
+}
+
+priv fn Naive.fresh(m: Naive, c: u64) -> bool {
+    if m.seen.contains(c) { return false }
+    c > m.highest || m.highest - c <= 1984
+}
+
+priv fn Naive.accept(mut m: Naive, c: u64) -> bool {
+    if !m.fresh(c) { return false }
+    m.seen.push(c)
+    m.highest = std.num.max(m.highest, c)
+    true
+}
+
+/// A counter near something that matters: the highest, the far edge, word and ring boundaries, a
+/// repeat, zero, or the top of the range. Wraps, so it is always some u64.
+priv fn pick_counter(mut t: std.Tape, m: Naive) -> u64 {
+    let near = t.uint_span(0, 6).wrapping_sub(3)
+    let kind = t.pick(9)
+    if kind == 0 { return m.highest.wrapping_add(t.uint_span(0, 4)) }
+    if kind == 1 { return m.highest.wrapping_sub(t.uint_span(0, 2100)) }
+    if kind == 2 { return m.highest.wrapping_sub(1984).wrapping_add(near) }
+    if kind == 3 { return m.highest.wrapping_add(64 * t.uint_span(0, 40)).wrapping_add(near) }
+    if kind == 4 && m.seen.len() > 0 { return m.seen[t.pick(m.seen.len())] }
+    if kind == 5 { return near.wrapping_add(3) }
+    if kind == 6 { return 0u64.wrapping_sub(t.uint_span(1, 4200)) }
+    if kind == 7 { return t.draw<u64>() }
+    m.highest.wrapping_add(t.uint_span(0, 5000))
+}
+
+test "the window agrees with a naive model" {
+    verify.property(seed: 6479, trials: 400) { mut t =>
+        let w = ReplayWindow.new()
+        let m = Naive { seen: [], highest: 0 }
+        let same: bool = true
+        for _ in 0..t.uint_span(1, 120) {
+            let c = pick_counter(mut t, m)
+            let probe = pick_counter(mut t, m)
+            same = same && w.fresh(probe) == m.fresh(probe) && w.fresh(c) == m.fresh(c)
+            same = same && w.accept(c) == m.accept(c) && !w.fresh(c)
+        }
+        same
+    }
+}
+
+test "the window at its edges" {
+    let w = ReplayWindow.new()
+    assert w.accept(0) && !w.accept(0)
+    assert w.accept(1984) && !w.accept(0)
+    assert w.accept(1) && w.accept(1985) && !w.fresh(0) && !w.fresh(1)
+    assert w.accept(std.u64.MAX) && !w.accept(std.u64.MAX)
+    assert w.accept(std.u64.MAX - 1984) && !w.accept(std.u64.MAX - 1984)
+    assert !w.accept(std.u64.MAX - 1985) && !w.accept(0)
+}
+
+test "the window takes every counter of a long run once" {
+    let w = ReplayWindow.new()
+    let taken: u64 = 0
+    for c in 0..10_000u64 {
+        if w.accept(c) { taken += 1 }
+        if w.accept(c) { taken += 100_000 }
+    }
+    assert taken == 10_000
+}
+
+// The same ring code on 4 words of 2 bits, small enough to try every order of arrival.
+
+priv const SPAN: u64 = 13
+
+@derive(Copy, Eq, Hash)
+priv struct RingState {
+    words: [u64; 4]
+    last: u64
+    /// Bit i: counter `base + i` was accepted.
+    seen: u64
+    twice: bool
+    lost: bool
+}
+
+@derive(Copy)
+priv struct RingModel {
+    base: u64
+    reach: u64
+}
+
+impl verify.Named<u64> for RingModel {
+    fn action_name(m: Self, a: u64) -> str { "accept ${m.base + a}" }
+}
+
+impl verify.Model<RingState, u64> for RingModel {
+    fn init(_m: Self, mut out: Vec<RingState>) {
+        out.push(RingState { words: [0; 4], last: 0, seen: 0, twice: false, lost: false })
+    }
+    fn actions(_m: Self, _s: RingState, mut out: Vec<u64>) {
+        for i in 0..SPAN { out.push(i) }
+    }
+    fn step(m: Self, s: RingState, a: u64) -> Option<RingState> {
+        let next = s
+        let c = m.base + a
+        let seen = (s.seen >> a) & 1 == 1
+        let in_reach = c > s.last || s.last - c <= m.reach
+        let took = ring_accept(mut next.words, 1, m.reach, mut next.last, c)
+        next.twice = took && seen
+        next.lost = !took && !seen && in_reach
+        if took { next.seen |= 1u64 << a }
+        .Some(next)
+    }
+    fn check(_m: Self, s: RingState, mut broken: Vec<verify.FailureId>) {
+        if s.twice { broken.push(verify.FailureId.invariant("ring", .Custom("accepted-twice"))) }
+        if s.lost { broken.push(verify.FailureId.invariant("ring", .Custom("lost"))) }
+    }
+}
+
+test "no order of arrival gets a counter accepted twice" {
+    // At the bottom of the range, across a word boundary, and at the very top.
+    for base in [0u64, 1001, std.u64.MAX - (SPAN - 1)] {
+        let sp = verify.spec<RingModel, RingState, u64>(RingModel { base, reach: 6 })
+        let space = sp.explore(.{ name: "ring" })
+        // Any set of counters can be accepted in rising order, so nothing was left out.
+        assert space.states_len() == 1u64 << SPAN
+    }
+}
+
+test "the model catches a window one counter too wide" {
+    let sp = verify.spec<RingModel, RingState, u64>(RingModel { base: 0, reach: 7 })
+    let proof = sp.try_explore(.{ name: "ring" }).verdict
+    verify.breaks("reach-7", proof, .{ op: .Some("ring"), kind: .Some(.Custom("accepted-twice")) }).assert_caught()
+}
