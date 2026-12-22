@@ -1,0 +1,52 @@
+#!/bin/bash
+# Removing a member: it loses the network at once, nobody listens to it, and it can come back as it was.
+LAB=${LAB:-revok}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
+backbone
+nat gw1 11; nat gw2 12; nat gw3 13
+behind alice gw1 2; behind bob gw2 2; behind carol gw3 2
+member alice 1; member bob 2; member carol 3
+pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
+has_interface() { in_ns "$1" ip link show plx0; }
+identity_of() { in_ns "$1" ip -o addr show dev plx0 | awk '{print $4}' | sort | xargs; in_ns "$1" cat /sys/class/net/plx0/address; }
+ALICE=$(address_of alice)
+check "alice and bob talk" pings bob 10.77.0.1
+check "directly" wait_for 10 path_is bob alice direct
+BEFORE=$(identity_of alice)
+background others bob ping -D -i0.1 10.77.0.3
+OTHERS=$LAST_PID
+background ping bob ping -D -i0.05 10.77.0.1
+sleep 1
+
+START=$(seconds)
+check "the controller removes alice" plexus_in ctl net deny "$NET" "$ALICE"
+check "her interface goes away" wait_for 3 fails has_interface alice
+echo "      $(since "$START") s after the command"
+refute "bob cannot reach her" pings bob 10.77.0.1
+tr -d '[]' <"$STATE/ping" | awk -v start="$START" '/ time=/ { last = $1 } END { printf "      her last reply came %.2f s after the command\n", (last > start ? last - start : 0); exit !(last - start < 1) }' >"$STATE/timing"
+check "she went quiet in under a second" [ $? = 0 ]
+cat "$STATE/timing"
+refute "bob no longer lists her as a peer" bash -c "'$PLEXUS' --dir '$STATE/bob' peers | grep $ALICE"
+check "she is told why" bash -c "'$PLEXUS' --dir '$STATE/alice' networks | grep 'waiting for authorization'"
+crash alice; node alice --root "$ROOT"
+wait_for 5 plexus_in alice status
+sleep 3
+refute "restarting does not bring the network back" has_interface alice
+
+START=$(seconds)
+check "the controller lets her in again, naming no address" plexus_in ctl net allow "$NET" "$ALICE"
+check "bob reaches her at the old address" wait_for 10 in_ns bob ping -c1 -W1 10.77.0.1
+echo "      $(since "$START") s after the command"
+check "with the same IPv4, IPv6 and MAC" [ "$BEFORE" = "$(identity_of alice)" ]
+check "directly again" wait_for 10 path_is bob alice direct
+kill -INT "$OTHERS"; wait "$OTHERS"
+check "bob and carol lost nothing meanwhile" unbroken "$STATE/others"
+sed 's/^/      /' "$STATE/last"
+
+# This time she cannot hear the controller, so she still believes she is a member.
+strand gw1
+check "the controller removes her while she cannot hear it" plexus_in ctl net deny "$NET" "$ALICE"
+sleep 1
+check "she still has the interface" has_interface alice
+refute "nobody answers her" pings alice 10.77.0.2
+refute "and nobody reaches her" pings carol 10.77.0.1
+complete

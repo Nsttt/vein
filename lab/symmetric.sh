@@ -9,6 +9,8 @@ check "ping through the root" in_ns alice ping -c5 -i0.2 -W3 10.77.0.2
 sleep 6
 check "still relayed after punching gave up" path_is alice bob relayed
 check "full-size frames fit when relayed" in_ns alice ping -c3 -i0.2 -W3 -M do -s 1292 10.77.0.2
-in_ns bob iperf3 -s -1 -D >/dev/null
-check "TCP through the relay" wait_for 5 in_ns alice iperf3 -c 10.77.0.2 -t 2 -f m
+background iperf bob iperf3 -s
+wait_for 5 listening bob 5201
+check "TCP through the relay" in_ns alice iperf3 -c 10.77.0.2 -t 2 -f m
 grep -E 'receiver' "$STATE/last"
+complete
