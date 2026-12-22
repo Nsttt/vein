@@ -1,0 +1,288 @@
+/// The signed network config: the settings, rules and members a controller vouches for.
+///
+/// A config arrives from the network and `open_config` decides whether to believe it, so nothing in
+/// here may trap. Each config has one encoding.
+namespace plexus
+
+/// Most members in a network.
+pub const MAX_MEMBERS: u64 = 1024
+/// Most rules in a network.
+pub const MAX_RULES: u64 = 256
+/// Longest network or member name, in bytes of UTF-8.
+pub const MAX_NAME: u64 = 63
+/// IPv6 needs links of at least 1280 bytes, and every member has an IPv6 address.
+pub const MIN_MTU: u16 = 1280
+/// Jumbo frames.
+pub const MAX_MTU: u16 = 9000
+/// Fits a relayed frame into a 1500-byte IPv6 path.
+pub const DEFAULT_MTU: u16 = 1320
+/// Size of the largest signed config. Refuse to fetch a bigger one.
+pub const MAX_CONFIG_LEN: u64 = MIN_CONFIG_LEN + MAX_NAME + MAX_RULES * RULE_LEN + MAX_MEMBERS * (MIN_MEMBER_LEN + MAX_NAME)
+
+/// A config with no name, rules or members.
+priv const MIN_CONFIG_LEN: u64 = 105
+priv const MIN_MEMBER_LEN: u64 = 70
+priv const RULE_LEN: u64 = 47
+priv const CONFIG_VERSION: u8 = 1
+priv const CONFIG_CONTEXT: [u8; 13] = b"plexus net v1"
+
+priv const RULE_SYN: u8 = 1
+priv const RULE_ETHERTYPE: u8 = 2
+priv const RULE_PROTO: u8 = 4
+priv const RULE_FROM: u8 = 8
+priv const RULE_TO: u8 = 16
+
+/// An address range. IPv4 is IPv4-mapped, with 96 added to the prefix.
+@derive(Copy, Eq)
+pub struct Cidr {
+    pub ip: [u8; 16]
+    pub prefix: u8
+}
+
+/// One flow rule. `.None` and the full port range match anything.
+@derive(Copy, Eq)
+pub struct Rule {
+    pub accept: bool
+    pub syn: bool
+    pub ethertype: Option<u16>
+    pub proto: Option<u8>
+    pub from: Option<Cidr>
+    pub to: Option<Cidr>
+    pub sport_lo: u16
+    pub sport_hi: u16
+    pub dport_lo: u16
+    pub dport_hi: u16
+}
+
+/// A machine the controller let in. `v4` is 0 when it has no IPv4 address.
+pub struct Member {
+    pub key: Public
+    pub v4: u32
+    pub bridge: bool
+    pub name: str
+}
+
+/// Everything a member needs to know about a network. `v4_net` and `v4_prefix` are both 0 when the
+/// network has no IPv4 subnet.
+pub struct NetConfig {
+    pub id: NetId
+    pub revision: u64
+    pub issued_at: u64
+    pub mtu: u16
+    pub v4_net: u32
+    pub v4_prefix: u8
+    pub name: str
+    pub rules: Vec<Rule>
+    pub members: Vec<Member>
+}
+
+/// Signs and encodes. Returns an empty vector for a config that `check` refuses: encoding one could
+/// let an overlong member name spill into the fields after it.
+pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> {
+    if (try c.check()) is .Err(_) { return [] }
+    sign_unchecked(c, by)
+}
+
+/// Reads a signed config. Fails unless `controller` runs this network, signed these exact bytes, and
+/// kept to every limit.
+pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput } {
+    if signed.len() < MIN_CONFIG_LEN || signed.len() > MAX_CONFIG_LEN { fail .Length }
+    let end = signed.len() - 64
+    if !controller.verify(CONFIG_CONTEXT, signed[..end], signed[end..]) { fail .Value }
+    let c = match move read_config(signed[..end]) {
+        .Some(c) => c
+        .None => fail .Value
+    }
+    if c.id.controller != controller.addr() { fail .Value }
+    c.check()?
+    c
+}
+
+/// The hash NET_STATUS carries: BLAKE2s-256 of the whole signed config.
+pub fn config_hash(signed: [u8]) -> [u8; 32] { std.crypto.blake2s_256(signed) }
+
+/// Whether a config keeps to every limit. A controller calls it before it signs.
+pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
+    if c.members.len() > MAX_MEMBERS || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
+    if c.mtu < MIN_MTU || c.mtu > MAX_MTU || c.v4_prefix > 32 { fail .Value }
+    let hosts = host_bits(c.v4_prefix)
+    if c.v4_net & hosts != 0 || (c.v4_net == 0 && c.v4_prefix != 0) { fail .Value }
+    for r in c.rules { if !rule_ok(r) { fail .Value } }
+    let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
+    let eds: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
+    let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
+    let macs: Vec<Mac> = Vec.with_capacity(c.members.len())
+    let v4s: Vec<u32> = Vec.with_capacity(c.members.len())
+    for m in c.members {
+        if m.name.len() > MAX_NAME { fail .Length }
+        let addr = m.key.addr()
+        xs.push(KeyBytes { b: m.key.x })
+        eds.push(KeyBytes { b: m.key.ed })
+        addrs.push(addr)
+        macs.push(c.id.mac(addr))
+        if m.v4 == 0 { continue }
+        if c.v4_net == 0 || (m.v4 & ~hosts) != c.v4_net { fail .Value }
+        // The first and last addresses name the subnet and its broadcast, except in /31 and /32.
+        let host = m.v4 & hosts
+        if c.v4_prefix < 31 && (host == 0 || host == hosts) { fail .Value }
+        v4s.push(m.v4)
+    }
+    // A shared key, address or MAC would make two members one to some layer of the switch. MACs are
+    // only 46 bits of hash, so a member can grind for a collision.
+    if repeats(mut xs) || repeats(mut eds) || repeats(mut addrs) || repeats(mut macs) || repeats(mut v4s) { fail .Value }
+}
+
+/// A bare array has no `Ord`.
+@derive(Copy, Eq, Ord)
+priv struct KeyBytes { b: [u8; 32] }
+
+/// The host part of an IPv4 mask with `prefix` network bits.
+priv fn host_bits(prefix: u8) -> u32 {
+    if prefix == 0 { 0xffff_ffff } else { (1u32 << (32 - prefix.to_u32())) - 1 }
+}
+
+/// Whether two items are equal. Sorts, so chosen keys cannot make it slow.
+priv fn repeats<T: Ord + Eq + Copy>(mut items: Vec<T>) -> bool {
+    items.sort()
+    for i in 1..items.len() { if items[i - 1] == items[i] { return true } }
+    false
+}
+
+priv fn rule_ok(r: Rule) -> bool {
+    if r.from is .Some(c) && c.prefix > 128 { return false }
+    if r.to is .Some(c) && c.prefix > 128 { return false }
+    if r.sport_lo > r.sport_hi || r.dport_lo > r.dport_hi { return false }
+    let any_port = r.sport_lo == 0 && r.sport_hi == 0xffff && r.dport_lo == 0 && r.dport_hi == 0xffff
+    any_port || r.proto == .Some(6) || r.proto == .Some(17)
+}
+
+/// `NetConfig.sign` without the check. Tests use it to forge what an honest controller never signs.
+priv fn sign_unchecked(c: NetConfig, by: Identity) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(MIN_CONFIG_LEN + c.rules.len() * RULE_LEN + c.members.len() * 100)
+    push_config(mut out, c)
+    let signature = by.sign(CONFIG_CONTEXT, out)
+    out.push_bytes(signature)
+    out.into_vec()
+}
+
+priv fn push_config(mut out: std.bytes.Bytes, c: NetConfig) {
+    out.push_byte(CONFIG_VERSION)
+    out.push_bytes(c.id.octets())
+    out.push_u64_be(c.revision)
+    out.push_u64_be(c.issued_at)
+    out.push_u16_be(c.mtu)
+    out.push_u32_be(c.v4_net)
+    out.push_byte(c.v4_prefix)
+    push_name(mut out, c.name)
+    out.push_u16_be(c.rules.len().to_u16())
+    for r in c.rules { push_rule(mut out, r) }
+    out.push_u16_be(c.members.len().to_u16())
+    for m in c.members {
+        out.push_bytes(m.key.octets())
+        out.push_u32_be(m.v4)
+        out.push_byte(if m.bridge { 1 } else { 0 })
+        push_name(mut out, m.name)
+    }
+}
+
+priv fn push_name(mut out: std.bytes.Bytes, name: str) {
+    out.push_byte(name.len().to_u8())
+    out.push_str(name)
+}
+
+priv fn push_rule(mut out: std.bytes.Bytes, r: Rule) {
+    out.push_byte(if r.accept { 1 } else { 0 })
+    out.push_byte(
+        (if r.syn { RULE_SYN } else { 0 })
+            | (if r.ethertype.is_some() { RULE_ETHERTYPE } else { 0 })
+            | (if r.proto.is_some() { RULE_PROTO } else { 0 })
+            | (if r.from.is_some() { RULE_FROM } else { 0 })
+            | (if r.to.is_some() { RULE_TO } else { 0 }),
+    )
+    out.push_u16_be(r.ethertype ?? 0)
+    out.push_byte(r.proto ?? 0)
+    push_cidr(mut out, r.from)
+    push_cidr(mut out, r.to)
+    out.push_u16_be(r.sport_lo)
+    out.push_u16_be(r.sport_hi)
+    out.push_u16_be(r.dport_lo)
+    out.push_u16_be(r.dport_hi)
+}
+
+priv fn push_cidr(mut out: std.bytes.Bytes, c: Option<Cidr>) {
+    let range = c ?? Cidr { ip: [0; 16], prefix: 0 }
+    out.push_bytes(range.ip)
+    out.push_byte(range.prefix)
+}
+
+/// Decodes a body. `NetConfig.check` still has to judge the values.
+priv fn read_config(body: [u8]) -> Option<NetConfig> {
+    let r = std.bytes.Reader.new(body)
+    if r.u8()? != CONFIG_VERSION { return .None }
+    let id = take_net_id(mut r)?
+    let revision = r.u64_be()?
+    let issued_at = r.u64_be()?
+    let mtu = r.u16_be()?
+    let v4_net = r.u32_be()?
+    let v4_prefix = r.u8()?
+    let name = take_name(mut r)?
+    let rule_count = r.u16_be()?.to_u64()
+    if rule_count > MAX_RULES { return .None }
+    let rules: Vec<Rule> = Vec.with_capacity(rule_count)
+    for _ in 0..rule_count { rules.push(take_rule(mut r)?) }
+    let member_count = r.u16_be()?.to_u64()
+    if member_count > MAX_MEMBERS { return .None }
+    let members: Vec<Member> = Vec.with_capacity(member_count)
+    for _ in 0..member_count { members.push(take_member(mut r)?) }
+    if r.remaining() != 0 { return .None }
+    .Some(NetConfig { id, revision, issued_at, mtu, v4_net, v4_prefix, name, rules, members })
+}
+
+priv fn take_name(mut r: std.bytes.Reader) -> Option<str> {
+    let len = r.u8()?.to_u64()
+    if len > MAX_NAME { return .None }
+    (try std.bytes.to_str(r.take(len)?)).ok()
+}
+
+priv fn take_member(mut r: std.bytes.Reader) -> Option<Member> {
+    let key = Public { x: take_32(mut r)?, ed: take_32(mut r)? }
+    let v4 = r.u32_be()?
+    let flags = r.u8()?
+    if flags > 1 { return .None }
+    .Some(Member { key, v4, bridge: flags == 1, name: take_name(mut r)? })
+}
+
+priv fn take_rule(mut r: std.bytes.Reader) -> Option<Rule> {
+    let action = r.u8()?
+    let flags = r.u8()?
+    if action > 1 || flags > 31 { return .None }
+    let ethertype = r.u16_be()?
+    let proto = r.u8()?
+    let from = take_cidr(mut r)?
+    let to = take_cidr(mut r)?
+    let has_ethertype = flags & RULE_ETHERTYPE != 0
+    let has_proto = flags & RULE_PROTO != 0
+    let has_from = flags & RULE_FROM != 0
+    let has_to = flags & RULE_TO != 0
+    let zero = Cidr { ip: [0; 16], prefix: 0 }
+    // An unused field with a value in it would be a second spelling of the same rule.
+    if (!has_ethertype && ethertype != 0) || (!has_proto && proto != 0) { return .None }
+    if (!has_from && from != zero) || (!has_to && to != zero) { return .None }
+    .Some(Rule {
+        accept: action == 1
+        syn: flags & RULE_SYN != 0
+        ethertype: if has_ethertype { .Some(ethertype) } else { .None }
+        proto: if has_proto { .Some(proto) } else { .None }
+        from: if has_from { .Some(from) } else { .None }
+        to: if has_to { .Some(to) } else { .None }
+        sport_lo: r.u16_be()?
+        sport_hi: r.u16_be()?
+        dport_lo: r.u16_be()?
+        dport_hi: r.u16_be()?
+    })
+}
+
+priv fn take_cidr(mut r: std.bytes.Reader) -> Option<Cidr> {
+    let ip = take_16(mut r)?
+    .Some(Cidr { ip, prefix: r.u8()? })
+}

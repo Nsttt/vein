@@ -1,0 +1,128 @@
+namespace plexus
+
+/// The bytes of a hex vector.
+priv fn unhex(text: str) -> Vec<u8> { std.text.from_hex(text) ?? [] }
+
+/// The secret behind the first identity in lab/vectors: bytes 0 to 63.
+priv fn vector_identity() -> Identity {
+    let secret: [u8; 64] = [0; 64]
+    for i in 0..64u64 { secret[i] = i.to_u8() }
+    Identity.from_secret(mut secret)
+}
+
+/// The second identity in lab/vectors: bytes 255 down to 192.
+priv fn vector_peer() -> Identity {
+    let secret: [u8; 64] = [0; 64]
+    for i in 0..64u64 { secret[i] = (255 - i).to_u8() }
+    Identity.from_secret(mut secret)
+}
+
+priv fn vector_net() -> NetId { NetId { controller: vector_identity().public.addr(), number: 0x1234 } }
+
+test "an identity matches the OpenSSL and hashlib vectors" {
+    let id = vector_identity()
+    let peer = vector_peer()
+    assert std.enc.hex_str(id.public.x) == VEC_X
+    assert std.enc.hex_str(id.noise.public) == VEC_X
+    assert std.enc.hex_str(id.public.ed) == VEC_ED
+    assert std.enc.hex_str(peer.public.octets()) == VEC_PEER_KEYS
+    assert std.enc.hex_str(id.public.addr().b) == VEC_ADDR
+    assert std.enc.hex_str(peer.public.addr().b) == VEC_PEER_ADDR
+    assert id.public.addr().text() == VEC_ADDR_TEXT
+    assert id.public.text() == VEC_KEYS_TEXT
+    assert std.enc.hex_str(id.card()) == VEC_CARD
+    assert std.enc.hex_str(peer.card()) == VEC_PEER_CARD
+    assert std.enc.hex_str(id.sign(b"context", b"message")) == VEC_SIGNATURE
+}
+
+test "names derived from a network match the hashlib vectors" {
+    let net = vector_net()
+    let peer = vector_peer().public.addr()
+    assert net.text() == VEC_NET_TEXT
+    assert std.enc.hex_str(net.mac(net.controller).b) == VEC_MAC
+    assert std.enc.hex_str(net.mac(peer).b) == VEC_PEER_MAC
+    assert std.enc.hex_str(net.v6(net.controller)) == VEC_V6
+    let tag = std.bytes.Bytes.new()
+    tag.push_u32_be(net.tag())
+    assert std.enc.hex_str(tag) == VEC_TAG
+}
+
+test "from_secret wipes its argument and wipe erases both secrets" {
+    let secret: [u8; 64] = [7; 64]
+    let id = Identity.from_secret(mut secret)
+    assert secret == [0; 64]
+    let before = id.sign(b"", b"x")
+    assert id.public.verify(b"", b"x", before)
+    id.wipe()
+    assert id.seed == [0; 32]
+    assert !id.public.verify(b"", b"x", id.sign(b"", b"x"))
+}
+
+test "a member MAC is unicast and locally administered" {
+    verify.property(seed: 11, trials: 400) { mut t =>
+        let n = NetId { controller: draw_addr(mut t), number: t.draw<u16>() }
+        let a = draw_addr(mut t)
+        let m = n.mac(a)
+        !m.is_group() && m.b[0] & 2 == 2 && n.v6(a)[0] == 0xfd
+    }
+}
+
+test "a card reads back, and no truncation or changed byte does" {
+    let id = vector_identity()
+    let card = id.card()
+    assert read_card(card)? == id.public
+    for n in 0..128u64 { assert (try read_card(card[..n])) is .Err(.Length) }
+    let long: Vec<u8> = unhex(VEC_CARD)
+    long.push(0)
+    assert (try read_card(long)) is .Err(.Length)
+    for i in 0..128u64 {
+        for flip in [1u8, 0x80] {
+            let bad = card
+            bad[i] = bad[i] ^ flip
+            assert (try read_card(bad)) is .Err(.Value)
+        }
+    }
+}
+
+test "a card cannot pair one node's x with another's signature" {
+    let mixed: [u8; 128] = vector_identity().card()
+    let peer = vector_peer().card()
+    for i in 0..32u64 { mixed[i] = peer[i] }
+    assert (try read_card(mixed)) is .Err(.Value)
+}
+
+test "a signature holds for one context, message and key" {
+    let id = vector_identity()
+    let s = id.sign(b"context", b"message")
+    assert id.public.verify(b"context", b"message", s)
+    assert !id.public.verify(b"contexT", b"message", s)
+    assert !id.public.verify(b"context", b"messagE", s)
+    assert !vector_peer().public.verify(b"context", b"message", s)
+    for n in 0..64u64 { assert !id.public.verify(b"context", b"message", s[..n]) }
+}
+
+test "public key text round-trips and refuses anything else" {
+    verify.property(seed: 12, trials: 200) { mut t =>
+        let p = draw_public(mut t)
+        let text = p.text()
+        text.len() == 103 && (try Public.parse(text)).ok() == .Some(p)
+    }
+    assert Public.parse(VEC_KEYS_TEXT)? == vector_identity().public
+    assert (try Public.parse("")) is .Err(.Length)
+    assert (try Public.parse(VEC_KEYS_TEXT[..102])) is .Err(.Length)
+    assert (try Public.parse(VEC_KEYS_TEXT.replace("h", "u"))) is .Err(.Digit)
+    // 103 digits hold 515 bits. The last three must be zero.
+    assert (try Public.parse("${VEC_KEYS_TEXT[..102]}1")) is .Err(.Value)
+}
+
+priv fn draw_addr(mut t: std.Tape) -> Addr {
+    let a = Addr { b: [0; 10] }
+    for i in 0..10u64 { a.b[i] = t.draw<u8>() }
+    a
+}
+
+priv fn draw_public(mut t: std.Tape) -> Public {
+    let b: [u8; 64] = [0; 64]
+    for i in 0..8u64 { std.bytes.store_u64_le_slice(mut b, i * 8, t.draw<u64>()) }
+    Public.from_octets(b)
+}

@@ -1,0 +1,140 @@
+/// Node identities: the two key pairs, the self-signed card, and every value derived from them.
+namespace plexus
+
+/// Length of an identity card: both public keys and a signature.
+pub const CARD_LEN: u64 = 128
+
+priv const CARD_CONTEXT: [u8; 14] = b"plexus card v1"
+
+/// A node's secrets. Not `Copy`: call `wipe` when it retires.
+pub struct Identity {
+    pub noise: plexus.noise.Keypair
+    priv seed: [u8; 32]
+    pub public: Public
+}
+
+/// Splits `secret` into an X25519 secret and an Ed25519 seed, then wipes it.
+pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity {
+    let x: [u8; 32] = [0; 32]
+    let seed: [u8; 32] = [0; 32]
+    std.slice.copy_from(mut x, secret[0..32])
+    std.slice.copy_from(mut seed, secret[32..64])
+    std.mem.volatile_zero(mut secret)
+    let noise = plexus.noise.Keypair.from_secret(mut x)
+    let public = Public { x: noise.public, ed: std.crypto.ed25519_public_slice(seed) }
+    let id = Identity { noise, seed, public }
+    std.mem.volatile_zero(mut seed)
+    id
+}
+
+/// Erases both secrets. The public keys stay readable.
+pub fn Identity.wipe(mut i: Identity) {
+    i.noise.wipe()
+    std.mem.volatile_zero(mut i.seed)
+}
+
+/// The public card: `x || ed || signature`.
+pub fn Identity.card(i: Identity) -> [u8; 128] {
+    let out: [u8; 128] = [0; 128]
+    let keys = i.public.octets()
+    let signature = i.sign(CARD_CONTEXT, keys)
+    for k in 0..64u64 {
+        out[k] = keys[k]
+        out[64 + k] = signature[k]
+    }
+    out
+}
+
+/// Ed25519 signature over `context || message`.
+pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64] {
+    std.crypto.ed25519_sign_slice(i.seed, signed_bytes(context, message))
+}
+
+/// Both keys back to back: `x || ed`.
+pub fn Public.octets(p: Public) -> [u8; 64] {
+    let out: [u8; 64] = [0; 64]
+    for k in 0..32u64 {
+        out[k] = p.x[k]
+        out[32 + k] = p.ed[k]
+    }
+    out
+}
+
+/// The inverse of `octets`.
+pub fn Public.from_octets(b: [u8; 64]) -> Public {
+    let p = Public { x: [0; 32], ed: [0; 32] }
+    std.slice.copy_from(mut p.x, b[0..32])
+    std.slice.copy_from(mut p.ed, b[32..64])
+    p
+}
+
+/// The node address these keys hash to.
+pub fn Public.addr(p: Public) -> Addr {
+    let h = labelled_hash(b"plexus addr v1", p.x, p.ed)
+    let a = Addr { b: [0; 10] }
+    std.slice.copy_from(mut a.b, h[0..10])
+    a
+}
+
+/// Whether `signature` is this node's signature over `context || message`.
+pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool {
+    std.crypto.ed25519_verify_bytes(p.ed, signed_bytes(context, message), signature) is .Valid
+}
+
+/// The keys in a card, once its length and signature check out.
+pub fn read_card(card: [u8]) -> Public fails { BadInput } {
+    if card.len() != CARD_LEN { fail .Length }
+    let keys: [u8; 64] = [0; 64]
+    std.slice.copy_from(mut keys, card[0..64])
+    let p = Public.from_octets(keys)
+    if !p.verify(CARD_CONTEXT, keys, card[64..128]) { fail .Value }
+    p
+}
+
+/// Both keys as 103 base32 digits.
+pub fn Public.text(p: Public) -> str { base32(p.octets()) }
+
+/// Reads the text form. It carries no signature, so the keys are only as good as where they came from.
+pub fn Public.parse(text: str) -> Public fails { BadInput } {
+    let b: [u8; 64] = [0; 64]
+    read_base32(text, mut b)?
+    Public.from_octets(b)
+}
+
+/// The Ethernet address of member `a`: unicast and locally administered.
+pub fn NetId.mac(n: NetId, a: Addr) -> Mac {
+    let h = labelled_hash(b"plexus mac v1", n.octets(), a.b)
+    Mac { b: [(h[0] & 0xfc) | 2, h[1], h[2], h[3], h[4], h[5]] }
+}
+
+/// The IPv6 address of member `a`. All members share the first 48 bits.
+pub fn NetId.v6(n: NetId, a: Addr) -> [u8; 16] {
+    let h = labelled_hash(b"plexus v6 v1", n.octets(), [])
+    let out: [u8; 16] = [0; 16]
+    out[0] = 0xfd
+    for i in 0..5u64 { out[1 + i] = h[i] }
+    for i in 0..10u64 { out[6 + i] = a.b[i] }
+    out
+}
+
+/// The tag that marks this network's frames.
+pub fn NetId.tag(n: NetId) -> u32 {
+    std.bytes.load_u32_be(labelled_hash(b"plexus tag v1", n.octets(), []), 0)
+}
+
+/// BLAKE2s-256 of `label || a || b`.
+priv fn labelled_hash(label: [u8], a: [u8], b: [u8]) -> [u8; 32] {
+    let h = std.crypto.Blake2s.new()
+    h.update(label)
+    h.update(a)
+    h.update(b)
+    h.finish()
+}
+
+/// Ed25519 reads its message twice, so the two parts have to sit in one buffer.
+priv fn signed_bytes(context: [u8], message: [u8]) -> std.bytes.Bytes {
+    let all = std.bytes.Bytes.with_capacity(context.len() + message.len())
+    all.push_bytes(context)
+    all.push_bytes(message)
+    all
+}
