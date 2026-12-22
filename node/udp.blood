@@ -1,0 +1,302 @@
+/// One UDP socket for both IP versions, moving up to 64 packets per system call on Linux.
+namespace plexusd
+
+/// Datagrams per batch, each way.
+pub const UDP_BATCH: u64 = 64
+
+/// Largest datagram either way. Longer ones are dropped.
+pub const UDP_PACKET_MAX: u64 = 2048
+
+/// A `sockaddr_in6` is 28 bytes; the last 4 of each slot stay unused.
+priv const NAME_STRIDE: u64 = 32
+priv const NAME_LEN: u32 = 28
+
+/// Asked of the kernel for each direction, so a burst survives while the daemon encrypts.
+priv const SOCKET_BUFFER: i32 = 8_388_608
+
+/// `struct iovec` on 64-bit Linux.
+@derive(Copy)
+@repr(C)
+pub struct IoVec {
+    pub base: u64
+    pub len: u64
+}
+
+/// `struct mmsghdr` on 64-bit Linux: a `msghdr`, then the byte count the kernel moved.
+@derive(Copy)
+@repr(C)
+pub struct BatchHeader {
+    pub name: u64
+    pub name_len: u32
+    pub pad0: u32
+    pub iov: u64
+    pub iov_len: u64
+    pub control: u64
+    pub control_len: u64
+    pub flags: i32
+    pub pad1: u32
+    pub len: u32
+    pub pad2: u32
+}
+
+/// The C calls behind `Udp`. `memset` over zero bytes changes nothing and returns its
+/// argument, which is how a buffer's address is read without `std.Unsafe`.
+@target(os: "linux", os: "macos")
+pub shareable extern service UdpSys {
+    @target(os: "linux")
+    fn recvmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32, timeout: u64) -> i32 fails { std.os.Errno } = "recvmmsg";
+    @target(os: "linux")
+    fn sendmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32) -> i32 fails { std.os.Errno } = "sendmmsg";
+    fn address(@ptr mut of: [u8], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
+    fn address_iov(@ptr mut of: [IoVec], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
+}
+
+/// Why a UDP socket did not open.
+pub struct UdpError {
+    pub step: str
+    pub port: u16
+    pub code: i32
+}
+
+/// One line for a person: what failed, on which port, and why.
+pub fn UdpError.message(e: UdpError) -> str {
+    "UDP port ${e.port}: cannot ${e.step}: ${(std.os.Errno { code: e.code }).message()}"
+}
+
+impl Show for UdpError { fn show(x: Self, mut s: str) { s.push(x.message()) } }
+
+/// 64 packet slots. `headers` holds the addresses of the other three, so none may ever grow.
+/// Moving a `Ring` is fine: a `Vec`'s storage stays where it is.
+priv struct Ring {
+    data: Vec<u8>
+    names: Vec<u8>
+    iov: Vec<IoVec>
+    headers: Vec<BatchHeader>
+}
+
+priv fn new_ring() -> Ring needs { UdpSys } {
+    let data = Vec.zeroed_u8(UDP_BATCH * UDP_PACKET_MAX)
+    let names = Vec.zeroed_u8(UDP_BATCH * NAME_STRIDE)
+    let iov = Vec.filled(UDP_BATCH, IoVec { base: 0, len: UDP_PACKET_MAX })
+    let none = std.ffi.CSize.from_u64(0)
+    let data_at = UdpSys.address(mut data, 0, none).raw()
+    let names_at = UdpSys.address(mut names, 0, none).raw()
+    let iov_at = UdpSys.address_iov(mut iov, 0, none).raw()
+    let headers: Vec<BatchHeader> = Vec.with_capacity(UDP_BATCH)
+    for i in 0..UDP_BATCH {
+        iov[i].base = data_at + i * UDP_PACKET_MAX
+        headers.push(BatchHeader {
+            name: names_at + i * NAME_STRIDE, name_len: NAME_LEN, pad0: 0,
+            iov: iov_at + i * std.mem.size_of<IoVec>(), iov_len: 1,
+            control: 0, control_len: 0, flags: 0, pad1: 0, len: 0, pad2: 0,
+        })
+    }
+    Ring { data, names, iov, headers }
+}
+
+/// A bound, non-blocking UDP socket with its receive and send batches.
+pub linear struct Udp {
+    priv fd: std.os.Fd
+    priv port: u16
+    priv rx: Ring
+    priv tx: Ring
+    priv queued: u64
+    priv dropped: u64
+    priv last_errno: i32
+}
+
+priv fn code_of(e: std.sys.IoError) -> i32 {
+    match e.kind {
+        .Other { code } => code,
+        .Denied => std.os.EACCES,
+        .Invalid => std.os.EINVAL,
+        .Exists => std.os.EEXIST,
+        .WouldBlock => std.os.EAGAIN,
+        _ => std.os.EIO,
+    }
+}
+
+priv fn option_set(fd: std.os.Fd, level: i32, name: i32, value: i32) -> bool needs { std.os.Libc } {
+    (try std.os.set_option(fd, level, name, value)).is_ok()
+}
+
+/// Raises one socket buffer as far as the system allows. A smaller buffer only costs speed, so
+/// failure is not reported. `forced` passes the sysctl limit and needs CAP_NET_ADMIN.
+priv fn raise_buffer(fd: std.os.Fd, forced: i32, plain: i32) needs { std.os.Libc } {
+    if std.os.target() is .Linux && option_set(fd, std.os.SOL_SOCKET, forced, SOCKET_BUFFER) { return }
+    // Linux clamps a large request; macOS refuses it, so ask for less until one passes.
+    let size = SOCKET_BUFFER
+    while size >= 262_144 && !option_set(fd, std.os.SOL_SOCKET, plain, size) { size /= 2 }
+}
+
+priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Libc } fails { UdpError } {
+    // IPPROTO_IPV6 and IPV6_V6ONLY.
+    let v6only: i32 = if std.os.target() is .Linux { 26 } else { 27 }
+    try { std.os.set_option(fd, 41, v6only, 0)? } catch {
+        std.os.Errno { code } => fail UdpError { step: "accept IPv4 on the IPv6 socket", port, code },
+    }
+    // SO_RCVBUFFORCE and SO_SNDBUFFORCE.
+    raise_buffer(fd, 33, std.os.SO_RCVBUF)
+    raise_buffer(fd, 32, std.os.SO_SNDBUF)
+    try { std.sys.Net.set_nonblocking(fd, true)? } catch {
+        e => fail UdpError { step: "make the socket non-blocking", port, code: code_of(e) },
+    }
+    try { std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(port))? } catch {
+        e => fail UdpError { step: "bind", port, code: code_of(e) },
+    }
+    try { std.sys.Net.local_port(fd)? } catch {
+        e => fail UdpError { step: "read the bound port", port, code: code_of(e) },
+    }
+}
+
+/// Binds `port` (0 picks a free one) for IPv4 and IPv6. IPv4 peers appear as mapped addresses.
+pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fails { UdpError } {
+    let fd = try { std.sys.Net.socket(.V6, .Datagram)? } catch {
+        e => fail UdpError { step: "create an IPv6 socket", port, code: code_of(e) },
+    }
+    let bound = try { prepare(fd, port)? } catch {
+        e => { std.sys.Net.close_quiet(move fd); fail e },
+    }
+    Udp { fd, port: bound, rx: new_ring(), tx: new_ring(), queued: 0, dropped: 0, last_errno: 0 }
+}
+
+/// The port the socket is bound to.
+pub fn Udp.local_port(u: Udp) -> u16 { u.port }
+
+/// The descriptor, for a poller. It stays owned by `u`.
+pub fn Udp.fd(u: Udp) -> i32 { std.os.Fd.borrow(u.fd).raw_fd() }
+
+/// Datagrams given to `queue` that the kernel did not take.
+pub fn Udp.dropped(u: Udp) -> u64 { u.dropped }
+
+/// The errno behind the latest drop or failed receive, 0 if there was none.
+pub fn Udp.last_errno(u: Udp) -> i32 { u.last_errno }
+
+/// Closes the socket. Packets queued and not flushed are lost.
+pub fn Udp.close(move u: Udp) needs { std.sys.Net } {
+    let Udp { fd, .. } = move u
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Reads one datagram into slot `i`. For systems without `recvmmsg`.
+priv fn receive_one(mut u: Udp, i: u64) needs { std.os.Libc } fails { std.os.Errno } {
+    let at = i * UDP_PACKET_MAX
+    let got = std.os.recv_from_slice(u.fd, mut u.rx.data.items.slice_mut(at, at + UDP_PACKET_MAX))?
+    u.rx.headers[i].len = got.len.to_u32()
+    if got.addr is .V6 { ip, port, .. } { put_name(mut u.rx.names, i, ip.octets(), port) }
+}
+
+priv fn put_name(mut names: Vec<u8>, i: u64, ip: [u8; 16], port: u16) {
+    let at = i * NAME_STRIDE
+    names[at + 2] = (port >> 8).to_u8()
+    names[at + 3] = (port & 255).to_u8()
+    names.copy_from_slice(at + 8, ip, 0, 16)
+}
+
+priv fn name_at(names: Vec<u8>, i: u64) -> plexus.Endpoint {
+    let at = i * NAME_STRIDE
+    let ip: [u8; 16] = [0; 16]
+    for k in 0..16u64 { ip[k] = names[at + 8 + k] }
+    plexus.Endpoint { ip, port: (names[at + 2].to_u16() << 8) | names[at + 3].to_u16() }
+}
+
+/// Whether a socket call failed for a reason that passes by itself: a signal, or an ICMP error
+/// the kernel kept from an earlier packet and has now handed over.
+priv fn passes(code: i32) -> bool {
+    code == std.os.EINTR || code == std.os.ECONNREFUSED || code == std.os.EHOSTUNREACH
+        || code == std.os.ENETUNREACH || code == std.os.EPERM
+}
+
+/// Takes the waiting datagrams, up to 64, and returns how many. Read them with `datagram` and
+/// `source` before the next call, which overwrites them. Never waits.
+pub fn Udp.receive(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
+    let got: u64 = 0
+    let errors: u64 = 0
+    while got < UDP_BATCH && errors < UDP_BATCH {
+        let failed: i32 = try {
+            if std.os.target() is .Linux {
+                // MSG_DONTWAIT. Senders are always 28-byte IPv6 names, so the lengths the
+                // kernel writes back leave the headers ready for the next call.
+                got = UdpSys.recvmmsg(Udp.fd(u), mut u.rx.headers, UDP_BATCH.to_u32(), 64, 0)?.to_u64()
+                break
+            }
+            receive_one(mut u, got)?
+            got += 1
+            0
+        } catch { std.os.Errno { code } => code }
+        if failed == 0 { continue }
+        if failed == std.os.EAGAIN { break }
+        u.last_errno = failed
+        if !passes(failed) { break }
+        errors += 1
+    }
+    got
+}
+
+/// Datagram `i` of the last `receive`. One that was too long for its slot reads as empty.
+pub fn Udp.datagram(u: Udp, i: u64) -> [u8] {
+    let h = u.rx.headers[i]
+    let at = i * UDP_PACKET_MAX
+    // MSG_TRUNC.
+    let len: u64 = if h.flags & 0x20 != 0 { 0 } else { std.num.min(h.len.to_u64(), UDP_PACKET_MAX) }
+    u.rx.data.view_of()[at..at + len]
+}
+
+/// Who sent datagram `i` of the last `receive`.
+pub fn Udp.source(u: Udp, i: u64) -> plexus.Endpoint { name_at(u.rx.names, i) }
+
+/// Copies `packet` into the send batch, flushing first when the batch is full. A packet over
+/// `UDP_PACKET_MAX` bytes is dropped.
+pub fn Udp.queue(mut u: Udp, to: plexus.Endpoint, packet: [u8]) needs { std.os.Libc, UdpSys } {
+    if packet.len > UDP_PACKET_MAX {
+        drop_packets(mut u, 1, std.os.EMSGSIZE)
+        return
+    }
+    if u.queued == UDP_BATCH { u.flush() }
+    let i = u.queued
+    // AF_INET6 on Linux, little-endian. macOS builds its own address in `send_one`.
+    u.tx.names[i * NAME_STRIDE] = 10
+    put_name(mut u.tx.names, i, to.ip, to.port)
+    u.tx.data.copy_from_slice(i * UDP_PACKET_MAX, packet, 0, packet.len)
+    u.tx.iov[i].len = packet.len
+    u.queued = i + 1
+}
+
+priv fn drop_packets(mut u: Udp, count: u64, code: i32) {
+    u.dropped = u.dropped.wrapping_add(count)
+    u.last_errno = code
+}
+
+/// Sends slot `i`. For systems without `sendmmsg`.
+priv fn send_one(u: Udp, i: u64) needs { std.os.Libc } fails { std.os.Errno } {
+    let to = name_at(u.tx.names, i)
+    let at = i * UDP_PACKET_MAX
+    let packet = u.tx.data.view_of()[at..at + u.tx.iov[i].len]
+    let _ = std.os.send_to(u.fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port), packet)?
+}
+
+/// Sends everything queued. Never waits and never fails: a packet the kernel refuses (no route,
+/// a firewall, a bad address from a peer) is dropped and counted, and the rest still go.
+pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
+    let sent: u64 = 0
+    while sent < u.queued {
+        let failed: i32 = try {
+            if std.os.target() is .Linux {
+                // MSG_DONTWAIT | MSG_NOSIGNAL. A short count means the packet after it failed,
+                // and the next call reports why.
+                let left = (u.queued - sent).to_u32()
+                sent += UdpSys.sendmmsg(Udp.fd(u), mut u.tx.headers.items.slice_mut(sent, u.queued), left, 0x4040)?.to_u64()
+            } else {
+                send_one(u, sent)?
+                sent += 1
+            }
+            0
+        } catch { std.os.Errno { code } => code }
+        if failed == 0 || failed == std.os.EINTR { continue }
+        // A full socket buffer refuses the rest of the batch too.
+        let lost: u64 = if failed == std.os.EAGAIN { u.queued - sent } else { 1 }
+        drop_packets(mut u, lost, failed)
+        sent += lost
+    }
+    u.queued = 0
+}

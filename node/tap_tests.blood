@@ -1,0 +1,46 @@
+namespace plexusd
+
+test "Tap.open refuses names the kernel or ip could misread" {
+    for bad in ["", "sixteen-letters-", "-dev", ".x", "a b", "plx%d", "a/b", "é"] {
+        assert (try check_name(bad)) is .Err(.BadName { .. })
+    }
+    for good in ["plx0", "a", "fifteen-letters", "eth0.12", "x_y-z"] {
+        assert (try check_name(good)).is_ok()
+    }
+}
+
+test "listed_addresses reads iproute2 output and skips link-local addresses" {
+    // Captured from iproute2 6.15 on Linux 7.0.
+    let text = """
+        7: plx0    inet 10.7.0.1/24 brd 10.7.0.255 scope global plx0\\       valid_lft forever preferred_lft forever
+        7: plx0    inet 10.7.0.9/24 scope global secondary plx0\\       valid_lft forever preferred_lft forever
+        7: plx0    inet6 fd01:203:405:607:809:a0b:c0d:e0f/48 scope global nodad \\       valid_lft forever preferred_lft forever
+        7: plx0    inet6 fe80::11:22ff:fe33:4455/64 scope link tentative proto kernel_ll \\       valid_lft forever preferred_lft forever
+        """
+    assert listed_addresses(text) == ["inet 10.7.0.1/24", "inet 10.7.0.9/24", "inet6 fd01:203:405:607:809:a0b:c0d:e0f/48"]
+    assert listed_addresses("").is_empty()
+}
+
+test "TapError messages say what to do" {
+    assert (TapError.Attach { name: "plx0", code: std.os.EPERM }).message()
+        == "interface plx0: Operation not permitted (run as root or with CAP_NET_ADMIN)"
+    assert (TapError.BadMtu { mtu: 900 }).message() == "MTU 900 is out of range: use 1280 to 65521"
+    assert "${TapError.Unsupported}" == "TAP interfaces need Linux"
+}
+
+test "Tap.open and configure_link report failure without a trap" {
+    provide { std.sys.Host, std.os.Libc, TapSys } {
+        let linux = std.os.target() is .Linux
+        let opened: Option<TapError> = try {
+            let t = Tap.open("bad name")?
+            Tap.close(move t)
+            .None
+        } catch { e => .Some(e) }
+        if linux { assert opened is .Some(.BadName { .. }) } else { assert opened is .Some(.Unsupported) }
+        let mac = plexus.Mac { b: [2, 0, 0, 0, 0, 1] }
+        let small = try configure_link("plx0", mac, 1279, .None, [0xfd; 16])
+        if linux { assert small is .Err(.BadMtu { .. }) } else { assert small is .Err(.Unsupported) }
+        let missing = try configure_link("no-such-link", mac, 1320, .None, [0xfd; 16])
+        if linux { assert missing is .Err(.Link { .. }) } else { assert missing is .Err(.Unsupported) }
+    }
+}

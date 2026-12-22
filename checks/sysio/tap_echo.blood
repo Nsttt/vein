@@ -1,0 +1,55 @@
+/// Test aid for `tap_check.sh`: opens a TAP interface, configures it, and sends every frame
+/// back with its two addresses swapped.
+namespace sysio_checks.tap
+
+priv const MAC: plexus.Mac = plexus.Mac { b: [2, 0x11, 0x22, 0x33, 0x44, 0x55] }
+priv const V6: [u8; 16] = [0xfd, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+/// 10.7.0.1 and 10.7.0.2
+priv const OLD: u32 = 0x0a070001
+priv const NEW: u32 = 0x0a070002
+
+priv fn echo(t: plexusd.Tap) -> u64 needs { std.sys.Host, std.os.Libc, plexusd.TapSys } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    std.sys.Poll.register(mut poll, t.fd(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = Vec.with_capacity(8)
+    let buf: [u8; 2048] = [0; 2048]
+    let frames: u64 = 0
+    // Warm after the first frame; later ones must not allocate.
+    let allocs: u64 = 0
+    while t.alive() && std.sys.Poll.wait(mut poll, mut events, .Some(3_000_000_000))? > 0 {
+        while t.read(mut buf) is .Some(n) {
+            if n < 14 { continue }
+            for i in 0..6u64 {
+                let b = buf[i]
+                buf[i] = buf[i + 6]
+                buf[i + 6] = b
+            }
+            if !t.write(buf[0..n]) { std.sys.Stdio.eprintln("write refused ${n} bytes") }
+            frames += 1
+            if frames == 1 { allocs = std.perf.heap_allocs() }
+        }
+    }
+    std.sys.Stdio.eprintln("allocations after the first frame: ${std.perf.heap_allocs() - allocs}")
+    frames
+}
+
+priv fn run(name: str) needs { std.sys.Host, std.os.Libc, plexusd.TapSys } fails { plexusd.TapError } {
+    let t = plexusd.Tap.open(name)?
+    defer plexusd.Tap.close(move t)
+    // Old address first, then the new one twice: the old must go and the repeat must pass.
+    for v4 in [OLD, NEW, NEW] { plexusd.configure_link(name, MAC, 1320, .Some((v4, 24)), V6)? }
+    std.sys.Stdio.eprintln("ready")
+    let frames = try { echo(t)? } catch { e => { std.sys.Stdio.eprintln("$e"); 0 } }
+    std.sys.Stdio.eprintln("echoed $frames, alive ${t.alive()}")
+}
+
+/// `tap_echo NAME`: runs until the interface goes away or stays quiet for 3 seconds.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, plexusd.TapSys } {
+        let args = std.os.args()
+        try { run(if args.len() > 0 { args[0] } else { "plx0" })?; 0 } catch {
+            e => { std.sys.Stdio.eprintln(e.message()); 1 },
+        }
+    }
+}

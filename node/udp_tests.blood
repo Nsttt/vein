@@ -1,0 +1,196 @@
+namespace plexusd
+
+priv const LOOP6: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+
+/// Collects until `want` datagrams arrived or a second passed. Only the last batch stays readable.
+priv fn receive_some(mut u: Udp, want: u64) -> u64 needs { std.os.Libc, UdpSys } {
+    let end = std.perf.now_ns() + 1_000_000_000
+    let got: u64 = 0
+    while got < want && std.perf.now_ns() < end { got += u.receive() }
+    got
+}
+
+test "Udp layouts match 64-bit Linux" {
+    // sizeof(struct iovec) and sizeof(struct mmsghdr) from <sys/socket.h>, x86-64 and arm64.
+    assert std.mem.size_of<IoVec>() == 16
+    assert std.mem.size_of<BatchHeader>() == 64
+}
+
+test "Udp carries exact bytes over IPv4 and IPv6, and IPv4 senders appear as mapped" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        assert a.local_port() != 0 && a.local_port() != b.local_port()
+        let v4 = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        a.queue(v4, b"over four")
+        assert b.receive() == 0
+        a.flush()
+        assert receive_some(mut b, 1) == 1
+        assert b.datagram(0) == b"over four"
+        assert b.source(0) == plexus.Endpoint.v4(127, 0, 0, 1, a.local_port())
+        a.queue(plexus.Endpoint { ip: LOOP6, port: b.local_port() }, b"over six")
+        a.flush()
+        assert receive_some(mut b, 1) == 1
+        assert b.datagram(0) == b"over six"
+        assert b.source(0) == plexus.Endpoint { ip: LOOP6, port: a.local_port() }
+        assert b.receive() == 0
+        assert a.dropped() == 0
+    }
+}
+
+test "Udp speaks plain IPv4 with a socket that knows nothing of IPv6" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let u = Udp.open(0)?
+        defer Udp.close(move u)
+        let peer = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?
+        defer std.sys.Net.close_quiet(move peer)
+        let peer_port = std.sys.Net.local_port(peer)?
+        let _ = std.sys.Net.send_to(peer, std.sys.SocketAddr.localhost(u.local_port()), b"ping")?
+        assert receive_some(mut u, 1) == 1
+        assert u.datagram(0) == b"ping"
+        assert u.source(0) == plexus.Endpoint.v4(127, 0, 0, 1, peer_port)
+        u.queue(u.source(0), b"pong")
+        u.flush()
+        let got = std.bytes.Bytes.new()
+        let info = std.sys.Net.recv_from(peer, mut got, 100)?
+        assert got.view_of() == b"pong"
+        assert info.addr == std.sys.SocketAddr.localhost(u.local_port())
+    }
+}
+
+test "Udp keeps order and content across batches larger than 64" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let to = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        // Lengths 0 to 2048, so empty and full slots are both covered.
+        let packet: [u8; 2048] = [0; 2048]
+        for n in 0..129u64 {
+            for k in 0..2048u64 { packet[k] = (n * 7 + k).to_u8() }
+            a.queue(to, packet[0..n * 16])
+        }
+        a.flush()
+        let seen: u64 = 0
+        let end = std.perf.now_ns() + 1_000_000_000
+        while seen < 129 && std.perf.now_ns() < end {
+            let count = b.receive()
+            assert count <= UDP_BATCH
+            for i in 0..count {
+                let d = b.datagram(i)
+                assert d.len == seen * 16
+                for k in 0..d.len { if d[k] != (seen * 7 + k).to_u8() { assert false; return } }
+                seen += 1
+            }
+        }
+        assert seen == 129
+        assert a.dropped() == 0
+    }
+}
+
+test "Udp drops what it cannot send, counts it, and still sends the rest" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let good = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let long: [u8; 2049] = [1; 2049]
+        a.queue(good, long)
+        assert a.dropped() == 1 && a.last_errno() == std.os.EMSGSIZE
+        a.queue(good, b"one")
+        // Broadcast without SO_BROADCAST is refused on every system.
+        a.queue(plexus.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
+        a.queue(good, b"two")
+        a.queue(plexus.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
+        a.flush()
+        assert a.dropped() == 3
+        let texts: Vec<str> = []
+        let end = std.perf.now_ns() + 1_000_000_000
+        while texts.len() < 2 && std.perf.now_ns() < end {
+            for i in 0..b.receive() { texts.push(b.datagram(i).to_str()?) }
+        }
+        assert texts == ["one", "two"]
+    }
+}
+
+test "Udp survives a peer that is not listening" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let gone = Udp.open(0)?
+        let port = gone.local_port()
+        Udp.close(move gone)
+        for _i in 0..5 {
+            a.queue(plexus.Endpoint.v4(127, 0, 0, 1, port), b"anyone")
+            a.flush()
+            assert a.receive() == 0
+        }
+        a.queue(plexus.Endpoint.v4(127, 0, 0, 1, a.local_port()), b"self")
+        a.flush()
+        assert receive_some(mut a, 1) == 1
+        assert a.datagram(0) == b"self"
+    }
+}
+
+test "Udp.open names the port and the reason when the port is taken" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let port = a.local_port()
+        try {
+            let second = Udp.open(port)?
+            Udp.close(move second)
+            assert false
+        } catch {
+            UdpError { step, port: named, code } => {
+                assert step == "bind" && named == port && code == std.os.EADDRINUSE
+                assert (UdpError { step, port: named, code }).message() == "UDP port $port: cannot bind: Address already in use"
+            },
+        }
+    }
+}
+
+test "Udp allocates nothing per packet once open" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let to = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let packet: [u8; 1400] = [7; 1400]
+        let allocs = std.perf.heap_allocs()
+        let bytes: u64 = 0
+        for _round in 0..50 {
+            for _i in 0..64 { a.queue(to, packet) }
+            a.flush()
+            let count = b.receive()
+            for i in 0..count {
+                if b.source(i).port == a.local_port() { bytes += b.datagram(i).len }
+            }
+        }
+        assert std.perf.heap_allocs() == allocs
+        assert bytes > 0
+    }
+}
+
+test "Udp raises both socket buffers to what the system allows" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let u = Udp.open(0)?
+        defer Udp.close(move u)
+        for (name, limit) in [(std.os.SO_RCVBUF, "rmem_max"), (std.os.SO_SNDBUF, "wmem_max")] {
+            let size = std.os.get_option(u.fd, std.os.SOL_SOCKET, name)?.to_u64()
+            if std.os.target() is .Linux {
+                // Linux reports twice what was asked, for its own bookkeeping. Without
+                // CAP_NET_ADMIN the sysctl caps the request.
+                let max = std.num.parse_u64(std.sys.Fs.read_text("/proc/sys/net/core/$limit")?.trim())?
+                assert size == 2 * 8_388_608 || size == 2 * std.num.min(max, 8_388_608)
+            } else {
+                assert size >= 1_048_576
+            }
+        }
+    }
+}
