@@ -206,6 +206,37 @@ test "a finished handshake cannot be used again" {
     assert h.local_index() == INDEX_I
 }
 
+// The state of a wiped handshake is all zeros, so anyone can compute a response whose tag checks out
+// under it. Only the stage stands in the way.
+test "a response forged against a wiped handshake is refused" {
+    let init: [u8; 148] = [0; 148]
+    let forged: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    h.wipe()
+    let attacker = Handshake {
+        stage: .AwaitRespond, chain: [0; 32], hash: [0; 32], ephemeral: bob_ephemeral(),
+        peer: alice().public, peer_ephemeral: std.crypto.x25519_public([0; 32]), local: 0, remote: INDEX_I,
+    }
+    let _ = respond(mut attacker, [0; 32], bob_ephemeral(), INDEX_R, mut forged)?
+    assert (try read_response(h, alice(), [0; 32], forged)).err() == .Some(.Decrypt)
+    // The forgery itself is sound: it opens once the stage lets it through.
+    h.stage = .AwaitResponse
+    assert (try read_response(h, alice(), [0; 32], forged)) is .Ok(_)
+}
+
+// Two sessions from one response would share a key and both count from zero.
+test "a replayed response gives the same keys until the handshake is wiped" {
+    let init: [u8; 148] = [0; 148]
+    let resp: [u8; 92] = [0; 92]
+    let h = start(mut init)?
+    let _ = answer(init, [0; 32], mut resp)?
+    let first = read_response(h, alice(), [0; 32], resp)?
+    let again = read_response(h, alice(), [0; 32], resp)?
+    assert first.send == again.send && first.recv == again.recv
+    h.wipe()
+    assert (try read_response(h, alice(), [0; 32], resp)).err() == .Some(.Decrypt)
+}
+
 test "wrong buffer lengths fail instead of trapping" {
     let long: [u8; 200] = [0; 200]
     let init: [u8; 148] = [0; 148]

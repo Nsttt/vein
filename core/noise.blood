@@ -351,7 +351,8 @@ priv fn mix_response(
 }
 
 /// Initiator: checks the response and returns the session keys. On failure `h` stays usable, so a
-/// forged response cannot kill a handshake. After success, wipe `h` so a replay is not accepted.
+/// forged response cannot kill a handshake. After success the caller must wipe `h` at once: a replayed
+/// response would give the same keys again, and a second session on them would reuse nonces.
 pub fn read_response(
     h: Handshake, local: Keypair, psk: [u8; 32], message: [u8],
 ) -> plexus.TransportKeys fails { Error } {
