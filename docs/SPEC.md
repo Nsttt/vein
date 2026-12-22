@@ -123,6 +123,8 @@ members or IPs, trailing bytes and out-of-range values are refused.
   extension headers.
 - Linux ignores tags for VLAN 0, however many. Rules and the address guard look behind up to two tags (0x8100 or
   0x88a8), and a frame with more is dropped.
+- The daemon turns `accept_ra` off on its interface. Otherwise one router advertisement from any member would take
+  over the IPv6 traffic of all the others.
 - Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
 - Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.

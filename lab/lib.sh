@@ -94,7 +94,9 @@ check() { # DESCRIPTION COMMAND...
   else FAILED=$((FAILED + 1)); echo "FAIL  $what"; sed 's/^/      /' "$STATE/last" | tail -5; fi
 }
 
-refute() { local what=$1; shift; check "$what" bash -c '! "$@"' _ "$@"; }
+# In this shell, not a new one: a new one does not know our functions, and "not found" would count as refuted.
+fails() { ! "$@"; }
+refute() { local what=$1; shift; check "$what" fails "$@"; }
 
 address_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
