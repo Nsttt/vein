@@ -7,7 +7,8 @@ labs=(basic symmetric lan rules revoke bridge loss failover secrecy)
 tag=$(printf '%04d' $(($$ % 10000)))
 out=$(mktemp -d "/tmp/all.$tag.XXXX")
 trap 'rm -rf "$out"' EXIT
-trap 'kill $(jobs -p) 2>/dev/null; wait; exit 1' INT TERM
+# Each job is a shell that waits for `timeout`, which passes the signal on to its lab, which then cleans up.
+trap 'for j in $(jobs -p); do pkill -TERM -P $j; done; wait; exit 1' INT TERM
 
 run() { # LETTER SCRIPT
   local start=$SECONDS word=ok
