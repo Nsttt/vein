@@ -80,6 +80,18 @@ traffic falls back to the relay.
 A node answers handshakes only from public keys it knows: configured roots, and members of its networks. Roots and
 controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.
 
+Limits on what others can make a node do:
+
+- Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
+  IPv6).
+- It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
+  handshake, or the quietest one from the address that holds the most places. Roots, members and controllers stay.
+- Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
+- WHOIS_OK and NET_CHUNK, which are longer than their question: 300 at once, then 30 a second for each peer.
+- UNREACHABLE counts only for a path that runs through the root that sent it.
+- A config may pair a session key with a false signing key. The peer's own card overrules it.
+- A frame that waited for a session is dropped if the peer has left the network meanwhile.
+
 ## 4. Networks
 
 The controller signs one blob per network: settings, rules, and the list of members with their full public keys.
@@ -93,6 +105,10 @@ other members can add anyone.
          | member_count u16be | members
     member = x[32] | ed[32] | v4 u32be (0: none) | flags u8 (bit 0: bridge) | name_len u8 | name
 
+No two members may share a key, an address or a MAC. MACs are short enough to grind for a collision, so the
+controller checks a config before it signs it, and a change that would break the config is refused and undone. It
+keeps at most 2048 applicants. After that a newcomer replaces the one that has waited longest.
+
 Limits: 1024 members, 256 rules, names of at most 63 bytes of UTF-8. Decoding is strict: unknown flags, duplicate
 members or IPs, trailing bytes and out-of-range values are refused.
 
@@ -102,6 +118,14 @@ members or IPs, trailing bytes and out-of-range values are refused.
   **bridge** members are learned, and they age out after 300 s.
 - A frame from the wire is dropped unless its source MAC is the sender's own, or the sender is a bridge. A bridge may
   not use an ordinary member's MAC.
+- A member that is not a bridge speaks only for its own IP addresses and for ones nobody owns, so it can route for a
+  subnet. A frame from the wire is dropped if an address the config gives to **another** member is the sender of an
+  ARP packet, the source of an IPv4 or IPv6 packet, or the target of a neighbour advertisement, also behind
+  extension headers.
+- Linux ignores tags for VLAN 0, however many. Rules and the address guard look behind up to two tags (0x8100 or
+  0x88a8), and a frame with more is dropped.
+- The daemon turns `accept_ra` off on its interface. Otherwise one router advertisement from any member would take
+  over the IPv6 traffic of all the others.
 - Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
 - Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
@@ -246,7 +270,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn parse_rules(text: str) -> Vec<plexus.Rule> fails { RuleError }
     pub fn rule_text(r: plexus.Rule) -> str                          // parses back to the same rule
     pub fn allowed(rules: Vec<plexus.Rule>, frame: [u8]) -> bool
-    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, Rule, Storm, Loop, NoRoute, NotMember }
+    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember }
     @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
     pub struct Switch
     pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch

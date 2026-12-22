@@ -11,6 +11,8 @@ pub enum DropReason {
     Oversize
     /// The source MAC is not one the sender may use.
     SpoofedSource
+    /// It speaks for an IP address the controller gave to another member.
+    SpoofedAddress
     /// A flow rule said drop.
     Rule
     /// Over the broadcast and multicast limit.
@@ -239,6 +241,7 @@ pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8]
         // Only a bridge has other machines behind it, and a member is never one of them.
         if !s.peers[me.to_u64()].bridge || find(s.macs, 0, to).is_some() { return .Some(.NoRoute) }
     }
+    if !bridge && speaks_for_other(s, from, frame) { return .Some(.SpoofedAddress) }
     if !allowed(c.rules, frame) { return .Some(.Rule) }
     if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }
     if owner.is_none() { learn(mut s, source, from, now) }
@@ -271,6 +274,37 @@ priv fn usable(mac: u64) -> bool { mac != 0 && !is_group(mac) }
 priv fn bad_size(frame: [u8], mtu: u16) -> Option<DropReason> {
     let .Some((_, payload)) = ether(frame) else { return .Some(.Runt) }
     if frame.len > payload + mtu.to_u64() { .Some(.Oversize) } else { .None }
+}
+
+// ---- The address guard ----
+
+/// Whether a frame from member `from` speaks for an IP address the controller gave to another member: as the sender
+/// of an ARP packet or an IP packet, or as the target of a neighbour advertisement. Any other address is fine, so a
+/// member can route for a subnet.
+priv fn speaks_for_other(s: Switch, from: u32, frame: [u8]) -> bool {
+    let .Some((kind, at)) = ether(frame) else { return false }
+    let have = frame.len - at
+    if kind == ARP {
+        // Ethernet and IPv4 address lengths. Nobody reads ARP with others.
+        return have >= 28 && std.bytes.load_u16_be(frame, at + 4) == 0x0604 && is_others(s.v4s, from, 0, std.bytes.load_u32_be(frame, at + 14).to_u64())
+    }
+    if kind == IPV4 { return have >= 20 && is_others(s.v4s, from, 0, std.bytes.load_u32_be(frame, at + 12).to_u64()) }
+    if kind != IPV6 || have < 40 { return false }
+    if is_others(s.v6s, from, std.bytes.load_u64_be(frame, at + 8), std.bytes.load_u64_be(frame, at + 16)) { return true }
+    // A receiver refuses a packet that claims to be longer than it is.
+    let end = at + 40 + std.bytes.load_u16_be(frame, at + 4).to_u64()
+    if end > frame.len { return false }
+    // What is cut off could be an advertisement, and the rest may follow in another fragment.
+    let .Some((next, body, offset)) = v6_transport(frame, at, end) else { return true }
+    if next != ICMP6 || offset != 0 { return false }
+    if body == end { return true }
+    if frame[body] != 136 { return false }
+    end - body < 24 || is_others(s.v6s, from, std.bytes.load_u64_be(frame, body + 8), std.bytes.load_u64_be(frame, body + 16))
+}
+
+priv fn is_others(rows: Vec<Row>, from: u32, hi: u64, lo: u64) -> bool {
+    let owner = find(rows, hi, lo)
+    owner is .Some(o) && o != from
 }
 
 // ---- Learned MACs ----

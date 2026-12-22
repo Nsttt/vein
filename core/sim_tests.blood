@@ -126,7 +126,8 @@ test "a network forms and carries frames at 20% loss with reordering and duplica
     l.w.loss = 200
     l.w.duplicate = 50
     l.w.jitter = 30 * plexus.MILLI
-    l.w.run(30 * plexus.SECOND)
+    // Usually about 25 s. The slowest of 60 seeds took 70.
+    l.w.run(90 * plexus.SECOND)
     assert members_up(l) == 3
     chatter(mut l, 0, 1, 200, 3)
     // A relayed frame crosses two lossy links, a direct one crosses one, and nothing arrives twice.

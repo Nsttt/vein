@@ -221,6 +221,16 @@ test "frame sizes are limited to the MTU" {
         if size > 13 { f.put_u16_be(12, if tag { 0x8100 } else { 0x88b5 }) }
         assert s.inbound(c, 1, f, T0) == expect
     }
+    // Two tags still fit. No LAN sends three, and Linux would look through them.
+    f.resize(1342, 0)
+    f.put_u32_be(12, 0x88a8_0000)
+    f.put_u32_be(16, 0x8100_0000)
+    f.put_u16_be(20, 0x88b5)
+    assert s.inbound(c, 1, f, T0) == .None
+    f.resize(1343, 0)
+    assert s.inbound(c, 1, f, T0) == .Some(.Oversize)
+    f.put_u32_be(20, 0x8100_0000)
+    assert s.inbound(c, 1, f, T0) == .Some(.Runt)
     let empty: [u8; 0] = []
     assert s.inbound(c, 1, empty, T0) == .Some(.Runt)
     assert out(mut s, c, empty, T0) == .Drop(.Runt)
@@ -443,7 +453,7 @@ test "random frames never trap" {
         accept arp
     ")?
     let seeds: Vec<std.bytes.Bytes> = [
-        hex(ARP_ASK), hex(NS_ASK), hex(NS_PROBE), eth(BROADCAST, STATION),
+        hex(ARP_ASK), hex(NS_ASK), hex(NS_PROBE), hex(ARP_ANSWER), hex(NA_ANSWER), eth(BROADCAST, STATION),
         packet4(.{ proto: 6, options: 3 }, tcp(1, 22, 2)), packet4(.{ proto: 17, tag: true }, tcp(1, 22, 2)),
         packet6(0, hex("2b0001040000000033000004000000002c0400000000000100000001000000000000000000000000060000000000000100160016")),
     ]

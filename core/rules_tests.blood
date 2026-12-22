@@ -248,10 +248,16 @@ test "a VLAN tag and IP options do not hide a packet" {
             assert verdict("drop ipv4 tcp from 10.0.0.1 dport 22", packet4(p, tcp(22, 9, ACK)))?
         }
     }
-    // Two tags: the frame type is the inner tag's, so it can be dropped by number.
-    let twice = hex("0200000000020200000000018100000181000002080045000000")
-    assert !verdict("drop ethertype 0x8100", twice)?
-    assert verdict("drop ipv4", twice)?
+    // Linux takes off every priority tag of either kind, tried on a TAP device, so none may hide a packet.
+    for tags in ["81000000", "8100000081000000", "88a80000", "88a8000081000000"] {
+        let f = packet4(.{ proto: 6 }, tcp(9, 22, ACK))
+        let twice = std.bytes.Bytes.new()
+        twice.push_bytes(f.view_range(0, 12))
+        twice.push_bytes(hex(tags))
+        twice.push_bytes(f.view_range(12, f.len()))
+        assert !verdict("drop tcp dport 22", twice)?
+        assert verdict("drop tcp dport 23", twice)?
+    }
 }
 
 test "padding after the IP packet is not read as its header" {

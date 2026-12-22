@@ -192,11 +192,11 @@ priv fn listed_addresses(text: str) -> Vec<str> {
     found
 }
 
-/// Clears the interface's `disable_ipv6`. `/proc` files must be written in place, which
+/// Sets one IPv6 setting of the interface to 0. `/proc` files must be written in place, which
 /// `std.sys.write_text` does not do.
-priv fn enable_ipv6(name: str) -> bool needs { std.sys.Fs } {
+priv fn clear_ipv6(name: str, setting: str) -> bool needs { std.sys.Fs } {
     let done = try {
-        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/disable_ipv6", .ReadWrite)?
+        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/$setting", .ReadWrite)?
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.write_all(fd, "0")?
     }
@@ -211,9 +211,11 @@ pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?
     if mtu < 1280 || mtu > 65521 { fail TapError.BadMtu { mtu } }
+    // Otherwise any member could announce itself as the router for all our IPv6 traffic.
+    let _ = clear_ipv6(name, "accept_ra")
     let _ = ip("link set dev $name address ${mac.text()} mtu $mtu up")?
     // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
-    let _ = enable_ipv6(name)
+    let _ = clear_ipv6(name, "disable_ipv6")
     let v6_text = "${std.sys.Ipv6Addr.from_octets(v6).text()}/48"
     let wanted: Vec<str> = ["inet6 $v6_text"]
     if v4 is .Some(a) { wanted.push("inet ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}") }
