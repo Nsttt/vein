@@ -1,0 +1,278 @@
+# Plexus: protocol and module contract
+
+Plexus is a virtual Ethernet switch that spans the internet, in the spirit of ZeroTier. Machines join a
+network by id and behave as if they were plugged into the same switch. Every frame is end-to-end encrypted.
+
+- **VL1** (peer to peer): identities, sessions, relaying through roots, NAT hole punching.
+- **VL2** (Ethernet): networks, a controller that signs membership, a switch, ARP/ND proxying, flow rules.
+
+The core (`core/`, package `plexus`) does no I/O and has no capabilities. The caller passes in datagrams,
+frames and the time, and gets back datagrams and frames to send. The same code runs in tests, in the
+simulator, in a browser and in the daemon (`node/`, package `plexusd`).
+
+## 1. Identity
+
+- Secret: 64 bytes, an X25519 secret then an Ed25519 seed. `Public { x, ed }` is the pair of public keys.
+- **Address** (80 bits): the first 10 bytes of `BLAKE2s-256("plexus addr v1" || x || ed)`. Text form is 16
+  characters of lower-case Crockford base32.
+- **Card** (128 bytes): `x || ed || Ed25519(ed, "plexus card v1" || x || ed)`. It proves the holder of `ed`
+  vouches for `x`. A reader checks the signature.
+- **Network id** (96 bits): controller address, then a big-endian u16. Text form is 20 characters.
+- **Member MAC**: the first 6 bytes of `BLAKE2s-256("plexus mac v1" || netid(12) || addr(10))` with bit 0 of
+  byte 0 cleared and bit 1 set (unicast, locally administered).
+- **Member IPv6**: byte 0 is `0xfd`, bytes 1..6 are the first 5 bytes of `BLAKE2s-256("plexus v6 v1" || netid)`,
+  bytes 6..16 are the node address. The prefix length on the interface is 48.
+
+## 2. Sessions
+
+The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, the
+construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
+preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake.
+
+Timers, as in the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, retry a
+handshake every 5 s plus up to 333 ms of jitter, keepalive after 10 s of one-way traffic.
+
+Plaintext is padded with zeros to a multiple of 16. The inner format is ours. Its first byte never has 4 or 6
+in the high nibble, so it cannot be mistaken for an IP packet.
+
+    inner = type u8 | zero u8 | len u16be | body[len] | zero padding to a multiple of 16
+
+An empty plaintext is a WireGuard keepalive.
+
+| type | name | body |
+|---|---|---|
+| 0x01 | HELLO | version u8, flags u8 (bit 0: sender is a root), card[128] |
+| 0x02 | PROBE | txid u64be |
+| 0x03 | PROBE_ACK | txid u64be, endpoint (where the probe came from) |
+| 0x04 | WHOIS | addr[10] |
+| 0x05 | WHOIS_OK | card[128] |
+| 0x06 | RELAY | dst addr[10], packet (to a root) |
+| 0x07 | RELAYED | src addr[10], packet (from a root) |
+| 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
+| 0x09 | UNREACHABLE | addr[10] (the root has no session with it, for WHOIS or RELAY) |
+| 0x10 | NET_HELLO | netid[12], have_revision u64be |
+| 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
+| 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
+| 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
+
+An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
+NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
+The frame tag is the first 4 bytes of `BLAKE2s-256("plexus tag v1" || netid)`.
+
+A decoder must accept arbitrary bytes. It returns `.None` or fails. **It never traps**: a trap kills the
+daemon, so any reachable trap on untrusted input is a remote denial of service.
+
+## 3. Paths
+
+A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots are configured by public key and
+endpoint. A node keeps a session with each root and sends it a PROBE every 20 s, which keeps the NAT mapping
+open. The PROBE_ACK tells the node its public endpoint.
+
+To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, which forwards
+`RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a root sees only
+ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
+roots, and its local addresses), then both PROBE every candidate directly. A PROBE_ACK from an endpoint
+proves that path works both ways, and traffic moves to it. A direct path with no ack for 15 s is dropped and
+traffic falls back to the relay.
+
+A node answers handshakes only from public keys it knows: configured roots, and members of its networks. Roots and
+controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.
+
+## 4. Networks
+
+The controller signs one blob per network: settings, rules, and the list of members with their full public keys.
+Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
+highest revision. Each node decides by itself who may send it frames, from that list. Neither roots nor
+other members can add anyone.
+
+    signed config = body || Ed25519 signature over ("plexus net v1" || body)
+    body = version u8 (1) | netid[12] | revision u64be | issued_at u64be (Unix seconds) | mtu u16be
+         | v4_net u32be | v4_prefix u8 | name_len u8 | name | rule_count u16be | rules
+         | member_count u16be | members
+    member = x[32] | ed[32] | v4 u32be (0: none) | flags u8 (bit 0: bridge) | name_len u8 | name
+
+Limits: 1024 members, 256 rules, names of at most 63 bytes of UTF-8. Decoding is strict: unknown flags, duplicate
+members or IPs, trailing bytes and out-of-range values are refused.
+
+## 5. The switch
+
+- A member's MAC is derived, so the address table for ordinary members is complete from the config. Only MACs behind
+  **bridge** members are learned, and they age out after 300 s.
+- A frame from the wire is dropped unless its source MAC is the sender's own, or the sender is a bridge. A bridge may
+  not use an ordinary member's MAC.
+- Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
+- Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
+- ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
+- Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
+
+Rule text, one rule per line, `#` starts a comment:
+
+    accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp6|proto N] [syn]
+                [from CIDR] [to CIDR] [sport A[-B]] [dport A[-B]]
+
+`syn` matches TCP with SYN set and ACK clear, which gives one-way connection rules. All terms must match. `sport`
+and `dport` need `tcp` or `udp`. A fragment other than the first never matches a rule that names ports or `syn`.
+
+    rule = action u8 (0 drop, 1 accept) | flags u8 (1 syn, 2 has ethertype, 4 has proto, 8 from, 16 to)
+         | ethertype u16be | proto u8 | from ip[16] prefix u8 | to ip[16] prefix u8
+         | sport_lo u16be sport_hi u16be | dport_lo u16be dport_hi u16be
+
+IPv4 CIDRs are stored IPv4-mapped, with 96 added to the prefix. Unused fields are zero, except that unused port
+ranges are 0-65535.
+
+## 6. Sizes
+
+The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
+40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
+
+## 7. Module contract
+
+Every signature here is public and must keep its name, order and types. Add private helpers freely. One file per
+module, with tests beside it in `*_tests.blood`.
+
+### core/drbg.blood, `namespace plexus`
+
+    pub struct Drbg                                     // ChaCha20 keystream generator that rekeys itself
+    pub fn Drbg.new(mut seed: [u8; 32]) -> Drbg         // wipes seed
+    pub fn Drbg.fill(mut d: Drbg, mut out: [u8])
+    pub fn Drbg.u32(mut d: Drbg) -> u32
+    pub fn Drbg.u64(mut d: Drbg) -> u64
+
+### core/noise.blood, `namespace plexus.noise`
+
+    pub const INITIATION_LEN: u64 = 148; RESPONSE_LEN = 92; COOKIE_LEN = 64
+    @derive(Copy, Eq, Show) pub enum Error { Length, Type, Mac, Decrypt, LowOrder }
+    pub struct Keypair { priv secret, pub public: [u8; 32] }   // not Copy
+    pub fn Keypair.from_secret(mut secret: [u8; 32]) -> Keypair   // wipes the argument
+    pub fn Keypair.wipe(mut k: Keypair)
+    pub struct Handshake                                // not Copy; holds the chaining key, hash and ephemeral
+    pub fn Handshake.wipe(mut h: Handshake)
+    pub fn Handshake.local_index(h: Handshake) -> u32
+    // Writes a complete type 1 message with mac1 set and mac2 zero. out.len == INITIATION_LEN.
+    pub fn initiate(local: Keypair, peer: [u8; 32], move ephemeral: Keypair, index: u32,
+                    tai64n: [u8; 12], mut out: [u8]) -> Handshake fails { Error }
+    pub struct Initiation { pub peer: [u8; 32], pub tai64n: [u8; 12], pub handshake: Handshake }
+    // Checks mac1 first, then decrypts. Does not check the timestamp or who the peer is.
+    pub fn read_initiation(local: Keypair, message: [u8]) -> Initiation fails { Error }
+    // Responder. Writes a complete type 2 message. out.len == RESPONSE_LEN.
+    pub fn respond(mut h: Handshake, psk: [u8; 32], move ephemeral: Keypair, index: u32,
+                   mut out: [u8]) -> plexus.TransportKeys fails { Error }
+    // Initiator. On failure `h` stays usable, so a forged response cannot kill a handshake.
+    pub fn read_response(h: Handshake, local: Keypair, psk: [u8; 32], message: [u8])
+        -> plexus.TransportKeys fails { Error }
+    pub fn tai64n(wall_ns: u64) -> [u8; 12]
+    // Cookies (WireGuard section 5.4.7). `CookieGate` is the loaded responder, `CookieJar` the sender's side.
+    pub struct CookieGate; pub fn CookieGate.new(local_public: [u8; 32], mut d: plexus.Drbg, now: u64) -> CookieGate
+    pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool
+    pub fn CookieGate.mac2_ok(mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg) -> bool
+    pub fn CookieGate.reply(mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64,
+                            mut d: plexus.Drbg, mut out: [u8]) fails { Error }     // out.len == COOKIE_LEN
+    pub struct CookieJar;  pub fn CookieJar.new(peer: [u8; 32]) -> CookieJar
+    // Sets mac2 on an outgoing handshake message when a cookie younger than 120 s is held; remembers its mac1.
+    pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64)
+    pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error }
+
+### core/session.blood, `namespace plexus.session`
+
+    pub const OVERHEAD: u64 = 32                        // 16-byte header, 16-byte tag
+    @derive(Copy, Eq, Show) pub enum Error { Length, Type, Decrypt, Replay, Expired }
+    pub struct ReplayWindow                             // 2048 bits, RFC 6479
+    pub fn ReplayWindow.new() -> ReplayWindow
+    pub fn ReplayWindow.fresh(w: ReplayWindow, counter: u64) -> bool        // would it be accepted?
+    pub fn ReplayWindow.accept(mut w: ReplayWindow, counter: u64) -> bool   // marks it seen
+    pub struct Session { pub keys: plexus.TransportKeys, pub initiator: bool, pub born: u64,
+                         pub sent: u64, pub window: ReplayWindow, pub confirmed: bool }
+    pub fn Session.new(move keys: plexus.TransportKeys, initiator: bool, now: u64) -> Session
+    // Appends a type 4 packet. `plain` is already padded. Fails Expired past 180 s or 2^64 - 2^13 packets.
+    pub fn Session.seal(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error }
+    // Appends the plaintext. Marks the counter only after the tag checks out.
+    pub fn Session.open(mut s: Session, packet: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error }
+    pub fn Session.wants_rekey(s: Session, now: u64) -> bool    // initiator past 120 s, or 2^60 packets
+    pub fn Session.expired(s: Session, now: u64) -> bool
+    pub fn Session.wipe(mut s: Session)
+    pub fn receiver_index(packet: [u8]) -> Option<u32>          // of a type 2, 3 or 4 message
+
+### core/identity.blood and core/wire.blood, `namespace plexus`
+
+    pub struct Identity { pub noise: plexus.noise.Keypair, priv seed: [u8; 32], pub public: Public }  // not Copy
+    pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity    // wipes the argument
+    pub fn Identity.card(i: Identity) -> [u8; 128]
+    pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64]   // signs context || message
+    pub fn Public.addr(p: Public) -> Addr
+    pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool
+    pub fn read_card(card: [u8]) -> Public fails { BadInput }        // checks length and signature
+    pub fn Public.text(p: Public) -> str; pub fn Public.parse(text: str) -> Public fails { BadInput }  // 103 digits
+    pub fn NetId.mac(n: NetId, a: Addr) -> Mac; NetId.v6(n: NetId, a: Addr) -> [u8; 16]; NetId.tag(n: NetId) -> u32
+
+    // A decoded inner message. Slices borrow the input.
+    pub enum Message {
+        Hello { version: u8, root: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
+        Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
+        Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
+        NetHello { net: NetId, have: u64 },
+        NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
+        NetGet { net: NetId, revision: u64, chunk: u16 },
+        NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
+        Frame { tag: u32, frame: [u8] },
+    }
+    @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
+    pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
+    pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint>
+    // Writers append one complete, padded inner message to `out`.
+    pub fn put_hello(mut out: Bytes, root: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
+    put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
+    put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
+    put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
+    put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
+
+### core/netconf.blood, `namespace plexus`
+
+    @derive(Copy, Eq) pub struct Cidr { pub ip: [u8; 16], pub prefix: u8 }     // IPv4-mapped, prefix 0..=128
+    @derive(Copy, Eq) pub struct Rule { pub accept: bool, pub syn: bool, pub ethertype: Option<u16>,
+        pub proto: Option<u8>, pub from: Option<Cidr>, pub to: Option<Cidr>,
+        pub sport_lo: u16, pub sport_hi: u16, pub dport_lo: u16, pub dport_hi: u16 }
+    pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str }
+    pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
+        pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member> }
+    pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8>
+    pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
+        // checks the signature, that controller.addr() == id.controller, and every limit
+
+### core/rules.blood and core/l2.blood, `namespace plexus.l2`
+
+    pub struct RuleError { pub line: u64, pub message: str }
+    pub fn parse_rules(text: str) -> Vec<plexus.Rule> fails { RuleError }
+    pub fn rule_text(r: plexus.Rule) -> str                          // parses back to the same rule
+    pub fn allowed(rules: Vec<plexus.Rule>, frame: [u8]) -> bool
+    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, Rule, Storm, Loop, NoRoute, NotMember }
+    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
+    pub struct Switch
+    pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch
+    pub fn Switch.configure(mut s: Switch, c: plexus.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
+    // A frame from the TAP. On `Answer`, `reply` holds the ARP or ND answer for the TAP.
+    pub fn Switch.outbound(mut s: Switch, c: plexus.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
+    // A frame from member `from`. `.None` means deliver it to the TAP.
+    pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
+    pub fn Switch.learned(s: Switch) -> Vec<(plexus.Mac, u32)>
+
+### node/tap.blood, node/udp.blood, `namespace plexusd`
+
+    pub linear struct Tap;  Tap.open(name: str) -> Tap; Tap.read(t, mut buf: [u8]) -> Option<u64>  // .None: nothing ready
+    Tap.write(t, frame: [u8]) -> bool; Tap.fd(t) -> i32; Tap.close(move t)
+    pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])
+    pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
+    // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
+    Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> plexus.Endpoint
+    Udp.queue(mut u, to: plexus.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
+    Udp.local_port(u) -> u16; Udp.fd(u) -> i32; Udp.close(move u)
+
+## 8. House rules
+
+- Read `toolchain/macos/share/skill/SKILL.md` and its references before writing Blood.
+- No trap may be reachable from untrusted bytes. Check lengths before indexing. Use wrapping or checked arithmetic on
+  values an attacker controls.
+- Hot paths (seal, open, frame parse, switch lookup, rule match) allocate nothing once warm. Prove it with a test.
+- Compare secrets and tags in constant time, and wipe secrets when they retire.
+- Comments are short, plain and about why. Every public item has a one-line `///` doc.
+- Tests check behavior with exact expected values from a source outside the code (an RFC, a reference program, a naive model).

@@ -1,0 +1,172 @@
+/// Names shared by every layer of plexus: addresses, networks, MACs, endpoints and time.
+namespace plexus
+
+/// Bumped on any incompatible wire change.
+pub const PROTOCOL_VERSION: u8 = 1
+
+/// 80-bit node address: a truncated hash of the node's two public keys.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Addr {
+    pub b: [u8; 10]
+}
+
+/// 96-bit network id: the controller's address, then a 16-bit network number.
+@derive(Copy, Eq, Ord, Hash)
+pub struct NetId {
+    pub controller: Addr
+    pub number: u16
+}
+
+/// Ethernet address.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Mac {
+    pub b: [u8; 6]
+}
+
+/// UDP endpoint. IPv4 is held as an IPv4-mapped IPv6 address, so one shape covers both.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Endpoint {
+    pub ip: [u8; 16]
+    pub port: u16
+}
+
+/// The caller's clocks: `mono` never goes back, `wall` is Unix time. Both in nanoseconds.
+@derive(Copy)
+pub struct Now {
+    pub mono: u64
+    pub wall: u64
+}
+
+pub const SECOND: u64 = 1_000_000_000
+pub const MILLI: u64 = 1_000_000
+
+/// Text or bytes that do not follow the format they claim.
+@derive(Copy, Eq, Show)
+pub enum BadInput {
+    Length
+    Digit
+    Value
+}
+
+pub const Mac.BROADCAST: Mac = Mac { b: [255; 6] }
+
+/// Whether the group bit is set (broadcast and multicast).
+pub fn Mac.is_group(m: Mac) -> bool { m.b[0] & 1 == 1 }
+
+pub fn Endpoint.v4(a: u8, b: u8, c: u8, d: u8, port: u16) -> Endpoint {
+    Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d], port }
+}
+
+pub fn Endpoint.is_v4(e: Endpoint) -> bool {
+    for i in 0..10u64 { if e.ip[i] != 0 { return false } }
+    e.ip[10] == 255 && e.ip[11] == 255
+}
+
+/// Crockford base32, lower case: no i, l, o or u.
+priv const DIGITS: [u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz"
+
+/// `data` in base32, most significant bit first, padded with zero bits.
+pub fn base32(data: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(data.len * 8 / 5 + 1)
+    let acc: u32 = 0
+    let bits: u32 = 0
+    for b in data {
+        acc = ((acc & 31) << 8) | b.to_u32()
+        bits += 8
+        while bits >= 5 {
+            bits -= 5
+            out.push_byte(DIGITS[((acc >> bits) & 31).to_u64()])
+        }
+    }
+    if bits > 0 { out.push_byte(DIGITS[((acc << (5 - bits)) & 31).to_u64()]) }
+    out.to_str() ?? ""
+}
+
+priv fn digit_of(c: u8) -> u32 fails { BadInput } {
+    for i in 0..32u64 { if DIGITS[i] == c { return i.to_u32() } }
+    fail .Digit
+}
+
+/// Reads exactly `out.len` bytes of base32. Refuses other lengths, unknown digits and
+/// non-zero padding, so each value has one spelling.
+pub fn read_base32(text: str, mut out: [u8]) fails { BadInput } {
+    if text.len() != (out.len * 8 + 4) / 5 { fail .Length }
+    let acc: u32 = 0
+    let bits: u32 = 0
+    let at: u64 = 0
+    for i in 0..text.len() {
+        acc = ((acc & 255) << 5) | digit_of(text.byte(i))?
+        bits += 5
+        if bits >= 8 {
+            bits -= 8
+            out[at] = ((acc >> bits) & 255).to_u8()
+            at += 1
+        }
+    }
+    if acc & ((1u32 << bits) - 1) != 0 { fail .Value }
+}
+
+pub fn Addr.text(a: Addr) -> str { base32(a.b) }
+
+pub fn Addr.parse(text: str) -> Addr fails { BadInput } {
+    let a = Addr { b: [0; 10] }
+    read_base32(text, mut a.b)?
+    a
+}
+
+pub fn NetId.octets(n: NetId) -> [u8; 12] {
+    let out: [u8; 12] = [0; 12]
+    for i in 0..10u64 { out[i] = n.controller.b[i] }
+    out[10] = (n.number >> 8).to_u8()
+    out[11] = (n.number & 255).to_u8()
+    out
+}
+
+pub fn NetId.from_octets(b: [u8; 12]) -> NetId {
+    let a = Addr { b: [0; 10] }
+    for i in 0..10u64 { a.b[i] = b[i] }
+    NetId { controller: a, number: (b[10].to_u16() << 8) | b[11].to_u16() }
+}
+
+pub fn NetId.text(n: NetId) -> str { base32(n.octets()) }
+
+pub fn NetId.parse(text: str) -> NetId fails { BadInput } {
+    let b: [u8; 12] = [0; 12]
+    read_base32(text, mut b)?
+    NetId.from_octets(b)
+}
+
+pub fn Mac.text(m: Mac) -> str {
+    let out: str = ""
+    for i in 0..6u64 {
+        if i > 0 { out.push(":") }
+        for d in [m.b[i] >> 4, m.b[i] & 15] {
+            out.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1])
+        }
+    }
+    out
+}
+
+impl Show for Addr { fn show(x: Self, mut s: str) { s.push(x.text()) } }
+impl Show for NetId { fn show(x: Self, mut s: str) { s.push(x.text()) } }
+impl Show for Mac { fn show(x: Self, mut s: str) { s.push(x.text()) } }
+
+/// Keys for one direction-pair of a finished handshake. Not `Copy`: wipe it when it retires.
+pub struct TransportKeys {
+    pub send: [u8; 32]
+    pub recv: [u8; 32]
+    pub local_index: u32
+    pub peer_index: u32
+}
+
+pub fn TransportKeys.wipe(mut k: TransportKeys) {
+    std.mem.volatile_zero(mut k.send)
+    std.mem.volatile_zero(mut k.recv)
+}
+
+/// A node's two public keys. `x` (X25519) opens sessions, `ed` (Ed25519) signs.
+@derive(Copy, Eq, Hash)
+pub struct Public {
+    pub x: [u8; 32]
+    pub ed: [u8; 32]
+}

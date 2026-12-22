@@ -1,0 +1,28 @@
+namespace plexus
+
+test "base32 round-trips and has one spelling" {
+    verify.property(seed: 1, trials: 300) { mut t =>
+        let raw: [u8; 10] = [0; 10]
+        for i in 0..10u64 { raw[i] = t.draw<u8>() }
+        let a = Addr { b: raw }
+        (Addr.parse(a.text()) ?? Addr { b: [0; 10] }) == a
+    }
+    assert (try Addr.parse("0123")) is .Err
+    assert (try Addr.parse("000000000000000u")) is .Err
+}
+
+test "network ids keep the controller and number" {
+    let n = NetId { controller: Addr { b: [9; 10] }, number: 513 }
+    assert n.text().len() == 20
+    assert NetId.parse(n.text())? == n
+}
+
+test "macs print as colon-separated hex" {
+    assert Mac { b: [0, 1, 171, 205, 239, 255] }.text() == "00:01:ab:cd:ef:ff"
+}
+
+test "maps can key on addresses" {
+    let m: Map<Addr, u64> = []
+    m.insert(Addr { b: [1; 10] }, 7)
+    assert m.lookup(Addr { b: [1; 10] }) == .Some(7)
+}

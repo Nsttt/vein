@@ -1,0 +1,4 @@
+.blood/
+.blood-linux/
+/out/
+*.wasm

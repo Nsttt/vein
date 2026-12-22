@@ -1,0 +1,6 @@
+namespace plexusd
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("plexus ${plexus.PROTOCOL_VERSION}")
+    0
+}
