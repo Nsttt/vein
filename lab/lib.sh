@@ -1,0 +1,126 @@
+# Builds small internets out of Linux network namespaces. Source this, then call the functions.
+# Needs root, iproute2 and iptables. Every name starts with $LAB, so labs can run side by side.
+#
+#   internet            a bridge, 198.51.100.0/24
+#   public NAME N       a machine at 198.51.100.N
+#   nat NAME N [KIND]   a gateway at 198.51.100.N with LAN 192.168.N.0/24
+#                       KIND: cone (default) keeps source ports, symmetric picks a random one per flow
+#   behind NAME GW H    a machine at 192.168.N.H behind gateway GW
+set -u
+: "${LAB:=lab$$}"
+: "${PLEXUS:=/root/plexus-bin}"
+STATE=$(mktemp -d "/tmp/$LAB.XXXX")
+PIDS=()
+FAILED=0
+PASSED=0
+declare -A LAN_OF
+
+ns() { echo "$LAB-$1"; }
+in_ns() { local n=$1; shift; ip netns exec "$(ns "$n")" "$@"; }
+
+# Links are named after a counter: interface names are limited to 15 characters.
+LINKS=0
+wire() { # NS_A IF_A NS_B IF_B
+  LINKS=$((LINKS + 1))
+  local a="v$$a$LINKS" b="v$$b$LINKS"
+  ip link add "$a" type veth peer name "$b"
+  ip link set "$a" netns "$(ns "$1")" name "$2"
+  ip link set "$b" netns "$(ns "$3")" name "$4"
+  in_ns "$1" ip link set "$2" up
+  in_ns "$3" ip link set "$4" up
+}
+
+space() { ip netns add "$(ns "$1")"; in_ns "$1" ip link set lo up; }
+
+internet() { space net; in_ns net ip link add br0 type bridge; in_ns net ip link set br0 up; }
+
+plug() { wire "$1" eth0 net "p$2"; in_ns net ip link set "p$2" master br0; in_ns "$1" ip addr add "198.51.100.$2/24" dev eth0; }
+
+public() { space "$1"; plug "$1" "$2"; }
+
+nat() {
+  space "$1"; plug "$1" "$2"
+  LAN_OF[$1]=$2
+  in_ns "$1" ip link add lan type bridge
+  in_ns "$1" ip addr add "192.168.$2.1/24" dev lan
+  in_ns "$1" ip link set lan up
+  in_ns "$1" sysctl -qw net.ipv4.ip_forward=1
+  local random=""
+  [ "${3:-cone}" = symmetric ] && random="--random-fully"
+  in_ns "$1" iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE $random
+  in_ns "$1" iptables -A FORWARD -i lan -j ACCEPT
+  in_ns "$1" iptables -A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT
+  in_ns "$1" iptables -P FORWARD DROP
+}
+
+behind() {
+  local n=${LAN_OF[$2]}
+  space "$1"; wire "$1" eth0 "$2" "h$3"
+  in_ns "$2" ip link set "h$3" master lan
+  in_ns "$1" ip addr add "192.168.$n.$3/24" dev eth0
+  in_ns "$1" ip route add default via "192.168.$n.1"
+}
+
+plexus_in() { local n=$1; shift; in_ns "$n" "$PLEXUS" --dir "$STATE/$n" "$@"; }
+
+node() { # NAME [options for plexus up]
+  local n=$1; shift
+  ip netns exec "$(ns "$n")" "$PLEXUS" --dir "$STATE/$n" up "$@" >>"$STATE/$n.log" 2>&1 &
+  PIDS+=($!)
+  eval "PID_$n=$!"
+}
+
+wait_for() { # SECONDS COMMAND...
+  local end=$(($(date +%s%N) + $1 * 1000000000)); shift
+  until "$@" >/dev/null 2>&1; do
+    [ "$(date +%s%N)" -gt "$end" ] && return 1
+    sleep 0.1
+  done
+}
+
+check() { # DESCRIPTION COMMAND...
+  local what=$1; shift
+  if "$@" >"$STATE/last" 2>&1; then PASSED=$((PASSED + 1)); echo "ok    $what"
+  else FAILED=$((FAILED + 1)); echo "FAIL  $what"; sed 's/^/      /' "$STATE/last" | tail -5; fi
+}
+
+refute() { local what=$1; shift; check "$what" bash -c '! "$@"' _ "$@"; }
+
+address_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
+key_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
+
+# A root and a controller on public addresses, and the network called "lab".
+backbone() {
+  internet; public root 1; public ctl 2
+  ROOT="$(key_of root)@198.51.100.1:9797"
+  node root --serve-root
+  node ctl --root "$ROOT"
+  wait_for 5 plexus_in ctl status
+  NET=$(plexus_in ctl net new lab "${1:-10.77.0.0/24}")
+}
+
+# Joins NAME to the network at address 10.77.0.LAST and waits for its interface.
+member() { # NAME LAST [root string]
+  node "$1" --root "${3:-$ROOT}"
+  wait_for 5 plexus_in "$1" status
+  plexus_in "$1" join "$NET" >/dev/null
+  wait_for 10 has_asked "$1"
+  plexus_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null
+  plexus_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
+  wait_for 10 in_ns "$1" ip -4 addr show dev plx0 to "10.77.0.$2" up
+}
+has_asked() { plexus_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
+
+path_is() { # FROM TO direct|relayed
+  plexus_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
+}
+
+finish() {
+  for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done
+  wait 2>/dev/null
+  [ "$FAILED" -gt 0 ] && for f in "$STATE"/*.log; do echo "--- $(basename "$f")"; tail -15 "$f"; done
+  ip netns list | awk '{print $1}' | grep "^$LAB-" | xargs -r -n1 ip netns del
+  rm -rf "$STATE"
+  echo "$PASSED passed, $FAILED failed"
+  [ "$FAILED" -eq 0 ]
+}
