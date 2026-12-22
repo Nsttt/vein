@@ -21,6 +21,8 @@ priv const ROOT_PROBE: u64 = 20 * SECOND
 priv const ROOT_TTL: u64 = 45 * SECOND
 priv const PUNCH_FOR: u64 = 5 * SECOND
 priv const PUNCH_EVERY: u64 = 250 * MILLI
+/// A pair that has not talked for this long may let its path go cold.
+priv const BUSY: u64 = 120 * SECOND
 /// How often a relayed pair that is still talking tries for a direct path again.
 priv const RETRY_DIRECT: u64 = 30 * SECOND
 priv const HELLO_RETRY: u64 = SECOND
@@ -906,6 +908,15 @@ priv fn offer_endpoints(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     send_message(mut n, i, .None, now, mut out)
 }
 
+/// Our public address changed, so peers without a direct path have been trying the old one. Tell those in use.
+priv fn offer_new_address(mut n: Node, now: Now, mut out: Outbox) {
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live || !n.peers[i].shared || !usable(n, n.peers[i].current, now.mono) { continue }
+        if n.peers[i].last_traffic + BUSY < now.mono || direct_alive(n, i.to_u32(), now.mono) { continue }
+        offer_endpoints(mut n, i.to_u32(), now, mut out)
+    }
+}
+
 priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let .Some(k) = n.probes.find_index({ p => p.txid == txid }) else { return }
@@ -913,8 +924,10 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     let _ = try n.probes.swap_remove(k)
     let rtt = now.mono - p.sent
     if n.peers[at].root {
+        let moved = n.peers[at].seen != .Some(seen)
         n.peers[at].seen = .Some(seen)
         n.peers[at].rtt = rtt
+        if moved { offer_new_address(mut n, now, mut out) }
         return
     }
     if !n.peers[at].shared { return }
@@ -1330,9 +1343,11 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         n.peers[at].direct = .None
         if n.peers[at].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
         offer_endpoints(mut n, i, now, mut out)
+        // Perhaps we are the one who moved. The roots can tell.
+        for r in n.roots { n.peers[r.to_u64()].next_probe = 0 }
     }
     // An idle pair lets its path go cold, and finds it again when it next has something to say.
-    let busy = n.peers[at].last_traffic + 120 * SECOND > t
+    let busy = n.peers[at].last_traffic + BUSY > t
     if n.peers[at].next_probe > t { return }
     if direct_alive(n, i, t) {
         n.peers[at].next_probe = t + DIRECT_PROBE
