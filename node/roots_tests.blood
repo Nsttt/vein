@@ -1,0 +1,29 @@
+namespace plexusd
+
+test "read_addresses takes both kinds and skips noise" {
+    let list = read_addresses(b"192.0.2.1\n2001:db8::1\n\nnot an address\n", 9797)
+    assert list.len() == 2 && list[0] == plexus.Endpoint.v4(192, 0, 2, 1, 9797)
+    assert list[1] == plexus.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9797 }
+    assert read_addresses("", 1).is_empty() && read_addresses(b"\xff\xfe", 1).is_empty()
+}
+
+priv fn root(b: u8, host: str) -> RootLine { RootLine { key: identity(b).public, host: host.clone(), port: 1 } }
+
+test "Finder keeps the first line of a key, drops this node, and walks the addresses of a name" {
+    provide { std.sys.Host } {
+        let n = node(1)
+        let f = Finder.new([root(2, "192.0.2.1"), root(2, "192.0.2.2"), root(1, "192.0.2.3"), root(3, "two.example")], mut n)
+        defer Finder.close(move f)
+        assert f.count() == 2
+        assert n.peer_infos(NOW).filter({ p => p.root }).len() == 1
+        f.seat = 1
+        settle(mut f, mut n, NOW)
+        assert f.seats[1].at is .None && f.seats[1].told
+        f.answer.push_str("192.0.2.8\n192.0.2.9\n")
+        for want in [8u8, 9, 8] {
+            settle(mut f, mut n, NOW)
+            assert f.seats[1].at == .Some(plexus.Endpoint.v4(192, 0, 2, want, 1))
+        }
+        assert n.peer_infos(NOW).filter({ p => p.root }).len() == 2
+    }
+}

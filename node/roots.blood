@@ -1,0 +1,140 @@
+/// Finds root servers by name while the node keeps running.
+///
+/// The system resolver blocks, for half a minute when no server answers, and frames must not wait for it. So a
+/// second copy of this program asks, and the node reads its answer when it comes.
+namespace plexusd
+
+/// How soon to ask again: after a failure, and for a root that was found but does not answer.
+priv const ASK_AGAIN: u64 = 10 * plexus.SECOND
+
+priv struct Seat {
+    line: RootLine
+    /// Written as an address, so there is nothing to look up.
+    fixed: bool
+    at: Option<plexus.Endpoint>
+    next: u64
+    /// Which address to take from the next answer. It moves on when the one before did not work.
+    turn: u64
+    /// The last failure was logged.
+    told: bool
+}
+
+/// The configured roots and the one lookup that may be running.
+pub linear struct Finder {
+    priv seats: Vec<Seat>
+    priv asking: Vec<std.sys.IoChild>
+    priv seat: u64
+    priv answer: std.bytes.Bytes
+}
+
+/// The endpoint `text` spells, if it is an address and not a name.
+pub fn endpoint_of(text: str, port: u16) -> Option<plexus.Endpoint> {
+    let ip = try std.sys.IpAddr.parse_bytes(text)
+    if ip is .Ok(.V4(a)) {
+        let o = a.octets()
+        return .Some(plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port))
+    }
+    if ip is .Ok(.V6(a)) { return .Some(plexus.Endpoint { ip: a.octets(), port }) }
+    .None
+}
+
+/// Prints the addresses of `host`, one per line. This is the other copy's whole job.
+pub fn print_addresses(host: str) -> u8 needs { std.sys.Dns, std.sys.Stdio } {
+    let found: Vec<str> = std.sys.Dns.resolve(host) ?? []
+    for a in found { let _ = try std.sys.Stdio.write_out("$a\n") }
+    if found.is_empty() { 1 } else { 0 }
+}
+
+/// The endpoints in what [[print_addresses]] printed.
+priv fn read_addresses(text: [u8], port: u16) -> Vec<plexus.Endpoint> {
+    let list: Vec<plexus.Endpoint> = []
+    let whole = std.bytes.to_str(text) ?? ""
+    for line in whole.lines() { if endpoint_of(line.trim(), port) is .Some(e) { list.push(e) } }
+    list
+}
+
+/// Starts with `lines`, giving `n` the roots whose address is known already. A key named twice keeps its first line.
+pub fn Finder.new(move lines: Vec<RootLine>, mut n: plexus.Node) -> Finder needs { std.sys.Stdio } {
+    let f = Finder { seats: [], asking: Vec.new_linear<std.sys.IoChild>(), seat: 0, answer: std.bytes.Bytes.new() }
+    for line in move lines {
+        if f.seats.any({ s => s.line.key == line.key }) { continue }
+        if line.key == n.identity.public { log("a root in the list is this node itself: ignored"); continue }
+        let at = endpoint_of(line.host, line.port)
+        if at is .Some(e) { n.add_root(line.key, e) }
+        f.seats.push(Seat { line: move line, fixed: at is .Some(_), at, next: 0, turn: 0, told: false })
+    }
+    f
+}
+
+/// How many roots are configured.
+pub fn Finder.count(f: Finder) -> u64 { f.seats.len() }
+
+/// Reads a finished lookup, or starts the next one that is due. Never waits.
+pub fn Finder.tick(mut f: Finder, mut n: plexus.Node, now: plexus.Now) needs { std.sys.Process, std.sys.Stdio, std.os.Libc } {
+    if f.asking.len_linear() > 0 {
+        let got = try f.asking[0].read_stdout_within(mut f.answer, 0)
+        if got is .Err(e) && e.kind is .TimedOut { return }
+        // More may follow. Nobody has this many addresses.
+        if got is .Ok(count) && count > 0 && f.answer.len() < 4096 { return }
+        stop(mut f)
+        settle(mut f, mut n, now)
+        return
+    }
+    for i in 0..f.seats.len() {
+        if f.seats[i].fixed || f.seats[i].next > now.mono { continue }
+        f.seats[i].next = now.mono + ASK_AGAIN
+        let who = f.seats[i].line.key.addr()
+        if n.peer_infos(now).any({ p => p.root && p.up && p.addr == .Some(who) }) { continue }
+        f.seat = i
+        f.answer.clear()
+        let asked: Option<()> = try f.ask()
+        if asked is .None && !f.seats[i].told {
+            log("cannot start a lookup of ${shown(f.seats[i].line.host)}: still trying")
+            f.seats[i].told = true
+        }
+        return
+    }
+}
+
+priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    // The link itself, not what it reads: that works even after the program file was replaced.
+    let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
+    std.sys.arg(mut cmd, "resolve")
+    std.sys.arg(mut cmd, f.seats[f.seat].line.host)
+    std.sys.timeout(mut cmd, 60 * plexus.SECOND)
+    f.asking.push_linear(std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true,
+    })?)
+}
+
+/// Uses the answer that came for seat `f.seat`.
+priv fn settle(mut f: Finder, mut n: plexus.Node, now: plexus.Now) needs { std.sys.Stdio } {
+    let i = f.seat
+    f.seats[i].next = now.mono + ASK_AGAIN
+    let host = shown(f.seats[i].line.host)
+    let found = read_addresses(f.answer, f.seats[i].line.port)
+    if found.is_empty() {
+        if !f.seats[i].told { log("cannot find root $host yet: still trying") }
+        f.seats[i].told = true
+        return
+    }
+    let e = found[f.seats[i].turn % found.len()]
+    f.seats[i].turn = f.seats[i].turn.wrapping_add(1)
+    f.seats[i].told = false
+    if f.seats[i].at == .Some(e) { return }
+    f.seats[i].at = .Some(e)
+    n.add_root(f.seats[i].line.key, e)
+    log("root $host is at ${endpoint_text(e)}")
+}
+
+/// Ends the lookup that is running, if any.
+priv fn stop(mut f: Finder) needs { std.sys.Process } {
+    let gone = f.asking.try_remove(0)
+    if move gone is .Some(c) { std.sys.IoChild.abort(move c) }
+}
+
+/// Stops looking.
+pub fn Finder.close(move f: Finder) needs { std.sys.Process } {
+    let Finder { asking, .. } = move f
+    Vec.drain_with(move asking) { move c => std.sys.IoChild.abort(move c) }
+}

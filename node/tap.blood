@@ -31,6 +31,8 @@ pub enum TapError {
     Attach { name: str, code: i32 }
     /// An `ip` command could not run, or refused.
     Link { command: str, reason: str }
+    /// The kernel would take router advertisements from other members.
+    Routers { name: str }
 }
 
 /// One line for a person: what failed, why, and what to do about the usual causes.
@@ -51,6 +53,7 @@ pub fn TapError.message(e: TapError) -> str {
             "interface $name: ${(std.os.Errno { code }).message()}$hint"
         },
         .Link { command, reason } => "`$command` failed: $reason",
+        .Routers { name } => "cannot turn off accept_ra on $name, so a member could pose as a router: make /proc/sys writable, or set net.ipv6.conf.default.accept_ra to 0",
     }
 }
 
@@ -192,15 +195,25 @@ priv fn listed_addresses(text: str) -> Vec<str> {
     found
 }
 
-/// Sets one IPv6 setting of the interface to 0. `/proc` files must be written in place, which
+/// Writes one of the interface's IPv6 settings. `/proc` files must be written in place, which
 /// `std.sys.write_text` does not do.
-priv fn clear_ipv6(name: str, setting: str) -> bool needs { std.sys.Fs } {
+priv fn set_ipv6(name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
     let done = try {
-        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/$setting", .ReadWrite)?
+        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/$key", .ReadWrite)?
         defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, "0")?
+        std.sys.Fs.write_all(fd, value)?
     }
     done.is_ok()
+}
+
+/// Makes the kernel ignore router advertisements on `name`. By default one from any member would give this
+/// machine an address and a default route.
+priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
+    if set_ipv6(name, "accept_ra", "0") { return }
+    // `/proc/sys` is read-only in many containers. That is fine if the setting is off already, or if the kernel
+    // has no IPv6 and so no such file.
+    let now: Option<str> = try std.sys.Fs.read_text("/proc/sys/net/ipv6/conf/$name/accept_ra")
+    if now is .Some(v) && v.trim() != "0" { fail TapError.Routers { name: name.clone() } }
 }
 
 /// Sets the MAC, MTU and addresses of interface `name` and brings it up. `v4` is an address in
@@ -211,11 +224,11 @@ pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?
     if mtu < 1280 || mtu > 65521 { fail TapError.BadMtu { mtu } }
-    // Otherwise any member could announce itself as the router for all our IPv6 traffic.
-    let _ = clear_ipv6(name, "accept_ra")
+    // Before the link comes up: an advertisement may be the first frame.
+    refuse_routers(name)?
     let _ = ip("link set dev $name address ${mac.text()} mtu $mtu up")?
     // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
-    let _ = clear_ipv6(name, "disable_ipv6")
+    let _ = set_ipv6(name, "disable_ipv6", "0")
     let v6_text = "${std.sys.Ipv6Addr.from_octets(v6).text()}/48"
     let wanted: Vec<str> = ["inet6 $v6_text"]
     if v4 is .Some(a) { wanted.push("inet ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}") }

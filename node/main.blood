@@ -12,7 +12,8 @@ Run a node
 
 Use a running node
   plexus status
-  plexus peers | networks            add --json for scripts
+  plexus peers
+  plexus networks
   plexus join NETWORK
   plexus leave NETWORK
 
@@ -30,12 +31,17 @@ Options
   --dir DIR    where the node keeps its identity and networks (default $$PLEXUS_DIR or /var/lib/plexus)
   --port N     UDP port (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
+  --json       for scripts: id, status, peers, networks, net list and net members
+
+The exit status is 0 when it worked, 1 when it did not, and 2 for wrong usage.
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """
 
-priv struct Usage {
-    message: str
+@derive(std.Json)
+priv struct IdRow {
+    address: str
+    key: str
 }
 
 priv fn value_of(args: Vec<str>, mut i: u64) -> str fails { Usage } {
@@ -61,39 +67,54 @@ pub fn main() -> u8 {
         try { start(std.os.args())? } catch {
             Usage { message } => { std.sys.Stdio.eprintln("plexus: $message"); 2 }
             StateError { message } => { std.sys.Stdio.eprintln("plexus: $message"); 1 }
+            // The reader of our output went away.
             std.sys.IoError { .. } => 1
         }
     }
 }
 
 priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } fails { Usage, StateError, std.sys.IoError } {
-    let dir = std.sys.Env.var("PLEXUS_DIR") ?? "/var/lib/plexus"
+    let dir = std.sys.Env.var("PLEXUS_DIR") ?? ""
+    if dir.is_empty() { dir = "/var/lib/plexus" }
     let port = DEFAULT_PORT
     let roots: Vec<RootLine> = []
     let is_root = false
     let advertise: Vec<plexus.Endpoint> = []
     let json = false
+    // The last option seen that only `up` takes.
+    let for_up: str = ""
     let words: Vec<str> = []
     let i: u64 = 0
     while i < args.len() {
         match args[i] {
-            "--dir" => { dir = value_of(args, mut i)? }
+            "--dir" => {
+                dir = value_of(args, mut i)?
+                if dir.is_empty() { fail Usage { message: "--dir needs a directory" } }
+            }
             "--port" => {
                 let text = value_of(args, mut i)?
                 port = std.num.parse_u64(text) ?? 65536
                 if port > 65535 { fail Usage { message: "\"$text\" is not a port" } }
+                for_up = "--port"
             }
-            "--root" => { roots.push(RootLine.parse(value_of(args, mut i)?)?) }
+            "--root" => {
+                roots.push(try { RootLine.parse(value_of(args, mut i)?)? } catch {
+                    Usage { message } => fail Usage { message }
+                    StateError { message } => fail Usage { message }
+                })
+                for_up = "--root"
+            }
             "--advertise" => {
                 let text = value_of(args, mut i)?
                 let .Some(at) = parse_endpoint(text) else { fail Usage { message: "\"$text\" is not IP:PORT" } }
                 advertise.push(at)
+                for_up = "--advertise"
             }
-            "--serve-root" => { is_root = true }
+            "--serve-root" => { is_root = true; for_up = "--serve-root" }
             "--json" => { json = true }
             "--help" | "-h" => { words = ["help"]; break }
             _ => {
-                if args[i].starts_with("--") { fail Usage { message: "unknown option ${args[i]}: try plexus help" } }
+                if args[i].starts_with("-") { fail Usage { message: "unknown option ${args[i]}: try plexus help" } }
                 words.push(args[i].clone())
             }
         }
@@ -103,18 +124,28 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
         std.sys.Stdio.write_out(HELP[1..])?
         return 0
     }
+    // Not in the help: a running node starts this to look up the name of a root.
+    if words[0] == "resolve" && words.len() == 2 { return print_addresses(words[1]) }
+    check_words(words, json)?
+    if !for_up.is_empty() && words[0] != "up" { fail Usage { message: "$for_up only goes with plexus up" } }
     if words[0] == "up" {
+        open_dir(dir)?
         roots.append_move(load_roots(dir)?)
         return run(Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise })
     }
     if words[0] == "id" {
+        open_dir(dir)?
         let me = load_identity(dir)?
-        std.sys.Stdio.write_out("address  ${me.public.addr()}\nkey      ${me.public.text()}\n")?
+        let row = IdRow { address: me.public.addr().text(), key: me.public.text() }
+        std.sys.Stdio.write_out(if json { "${std.json.encode(row)}\n" } else { "address  ${row.address}\nkey      ${row.key}\n" })?
         return 0
     }
     // The node may not be able to read the caller's files, so the client reads them.
     if words.len() == 4 && words[0] == "net" && words[1] == "rules" {
-        words[3] = try { std.sys.Fs.read_text(words[3])? } catch { _ => fail Usage { message: "cannot read ${words[3]}" } }
+        words[3] = try { std.sys.Fs.read_text(words[3])? } catch {
+            std.sys.IoError { kind, path } => fail StateError { message: "$path: $kind" }
+            std.Malformed { .. } => fail StateError { message: "${words[3]}: not UTF-8" }
+        }
     }
     let a = ask(dir, Request { words: move words, json })
     if a.code == 0 { std.sys.Stdio.write_out(a.text)? } else { std.sys.Stdio.eprintln(a.text.trim()) }

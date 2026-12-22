@@ -1,10 +1,13 @@
 /// What a node keeps on disk: its secret, its roots, the networks it joined and the ones it hosts.
 ///
-///     DIR/identity          the 64-byte secret, in hex, mode 0600
+///     DIR/identity          the 64-byte secret, in hex
 ///     DIR/roots             one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
 ///     DIR/control.sock      where the running node takes commands
+///
+/// DIR has mode 0700, and a running node holds a lock on it. Every file is written beside its name, flushed to
+/// the disk and renamed, so a crash leaves the old file or the new one.
 namespace plexusd
 
 /// A file that is missing something, or holds something it should not.
@@ -15,6 +18,8 @@ pub struct StateError {
 @derive(std.Json)
 priv struct JoinedFile {
     id: str
+    /// The TAP that carries it, so firewall rules still fit after a restart.
+    interface: str = ""
     /// The controller's public key, once known.
     controller: str
     /// The signed config, in hex.
@@ -54,6 +59,60 @@ pub struct RootLine {
 
 priv fn io_message(kind: std.sys.IoKind, path: str) -> StateError { StateError { message: "$path: $kind" } }
 
+priv fn os_message(code: i32, path: str) -> StateError { StateError { message: "$path: ${(std.os.Errno { code }).message()}" } }
+
+/// Creates the directory `path` with mode 0700. One that exists is left alone.
+priv fn make_private(path: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    try { std.os.mkdir(path, 448)? } catch {
+        std.os.Errno { code } if code == std.os.EEXIST => return
+        std.os.Errno { code } => fail os_message(code, path)
+    }
+    flush_dir(std.path.parent(path) ?? ".")
+}
+
+/// Makes a new, renamed or removed name in `path` survive a power cut. Not every file system can.
+priv fn flush_dir(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(if path.is_empty() { "." } else { path }))
+}
+
+/// Creates the state directory, or takes away what other users may do in it.
+pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    try {
+        let parent = std.path.parent(dir) ?? ""
+        if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+        make_private(dir)?
+        let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+        defer std.os.close_quiet(move fd)
+        let mode = std.sys.stat_mode(fd.fstat()?)
+        if mode & 63 == 0 { return }
+        // `--dir /tmp` must not lock everybody else out of /tmp.
+        let ours = std.sys.Fs.exists(std.path.join(dir, "identity"))? || std.sys.Fs.list(dir)?.is_empty()
+        if !ours { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
+        std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 448)?
+    } catch {
+        StateError { message } => fail StateError { message }
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+        std.os.Errno { code } => fail os_message(code, dir)
+    }
+}
+
+/// Claims `dir` for one running node, until the answer closes or the process ends, however it ends.
+pub fn lock_dir(dir: str) -> std.os.Fd needs { std.os.Libc } fails { StateError } {
+    try {
+        let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+        let locked = try std.os.flock(fd, .ExclusiveNonBlocking)
+        if locked is .Err(e) {
+            std.os.close_quiet(move fd)
+            if e.code == std.os.EAGAIN { fail StateError { message: "another node is already running in $dir" } }
+            fail os_message(e.code, dir)
+        }
+        fd
+    } catch {
+        StateError { message } => fail StateError { message }
+        std.os.Errno { code } => fail os_message(code, dir)
+    }
+}
+
 /// Reads KEY@HOST:PORT.
 pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
     let bad = StateError { message: "\"$text\" is not KEY@HOST:PORT" }
@@ -67,7 +126,30 @@ pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
     // [v6]:port
     let bracketed = text.byte(at + 1) == '[' && text.byte(colon - 1) == ']'
     let host: view str = if bracketed { text[at + 2..colon - 1] } else { text[at + 1..colon] }
+    if host.is_empty() || host.contains("[") || host.contains("]") || host.contains(" ") { fail move bad }
     RootLine { key, host: host.to_owned(), port: port.to_u16() }
+}
+
+/// Writes a new secret to `path`, unless another process gets there first: `plexus id` and `plexus up` may both
+/// find no identity, and must end up with the same one.
+priv fn make_identity(dir: str, path: str) needs { std.sys.Fs, std.sys.Random, std.os.Libc }
+    fails { StateError, std.sys.IoError, std.os.Errno } {
+    let fresh = std.sys.Random.bytes(64)?
+    let text: Vec<u8> = Vec.with_capacity(128)
+    for b in fresh {
+        text.push(std.enc.hex_digit_lower((b >> 4).to_u64()))
+        text.push(std.enc.hex_digit_lower((b & 15).to_u64()))
+    }
+    std.mem.volatile_zero_slice(mut fresh)
+    let draft = "$path.new"
+    let saved = try std.os.save_atomic(draft, text)
+    std.mem.volatile_zero_slice(mut text)
+    if saved is .Err(e) { fail os_message(e.code, path) }
+    // A link never replaces a file that is there.
+    let linked = try std.os.link(draft, path)
+    let _ = try std.os.unlink(draft)
+    if linked is .Err(e) && !std.sys.Fs.exists(path)? { fail os_message(e.code, path) }
+    flush_dir(dir)
 }
 
 /// Loads the identity in `dir`, making one first if there is none.
@@ -75,24 +157,30 @@ pub fn load_identity(dir: str) -> plexus.Identity
     needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "identity")
     try {
-        std.sys.Fs.make_dir_all(dir)?
-        if !std.sys.Fs.exists(path)? {
-            let fresh = std.sys.Random.bytes(64)?
-            std.os.save_atomic(path, std.enc.hex_str(fresh))?
-            std.mem.volatile_zero_slice(mut fresh)
-        }
-        let text = std.sys.Fs.read_text(path)?
+        if !std.sys.Fs.exists(path)? { make_identity(dir, path)? }
+        let text = std.sys.Fs.read(path)?
         let secret: [u8; 64] = [0; 64]
-        if text.trim().len() != 128 || std.enc.hex_decode(text.trim(), mut secret)? != 64 {
-            fail StateError { message: "$path: expected 128 hex digits" }
-        }
+        let good = read_secret(text, mut secret)
+        std.mem.volatile_zero_slice(mut text)
+        if !good { fail StateError { message: "$path: expected 128 hex digits" } }
         plexus.Identity.from_secret(mut secret)
     } catch {
         StateError { message } => fail StateError { message }
         std.sys.IoError { kind, path } => fail io_message(kind, path)
-        std.os.Errno { code } => fail StateError { message: "$path: errno $code" }
-        std.Malformed { .. } => fail StateError { message: "$path: not hexadecimal text" }
+        std.os.Errno { code } => fail os_message(code, path)
     }
+}
+
+/// Reads 128 hex digits, and nothing after them but white space.
+priv fn read_secret(text: [u8], mut secret: [u8; 64]) -> bool {
+    if text.len < 128 { return false }
+    for i in 128..text.len { if text[i] != '\n' && text[i] != '\r' && text[i] != ' ' { return false } }
+    for i in 0..64u64 {
+        let .Some(high) = std.enc.hex_nibble(text[2 * i]) else { return false }
+        let .Some(low) = std.enc.hex_nibble(text[2 * i + 1]) else { return false }
+        secret[i] = high << 4 | low
+    }
+    true
 }
 
 /// Reads DIR/roots. A missing file means no roots.
@@ -103,36 +191,43 @@ pub fn load_roots(dir: str) -> Vec<RootLine> needs { std.sys.Fs } fails { StateE
         std.Malformed { .. } => fail StateError { message: "$path: not UTF-8" }
     }
     let list: Vec<RootLine> = []
+    let number: u64 = 0
     for line in text.lines() {
+        number += 1
         let l = line.trim()
-        if !l.is_empty() && !l.starts_with("#") { list.push(RootLine.parse(l)?) }
+        if l.is_empty() || l.starts_with("#") { continue }
+        list.push(try { RootLine.parse(l)? } catch { e => fail StateError { message: "$path, line $number: ${e.message}" } })
     }
     list
 }
 
-priv fn save(dir: str, kind: str, id: plexus.NetId, text: str) needs { std.sys.Fs } fails { StateError } {
-    try {
-        let folder = std.path.join(dir, kind)
-        std.sys.Fs.make_dir_all(folder)?
-        std.sys.Fs.write_atomic(std.path.join(folder, "${id.text()}.json"), text)?
-    } catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
+priv fn save(dir: str, kind: str, id: plexus.NetId, text: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let folder = std.path.join(dir, kind)
+    make_private(folder)?
+    let path = std.path.join(folder, "${id.text()}.json")
+    try { std.os.save_atomic(path, text)? } catch { std.os.Errno { code } => fail os_message(code, path) }
 }
 
 /// Forgets a saved network. `kind` is "networks" or "hosted".
 pub fn forget(dir: str, kind: str, id: plexus.NetId) needs { std.sys.Fs } fails { StateError } {
     try {
-        let path = std.path.join(std.path.join(dir, kind), "${id.text()}.json")
-        if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+        let folder = std.path.join(dir, kind)
+        let path = std.path.join(folder, "${id.text()}.json")
+        if !std.sys.Fs.exists(path)? { return }
+        std.sys.Fs.remove(path)?
+        flush_dir(folder)
     } catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
 }
 
-pub fn save_joined(dir: str, n: plexus.Node, id: plexus.NetId) needs { std.sys.Fs } fails { StateError } {
+/// Saves a joined network and the name of its interface.
+pub fn save_joined(dir: str, n: plexus.Node, id: plexus.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let controller = if n.controller_key(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
-    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), controller, signed }))?
+    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed }))?
 }
 
-pub fn save_hosted(dir: str, h: plexus.Hosted) needs { std.sys.Fs } fails { StateError } {
+/// Saves a network this node controls.
+pub fn save_hosted(dir: str, h: plexus.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let applicants = [ApplicantFile {
         key: a.key.text(), name: a.name.clone(), v4: a.v4, bridge: a.bridge, authorized: a.authorized, asked_at: a.asked_at,
     } for a in h.applicants]
@@ -161,15 +256,23 @@ priv fn read_file(path: str) -> str needs { std.sys.Fs } fails { StateError } {
     }
 }
 
-priv fn read_hosted(path: str) -> plexus.Hosted needs { std.sys.Fs } fails { StateError } {
+/// Reads a hosted network, and refuses one that `me` did not sign: members would refuse it too.
+priv fn read_hosted(path: str, me: plexus.Public) -> plexus.Hosted needs { std.sys.Fs } fails { StateError } {
     let text = read_file(path)?
     try {
         let f = std.json.decode<HostedFile>(text)?
-        let h = plexus.Hosted.new(plexus.NetId.parse(f.id)?, f.name, f.v4_net, f.v4_prefix, f.open)?
+        let id = plexus.NetId.parse(f.id)?
+        if id.controller != me.addr() { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
+        let h = plexus.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
         h.revision = f.revision
         h.signed = std.enc.hex_decode_vec(f.signed)?
-        h.hash = std.crypto.blake2s_256(h.signed)
+        h.hash = plexus.config_hash(h.signed)
+        // A network whose settings broke a limit has no signed config until the next change mends it.
+        if !h.signed.is_empty() {
+            let c = plexus.open_config(h.signed, me)?
+            if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
+        }
         h.rules = plexus.l2.parse_rules(std.text.join(f.rules, "\n"))?
         for a in f.applicants {
             let key = plexus.Public.parse(a.key)?
@@ -179,22 +282,31 @@ priv fn read_hosted(path: str) -> plexus.Hosted needs { std.sys.Fs } fails { Sta
             })
         }
         move h
-    } catch { _ => fail StateError { message: "$path: not a saved network" } }
+    } catch {
+        StateError { message } => fail StateError { message }
+        _ => fail StateError { message: "$path: not a saved network" }
+    }
 }
 
-/// Puts saved networks back into a new node. A damaged joined network is reported and skipped, since its
-/// controller will send it again. A damaged hosted one is an error, because nobody else has it.
-pub fn load_networks(dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox)
+/// Puts saved networks back into a new node, and answers which interface each joined one had. A damaged joined
+/// network is reported and skipped, since its controller will send it again. A damaged hosted one is an error,
+/// because nobody else has it.
+pub fn load_networks(dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
-    for path in json_files(dir, "hosted")? { n.hosted.push(read_hosted(path)?) }
+    for path in json_files(dir, "hosted")? { n.hosted.push(read_hosted(path, n.identity.public)?) }
+    let links: Vec<Link> = []
     for path in json_files(dir, "networks")? {
         let text = read_file(path)?
         try {
             let f = std.json.decode<JoinedFile>(text)?
-            let _ = n.join(plexus.NetId.parse(f.id)?)
+            let id = plexus.NetId.parse(f.id)?
+            let _ = n.join(id)
+            links.push(Link { net: id, name: f.interface, problem: "" })
             if !f.signed.is_empty() && !f.controller.is_empty() {
                 let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, plexus.Public.parse(f.controller)?, now, mut out)
             }
-        } catch { _ => std.sys.Stdio.eprintln("plexus: skipping $path: not a saved network") }
+        } catch { _ => std.sys.Stdio.eprintln("plexus: $path is damaged: join the network again if it is missing") }
     }
+    settle_names(mut links)
+    links
 }

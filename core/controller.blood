@@ -110,12 +110,15 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
+    // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
+    // ignore a revision below the one they have.
+    let next = std.num.max(h.revision + 1, wall / MILLI)
     let members: Vec<Member> = []
     for a in h.applicants {
         if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
     }
     let c = NetConfig {
-        id: h.id, revision: h.revision + 1, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
+        id: h.id, revision: next, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
     }
     let signed = c.sign(by)
@@ -130,7 +133,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
         h.prior.push(Prior { revision: h.revision, signed: std.mem.take(mut h.signed), asked: h.asked })
         h.asked = 0
     }
-    h.revision += 1
+    h.revision = next
     h.signed = move signed
     h.hash = std.crypto.blake2s_256(h.signed)
 }
