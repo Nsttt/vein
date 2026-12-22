@@ -84,7 +84,8 @@ pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> {
 }
 
 /// Reads a signed config. Fails unless `controller` runs this network, signed these exact bytes, and
-/// kept to every limit.
+/// kept to every limit. A controller may run several networks with one key, so the caller must also
+/// compare `id` with the network it asked for.
 pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput } {
     if signed.len() < MIN_CONFIG_LEN || signed.len() > MAX_CONFIG_LEN { fail .Length }
     let end = signed.len() - 64
@@ -115,6 +116,8 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     let v4s: Vec<u32> = Vec.with_capacity(c.members.len())
     for m in c.members {
         if m.name.len() > MAX_NAME { fail .Length }
+        // Two encodings of one X25519 key would slip past the duplicate check below.
+        if !x_canonical(m.key.x) { fail .Value }
         let addr = m.key.addr()
         xs.push(KeyBytes { b: m.key.x })
         eds.push(KeyBytes { b: m.key.ed })

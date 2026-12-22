@@ -1,0 +1,245 @@
+/// Attacks on the decoders. Where the module tests ask whether a decoded value encodes back to its
+/// input, these compare each verdict with a separate model that works on the raw bytes.
+namespace plexus
+
+priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
+
+/// Whether section 2 of the spec allows `p`, worked out from offsets alone.
+priv fn model_accepts(p: [u8]) -> bool {
+    if p.len() < 16 || p.len() % 16 != 0 || p[1] != 0 { return false }
+    let n = be16(p, 2)
+    if 4 + n > p.len() || p.len() - 4 - n > 15 { return false }
+    for i in 4 + n..p.len() { if p[i] != 0 { return false } }
+    let kind = p[0].to_u64()
+    if kind == 0x01 { return n == 130 && p[5] < 2 }
+    if kind == 0x02 { return n == 8 }
+    if kind == 0x03 { return n == 26 }
+    if kind == 0x04 || kind == 0x09 { return n == 10 }
+    if kind == 0x05 { return n == 128 }
+    if kind == 0x06 || kind == 0x07 { return n >= 10 }
+    if kind == 0x08 { return n > 0 && p[4] <= 16 && n == 1 + 18 * p[4].to_u64() }
+    if kind == 0x10 { return n == 20 }
+    if kind == 0x11 { return n == 57 && p[16] < 4 }
+    if kind == 0x12 { return n == 22 }
+    if kind == 0x13 { return n > 22 && n <= 22 + 1024 }
+    kind == 0x20 && n >= 4
+}
+
+test "the reader agrees with an offset model near every length limit" {
+    let limits: [u64; 14] = [0, 1, 4, 8, 10, 20, 22, 26, 57, 128, 130, 289, 307, 1046]
+    let kinds: [u8; 17] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21, 0x45]
+    verify.property(seed: 51, trials: 20000) { mut t =>
+        let n = limits[t.pick(14)] + t.pick(3)
+        let p: Vec<u8> = [kinds[t.pick(17)], 0]
+        p.push((n / 256).to_u8())
+        p.push((n % 256).to_u8())
+        for _ in 0..n { p.push(0) }
+        while p.len() % 16 != 0 { p.push(0) }
+        // The bytes with rules of their own: HELLO flags, endpoint count, status.
+        if n > 0 { p[4] = [0u8, 1, 15, 16, 17, 255][t.pick(6)] }
+        if n > 1 && t.bool() { p[5] = t.pick(4).to_u8() }
+        if n > 12 && t.bool() { p[16] = t.pick(6).to_u8() }
+        match t.pick(8) {
+            0 => { p[t.pick(4)] = t.draw<u8>() }
+            1 => { p[p.len() - 1 - t.pick(16)] = 1 }
+            2 => { for _ in 0..16u64 { p.push(0) } }
+            3 => { for _ in 0..1 + t.pick(16) { let _ = p.pop() ?? 0 } }
+            _ => {}
+        }
+        read_message(p).is_some() == model_accepts(p)
+    }
+}
+
+priv fn push_be(mut out: Vec<u8>, value: u64, width: u64) {
+    for i in 0..width {
+        let below = width - 1 - i
+        out.push(if below < 8 { ((value >> (8 * below)) & 255).to_u8() } else { 0 })
+    }
+}
+
+/// Writes a config body field by field with exactly one thing wrong, or nothing for fault 0.
+priv fn faulty_body(mut t: std.Tape, fault: u64) -> Vec<u8> {
+    let b: Vec<u8> = []
+    b.push(if fault == 1 { 2 + t.pick(254).to_u8() } else { 1 })
+    let id = vector_net().octets()
+    if fault == 2 { id[t.pick(10)] ^= 1 << t.pick(8).to_u8() }
+    for x in id { b.push(x) }
+    push_be(mut b, t.draw<u64>(), 8)
+    push_be(mut b, t.draw<u64>(), 8)
+    push_be(mut b, if fault == 3 { [0u64, 1279, 9001, 65535][t.pick(4)] } else { 1280 + t.pick(7721) }, 2)
+    push_be(mut b, if fault == 4 { 0x0a070001 } else { 0x0a070000 }, 4)
+    b.push(if fault == 5 { [0u8, 15, 33, 64, 255][t.pick(5)] } else { 24 })
+    let name = if fault == 6 { 64 + t.pick(192) } else { t.pick(64) }
+    b.push(name.to_u8())
+    for i in 0..name { b.push(if fault == 7 && i == name - 1 { 0xc3 } else { 'a' }) }
+    if fault == 7 && name == 0 {
+        // No room for a bad byte in an empty name, so claim one.
+        let _ = b.pop() ?? 0
+        b.push(1)
+        b.push(0xc3)
+    }
+    let rules = 1 + t.pick(4)
+    push_be(mut b, if fault == 8 { [257u64, 65535, rules + 1][t.pick(3)] } else { rules }, 2)
+    for k in 0..rules {
+        let bad = k == rules - 1
+        b.push(if fault == 9 && bad { 2 + t.pick(254).to_u8() } else { t.pick(2).to_u8() })
+        b.push(if fault == 10 && bad { 4 | (32 << t.pick(3).to_u8()) } else { 4 })
+        push_be(mut b, if fault == 11 && bad { 1 + t.pick(65535) } else { 0 }, 2)
+        b.push(6)
+        for i in 0..34u64 { b.push(if fault == 12 && bad && i == 5 { 1 } else { 0 }) }
+        push_be(mut b, if fault == 13 && bad { 65535 } else { 7 }, 2)
+        push_be(mut b, 9, 2)
+        push_be(mut b, 0, 2)
+        push_be(mut b, 65535, 2)
+    }
+    let members = 2 + t.pick(4)
+    push_be(mut b, if fault == 14 { [1025u64, 65535, members + 1, members - 1][t.pick(4)] } else { members }, 2)
+    for k in 0..members {
+        let bad = k == members - 1
+        push_be(mut b, if fault == 15 && bad { 1 } else { k + 1 }, 32)
+        push_be(mut b, if fault == 16 && bad { 1 } else { k + 1 }, 32)
+        push_be(mut b, 0x0a070000 + (if fault == 17 && bad { [1u64, 255, 256][t.pick(3)] } else { k + 1 }), 4)
+        b.push(if fault == 18 && bad { 2 << t.pick(7).to_u8() } else { t.pick(2).to_u8() })
+        b.push(if fault == 19 && bad { 64 } else { 0 })
+        if fault == 19 && bad { for _ in 0..64u64 { b.push('m') } }
+    }
+    if fault == 20 { for _ in 0..1 + t.pick(80) { b.push(0) } }
+    b
+}
+
+test "one fault anywhere in a signed config is enough to refuse it" {
+    let id = vector_identity()
+    for fault in 0..21u64 {
+        verify.property(seed: 60 + fault, trials: 40) { mut t =>
+            let signed = signed_body(faulty_body(mut t, fault))
+            let got = try open_config(signed, id.public)
+            if fault != 0 { return got.is_err() }
+            let .Ok(c) = got else { return false }
+            c.sign(id) == signed
+        }
+    }
+}
+
+/// UTF-8 by the table in RFC 3629, one character at a time.
+priv fn model_utf8(b: [u8]) -> bool {
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let (more, lo, hi): (u64, u8, u8) = if c < 0x80 { (0, 0, 255) }
+            else if c >= 0xc2 && c <= 0xdf { (1, 0x80, 0xbf) }
+            else if c == 0xe0 { (2, 0xa0, 0xbf) }
+            else if c == 0xed { (2, 0x80, 0x9f) }
+            else if c >= 0xe1 && c <= 0xef { (2, 0x80, 0xbf) }
+            else if c == 0xf0 { (3, 0x90, 0xbf) }
+            else if c >= 0xf1 && c <= 0xf3 { (3, 0x80, 0xbf) }
+            else if c == 0xf4 { (3, 0x80, 0x8f) }
+            else { return false }
+        if i + more >= b.len() { return false }
+        if more > 0 && (b[i + 1] < lo || b[i + 1] > hi) { return false }
+        for k in 2..more + 1 { if b[i + k] < 0x80 || b[i + k] > 0xbf { return false } }
+        i += more + 1
+    }
+    true
+}
+
+test "names are exactly the UTF-8 of RFC 3629" {
+    let edges: [u8; 16] = [0, 0x7f, 0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0xc0, 0xc2, 0xe0, 0xed, 0xef, 0xf0, 0xf4, 0xf5]
+    verify.property(seed: 52, trials: 20000) { mut t =>
+        let name: Vec<u8> = std.bytes.of_str(t.utf8(24))
+        for _ in 0..t.pick(3) { if name.len() > 0 { name[t.pick(name.len())] = edges[t.pick(16)] } }
+        t.assume(name.len() <= 63)
+        let field: Vec<u8> = [name.len().to_u8()]
+        for b in name { field.push(b) }
+        let r = std.bytes.Reader.new(field)
+        take_name(mut r).is_some() == model_utf8(name)
+    }
+}
+
+/// Little-endian encodings where curve code goes wrong: around 0, p and 2^255, and order-8 points.
+priv fn curve_edges() -> Vec<Vec<u8>> {
+    [
+        unhex("0000000000000000000000000000000000000000000000000000000000000000"),
+        unhex("0100000000000000000000000000000000000000000000000000000000000000"),
+        unhex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        unhex("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        unhex("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        unhex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+        unhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+        unhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+        // The group order L, and L - 1.
+        unhex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"),
+        unhex("ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"),
+        unhex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),
+    ]
+}
+
+test "no card made of edge-case points and scalars is accepted, and none traps" {
+    // A small-order `ed` with R = 1 and S = 0 would satisfy a lax verifier for every message.
+    let good = vector_identity().card()
+    let edges = curve_edges()
+    let card: Vec<u8> = good.to_vec()
+    for key in edges { for r in edges { for s in edges { for sign in [0u8, 0x80] {
+        for i in 0..32u64 {
+            card[32 + i] = key[i]
+            card[64 + i] = r[i]
+            card[96 + i] = s[i]
+        }
+        card[63] ^= sign
+        assert (try read_card(card)) is .Err(.Value)
+    } } } }
+}
+
+/// `x` in the other encoding X25519 reads as the same key: it ignores the top bit.
+priv fn alias(x: [u8; 32]) -> [u8; 32] {
+    let y = x
+    y[31] ^= 0x80
+    y
+}
+
+test "a member cannot be listed twice under two encodings of one X25519 key" {
+    let id = vector_identity()
+    let peer = vector_peer()
+    let secret: [u8; 32] = [9; 32]
+    let twin = Public { x: alias(id.public.x), ed: peer.public.ed }
+    assert std.crypto.x25519(secret, twin.x) == std.crypto.x25519(secret, id.public.x)
+    let c = bare_config()
+    c.members = [Member { key: id.public, v4: 0, bridge: false, name: "" }]
+    assert judged(c)
+    c.members.push(Member { key: twin, v4: 0, bridge: false, name: "" })
+    assert !judged(c)
+}
+
+test "x25519 keys at or above p are refused in configs and cards" {
+    let peer = vector_peer()
+    // p - 1 is the last canonical value. X25519 reads the rest as 0, 1, 18 and 18.
+    let edges = curve_edges()
+    for (k, ok) in [(2u64, true), (3, false), (4, false), (5, false), (10, false)] {
+        let key = Public { x: [0; 32], ed: peer.public.ed }
+        std.slice.copy_from(mut key.x, edges[k])
+        let c = bare_config()
+        c.members = [Member { key, v4: 0, bridge: false, name: "" }]
+        assert judged(c) == ok
+        let card: Vec<u8> = key.octets().to_vec()
+        for b in peer.sign(b"plexus card v1", key.octets()) { card.push(b) }
+        assert (try read_card(card)).is_ok() == ok
+    }
+}
+
+test "one smaller byte anywhere above the first makes an x25519 key canonical" {
+    let x: [u8; 32] = [0xff; 32]
+    x[31] = 0x7f
+    assert !x_canonical(x)
+    for i in 1..32u64 {
+        let y = x
+        y[i] -= 1
+        assert x_canonical(y)
+    }
+}
+
+test "a config of another network by the same controller opens, and only its id tells" {
+    let id = vector_identity()
+    let c = vector_config()
+    c.id.number = 0x9999
+    let got = open_config(c.sign(id), id.public)?
+    assert got.id != vector_net() && got.id.controller == vector_net().controller
+}
