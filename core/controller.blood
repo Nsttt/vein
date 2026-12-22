@@ -13,6 +13,13 @@ pub struct Applicant {
     pub asked_at: u64
 }
 
+/// A revision that has been replaced, kept for members that are halfway through fetching it.
+pub struct Prior {
+    priv revision: u64
+    priv signed: Vec<u8>
+    priv asked: u64
+}
+
 /// One network this node controls.
 pub struct Hosted {
     pub id: NetId
@@ -27,6 +34,9 @@ pub struct Hosted {
     pub revision: u64
     pub signed: Vec<u8>
     pub hash: [u8; 32]
+    priv prior: Vec<Prior> = []
+    /// When someone last asked for a chunk of the current revision.
+    priv asked: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -41,6 +51,9 @@ pub enum HostError {
     /// Shares a key or a MAC with another member.
     Clash
 }
+
+/// Replaced revisions kept per network. The one nobody has asked for longest makes room.
+priv const MAX_PRIOR: u64 = 4
 
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
 /// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
@@ -107,6 +120,16 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     }
     let signed = c.sign(by)
     if signed.is_empty() { fail .BadSettings }
+    // A member may be halfway through fetching the revision this one replaces.
+    if h.revision > 0 && h.asked != 0 {
+        if h.prior.len() >= MAX_PRIOR {
+            let oldest: u64 = 0
+            for i in 1..h.prior.len() { if h.prior[i].asked < h.prior[oldest].asked { oldest = i } }
+            let _ = try h.prior.swap_remove(oldest)
+        }
+        h.prior.push(Prior { revision: h.revision, signed: std.mem.take(mut h.signed), asked: h.asked })
+        h.asked = 0
+    }
     h.revision += 1
     h.signed = move signed
     h.hash = std.crypto.blake2s_256(h.signed)
@@ -197,4 +220,24 @@ pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetS
 pub fn Hosted.is_member(h: Hosted, who: Public) -> bool {
     let seat = seat_of(h, who)
     if seat is .Some(i) { h.applicants[i].authorized } else { false }
+}
+
+/// Appends the NET_CHUNK a member asked for. False when that revision is gone or has no such chunk.
+fn Hosted.put_chunk(mut h: Hosted, revision: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
+    let old = h.prior.find_index({ p => p.revision == revision })
+    let current = h.revision == revision
+    if !current && old is .None { return false }
+    let start = chunk.to_u64() * CHUNK
+    let at = old ?? 0
+    let len = if current { h.signed.len() } else { h.prior[at].signed.len() }
+    if start >= len { return false }
+    let end = std.num.min(start + CHUNK, len)
+    if current {
+        h.asked = now
+        put_net_chunk(mut out, h.id, revision, chunk, h.signed.view_of()[start..end])
+    } else {
+        h.prior[at].asked = now
+        put_net_chunk(mut out, h.id, revision, chunk, h.prior[at].signed.view_of()[start..end])
+    }
+    true
 }

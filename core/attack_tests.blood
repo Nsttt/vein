@@ -229,21 +229,21 @@ test "crossed handshakes do not make two nodes greet each other for ever" {
     assert heard(r, 2, 9) == 1
 }
 
-test "a HELLO on the other session after the current one expired" {
+test "a HELLO on an older session is answered when there is no current one" {
     let r = rig(2)
-    let (older, younger) = cross_handshakes(mut r)
-    let first = forge(mut r, 2, older, [])
-    inject(mut r, 1, rig_endpoint(2), first)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
     let v = peer_no(r, 1, 2).to_u64()
-    let current = r.nodes[1].peers[v].current.to_u64()
-    let previous = r.nodes[1].peers[v].previous.to_u64()
-    assert r.nodes[1].slots[current].session[0].born + 3 * SECOND < r.nodes[1].slots[previous].session[0].born
-    let left = r.nodes[1].slots[current].session[0].born + 180 * SECOND - r.now.mono
-    pass(mut r, left + 200 * MILLI, [0, 1])
-    assert r.nodes[1].peers[v].current == NONE && r.nodes[1].peers[v].previous != NONE
-    let last = forge(mut r, 2, younger, hello_of(r, 2))
-    inject(mut r, 1, rig_endpoint(2), last)
+    let theirs = r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].current
+    // Timers normally promote the older session. This is the moment before they run.
+    r.nodes[1].peers[v].previous = r.nodes[1].peers[v].current
+    r.nodes[1].peers[v].current = NONE
+    let hello = forge(mut r, 2, theirs, hello_of(r, 2))
+    inject(mut r, 1, rig_endpoint(2), hello)
     assert r.nodes[1].refused == 0
+    pass(mut r, SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 2)
+    assert heard(r, 2, 2) == 1
 }
 
 /// Hands one datagram to node `i` and returns what it sends, without delivering it.
@@ -738,9 +738,8 @@ priv fn snapshot(r: Rig, i: u64) -> str {
 test "a handshake nobody answered does not keep its secret" {
     let r = rig(2)
     pass(mut r, 2 * SECOND, [0, 1, 2])
-    // The root says node 2 is gone, so nothing waits and nothing is retried.
-    let known = peer_no(r, 0, 2)
-    drop_peer(mut r.nodes[0], known)
+    // Node 2 hears the handshake, and its answers are lost.
+    r.hold = .Some(2)
     say(mut r, 1, 2, 1)
     assert waiting_handshakes(r, 1) == 1
     pass(mut r, 40 * SECOND, [0, 1])

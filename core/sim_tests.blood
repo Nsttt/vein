@@ -13,6 +13,7 @@ priv const CONTROLLER: u32 = 1
 
 fn lab(seed: u64, kinds: [Nat]) -> Lab {
     let w = World.new(seed)
+    w.skip(1_000_000 * plexus.SECOND)
     let _ = w.add_host(.None, true, 10 * plexus.MILLI)
     let _ = w.add_host(.None, false, 15 * plexus.MILLI)
     let members: Vec<u32> = []

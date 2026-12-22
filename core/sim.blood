@@ -44,6 +44,13 @@ pub struct Host {
     pub online: bool
     /// One-way delay from this host to the middle of the internet.
     pub delay: u64
+    /// How far its wall clock is from the true time, in nanoseconds.
+    pub wall_error: i64
+    /// Datagrams it has sent.
+    pub sent: u64
+    priv is_root: bool
+    /// The roots it was told about, which a reboot keeps.
+    priv roots: Vec<u32>
     priv secret: [u8; 64]
     priv out: plexus.Outbox
 }
@@ -56,6 +63,15 @@ priv struct Flight {
     lan: Option<u32>
     source: u32
     bytes: Vec<u8>
+}
+
+/// Extra loss on packets from one host to another, and not on those coming back.
+@derive(Copy)
+priv struct Cut {
+    from: u32
+    to: u32
+    /// Out of a thousand.
+    loss: u64
 }
 
 /// A frame that reached a host's TAP.
@@ -82,6 +98,7 @@ pub struct World {
     pub hosts: Vec<Host>
     priv gateways: Vec<Gateway>
     priv flights: Vec<Flight>
+    priv cuts: Vec<Cut>
     pub random: std.rand.Rng
     /// Out of a thousand.
     pub loss: u64
@@ -108,13 +125,18 @@ priv const PORT: u16 = 9797
 
 pub fn World.new(seed: u64) -> World {
     World {
-        now: plexus.SECOND, hosts: [], gateways: [], flights: [], random: std.rand.seeded(seed),
+        now: plexus.SECOND, hosts: [], gateways: [], flights: [], cuts: [], random: std.rand.seeded(seed),
         loss: 0, duplicate: 0, jitter: 0, arrivals: [], hops: [], log_hops: false, events: [],
         wire: [], log_wire: false, delivered: 0, lost: 0, next_tick: plexus.SECOND,
     }
 }
 
 pub fn World.clock(w: World) -> plexus.Now { plexus.Now { mono: w.now, wall: EPOCH + w.now } }
+
+/// The clocks as `host` reads them.
+pub fn World.clock_of(w: World, host: u32) -> plexus.Now {
+    plexus.Now { mono: w.now, wall: ((EPOCH + w.now).to_i64() + w.hosts[host.to_u64()].wall_error).to_u64() }
+}
 
 /// Adds a gateway and returns its index, for [[World.add_host]].
 pub fn World.add_gateway(mut w: World, kind: Nat) -> u32 {
@@ -141,7 +163,7 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_root: bool, delay: 
     let identity = plexus.Identity.from_secret(mut secret)
     let node = plexus.Node.new(move identity, plexus.Drbg.new(mut seed), is_root, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, secret: kept, out: plexus.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, wall_error: 0, sent: 0, is_root, roots: [], secret: kept, out: plexus.Outbox.new() })
     i.to_u32()
 }
 
@@ -150,6 +172,7 @@ pub fn World.introduce(mut w: World, host: u32, r: u32) {
     let key = w.hosts[r.to_u64()].node.identity.public
     let at = w.hosts[r.to_u64()].endpoint
     w.hosts[host.to_u64()].node.add_root(key, at)
+    if !w.hosts[host.to_u64()].roots.contains(r) { w.hosts[host.to_u64()].roots.push(r) }
 }
 
 /// Makes every other host use root `r`.
@@ -176,16 +199,56 @@ pub fn World.restart(mut w: World, host: u32) {
     let secret = w.hosts[i].secret
     let seed: [u8; 32] = [0; 32]
     for k in 0..32u64 { seed[k] = (w.random.next() & 255).to_u8() }
-    let node = plexus.Node.new(plexus.Identity.from_secret(mut secret), plexus.Drbg.new(mut seed), false, w.clock())
+    let is_root = w.hosts[i].is_root
+    let node = plexus.Node.new(plexus.Identity.from_secret(mut secret), plexus.Drbg.new(mut seed), is_root, w.clock_of(host))
     node.set_local([w.hosts[i].endpoint])
     w.hosts[i].node = move node
 }
+
+/// Restarts a host the way the daemon does: roots, joined networks and hosted networks come back from disk.
+pub fn World.reboot(mut w: World, host: u32) {
+    let i = host.to_u64()
+    let joined: Vec<(plexus.NetId, Vec<u8>, Option<plexus.Public>)> = []
+    for n in w.hosts[i].node.network_infos() {
+        joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
+    }
+    let hosted = std.mem.take(mut w.hosts[i].node.hosted)
+    w.restart(host)
+    w.hosts[i].node.hosted = move hosted
+    let roots = w.hosts[i].roots.clone()
+    for r in roots { w.introduce(host, r) }
+    w.with_node(host) { mut n, now, mut out =>
+        for j in joined {
+            let _ = n.join(j.0)
+            if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
+        }
+    }
+}
+
+/// Loses `loss` in a thousand of the packets `from` sends to `to`, on top of the loss everywhere.
+pub fn World.cut(mut w: World, from: u32, to: u32, loss: u64) {
+    w.cuts.retain({ c => c.from != from || c.to != to })
+    if loss > 0 { w.cuts.push(Cut { from, to, loss }) }
+}
+
+/// Jumps the clock ahead without running anything. Real machines have been up for days when a node starts, so
+/// tests should not begin near zero, where "never" and "just now" look alike.
+pub fn World.skip(mut w: World, span: u64) {
+    w.now += span
+    w.next_tick += span
+}
+
+/// Undoes every [[World.cut]].
+pub fn World.heal(mut w: World) { w.cuts.clear() }
+
+/// Restarts a gateway: it forgets every mapping, and hands out new ports.
+pub fn World.reset_gateway(mut w: World, g: u32) { w.gateways[g.to_u64()].mappings.clear() }
 
 /// Hands `frame` to the TAP side of `host`.
 pub fn World.send_frame(mut w: World, host: u32, net: u32, frame: [u8]) {
     let buffer: Vec<u8> = Vec.filled(plexus.HEADROOM + frame.len + plexus.TAILROOM, 0u8)
     for k in 0..frame.len { buffer[plexus.HEADROOM + k] = frame[k] }
-    let now = w.clock()
+    let now = w.clock_of(host)
     let out = take_out(mut w, host)
     w.hosts[host.to_u64()].node.on_frame(net, mut buffer, frame.len, now, mut out)
     absorb(mut w, host, move out)
@@ -193,7 +256,7 @@ pub fn World.send_frame(mut w: World, host: u32, net: u32, frame: [u8]) {
 
 /// Runs `f` on a host's node, then sends whatever it asked for.
 pub fn World.with_node(mut w: World, host: u32, f: (mut plexus.Node, plexus.Now, mut plexus.Outbox) -> ()) {
-    let now = w.clock()
+    let now = w.clock_of(host)
     let out = take_out(mut w, host)
     f(mut w.hosts[host.to_u64()].node, now, mut out)
     absorb(mut w, host, move out)
@@ -219,6 +282,7 @@ priv fn chance(mut w: World, per_mille: u64) -> bool { per_mille > 0 && w.random
 priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, bytes: [u8]) {
     let i = host.to_u64()
     if !w.hosts[i].online { return }
+    w.hosts[i].sent += 1
     if w.log_wire { w.wire.push(bytes.to_vec()) }
     let from = w.hosts[i].endpoint
     let lan: Option<u32> = .None
@@ -357,6 +421,10 @@ priv fn land(mut w: World) {
         let target = resolve(w, f.from, f.to, f.lan)
         let .Some(host) = target else { w.lost += 1; return }
         if !w.hosts[host.to_u64()].online { w.lost += 1; return }
+        if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
+            let loss = w.cuts[k].loss
+            if chance(mut w, loss) { w.lost += 1; return }
+        }
         w.delivered += 1
         let from = f.from
         w.with_node(host) { mut n, now, mut out => n.on_datagram(from, f.bytes, now, mut out) }
