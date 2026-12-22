@@ -1,0 +1,41 @@
+#!/bin/bash
+# A bad internet: every link loses 5% of its packets, delays them 40 ms and delivers some out of order.
+# TCP must still carry files across it unharmed, on a direct path and through the root.
+LAB=${LAB:-loss}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
+backbone
+nat gw1 11; nat gw2 12; nat gw3 13 symmetric; nat gw4 14 symmetric
+behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw4 2
+member alice 1; member bob 2; member carol 3; member dave 4
+check "alice and bob are direct" wait_for 10 pings_to alice 10.77.0.2 direct bob
+check "carol reaches dave" in_ns carol ping -c2 -i0.2 -W2 10.77.0.4
+
+# On the internet's side of each cable, so every packet meets it once per link it crosses.
+for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port root netem delay 40ms loss 5% reorder 25% 50%; done
+in_ns alice ping -q -c100 -i0.05 -W1 10.77.0.2 >"$STATE/ping"
+LOST=$(grep -o '[0-9.]*% packet loss' "$STATE/ping" | cut -d% -f1)
+RTT=$(awk -F/ '/^rtt/ { print $5 }' "$STATE/ping")
+check "the internet is bad: alice's pings to bob lose $LOST% and take $RTT ms" awk -v l="$LOST" -v r="$RTT" 'BEGIN { exit !(l > 0 && l < 40 && r > 40) }'
+
+send() { # NAME FROM TO ADDRESS KILOBYTES
+  head -c $(($5 * 1024)) /dev/urandom >"$STATE/$1.sent"
+  background "$1.receiver" "$3" socat -u TCP-LISTEN:7000,reuseaddr "OPEN:$STATE/$1.got,creat,trunc"
+  local receiver=$LAST_PID start
+  wait_for 3 listening "$3" 7000
+  start=$(seconds)
+  in_ns "$2" timeout 45 socat -u "OPEN:$STATE/$1.sent" "TCP:$4:7000" && wait "$receiver"
+  echo "$? $(since "$start")" >"$STATE/$1.done"
+}
+send there alice bob 10.77.0.2 1024 & A=$!
+send back bob alice 10.77.0.1 1024 & B=$!
+send relayed carol dave 10.77.0.4 256 & C=$!
+wait $A $B $C
+arrived() { grep -q '^0 ' "$STATE/$1.done" && [ "$(sha256sum <"$STATE/$1.sent")" = "$(sha256sum <"$STATE/$1.got")" ]; }
+took() { cut -d' ' -f2 "$STATE/$1.done"; }
+check "1 MB from alice to bob, same checksum, $(took there) s" arrived there
+check "1 MB from bob to alice at the same time, $(took back) s" arrived back
+check "256 KB through the root, twice as lossy, $(took relayed) s" arrived relayed
+check "alice and bob stayed direct" path_is alice bob direct
+check "carol and dave stayed relayed" path_is carol dave relayed
+DROPPED=$(in_ns net tc -s qdisc show dev p12 | grep -o 'dropped [0-9]*' | cut -d' ' -f2)
+check "the link to bob's gateway dropped $DROPPED packets" [ "$DROPPED" -gt 20 ]
+complete

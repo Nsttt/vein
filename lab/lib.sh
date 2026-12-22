@@ -71,6 +71,20 @@ behind() {
   in_ns "$1" ip route add default via "192.168.$n.1"
 }
 
+# Unplugs NAME and plugs it in behind another gateway. Its programs keep running.
+move() { # NAME GW H
+  local n=${LAN_OF[$2]}
+  in_ns "$1" ip link del eth0
+  wire "$1" eth0 "$2" "h$3"
+  in_ns "$2" ip link set "h$3" master lan
+  in_ns "$1" ip addr add "192.168.$n.$3/24" dev eth0
+  in_ns "$1" ip route add default via "192.168.$n.1"
+}
+
+# Cuts everyone behind GW off from the root and the controller, and leaves direct paths alone.
+strand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -I FORWARD -s $h -j DROP; in_ns "$1" iptables -I FORWARD -d $h -j DROP; done; }
+unstrand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -D FORWARD -s $h -j DROP; in_ns "$1" iptables -D FORWARD -d $h -j DROP; done; }
+
 plexus_in() { local n=$1; shift; in_ns "$n" "$PLEXUS" --dir "$STATE/$n" "$@"; }
 
 node() { # NAME [options for plexus up]
@@ -94,7 +108,8 @@ check() { # DESCRIPTION COMMAND...
   else FAILED=$((FAILED + 1)); echo "FAIL  $what"; sed 's/^/      /' "$STATE/last" | tail -5; fi
 }
 
-refute() { local what=$1; shift; check "$what" bash -c '! "$@"' _ "$@"; }
+fails() { ! "$@"; }
+refute() { local what=$1; shift; check "$what" fails "$@"; }
 
 address_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
@@ -117,20 +132,63 @@ member() { # NAME LAST [root string]
   wait_for 10 has_asked "$1"
   plexus_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null
   plexus_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
-  wait_for 10 in_ns "$1" ip -4 addr show dev plx0 to "10.77.0.$2" up
+  wait_for 10 has_addresses "$1" "$2"
 }
+has_addresses() { in_ns "$1" ip -4 addr show dev plx0 to "10.77.0.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
+v6_of() { in_ns "$1" ip -6 -o addr show dev plx0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
 has_asked() { plexus_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
 
 path_is() { # FROM TO direct|relayed
   plexus_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
 }
 
+# Pings until the pair's path is what it should be: a pair that says nothing looks for none.
+pings_to() { in_ns "$1" ping -c1 -W1 "$2" && path_is "$1" "$4" "$3"; } # FROM ADDRESS direct|relayed TO
+
+# Run from the EXIT trap. The status says whether every check passed, not how the last command went.
 finish() {
+  trap '' TERM INT
   for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done
   wait 2>/dev/null
   [ "$FAILED" -gt 0 ] && for f in "$STATE"/*.log; do echo "--- $(basename "$f")"; tail -15 "$f"; done
   sweep
   rm -rf "$STATE"
   echo "$PASSED passed, $FAILED failed"
-  [ "$FAILED" -eq 0 ]
+  [ "$FAILED" -eq 0 ] && [ -n "$COMPLETE" ] && exit 0
+  exit 1
+}
+
+# The last line of every lab. A script that dies halfway never gets here, and fails.
+COMPLETE=
+complete() { COMPLETE=yes; }
+
+# Starts a helper in the background that `finish` stops. Its output goes to $STATE/NAME.
+background() { # NAME MACHINE COMMAND...
+  local out=$STATE/$1 n=$2; shift 2
+  ip netns exec "$(ns "$n")" "$@" >"$out" 2>&1 &
+  PIDS+=($!)
+  LAST_PID=$!
+}
+
+listening() { [ -n "$(in_ns "$1" ss -Hltn "sport = :$2")" ]; } # MACHINE PORT
+
+# Kills a node without letting it say goodbye. `node` with the same name starts it again.
+crash() {
+  local p; eval "p=\$PID_$1"
+  kill -9 "$p"; wait "$p" 2>/dev/null
+  return 0
+}
+
+seconds() { date +%s.%N; }
+since() { awk -v a="$1" -v b="$(seconds)" 'BEGIN { printf "%.1f", b - a }'; }
+
+# One number from what a node says about its network: revision, dropped, members.
+network_says() { plexus_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut -d: -f2; } # NAME FIELD
+
+# Passes when every ping of COMMAND had an answer. Shows the summary line.
+lossless() { "$@" >"$STATE/lossless"; grep 'packet loss' "$STATE/lossless"; grep -q ' 0% packet loss' "$STATE/lossless"; }
+
+# The longest silence, in seconds, between replies in the output of `ping -D`, from the time FROM on.
+longest_gap() { # FILE FROM
+  tr -d '[]' <"$1" | awk -v from="$2" '/ time=/ { if (last && $1 > from && $1 - last > gap) gap = $1 - last; last = $1 } END { printf "%.1f", gap }'
 }

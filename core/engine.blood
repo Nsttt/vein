@@ -459,9 +459,14 @@ priv fn note_sent(mut n: Node, i: u32, bytes: u64, now: u64) {
 
 /// Seals `plain` to peer `i` along `route`.
 priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut out: Outbox) -> bool {
-    let at = i.to_u64()
-    if !usable(n, n.peers[at].current, now) { return false }
-    let slot = n.peers[at].current.to_u64()
+    let current = n.peers[i.to_u64()].current
+    send_in(mut n, i, current, route, plain, now, mut out)
+}
+
+/// Seals `plain` to peer `i` in the session `in_slot` holds.
+priv fn send_in(mut n: Node, i: u32, in_slot: u32, route: Route, plain: [u8], now: u64, mut out: Outbox) -> bool {
+    if !usable(n, in_slot, now) { return false }
+    let slot = in_slot.to_u64()
     match route {
         .Direct(to) => {
             let start = out.data.len()
@@ -736,10 +741,10 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
     }
     if plain.len == 0 { return }
     let .Some(m) = read_message(plain) else { return }
-    on_message(mut n, i, route, m, now, mut out)
+    on_message(mut n, i, slot, route, m, now, mut out)
 }
 
-priv fn on_message(mut n: Node, i: u32, route: Route, m: Message, now: Now, mut out: Outbox) {
+priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     match m {
         .Frame { tag, frame } => on_frame_from(mut n, i, tag, frame, now, mut out)
@@ -751,12 +756,15 @@ priv fn on_message(mut n: Node, i: u32, route: Route, m: Message, now: Now, mut 
             if public.x != n.peers[at].x { return }
             name_peer(mut n, i, public)
             if n.is_root && n.peers[at].public == .Some(public) { n.peers[at].card = card.to_vec() }
-            // The side that did not open the session answers, which tells the other its HELLO arrived.
-            let opened_by_us = n.slots[n.peers[at].current.to_u64()].session[0].initiator
-            if opened_by_us { n.peers[at].helloed = true } else {
+            // The side that did not open the session answers, which tells the other its HELLO arrived. When both
+            // opened one at once, each may be using the other's. So go by the session this HELLO came in on, and
+            // answer in it: then no answer is ever answered.
+            if n.slots[slot.to_u64()].session[0].initiator { n.peers[at].helloed = true } else {
                 n.message.clear()
                 put_hello(mut n.message, n.is_root, n.identity.card())
-                send_message(mut n, i, .Some(route), now, mut out)
+                let hello = std.mem.take(mut n.message)
+                let _ = send_in(mut n, i, slot, route, hello, now.mono, mut out)
+                n.message = move hello
             }
         }
         .Probe { txid } => {
