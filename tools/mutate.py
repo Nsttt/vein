@@ -57,9 +57,16 @@ def copy_workspace(to):
             shutil.copyfile(ROOT / name, to / name)
 
 
-def run_tests(tree):
-    """Returns (picked, failed test names), or (None, reason) when the run itself broke."""
-    status, out, err = run(["blood", "--json", "test", "core", "--release", "--timeout", str(ONE_TEST_LIMIT)],
+# Each of these simulates hours of traffic. A mutant the other tests catch never gets here.
+SLOW = {"core/liveness_tests.blood", "core/soak_tests.blood"}
+
+
+def run_tests(tree, slow):
+    """Runs the slow tests or all the others. Returns (picked, failed test names), or (None, reason) when the
+    run itself broke."""
+    files = sorted(str(p.relative_to(tree)) for p in (tree / "core").glob("*_tests.blood"))
+    chosen = [f for f in files if (f in SLOW) == slow]
+    status, out, err = run(["blood", "--json", "test", *chosen, "--release", "--timeout", str(ONE_TEST_LIMIT)],
                            tree, TEST_LIMIT)
     if status is None:
         return None, "timeout"
@@ -83,14 +90,17 @@ def try_mutant(tree, mutant, baseline):
         status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
         if status != 0:
             return "did not compile", [], (out + err)[-600:]
-        picked, failed = run_tests(tree)
+        for slow in (False, True):
+            picked, failed = run_tests(tree, slow)
+            if picked is None or failed or picked != baseline[slow]:
+                break
     finally:
         path.write_text(original)
     if picked is None:
         # A hang is a caught mutant. Anything else is a fault in this script or the toolchain.
         return ("caught", ["(the run timed out)"], "") if failed == "timeout" else ("error", [], failed)
-    if picked != baseline:
-        return "error", [], f"picked {picked} tests, not {baseline}"
+    if picked != baseline[slow]:
+        return "error", [], f"picked {picked} tests, not {baseline[slow]}"
     return ("caught" if failed else "survived"), failed, ""
 
 
@@ -116,10 +126,12 @@ def worker(tree, jobs, results, lock, state):
             status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
         if status != 0:
             raise RuntimeError("the unchanged workspace does not check: " + (out + err)[-600:])
-        baseline, failed = run_tests(tree)
-        if not baseline or failed:
-            raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
-        state["baseline"] = baseline
+        baseline = {}
+        for slow in (False, True):
+            baseline[slow], failed = run_tests(tree, slow)
+            if not baseline[slow] or failed:
+                raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
+        state["baseline"] = sum(baseline.values())
         while not state["fault"]:
             m = jobs.get_nowait()
             start = time.monotonic()

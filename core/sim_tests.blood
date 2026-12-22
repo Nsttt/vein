@@ -389,3 +389,21 @@ test "loss and duplication happen as often as asked" {
     let some = arriving(200, 0)
     assert some >= 749 && some <= 851
 }
+
+test "on a Linux gateway without a firewall, whoever comes first holds the port for thirty seconds" {
+    let w = World.new(9)
+    let g = w.add_gateway(.Claimable)
+    let inside = w.add_host(.Some(g), false, plexus.MILLI)
+    let early = w.add_host(.None, false, plexus.MILLI)
+    let late = w.add_host(.None, false, plexus.MILLI)
+    let own = w.hosts[inside.to_u64()].endpoint
+    let to_early = w.hosts[early.to_u64()].endpoint
+    let to_late = w.hosts[late.to_u64()].endpoint
+    transmit(mut w, early, plexus.Endpoint { ip: w.gateways[0].outside.ip, port: own.port }, false, "knock")
+    w.run(plexus.SECOND)
+    assert map_out(mut w, 0, own, to_early).port != own.port
+    assert map_out(mut w, 0, own, to_late).port == own.port
+    // Both the claim and the mapping are gone after a silent minute.
+    w.run(61 * plexus.SECOND)
+    assert map_out(mut w, 0, own, to_early).port == own.port
+}

@@ -39,8 +39,8 @@ mutant('C07', 'controller', 'publish a change under the same revision',
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
-       'let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }',
-       'let .Some(m) = n.networks[k].seats.get_cloned(i) else { push_frame(mut out, k.to_u32(), frame); return }')
+       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }\n',
+       'w.tag == tag && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { push_frame(mut out, k.to_u32(), frame); return }\n')
 mutant('E02', 'engine', 'keep the seats of removed members',
        '        n.networks[k].seats.clear()\n',
        '')
@@ -76,7 +76,8 @@ mutant('E12', 'engine', 'give the member list to anyone who asks',
        '    if !spend(')
 mutant('E13', 'engine', 'believe UNREACHABLE from any peer',
        '        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n',
-       '        .Unreachable { addr } => {\n')
+       '        .Unreachable { addr } => {\n',
+       equivalent='The check of the path refuses it too: no path runs through a peer that is not a root.')
 mutant('E14', 'engine', 'ignore UNREACHABLE',
        '        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n',
        '        .Unreachable { addr } => {\n            if n.peers[at].live { return }\n')
@@ -97,7 +98,8 @@ mutant('E19', 'engine', 'probe addresses inside our own network',
        '||')
 mutant('E20', 'engine', 'never rekey with a member',
        'if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {',
-       'if false {')
+       'if false {',
+       equivalent='The timer renews the same session within a tenth of a second.')
 mutant('E21', 'engine', 'never rekey with a root',
        '    let due = in_use && (',
        '    let due = !n.peers[at].root && in_use && (')

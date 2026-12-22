@@ -594,3 +594,21 @@ test "a crowd of strangers cannot push out a member or a root" {
     assert slot_for(l.w, LAB_CONTROLLER, LAB_A) != NONE
     assert slot_for(l.w, LAB_CONTROLLER, LAB_ROOT) != NONE
 }
+
+test "a peer that only listens keeps the session alive" {
+    // Relayed, so no probe answers either: without a keepalive, A would hear nothing and take B for dead.
+    let l = plexus.sim.lab(61, [.Symmetric, .Symmetric])
+    l.w.run(5 * SECOND)
+    plexus.sim.chatter(mut l, 0, 1, 5, 1)
+    let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
+    let current = l.w.hosts[LAB_A.to_u64()].node.peers[b].current.to_u64()
+    let index = l.w.hosts[LAB_A.to_u64()].node.slots[current].index
+    for _k in 0..60u64 {
+        let f = plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 1), 2)
+        l.w.send_frame(LAB_A, 0, f)
+        l.w.run(SECOND)
+    }
+    assert plexus.sim.got(l, 1, 2) == 60
+    let still = l.w.hosts[LAB_A.to_u64()].node.peers[b].current.to_u64()
+    assert l.w.hosts[LAB_A.to_u64()].node.slots[still].index == index
+}

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "web/page.html"
+        ],
+        "createdAt": "2026-12-22T23:21:46.267Z",
+        "reason": "agent decided, measured: the detector mixes light and dark theme tokens; real pairs are at least 4.9:1 in both themes"
+      }
+    ]
+  }
+}

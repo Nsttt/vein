@@ -615,7 +615,8 @@ priv fn seal_to(mut n: Node, i: u32, to: Endpoint, now: u64, mut out: Outbox) ->
 priv fn note_sent(mut n: Node, i: u32, plain: [u8], now: u64) {
     let at = i.to_u64()
     n.peers[at].last_tx = now
-    n.peers[at].owed = 0
+    // A probe may be going nowhere, so the peer cannot take it for a sign of life.
+    if plain.len == 0 || plain[0] != PROBE { n.peers[at].owed = 0 }
     n.peers[at].tx_bytes = n.peers[at].tx_bytes.wrapping_add(plain.len)
     if plain.len == 0 { return }
     // Only frames are owed a keepalive. Requests get answers of their own, and answers get nothing.
