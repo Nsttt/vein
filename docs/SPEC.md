@@ -29,8 +29,19 @@ The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519
 construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
 preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake.
 
-Timers, as in the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, retry a
-handshake every 5 s plus up to 333 ms of jitter, keepalive after 10 s of one-way traffic.
+Timers start from the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, keepalive after
+10 s of one-way frames, new handshake after 15 s without an answer to a frame. These differ:
+
+- A handshake is retried after 1 s twice, then every 2 s, and after 20 tries every 5 s, plus up to 333 ms of
+  jitter. A retry goes through each live root in turn, and also to the last direct endpoint that worked.
+- Either side renews a session in use once it is 150 s old, in case both think the other is the initiator.
+- When both sides open a session at once, the one with the lower X25519 key drops its own handshake. Whoever
+  answers an initiation starts none of its own for 2 s.
+- An initiator whose HELLO is not answered within 5 s starts again.
+- Requests (NET_HELLO, NET_GET, and PROBE to a root) are answered at once, so 4 s of silence means a dead session.
+- An initiation with an old timestamp is still answered, because the sender's clock may have gone back. It cannot
+  displace a handshake in progress, and it changes nothing else until its sender proves it has the keys. An
+  initiation with the same timestamp as the last one is dropped.
 
 Plaintext is padded with zeros to a multiple of 16. The inner format is ours. Its first byte never has 4 or 6
 in the high nibble, so it cannot be mistaken for an IP packet.
@@ -67,14 +78,18 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 
 A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots are configured by public key and
 endpoint. A node keeps a session with each root and sends it a PROBE every 20 s, which keeps the NAT mapping
-open. The PROBE_ACK tells the node its public endpoint.
+open, or every 5 s while the root relays for it. The PROBE_ACK tells the node its public endpoint. A root that
+leaves probes unanswered for 4 s is passed over for any other that answers. A root says UNREACHABLE for a client
+it has not heard from for 45 s.
 
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a root sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
 roots, and its local addresses), then both PROBE every candidate directly. A PROBE_ACK from an endpoint
-proves that path works both ways, and traffic moves to it. A direct path with no ack for 15 s is dropped and
-traffic falls back to the relay.
+proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
+the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
+direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
+With no root left, the last direct endpoint that worked is used.
 
 A node answers handshakes only from public keys it knows: configured roots, and members of its networks. Roots and
 controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.
@@ -83,7 +98,10 @@ controllers answer anyone. A node sends ENDPOINTS only to peers that share a net
 
 The controller signs one blob per network: settings, rules, and the list of members with their full public keys.
 Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
-highest revision. Each node decides by itself who may send it frames, from that list. Neither roots nor
+highest revision. The controller announces a new revision with NET_STATUS and repeats that for a minute to members
+that do not react. A member polls every 60 s, every 2 s while it waits for an answer, and at once when a root
+comes back or a stranger tries to open a session, who may be a member it has not heard of. The controller keeps
+the last few revisions it was serving, so a fetch can finish while the network changes. Each node decides by itself who may send it frames, from that list. Neither roots nor
 other members can add anyone.
 
     signed config = body || Ed25519 signature over ("plexus net v1" || body)

@@ -44,6 +44,8 @@ priv const NET_POLL: u64 = 60 * SECOND
 priv const NET_POLL_UNSETTLED: u64 = 2 * SECOND
 /// For a network that has turned us away, or a controller that has been silent for a minute.
 priv const NET_POLL_IDLE: u64 = 10 * SECOND
+/// The least time between polls that a knock from a stranger sets off.
+priv const STRANGER_POLL: u64 = 10 * SECOND
 priv const CHUNK_RETRY: u64 = 400 * MILLI
 priv const CHUNK_WINDOW: u64 = 16
 /// A fetch with no chunk for this long waits until the controller is heard from again.
@@ -270,7 +272,9 @@ priv struct Network {
     /// Member index of each peer slot.
     seats: Map<u32, u32>
     fetch: Vec<Fetch>
+    /// When we last asked the controller where we stand, and when it last said.
     asked: u64
+    answered: u64
     dropped: u64
 }
 
@@ -682,7 +686,15 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     let read = try plexus.noise.read_initiation(n.identity.noise, packet)
     let .Ok(init) = move read else { n.refused += 1; return }
     let known = n.by_x.get_cloned(PeerKey { x: init.peer })
-    if known is .None && !n.is_root && n.hosted.is_empty() { n.refused += 1; init.handshake.wipe(); return }
+    if known is .None && !n.is_root && n.hosted.is_empty() {
+        n.refused += 1
+        init.handshake.wipe()
+        // It may be a member we have not heard of yet, so ask whether our configs are current.
+        for k in 0..n.networks.len() {
+            if n.networks[k].asked + STRANGER_POLL < now.mono { n.networks[k].asked = 0 }
+        }
+        return
+    }
     let .Some(i) = peer_for(mut n, init.peer) else { init.handshake.wipe(); return }
     let at = i.to_u64()
     let order = std.bytes.cmp(init.tai64n, n.peers[at].last_tai)
@@ -1121,7 +1133,7 @@ pub fn Node.join(mut n: Node, id: NetId) -> u32 {
     if network_at(n, id) is .Some(k) { return k.to_u32() }
     n.networks.push(Network {
         id, tag: id.tag(), state: .Unknown, settled: false, config: [], signed: [], me: NONE,
-        switch: plexus.l2.Switch.new(id, n.addr), peers: [], seats: [], fetch: [], asked: 0, dropped: 0,
+        switch: plexus.l2.Switch.new(id, n.addr), peers: [], seats: [], fetch: [], asked: 0, answered: 0, dropped: 0,
     })
     if id.controller != n.addr && !n.wanted.any({ w => w.0 == id.controller }) { n.wanted.push((id.controller, 0)) }
     (n.networks.len() - 1).to_u32()
@@ -1237,6 +1249,7 @@ priv fn on_net_status(
     if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
     let have = if n.networks[k].config.is_empty() { 0 } else { n.networks[k].config[0].revision }
+    n.networks[k].answered = now.mono
     // The controller repeats an announcement until it hears from us, so when there is nothing to fetch, say
     // hello. Not in reply to an answer to our last hello, or this would never end.
     let removed = !(status is .Ok) && have > 0
@@ -1407,7 +1420,8 @@ priv fn on_net_get(mut n: Node, i: u32, route: Route, net: NetId, revision: u64,
 /// Tells everyone about the current revision of hosted network `h`, including those just removed.
 pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let net = n.hosted[h].id
-    n.notices.retain({ w => w.net != net })
+    // Members we are still trying to wake stay on the list. They will get this revision.
+    n.notices.retain({ w => w.net != net || w.wake })
     for a in 0..n.hosted[h].applicants.len() {
         let key = n.hosted[h].applicants[a].key
         let authorized = n.hosted[h].applicants[a].authorized
@@ -1563,7 +1577,8 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         if !n.peers[at].waiting.is_empty() {
             if n.peers[at].waiting_since + WAIT_FOR < t { n.peers[at].waiting.clear() } else { start_handshake(mut n, i, now, mut out) }
         }
-        if !is_needed(n.peers[at]) && n.peers[at].last_rx + 300 * SECOND < t && n.peers[at].last_initiation + 300 * SECOND < t {
+        // A stranger we are trying to reach stays until its messages are too old to send.
+        if !is_needed(n.peers[at]) && n.peers[at].waiting.is_empty() && n.peers[at].last_rx + 300 * SECOND < t && n.peers[at].last_initiation + 300 * SECOND < t {
             drop_peer(mut n, i)
         }
         return
@@ -1679,7 +1694,7 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     // One question is already waiting for a session.
     if !up && !n.peers[c.to_u64()].waiting.is_empty() { return }
     let stalled = !n.networks[k].fetch.is_empty() && n.networks[k].fetch[0].heard + NET_POLL_UNSETTLED < now.mono
-    let silent = !up || stalled || n.peers[c.to_u64()].asked != 0
+    let silent = !up || stalled || n.networks[k].answered < n.networks[k].asked
     let gap = if silent && n.peers[c.to_u64()].last_rx + 60 * SECOND < now.mono { NET_POLL_IDLE }
         else if silent || !n.networks[k].settled { NET_POLL_UNSETTLED }
         else if n.networks[k].state is .Ok { NET_POLL } else { NET_POLL_IDLE }

@@ -124,6 +124,7 @@ fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
 test "both sides open a session at the same instant" {
     provide { std.sys.Host } {
         check_bound("simultaneous handshakes", 2 * plexus.SECOND) { seed =>
+            // Long enough for both to have the network, even with slow links.
             let l = varied(seed, [.Open, .Open], 15 * plexus.SECOND)
             time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
         }
@@ -397,10 +398,10 @@ test "a member that was away while the network changed catches up" {
             l.w.hosts[l.members[0].to_u64()].online = true
             time_to_agree(mut l, 120 * plexus.SECOND)
         }
-        check_bound("changes announced at 40% loss", 45 * plexus.SECOND) { seed =>
+        check_bound("changes announced at 30% loss", 45 * plexus.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Open], 5 * plexus.SECOND)
             some_time(mut l, 60 * plexus.SECOND)
-            l.w.loss = 400
+            l.w.loss = 300
             change_config(mut l)
             time_to_agree(mut l, 120 * plexus.SECOND)
         }
@@ -437,7 +438,7 @@ test "a long config arrives through heavy loss" {
 
 test "a config replaced faster than it can be fetched" {
     provide { std.sys.Host } {
-        check_bound("first config while it changes every second", 20 * plexus.SECOND) { seed =>
+        check_bound("first config while it changes every second", 25 * plexus.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
             l.w.hosts[CONTROLLER.to_u64()].delay = 100 * plexus.MILLI

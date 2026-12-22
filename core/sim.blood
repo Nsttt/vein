@@ -231,6 +231,13 @@ pub fn World.cut(mut w: World, from: u32, to: u32, loss: u64) {
     if loss > 0 { w.cuts.push(Cut { from, to, loss }) }
 }
 
+/// Jumps the clock ahead without running anything. Real machines have been up for days when a node starts, so
+/// tests should not begin near zero, where "never" and "just now" look alike.
+pub fn World.skip(mut w: World, span: u64) {
+    w.now += span
+    w.next_tick += span
+}
+
 /// Undoes every [[World.cut]].
 pub fn World.heal(mut w: World) { w.cuts.clear() }
 
