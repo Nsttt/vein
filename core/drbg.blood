@@ -1,0 +1,56 @@
+/// Random bytes for the core, which has no operating system to ask. The caller supplies the seed.
+namespace plexus
+
+priv const DRBG_BUFFER: u64 = 512
+priv const DRBG_NONCE: [u8; 12] = [0; 12]
+
+/// ChaCha20 keystream generator that rekeys itself. The first 32 bytes of every buffer become
+/// the next key, and bytes are wiped as they leave, so a stolen state reveals no past output.
+pub struct Drbg {
+    priv key: [u8; 32]
+    priv buffer: [u8; 512]
+    priv at: u64
+}
+
+/// Starts a generator from 32 secret random bytes and wipes `seed`.
+pub fn Drbg.new(mut seed: [u8; 32]) -> Drbg {
+    let d = Drbg { key: seed, buffer: [0; 512], at: DRBG_BUFFER }
+    std.mem.volatile_zero(mut seed)
+    d
+}
+
+priv fn drbg_refill(mut d: Drbg) {
+    for i in 0..DRBG_BUFFER / 64 {
+        std.crypto.chacha20_block(d.key, i.to_u32(), DRBG_NONCE, mut d.buffer[i * 64..i * 64 + 64])
+    }
+    let _ = std.slice.copy_bytes(mut d.key, d.buffer[0..32])
+    std.mem.volatile_zero(mut d.buffer[0..32])
+    d.at = 32
+}
+
+/// Fills `out` with random bytes.
+pub fn Drbg.fill(mut d: Drbg, mut out: [u8]) {
+    let done: u64 = 0
+    while done < out.len {
+        if d.at == DRBG_BUFFER { drbg_refill(mut d) }
+        let n = std.num.min(DRBG_BUFFER - d.at, out.len - done)
+        let _ = std.slice.copy_bytes(mut out[done..done + n], d.buffer[d.at..d.at + n])
+        std.mem.volatile_zero(mut d.buffer[d.at..d.at + n])
+        d.at += n
+        done += n
+    }
+}
+
+/// A random 32-bit number.
+pub fn Drbg.u32(mut d: Drbg) -> u32 {
+    let b: [u8; 4] = [0; 4]
+    d.fill(mut b)
+    std.bytes.load_u32_le(b, 0)
+}
+
+/// A random 64-bit number.
+pub fn Drbg.u64(mut d: Drbg) -> u64 {
+    let b: [u8; 8] = [0; 8]
+    d.fill(mut b)
+    std.bytes.load_u64_le(b, 0)
+}
