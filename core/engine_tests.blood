@@ -1,0 +1,590 @@
+namespace plexus
+
+// The laboratory of sim_tests.blood: host 0 is the root, host 1 the controller, then come the members.
+priv const LAB_ROOT: u32 = 0
+priv const LAB_CONTROLLER: u32 = 1
+priv const LAB_A: u32 = 2
+priv const LAB_B: u32 = 3
+priv const LAB_C: u32 = 4
+
+/// A lab that has settled, with `count` open members that have all exchanged a frame.
+priv fn settled_lab(seed: u64, count: u64) -> plexus.sim.Lab {
+    let kinds: Vec<plexus.sim.Nat> = Vec.filled(count, plexus.sim.Nat.Open)
+    let l = plexus.sim.lab(seed, kinds)
+    l.w.run(5 * SECOND)
+    for a in 0..count {
+        for b in a + 1..count {
+            // One side speaks first. When both do, each ends up answering the other's handshake, and then neither
+            // takes itself for the initiator that has to rekey.
+            let f = plexus.sim.frame_to(l, a, plexus.sim.mac_of(l, b), 200)
+            l.w.send_frame(l.members[a], 0, f)
+            l.w.run(200 * MILLI)
+            plexus.sim.chatter(mut l, a, b, 3, 200)
+        }
+    }
+    l
+}
+
+priv fn address_of(w: plexus.sim.World, host: u32) -> Addr { w.hosts[host.to_u64()].node.address() }
+
+/// Where `host` keeps what it knows of `other`, or NONE.
+priv fn slot_for(w: plexus.sim.World, host: u32, other: u32) -> u32 {
+    w.hosts[host.to_u64()].node.by_addr.get_cloned(address_of(w, other)) ?? NONE
+}
+
+/// Hands `host` the message `plain` as if `from` had sent it in their session. What `host` answers comes
+/// back here and goes nowhere. `from` can be anyone it has a session with, so this is what a hostile peer can do.
+priv fn hear(mut w: plexus.sim.World, host: u32, from: u32, plain: [u8]) -> Outbox needs { std.test.Asserts } {
+    let out = Outbox.new()
+    let i = slot_for(w, host, from)
+    if i == NONE { std.test.fail_msg("host ${host} does not know host ${from}") }
+    let route = Route.Direct(w.hosts[from.to_u64()].endpoint)
+    let now = w.clock()
+    if read_message(plain) is .Some(m) {
+        on_message(mut w.hosts[host.to_u64()].node, i, route, m, now, mut out)
+    } else { std.test.fail_msg("the message does not decode") }
+    out
+}
+
+/// The frame of `sim_tests`, inside the FRAME message that carries it.
+priv fn frame_message(net: NetId, frame: [u8]) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_frame(mut m, net.tag(), frame)
+    m
+}
+
+priv fn config_of(w: plexus.sim.World, host: u32) -> NetConfig needs { std.test.Asserts } {
+    let c = w.hosts[host.to_u64()].node.config(0)
+    if c is .None { std.test.fail_msg("host ${host} has no config") }
+    c ?? bare_config()
+}
+
+/// Seconds since the session `host` uses with `other` was made, or a huge number without one.
+priv fn session_age(w: plexus.sim.World, host: u32, other: u32) -> u64 {
+    let i = slot_for(w, host, other)
+    if i == NONE { return std.u64.MAX }
+    let s = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
+    if s == NONE { return std.u64.MAX }
+    (w.now - w.hosts[host.to_u64()].node.slots[s.to_u64()].session[0].born) / SECOND
+}
+
+// ---- Who is believed ----
+
+test "frames are taken from members only, even from the root and the controller" {
+    let l = settled_lab(31, 2)
+    // Both have a session with A and use the MAC of B, so only the member list can stop them.
+    let m = frame_message(l.net, plexus.sim.frame_to(l, 1, plexus.sim.mac_of(l, 0), 1))
+    assert hear(mut l.w, LAB_A, LAB_B, m).deliveries.len() == 1
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).deliveries.is_empty()
+    assert hear(mut l.w, LAB_A, LAB_ROOT, m).deliveries.is_empty()
+}
+
+test "a removed member cannot speak from the seat it had" {
+    let l = plexus.sim.lab(32, [.Open, .Open])
+    // The controller is the first member. Once it is out, A moves into seat 0.
+    let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
+    l.w.run(5 * SECOND)
+    plexus.sim.chatter(mut l, 0, 1, 3, 200)
+    assert config_of(l.w, LAB_B).members[0].key == l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let gone = address_of(l.w, LAB_CONTROLLER)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(2 * SECOND)
+    assert config_of(l.w, LAB_B).members[0].key == l.w.hosts[LAB_A.to_u64()].node.identity.public
+    let m = frame_message(l.net, plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 1), 1))
+    assert hear(mut l.w, LAB_B, LAB_A, m).deliveries.len() == 1
+    assert hear(mut l.w, LAB_B, LAB_CONTROLLER, m).deliveries.is_empty()
+}
+
+test "a replayed handshake gets no answer" {
+    let l = plexus.sim.lab(33, [.Open, .Open])
+    l.w.log_wire = true
+    l.w.run(5 * SECOND)
+    let elsewhere = Endpoint.v4(192, 0, 2, 66, 666)
+    let tried: u64 = 0
+    for p in l.w.wire {
+        if p.len() != plexus.noise.INITIATION_LEN || p[0] != 1 { continue }
+        for h in 0..l.w.hosts.len() {
+            let out = Outbox.new()
+            l.w.hosts[h].node.on_datagram(elsewhere, p, l.w.clock(), mut out)
+            assert out.datagrams.is_empty()
+        }
+        tried += 1
+        // Past the limit of one handshake per peer every 20 ms, so only the timestamp is left to refuse the next.
+        l.w.now += 50 * MILLI
+    }
+    // Each member and the controller opened a session with the root.
+    assert tried >= 3
+}
+
+test "a member ignores handshakes from strangers, and a root answers them" {
+    let l = settled_lab(34, 1)
+    let stranger = l.w.add_host(.None, false, MILLI)
+    // It treats both as roots, which makes it open a session with each.
+    l.w.introduce(stranger, LAB_ROOT)
+    l.w.introduce(stranger, LAB_A)
+    let before = l.w.hosts[LAB_A.to_u64()].node.refused
+    l.w.run(3 * SECOND)
+    assert session_age(l.w, stranger, LAB_ROOT) <= 3
+    assert session_age(l.w, stranger, LAB_A) == std.u64.MAX
+    assert l.w.hosts[LAB_A.to_u64()].node.refused > before
+    assert slot_for(l.w, LAB_A, stranger) == NONE
+}
+
+/// A node outside any simulation, for tests that decide themselves which datagrams arrive.
+priv fn lone_node(tag: u8, is_root: bool, now: Now) -> Node {
+    let secret: [u8; 64] = [tag; 64]
+    let seed: [u8; 32] = [tag; 32]
+    Node.new(Identity.from_secret(mut secret), Drbg.new(mut seed), is_root, now)
+}
+
+/// Gives every datagram in `out` to `to`, and returns its answers.
+priv fn carry(out: Outbox, mut to: Node, from: Endpoint, now: Now) -> Outbox {
+    let answers = Outbox.new()
+    for d in out.datagrams { to.on_datagram(from, out.datagram(d), now, mut answers) }
+    answers
+}
+
+test "a card must vouch for the key of the session it comes in" {
+    let now = Now { mono: SECOND, wall: 1_700_000_000 * SECOND }
+    let root = lone_node(1, true, now)
+    let liar = lone_node(2, false, now)
+    let victim = lone_node(3, false, now)
+    let at_root = Endpoint.v4(192, 0, 2, 1, 1)
+    let at_liar = Endpoint.v4(192, 0, 2, 2, 2)
+    liar.add_root(root.identity.public, at_root)
+    let first = Outbox.new()
+    liar.tick(now, mut first)
+    let answer = carry(first, mut root, at_liar, now)
+    // The liar's own HELLO never arrives. It sends the victim's card, which anyone can get with WHOIS.
+    let own = carry(answer, mut liar, at_root, now)
+    assert own.datagrams.len() >= 1
+    let lie = Outbox.new()
+    let m = std.bytes.Bytes.new()
+    put_hello(mut m, false, victim.identity.card())
+    send_plain(mut liar, 0, m, now, mut lie)
+    let _ = carry(lie, mut root, at_liar, now)
+    assert root.by_addr.get_cloned(victim.address()) is .None
+    // Its own card in the same session is fine.
+    let _ = carry(own, mut root, at_liar, now)
+    assert root.by_addr.get_cloned(liar.address()) is .Some(_)
+}
+
+// ---- Configs ----
+
+test "only the controller says who is in a network" {
+    let l = settled_lab(35, 2)
+    let m = std.bytes.Bytes.new()
+    put_net_status(mut m, l.net, .Denied, 0, 0, [0; 32])
+    for liar in [LAB_B, LAB_ROOT] {
+        assert hear(mut l.w, LAB_A, liar, m).events.is_empty()
+        assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_)
+    }
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).events.contains(Event.NetworkDown(l.net))
+    assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .None
+}
+
+test "nobody but the controller can feed a config download" {
+    let l = settled_lab(36, 2)
+    let status = std.bytes.Bytes.new()
+    put_net_status(mut status, l.net, .Ok, 99, 100, [7; 32])
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, status).datagrams.len() == 1
+    let chunk = std.bytes.Bytes.new()
+    put_net_chunk(mut chunk, l.net, 99, 0, [0u8; 100])
+    // A wrong chunk would spoil the download, and the next one, for as long as the liar likes.
+    let _ = hear(mut l.w, LAB_A, LAB_B, chunk)
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() == 1
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].left == 1
+    let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, chunk)
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.is_empty()
+}
+
+test "an old config cannot replace a newer one" {
+    let l = settled_lab(37, 2)
+    let old = l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []
+    let revision = config_of(l.w, LAB_A).revision
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_rules([], n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(SECOND)
+    assert config_of(l.w, LAB_A).revision == revision + 1
+    let controller = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let out = Outbox.new()
+    // It is genuine: a fresh node takes it.
+    assert (try open_config(old, controller)).is_ok()
+    assert !l.w.hosts[LAB_A.to_u64()].node.restore(old, controller, l.w.clock(), mut out)
+    assert config_of(l.w, LAB_A).revision == revision + 1
+}
+
+test "the revision in force is not fetched again" {
+    let l = settled_lab(38, 1)
+    let h = LAB_CONTROLLER.to_u64()
+    let revision = l.w.hosts[h].node.hosted[0].revision
+    assert config_of(l.w, LAB_A).revision == revision
+    let size = l.w.hosts[h].node.hosted[0].signed.len().to_u32()
+    for step in 0..2u64 {
+        let m = std.bytes.Bytes.new()
+        put_net_status(mut m, l.net, .Ok, revision + step, size, l.w.hosts[h].node.hosted[0].hash)
+        assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).datagrams.len() == step
+    }
+}
+
+/// Offers `c`, signed by the controller, to A as revision 9 of the lab's network, in one status and its chunks.
+/// Returns whether A put it in force.
+priv fn takes_offer(mut l: plexus.sim.Lab, c: NetConfig, spoil_hash: bool) -> bool needs { std.test.Asserts } {
+    let signed = c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
+    assert signed.len() > 0 && signed.len() <= CHUNK
+    let hash = config_hash(signed)
+    if spoil_hash { hash[31] ^= 1 }
+    let status = std.bytes.Bytes.new()
+    put_net_status(mut status, l.net, .Ok, 9, signed.len().to_u32(), hash)
+    let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, status)
+    let chunk = std.bytes.Bytes.new()
+    put_net_chunk(mut chunk, l.net, 9, 0, signed)
+    hear(mut l.w, LAB_A, LAB_CONTROLLER, chunk).events.contains(Event.NetworkUp(l.net))
+}
+
+test "a downloaded config must be the one that was announced" {
+    let l = settled_lab(39, 1)
+    let good = NetConfig { revision: 9, ..config_of(l.w, LAB_A) }
+    let other = NetId { controller: l.net.controller, number: l.net.number + 1 }
+    // One key signs all networks of a controller, so the signature does not tell them apart.
+    assert !takes_offer(mut l, NetConfig { id: other, ..good.clone() }, false)
+    assert !takes_offer(mut l, NetConfig { revision: 10, ..good.clone() }, false)
+    assert !takes_offer(mut l, good, true)
+    assert config_of(l.w, LAB_A).revision < 9
+    assert takes_offer(mut l, good, false)
+    assert config_of(l.w, LAB_A).revision == 9
+}
+
+test "the member list goes to members only" {
+    let l = settled_lab(40, 1)
+    let now = l.w.clock()
+    let h = LAB_CONTROLLER.to_u64()
+    let closed = l.w.hosts[h].node.host("closed", 0x0a4e_0000, 24, false, now) ?? l.net
+    assert closed != l.net
+    let ask = std.bytes.Bytes.new()
+    put_net_get(mut ask, closed, 1, 0)
+    // Before it applies, and while it waits to be let in.
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.is_empty()
+    let hello = std.bytes.Bytes.new()
+    put_net_hello(mut hello, closed, 0)
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, hello).datagrams.len() == 1
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.is_empty()
+    let who = address_of(l.w, LAB_A)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[1].authorize(who, 0, n.identity, now.wall)
+        out.clear()
+    }
+    ask.clear()
+    put_net_get(mut ask, closed, 2, 0)
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
+}
+
+// ---- Relaying ----
+
+test "only a root can say a peer is unreachable" {
+    let l = plexus.sim.lab(41, [.Open, .Open, .Open])
+    l.w.run(5 * SECOND)
+    plexus.sim.chatter(mut l, 0, 1, 3, 200)
+    let m = std.bytes.Bytes.new()
+    put_unreachable(mut m, address_of(l.w, LAB_C))
+    let _ = hear(mut l.w, LAB_A, LAB_B, m)
+    let f = plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 2), 1)
+    l.w.send_frame(LAB_A, 0, f)
+    l.w.run(SECOND)
+    assert plexus.sim.got(l, 2, 1) == 1
+}
+
+test "a peer that one root cannot reach is tried through the other" {
+    let l = plexus.sim.lab(42, [.Open])
+    let second = l.w.add_host(.None, true, 10 * MILLI)
+    l.w.introduce(LAB_CONTROLLER, second)
+    l.w.introduce(LAB_A, second)
+    let far = l.w.add_host(.None, false, 10 * MILLI)
+    l.w.introduce(far, second)
+    let _ = l.w.hosts[far.to_u64()].node.join(l.net)
+    l.members.push(far)
+    l.w.run(8 * SECOND)
+    assert plexus.sim.members_up(l) == 2
+    // A last heard of it through the first root, which has no session with it.
+    let i = slot_for(l.w, LAB_A, far)
+    let first = slot_for(l.w, LAB_A, LAB_ROOT)
+    l.w.hosts[LAB_A.to_u64()].node.peers[i.to_u64()].via = first
+    for _k in 0..15u64 {
+        let f = plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 1), 1)
+        l.w.send_frame(LAB_A, 0, f)
+        l.w.run(200 * MILLI)
+    }
+    assert plexus.sim.got(l, 1, 1) >= 5
+}
+
+test "only a root may relay, and only to a node that chose it" {
+    let l = plexus.sim.lab(43, [.Open, .Open, .Open])
+    l.w.run(5 * SECOND)
+    plexus.sim.chatter(mut l, 0, 1, 3, 200)
+    plexus.sim.chatter(mut l, 1, 2, 3, 200)
+    // B has a session with both A and C, and still does not carry packets between them.
+    let ask = std.bytes.Bytes.new()
+    put_relay(mut ask, address_of(l.w, LAB_C), [4, 0, 0, 0])
+    assert hear(mut l.w, LAB_B, LAB_A, ask).datagrams.is_empty()
+    assert hear(mut l.w, LAB_ROOT, LAB_A, ask).datagrams.len() == 1
+
+    // A handshake from C to A, which A has never had.
+    let packet: [u8; 148] = [0; 148]
+    let secret: [u8; 32] = [5; 32]
+    let to = l.w.hosts[LAB_A.to_u64()].node.identity.public.x
+    let h = plexus.noise.initiate(
+        l.w.hosts[LAB_C.to_u64()].node.identity.noise, to, plexus.noise.Keypair.from_secret(mut secret), 1,
+        plexus.noise.tai64n(l.w.clock().wall), mut packet,
+    )?
+    h.wipe()
+    let relayed = std.bytes.Bytes.new()
+    put_relayed(mut relayed, address_of(l.w, LAB_C), packet)
+    assert hear(mut l.w, LAB_A, LAB_B, relayed).datagrams.is_empty()
+    assert hear(mut l.w, LAB_A, LAB_ROOT, relayed).datagrams.len() == 1
+}
+
+// ---- Endpoints ----
+
+test "endpoints are traded only with peers of a shared network" {
+    let l = settled_lab(44, 2)
+    let m = std.bytes.Bytes.new()
+    put_endpoints(mut m, [Endpoint.v4(192, 0, 2, 9, 9)])
+    // The answer to one is our own list, so answering tells the controller where we live.
+    l.w.now += 3 * SECOND
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).datagrams.is_empty()
+    let c = slot_for(l.w, LAB_A, LAB_CONTROLLER)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[c.to_u64()].candidates.is_empty()
+    let _ = hear(mut l.w, LAB_A, LAB_B, m)
+    let b = slot_for(l.w, LAB_A, LAB_B)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].candidates.len() == 1
+}
+
+test "a peer cannot aim our probes at groups, ourselves or the network itself" {
+    let l = settled_lab(45, 2)
+    let good = Endpoint.v4(192, 0, 2, 9, 9)
+    let good6 = Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9 }
+    let bad: Vec<Endpoint> = [
+        Endpoint.v4(127, 0, 0, 1, 9), Endpoint.v4(0, 0, 0, 0, 9), Endpoint.v4(224, 0, 0, 1, 9),
+        Endpoint.v4(255, 255, 255, 255, 9), Endpoint.v4(192, 0, 2, 9, 0),
+        Endpoint { ip: [0; 16], port: 9 },
+        Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9 },
+        Endpoint { ip: [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9 },
+        // The lab's subnet is 10.77.0.0/24, and members also have an IPv6 address in it.
+        Endpoint.v4(10, 77, 0, 200, 9), Endpoint { ip: l.net.v6(address_of(l.w, LAB_B)), port: 9 },
+    ]
+    let list: Vec<Endpoint> = [good]
+    for e in bad { list.push(e) }
+    list.push(good6)
+    let m = std.bytes.Bytes.new()
+    put_endpoints(mut m, list)
+    let _ = hear(mut l.w, LAB_A, LAB_B, m)
+    let b = slot_for(l.w, LAB_A, LAB_B)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].candidates == [good, good6]
+}
+
+// ---- Sessions over time ----
+
+test "sessions with members and roots are renewed before they are 145 seconds old" {
+    let l = settled_lab(46, 2)
+    for _k in 0..35u64 {
+        plexus.sim.chatter(mut l, 0, 1, 25, 1)
+        // 120 s, then the next frame for a member and the next probe, at most 20 s away, for a root.
+        assert session_age(l.w, LAB_A, LAB_B) <= 126
+        assert session_age(l.w, LAB_A, LAB_ROOT) <= 145
+    }
+    assert plexus.sim.got(l, 0, 1) == 875 && plexus.sim.got(l, 1, 1) == 875
+}
+
+/// Sends one frame from member 0 to member 1 every 200 ms.
+priv fn one_way(mut l: plexus.sim.Lab, rounds: u64, mark: u8) {
+    for _r in 0..rounds {
+        let f = plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 1), mark)
+        l.w.send_frame(l.members[0], 0, f)
+        l.w.run(200 * MILLI)
+    }
+}
+
+test "a listener keeps a relayed session alive by answering now and then" {
+    // No direct path here, so there are no probes to serve as answers.
+    let l = plexus.sim.lab(47, [.Symmetric, .Symmetric])
+    l.w.run(5 * SECOND)
+    one_way(mut l, 5, 200)
+    let before = session_age(l.w, LAB_A, LAB_B)
+    // Without an answer A would open a new session after 15 s. Stop before the pair tries to punch again at 30 s:
+    // probes that go nowhere count as answers, which delays the next real one.
+    one_way(mut l, 125, 1)
+    assert plexus.sim.got(l, 1, 1) == 125
+    assert session_age(l.w, LAB_A, LAB_B) == before + 25
+}
+
+test "a sender notices within twenty seconds that the other side forgot the session" {
+    let l = settled_lab(48, 2)
+    l.w.restart(LAB_B)
+    l.w.introduce(LAB_B, LAB_ROOT)
+    let _ = l.w.hosts[LAB_B.to_u64()].node.join(l.net)
+    // B has nothing to send, so only A can find out.
+    one_way(mut l, 100, 1)
+    one_way(mut l, 20, 2)
+    assert plexus.sim.got(l, 1, 2) == 20
+}
+
+/// Makes `n` answer, within one second, as many handshakes as it does before it wants cookies.
+priv fn load_up(mut n: Node, now: Now) fails { plexus.noise.Error } {
+    let to = n.identity.public.x
+    for k in 0..CALM_HANDSHAKES {
+        let secret: [u8; 32] = [100; 32]
+        secret[0] = k.to_u8()
+        let ephemeral = secret
+        let packet: [u8; 148] = [0; 148]
+        let h = plexus.noise.initiate(
+            plexus.noise.Keypair.from_secret(mut secret), to, plexus.noise.Keypair.from_secret(mut ephemeral), 1,
+            plexus.noise.tai64n(now.wall), mut packet,
+        )?
+        h.wipe()
+        let out = Outbox.new()
+        n.on_datagram(Endpoint.v4(192, 0, 2, 200, 1), packet, now, mut out)
+    }
+}
+
+test "a loaded node asks for a cookie, and the sender returns with it at once" {
+    let now = Now { mono: 60 * SECOND, wall: 1_700_000_000 * SECOND }
+    let root = lone_node(1, true, now)
+    let client = lone_node(2, false, now)
+    let at_root = Endpoint.v4(192, 0, 2, 1, 1)
+    let at_client = Endpoint.v4(192, 0, 2, 2, 2)
+    client.add_root(root.identity.public, at_root)
+    load_up(mut root, now)?
+    let first = Outbox.new()
+    client.tick(now, mut first)
+    let cookie = carry(first, mut root, at_client, now)
+    assert cookie.datagrams.len() == 1
+    assert cookie.datagram(cookie.datagrams[0]).len == plexus.noise.COOKIE_LEN
+    let _ = carry(cookie, mut client, at_root, now)
+    let later = Now { mono: now.mono + 100 * MILLI, wall: now.wall + 100 * MILLI }
+    let second = Outbox.new()
+    client.tick(later, mut second)
+    assert second.datagrams.len() == 1
+    // The cookie is bound to the address it was sent to.
+    let stolen = carry(second, mut root, Endpoint.v4(192, 0, 2, 3, 2), later)
+    assert stolen.datagram(stolen.datagrams[0]).len == plexus.noise.COOKIE_LEN
+    let response = carry(second, mut root, at_client, later)
+    assert response.datagrams.len() == 1
+    assert response.datagram(response.datagrams[0]).len == plexus.noise.RESPONSE_LEN
+}
+
+// ---- Paths ----
+
+test "a root answers a client where it last spoke, for 45 seconds" {
+    let l = settled_lab(49, 1)
+    let i = slot_for(l.w, LAB_ROOT, LAB_A)
+    let heard = l.w.hosts[LAB_ROOT.to_u64()].node.peers[i.to_u64()].direct_ack
+    let at = l.w.hosts[LAB_A.to_u64()].endpoint
+    assert route_to(l.w.hosts[LAB_ROOT.to_u64()].node, i, heard + 45 * SECOND - 1) == .Some(Route.Direct(at))
+    assert route_to(l.w.hosts[LAB_ROOT.to_u64()].node, i, heard + 45 * SECOND) is .None
+}
+
+test "a root follows a client that moves" {
+    // Two symmetric gateways, so every frame needs the root to know where both are.
+    let l = plexus.sim.lab(50, [.Symmetric, .Symmetric])
+    l.w.run(5 * SECOND)
+    plexus.sim.chatter(mut l, 0, 1, 5, 1)
+    let elsewhere = l.w.add_gateway(.Symmetric)
+    l.w.move_host(LAB_A, .Some(elsewhere))
+    plexus.sim.chatter(mut l, 0, 1, 50, 2)
+    plexus.sim.chatter(mut l, 0, 1, 20, 3)
+    assert plexus.sim.got(l, 0, 3) == 20 && plexus.sim.got(l, 1, 3) == 20
+}
+
+/// An ack for a probe that A sent `rtt` ago to `to`, from B.
+priv fn ack_after(mut w: plexus.sim.World, to: Endpoint, rtt: u64) {
+    let out = Outbox.new()
+    let b = slot_for(w, LAB_A, LAB_B)
+    let now = w.clock()
+    w.hosts[LAB_A.to_u64()].node.probes.push(Probe { txid: 77, to, sent: now.mono - rtt })
+    on_probe_ack(mut w.hosts[LAB_A.to_u64()].node, b, 77, to, now, mut out)
+}
+
+test "traffic moves to a path only if it is a fifth faster" {
+    let l = settled_lab(51, 2)
+    let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
+    let home = l.w.hosts[LAB_B.to_u64()].endpoint
+    let other = Endpoint.v4(192, 0, 2, 9, 9)
+    // Both hosts are 20 ms from the middle.
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].rtt == 80 * MILLI
+    ack_after(mut l.w, other, 80 * MILLI)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
+    ack_after(mut l.w, other, 64 * MILLI)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
+    ack_after(mut l.w, other, 63 * MILLI)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
+}
+
+// ---- Frames ----
+
+/// How many datagrams leave at once when A sends `frame`.
+priv fn copies_sent(mut l: plexus.sim.Lab, frame: [u8]) -> u64 {
+    l.w.log_wire = true
+    let before = l.w.wire.len()
+    l.w.send_frame(LAB_A, 0, frame)
+    l.w.wire.len() - before
+}
+
+test "unknown unicast goes to bridges and broadcast to everyone" {
+    let l = settled_lab(52, 3)
+    let nobody = Mac { b: [2, 0, 0, 0, 0, 1] }
+    assert copies_sent(mut l, plexus.sim.frame_to(l, 0, nobody, 1)) == 0
+    let bridge = address_of(l.w, LAB_C)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_member(bridge, true, "", n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(SECOND)
+    assert copies_sent(mut l, plexus.sim.frame_to(l, 0, nobody, 2)) == 1
+    assert copies_sent(mut l, plexus.sim.frame_to(l, 0, Mac.BROADCAST, 3)) == 2
+    l.w.run(SECOND)
+    assert plexus.sim.got(l, 1, 2) == 0 && plexus.sim.got(l, 2, 2) == 1
+    assert plexus.sim.got(l, 1, 3) == 1 && plexus.sim.got(l, 2, 3) == 1
+}
+
+test "a broadcast from the wire goes to the TAP and nowhere else" {
+    let l = settled_lab(53, 3)
+    let m = frame_message(l.net, plexus.sim.frame_to(l, 0, Mac.BROADCAST, 1))
+    let out = hear(mut l.w, LAB_B, LAB_A, m)
+    assert out.deliveries.len() == 1
+    assert out.datagrams.is_empty()
+}
+
+// ---- Tables ----
+
+test "leaving a network forgets its members" {
+    let l = settled_lab(54, 2)
+    assert session_age(l.w, LAB_A, LAB_B) < 60
+    let now = l.w.clock()
+    l.w.hosts[LAB_A.to_u64()].node.leave(l.net, now)
+    assert slot_for(l.w, LAB_A, LAB_B) == NONE
+    assert slot_for(l.w, LAB_A, LAB_ROOT) != NONE
+    assert l.w.hosts[LAB_A.to_u64()].node.network_infos().is_empty()
+}
+
+test "a crowd of strangers cannot push out a member or a root" {
+    let l = settled_lab(55, 1)
+    // A controller answers anyone. As a member of its own network it needs A, whom it has not heard for longest.
+    let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
+    l.w.run(SECOND)
+    let n = LAB_CONTROLLER.to_u64()
+    for k in 0..MAX_PEERS + 10 {
+        let x: [u8; 32] = [0; 32]
+        std.bytes.store_u64_le_slice(mut x, 0, k + 1)
+        let got = peer_for(mut l.w.hosts[n].node, x)
+        assert got is .Some(_)
+        heard_from(mut l.w.hosts[n].node, got ?? 0, l.w.now + k)
+    }
+    assert l.w.hosts[n].node.peers.len() == MAX_PEERS
+    assert slot_for(l.w, LAB_CONTROLLER, LAB_A) != NONE
+    assert slot_for(l.w, LAB_CONTROLLER, LAB_ROOT) != NONE
+}

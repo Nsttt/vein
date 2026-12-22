@@ -303,3 +303,67 @@ test "random and mutated datagrams never crash a node" (seed: u64) {
     chatter(mut l, 0, 1, 10, 2)
     assert got(l, 1, 2) == 10 && got(l, 0, 2) == 10
 }
+
+// ---- The simulated internet itself: a wrong gateway would make every test above mean less ----
+
+/// Whether a gateway of `kind` lets in a packet from `from`, after its host spoke to 192.0.2.1:1.
+fn lets_in(kind: Nat, from: plexus.Endpoint, after: u64) -> bool {
+    let w = World.new(1)
+    let g = w.add_gateway(kind).to_u64()
+    let inside = plexus.Endpoint.v4(192, 168, 0, 10, PORT)
+    let outside = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1))
+    w.now += after
+    map_in(w, g, outside.port, from) == .Some(inside)
+}
+
+test "gateways filter as RFC 4787 names them" {
+    let same = plexus.Endpoint.v4(192, 0, 2, 1, 1)
+    let port = plexus.Endpoint.v4(192, 0, 2, 1, 2)
+    let other = plexus.Endpoint.v4(192, 0, 2, 2, 1)
+    let kinds: [Nat; 4] = [.FullCone, .AddressRestricted, .PortRestricted, .Symmetric]
+    assert [lets_in(k, same, 0) for k in kinds] == [true, true, true, true]
+    assert [lets_in(k, port, 0) for k in kinds] == [true, true, false, false]
+    assert [lets_in(k, other, 0) for k in kinds] == [true, false, false, false]
+}
+
+test "a gateway forgets a mapping after 60 idle seconds" {
+    let peer = plexus.Endpoint.v4(192, 0, 2, 1, 1)
+    for k in [Nat.FullCone, Nat.Symmetric] {
+        assert lets_in(k, peer, 60 * plexus.SECOND - 1)
+        assert !lets_in(k, peer, 60 * plexus.SECOND)
+    }
+}
+
+test "only a symmetric gateway opens a new port for each destination" {
+    for k in [Nat.FullCone, Nat.AddressRestricted, Nat.PortRestricted, Nat.Symmetric] {
+        let w = World.new(1)
+        let g = w.add_gateway(k).to_u64()
+        let inside = plexus.Endpoint.v4(192, 168, 0, 10, PORT)
+        let a = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1))
+        let b = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 2, 1))
+        assert (a != b) == (k is .Symmetric)
+        assert map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1)) == a
+    }
+}
+
+/// How many of 1000 datagrams between two hosts arrive.
+fn arriving(loss: u64, duplicate: u64) -> u64 {
+    let w = World.new(5)
+    let a = w.add_host(.None, false, plexus.MILLI)
+    let b = w.add_host(.None, false, plexus.MILLI)
+    w.loss = loss
+    w.duplicate = duplicate
+    let to = w.hosts[b.to_u64()].endpoint
+    for _k in 0..1000u64 { transmit(mut w, a, to, "none") }
+    w.run(plexus.SECOND)
+    w.delivered
+}
+
+test "loss and duplication happen as often as asked" {
+    assert arriving(0, 0) == 1000
+    assert arriving(1000, 0) == 0
+    assert arriving(0, 1000) == 2000
+    // Four standard deviations of a binomial with n = 1000 and p = 0.2 are 51.
+    let some = arriving(200, 0)
+    assert some >= 749 && some <= 851
+}
