@@ -27,7 +27,8 @@ simulator, in a browser and in the daemon (`node/`, package `plexusd`).
 
 The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, the
 construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
-preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake.
+preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake, and
+`lab/wireguard.sh` does that with a plain WireGuard peer built on these two modules (`checks/wireguard`).
 
 Timers, as in the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, retry a
 handshake every 5 s plus up to 333 ms of jitter, keepalive after 10 s of one-way traffic.

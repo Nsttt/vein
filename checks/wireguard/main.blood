@@ -1,0 +1,235 @@
+/// `wg_peer`: a userspace WireGuard peer with one TUN interface, one UDP socket and one thread.
+/// It exists to run against the Linux kernel's WireGuard. See `lab/wireguard.sh`.
+namespace wireguard_check
+
+priv const HELP: str = """
+usage: wg_peer --name IF --address IP/PREFIX --key SECRET --peer PUBLIC [options]
+
+  --psk KEY          preshared key
+  --endpoint IP:PORT where the peer is; without it, wait for the peer to speak
+  --port N           UDP port (default 51820)
+  --mtu N            interface MTU (default 1420)
+  --keepalive N      persistent keepalive, in seconds
+  --loaded           demand a cookie from every initiator
+  --ignore-cookies   throw cookie replies away
+
+Keys are base64, as `wg genkey` prints them. They are visible in the process list, so use this
+only in a lab.
+"""
+
+/// `struct ifreq`: a 16-byte name, then a union whose first 2 bytes are the flags here.
+@derive(Copy)
+@repr(C)
+pub struct TunRequest {
+    pub name: [u8; 16]
+    pub flags: u16
+    pub rest: [u8; 22]
+}
+
+/// The one C call a TUN interface needs beyond `std.os.Libc`.
+@target(os: "linux", os: "macos")
+pub shareable extern service TunSys {
+    @target(os: "linux")
+    fn ioctl_tun(fd: i32, request: u64, ...mut value: TunRequest) -> i32 fails { std.os.Errno } = "ioctl";
+}
+
+priv struct Failure {
+    message: str
+}
+
+priv struct Options {
+    name: str = ""
+    address: str = ""
+    mtu: u64 = 1420
+    port: u16 = 51820
+    key: [u8; 32] = [0; 32]
+    endpoint: Option<plexus.Endpoint> = .None
+    settings: Settings
+}
+
+priv fn read_key(text: str) -> [u8; 32] fails { Failure } {
+    let bytes: Vec<u8> = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) ?? []
+    if bytes.len() != 32 { fail Failure { message: "a key must be 32 bytes in base64" } }
+    let key: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut key, bytes)
+    key
+}
+
+priv fn read_number(text: str, max: u64) -> u64 fails { Failure } {
+    let n = std.num.parse_u64(text) ?? std.u64.MAX
+    if n > max { fail Failure { message: "\"$text\" is not a number up to $max" } }
+    n
+}
+
+priv fn read_endpoint(text: str) -> plexus.Endpoint fails { Failure } {
+    let read = try std.sys.SocketAddr.parse(text)
+    let .Ok(at) = read else { fail Failure { message: "\"$text\" is not an address and port" } }
+    match at {
+        .V4 { ip, port } => {
+            let o = ip.octets()
+            plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port)
+        }
+        .V6 { ip, port, .. } => plexus.Endpoint { ip: ip.octets(), port }
+    }
+}
+
+priv fn read_options(args: Vec<str>) -> Options fails { Failure } {
+    let o = Options { settings: Settings { peer: [0; 32] } }
+    let i: u64 = 0
+    while i < args.len() {
+        let word = args[i].clone()
+        i += 1
+        if word == "--loaded" { o.settings.loaded = true; continue }
+        if word == "--ignore-cookies" { o.settings.ignore_cookies = true; continue }
+        if i == args.len() { fail Failure { message: "$word: unknown, or needs a value\n$HELP" } }
+        let value = args[i].clone()
+        i += 1
+        match word {
+            "--name" => { o.name = value }
+            "--address" => { o.address = value }
+            "--key" => { o.key = read_key(value)? }
+            "--peer" => { o.settings.peer = read_key(value)? }
+            "--psk" => { o.settings.psk = read_key(value)? }
+            "--endpoint" => { o.endpoint = .Some(read_endpoint(value)?) }
+            "--port" => { o.port = read_number(value, 65535)?.to_u16() }
+            "--mtu" => { o.mtu = read_number(value, 1960)? }
+            "--keepalive" => { o.settings.persistent = read_number(value, 65535)? * plexus.SECOND }
+            _ => fail Failure { message: "unknown option $word\n$HELP" }
+        }
+    }
+    if o.name.is_empty() || o.name.len() > 15 || o.address.is_empty() || o.key == [0; 32] || o.settings.peer == [0; 32] {
+        fail Failure { message: HELP.clone() }
+    }
+    o
+}
+
+priv fn open_tun(name: str) -> std.os.Fd needs { std.sys.Fs, std.os.Libc, TunSys } fails { Failure } {
+    let fd = try { std.sys.Fs.open("/dev/net/tun", .ReadWrite)? } catch {
+        e => fail Failure { message: "/dev/net/tun: ${e.kind.message()}" },
+    }
+    // IFF_TUN | IFF_NO_PI: whole IP packets with nothing in front.
+    let request = TunRequest { name: [0; 16], flags: 0x1001, rest: [0; 22] }
+    for i in 0..name.len() { request.name[i] = name.byte(i) }
+    let failed: i32 = try {
+        if std.os.target() is .Linux {
+            // TUNSETIFF.
+            let _ = TunSys.ioctl_tun(std.os.Fd.borrow(fd).raw_fd(), 0x400454ca, mut request)?
+        }
+        std.os.fcntl_nonblocking(std.os.Fd.borrow(fd).raw_fd(), true)?
+        0
+    } catch { std.os.Errno { code } => code }
+    if failed != 0 {
+        std.sys.Fs.close_quiet(move fd)
+        fail Failure { message: "interface $name: ${(std.os.Errno { code: failed }).message()}" }
+    }
+    fd
+}
+
+priv fn ip(args: str) needs { std.sys.Process } fails { Failure } {
+    let cmd = std.sys.command("ip")
+    for a in args.split(" ") { std.sys.arg(mut cmd, a) }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { e => fail Failure { message: "ip: ${e.kind.message()}" } }
+    if out.status != std.sys.Exit.Code(0) { fail Failure { message: "ip $args: ${out.stderr.trim()}" } }
+}
+
+priv fn read_clock() -> plexus.Now needs { std.sys.Clock } {
+    plexus.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
+}
+
+/// Reads one packet from the interface. Zero when there is none.
+priv fn read_tun(fd: i32, mut room: [u8]) -> u64 needs { std.os.Libc } {
+    try { std.os.Libc.read(fd, mut room)?.to_u64() } catch { std.os.Errno { .. } => 0 }
+}
+
+priv fn log(began: u64, now: plexus.Now, e: Option<Event>) needs { std.sys.Stdio } {
+    let .Some(what) = e else { return }
+    if what is .Data { return }
+    let ms = (now.mono - began) / plexus.MILLI
+    let rest = ms % 1000
+    let zeros = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    std.sys.Stdio.eprintln("${ms / 1000}.$zeros$rest $what")
+}
+
+priv const BATCH: u64 = 64
+priv const TICK: u64 = 50 * plexus.MILLI
+
+priv fn serve(move o: Options) needs { std.sys.Host, std.os.Libc, TunSys, plexusd.UdpSys }
+    fails { Failure, plexusd.UdpError, std.sys.IoError, std.os.Errno } {
+    let entropy = std.sys.Random.bytes(32)?
+    let seed: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut seed, entropy)
+    std.mem.volatile_zero_slice(mut entropy)
+    let began = std.sys.Clock.now()
+    let me = plexus.noise.Keypair.from_secret(mut o.key)
+    let p = Peer.new(move me, o.settings, plexus.Drbg.new(mut seed), o.endpoint, began)
+
+    let tun = open_tun(o.name)?
+    defer std.sys.Fs.close_quiet(move tun)
+    let tun_fd = std.os.Fd.borrow(tun).raw_fd()
+    ip("link set dev ${o.name} mtu ${o.mtu} up")?
+    ip("addr add ${o.address} dev ${o.name}")?
+    let udp = plexusd.Udp.open(o.port)?
+    defer plexusd.Udp.close(move udp)
+    let poll = std.sys.Poll.open()?
+    std.sys.Poll.register(mut poll, udp.fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    std.sys.Poll.register(mut poll, tun_fd, std.sys.Token { raw: 2 }, std.sys.Interest.of(.Readable))?
+    std.sys.Stdio.eprintln("ready")
+
+    let room: [u8; 2048] = [0; 2048]
+    let packet = std.bytes.Bytes.with_capacity(2048)
+    let plain = std.bytes.Bytes.with_capacity(2048)
+    let events: Vec<std.sys.PollEvent> = []
+    while true {
+        let now = read_clock()
+        while true {
+            packet.clear()
+            let e = p.tick(now, mut packet)
+            log(began, now, e)
+            if p.at is .Some(to) && !packet.is_empty() { udp.queue(to, packet) }
+            if e is .None { break }
+        }
+        let arrived = udp.receive()
+        for i in 0..arrived {
+            packet.clear()
+            plain.clear()
+            let from = udp.source(i)
+            log(began, now, p.inbound(from, udp.datagram(i), now, mut packet, mut plain))
+            if !packet.is_empty() { udp.queue(from, packet) }
+            // A full interface queue drops the packet, as any router would.
+            if !plain.is_empty() { let _ = try std.os.Libc.write(tun_fd, plain) }
+        }
+        let taken: u64 = 0
+        while taken < BATCH {
+            let n = read_tun(tun_fd, mut room)
+            if n == 0 { break }
+            let end = padded(n)
+            for k in n..end { room[k] = 0 }
+            packet.clear()
+            p.outbound(room[0..end], now, mut packet)
+            if p.at is .Some(to) && !packet.is_empty() { udp.queue(to, packet) }
+            taken += 1
+        }
+        udp.flush()
+        if arrived == 0 && taken == 0 {
+            events.clear()
+            let _ = std.sys.Poll.wait(mut poll, mut events, .Some(TICK))?
+        }
+    }
+}
+
+/// Runs until it is killed.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, TunSys, plexusd.UdpSys } {
+        let why = try {
+            serve(read_options(std.os.args())?)?
+            ""
+        } catch {
+            Failure { message } => message
+            plexusd.UdpError { step, port, code } => (plexusd.UdpError { step, port, code }).message()
+            std.sys.IoError { kind, path } => "$path: $kind"
+            std.os.Errno { code } => "no randomness from the system: errno $code"
+        }
+        std.sys.Stdio.eprintln("wg_peer: $why")
+        1
+    }
+}
