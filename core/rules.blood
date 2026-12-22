@@ -1,0 +1,521 @@
+/// Flow rules: the text form, and matching a rule list against an Ethernet frame.
+namespace plexus.l2
+
+/// Why a rule text was refused, and on which line (from 1).
+pub struct RuleError {
+    pub line: u64
+    pub message: str
+}
+
+priv const MAX_RULES: u64 = 256
+
+priv const ARP: u16 = 0x0806
+priv const IPV4: u16 = 0x0800
+priv const IPV6: u16 = 0x86dd
+priv const VLAN: u16 = 0x8100
+
+priv const ICMP: u8 = 1
+priv const TCP: u8 = 6
+priv const UDP: u8 = 17
+priv const ICMP6: u8 = 58
+
+// ---- Text ----
+
+/// Reads one rule per line. Terms may come in any order, each at most once.
+pub fn parse_rules(text: str) -> Vec<plexus.Rule> fails { RuleError } {
+    let out: Vec<plexus.Rule> = []
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        let words = words_of(line)
+        if words.len() == 0 { continue }
+        if out.len() == MAX_RULES { fail RuleError { line: number, message: "a network has at most $MAX_RULES rules" } }
+        out.push(parse_rule(number, words)?)
+    }
+    out
+}
+
+/// The words before any `#`, split on spaces, tabs and carriage returns.
+priv fn words_of(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == '#' || c == ' ' || c == '\t' || c == '\r' {
+            if i > start { out.push(line[start..i].clone()) }
+            if c == '#' { return out }
+            start = i + 1
+        }
+    }
+    if start < line.len() { out.push(line[start..].clone()) }
+    out
+}
+
+/// A rule that matches every frame.
+priv fn blank(accept: bool) -> plexus.Rule {
+    plexus.Rule {
+        accept,
+        syn: false,
+        ethertype: .None,
+        proto: .None,
+        from: .None,
+        to: .None,
+        sport_lo: 0,
+        sport_hi: 65535,
+        dport_lo: 0,
+        dport_hi: 65535,
+    }
+}
+
+priv fn parse_rule(line: u64, words: Vec<str>) -> plexus.Rule fails { RuleError } {
+    let r = if words[0] == "accept" {
+        blank(true)
+    } else if words[0] == "drop" {
+        blank(false)
+    } else {
+        fail RuleError { line, message: "a rule starts with accept or drop, not '${words[0]}'" }
+    }
+    let sport = false
+    let dport = false
+    let i: u64 = 1
+    while i < words.len() {
+        let word: view str = words[i]
+        let takes_value = word == "ethertype" || word == "proto" || word == "from" || word == "to"
+            || word == "sport" || word == "dport"
+        if takes_value && i + 1 == words.len() { fail RuleError { line, message: "'$word' needs a value" } }
+        if ethertype_word(word) is .Some(t) {
+            if r.ethertype.is_some() { fail RuleError { line, message: "'$word' is a second frame type" } }
+            r.ethertype = .Some(t)
+        } else if proto_word(word) is .Some(p) {
+            if r.proto.is_some() { fail RuleError { line, message: "'$word' is a second protocol" } }
+            r.proto = .Some(p)
+        } else if word == "syn" {
+            if r.syn { fail RuleError { line, message: "'syn' appears twice" } }
+            r.syn = true
+        } else if word == "ethertype" {
+            let .Some(t) = hex16(words[i + 1]) else {
+                fail RuleError { line, message: "'${words[i + 1]}' is not a frame type like 0x88cc" }
+            }
+            if r.ethertype.is_some() { fail RuleError { line, message: "'ethertype' is a second frame type" } }
+            r.ethertype = .Some(t)
+        } else if word == "proto" {
+            let .Some(p) = decimal(words[i + 1], 255) else {
+                fail RuleError { line, message: "'${words[i + 1]}' is not a protocol number (0 to 255)" }
+            }
+            if r.proto.is_some() { fail RuleError { line, message: "'proto' is a second protocol" } }
+            r.proto = .Some(p.to_u8())
+        } else if word == "from" || word == "to" {
+            let .Some(c) = parse_cidr(words[i + 1]) else {
+                fail RuleError { line, message: "'${words[i + 1]}' is not an address range like 10.0.0.0/8 or fd00::/8" }
+            }
+            if (word == "from" && r.from.is_some()) || (word == "to" && r.to.is_some()) {
+                fail RuleError { line, message: "'$word' appears twice" }
+            }
+            if word == "from" { r.from = .Some(c) } else { r.to = .Some(c) }
+        } else if word == "sport" || word == "dport" {
+            let .Some((lo, hi)) = parse_ports(words[i + 1]) else {
+                fail RuleError { line, message: "'${words[i + 1]}' is not a port or a range like 8000-8080" }
+            }
+            if (word == "sport" && sport) || (word == "dport" && dport) {
+                fail RuleError { line, message: "'$word' appears twice" }
+            }
+            if word == "sport" {
+                sport = true
+                r.sport_lo = lo
+                r.sport_hi = hi
+            } else {
+                dport = true
+                r.dport_lo = lo
+                r.dport_hi = hi
+            }
+        } else {
+            fail RuleError { line, message: "'$word' is not a rule term" }
+        }
+        i += if takes_value { 2 } else { 1 }
+    }
+    if (sport || dport) && !(r.proto is .Some(TCP) | .Some(UDP)) {
+        fail RuleError { line, message: "sport and dport need tcp or udp" }
+    }
+    if contradiction(r) is .Some(why) { fail RuleError { line, message: why.clone() } }
+    r
+}
+
+/// Why `r` can never match. A drop rule that silently does nothing is worse than an error.
+priv fn contradiction(r: plexus.Rule) -> Option<str> {
+    if r.syn && (r.proto is .Some(p) && p != TCP) { return .Some("syn needs tcp") }
+    let from = family_of(r.from)
+    let to = family_of(r.to)
+    if from != 0 && to != 0 && from != to { return .Some("from and to mix IPv4 and IPv6") }
+    let .Some(t) = r.ethertype else { return .None }
+    if t != IPV4 && t != IPV6 {
+        return if r.proto.is_some() || r.syn || from != 0 || to != 0 {
+            .Some("only ipv4 and ipv6 frames have a protocol and IP addresses")
+        } else {
+            .None
+        }
+    }
+    let family: u8 = if t == IPV4 { 4 } else { 6 }
+    if (from != 0 && from != family) || (to != 0 && to != family) {
+        return .Some("the frame type and the address are of different IP versions")
+    }
+    .None
+}
+
+/// 4, 6, or 0 when there is no range.
+priv fn family_of(c: Option<plexus.Cidr>) -> u8 {
+    match c {
+        .Some(range) => if is_v4(range) { 4 } else { 6 },
+        .None => 0,
+    }
+}
+
+priv fn ethertype_word(w: str) -> Option<u16> {
+    if w == "arp" { return .Some(ARP) }
+    if w == "ipv4" { return .Some(IPV4) }
+    if w == "ipv6" { return .Some(IPV6) }
+    .None
+}
+
+priv fn proto_word(w: str) -> Option<u8> {
+    if w == "tcp" { return .Some(TCP) }
+    if w == "udp" { return .Some(UDP) }
+    if w == "icmp" { return .Some(ICMP) }
+    if w == "icmp6" { return .Some(ICMP6) }
+    .None
+}
+
+/// Plain decimal digits up to `max` (at most 65535), with no sign and no leading zero.
+priv fn decimal(w: str, max: u32) -> Option<u32> {
+    if w.len() == 0 || w.len() > 5 || (w.len() > 1 && w.byte(0) == '0') { return .None }
+    let n: u32 = 0
+    for i in 0..w.len() {
+        let c = w.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u32()
+    }
+    if n > max { .None } else { .Some(n) }
+}
+
+priv fn hex16(w: str) -> Option<u16> {
+    if w.len() != 6 || !w.starts_with("0x") { return .None }
+    let n: u16 = 0
+    for i in 2..6u64 {
+        let c = w.byte(i)
+        let digit: u8 = if c >= '0' && c <= '9' {
+            c - '0'
+        } else if c >= 'a' && c <= 'f' {
+            c - 'a' + 10
+        } else if c >= 'A' && c <= 'F' {
+            c - 'A' + 10
+        } else {
+            return .None
+        }
+        n = (n << 4) | digit.to_u16()
+    }
+    .Some(n)
+}
+
+/// A single port or an inclusive range.
+priv fn parse_ports(w: str) -> Option<(u16, u16)> {
+    let dash = w.find("-") ?? w.len()
+    let .Some(lo) = decimal(w[0..dash], 65535) else { return .None }
+    if dash == w.len() { return .Some((lo.to_u16(), lo.to_u16())) }
+    let .Some(hi) = decimal(w[dash + 1..], 65535) else { return .None }
+    if hi < lo { .None } else { .Some((lo.to_u16(), hi.to_u16())) }
+}
+
+/// An address with a prefix length, or a bare address for that one host.
+priv fn parse_cidr(w: str) -> Option<plexus.Cidr> {
+    let slash = w.find("/") ?? w.len()
+    let ip = (try std.sys.IpAddr.parse(w[0..slash])).ok()
+    let octets: [u8; 16] = [0; 16]
+    let base: u32 = 0
+    match ip {
+        .Some(.V4(a)) => {
+            octets[10] = 255
+            octets[11] = 255
+            let b = a.octets()
+            for i in 0..4u64 { octets[12 + i] = b[i] }
+            base = 96
+        },
+        .Some(.V6(a)) => octets = a.octets(),
+        .None => return .None,
+    }
+    if slash == w.len() { return .Some(plexus.Cidr { ip: octets, prefix: 128 }) }
+    let .Some(prefix) = decimal(w[slash + 1..], 128 - base) else { return .None }
+    .Some(plexus.Cidr { ip: octets, prefix: (base + prefix).to_u8() })
+}
+
+/// The rule as text. Every rule `parse_rules` can return reads back as the same rule.
+pub fn rule_text(r: plexus.Rule) -> str {
+    let s: str = if r.accept { "accept" } else { "drop" }
+    if r.ethertype is .Some(t) {
+        match t {
+            ARP => s.push(" arp"),
+            IPV4 => s.push(" ipv4"),
+            IPV6 => s.push(" ipv6"),
+            _ => {
+                s.push(" ethertype 0x")
+                for shift in [12u16, 8, 4, 0] {
+                    let d = ((t >> shift) & 15).to_u64()
+                    s.push("0123456789abcdef"[d..d + 1])
+                }
+            },
+        }
+    }
+    if r.proto is .Some(p) {
+        match p {
+            TCP => s.push(" tcp"),
+            UDP => s.push(" udp"),
+            ICMP => s.push(" icmp"),
+            ICMP6 => s.push(" icmp6"),
+            _ => s.push(" proto $p"),
+        }
+    }
+    if r.syn { s.push(" syn") }
+    if r.from is .Some(c) { s.push(" from ${cidr_text(c)}") }
+    if r.to is .Some(c) { s.push(" to ${cidr_text(c)}") }
+    push_ports(mut s, " sport ", r.sport_lo, r.sport_hi)
+    push_ports(mut s, " dport ", r.dport_lo, r.dport_hi)
+    s
+}
+
+priv fn push_ports(mut s: str, word: str, lo: u16, hi: u16) {
+    if lo == 0 && hi == 65535 { return }
+    s.push(word)
+    s.push("$lo")
+    if hi != lo { s.push("-$hi") }
+}
+
+priv fn cidr_text(c: plexus.Cidr) -> str {
+    if is_v4(c) {
+        let a = std.sys.Ipv4Addr.from_bits(std.bytes.load_u32_be(c.ip, 12))
+        return "${a.text()}/${c.prefix - 96}"
+    }
+    "${std.sys.Ipv6Addr.from_octets(c.ip).text()}/${c.prefix}"
+}
+
+/// Whether a range covers IPv4 addresses. A shorter prefix such as `::/0` is an IPv6 range.
+priv fn is_v4(c: plexus.Cidr) -> bool {
+    c.prefix >= 96 && c.prefix <= 128 && std.bytes.load_u64_be(c.ip, 0) == 0 && std.bytes.load_u32_be(c.ip, 8) == 0xffff
+}
+
+// ---- Matching ----
+
+/// Whether a header field could be read.
+@derive(Copy, Eq)
+priv enum Sight {
+    /// The packet does not have it: another protocol, or a later fragment.
+    Absent
+    /// The packet should have it but is cut short, or a fragment can rewrite it later.
+    Hidden
+    Seen
+}
+
+/// What rules look at. IPv4 addresses are held IPv4-mapped.
+@derive(Copy)
+priv struct Packet {
+    ethertype: u16
+    /// 4 or 6 when the IP header is well formed, else 0.
+    family: u8
+    from_hi: u64
+    from_lo: u64
+    to_hi: u64
+    to_lo: u64
+    has_proto: Sight
+    proto: u8
+    has_ports: Sight
+    sport: u16
+    dport: u16
+    has_flags: Sight
+    flags: u8
+}
+
+/// The frame type behind an optional 802.1Q tag, and where its payload starts. `.None` for a runt.
+priv fn ether(frame: [u8]) -> Option<(u16, u64)> {
+    if frame.len < 14 { return .None }
+    let t = std.bytes.load_u16_be(frame, 12)
+    if t != VLAN { return .Some((t, 14)) }
+    if frame.len < 18 { return .None }
+    .Some((std.bytes.load_u16_be(frame, 16), 18))
+}
+
+priv fn examine(frame: [u8]) -> Packet {
+    let p = Packet {
+        ethertype: 0,
+        family: 0,
+        from_hi: 0,
+        from_lo: 0,
+        to_hi: 0,
+        to_lo: 0,
+        has_proto: .Absent,
+        proto: 0,
+        has_ports: .Absent,
+        sport: 0,
+        dport: 0,
+        has_flags: .Absent,
+        flags: 0,
+    }
+    let .Some((ethertype, at)) = ether(frame) else { return p }
+    p.ethertype = ethertype
+    if ethertype == IPV4 {
+        examine_v4(mut p, frame, at)
+    } else if ethertype == IPV6 {
+        examine_v6(mut p, frame, at)
+    }
+    p
+}
+
+/// A header that a receiving host would refuse leaves `family` at 0.
+priv fn examine_v4(mut p: Packet, frame: [u8], at: u64) {
+    let have = frame.len - at
+    if have < 20 || frame[at] >> 4 != 4 { return }
+    let header = (frame[at] & 15).to_u64() * 4
+    let total = std.bytes.load_u16_be(frame, at + 2).to_u64()
+    if header < 20 || total < header || total > have { return }
+    p.family = 4
+    p.from_lo = 0xffff_0000_0000 | std.bytes.load_u32_be(frame, at + 12).to_u64()
+    p.to_lo = 0xffff_0000_0000 | std.bytes.load_u32_be(frame, at + 16).to_u64()
+    p.has_proto = .Seen
+    p.proto = frame[at + 9]
+    let offset = std.bytes.load_u16_be(frame, at + 6) & 0x1fff
+    examine_transport(mut p, frame, at + header, at + total, offset)
+}
+
+priv fn examine_v6(mut p: Packet, frame: [u8], start: u64) {
+    let have = frame.len - start
+    if have < 40 || frame[start] >> 4 != 6 { return }
+    let end = start + 40 + std.bytes.load_u16_be(frame, start + 4).to_u64()
+    if end > frame.len { return }
+    p.family = 6
+    p.from_hi = std.bytes.load_u64_be(frame, start + 8)
+    p.from_lo = std.bytes.load_u64_be(frame, start + 16)
+    p.to_hi = std.bytes.load_u64_be(frame, start + 24)
+    p.to_lo = std.bytes.load_u64_be(frame, start + 32)
+    let next = frame[start + 6]
+    let at = start + 40
+    let offset: u16 = 0
+    // Each header is at least 8 bytes long, so the walk ends within the frame.
+    while offset == 0 && is_extension(next) {
+        let size: u64 = if end - at < 8 {
+            std.u64.MAX
+        } else if next == 44 {
+            offset = std.bytes.load_u16_be(frame, at + 2) >> 3
+            8
+        } else if next == 51 {
+            (frame[at + 1].to_u64() + 2) * 4
+        } else {
+            (frame[at + 1].to_u64() + 1) * 8
+        }
+        if size > end - at {
+            p.has_proto = .Hidden
+            p.has_ports = .Hidden
+            p.has_flags = .Hidden
+            return
+        }
+        next = frame[at]
+        at += size
+    }
+    p.has_proto = .Seen
+    p.proto = next
+    examine_transport(mut p, frame, at, end, offset)
+}
+
+/// Hop-by-hop, routing, fragment, authentication, destination options, mobility, HIP and shim6.
+priv fn is_extension(next: u8) -> bool {
+    next == 0 || next == 43 || next == 44 || next == 51 || next == 60 || next == 135 || next == 139 || next == 140
+}
+
+/// `offset` is the fragment offset in units of 8 bytes.
+priv fn examine_transport(mut p: Packet, frame: [u8], at: u64, end: u64, offset: u16) {
+    if p.proto != TCP && p.proto != UDP { return }
+    if offset != 0 {
+        // The fragment at offset 1 covers the TCP flags and can replace the ones a rule saw (RFC 3128).
+        if offset == 1 && p.proto == TCP { p.has_flags = .Hidden }
+        return
+    }
+    let have = end - at
+    if have >= 4 {
+        p.has_ports = .Seen
+        p.sport = std.bytes.load_u16_be(frame, at)
+        p.dport = std.bytes.load_u16_be(frame, at + 2)
+    } else {
+        p.has_ports = .Hidden
+    }
+    if p.proto != TCP { return }
+    if have >= 14 {
+        p.has_flags = .Seen
+        p.flags = frame[at + 13]
+    } else {
+        p.has_flags = .Hidden
+    }
+}
+
+priv fn same_prefix(a: u64, b: u64, bits: u64) -> bool { bits == 0 || (a ^ b) >> (64 - bits) == 0 }
+
+/// An IPv4 packet is only in IPv4 ranges and an IPv6 packet only in IPv6 ranges, so a mapped
+/// address in an IPv6 header cannot pass for an IPv4 one.
+priv fn in_range(c: plexus.Cidr, family: u8, hi: u64, lo: u64) -> bool {
+    if family == 0 || c.prefix > 128 || is_v4(c) != (family == 4) { return false }
+    let bits = c.prefix.to_u64()
+    let high = std.num.min(bits, 64)
+    same_prefix(std.bytes.load_u64_be(c.ip, 0), hi, high) && same_prefix(std.bytes.load_u64_be(c.ip, 8), lo, bits - high)
+}
+
+@derive(Copy, Eq)
+priv enum Fit {
+    No
+    Yes
+    /// Every readable term matches, but the packet hides a field the rule names.
+    Unknown
+}
+
+priv fn fit(r: plexus.Rule, p: Packet) -> Fit {
+    if r.ethertype is .Some(t) && t != p.ethertype { return .No }
+    if r.from is .Some(c) && !in_range(c, p.family, p.from_hi, p.from_lo) { return .No }
+    if r.to is .Some(c) && !in_range(c, p.family, p.to_hi, p.to_lo) { return .No }
+    let answer: Fit = .Yes
+    if r.proto is .Some(want) {
+        match p.has_proto {
+            .Absent => return .No,
+            .Hidden => answer = .Unknown,
+            .Seen => if p.proto != want { return .No },
+        }
+    }
+    if r.sport_lo != 0 || r.sport_hi != 65535 || r.dport_lo != 0 || r.dport_hi != 65535 {
+        match p.has_ports {
+            .Absent => return .No,
+            .Hidden => answer = .Unknown,
+            .Seen => {
+                if p.sport < r.sport_lo || p.sport > r.sport_hi { return .No }
+                if p.dport < r.dport_lo || p.dport > r.dport_hi { return .No }
+            },
+        }
+    }
+    if r.syn {
+        match p.has_flags {
+            .Absent => return .No,
+            .Hidden => answer = .Unknown,
+            // SYN set, ACK clear.
+            .Seen => if p.flags & 0x12 != 0x02 { return .No },
+        }
+    }
+    answer
+}
+
+/// Whether the rules let `frame` through. The first match decides, and no match accepts.
+///
+/// A packet that hides a field the deciding rule names is dropped: tiny and overlapping fragments
+/// exist only to get past filters (RFC 1858, RFC 7112).
+pub fn allowed(rules: Vec<plexus.Rule>, frame: [u8]) -> bool {
+    if rules.len() == 0 { return true }
+    let p = examine(frame)
+    for r in rules {
+        match fit(r, p) {
+            .Yes => return r.accept,
+            .Unknown => return false,
+            .No => {},
+        }
+    }
+    true
+}
