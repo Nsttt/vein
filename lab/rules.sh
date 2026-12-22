@@ -17,7 +17,7 @@ pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 rules() { # TEXT MACHINE...
   printf '%s\n' "$1" >"$STATE/rules"; shift
   plexus_in ctl net rules "$NET" "$STATE/rules" >/dev/null || return 1
-  WANT=$((WANT + 1))
+  WANT=$(plexus_in ctl net list --json | jq -r ".[] | select(.id == \"$NET\") | .revision")
   for m in "$@"; do wait_for 5 has_revision "$m" "$WANT" || return 1; done
 }
 has_revision() { [ "$(network_says "$1" revision)" = "$2" ]; }
