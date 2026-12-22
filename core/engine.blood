@@ -8,6 +8,8 @@ namespace plexus
 pub const HEADROOM: u64 = 8
 /// Bytes the caller leaves free after a TAP frame, for padding.
 pub const TAILROOM: u64 = 16
+/// Hops a short datagram may take. Enough for the NATs near us, and too few to reach one near the peer.
+pub const SHORT_HOPS: u8 = 4
 
 priv const NONE: u32 = 0xffff_ffff
 // Message types the timers care about.
@@ -38,6 +40,8 @@ priv const ROOT_PROBE: u64 = 20 * SECOND
 priv const ROOT_PROBE_BUSY: u64 = 5 * SECOND
 priv const ROOT_TTL: u64 = 45 * SECOND
 priv const PUNCH_FOR: u64 = 5 * SECOND
+/// How long real probes wait after the short ones. By then the peer has our endpoints and has opened its NAT too.
+priv const PUNCH_WAIT: u64 = 600 * MILLI
 priv const PUNCH_EVERY: u64 = 250 * MILLI
 priv const HELLO_RETRY: u64 = SECOND
 priv const NET_POLL: u64 = 60 * SECOND
@@ -84,6 +88,8 @@ priv const CARD_CHECK: u64 = 200 * MILLI
 @derive(Copy)
 pub struct Datagram {
     pub to: Endpoint
+    /// Send it with a hop limit of [[SHORT_HOPS]]: it should get out of our own NAT and no further.
+    pub short: bool
     priv start: u64
     priv len: u64
 }
@@ -138,7 +144,7 @@ pub fn Outbox.datagram(o: Outbox, d: Datagram) -> [u8] from { o } { o.data.view_
 pub fn Outbox.frame(o: Outbox, d: Delivery) -> [u8] from { o } { o.frame_data.view_range(d.start, d.start + d.len) }
 
 priv fn push_datagram(mut o: Outbox, to: Endpoint, start: u64) {
-    o.datagrams.push(Datagram { to, start, len: o.data.len() - start })
+    o.datagrams.push(Datagram { to, short: false, start, len: o.data.len() - start })
 }
 
 priv fn push_frame(mut o: Outbox, net: u32, frame: [u8]) {
@@ -1041,8 +1047,9 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if n.peers[at].candidates.any({ e => !before.contains(e) }) { n.peers[at].offers = 0 }
             // A peer sends this when it has no direct path, so ours is in doubt too.
             if direct_alive(n, i, now.mono) && n.peers[at].direct_late == 0 { n.peers[at].direct_late = now.mono }
-            n.peers[at].punch_until = now.mono + PUNCH_FOR
-            n.peers[at].next_probe = now.mono
+            n.peers[at].punch_until = now.mono + PUNCH_WAIT + PUNCH_FOR
+            n.peers[at].next_probe = now.mono + PUNCH_WAIT
+            for c in 0..n.peers[at].candidates.len() { open_nat(mut n, i, n.peers[at].candidates[c], now, mut out) }
             if n.peers[at].endpoints_sent + 2 * SECOND < now.mono { offer_endpoints(mut n, i, now, mut out) }
         }
         .Whois { addr } => {
@@ -1156,6 +1163,14 @@ priv fn add_candidate(mut n: Node, i: u32, e: Endpoint) {
     let at = i.to_u64()
     if !may_probe(e) || is_overlay(n, e) || n.peers[at].candidates.len() >= MAX_CANDIDATES || n.peers[at].candidates.contains(e) { return }
     n.peers[at].candidates.push(e)
+}
+
+/// Opens our own NAT towards `to` without reaching the peer's. A probe that arrives before the peer has sent
+/// anything can cost it the port we know: Linux gives the port to the stranger.
+priv fn open_nat(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
+    let before = out.datagrams.len()
+    probe(mut n, i, to, now, mut out)
+    for d in before..out.datagrams.len() { out.datagrams[d].short = true }
 }
 
 priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {

@@ -100,6 +100,28 @@ fn check_nat_row(a: Nat) needs { std.test.Asserts } {
     }
 }
 
+/// Which packet comes first decides whether a `Claimable` gateway can be punched, so try many orders.
+fn check_claimable(other: Nat) needs { std.test.Asserts } {
+    for seed in 0..20u64 {
+        for turn in 0..2u64 {
+            let kinds: [Nat; 2] = if turn == 0 { [.Claimable, other] } else { [other, .Claimable] }
+            let l = lab(seed, kinds)
+            l.w.jitter = 20 * plexus.MILLI
+            l.w.run(5 * plexus.SECOND + seed * 37 * plexus.MILLI)
+            // Only one side starts, which is the usual case.
+            let first = frame_to(l, 0, mac_of(l, 1), 8)
+            l.w.send_frame(l.members[0], 0, first)
+            chatter(mut l, 0, 1, 25, 9)
+            let direct = path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
+            if direct != !(other is .Symmetric) { std.test.fail_msg("${kinds[0]} and ${kinds[1]}, seed $seed: direct=$direct after 5 s") }
+        }
+    }
+}
+
+test "a Linux gateway without a firewall is punched from a home router" { check_claimable(.PortRestricted) }
+test "two Linux gateways without a firewall are punched" { check_claimable(.Claimable) }
+test "a Linux gateway without a firewall relays to a symmetric NAT" { check_claimable(.Symmetric) }
+
 test "open hosts reach every NAT" { check_nat_row(.Open) }
 test "full cone hosts reach every NAT" { check_nat_row(.FullCone) }
 test "address-restricted hosts reach every NAT" { check_nat_row(.AddressRestricted) }
@@ -354,7 +376,7 @@ fn arriving(loss: u64, duplicate: u64) -> u64 {
     w.loss = loss
     w.duplicate = duplicate
     let to = w.hosts[b.to_u64()].endpoint
-    for _k in 0..1000u64 { transmit(mut w, a, to, "none") }
+    for _k in 0..1000u64 { transmit(mut w, a, to, false, "none") }
     w.run(plexus.SECOND)
     w.delivered
 }

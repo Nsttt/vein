@@ -227,7 +227,9 @@ priv fn act(
 ) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
     // First, so that no member hears of a revision a crash could take back.
     for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
-    for p in out.datagrams { udp.queue(p.to, out.datagram(p)) }
+    for p in out.datagrams {
+        if p.short { udp.send_short(p.to, out.datagram(p), plexus.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
+    }
     udp.flush()
     for f in out.deliveries {
         for p in ports { if p.net == f.net { let _ = p.tap.write(out.frame(f)) } }

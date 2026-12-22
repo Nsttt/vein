@@ -18,6 +18,9 @@ pub enum Nat {
     PortRestricted
     /// A new outside port for every destination, open only to that destination.
     Symmetric
+    /// A Linux machine that masquerades and has no firewall. It keeps source ports, but a packet from outside
+    /// that comes first claims the port for its sender, and then ours gets another one.
+    Claimable
 }
 
 priv struct Mapping {
@@ -29,11 +32,20 @@ priv struct Mapping {
     used: u64
 }
 
+@derive(Copy)
+priv struct Claim {
+    from: plexus.Endpoint
+    port: u16
+    used: u64
+}
+
 priv struct Gateway {
     outside: plexus.Endpoint
     kind: Nat
     mappings: Vec<Mapping>
     next_port: u16
+    /// Outside senders that hold a port of a `Claimable` gateway, and when each last spoke.
+    claims: Vec<Claim>
 }
 
 pub struct Host {
@@ -142,6 +154,8 @@ pub struct World {
 /// Unix time when the simulation starts: 2026-12-22.
 priv const EPOCH: u64 = 1_797_897_600_000_000_000
 priv const TICK: u64 = 100 * plexus.MILLI
+/// How long conntrack keeps a UDP flow that had no answer.
+priv const CLAIM_TTL: u64 = 30 * plexus.SECOND
 priv const MAPPING_TTL: u64 = 60 * plexus.SECOND
 priv const PORT: u16 = 9797
 
@@ -165,7 +179,7 @@ pub fn World.clock_of(w: World, host: u32) -> plexus.Now {
 pub fn World.add_gateway(mut w: World, kind: Nat) -> u32 {
     let g = w.gateways.len()
     w.gateways.push(Gateway {
-        outside: plexus.Endpoint.v4(203, 0, 113, (g + 1).to_u8(), 0), kind, mappings: [], next_port: 40000,
+        outside: plexus.Endpoint.v4(203, 0, 113, (g + 1).to_u8(), 0), kind, mappings: [], next_port: 40000, claims: [],
     })
     g.to_u32()
 }
@@ -291,7 +305,7 @@ priv fn take_out(mut w: World, host: u32) -> plexus.Outbox {
 
 priv fn absorb(mut w: World, host: u32, move out: plexus.Outbox) {
     let i = host.to_u64()
-    for d in out.datagrams { transmit(mut w, host, d.to, out.datagram(d)) }
+    for d in out.datagrams { transmit(mut w, host, d.to, d.short, out.datagram(d)) }
     for d in out.deliveries {
         w.arrivals.push(Arrival { at: w.now, host, net: d.net, frame: out.frame(d).to_vec() })
     }
@@ -302,7 +316,7 @@ priv fn absorb(mut w: World, host: u32, move out: plexus.Outbox) {
 
 priv fn chance(mut w: World, per_mille: u64) -> bool { per_mille > 0 && w.random.below(1000) < per_mille }
 
-priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, bytes: [u8]) {
+priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, short: bool, bytes: [u8]) {
     let i = host.to_u64()
     if !w.hosts[i].online { return }
     w.hosts[i].sent += 1
@@ -321,6 +335,8 @@ priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, bytes: [u8]) {
             from = map_out(mut w, g.to_u64(), from, to)
         }
     } else if to.ip[12] == 192 && to.ip[13] == 168 { return }
+    // It has passed our gateway, which is all it was for.
+    if short && lan is .None { return }
     if lan is .None && nearest(w, to) is .Some(t) { delay += w.hosts[t.to_u64()].delay }
     if chance(mut w, w.loss) {
         w.lost += 1
@@ -348,7 +364,8 @@ priv fn launch(mut w: World, move f: Flight) {
 
 priv fn map_out(mut w: World, g: u64, inside: plexus.Endpoint, to: plexus.Endpoint) -> plexus.Endpoint {
     let now = w.now
-    let symmetric = w.gateways[g].kind is .Symmetric
+    let claimable = w.gateways[g].kind is .Claimable
+    let symmetric = claimable || w.gateways[g].kind is .Symmetric
     let old: u64 = 0
     while old < w.gateways[g].mappings.len() {
         if w.gateways[g].mappings[old].used + MAPPING_TTL > now { old += 1 } else { let _ = try w.gateways[g].mappings.swap_remove(old) }
@@ -356,7 +373,9 @@ priv fn map_out(mut w: World, g: u64, inside: plexus.Endpoint, to: plexus.Endpoi
     let found = w.gateways[g].mappings.find_index({ m => m.inside == inside && (!symmetric || m.remote == .Some(to)) })
     let k = if found is .Some(k) { k } else {
         let port = w.gateways[g].next_port
-        w.gateways[g].next_port = if port > 60000 { 40000 } else { port + 7 }
+        let kept = claimable && !w.gateways[g].claims.any({ c => c.from == to && c.port == inside.port && c.used + CLAIM_TTL > now })
+            && !w.gateways[g].mappings.any({ m => m.remote == .Some(to) && m.port == inside.port })
+        if kept { port = inside.port } else { w.gateways[g].next_port = if port > 60000 { 40000 } else { port + 7 } }
         w.gateways[g].mappings.push(Mapping {
             inside, remote: if symmetric { .Some(to) } else { .None }, port, contacts: [], used: now,
         })
@@ -374,11 +393,25 @@ priv fn map_in(w: World, g: u64, port: u16, from: plexus.Endpoint) -> Option<ple
         let admitted = match w.gateways[g].kind {
             .Open | .FullCone => true
             .AddressRestricted => m.contacts.any({ c => c.ip == from.ip })
-            .PortRestricted | .Symmetric => m.contacts.contains(from)
+            .PortRestricted | .Symmetric | .Claimable => m.contacts.contains(from)
         }
+        // Flows to different places share a port here, so a miss may be followed by a hit.
+        if !admitted && w.gateways[g].kind is .Claimable { continue }
         return if admitted { .Some(m.inside) } else { .None }
     }
     .None
+}
+
+/// A stray packet at a `Claimable` gateway takes the port it was sent to.
+priv fn claim_port(mut w: World, from: plexus.Endpoint, to: plexus.Endpoint) {
+    let now = w.now
+    for g in 0..w.gateways.len() {
+        if w.gateways[g].outside.ip != to.ip || !(w.gateways[g].kind is .Claimable) { continue }
+        let held = w.gateways[g].claims.find_index({ c => c.from == from && c.port == to.port })
+        if held is .Some(k) { w.gateways[g].claims[k].used = now } else {
+            w.gateways[g].claims.push(Claim { from, port: to.port, used: now })
+        }
+    }
 }
 
 priv fn host_at(w: World, e: plexus.Endpoint, gateway: Option<u32>) -> Option<u32> {
@@ -455,6 +488,7 @@ priv fn land(mut w: World) {
     if move last is .Some(f) {
         // A gateway decides when the packet arrives, not when it was sent.
         let target = resolve(w, f.from, f.to, f.lan)
+        if target is .None { claim_port(mut w, f.from, f.to) }
         let .Some(host) = target else { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {

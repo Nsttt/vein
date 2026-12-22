@@ -86,7 +86,10 @@ it has not heard from for 45 s.
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a root sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
-roots, and its local addresses), then both PROBE every candidate directly. A PROBE_ACK from an endpoint
+roots, and its local addresses). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
+limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts to PROBE every candidate for real.
+The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
+arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
 proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
 the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.

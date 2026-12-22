@@ -194,3 +194,24 @@ test "Udp raises both socket buffers to what the system allows" {
         }
     }
 }
+
+test "a short datagram reaches this machine, and the next one has its usual hop limit" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        a.send_short(plexus.Endpoint.v4(127, 0, 0, 1, b.local_port()), "short", 4)
+        a.queue(plexus.Endpoint.v4(127, 0, 0, 1, b.local_port()), "usual")
+        a.flush()
+        let seen: Vec<str> = []
+        for _i in 0..200u64 {
+            for k in 0..b.receive() { seen.push(std.bytes.to_str(b.datagram(k))?) }
+            if seen.contains("usual") { break }
+            std.sys.Clock.sleep(std.time.millis(5))
+        }
+        // macOS cannot limit the hops of an IPv4 packet from an IPv6 socket, so there it is not sent.
+        assert seen == (if std.os.target() is .Linux { ["short", "usual"] } else { ["usual"] })
+        assert a.dropped() == 0
+    }
+}

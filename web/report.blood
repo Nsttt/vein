@@ -52,6 +52,7 @@ priv fn nat_name(n: plexus.sim.Nat) -> str {
         .AddressRestricted => "address"
         .PortRestricted => "port"
         .Symmetric => "symmetric"
+        .Claimable => "Linux without a firewall"
     }
 }
 

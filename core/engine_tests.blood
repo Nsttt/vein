@@ -19,7 +19,7 @@ priv fn settled_lab(seed: u64, count: u64) -> plexus.sim.Lab {
             let f = plexus.sim.frame_to(l, a, plexus.sim.mac_of(l, b), 200)
             l.w.send_frame(l.members[a], 0, f)
             l.w.run(200 * MILLI)
-            plexus.sim.chatter(mut l, a, b, 3, 200)
+            plexus.sim.chatter(mut l, a, b, 10, 200)
         }
     }
     l

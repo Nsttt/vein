@@ -262,6 +262,27 @@ pub fn Udp.queue(mut u: Udp, to: plexus.Endpoint, packet: [u8]) needs { std.os.L
     u.queued = i + 1
 }
 
+/// Sends `packet` at once, with a limit on the hops it may take. Rare, so it costs a few system calls.
+/// Without the limit it would do harm, so if the limit cannot be set it is not sent.
+pub fn Udp.send_short(mut u: Udp, to: plexus.Endpoint, packet: [u8], hops: u8) needs { std.os.Libc } {
+    if !set_hops(u, hops.to_i32()) { let _ = set_hops(u, DEFAULT_HOPS); return }
+    let sent = try std.os.send_to(u.fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port), packet)
+    if sent is .Err(e) { drop_packets(mut u, 1, e.code) }
+    let _ = set_hops(u, DEFAULT_HOPS)
+}
+
+priv const DEFAULT_HOPS: i32 = 64
+
+/// The socket is IPv6, and takes the IPv4 setting for its IPv4 packets.
+priv fn set_hops(u: Udp, hops: i32) -> bool needs { std.os.Libc } {
+    let linux = std.os.target() is .Linux
+    let raw = u.fd()
+    let value = std.os.SockOpt { value: hops }
+    // IP_TTL in IPPROTO_IP, then IPV6_UNICAST_HOPS in IPPROTO_IPV6.
+    (try std.os.Libc.setsockopt(raw, 0, if linux { 2 } else { 4 }, value, 4)) is .Ok
+        && (try std.os.Libc.setsockopt(raw, 41, if linux { 16 } else { 4 }, value, 4)) is .Ok
+}
+
 priv fn drop_packets(mut u: Udp, count: u64, code: i32) {
     u.dropped = u.dropped.wrapping_add(count)
     u.last_errno = code
