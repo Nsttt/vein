@@ -1,0 +1,329 @@
+/// The browser demo: the simulated internet of `plexus.sim`, with real nodes, behind a small set of calls.
+///
+/// Each machine gets a tiny IP stack that asks for MACs with ARP and answers pings, because the engine
+/// carries Ethernet frames and there is no operating system here to make any.
+namespace plexusweb
+
+/// Host numbers of the two machines every demo has.
+pub const ROOT: u32 = 0
+pub const CONTROLLER: u32 = 1
+/// Machines a demo may hold, counting removed ones.
+pub const MAX_HOSTS: u64 = 40
+pub const NOBODY: u32 = 0xffff_ffff
+
+/// How finely time moves, which is also the error on a measured round trip.
+priv const SLICE: u64 = 250_000
+priv const PING_WAIT: u64 = 3 * plexus.SECOND
+
+priv struct Machine {
+    name: str
+    nat: plexus.sim.Nat
+    /// Delay without the visitor's extra.
+    delay: u64
+    joined: bool
+    gone: bool
+}
+
+@derive(Copy, Eq)
+priv enum Stage {
+    /// Waiting for a MAC.
+    Asking
+    Sent
+    Done
+}
+
+@derive(Copy)
+priv struct Ping {
+    id: u32
+    from: u32
+    to: u32
+    at: u64
+    stage: Stage
+}
+
+/// How a ping ended.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    Answered
+    /// Nothing came back in three seconds.
+    Silent
+    /// The sender is not on the network.
+    OffNetwork
+    /// The sender's member list has nobody with that address.
+    NoSuchMember
+}
+
+@derive(Copy)
+pub struct Outcome {
+    pub id: u32
+    pub from: u32
+    pub to: u32
+    pub at: u64
+    pub verdict: Verdict
+    pub rtt: u64
+    pub direct: bool
+}
+
+pub struct Demo {
+    pub w: plexus.sim.World
+    pub net: plexus.NetId
+    priv machines: Vec<Machine>
+    priv pings: Vec<Ping>
+    pub outcomes: Vec<Outcome>
+    /// The last round trip measured from one machine to another.
+    priv trips: Vec<(u32, u32, u64)>
+    priv last_ping: u32
+    priv extra: u64
+}
+
+/// A root, a controller with one network, and nobody else yet.
+pub fn Demo.new(seed: u64) -> Demo {
+    let w = plexus.sim.World.new(seed)
+    w.log_hops = true
+    let _ = w.add_host(.None, true, 12 * plexus.MILLI)
+    let _ = w.add_host(.None, false, 18 * plexus.MILLI)
+    w.introduce(CONTROLLER, ROOT)
+    let now = w.clock()
+    // 10.77.0.0/24. It cannot fail: the settings are constants and the node hosts nothing yet.
+    let net = w.hosts[CONTROLLER.to_u64()].node.host("demo", 0x0a4d_0000, 24, true, now) ?? plexus.NetId { controller: plexus.Addr { b: [0; 10] }, number: 0 }
+    Demo {
+        w: move w, net, pings: [], outcomes: [], trips: [], last_ping: 0, extra: 0,
+        machines: [
+            Machine { name: "Root", nat: .Open, delay: 12 * plexus.MILLI, joined: false, gone: false },
+            Machine { name: "Controller", nat: .Open, delay: 18 * plexus.MILLI, joined: false, gone: false },
+        ],
+    }
+}
+
+/// Whether `h` is a machine that was added and not removed.
+priv fn is_machine(d: Demo, h: u32) -> bool {
+    h > CONTROLLER && h.to_u64() < d.machines.len() && !d.machines[h.to_u64()].gone
+}
+
+/// Adds a machine behind its own gateway of kind `nat`. It knows the root and is on no network.
+pub fn Demo.add(mut d: Demo, nat: plexus.sim.Nat, delay: u64, name: str) -> Option<u32> {
+    if d.machines.len() >= MAX_HOSTS { return .None }
+    let gateway: Option<u32> = if nat is .Open { .None } else { .Some(d.w.add_gateway(nat)) }
+    let h = d.w.add_host(gateway, false, delay + d.extra)
+    d.w.introduce(h, ROOT)
+    d.machines.push(Machine { name: name.clone(), nat, delay, joined: false, gone: false })
+    .Some(h)
+}
+
+/// The machine asks to join the network.
+pub fn Demo.join(mut d: Demo, h: u32) -> bool {
+    if !is_machine(d, h) { return false }
+    let _ = d.w.hosts[h.to_u64()].node.join(d.net)
+    d.machines[h.to_u64()].joined = true
+    true
+}
+
+/// The controller lets `h` in. Fails when it never asked.
+pub fn Demo.allow(mut d: Demo, h: u32) -> bool {
+    if !is_machine(d, h) { return false }
+    let who = d.w.hosts[h.to_u64()].node.address()
+    let wall = d.w.clock().wall
+    let done = set_seat(mut d.w.hosts[CONTROLLER.to_u64()].node, who, true, wall)
+    if done { announce(mut d) }
+    done
+}
+
+/// The controller takes `h` off the member list and tells everyone.
+pub fn Demo.deny(mut d: Demo, h: u32) -> bool {
+    if !is_machine(d, h) { return false }
+    let who = d.w.hosts[h.to_u64()].node.address()
+    let wall = d.w.clock().wall
+    let done = set_seat(mut d.w.hosts[CONTROLLER.to_u64()].node, who, false, wall)
+    if done { announce(mut d) }
+    done
+}
+
+priv fn set_seat(mut n: plexus.Node, who: plexus.Addr, allowed: bool, wall: u64) -> bool {
+    if allowed { return (try n.hosted[0].authorize(who, 0, n.identity, wall)) is .Ok }
+    (try n.hosted[0].deauthorize(who, n.identity, wall)) is .Ok
+}
+
+priv fn announce(mut d: Demo) {
+    d.w.with_node(CONTROLLER) { mut n, now, mut out => n.announce(0, now, mut out) }
+}
+
+/// Takes the machine away for good: off the list, then unplugged.
+pub fn Demo.remove(mut d: Demo, h: u32) -> bool {
+    if !is_machine(d, h) { return false }
+    let _ = d.deny(h)
+    d.w.hosts[h.to_u64()].online = false
+    d.machines[h.to_u64()].gone = true
+    true
+}
+
+/// Switches any host on or off, the root and the controller included.
+pub fn Demo.power(mut d: Demo, h: u32, on: bool) -> bool {
+    if h > CONTROLLER && !is_machine(d, h) { return false }
+    d.w.hosts[h.to_u64()].online = on
+    true
+}
+
+/// Whether the controller admits anyone who asks.
+pub fn Demo.admit_all(mut d: Demo, on: bool) { d.w.hosts[CONTROLLER.to_u64()].node.hosted[0].open = on }
+
+/// Loss out of a thousand, and delay added to every packet on the internet.
+pub fn Demo.weather(mut d: Demo, loss: u64, extra: u64, jitter: u64) {
+    d.w.loss = std.num.min(loss, 1000)
+    d.w.jitter = jitter
+    d.extra = extra
+    // A packet pays the delay of both ends, so each end takes half.
+    for i in 0..d.machines.len() { d.w.hosts[i].delay = d.machines[i].delay + extra / 2 }
+}
+
+/// Moves time forward by `span` nanoseconds.
+pub fn Demo.step(mut d: Demo, span: u64) {
+    let left = span
+    while left > 0 {
+        let slice = std.num.min(left, SLICE)
+        d.w.run(slice)
+        left -= slice
+        serve(mut d)
+    }
+    for i in 0..d.pings.len() {
+        if d.pings[i].at + PING_WAIT > d.w.now { continue }
+        settle(mut d, i, .Silent)
+    }
+    d.pings.retain({ p => !(p.stage is .Done) })
+}
+
+// ---- The tiny IP stack ----
+
+priv fn applicant(d: Demo, h: u32) -> Option<u64> {
+    let who = d.w.hosts[h.to_u64()].node.address()
+    d.w.hosts[CONTROLLER.to_u64()].node.hosted[0].applicants.find_index({ a => a.addr == who })
+}
+
+/// The address the controller gave `h`, or 0. It keeps it while it is off the list.
+pub fn Demo.address_of(d: Demo, h: u32) -> u32 {
+    let .Some(i) = applicant(d, h) else { return 0 }
+    d.w.hosts[CONTROLLER.to_u64()].node.hosted[0].applicants[i].v4
+}
+
+priv fn on_network(d: Demo, h: u32) -> bool { d.w.hosts[h.to_u64()].node.config(0) is .Some(_) }
+
+priv fn mac_of(d: Demo, h: u32) -> plexus.Mac { d.net.mac(d.w.hosts[h.to_u64()].node.address()) }
+
+priv fn is_direct(d: Demo, from: u32, to: u32) -> bool {
+    let who = d.w.hosts[to.to_u64()].node.address()
+    for p in d.w.hosts[from.to_u64()].node.peer_infos(d.w.clock()) {
+        if p.addr == .Some(who) { return p.path is .Some(plexus.Route.Direct(_)) }
+    }
+    false
+}
+
+/// Pings `to` from `from`, both by the addresses the controller gave them. The result goes to `outcomes`.
+pub fn Demo.ping(mut d: Demo, from: u32, to: u32) -> u32 {
+    if from == to || !is_machine(d, from) || !is_machine(d, to) { return 0 }
+    let target = d.address_of(to)
+    if target == 0 { return 0 }
+    d.last_ping += 1
+    let id = d.last_ping
+    d.pings.push(Ping { id, from, to, at: d.w.now, stage: .Asking })
+    let at = d.pings.len() - 1
+    if !on_network(d, from) { settle(mut d, at, .OffNetwork); return id }
+    let ask = arp_request(mac_of(d, from), d.address_of(from), target)
+    d.w.send_frame(from, 0, ask)
+    serve(mut d)
+    // The switch answers ARP by itself for every member, so no answer now means there is none.
+    if d.pings[at].stage is .Asking { settle(mut d, at, .NoSuchMember) }
+    id
+}
+
+priv fn settle(mut d: Demo, at: u64, verdict: Verdict) {
+    let p = d.pings[at]
+    if p.stage is .Done { return }
+    d.pings[at].stage = .Done
+    let rtt = if verdict is .Answered { d.w.now - p.at } else { 0 }
+    let direct = is_direct(d, p.from, p.to)
+    d.outcomes.push(Outcome { id: p.id, from: p.from, to: p.to, at: d.w.now, verdict, rtt, direct })
+    if verdict is .Answered {
+        d.trips.retain({ t => t.0 != p.from || t.1 != p.to })
+        d.trips.push((p.from, p.to, rtt))
+    }
+}
+
+/// Handles the frames that came out of the switches.
+priv fn serve(mut d: Demo) {
+    while !d.w.arrivals.is_empty() {
+        let batch = std.mem.take(mut d.w.arrivals)
+        for a in batch { on_frame(mut d, a.host, a.frame) }
+    }
+}
+
+priv fn on_frame(mut d: Demo, h: u32, f: [u8]) {
+    if f.len < 42 { return }
+    let kind = std.bytes.load_u16_be(f, 12)
+    if kind == 0x0806 && std.bytes.load_u16_be(f, 20) == 2 {
+        // An ARP answer: whoever waited for this address can send now.
+        let ip = std.bytes.load_u32_be(f, 28)
+        let mac = plexus.Mac { b: [f[22], f[23], f[24], f[25], f[26], f[27]] }
+        for i in 0..d.pings.len() {
+            let p = d.pings[i]
+            if p.from != h || !(p.stage is .Asking) || d.address_of(p.to) != ip { continue }
+            d.pings[i].stage = .Sent
+            let echo = echo_frame(mac_of(d, h), mac, d.address_of(h), ip, 8, p.id)
+            d.w.send_frame(h, 0, echo)
+        }
+        return
+    }
+    if kind != 0x0800 || f[14] != 0x45 || f[23] != 1 || std.bytes.load_u32_be(f, 30) != d.address_of(h) { return }
+    let id = std.bytes.load_u32_be(f, 38)
+    if f[34] == 8 {
+        let to = plexus.Mac { b: [f[6], f[7], f[8], f[9], f[10], f[11]] }
+        let echo = echo_frame(mac_of(d, h), to, d.address_of(h), std.bytes.load_u32_be(f, 26), 0, id)
+        d.w.send_frame(h, 0, echo)
+    } else if f[34] == 0 {
+        if d.pings.find_index({ p => p.id == id && p.from == h && p.stage is .Sent }) is .Some(i) { settle(mut d, i, .Answered) }
+    }
+}
+
+pub fn arp_request(mac: plexus.Mac, ip: u32, target: u32) -> Vec<u8> {
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(plexus.Mac.BROADCAST.b)
+    f.push_bytes(mac.b)
+    f.push_u16_be(0x0806)
+    f.push_bytes(b"\x00\x01\x08\x00\x06\x04\x00\x01")
+    f.push_bytes(mac.b)
+    f.push_u32_be(ip)
+    f.push_bytes(b"\x00\x00\x00\x00\x00\x00")
+    f.push_u32_be(target)
+    std.bytes.Bytes.into_vec(move f)
+}
+
+/// An IPv4 ping (`kind` 8) or its answer (0), with 56 bytes of data as `ping` sends.
+pub fn echo_frame(mac: plexus.Mac, to: plexus.Mac, ip: u32, target: u32, kind: u8, id: u32) -> Vec<u8> {
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(to.b)
+    f.push_bytes(mac.b)
+    f.push_u16_be(0x0800)
+    f.push_bytes(b"\x45\x00\x00\x54\x00\x00\x40\x00\x40\x01\x00\x00")
+    f.push_u32_be(ip)
+    f.push_u32_be(target)
+    f.push_byte(kind)
+    f.push_byte(0)
+    f.push_u16_be(0)
+    f.push_u32_be(id)
+    let word: view str = "hello from plexus, over a simulated internet. 0123456789"
+    f.push_str(word)
+    let out = std.bytes.Bytes.into_vec(move f)
+    let head = checksum(out.view_of()[14..34])
+    out[24] = (head >> 8).to_u8()
+    out[25] = (head & 255).to_u8()
+    let body = checksum(out.view_of()[34..])
+    out[36] = (body >> 8).to_u8()
+    out[37] = (body & 255).to_u8()
+    out
+}
+
+/// The internet checksum (RFC 1071) of an even number of bytes.
+priv fn checksum(b: [u8]) -> u32 {
+    let sum: u32 = 0
+    for i in 0..b.len / 2 { sum += std.bytes.load_u16_be(b, i * 2).to_u32() }
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    ~sum & 0xffff
+}
