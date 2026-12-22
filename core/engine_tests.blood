@@ -41,7 +41,8 @@ priv fn hear(mut w: plexus.sim.World, host: u32, from: u32, plain: [u8]) -> Outb
     let route = Route.Direct(w.hosts[from.to_u64()].endpoint)
     let now = w.clock()
     if read_message(plain) is .Some(m) {
-        on_message(mut w.hosts[host.to_u64()].node, i, route, m, now, mut out)
+        let slot = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
+        on_message(mut w.hosts[host.to_u64()].node, i, slot, route, m, now, mut out)
     } else { std.test.fail_msg("the message does not decode") }
     out
 }
@@ -53,7 +54,7 @@ priv fn frame_message(net: NetId, frame: [u8]) -> std.bytes.Bytes {
     m
 }
 
-priv fn config_of(w: plexus.sim.World, host: u32) -> NetConfig needs { std.test.Asserts } {
+priv fn config_at(w: plexus.sim.World, host: u32) -> NetConfig needs { std.test.Asserts } {
     let c = w.hosts[host.to_u64()].node.config(0)
     if c is .None { std.test.fail_msg("host ${host} has no config") }
     c ?? bare_config()
@@ -85,14 +86,14 @@ test "a removed member cannot speak from the seat it had" {
     let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
     l.w.run(5 * SECOND)
     plexus.sim.chatter(mut l, 0, 1, 3, 200)
-    assert config_of(l.w, LAB_B).members[0].key == l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    assert config_at(l.w, LAB_B).members[0].key == l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
     let gone = address_of(l.w, LAB_CONTROLLER)
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
         let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall)
         n.announce(0, now, mut out)
     }
     l.w.run(2 * SECOND)
-    assert config_of(l.w, LAB_B).members[0].key == l.w.hosts[LAB_A.to_u64()].node.identity.public
+    assert config_at(l.w, LAB_B).members[0].key == l.w.hosts[LAB_A.to_u64()].node.identity.public
     let m = frame_message(l.net, plexus.sim.frame_to(l, 0, plexus.sim.mac_of(l, 1), 1))
     assert hear(mut l.w, LAB_B, LAB_A, m).deliveries.len() == 1
     assert hear(mut l.w, LAB_B, LAB_CONTROLLER, m).deliveries.is_empty()
@@ -141,7 +142,7 @@ priv fn lone_node(tag: u8, is_root: bool, now: Now) -> Node {
 }
 
 /// Gives every datagram in `out` to `to`, and returns its answers.
-priv fn carry(out: Outbox, mut to: Node, from: Endpoint, now: Now) -> Outbox {
+priv fn hand_over(out: Outbox, mut to: Node, from: Endpoint, now: Now) -> Outbox {
     let answers = Outbox.new()
     for d in out.datagrams { to.on_datagram(from, out.datagram(d), now, mut answers) }
     answers
@@ -157,22 +158,26 @@ test "a card must vouch for the key of the session it comes in" {
     liar.add_root(root.identity.public, at_root)
     let first = Outbox.new()
     liar.tick(now, mut first)
-    let answer = carry(first, mut root, at_liar, now)
+    let answer = hand_over(first, mut root, at_liar, now)
     // The liar's own HELLO never arrives. It sends the victim's card, which anyone can get with WHOIS.
-    let own = carry(answer, mut liar, at_root, now)
+    let own = hand_over(answer, mut liar, at_root, now)
     assert own.datagrams.len() >= 1
     let lie = Outbox.new()
     let m = std.bytes.Bytes.new()
     put_hello(mut m, false, victim.identity.card())
     send_plain(mut liar, 0, m, now, mut lie)
-    let _ = carry(lie, mut root, at_liar, now)
+    let _ = hand_over(lie, mut root, at_liar, now)
     assert root.by_addr.get_cloned(victim.address()) is .None
-    // Its own card in the same session is fine.
-    let _ = carry(own, mut root, at_liar, now)
+    // Its own card in the same session is fine, once the pause after a bad card is over.
+    let later = Now { mono: now.mono + CARD_CHECK + SECOND, wall: now.wall + CARD_CHECK + SECOND }
+    let _ = hand_over(own, mut root, at_liar, later)
     assert root.by_addr.get_cloned(liar.address()) is .Some(_)
 }
 
 // ---- Configs ----
+
+/// Above any revision the lab reaches: revisions follow the clock, in Unix milliseconds.
+priv const FUTURE: u64 = 9_000_000_000_000
 
 test "only the controller says who is in a network" {
     let l = settled_lab(35, 2)
@@ -189,10 +194,10 @@ test "only the controller says who is in a network" {
 test "nobody but the controller can feed a config download" {
     let l = settled_lab(36, 2)
     let status = std.bytes.Bytes.new()
-    put_net_status(mut status, l.net, .Ok, 99, 100, [7; 32])
+    put_net_status(mut status, l.net, .Ok, FUTURE, 100, [7; 32])
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, status).datagrams.len() == 1
     let chunk = std.bytes.Bytes.new()
-    put_net_chunk(mut chunk, l.net, 99, 0, [0u8; 100])
+    put_net_chunk(mut chunk, l.net, FUTURE, 0, [0u8; 100])
     // A wrong chunk would spoil the download, and the next one, for as long as the liar likes.
     let _ = hear(mut l.w, LAB_A, LAB_B, chunk)
     assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() == 1
@@ -204,26 +209,27 @@ test "nobody but the controller can feed a config download" {
 test "an old config cannot replace a newer one" {
     let l = settled_lab(37, 2)
     let old = l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []
-    let revision = config_of(l.w, LAB_A).revision
+    let revision = config_at(l.w, LAB_A).revision
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
         let _ = try n.hosted[0].set_rules([], n.identity, now.wall)
         n.announce(0, now, mut out)
     }
     l.w.run(SECOND)
-    assert config_of(l.w, LAB_A).revision == revision + 1
+    let newer = config_at(l.w, LAB_A).revision
+    assert newer > revision
     let controller = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
     let out = Outbox.new()
     // It is genuine: a fresh node takes it.
     assert (try open_config(old, controller)).is_ok()
     assert !l.w.hosts[LAB_A.to_u64()].node.restore(old, controller, l.w.clock(), mut out)
-    assert config_of(l.w, LAB_A).revision == revision + 1
+    assert config_at(l.w, LAB_A).revision == newer
 }
 
 test "the revision in force is not fetched again" {
     let l = settled_lab(38, 1)
     let h = LAB_CONTROLLER.to_u64()
     let revision = l.w.hosts[h].node.hosted[0].revision
-    assert config_of(l.w, LAB_A).revision == revision
+    assert config_at(l.w, LAB_A).revision == revision
     let size = l.w.hosts[h].node.hosted[0].signed.len().to_u32()
     for step in 0..2u64 {
         let m = std.bytes.Bytes.new()
@@ -232,7 +238,7 @@ test "the revision in force is not fetched again" {
     }
 }
 
-/// Offers `c`, signed by the controller, to A as revision 9 of the lab's network, in one status and its chunks.
+/// Offers `c`, signed by the controller, to A as revision FUTURE of the lab's network, in one status and its chunks.
 /// Returns whether A put it in force.
 priv fn takes_offer(mut l: plexus.sim.Lab, c: NetConfig, spoil_hash: bool) -> bool needs { std.test.Asserts } {
     let signed = c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
@@ -240,24 +246,24 @@ priv fn takes_offer(mut l: plexus.sim.Lab, c: NetConfig, spoil_hash: bool) -> bo
     let hash = config_hash(signed)
     if spoil_hash { hash[31] ^= 1 }
     let status = std.bytes.Bytes.new()
-    put_net_status(mut status, l.net, .Ok, 9, signed.len().to_u32(), hash)
+    put_net_status(mut status, l.net, .Ok, FUTURE, signed.len().to_u32(), hash)
     let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, status)
     let chunk = std.bytes.Bytes.new()
-    put_net_chunk(mut chunk, l.net, 9, 0, signed)
+    put_net_chunk(mut chunk, l.net, FUTURE, 0, signed)
     hear(mut l.w, LAB_A, LAB_CONTROLLER, chunk).events.contains(Event.NetworkUp(l.net))
 }
 
 test "a downloaded config must be the one that was announced" {
     let l = settled_lab(39, 1)
-    let good = NetConfig { revision: 9, ..config_of(l.w, LAB_A) }
+    let good = NetConfig { revision: FUTURE, ..config_at(l.w, LAB_A) }
     let other = NetId { controller: l.net.controller, number: l.net.number + 1 }
     // One key signs all networks of a controller, so the signature does not tell them apart.
     assert !takes_offer(mut l, NetConfig { id: other, ..good.clone() }, false)
-    assert !takes_offer(mut l, NetConfig { revision: 10, ..good.clone() }, false)
+    assert !takes_offer(mut l, NetConfig { revision: FUTURE + 1, ..good.clone() }, false)
     assert !takes_offer(mut l, good, true)
-    assert config_of(l.w, LAB_A).revision < 9
+    assert config_at(l.w, LAB_A).revision < FUTURE
     assert takes_offer(mut l, good, false)
-    assert config_of(l.w, LAB_A).revision == 9
+    assert config_at(l.w, LAB_A).revision == FUTURE
 }
 
 test "the member list goes to members only" {
@@ -461,18 +467,18 @@ test "a loaded node asks for a cookie, and the sender returns with it at once" {
     load_up(mut root, now)?
     let first = Outbox.new()
     client.tick(now, mut first)
-    let cookie = carry(first, mut root, at_client, now)
+    let cookie = hand_over(first, mut root, at_client, now)
     assert cookie.datagrams.len() == 1
     assert cookie.datagram(cookie.datagrams[0]).len == plexus.noise.COOKIE_LEN
-    let _ = carry(cookie, mut client, at_root, now)
+    let _ = hand_over(cookie, mut client, at_root, now)
     let later = Now { mono: now.mono + 100 * MILLI, wall: now.wall + 100 * MILLI }
     let second = Outbox.new()
     client.tick(later, mut second)
     assert second.datagrams.len() == 1
     // The cookie is bound to the address it was sent to.
-    let stolen = carry(second, mut root, Endpoint.v4(192, 0, 2, 3, 2), later)
+    let stolen = hand_over(second, mut root, Endpoint.v4(192, 0, 2, 3, 2), later)
     assert stolen.datagram(stolen.datagrams[0]).len == plexus.noise.COOKIE_LEN
-    let response = carry(second, mut root, at_client, later)
+    let response = hand_over(second, mut root, at_client, later)
     assert response.datagrams.len() == 1
     assert response.datagram(response.datagrams[0]).len == plexus.noise.RESPONSE_LEN
 }

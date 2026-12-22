@@ -16,7 +16,7 @@ priv fn signed_members(h: Hosted) -> Vec<(Addr, u32)> fails { BadInput } {
 test "a closed network admits nobody by itself" {
     let by = vector_identity()
     let h = hosted(false)?
-    h.publish(by, WALL)
+    h.publish(by, WALL)?
     let who = applicant(1)
     assert h.admit(who, by, WALL) == .Pending
     assert h.admit(who, by, WALL) == .Pending
@@ -61,26 +61,32 @@ test "a chosen address must be a free host of the subnet" {
 test "every change is a new revision with its own signature and hash" {
     let by = vector_identity()
     let h = hosted(true)?
-    h.publish(by, WALL)
-    assert h.revision == 1
+    h.publish(by, WALL)?
+    // The first one is the clock in Unix milliseconds. The clock stands still here, so the rest count up.
+    let first: u64 = 1_700_000_000_000
+    assert h.revision == first
     let _ = h.admit(applicant(1), by, WALL)
-    assert h.revision == 2
+    assert h.revision == first + 1
     h.set_member(applicant(1).addr(), true, "printer", by, WALL)?
-    assert h.revision == 3
+    assert h.revision == first + 2
     h.set_rules([], by, WALL)?
-    assert h.revision == 4
+    assert h.revision == first + 3
     let c = open_config(h.signed, by.public)?
-    assert c.revision == 4 && c.issued_at == 1_700_000_000
+    assert c.revision == first + 3 && c.issued_at == 1_700_000_000
     assert c.members[0].bridge && c.members[0].name == "printer"
     assert h.hash == config_hash(h.signed)
 }
 
-test "a network keeps at most 2048 applicants" {
+test "a network keeps at most 2048 applicants, and a newcomer replaces the one that waited longest" {
     let by = vector_identity()
     let h = hosted(false)?
-    for n in 0..2048u64 { assert h.admit(applicant(n + 1), by, WALL) == .Pending }
-    assert h.admit(applicant(5000), by, WALL) == .Denied
+    for n in 0..2048u64 { assert h.admit(applicant(n + 1), by, WALL + n * SECOND) == .Pending }
+    // The first one is let in, so it is not waiting any more.
+    h.authorize(applicant(1).addr(), 0, by, WALL)?
+    assert h.admit(applicant(5000), by, WALL + 3000 * SECOND) == .Pending
     assert h.applicants.len() == 2048
-    // Those on the list are not affected.
-    assert h.admit(applicant(7), by, WALL) == .Pending
+    assert h.find(applicant(1).addr()) is .Some(_)
+    assert h.find(applicant(2).addr()) is .None
+    assert h.find(applicant(3).addr()) is .Some(_)
+    assert h.find(applicant(5000).addr()) is .Some(_)
 }

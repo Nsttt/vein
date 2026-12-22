@@ -459,7 +459,7 @@ priv fn land(mut w: World) {
         if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
             let loss = w.cuts[k].loss
-            if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Lost); return }
+            if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         }
         w.delivered += 1
         note_fate(mut w, f.hop, .Delivered)
