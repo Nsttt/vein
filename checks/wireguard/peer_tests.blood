@@ -1,0 +1,188 @@
+namespace wireguard_check
+
+priv const STEP: u64 = 100 * plexus.MILLI
+priv const WALL: u64 = 1_700_000_000_000_000_000
+
+priv fn at(host: u8) -> plexus.Endpoint { plexus.Endpoint.v4(192, 0, 2, host, 51820) }
+
+priv fn keypair(fill: u8) -> plexus.noise.Keypair {
+    let secret: [u8; 32] = [fill; 32]
+    plexus.noise.Keypair.from_secret(mut secret)
+}
+
+/// Host `me` of 1 and 2, set up to talk to the other one.
+priv fn peer(me: u8, psk: u8, loaded: bool, ignore: bool) -> Peer {
+    let other = keypair(3 - me)
+    let s = Settings { peer: other.public, psk: [psk; 32], loaded, ignore_cookies: ignore }
+    let seed: [u8; 32] = [me + 100; 32]
+    Peer.new(keypair(me), move s, plexus.Drbg.new(mut seed), .Some(at(3 - me)), 0)
+}
+
+/// A minimal IPv4 packet with `mark` in it, padded to 32 bytes.
+priv fn ip_packet(mark: u8) -> [u8; 32] {
+    let p: [u8; 32] = [0; 32]
+    p[0] = 0x45
+    p[3] = 21
+    p[20] = mark
+    p
+}
+
+/// Everything that happened on a perfect link: events as text, and the packets each side got.
+priv struct Trace {
+    now: u64 = 0
+    a: str = ""
+    b: str = ""
+    to_a: Vec<Vec<u8>> = []
+    to_b: Vec<Vec<u8>> = []
+    initiations: u64 = 0
+}
+
+priv fn note(mut s: str, now: u64, e: Option<Event>) {
+    if e is .Some(what) && !(what is .Data) { s.push("${now / plexus.SECOND}:$what;") }
+}
+
+/// Carries `packet` back and forth until nobody answers.
+priv fn carry(mut a: Peer, mut b: Peer, mut t: Trace, move packet: std.bytes.Bytes, to_b: bool) {
+    let towards_b = to_b
+    while !packet.is_empty() {
+        if packet.byte(0) == 1 { t.initiations += 1 }
+        let answer = std.bytes.Bytes.new()
+        let plain = std.bytes.Bytes.new()
+        let now = plexus.Now { mono: t.now, wall: WALL + t.now }
+        if towards_b {
+            note(mut t.b, t.now, b.inbound(at(1), packet, now, mut answer, mut plain))
+            if !plain.is_empty() { t.to_b.push(plain.view_of().to_vec()) }
+        } else {
+            note(mut t.a, t.now, a.inbound(at(2), packet, now, mut answer, mut plain))
+            if !plain.is_empty() { t.to_a.push(plain.view_of().to_vec()) }
+        }
+        packet = move answer
+        towards_b = !towards_b
+    }
+}
+
+/// Runs both sides for `seconds`. `a` sends one packet every `every` seconds, if that is not 0.
+priv fn run(mut a: Peer, mut b: Peer, mut t: Trace, seconds: u64, every: u64) {
+    let end = t.now + seconds * plexus.SECOND
+    while t.now < end {
+        let now = plexus.Now { mono: t.now, wall: WALL + t.now }
+        if every > 0 && t.now % (every * plexus.SECOND) == 0 {
+            let packet = std.bytes.Bytes.new()
+            a.outbound(ip_packet((t.now / plexus.SECOND).to_u8()), now, mut packet)
+            carry(mut a, mut b, mut t, move packet, true)
+        }
+        for turn in [true, false] {
+            while true {
+                let packet = std.bytes.Bytes.new()
+                let e = if turn { a.tick(now, mut packet) } else { b.tick(now, mut packet) }
+                if turn { note(mut t.a, t.now, e) } else { note(mut t.b, t.now, e) }
+                carry(mut a, mut b, mut t, move packet, turn)
+                if e is .None { break }
+            }
+        }
+        t.now += STEP
+    }
+}
+
+test "a first packet opens a session and arrives without its padding" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, false, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 1, 60)
+    assert t.a == "0:sent an initiation;0:session up, we initiated;" && t.b == "0:answered an initiation;0:session up, the peer initiated;"
+    let sent = ip_packet(0)
+    assert t.to_b.len() == 1 && std.slice.eq(t.to_b[0], sent[0..21])
+}
+
+test "both sides must hold the same preshared key" {
+    let a = peer(1, 7, false, false)
+    let b = peer(2, 7, false, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 1, 60)
+    assert t.to_b.len() == 1
+    let a = peer(1, 7, false, false)
+    let b = peer(2, 8, false, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 4, 60)
+    assert t.a == "0:sent an initiation;0:refused a handshake message: Error.Decrypt;" && t.b == "0:answered an initiation;"
+    assert t.to_b.is_empty()
+}
+
+test "the initiator renews after 120 seconds and no packet is lost" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, false, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 130, 1)
+    assert t.initiations == 2 && t.to_b.len() == 130
+    assert t.a.contains("120:sent an initiation;120:session up, we initiated;")
+    for i in 0..130u64 { assert t.to_b[i][20] == i.to_u8() }
+}
+
+test "a side that only receives answers with a keepalive after 10 seconds" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, false, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 12, 60)
+    assert t.b.ends_with("10:sent a keepalive;") && t.a.ends_with("10:got a keepalive;")
+}
+
+test "an answer to an initiation is not crossed with one of our own" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, false, false)
+    // The responder has a packet waiting and nowhere to send it until it is spoken to.
+    b.at = .None
+    let none = std.bytes.Bytes.new()
+    b.outbound(ip_packet(9), plexus.Now { mono: 0, wall: WALL }, mut none)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 2, 60)
+    assert t.initiations == 1 && t.to_a.len() == 1 && t.to_a[0][20] == 9
+    assert t.b == "0:answered an initiation;0:session up, the peer initiated;"
+}
+
+test "a cookie gets the second initiation in" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, true, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 7, 60)
+    assert t.a == "0:sent an initiation;0:took a cookie;5:sent an initiation with a cookie;5:session up, we initiated;"
+    assert t.b == "0:asked for a cookie;5:answered an initiation;5:session up, the peer initiated;" && t.to_b.len() == 1
+}
+
+test "without a cookie jar a loaded peer never answers, and we give up after 90 seconds" {
+    let a = peer(1, 0, false, true)
+    let b = peer(2, 0, true, false)
+    let t = Trace {}
+    run(mut a, mut b, mut t, 100, 200)
+    assert t.a.ends_with("90:gave up;") && !t.a.contains("session up") && t.to_b.is_empty()
+    assert t.initiations >= 17 && t.initiations <= 18
+}
+
+test "a replayed initiation is refused, and a stranger's too" {
+    let a = peer(1, 0, false, false)
+    let b = peer(2, 0, false, false)
+    let now = plexus.Now { mono: 0, wall: WALL }
+    let first = std.bytes.Bytes.new()
+    a.outbound(ip_packet(1), now, mut first)
+    let _ = a.tick(now, mut first)
+    let answer = std.bytes.Bytes.new()
+    let plain = std.bytes.Bytes.new()
+    assert b.inbound(at(1), first, now, mut answer, mut plain) == .Some(.Responded)
+    answer.clear()
+    assert b.inbound(at(1), first, now, mut answer, mut plain) == .Some(.OldTimestamp) && answer.is_empty()
+    let seed: [u8; 32] = [9; 32]
+    let c = Peer.new(keypair(2), Settings { peer: keypair(3).public }, plexus.Drbg.new(mut seed), .None, 0)
+    assert c.inbound(at(1), first, now, mut answer, mut plain) == .Some(.Stranger) && answer.is_empty()
+}
+
+test "an IP packet's own length is used only when it fits" {
+    let v4 = ip_packet(0)
+    assert ip_len(v4) == .Some(21) && ip_len(v4[0..20]) == .None && ip_len(v4[0..19]) == .None
+    let v6: [u8; 48] = [0; 48]
+    v6[0] = 0x60
+    v6[5] = 8
+    assert ip_len(v6) == .Some(48)
+    v6[5] = 9
+    assert ip_len(v6) == .None
+    v6[0] = 0x50
+    assert ip_len(v6) == .None && padded(0) == 0 && padded(1) == 16 && padded(1420) == 1424
+}
