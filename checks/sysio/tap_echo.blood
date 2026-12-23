@@ -38,7 +38,7 @@ priv fn run(name: str) needs { veind.Native } fails { veind.TapError } {
     let t = veind.Tap.open(name)?
     defer veind.Tap.close(move t)
     // Old address first, then the new one twice: the old must go and the repeat must pass.
-    for v4 in [OLD, NEW, NEW] { t.configure(veind.LinkConfig { mac: MAC, mtu: 1320, v4: .Some((v4, 24)), v6: V6, routes: [], dns: .None })? }
+    for v4 in [OLD, NEW, NEW] { t.configure(veind.LinkConfig { mac: MAC, mtu: 1320, v4: .Some((v4, 24)), v6: V6, routes: [], underlay: [], dns: .None })? }
     std.sys.Stdio.eprintln("ready")
     let frames = try { echo(mut t)? } catch { e => { std.sys.Stdio.eprintln("$e"); 0 } }
     std.sys.Stdio.eprintln("echoed $frames, alive ${t.alive()}")

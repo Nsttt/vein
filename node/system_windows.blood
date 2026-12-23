@@ -1,0 +1,581 @@
+/// Addresses, routes, names and the firewall of one Windows adapter.
+///
+/// Addresses and routes go through the IP Helper API and are not kept across a restart of Windows. What is kept (a
+/// name server rule, a firewall rule) has a name we recognise, so that it can be removed after a crash too.
+namespace veind
+
+/// `SOCKADDR_INET`. IPv4 has its address in `v4`, IPv6 in `v6`.
+@derive(Copy, Eq)
+@repr(C)
+pub struct WinInet {
+    pub family: u16
+    pub port: u16
+    pub v4: [u8; 4]
+    pub v6: [u8; 16]
+    pub scope: u32
+}
+
+/// `NET_LUID`, which Windows takes by its address.
+@derive(Copy)
+@repr(C)
+pub struct WinLuid { pub value: u64 }
+
+/// `MIB_IPFORWARD_ROW2`.
+@derive(Copy)
+@repr(C)
+pub struct WinRoute {
+    pub luid: u64
+    pub index: u32
+    pub target: WinInet
+    pub prefix: u8
+    pub pad0: [u8; 3]
+    pub via: WinInet
+    pub site: u8
+    pub pad1: [u8; 3]
+    pub valid: u32
+    pub preferred: u32
+    pub metric: u32
+    pub protocol: u32
+    pub flags: [u8; 4]
+    pub age: u32
+    pub origin: u32
+}
+
+/// `MIB_UNICASTIPADDRESS_ROW`.
+@derive(Copy)
+@repr(C)
+pub struct WinAddress {
+    pub at: WinInet
+    pub pad0: u32
+    pub luid: u64
+    pub index: u32
+    pub prefix_origin: u32
+    pub suffix_origin: u32
+    pub valid: u32
+    pub preferred: u32
+    pub prefix: u8
+    pub skip: u8
+    pub pad1: u16
+    pub dad: u32
+    pub scope: u32
+    pub made: u64
+}
+
+/// `MIB_IPINTERFACE_ROW`.
+@derive(Copy)
+@repr(C)
+pub struct WinInterface {
+    pub family: u16
+    pub pad0: [u8; 6]
+    pub luid: u64
+    pub index: u32
+    pub reassembly: u32
+    pub identifier: u64
+    pub router_min: u32
+    pub router_max: u32
+    pub advertising: u8
+    pub forwarding: u8
+    pub weak_send: u8
+    pub weak_receive: u8
+    pub auto_metric: u8
+    pub reachability: u8
+    pub managed: u8
+    pub other: u8
+    pub offers_default: u8
+    pub pad1: [u8; 3]
+    pub router_discovery: u32
+    pub dad: u32
+    pub times: [u32; 3]
+    pub link_local: [u32; 2]
+    pub zones: [u32; 16]
+    pub site: u32
+    pub metric: u32
+    pub mtu: u32
+    pub connected: u8
+    pub supports: [u8; 3]
+    pub reachable: u32
+    pub offload: [u8; 2]
+    pub no_default: u8
+    pub pad2: u8
+}
+
+priv const V4: u16 = 2
+priv const V6: u16 = 23
+/// Higher than Windows gives to any real network, so that broadcasts and names go to those first. The routes of a
+/// network we carry win anyway, since they are narrower.
+priv const OUR_METRIC: u32 = 100
+/// Marks host routes around the tunnel as ours, together with a number for the interface. No person picks this.
+priv const HOST_METRIC: u32 = 0x5600_0000
+/// `MIB_IPPROTO_NETMGMT`: a route that a program or a person made.
+priv const BY_HAND: u32 = 3
+priv const NOT_FOUND: u32 = 1168
+priv const EXISTS: u32 = 5010
+priv const DNS_RULES: str = "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters\\DnsPolicyConfig"
+
+/// What is set for one adapter.
+pub linear struct WindowsLink {
+    priv name: str
+    priv guid: str
+    priv luid: u64
+    /// The firewall rule in force, or empty.
+    priv rule: str
+    /// The script that tells Windows this is a private network. It has to wait for Windows to notice the network.
+    priv helper: Vec<std.sys.IoChild>
+}
+
+pub fn WindowsLink.new(name: str) -> WindowsLink {
+    WindowsLink { name: name.clone(), guid: "", luid: 0, rule: "", helper: Vec.new_linear<std.sys.IoChild>() }
+}
+
+/// The adapter runs, with GUID `guid`.
+pub fn WindowsLink.attached(mut l: WindowsLink, guid: str) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    l.guid = guid.clone()
+    l.luid = 0
+    if guid_of(guid) is .Some(g) { let _ = WinSys.luid_of_guid(g, mut l.luid) }
+}
+
+/// `ip` as Windows takes it.
+priv fn inet(ip: [u8; 16]) -> WinInet {
+    if (vein.Endpoint { ip, port: 0 }).is_v4() {
+        return WinInet { family: V4, port: 0, v4: [ip[12], ip[13], ip[14], ip[15]], v6: [0; 16], scope: 0 }
+    }
+    WinInet { family: V6, port: 0, v4: [0; 4], v6: ip, scope: 0 }
+}
+
+/// The address in `a`, with IPv4 mapped into IPv6.
+priv fn octets(a: WinInet) -> [u8; 16] {
+    if a.family == V6 { return a.v6 }
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a.v4[0], a.v4[1], a.v4[2], a.v4[3]]
+}
+
+priv fn mapped(v4: u32) -> [u8; 16] {
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, (v4 >> 24).to_u8(), (v4 >> 16 & 255).to_u8(), (v4 >> 8 & 255).to_u8(), (v4 & 255).to_u8()]
+}
+
+priv fn inet_text(a: WinInet) -> str {
+    let o = octets(a)
+    if a.family == V6 { std.sys.Ipv6Addr.from_octets(o).text() } else { "${o[12]}.${o[13]}.${o[14]}.${o[15]}" }
+}
+
+/// One route as we compare them: an address, how many of its bits count, and the next hop.
+@derive(Copy, Eq)
+priv struct Way {
+    target: WinInet
+    prefix: u8
+    via: WinInet
+}
+
+priv fn way_of(r: WinRoute) -> Way { Way { target: r.target, prefix: r.prefix, via: r.via } }
+
+/// A route of the network, with the bits behind its prefix cleared: Windows refuses it otherwise.
+priv fn way_to(target: vein.Cidr, via: Option<[u8; 16]>) -> Way {
+    let ip = target.ip
+    for i in 0..16u64 {
+        let keep = target.prefix.to_u64().saturating_sub(8 * i)
+        if keep < 8 { ip[i] = (ip[i].to_u32() & (0xff00u32 >> keep.to_u32() & 255)).to_u8() }
+    }
+    // A prefix of 96 and more keeps the bytes that say "IPv4".
+    let to = inet(ip)
+    let hop = if via is .Some(v) { inet(v) } else { WinInet { family: to.family, port: 0, v4: [0; 4], v6: [0; 16], scope: 0 } }
+    Way { target: to, prefix: if to.family == V4 && target.prefix >= 96 { target.prefix - 96 } else { target.prefix }, via: hop }
+}
+
+/// Whether `way` leads to `ip`.
+priv fn leads_to(w: Way, ip: WinInet) -> bool {
+    if w.target.family != ip.family { return false }
+    let from = octets(w.target)
+    let to = octets(ip)
+    let bits = w.prefix.to_u64() + if ip.family == V4 { 96u64 } else { 0u64 }
+    for i in 0..std.num.min(bits, 128) {
+        if (from[i / 8] ^ to[i / 8]) >> (7 - i % 8).to_u8() & 1 != 0 { return false }
+    }
+    true
+}
+
+/// Every route of this machine.
+priv fn all_routes() -> Vec<WinRoute> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return [] }
+    let table: u64 = 0
+    let rows: Vec<WinRoute> = []
+    if WinSys.route_table(0, mut table) != 0 || table == 0 { return rows }
+    let count = table_count(table)
+    if count > 0 {
+        let blank = blank_route()
+        rows = Vec.filled(count, blank)
+        WinSys.read_routes(mut rows, win_at(table + 8), count * std.mem.size_of<WinRoute>())
+    }
+    WinSys.free_table(win_at(table))
+    rows
+}
+
+/// Every address of this machine.
+priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return [] }
+    let table: u64 = 0
+    let rows: Vec<WinAddress> = []
+    if WinSys.address_table(0, mut table) != 0 || table == 0 { return rows }
+    let count = table_count(table)
+    if count > 0 {
+        let blank = blank_address()
+        rows = Vec.filled(count, blank)
+        WinSys.read_addresses(mut rows, win_at(table + 8), count * std.mem.size_of<WinAddress>())
+    }
+    WinSys.free_table(win_at(table))
+    rows
+}
+
+/// The row count that every table of the IP Helper API starts with.
+priv fn table_count(table: u64) -> u64 needs { WinSys } {
+    if !(std.os.target() is .Windows) { return 0 }
+    let n: [u8; 4] = [0; 4]
+    WinSys.copy_out(mut n, win_at(table), 4)
+    n[0].to_u64() | n[1].to_u64() << 8 | n[2].to_u64() << 16 | n[3].to_u64() << 24
+}
+
+priv const NOWHERE: WinInet = WinInet { family: 0, port: 0, v4: [0; 4], v6: [0; 16], scope: 0 }
+
+priv const NO_ROUTE: WinRoute = WinRoute {
+    luid: 0, index: 0, target: NOWHERE, prefix: 0, pad0: [0; 3], via: NOWHERE, site: 0, pad1: [0; 3], valid: 0,
+    preferred: 0, metric: 0, protocol: 0, flags: [0; 4], age: 0, origin: 0,
+}
+priv const NO_ADDRESS: WinAddress = WinAddress {
+    at: NOWHERE, pad0: 0, luid: 0, index: 0, prefix_origin: 0, suffix_origin: 0, valid: 0, preferred: 0, prefix: 0,
+    skip: 0, pad1: 0, dad: 0, scope: 0, made: 0,
+}
+
+priv fn blank_route() -> WinRoute needs { WinSys } {
+    let r = NO_ROUTE
+    if std.os.target() is .Windows { WinSys.new_route(mut r) }
+    r
+}
+
+priv fn blank_address() -> WinAddress needs { WinSys } {
+    let a = NO_ADDRESS
+    if std.os.target() is .Windows { WinSys.new_address(mut a) }
+    a
+}
+
+priv fn interface_of(luid: u64, family: u16) -> Option<WinInterface> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    let row = WinInterface {
+        family, pad0: [0; 6], luid, index: 0, reassembly: 0, identifier: 0, router_min: 0, router_max: 0, advertising: 0,
+        forwarding: 0, weak_send: 0, weak_receive: 0, auto_metric: 0, reachability: 0, managed: 0, other: 0,
+        offers_default: 0, pad1: [0; 3], router_discovery: 0, dad: 0, times: [0; 3], link_local: [0; 2], zones: [0; 16],
+        site: 0, metric: 0, mtu: 0, connected: 0, supports: [0; 3], reachable: 0, offload: [0; 2], no_default: 0, pad2: 0,
+    }
+    if WinSys.get_interface(mut row) == 0 { .Some(row) } else { .None }
+}
+
+/// Puts everything in `c` in force. What an earlier call set and this one does not name is removed.
+pub fn WindowsLink.apply(mut l: WindowsLink, c: LinkConfig) needs { Native } fails { TapError } {
+    // TCP/IP finds a new adapter a moment after the driver has started it.
+    let four = wait_interface(l.luid, V4)
+    if four is .None { fail TapError.Link { command: "set up ${l.name}", reason: "TCP/IP does not see the adapter" } }
+    // A machine without IPv6 still gets IPv4.
+    let six = wait_interface(l.luid, V6)
+    for row in [four, six] { if row is .Some(r) { set_interface(l.name, r, c.mtu)? } }
+    no_dhcp(l, c.v4)?
+    set_name(l)?
+    let wanted: Vec<(WinInet, u8)> = []
+    if c.v4 is .Some(a) { wanted.push((inet(mapped(a.0)), a.1)) }
+    if six is .Some(_) { wanted.push((inet(c.v6), 48)) }
+    set_addresses(l, wanted)?
+    let ways: Vec<Way> = []
+    for r in c.routes {
+        let w = way_to(r.target, r.via)
+        if (w.target.family == V4 || six is .Some(_)) && !ways.contains(w) { ways.push(w) }
+    }
+    // The way around comes first and goes last: for a moment without it, the tunnel would run through itself.
+    let hosts = around(l, ways, c.underlay)
+    set_hosts(l, hosts, true)?
+    set_ways(l, ways)?
+    set_hosts(l, hosts, false)?
+    set_names(l, c.dns)?
+    set_rule(mut l, wanted)?
+    if l.helper.len_linear() == 0 { call_it_private(mut l) }
+}
+
+priv fn wait_interface(luid: u64, family: u16) -> Option<WinInterface> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    // Without IPv6 the row never comes, so do not wait as long for it.
+    for _i in 0..(if family == V4 { 200u64 } else { 40u64 }) {
+        let row = interface_of(luid, family)
+        if row is .Some(_) { return row }
+        WinSys.pause(50)
+    }
+    .None
+}
+
+/// MTU, metric, and nothing learned from other members: no router and no configuration.
+priv fn set_interface(name: str, row: WinInterface, mtu: u16) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let size = std.num.min(mtu, TAP_WINDOWS_MTU).to_u32()
+    if row.router_discovery == 0 && row.auto_metric == 0 && row.metric == OUR_METRIC && row.mtu == size && row.dad == 0 && row.managed == 0 { return }
+    let r = row
+    r.router_discovery = 0
+    r.managed = 0
+    r.other = 0
+    r.auto_metric = 0
+    r.metric = OUR_METRIC
+    r.mtu = size
+    // Addresses are derived from keys, so looking for a duplicate would only delay the first packet.
+    r.dad = 0
+    // Windows wants 0 here, but does not answer 0.
+    r.site = 0
+    let code = WinSys.set_interface(mut r)
+    if code != 0 { fail link_error("set the MTU and metric of $name", code) }
+}
+
+/// Runs a program of Windows itself. Never one that happens to have the same name.
+priv fn tool(program: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.command(tool_path(program))
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 20 * vein.SECOND)
+    let out = try std.sys.Process.run_status(cmd)
+    out is .Ok(o) && o.status == std.sys.Exit.Code(0)
+}
+
+priv fn tool_path(program: str) -> str needs { std.sys.Env } {
+    let root = std.sys.Env.var("SystemRoot") ?? ""
+    "${if root.is_empty() { "C:\\Windows" } else { root }}\\System32\\$program"
+}
+
+/// Turns DHCP off, or another member could give this machine an address and a gateway.
+priv fn no_dhcp(l: WindowsLink, v4: Option<(u32, u8)>) needs { std.sys.Process, std.sys.Env, WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let key = open_machine_key(tcpip_key(l.guid), false)
+    if key != 0 {
+        let on = get_number(key, "EnableDHCP")
+        let _ = WinSys.close_key(key)
+        if on == .Some(0) { return }
+    }
+    // This address is only here to say "static". A real one follows, or this one goes.
+    let a = if v4 is .Some(v) { v } else { (0xa9fe_fffeu32, 32u8) }
+    let mask = std.sys.Ipv4Addr.from_bits(if a.1 == 0 { 0 } else { 0xffff_ffffu32 << (32 - a.1).to_u32() }).text()
+    let index: u32 = if interface_of(l.luid, V4) is .Some(row) { row.index } else { 0 }
+    let args: Vec<str> = ["interface", "ipv4", "set", "address", "name=$index", "source=static", "address=${std.sys.Ipv4Addr.from_bits(a.0).text()}", "mask=$mask", "store=persistent"]
+    if !tool("netsh.exe", args) { fail TapError.Link { command: "netsh ${std.text.join(args, " ")}", reason: "DHCP is still on" } }
+}
+
+/// Gives the adapter its name in Windows.
+priv fn set_name(l: WindowsLink) needs { std.sys.Process, std.sys.Env, WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let units: [u16; 260] = [0; 260]
+    if WinSys.alias_of_luid(WinLuid { value: l.luid }, mut units, 257) != 0 { return }
+    let now: str = std.sys.utf16_slice_to_utf8(units) ?? ""
+    if now == l.name || now.is_empty() { return }
+    if !tool("netsh.exe", ["interface", "set", "interface", "name=$now", "newname=${l.name}"]) {
+        fail TapError.Link { command: "name the adapter ${l.name}", reason: "netsh refused: is there another adapter with this name?" }
+    }
+}
+
+priv fn set_addresses(l: WindowsLink, wanted: Vec<(WinInet, u8)>) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let have: Vec<(WinInet, u8)> = []
+    for a in all_addresses() {
+        if a.luid != l.luid { continue }
+        // fe80::/10 is the machine's own.
+        if a.at.family == V6 && a.at.v6[0] == 0xfe && a.at.v6[1] & 0xc0 == 0x80 { continue }
+        let at = WinInet { scope: 0, port: 0, ..a.at }
+        if wanted.contains((at, a.prefix)) { have.push((at, a.prefix)) } else { let _ = WinSys.drop_address(a) }
+    }
+    for w in wanted {
+        if have.contains(w) { continue }
+        let row = blank_address()
+        row.luid = l.luid
+        row.at = w.0
+        row.prefix = w.1
+        // IpDadStatePreferred: it can be used at once.
+        row.dad = 4
+        let code = WinSys.add_address(row)
+        if code != 0 && code != EXISTS { fail link_error("give ${l.name} the address ${inet_text(w.0)}", code) }
+    }
+}
+
+/// Sets the routes through the adapter.
+priv fn set_ways(l: WindowsLink, ways: Vec<Way>) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let have: Vec<Way> = []
+    for r in all_routes() {
+        if r.luid != l.luid || r.protocol != BY_HAND { continue }
+        if ways.contains(way_of(r)) { have.push(way_of(r)) } else { let _ = WinSys.drop_route(r) }
+    }
+    for w in ways {
+        if have.contains(w) { continue }
+        let row = blank_route()
+        row.luid = l.luid
+        row.target = w.target
+        row.prefix = w.prefix
+        row.via = w.via
+        row.metric = 0
+        row.protocol = BY_HAND
+        let code = WinSys.add_route(row)
+        if code != 0 && code != EXISTS { fail link_error("add the route ${inet_text(w.target)}/${w.prefix}", code) }
+    }
+}
+
+/// A route to one address that must not go through a tunnel, and the interface it goes through instead.
+@derive(Copy, Eq)
+priv struct HostWay {
+    luid: u64
+    way: Way
+}
+
+/// Whether interface `luid` is one of ours.
+priv fn is_ours(luid: u64) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let g = WinGuid { a: 0, b: 0, c: 0, d: [0; 8] }
+    WinSys.guid_of_luid(WinLuid { value: luid }, mut g) == 0 && guid_text(g).starts_with(OUR_GUID_START)
+}
+
+/// Which addresses in `underlay` the routes `ways` would catch, and how each is reached without them.
+priv fn around(l: WindowsLink, ways: Vec<Way>, underlay: Vec<vein.Endpoint>) -> Vec<HostWay> needs { WinSys } {
+    let found: Vec<HostWay> = []
+    let routes: Vec<WinRoute> = []
+    for e in underlay {
+        let ip = inet(e.ip)
+        if !ways.any({ w => leads_to(w, ip) }) { continue }
+        if routes.is_empty() { routes = all_routes().filter({ r => r.luid != l.luid && r.metric & 0xff00_0000 != HOST_METRIC }) }
+        let best: Option<WinRoute> = .None
+        let cost: u64 = 0
+        for r in routes {
+            if !leads_to(way_of(r), ip) || is_ours(r.luid) { continue }
+            let .Some(i) = interface_of(r.luid, ip.family) else { continue }
+            if i.connected == 0 { continue }
+            let its = r.metric.to_u64() + i.metric.to_u64()
+            let better = if best is .Some(b) { r.prefix > b.prefix || (r.prefix == b.prefix && its < cost) } else { true }
+            if better { best = .Some(r); cost = its }
+        }
+        let .Some(b) = best else { continue }
+        let h = HostWay { luid: b.luid, way: Way { target: ip, prefix: if ip.family == V4 { 32 } else { 128 }, via: WinInet { port: 0, ..b.via } } }
+        if !found.contains(h) { found.push(h) }
+    }
+    found
+}
+
+/// The metric that marks host routes made for interface `name`.
+priv fn host_metric(name: str) -> u32 { HOST_METRIC | (our_guid(0, name).d[7].to_u32() << 16) | (our_guid(0, name).d[6].to_u32() << 8) | our_guid(0, name).d[5].to_u32() }
+
+/// Adds the host routes in `hosts` (`add`), or removes those of this interface that are not in it.
+priv fn set_hosts(l: WindowsLink, hosts: Vec<HostWay>, add: bool) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let mark = host_metric(l.name)
+    let have: Vec<HostWay> = []
+    for r in all_routes() {
+        if r.metric != mark || r.protocol != BY_HAND { continue }
+        let h = HostWay { luid: r.luid, way: Way { via: WinInet { port: 0, ..r.via }, ..way_of(r) } }
+        if hosts.contains(h) { have.push(h) } else if !add { let _ = WinSys.drop_route(r) }
+    }
+    if !add { return }
+    for h in hosts {
+        if have.contains(h) { continue }
+        let row = blank_route()
+        row.luid = h.luid
+        row.target = h.way.target
+        row.prefix = h.way.prefix
+        row.via = h.way.via
+        row.metric = mark
+        row.protocol = BY_HAND
+        let code = WinSys.add_route(row)
+        if code != 0 && code != EXISTS { fail link_error("keep ${inet_text(h.way.target)} outside the tunnel", code) }
+    }
+}
+
+/// The name of the rule that sends one domain to the network's name servers.
+priv fn dns_rule(name: str) -> str { "$DNS_RULES\\${guid_text(our_guid(0x6e72, name))}" }
+
+/// Sends names in the network's domain to its servers, with a rule of the Name Resolution Policy Table.
+priv fn set_names(l: WindowsLink, dns: Option<vein.Dns>) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { return }
+    let path = dns_rule(l.name)
+    let .Some(d) = dns else { let _ = WinSys.delete_tree(LOCAL_MACHINE, wide(path)); return }
+    let key = open_machine_key(path, true)
+    if key == 0 { fail TapError.Link { command: "send ${d.domain} to its name servers", reason: "the registry refused" } }
+    let servers = std.text.join([inet_text(inet(s)) for s in d.servers], ";")
+    // 8 means that the rule names servers. A name with a dot in front covers everything below it.
+    let set = put_number(key, "Version", 2) && put_text(key, "Name", REG_MULTI_SZ, ".${d.domain}")
+        && put_text(key, "GenericDNSServers", REG_SZ, servers) && put_text(key, "Comment", REG_SZ, "Vein")
+        && put_number(key, "ConfigOptions", 8)
+    let _ = WinSys.close_key(key)
+    if !set { fail TapError.Link { command: "send ${d.domain} to its name servers", reason: "the registry refused" } }
+}
+
+priv fn rule_name(name: str) -> str { "Vein $name ping" }
+
+/// Lets pings to our own addresses in. Windows drops them otherwise, even on a private network.
+priv fn set_rule(mut l: WindowsLink, addresses: Vec<(WinInet, u8)>) needs { std.sys.Process, std.sys.Env } fails { TapError } {
+    let rule = std.text.join([inet_text(a.0) for a in addresses], ",")
+    if rule == l.rule { return }
+    let name = rule_name(l.name)
+    let _ = tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=$name"])
+    l.rule = ""
+    for a in addresses {
+        let kind = if a.0.family == V4 { "icmpv4:8,any" } else { "icmpv6:128,any" }
+        let _ = tool("netsh.exe", ["advfirewall", "firewall", "add", "rule", "name=$name", "dir=in", "action=allow", "protocol=$kind", "localip=${inet_text(a.0)}"])
+    }
+    l.rule = rule
+}
+
+/// Has Windows treat the network as private. It would be public otherwise, since it has no gateway to know it by,
+/// and then the firewall lets in nearly nothing, whatever the user has allowed at home. Windows only knows the
+/// network a few seconds after the cable is in, so a script waits for that.
+priv fn call_it_private(mut l: WindowsLink) needs { std.sys.Process, std.sys.Env } {
+    // The name has only letters, digits, '-', '_' and '.': see check_name.
+    let script = "foreach ($$i in 1..60) { $$p = Get-NetConnectionProfile -InterfaceAlias '${l.name}' -ErrorAction SilentlyContinue; if ($$p) { if ($$p.NetworkCategory -eq 'Public') { $$p | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue }; if ((Get-NetConnectionProfile -InterfaceAlias '${l.name}').NetworkCategory -ne 'Public') { exit 0 } }; Start-Sleep 1 }; exit 1"
+    let cmd = std.sys.command(tool_path("WindowsPowerShell\\v1.0\\powershell.exe"))
+    for a in ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script] { std.sys.arg(mut cmd, a) }
+    let made = try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })
+    if move made is .Ok(child) { l.helper.push_linear(move child) }
+}
+
+/// Takes back everything that [[WindowsLink.apply]] set and that does not go with the adapter.
+pub fn WindowsLink.close(move l: WindowsLink) needs { std.sys.Process, std.sys.Env, WinSys } {
+    if std.os.target() is .Windows {
+        let none: Vec<HostWay> = []
+        let _ = try set_hosts(l, none, false)
+        let _ = WinSys.delete_tree(LOCAL_MACHINE, wide(dns_rule(l.name)))
+        if !l.rule.is_empty() { let _ = tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=${rule_name(l.name)}"]) }
+    }
+    let WindowsLink { helper, .. } = move l
+    Vec.drain_with(move helper) { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// Removes everything of every interface this program ever made here, for when it is uninstalled.
+pub fn windows_sweep() needs { std.sys.Process, std.sys.Env, WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    for r in all_routes() {
+        if r.metric & 0xff00_0000 == HOST_METRIC && r.protocol == BY_HAND { let _ = WinSys.drop_route(r) }
+    }
+    for name in our_adapters() {
+        let _ = tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=${rule_name(name)}"])
+        let _ = WinSys.delete_tree(LOCAL_MACHINE, wide(dns_rule(name)))
+        remove_adapter(name)
+    }
+    let key = open_machine_key(DNS_RULES, false)
+    if key == 0 { return }
+    let ours: Vec<str> = []
+    for i in 0..10_000u32 {
+        let name: [u16; 260] = [0; 260]
+        let room: u32 = 260
+        if WinSys.list_key(key, i, mut name, mut room, .None, .None, .None, .None) != 0 { break }
+        let text: str = std.sys.utf16_slice_to_utf8(name) ?? ""
+        if text.starts_with(OUR_GUID_START) { ours.push(text) }
+    }
+    let _ = WinSys.close_key(key)
+    for name in ours { let _ = WinSys.delete_tree(LOCAL_MACHINE, wide("$DNS_RULES\\$name")) }
+}
+
+/// Lets only the system and administrators into directory `path`, which holds a secret key.
+pub fn windows_private(path: str) -> bool needs { WinSys } {
+    if std.os.target() is .Windows {
+        let security: u64 = 0
+        // Protected, so nothing is inherited; what is made inside inherits this.
+        if WinSys.read_sddl(wide("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"), 1, mut security, .None) == 0 { return false }
+        // DACL_SECURITY_INFORMATION.
+        let done = WinSys.set_file_security(wide(path), 4, win_at(security)) != 0
+        let _ = WinSys.free_local(win_at(security))
+        return done
+    }
+    false
+}

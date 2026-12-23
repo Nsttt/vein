@@ -29,7 +29,7 @@ test "RootLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest"
 }
 
 test "open_dir makes the directory private and leaves a shared one alone" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, WinSys } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         // 0700 is 448, 0755 is 493.

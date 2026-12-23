@@ -15,6 +15,8 @@ pub struct LinkConfig {
     pub v6: [u8; 16]
     /// Already filtered by what the user allows.
     pub routes: Vec<vein.IpRoute>
+    /// Addresses that must keep using the old default route: roots and direct peers.
+    pub underlay: Vec<vein.Endpoint>
     pub dns: Option<vein.Dns>
 }
 
