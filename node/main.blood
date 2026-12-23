@@ -147,13 +147,16 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     }
     // Not in the help: a running node starts this to look up the name of a root.
     if words[0] == "resolve" && words.len() == 2 { return print_addresses(words[1]) }
-    check_words(words, json)?
-    if !for_up.is_empty() && words[0] != "up" { fail Usage { message: "$for_up only goes with vein up" } }
+    // Not in the help either: how the Windows service manager starts the node.
+    let by_manager = words == ["service", "run"]
+    if !by_manager { check_words(words, json)? }
+    if !for_up.is_empty() && words[0] != "up" && !by_manager { fail Usage { message: "$for_up only goes with vein up" } }
     try {
-        if words[0] == "up" {
+        if words[0] == "up" || by_manager {
             open_dir(dir)?
             roots.append_move(load_roots(dir)?)
-            return run(Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise })
+            let o = Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise }
+            return if by_manager { windows_service_run(move o) } else { run(o) }
         }
         let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "moon" {
             let places: Vec<str> = []

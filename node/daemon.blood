@@ -8,6 +8,8 @@ pub struct Options {
     pub is_root: bool
     /// Public addresses the operator says reach this node.
     pub advertise: Vec<vein.Endpoint>
+    /// On Windows, an event that asks the node to stop, or 0. A service gets no signals there.
+    pub stop: u64 = 0
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -147,11 +149,8 @@ priv fn serve(o: Options) needs { Native }
     let api_fd = std.os.Fd.borrow(api).raw_fd()
     std.sys.Poll.register(mut poll, udp.fd(), std.sys.Token { raw: TOKEN_UDP }, readable)?
     std.sys.Poll.register(mut poll, api_fd, std.sys.Token { raw: TOKEN_API }, readable)?
-    // Windows has nothing to watch here, so the timer asks.
-    let ask_signals = true
     if std.sys.Signals.poll_fd(signals) is .Some(fd) {
         std.sys.Poll.register(mut poll, fd.raw_fd(), std.sys.Token { raw: TOKEN_SIGNAL }, readable)?
-        ask_signals = false
     }
 
     let ports = Vec.new_linear<Port>()
@@ -180,7 +179,11 @@ priv fn serve(o: Options) needs { Native }
         let now = read_clock()
         if now.mono >= next_tick {
             next_tick = now.mono + TICK_NS
-            if ask_signals && (try std.sys.Signals.try_recv(signals)) is .Ok(.Some(_)) { log("stopping"); return }
+            // The poller of Windows cannot wait for either of these.
+            if std.os.target() is .Windows && (windows_stop_asked(o.stop) || (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_)) {
+                log("stopping")
+                return
+            }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
                 look_around(mut d, mut n, o.advertise)
@@ -227,7 +230,8 @@ priv fn serve(o: Options) needs { Native }
             } else if e.token.raw >= TOKEN_TAP {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
                 pump_tap(net, mut ports, mut buffer, mut n, mut out)
-                if e.error || e.hangup { check_tap(net, mut d, mut ports, mut poll, now.mono) }
+                // Windows wakes us without these flags when an adapter goes away.
+                if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll, now.mono) }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
