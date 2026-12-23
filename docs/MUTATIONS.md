@@ -35,6 +35,9 @@ job, and the table says which one is left.
 The last run was made while 39 tests with pinned vectors failed because of the change of name, and did not count those.
 Eight mutants of `l2` and `netconf` survived it: the tests that caught them before are among those 39. All 35 new ones, for worlds, were caught.
 
+Eleven more, T01 to T11, came with TCP. They were run by themselves, together with E30 and E52, whose text had changed, and
+all were caught. The table does not have them yet.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine

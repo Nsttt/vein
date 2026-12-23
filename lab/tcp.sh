@@ -3,8 +3,7 @@
 # is allowed. Then what strangers can do to the root's listener.
 LAB=${LAB:-tcp}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 internet; public root 1; public ctl 2
-mkdir -p "$STATE/root"; echo '{"tcpPorts": [443]}' >"$STATE/root/vein.conf"; chmod 700 "$STATE/root"
-"$VEIN" --dir "$STATE/root" id >/dev/null
+mkdir -p "$STATE/root"; echo '{"tcpPorts": [443]}' >"$STATE/root/vein.conf"
 ROOT="$(key_of root)@198.51.100.1:9797"
 node root --serve-root; node ctl --root "$ROOT"
 wait_for 5 vein_in ctl status

@@ -122,6 +122,58 @@ Limits on what others can make a node do:
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
 
+### Roots over TCP
+
+Where UDP is blocked, a node talks to its roots over TCP (`core/streams.blood` decides when, `node/tcp.blood` has the
+sockets). A root listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
+and 443 for each endpoint of a root, because a world has no place for TCP ports. In the stream each packet is
+
+    length u16be (1..2048) | what a UDP datagram would hold
+
+and any other length ends the connection. Sessions, relaying and everything above do not change. A session does not
+belong to a way, so it goes on when the way changes. To its peers such a node is relayed.
+
+- **Endpoints.** The engine knows no sockets. A connection has a made-up endpoint in 100::/64, the range the internet
+  discards: 8 bytes that say whose it is (the IPv4 address, or the first half of the IPv6 address), and a number as
+  port. So limits per address still count. Nobody outside can name one: it is refused in ENDPOINTS, worlds, `--advertise`
+  and the key and place of a root or seed, and a UDP datagram that claims to come from one is dropped.
+- **When.** After 5 s without an answer from any root or seed over UDP. An answer is a PROBE_ACK, a handshake response or
+  a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
+- **Meanwhile** a PROBE goes to each UDP endpoint of the root every 10 s. The root answers it over UDP, but keeps the
+  connection as the way to the client until something other than a PROBE comes over UDP.
+- **Back.** The first answer over UDP moves everything there, and peers hear of our endpoints anew. The connection stays
+  for 10 s more. If UDP is silent for 4 s in that time, it is used again.
+- A connection on which a root says nothing for 8 s, although it was asked, is closed. The next place is tried a second
+  later, and after all of them there is a rest of 5 s, 10 s and so on up to a minute.
+
+What a stranger can make a root hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
+address or IPv6 /64. When all are taken, the address with the most gives up its quietest one. A connection has 10 s to
+show a session, and ends after 60 s without a packet. 128 KiB wait for one that reads slowly, then packets are dropped,
+and after 20 s in which it takes nothing it is closed. Of what comes in, only the start of one packet is kept.
+
+### Port mapping
+
+A node behind a router that translates addresses asks it to send its UDP port to it: with PCP (RFC 6887), then NAT-PMP
+(RFC 6886), then UPnP (WANIPConnection 1 and 2, WANPPPConnection 1). The router is the machine's IPv4 default gateway,
+and only its answers count. The address and port it gives become one more endpoint in ENDPOINTS. Two symmetric gateways can
+then be direct, if one of them maps ports.
+
+- It asks for two hours, renews after ten minutes or half the time it got, and takes the mapping away when it stops. If
+  the router is gone, it counts on the mapping until its end.
+- An address outside must be one others can send to: not private, and nothing `may_probe` refuses. So a router behind
+  another router gives nothing. A machine with a public address does not ask.
+- With UPnP it first asks who has the outside port, because some routers would take it from a neighbour, and then tries
+  up to three others. URLs in the router's description must be on the router itself.
+- The worst a lying router can do is to have our peers send probes to an address of its choice, as any peer can.
+- After a router that does none of it, it asks again after 2, 4 and up to 30 minutes, and at once on another network.
+
+### Interfaces to leave alone
+
+The user can name interfaces by the start of their names. Their addresses are not offered to peers, nothing goes to an
+endpoint in their subnets, and a datagram from there is dropped. Link-local addresses are the exception, as every
+interface has the same. The node does not bind to single interfaces, so if the default route itself leads through such
+an interface, packets for the rest of the world still go there.
+
 ### Worlds
 
 A **world** is a signed list of roots. The **planet** is the set everybody uses, and a **moon** is an extra set that a
@@ -412,6 +464,22 @@ module, with tests beside it in `*_tests.blood`.
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
+### core/streams.blood, `namespace vein`
+
+    pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
+    pub fn stream_endpoint(at: Endpoint, number: u16) -> Endpoint           // for connection `number` with the machine at `at`
+    pub struct StreamWant { pub root: [u8; 32], pub homes: Vec<Endpoint> }
+    pub fn Node.streams_wanted(n: Node, now: Now) -> Vec<StreamWant>        // connect to these
+    pub fn Node.stream_opened(mut n: Node, root: [u8; 32], e: Endpoint, now: Now) -> bool   // false: close it
+    pub fn Node.stream_closed(mut n: Node, e: Endpoint)                     // whoever opened it
+    pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool       // one we opened. False: close it
+    pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint>                    // for a root: those with a client behind them
+    pub fn Node.on_stream(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox)   // as on_datagram
+    pub fn Node.on_tcp(n: Node) -> bool
+    pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>)              // in engine.blood
+
+A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
+
 ### core/controller.blood, `namespace vein`
 
     // Each signs a new revision, or fails and changes nothing.
@@ -468,6 +536,12 @@ module, with tests beside it in `*_tests.blood`.
   makes room. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `roots.blood` looks up roots, and seeds of moons, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
+- `tcp.blood` has the TCP connections of roots and of nodes without UDP, and `sockname.blood` the names of a socket's
+  ends. A root listens on every address at once, on the port where the local API already has 127.0.0.1. Linux and macOS give a
+  connection to the narrower listener. Windows does not allow this, so there each address gets a listener of its own.
+- `mapper.blood` has the router map our port, one small step on each tick. `pcp.blood` and `upnp.blood` read and write the
+  messages, and `gateway.blood` finds the router.
+- `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface.
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
   skipped.

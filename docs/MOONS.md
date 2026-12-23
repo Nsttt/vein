@@ -58,6 +58,12 @@ The fourth row is the one that matters most. With ZeroTier, `orbit` finds the se
 contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
 with the seed's key and address is enough, and there may be no planet at all.
 
+## A root for nodes without UDP
+
+A root listens on TCP too, on the same port number as for UDP. Many networks that block UDP allow little but the web, so nodes
+also try port 443. To serve it, put `{"tcpPorts": [443]}` into `vein.conf` in the state directory of the root and open both
+ports in its firewall.
+
 ## What a moon cannot do
 
 - It does not decide who is in a network. The controller does. A bad root can drop or delay packets and can see who talks

@@ -109,7 +109,18 @@ rm -r /tmp/demo rules.txt
 ```
 
 If a node has a port forward, or sits behind the same router as its root, tell the others where to reach it with
-`--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside.
+`--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside. Often there is
+no need: a node asks its router to forward the port with PCP, NAT-PMP or UPnP. `vein status --json` says what came of it.
+
+Where UDP is blocked, a node reaches its roots over TCP. That works best if the root also listens on port 443, which its
+owner turns on in `vein.conf` in the state directory:
+
+```json
+{ "tcpPorts": [443] }
+```
+
+The same file sets the port, turns TCP or port mapping off, and names interfaces to stay away from.
+[docs/PARITY.md](docs/PARITY.md) has every setting.
 
 `vein help` lists every command. `--json` gives output for scripts. `vein up` runs a node in the foreground, and
 `vein service install` has the system run it. It keeps its key and networks in `/var/lib/vein` on Linux,
@@ -176,8 +187,9 @@ The code in `core/` does no I/O. Packets and the time go in, packets come out. `
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
   brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
-  middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/all.sh` runs twelve of
-  them side by side.
+  middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
+  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/all.sh` runs
+  sixteen of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
@@ -207,8 +219,7 @@ What ZeroTier has and this does not:
 
 - Windows, macOS, phones, and packages for any of them.
 - Years of use by many people.
-- A fallback to TCP. Where UDP is blocked, Vein does not work.
-- Opening ports with UPnP or NAT-PMP, and using more than one path at once.
+- Using more than one path at once.
 - Routes and DNS settings pushed to members, tags and capabilities in rules, a web interface, single sign-on.
 - Multicast only to those who want it. Here the sender sends a copy to every member.
 
@@ -225,6 +236,8 @@ What ZeroTier has and this does not:
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
   replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
 - A root sees who talks to whom, when, and how much. It does not see what.
-- Two routers that pick a new port for every connection cannot be opened. That traffic stays on the root.
+- Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
+  traffic stays on the root.
+- Without UDP all traffic goes through a root, over TCP. TCP inside TCP is slow when packets get lost.
 - Nodes on one LAN find each other over IPv4 only.
 - One thread does all the work of a node.

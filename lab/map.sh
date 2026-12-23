@@ -45,7 +45,7 @@ table inet miniupnpd {
 END
   start_real
 fi
-mkdir -p "$STATE/off"; chmod 700 "$STATE/off"; "$VEIN" --dir "$STATE/off" id >/dev/null
+mkdir -p "$STATE/off"
 echo '{"portMapping": false}' >"$STATE/off/vein.conf"
 
 at=2; for m in pcp pmp upnp liar off bob; do member $m $at; at=$((at + 1)); done
