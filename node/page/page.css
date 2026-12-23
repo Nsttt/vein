@@ -38,9 +38,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scrollbar-color: var(--edge) transparent; }
-body { margin: 0; background: var(--sheet); color: var(--ink); font: 1.0625rem/1.55 var(--text); caret-color: var(--alarm); accent-color: var(--red); }
+body { margin: 0; background: var(--sheet); color: var(--ink); font: 1.0625rem/1.55 var(--text); caret-color: var(--ink); accent-color: var(--red); }
 ::selection { background: var(--red); color: var(--on-red); }
-:focus-visible { outline: 2px solid var(--alarm); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* The page itself puts the focus here, for screen readers. Safari would draw a ring. */
 h1:focus, h2:focus { outline: none; }
 h1, h2, h3, p, ul, dl, dd, fieldset, legend, table { margin: 0; padding: 0; }
@@ -52,7 +52,7 @@ strong { font-weight: 700; }
 p { max-width: 68ch; text-wrap: pretty; overflow-wrap: anywhere; }
 ul { list-style: none; }
 fieldset { border: 0; min-width: 0; }
-a { color: var(--alarm); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a { color: var(--ink); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 code, .mono { font-family: var(--code); font-size: 0.9375em; overflow-wrap: anywhere; }
 .soft { color: var(--soft); }
@@ -68,6 +68,7 @@ code, .mono { font-family: var(--code); font-size: 0.9375em; overflow-wrap: anyw
 .me { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; }
 .me .own { flex-basis: 100%; }
 .brand img { display: block; height: 2rem; width: auto; }
+@media (prefers-color-scheme: dark) { .brand img { filter: brightness(1.25); } }
 .user { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; overflow-wrap: anywhere; }
 nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); order: 2; overflow-x: auto; scrollbar-width: none; }
 nav ul { display: flex; gap: 0.25rem; width: max-content; }
@@ -136,7 +137,7 @@ p.notice { display: block; }
 .glance dt { color: var(--soft); font-size: 1rem; }
 .glance dd { min-height: 1.75rem; display: flex; align-items: center; font-weight: 600; }
 .glance code { font-weight: 400; white-space: nowrap; }
-.glance .row { flex-wrap: nowrap; gap: 0.375rem; }
+.glance .row { flex-wrap: nowrap; }
 
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); }
 .facts dt, .facts dd { padding: 0.4375rem 0; border-top: 1px solid var(--line); min-width: 0; }
@@ -145,6 +146,11 @@ p.notice { display: block; }
 main > .facts { border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); }
 main > .facts dt, main > .facts dd { padding: 0.75rem 0; }
 main > .facts dt { padding-right: 2.5rem; }
+
+/* What copies a value takes no room of its own, so that the value stays on the line of its label. */
+.glance .row, .facts .row { align-items: baseline; }
+.glance .small, .facts .small { margin-block: -0.375rem; }
+.glance .small, .facts .small, .nets .small, .command .small { margin-left: -0.375rem; }
 
 /* Things to press and to fill in */
 button {
@@ -169,6 +175,7 @@ form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; justify-
 .field { display: grid; gap: 0.3125rem; flex: 0 1 16.5rem; min-width: 0; }
 .field.wide { flex-basis: 28rem; }
 .field.narrow { flex-basis: 8rem; }
+form > .field { width: 100%; max-width: 28rem; }
 .field label, legend { font-weight: 600; }
 .hint { color: var(--soft); font-size: 1rem; line-height: 1.5; }
 .error { color: var(--alarm); font-weight: 600; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -272,13 +279,14 @@ button.place.mono { font: 400 0.9375rem/1.5 var(--code); }
 button.place:hover { border-color: var(--edge); background: var(--sheet); cursor: text; }
 input.place:not([type=checkbox]) { width: calc(100% + 0.5rem); margin-left: -0.5rem; min-height: 1.875rem; padding: 0 calc(0.5rem - 1px); }
 input.place.mono:not([type=checkbox]) { font-size: 0.9375rem; }
-@container (max-width: 54rem) {
+/* The names need the room more. "More" has the address too. */
+@container (max-width: 62rem) {
   .people th:nth-child(5), .people .m-at { display: none; }
 }
 
 /* The rules. The line height is a number of pixels because the mark of a bad line is placed by it. */
 .rules { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; border: 1px solid var(--edge); border-radius: var(--round); background: var(--sheet); overflow: hidden; }
-.rules:focus-within { outline: 2px solid var(--alarm); outline-offset: 2px; }
+.rules:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .gutter, .rules textarea { font: 16px/26px var(--code); padding-top: 8px; padding-bottom: 8px; }
 .gutter { background: var(--side); color: var(--soft); text-align: right; padding-left: 0.75rem; padding-right: 0.75rem; user-select: none; }
 .gutter span { display: block; height: 26px; }
@@ -340,6 +348,10 @@ pre { margin: 0; padding: 0.75rem 1.125rem; background: var(--side); border-radi
   .facts dd, main > .facts dd { border-top: 0; padding: 0 0 0.625rem; }
   .glance > :first-child { grid-column: 1 / -1; }
   .field, .field.wide, .secret { flex: 1 1 100%; }
+  form > .field { max-width: none; }
+  /* What a network is for comes before what can be done with it. */
+  .head > .apart { display: contents; }
+  .head > .apart > button { order: 1; justify-self: start; margin-top: 0.5rem; }
 }
 @media (pointer: coarse) {
   button, nav a, input:not([type=checkbox], [type=radio]), select { min-height: 2.75rem; }
