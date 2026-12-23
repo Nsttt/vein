@@ -258,6 +258,8 @@ class Card(Gtk.Frame):
         self.quiet = False
         self.name = label("", "heading", hexpand=True)
         self.line = label("", valign=Gtk.Align.START)
+        # A long name breaks, and this does not.
+        self.line.set_wrap(False)
         self.help = label("", "dim-label", selectable=True)
         self.places = box()
         self.boxes = {}
