@@ -117,16 +117,10 @@ class Node:
         then()
         return GLib.SOURCE_REMOVE
 
-    def _spawn(self, words, flags):
-        # Before GLib 2.80 a program that is missing looks like one that failed.
-        if not os.access(self.program, os.X_OK):
-            raise GLib.Error(f"there is no program {self.program}")
-        return Gio.Subprocess.new([self.program, *words], flags)
-
     def _start(self):
         self.spoke = False
         try:
-            self.child = self._spawn(["watch"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+            self.child = Gio.Subprocess.new([self.program, "watch"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
         except GLib.Error:
             self._say(State("off", "Vein is not installed", f"There is no program {clean(self.program)}. Install Vein again."))
             self._wait(PAUSE, self._start)
@@ -173,7 +167,7 @@ class Node:
     def run(self, words, done):
         """Runs `vein` with `words`, and calls `done` with what went wrong, or with None."""
         try:
-            child = self._spawn(words, Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+            child = Gio.Subprocess.new([self.program, *words], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
         except GLib.Error as e:
             done(f"Vein cannot run: {clean(e.message)}")
             return

@@ -19,18 +19,22 @@ NAME = "vein.App"
 
 
 def follow_colours():
-    """Makes the windows dark when the desktop is. GTK 4 does that by itself only from 4.20 on."""
+    """Makes the windows dark when the desktop is. GTK 4 does that by itself only from 4.20 on, and not under X11."""
     settings = Gtk.Settings.get_default()
-    if not settings or hasattr(settings.props, "gtk_interface_color_scheme"):
-        return
     asked = ("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings")
     known = {"scheme": 0}
+    # What the settings of GTK say. A theme of the desktop with such a name says the same.
+    own = settings.props.gtk_application_prefer_dark_theme
 
     def apply(*_):
-        # 1 is dark and 2 is light. A desktop that says neither may have a theme whose name does.
-        dark = known["scheme"] == 1 or (known["scheme"] == 0 and (settings.props.gtk_theme_name or "").lower().endswith("-dark"))
-        if settings.props.gtk_application_prefer_dark_theme != dark:
+        # 1 is dark and 2 is light.
+        dark = known["scheme"] == 1 or (known["scheme"] == 0 and (own or (settings.props.gtk_theme_name or "").lower().endswith("-dark")))
+        if not hasattr(settings.props, "gtk_interface_color_scheme"):
             settings.props.gtk_application_prefer_dark_theme = dark
+        elif dark:
+            settings.props.gtk_interface_color_scheme = Gtk.InterfaceColorScheme.DARK
+        else:
+            settings.reset_property("gtk-interface-color-scheme")
 
     def told(value):
         # Older portals wrap it once more.
@@ -152,22 +156,29 @@ class Dialog(Gtk.Window):
 class Join(Dialog):
     def __init__(self, app, join):
         self.field = Gtk.TextView(wrap_mode=Gtk.WrapMode.CHAR, monospace=True, accepts_tab=False, top_margin=8, bottom_margin=8, left_margin=8, right_margin=8)
+        # A long invite goes over several lines. Hyphens there would look like a part of it.
+        text = self.field.get_buffer()
+        plain = text.create_tag(None, insert_hyphens=False)
+        text.connect("changed", lambda b: b.apply_tag(plain, *b.get_bounds()))
         name = "Invite, or the ID of a network"
         title = label(name, mnemonic_widget=self.field)
         around = Gtk.ScrolledWindow(child=self.field, min_content_height=92, vexpand=True, has_frame=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         text = "The network picks the address of this machine there. A private network also has to let this machine in."
         super().__init__(app, "Join a network", text, "Join", lambda _: join(self), box(title, around))
         self.set_focus(self.field)
-        # Wayland shows what was copied only to the window in front.
-        self.waiting = self.connect("notify::is-active", self.look)
+        # Wayland shows what was copied only to the window in front, and tells it a moment after it came there.
+        self.pasted = False
+        clipboard = self.get_clipboard()
+        heard = clipboard.connect("changed", self.look)
+        self.connect("notify::is-active", self.look)
+        self.connect("destroy", lambda _: clipboard.disconnect(heard))
 
     @property
     def text(self):
         return self.field.get_buffer().props.text.strip()
 
     def look(self, *_):
-        if self.is_active():
-            self.disconnect(self.waiting)
+        if self.is_active() and not self.pasted:
             self.get_clipboard().read_text_async(None, self.paste)
 
     def paste(self, clipboard, result):
@@ -175,7 +186,8 @@ class Join(Dialog):
             text = (clipboard.read_text_finish(result) or "").strip()
         except GLib.Error:
             return
-        if text.startswith("vein1/") and len(text) < 2000 and not self.text:
+        if text.startswith("vein1/") and len(text) < 2000 and not self.text and not self.pasted:
+            self.pasted = True
             self.field.get_buffer().set_text(text)
 
     def pressed(self, keys, value, code, state):
@@ -208,37 +220,27 @@ class Page(Dialog):
         self.field.grab_focus()
 
 
-class Copied(Gtk.Window):
-    """On Wayland only the window in front may copy, and the menu of the tray is none of ours. So this one comes up for a moment."""
+class Address(Dialog):
+    """Shows an address with a button that copies it. Wayland lets a program copy only right after a click or a key in one of its own
+    windows, and the menu of the tray is none of ours. It refuses without a word, so this does not claim to have copied before."""
 
-    def __init__(self, app, text):
-        super().__init__(application=app, title="Vein", resizable=False, icon_name=NAME)
-        self.text = text
-        self.said = label("Copy this", "title-4", accessible_role=Gtk.AccessibleRole.STATUS)
-        self.copy = button("Copy", self.take, "suggested-action")
-        self.set_child(margins(box(self.said, label(text, "monospace", selectable=True), self.copy, gap=12), 18))
-        self.set_focus(self.copy)
-        self.connect("notify::is-active", lambda *_: self.is_active() and self.take())
-        keys = Gtk.EventControllerKey()
-        keys.connect("key-pressed", lambda _, value, *__: value == Gdk.KEY_Escape and (self.close() or True))
-        self.add_controller(keys)
+    def __init__(self, app, title, address):
+        def take(_):
+            put(self, address)
+            self.close()
 
-    def take(self):
-        put(self, self.text)
-        if self.copy.get_visible():
-            self.said.set_label("Copied")
-            self.copy.set_visible(False)
-            GLib.timeout_add(1500, lambda: self.close() and False)
+        super().__init__(app, title, address, "Copy", take)
+        self.set_focus(self.ok)
 
 
 def put(widget, text):
     widget.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
 
 
-def copy_row(app, text, name, before=""):
+def copy_row(text, name, before=""):
     """`text` with a button that copies it. `name` says to a screen reader what that is."""
     def copy():
-        app.copy(text)
+        put(take, text)
         take.set_label("Copied")
         GLib.timeout_add(1500, lambda: take.set_label("Copy") and False)
 
@@ -290,7 +292,7 @@ class Card(Gtk.Frame):
             while self.places.get_first_child():
                 self.places.remove(self.places.get_first_child())
             for a in network.addresses:
-                self.places.append(copy_row(self.app, a, a))
+                self.places.append(copy_row(a, a))
 
     def sync(self):
         """Sets the marks to what the node says."""
@@ -337,7 +339,7 @@ class Main(Gtk.ApplicationWindow):
         self.help.set_label(state.help)
         self.help.set_visible(bool(state.help))
         self.refill(self.problems, state.problems, lambda p: label(p, "warning", selectable=True))
-        self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(self.app, a, "the address of this machine", "This machine is "))
+        self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(a, "the address of this machine", "This machine is "))
         ids = [n.id for n in state.networks]
         if ids != list(self.cards):
             for card in self.cards.values():

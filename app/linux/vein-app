@@ -149,7 +149,7 @@ class App(Gtk.Application):
         if self.tray:
             count = state.waiting
             more = "" if state.look != "attention" else "There is a problem" if not count else "One network needs attention" if count == 1 else f"{count} networks need attention"
-            self.tray.update(self.icon(), state.look == "attention", state.line, more, self.menu(state))
+            self.tray.update(self.icon(), state.line, more, self.menu(state))
         if self.main:
             self.main.update(state, self.icon())
 
@@ -172,7 +172,7 @@ class App(Gtk.Application):
             items.append(Item("line 2"))
         items.append(Item("join", "Join a network…", self.join))
         if state.address:
-            items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy(state.address)))
+            items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy("The address of this machine", state.address)))
         items.append(Item("page", "Open the page of your networks", self.open_page))
         if self.page:
             items.append(Item("change page", "Change the address of the page…", lambda: self.ask_page(False)))
@@ -184,7 +184,7 @@ class App(Gtk.Application):
             yield Item(f"{n.id} help {i}", part)
         yield Item(f"{n.id} line 1")
         for a in n.addresses:
-            yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(a))
+            yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(f"This machine in {n.name}", a))
         if n.addresses:
             yield Item(f"{n.id} line 2")
         for setting, text in windows.SETTINGS:
@@ -264,15 +264,13 @@ class App(Gtk.Application):
         text = f"This machine, and everybody who uses it, is then no longer on this network. To come back, join again with an invite or with its ID: {network.id}"
         self.ask(f"Leave “{network.name}”?", text, "Leave", go, style="destructive-action")
 
-    def copy(self, text):
-        window = self.get_active_window()
-        wayland = Gdk.Display.get_default().__gtype__.name == "GdkWaylandDisplay"
-        if window and (window.is_active() or not wayland):
-            windows.put(window, text)
-        elif not wayland:
-            Gdk.Display.get_default().get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
+    def copy(self, title, text):
+        """Copies `text` for an entry in the tray."""
+        display = Gdk.Display.get_default()
+        if display.__gtype__.name == "GdkWaylandDisplay":
+            self.show(windows.Address(self, title, text))
         else:
-            self.show(windows.Copied(self, text))
+            display.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
 
     # The page of the container.
 
@@ -329,7 +327,8 @@ def main():
     if sys.argv[1:] not in ([], ["--at-login"]):
         print(__doc__)
         return 0 if sys.argv[1:] in (["--help"], ["-h"]) else 2
-    if not Gtk.init_check():
+    # Gtk.init_check() is no answer: in Debian 12 it says yes all the same.
+    if not Gdk.Display.get_default():
         print("vein-app: there is no desktop here. On a server, use the vein commands", file=sys.stderr)
         return 1
     GLib.set_prgname(NAME)

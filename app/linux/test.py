@@ -1,4 +1,4 @@
-"""Drives the app as a person does, against two real nodes: test.sh runs this as root in a container. A stand-in for the tray of a
+"""Drives the app as a person does, against two real nodes. test.sh runs this as root in a container. A stand-in for the tray of a
 desktop reads the icon and the menu over D-Bus and clicks. The windows are read and used the way a screen reader does that."""
 
 import json
@@ -186,6 +186,45 @@ class Desktop:
         self.ask(self.item["Menu"], MENU, "Event", GLib.Variant("(isvu)", (number, "clicked", GLib.Variant("i", 0), 0)), "()")
 
 
+class Portal:
+    """Says whether the desktop is dark, as GNOME, Plasma and others do."""
+
+    NAME, PATH, SETTINGS = "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings"
+    XML = f"""<node><interface name="{SETTINGS}"><method name="Read"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>
+      <method name="ReadAll"><arg type="as" direction="in"/><arg type="a{{sa{{sv}}}}" direction="out"/></method>
+      <property name="version" type="u" access="read"/><signal name="SettingChanged"><arg type="s"/><arg type="s"/><arg type="v"/></signal></interface></node>"""
+    WHERE = ("org.freedesktop.appearance", "color-scheme")
+
+    def __init__(self, bus, scheme):
+        self.bus, self.scheme = bus, scheme
+        self.id = bus.register_object(self.PATH, Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0], self.call, lambda *_: GLib.Variant("u", 1), None)
+        self.name = Gio.bus_own_name_on_connection(bus, self.NAME, Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def call(self, bus, sender, path, interface, method, words, call):
+        value = GLib.Variant("u", self.scheme)
+        if method == "ReadAll":
+            call.return_value(GLib.Variant("(a{sa{sv}})", ({self.WHERE[0]: {self.WHERE[1]: value}},)))
+        elif words.unpack() == self.WHERE:
+            # The first portals wrapped it twice, and Read still does.
+            call.return_value(GLib.Variant("(v)", (GLib.Variant("v", value),)))
+        else:
+            call.return_error_literal(Gio.dbus_error_quark(), Gio.DBusError.FAILED, "nothing there")
+
+    def change(self, scheme):
+        self.scheme = scheme
+        self.bus.emit_signal(None, self.PATH, self.SETTINGS, "SettingChanged", GLib.Variant("(ssv)", (*self.WHERE, GLib.Variant("u", scheme))))
+
+    def stop(self):
+        Gio.bus_unown_name(self.name)
+        self.bus.unregister_object(self.id)
+
+
+def brightness():
+    """Of the whole screen, which is black but for the window."""
+    subprocess.run(["import", "-window", "root", "/tmp/screen.png"], check=True)
+    return float(subprocess.run(["convert", "/tmp/screen.png", "-format", "%[fx:mean]", "info:"], capture_output=True, text=True).stdout)
+
+
 def tree(node, depth=0):
     if node is None:
         return
@@ -343,7 +382,7 @@ def main():
             node.watch(True)
             return node, lambda: [h.line for h in heard]
 
-        one, heard = fake('echo x >>/tmp/starts; echo \'{"state":"on","line":"Con\\u202e\\nnected","new":[1]}\'; echo nonsense; echo "[]"; exec sleep 30')
+        one, heard = fake('echo x >>/tmp/starts; printf "%s\\n" \'{"state":"on","line":"Con\\u202e\\nnected","new":[1]}\'; echo nonsense; echo "[]"; exec sleep 30')
         until("it is killed and started again", lambda: len(open("/tmp/starts").readlines()) == 3)
         assert heard() == ["Con? nected"], heard()
         one.watch(False)
@@ -389,6 +428,18 @@ def main():
         shot("denied")
         key("ctrl+w")
         assert ends(child) == 0
+
+    @check("it is dark when the desktop is, and follows that")
+    def _():
+        portal = Portal(bus, 1)
+        child = app()
+        says("You may not use Vein yet")
+        until("dark", lambda: 0.02 < brightness() < 0.12)
+        shot("denied-dark")
+        portal.change(2)
+        until("light", lambda: brightness() > 0.2)
+        stop(child)
+        portal.stop()
 
     vein("node", "app", "allow", USER)
 
@@ -446,7 +497,7 @@ def main():
         says("Waiting for approval")
         until("only the main window", lambda: windows() == 1)
         icon("vein.App-attention", "Vein: Connected")
-        assert desk.item["Status"] == "NeedsAttention" and desk.item["ToolTip"][3] == "One network needs attention"
+        assert desk.item["ToolTip"][3] == "One network needs attention"
         shot("waiting")
         top = f"{home}: Waiting for approval"
         assert any(address in e for e in desk.menu if e.startswith(top + " / "))
@@ -456,7 +507,7 @@ def main():
         vein("ctl", "net", "allow", "home", address)
         entry("home: 10.77.0.1")
         icon("vein.App", "Vein: Connected")
-        assert desk.item["Status"] == "Active" and desk.item["ToolTip"][3] == ""
+        assert desk.item["ToolTip"][3] == ""
         put_clipboard("else")
         desk.click("home: 10.77.0.1 / Copy 10.77.0.1")
         until("it is copied", lambda: clipboard() == "10.77.0.1")

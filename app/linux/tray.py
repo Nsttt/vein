@@ -97,8 +97,8 @@ class Tray:
         self.facts = {
             "Category": GLib.Variant("s", "SystemServices"), "Id": GLib.Variant("s", "vein"), "Title": GLib.Variant("s", "Vein"),
             "Status": GLib.Variant("s", "Active"), "WindowId": GLib.Variant("i", 0), "IconThemePath": GLib.Variant("s", icons),
-            "Menu": GLib.Variant("o", MENU_PATH), "ItemIsMenu": GLib.Variant("b", True), "OverlayIconName": GLib.Variant("s", ""),
-            "AttentionMovieName": GLib.Variant("s", ""), "Version": GLib.Variant("u", 3), "TextDirection": GLib.Variant("s", "ltr"),
+            "Menu": GLib.Variant("o", MENU_PATH), "ItemIsMenu": GLib.Variant("b", True), "Version": GLib.Variant("u", 3), "TextDirection": GLib.Variant("s", "ltr"),
+            **{name: GLib.Variant("s", "") for name in ("OverlayIconName", "AttentionIconName", "AttentionMovieName", "AttentionAccessibleDesc")},
             **{name: GLib.Variant("a(iiay)", []) for name in ("IconPixmap", "OverlayIconPixmap", "AttentionIconPixmap")},
         }
         interfaces = Gio.DBusNodeInfo.new_for_xml(XML)
@@ -150,22 +150,20 @@ class Tray:
 
     # What it shows.
 
-    def update(self, icon, attention, line, more, items):
-        """Shows `icon`, with `line` and `more` for the pointer and for screen readers, and the entries `items`."""
+    def update(self, icon, line, more, items):
+        """Shows `icon`, with `line` and `more` for the pointer and for screen readers, and the entries `items`. It never says that
+        it needs attention: some trays blink then, or put a red box behind the icon, and to wait for approval is no alarm."""
         # Whoever draws the tooltip takes the second text for markup.
         escaped = GLib.markup_escape_text(more)
         spoken = ". ".join(t for t in (f"Vein: {line}", more) if t)
         new = {
-            "IconName": GLib.Variant("s", icon), "AttentionIconName": GLib.Variant("s", icon if attention else ""),
-            "Status": GLib.Variant("s", "NeedsAttention" if attention else "Active"),
-            "IconAccessibleDesc": GLib.Variant("s", spoken), "AttentionAccessibleDesc": GLib.Variant("s", spoken),
+            "IconName": GLib.Variant("s", icon), "IconAccessibleDesc": GLib.Variant("s", spoken),
             "ToolTip": GLib.Variant("(sa(iiay)ss)", (icon, [], f"Vein: {line}", escaped)),
         }
         if any(not self.facts.get(k) or not self.facts[k].equal(v) for k, v in new.items()):
             self.facts.update(new)
-            for signal in ("NewIcon", "NewAttentionIcon", "NewToolTip"):
+            for signal in ("NewIcon", "NewToolTip"):
                 self._emit(ITEM_PATH, ITEM, signal, None)
-            self._emit(ITEM_PATH, ITEM, "NewStatus", GLib.Variant("(s)", (new["Status"].get_string(),)))
         self._update_menu(items)
 
     def _update_menu(self, items):
@@ -225,6 +223,12 @@ class Tray:
             return
         elif method == "GetLayout":
             reply = GLib.Variant("(u(ia{sv}av))", (self.revision, self._layout(*words)))
+            if words[1] == 1:
+                # Plasma reads one level at a time, and a menu within the menu only when it is open already. It is then where an
+                # empty one would fit, which can be outside the screen. This makes it read them before.
+                for number in self.children.get(words[0], ()):
+                    if number in self.children:
+                        GLib.idle_add(lambda n=number: self._emit(MENU_PATH, MENU, "LayoutUpdated", GLib.Variant("(ui)", (self.revision, n))))
         elif method == "GetGroupProperties":
             reply = GLib.Variant("(a(ia{sv}))", ([(n, self._properties(n, words[1])) for n in words[0] or self.items if n in self.items],))
         elif method == "GetProperty":
