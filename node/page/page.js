@@ -471,7 +471,7 @@ function amount(bytes) {
 const delay = p => p.latency < 0 ? "–" : `${p.latency < 10 ? p.latency.toFixed(1) : Math.round(p.latency)} ms`;
 
 function pathOf(p, more) {
-  if (!p.online) return live("off", "Not reachable now");
+  if (!p.online) return live("out", "Not reachable now");
   if (p.paths.length) return h("div", { class: "stack" }, h("span", {}, live("good", p.paths[0].tcp ? "Direct, over TCP" : "Direct"), more), h("code", { class: "soft" }, p.paths[0].address));
   return p.relayed ? h("span", {}, live("wait", "Through a heart"), more) : live("off", "No path yet");
 }
@@ -665,7 +665,7 @@ function howIs(m) {
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
   if (m.expected) return { kind: "off", word: "Not here yet", more: "", at, rank: 0 };
-  return { kind: "off", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
+  return { kind: "out", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
 }
 
 /** A value that becomes a field where it stands. Enter saves it, and so does leaving the field. Escape puts it back. `now`
@@ -719,7 +719,7 @@ function waitingPart(n, list) {
         "ignored" in m ? button("Ignore", () => run(id, () => ask("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting"), { about: m.address })
           : button("Dismiss", () => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address })), errorLine(id)));
   };
-  return h("section", { key: "wait" },
+  return h("section", { key: "wait", class: "waiting" },
     h("div", { class: "head" }, h("h2", { id: "waiting", tabindex: "-1" }, wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`),
       h("p", { class: "soft" }, "Anyone who has the ID can ask. Compare the address with the one that the machine itself shows.")),
     table("Machines that wait for approval", ["Address", "Asked", ...mayChange() ? [""] : []], shown.map(row)),
@@ -740,7 +740,7 @@ function moreRow(n, m, how) {
       fact("Address", copied(m.address, "address")),
       m.ipAssignments.length > 0 && fact("IPv4 address", copied(m.ipAssignments[0], "IPv4 address")),
       m.ipv6 && fact("IPv6 address", copied(m.ipv6, "IPv6 address")),
-      how.at && fact(how.kind === "off" ? "Was last at" : "Is at", code(how.at)),
+      how.at && fact(["off", "out"].includes(how.kind) ? "Was last at" : "Is at", code(how.at)),
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from ${CONSOLE ? "the controller" : "here"}`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       m.identity && fact("Key", code(m.identity)),
@@ -847,7 +847,7 @@ function awayPart(n, list) {
 // ---- A new machine ----
 
 const SYSTEMS = {
-  linux: { name: "Linux", install: "sudo apt install ./vein_*.deb", hint: "On Debian and Ubuntu. Elsewhere unpack the .tar.gz and run sudo ./install.sh.", sudo: "sudo " },
+  linux: { name: "Linux", install: "sudo apt install ./vein_*.deb", hint: ["On Debian and Ubuntu. Elsewhere unpack the .tar.gz and run ", code("sudo ./install.sh"), "."], sudo: "sudo " },
   mac: { name: "macOS", install: "sudo installer -pkg vein-*.pkg -target /", hint: "In the Terminal.", sudo: "sudo " },
   windows: { name: "Windows", install: "powershell -ExecutionPolicy Bypass -File install.ps1", hint: "Unpack the .zip first. All of this needs a PowerShell that you opened with “Run as administrator”.", sudo: "" },
 };
@@ -1115,7 +1115,7 @@ function arteriesView() {
       return ask("POST", `/artery/${id}`, seed ? { seed } : {});
     }, m => m.waiting ? "Asking for the artery. It appears below when it arrives." : "This machine is grafted to the artery now.", ["graft-id", "graft-seed"], "graft-id"),
       h("div", { class: "fields" }, field("graft", "graft-id", "Artery ID", { mono: true, hint: "16 characters." }),
-        field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its hearts, as KEY@HOST:PORT. If this machine has a heart already, the address of the artery's heart is enough. Leave it empty if you put the file into arteries.d." })),
+        field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: ["One of its hearts, as ", code("KEY@HOST:PORT"), ". If this machine has a heart already, the address of the artery's heart is enough. Leave it empty if you put the file into arteries.d."] })),
       submit("graft", "Graft", "Asking…")),
     arteries.length ? h("section", {}, h("h2", { class: "unseen" }, "Arteries of this machine"), h("ul", { class: "items" }, arteries.map(m => {
       const id = `sever-${m.id}`, [press, asks] = careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`);
@@ -1138,7 +1138,7 @@ function machineView() {
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, HERE), online()),
     h("dl", { class: "facts" },
       fact("Address", copied(status.address, `address of ${CONSOLE ? "the controller" : "this machine"}`), h("p", { class: "hint" }, CONSOLE ? "The ID of every network it runs starts with it." : "Whoever runs a network lets this machine in by it.")),
-      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use it as a heart: KEY@HOST:PORT.")),
+      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use it as a heart: ", code("KEY@HOST:PORT"), ".")),
       fact("Hearts", status.isHeart ? `${HERE} is a heart. ` : "", status.hearts ? `${status.heartsOnline} of ${status.hearts} answer` : status.isHeart ? "" : "None"),
       fact("Members reached", `${status.direct} directly, ${status.relayed} through a heart`),
       fact("Port", `${status.port}, UDP. Other machines reach ${CONSOLE ? "it" : "this one"} better if the router forwards it.`),
@@ -1430,6 +1430,15 @@ function page() {
     h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : CONSOLE ? "Asking the console…" : "Asking the node…"));
 }
 
+/** On a phone the list of places is wider than the screen. */
+function showPlace() {
+  const at = document.querySelector("nav [aria-current]");
+  if (!at) return;
+  const nav = at.closest("nav"), whole = nav.getBoundingClientRect(), box = at.getBoundingClientRect(), edge = 16;
+  if (box.left < whole.left + edge || box.right > whole.right - edge) nav.scrollLeft += box.left - whole.left - edge;
+}
+addEventListener("resize", showPlace);
+
 const stay = e => e.preventDefault();
 let drawing = false;
 function draw() {
@@ -1438,8 +1447,10 @@ function draw() {
   patch(app, [page()]);
   const veins = document.querySelector("canvas");
   if (veins && !veins.grown) { veins.grown = true; growVeins(veins); }
+  const nav = document.querySelector("nav");
+  if (nav && !nav.placed) { nav.placed = true; showPlace(); }
   const stripe = document.querySelector(".stripe");
-  if (stripe) stripe.style.top = `${8 + 22 * (stripe.dataset.line - 1)}px`;
+  if (stripe) stripe.style.top = `${8 + 26 * (stripe.dataset.line - 1)}px`;
   // A row that moved has lost the focus.
   if (had && had !== document.body && had.isConnected && document.activeElement !== had) had.focus({ preventScroll: true });
   const waiting = waitingNow(), inside = CONSOLE ? session && problem !== "login" : token;
@@ -1502,8 +1513,7 @@ addEventListener("hashchange", () => {
   for (const id of [...errors.keys()]) if (!cells.has(id)) errors.delete(id);
   draw();
   for (const id of left) leaving.get(id)?.();
-  // On a phone the list of places is wider than the screen.
-  document.querySelector("nav [aria-current]")?.scrollIntoView({ inline: "nearest" });
+  showPlace();
   if (scrollY) jumpedAt = performance.now();
   scrollTo(0, 0);
   poll();

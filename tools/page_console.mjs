@@ -96,7 +96,11 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.click("office");
     await t.sees("2 machines wait for approval");
     await t.sees("laptop of Ada");
-    for (const word of ["Direct", "Through a heart", "Online", "Offline", "Bridge", "In the cellar, second shelf", "198.51.100.1:40000"]) await t.sees(word);
+    for (const word of ["Direct", "Through a heart", "Online", "Offline", "Bridge", "In the cellar, second shelf"]) await t.sees(word);
+    // Where a machine is reached has a column of its own only where the names have enough room.
+    await t.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await t.sees("198.51.100.1:40000");
+    await t.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     assert.match(await t.text(), /Offline, (\d+ (min|h)|1 day|\d+ days) ago/);
     assert.equal(await t.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0, "a name is text");
     await look(t, "console-network");
@@ -181,6 +185,12 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.click("Bridge");
     await until("the bridge", () => m.activeBridge);
     await look(t, "console-more");
+    // An open row takes no width from the others, also where a column is hidden.
+    for (const width of [800, 1200, 1440]) {
+      await t.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      assert.equal(await t.eval("(() => { const end = e => e.getBoundingClientRect().right; return Math.round(end(document.querySelector('.people')) - end(document.querySelector('.people .act'))); })()"), 0, `the rows are as wide as the table at ${width}`);
+    }
+    await t.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     await t.click("More about storage");
   });
 
