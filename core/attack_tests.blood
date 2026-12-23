@@ -815,8 +815,8 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         12 => put_net_chunk(mut m, net, number, (number & 0xffff).to_u16(), noise)
         13 => put_frame(mut m, r.net.tag(), noise)
         14 => put_frame(mut m, r.net.tag(), rig_frame(r, 2, Mac.BROADCAST, 3))
-        15 => put_worlds(mut m, [WorldRef { kind: .Moon, id: who, timestamp: number }, WorldRef { kind: .Planet, id: MOON, timestamp: number }])
-        16 => put_world(mut m, if t.below(2) == 0 { world_of(r, .Moon, MOON, number, [0, 2], 50, 50) } else { noise })
+        15 => put_vessels(mut m, [VesselRef { kind: .Artery, id: who, timestamp: number }, VesselRef { kind: .Aorta, id: ARTERY, timestamp: number }])
+        16 => put_vessel(mut m, if t.below(2) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
         _ => m.push_bytes(noise)
     }
     m
@@ -830,8 +830,8 @@ test "nothing a member, a root or a stranger can say in a session stops a node" 
     let _ = r.nodes[1].join(r.nodes[1].hosted[0].id)
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     for a in [2u64, 3] { say(mut r, a, 1, 1); say(mut r, 1, a, 1) }
-    // Both hostile nodes are roots of a moon it holds, and hold its key.
-    let _ = give(mut r, 1, moon_of(r, 1, [0, 2]))
+    // Both hostile nodes are roots of an artery it holds, and hold its key.
+    let _ = give(mut r, 1, artery_of(r, 1, [0, 2]))
     let guest = stranger(9)
     let revision: u64 = 2
     for step in 0..1500u64 {

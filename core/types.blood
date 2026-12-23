@@ -63,7 +63,7 @@ pub fn Endpoint.is_v4(e: Endpoint) -> bool {
 }
 
 /// The range 100::/64, which the internet discards (RFC 6666). Endpoints in it stand for TCP connections of this machine
-/// and mean nothing elsewhere, so none is taken from a peer, a world or the user.
+/// and mean nothing elsewhere, so none is taken from a peer, a vessel or the user.
 priv const STREAM_RANGE: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]
 
 /// Whether `e` stands for a TCP connection.

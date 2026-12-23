@@ -82,10 +82,10 @@ test "an answer reads back, and half of one does not" {
     let read = read_answer(out)
     assert read is .Some(r) && r.0 == 404 && r.1 == "{\"error\":\"é\"}"
     for cut in 0..out.len() { assert read_answer(out.view_range(0, cut)) is .None }
-    let request = request_text("POST", "/moon/x", 7, "tok", "{}")
+    let request = request_text("POST", "/artery/x", 7, "tok", "{}")
     let h = read_head(request[..request.len() - 2])?
     admit(h, "tok", 7)?
-    assert h.method == "POST" && h.path == "/moon/x" && h.body_len == 2
+    assert h.method == "POST" && h.path == "/artery/x" && h.body_len == 2
 }
 
 test "the page needs no token, and only our own page may have it" {

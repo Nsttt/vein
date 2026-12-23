@@ -30,16 +30,16 @@ test "paths and methods that mean nothing are refused" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let who = identity(2).public.addr().text()
-        for bad in ["GET /", "GET //", "GET /frob", "GET /status/", "GET /status/x", "GET /status?a", "GET /moon/", "GET /controller", "GET /controller/net",
-            "GET /network/../status", "GET /%2e", "DELETE /moon/$who", "GET /moon/$who"] {
+        for bad in ["GET /", "GET //", "GET /frob", "GET /status/", "GET /status/x", "GET /status?a", "GET /artery/", "GET /controller", "GET /controller/net",
+            "GET /network/../status", "GET /%2e", "DELETE /artery/$who", "GET /artery/$who"] {
             let s = status(mut b, bad, "")
             assert s == 404 || s == 400
         }
-        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /moon", "DELETE /controller/network", "PUT /status",
+        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /artery", "DELETE /controller/network", "PUT /status",
             "OPTIONS /network", "HEAD /status"] { assert status(mut b, bad, "") == 405 }
-        for bad in ["GET /network/xyz", "POST /network/xyz", "DELETE /network/xyz", "POST /moon/xyz", "POST /controller/network/xyz"] { assert status(mut b, bad, "{}") == 400 }
+        for bad in ["GET /network/xyz", "POST /network/xyz", "DELETE /network/xyz", "POST /artery/xyz", "POST /controller/network/xyz"] { assert status(mut b, bad, "{}") == 400 }
         assert say(mut b, "GET /frob", "").body == "{\"error\":\"no such path\"}"
-        assert b.d.links.is_empty() && b.d.orbits.is_empty() && b.n.hosted.is_empty() && b.out.events.is_empty()
+        assert b.d.links.is_empty() && b.d.grafts.is_empty() && b.n.hosted.is_empty() && b.out.events.is_empty()
     }
 }
 
@@ -51,7 +51,7 @@ test "no body traps, and a setting nobody knows is not ignored" {
         let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
         let who = identity(2).public
         assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
-        let paths = ["/network/$net", "/moon/${who.addr()}", "/controller/network", "/controller/network/$net", "/controller/network/$net/member/${who.addr()}"]
+        let paths = ["/network/$net", "/artery/${who.addr()}", "/controller/network", "/controller/network/$net", "/controller/network/$net/member/${who.addr()}"]
         let deep: str = ""
         for _i in 0..5000u64 { deep.push("[") }
         for path in paths {
@@ -60,7 +60,7 @@ test "no body traps, and a setting nobody knows is not ignored" {
             }
             assert serve_request("POST", path, [0xff, 0xfe, 0], mut b.d, mut b.n, NOW, mut b.out).status == 400
         }
-        assert b.d.links.is_empty() && b.d.orbits.is_empty() && b.n.hosted.len() == 1 && b.n.hosted[0].name == "lab"
+        assert b.d.links.is_empty() && b.d.grafts.is_empty() && b.n.hosted.len() == 1 && b.n.hosted[0].name == "lab"
     }
 }
 
@@ -151,11 +151,11 @@ test "a change that cannot be saved is taken back" {
         assert status(mut b, "POST /controller/network", "{\"name\":\"more\",\"subnet\":\"10.78.0.0/24\"}") == 500
         assert status(mut b, "POST /controller/network/$id/member/${who.addr()}", "{\"authorized\":true}") == 500
         assert status(mut b, "POST /network/$id", "") == 500 && status(mut b, "POST /network/$id", "{\"allowDNS\":true}") == 500
-        assert status(mut b, "POST /moon/${who.addr()}", "{\"seed\":\"${who.addr()}\"}") == 500
-        assert b.n.hosted.len() == 1 && b.n.hosted[0].revision == revision && b.d.links.is_empty() && b.d.permits.is_empty() && b.d.orbits.is_empty()
+        assert status(mut b, "POST /artery/${who.addr()}", "{\"seed\":\"${who.addr()}\"}") == 500
+        assert b.n.hosted.len() == 1 && b.n.hosted[0].revision == revision && b.d.links.is_empty() && b.d.permits.is_empty() && b.d.grafts.is_empty()
         let h = view<HostedView>(mut b, "GET /controller/network/$id", "")?
         assert h.rules == ["drop"] && h.name == "lab" && h.authorized_members == 0
-        assert b.n.world_infos().is_empty() && b.out.events.is_empty() && b.out.datagrams.is_empty()
+        assert b.n.vessel_infos().is_empty() && b.out.events.is_empty() && b.out.datagrams.is_empty()
     }
 }
 
@@ -213,33 +213,33 @@ test "hosted networks and their members change through the API" {
     }
 }
 
-test "a moon comes from its file or from a seed, and stays gone when it is left" {
+test "an artery comes from its file or from a seed, and stays gone when it is left" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let root = identity(5).public
         let id = root.addr()
-        assert say(mut b, "POST /moon/$id", "").body.contains("there is no moons.d/$id.moon") && b.d.orbits.is_empty()
-        for bad in ["x", "$id@", "${root.text()}@host", "${root.text()}@host:0", "@"] { assert status(mut b, "POST /moon/$id", "{\"seed\":\"$bad\"}") == 400 }
-        let v = view<MoonView>(mut b, "POST /moon/$id", "{\"seed\":\"$id\"}")?
+        assert say(mut b, "POST /artery/$id", "").body.contains("there is no arteries.d/$id.artery") && b.d.grafts.is_empty()
+        for bad in ["x", "$id@", "${root.text()}@host", "${root.text()}@host:0", "@"] { assert status(mut b, "POST /artery/$id", "{\"seed\":\"$bad\"}") == 400 }
+        let v = view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"$id\"}")?
         assert v.waiting && v.seed == .Some(id.text()) && v.roots.is_empty()
-        assert load_worlds(t.path(), mut b.n, NOW)?.len() == 1
+        assert load_vessels(t.path(), mut b.n, NOW)?.len() == 1
         // Now somebody puts the file there.
-        let file = t.join("moons.d/$id.moon")?
+        let file = t.join("arteries.d/$id.artery")?
         std.os.save_atomic(file, "nonsense")?
-        assert status(mut b, "POST /moon/$id", "") == 500
-        std.os.save_atomic(file, signed_moon(identity(6).public, 7)?)?
-        assert say(mut b, "POST /moon/$id", "").body.contains("another world")
-        std.os.save_atomic(file, signed_moon(root, 7)?)?
-        let w = view<MoonView>(mut b, "POST /moon/$id", "")?
+        assert status(mut b, "POST /artery/$id", "") == 500
+        std.os.save_atomic(file, signed_artery(identity(6).public, 7)?)?
+        assert say(mut b, "POST /artery/$id", "").body.contains("another vessel")
+        std.os.save_atomic(file, signed_artery(root, 7)?)?
+        let w = view<ArteryView>(mut b, "POST /artery/$id", "")?
         assert !w.waiting && w.timestamp == 7 && w.roots.len() == 1 && w.roots[0].identity == root.text() && w.roots[0].stable_endpoints == ["192.0.2.1:9797"]
         let again = node(1)
-        assert load_worlds(t.path(), mut again, NOW)?.len() == 1 && again.world_infos().len() == 1
-        assert view<StatusView>(mut b, "GET /status", "")?.roots == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"MOON\"")
-        assert status(mut b, "DELETE /moon/$id", "") == 200 && say(mut b, "GET /moon", "").body == "[]" && !std.sys.Fs.exists(file)?
-        assert status(mut b, "DELETE /moon/$id", "") == 404
+        assert load_vessels(t.path(), mut again, NOW)?.len() == 1 && again.vessel_infos().len() == 1
+        assert view<StatusView>(mut b, "GET /status", "")?.roots == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"ARTERY\"")
+        assert status(mut b, "DELETE /artery/$id", "") == 200 && say(mut b, "GET /artery", "").body == "[]" && !std.sys.Fs.exists(file)?
+        assert status(mut b, "DELETE /artery/$id", "") == 404
         let gone = node(1)
-        assert load_worlds(t.path(), mut gone, NOW)?.is_empty() && gone.world_infos().is_empty()
+        assert load_vessels(t.path(), mut gone, NOW)?.is_empty() && gone.vessel_infos().is_empty()
     }
 }

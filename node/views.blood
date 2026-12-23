@@ -51,7 +51,7 @@ pub struct PathView {
 @std.Json(rename_all: "camelCase")
 pub struct PeerView {
     pub address: str
-    /// PLANET, MOON or ROOT for roots, LEAF for everyone else.
+    /// AORTA, ARTERY or ROOT for roots, NODE for everyone else.
     pub role: str
     /// It shares a network with us.
     pub member: bool
@@ -118,19 +118,19 @@ pub struct NetworkView {
     pub dropped: u64
 }
 
-/// One root of a moon.
+/// One root of an artery.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct MoonRootView {
+pub struct ArteryRootView {
     pub address: str
     pub identity: str
     pub stable_endpoints: Vec<str>
 }
 
-/// One element of GET /moon.
+/// One element of GET /artery.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct MoonView {
+pub struct ArteryView {
     pub id: str
     /// Unix time in milliseconds of the version in force, or 0.
     pub timestamp: u64
@@ -138,7 +138,7 @@ pub struct MoonView {
     pub waiting: bool
     /// The node to get it from, if one was named.
     pub seed: Option<str>
-    pub roots: Vec<MoonRootView>
+    pub roots: Vec<ArteryRootView>
 }
 
 /// One element of GET /controller/network: a network this node controls.
@@ -193,10 +193,10 @@ pub struct JoinBody {
     pub allow_dns: Option<bool>
 }
 
-/// The body of POST /moon/ID.
+/// The body of POST /artery/ID.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-pub struct OrbitBody {
+pub struct GraftBody {
     /// ADDRESS or KEY@HOST:PORT.
     pub seed: Option<str>
 }

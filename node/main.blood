@@ -31,15 +31,15 @@ Use the running node
                                      allowDNS      answer for the network's domain
   vein get NETWORK SETTING
 
-Moons: roots of your own
-  vein moons
-  vein orbit ID [ADDRESS | KEY@HOST:PORT]
-                                   use a moon, from moons.d in the state directory or from the node named
-  vein deorbit ID
-  vein moon init [HOST:PORT]...    start a moon with this node as its first root: writes moon.json
-  vein moon sign moon.json         writes ID.moon
-  vein moon init --planet [HOST:PORT]...
-                                   the same for a planet, the roots that everybody uses: planet.json, and planet
+Arteries: roots of your own
+  vein arteries
+  vein graft ID [ADDRESS | KEY@HOST:PORT]
+                                   use an artery, from arteries.d in the state directory or from the node named
+  vein sever ID
+  vein artery init [HOST:PORT]...  start an artery with this node as its first root: writes artery.json
+  vein artery sign artery.json     writes ID.artery
+  vein artery init --aorta [HOST:PORT]...
+                                   the same for an aorta, the roots that everybody uses: aorta.json, and aorta
 
 Control a network from the node that made it
   vein net new NAME SUBNET [open]  prints the network id; open lets anyone join
@@ -60,7 +60,7 @@ Options
   --dir DIR    where the node keeps its identity and networks (default $$VEIN_DIR or the system's place)
   --port N     UDP port, and TCP port of the local API (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
-  --json       for scripts: id, status, peers, networks, moons, net list and net members
+  --json       for scripts: id, status, peers, networks, arteries, net list and net members
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """
@@ -108,7 +108,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     let is_root = false
     let advertise: Vec<vein.Endpoint> = []
     let json = false
-    let planet = false
+    let aorta = false
     // The last option seen that only `up` takes.
     let for_up: str = ""
     let words: Vec<str> = []
@@ -142,7 +142,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             }
             "--serve-root" => { is_root = true; for_up = "--serve-root" }
             "--json" => { json = true }
-            "--planet" => { planet = true }
+            "--aorta" => { aorta = true }
             "--help" | "-h" => { words = ["help"]; break }
             _ => {
                 if args[i].starts_with("-") { fail Usage { message: "unknown option ${args[i]}: try vein help" } }
@@ -160,7 +160,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     // Not in the help either: how the Windows service manager starts the node.
     let by_manager = words == ["service", "run"]
     if !by_manager { check_words(words, json)? }
-    if planet && (words[0] != "moon" || words[1] != "init") { fail Usage { message: "--planet only goes with vein moon init" } }
+    if aorta && (words[0] != "artery" || words[1] != "init") { fail Usage { message: "--aorta only goes with vein artery init" } }
     if !for_up.is_empty() && words[0] != "up" && !by_manager { fail Usage { message: "$for_up only goes with vein up" } }
     try {
         if words[0] == "up" || by_manager {
@@ -174,10 +174,10 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let o = Options { dir, port: number.to_u16(), roots: move roots, is_root, advertise: move advertise, conf: move conf }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
-        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "moon" {
+        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "artery" {
             let places: Vec<str> = []
             for i in 2..words.len() { places.push(words[i].clone()) }
-            if words[1] == "init" { init_world(dir, if planet { .Planet } else { .Moon }, places)? } else { sign_world(words[2])? }
+            if words[1] == "init" { init_vessel(dir, if aorta { .Aorta } else { .Artery }, places)? } else { sign_vessel(words[2])? }
         } else { run_command(dir, words, json)? }
         std.sys.Stdio.write_out(text)?
         0

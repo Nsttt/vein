@@ -160,34 +160,34 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
 mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    if n.hosted[h].revision == revision',
        ' { return }\n    if n.hosted[h].revision == revision')
-mutant('E41', 'engine', 'take a new version of a world from a root that is not in it',
-       'if !n.orbits[k].world[0].roots.any({ w => w.key.x == x }) || !follows(',
+mutant('E41', 'engine', 'take a new version of a vessel from a root that is not in it',
+       'if !n.grafts[k].vessel[0].roots.any({ w => w.key.x == x }) || !follows(',
        'if !follows(')
-mutant('E42', 'engine', 'take the first copy of a moon from any of its roots, not just the seed',
+mutant('E42', 'engine', 'take the first copy of an artery from any of its roots, not just the seed',
        'w.key.x == x && w.key.addr() == seed })',
        'w.key.x == x }) || seed == n.addr')
-mutant('E43', 'engine', 'take the first copy of a moon from anyone, if the seed is in it',
+mutant('E43', 'engine', 'take the first copy of an artery from anyone, if the seed is in it',
        'w.key.x == x && w.key.addr() == seed })',
        'w.key.addr() == seed })')
-mutant('E44', 'engine', 'believe a world with a false signature',
+mutant('E44', 'engine', 'believe a vessel with a false signature',
        ' || !signature_holds(signed, r.signer) { return }',
        ' { return }')
-mutant('E45', 'engine', 'take an older world, or one signed by another key',
-       '|| !follows(n.orbits[k].world[0], r) { return }',
+mutant('E45', 'engine', 'take an older vessel, or one signed by another key',
+       '|| !follows(n.grafts[k].vessel[0], r) { return }',
        '{ return }')
-mutant('E46', 'engine', 'answer WORLDS without limit',
-       '            if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n            n.message.clear()\n            put_world(',
-       '            n.message.clear()\n            put_world(')
-mutant('E47', 'engine', 'tell anyone about our moons, without being a root',
-       '    if !n.is_root { return }\n    for k in 0..n.orbits.len() {',
-       '    for k in 0..n.orbits.len() {')
-mutant('E48', 'engine', 'serve as a root when a world pairs our session key with another signing key',
+mutant('E46', 'engine', 'answer VESSELS without limit',
+       '            if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n            n.message.clear()\n            put_vessel(',
+       '            n.message.clear()\n            put_vessel(')
+mutant('E47', 'engine', 'tell anyone about our arteries, without being a root',
+       '    if !n.is_root { return }\n    for k in 0..n.grafts.len() {',
+       '    for k in 0..n.grafts.len() {')
+mutant('E48', 'engine', 'serve as a root when a vessel pairs our session key with another signing key',
        'if key == n.identity.public { serve = true }',
        'if key.x == n.identity.public.x { serve = true }')
 mutant('E49', 'engine', 'keep strangers when we are a root no more',
        'if !serve && n.hosted.is_empty() && may_evict(',
        'if false && may_evict(')
-mutant('E50', 'engine', 'keep a root that no world lists any more',
+mutant('E50', 'engine', 'keep a root that no vessel lists any more',
        '        n.peers[i].root = place is .Some(_)\n',
        '        n.peers[i].root = place is .Some(_) || was_root\n')
 mutant('E51', 'engine', 'never try the second endpoint of a root',
@@ -205,9 +205,9 @@ mutant('E54', 'engine', 'never go back to a nearer root',
 mutant('E55', 'engine', 'ask a root to forward what is meant for itself',
        '    put_relayed(mut n.envelope, src, packet)\n',
        '    if n.peers[i.to_u64()].root { put_relay(mut n.envelope, src, packet) } else { put_relayed(mut n.envelope, src, packet) }\n')
-mutant('E56', 'engine', 'ask for newer worlds only when a session opens',
-       'n.peers[at].worlds_sent + poll <= t)',
-       'n.peers[at].worlds_sent + poll == 0)')
+mutant('E56', 'engine', 'ask for newer vessels only when a session opens',
+       'n.peers[at].vessels_sent + poll <= t)',
+       'n.peers[at].vessels_sent + poll == 0)')
 mutant('E57', 'engine', 'look for a root inside our own network',
        'if step == count || !is_overlay(n, e) {',
        'if step > 0 {')
@@ -217,7 +217,7 @@ mutant('E58', 'engine', 'keep cards only while we are a root',
 mutant('E59', 'engine', 'take a cookie to the next endpoint of the root',
        '    if !n.peers[at].cookied { next_home(mut n, i) }\n',
        '    next_home(mut n, i)\n')
-mutant('E60', 'engine', 'let a world name its roots for good',
+mutant('E60', 'engine', 'let a vessel name its roots for good',
        '                name_peer(mut n, i, key, false)\n                n.peers[i.to_u64()].root = true\n',
        '                name_peer(mut n, i, key, true)\n                n.peers[i.to_u64()].root = true\n')
 mutant('E61', 'engine', 'check every signature a root sends',
@@ -226,42 +226,42 @@ mutant('E61', 'engine', 'check every signature a root sends',
 mutant('E62', 'engine', 'never notice that a seed has restarted',
        ' || (only_seed && age >= SEED_RENEW)',
        '')
-mutant('E63', 'engine', 'let another planet replace the one we have',
-       '        if !replaces(n.orbits[k].world[0], signed) { return false }\n',
-       '        if w.kind is .Moon && !replaces(n.orbits[k].world[0], signed) { return false }\n')
+mutant('E63', 'engine', 'let another aorta replace the one we have',
+       '        if !replaces(n.grafts[k].vessel[0], signed) { return false }\n',
+       '        if w.kind is .Artery && !replaces(n.grafts[k].vessel[0], signed) { return false }\n')
 mutant('E64', 'engine', 'keep paths found before a peer became a root, or was one',
        '        if n.peers[i].root != was_root { change_role(mut n, i) }\n',
        '')
-# ---- world ----
+# ---- vessel ----
 
-mutant('P01', 'world', 'open a world without checking its signature',
+mutant('P01', 'vessel', 'open a vessel without checking its signature',
        '    if !signature_holds(signed, r.signer) { fail .Value }\n',
        '')
-mutant('P02', 'world', 'replace a world by the same version',
-       'r.world.timestamp > old.timestamp',
-       'r.world.timestamp >= old.timestamp')
-mutant('P03', 'world', 'let any key sign the next version',
+mutant('P02', 'vessel', 'replace a vessel by the same version',
+       'r.vessel.timestamp > old.timestamp',
+       'r.vessel.timestamp >= old.timestamp')
+mutant('P03', 'vessel', 'let any key sign the next version',
        ' && r.signer == old.next',
        '')
-mutant('P04', 'world', 'replace a world without checking the signature',
+mutant('P04', 'vessel', 'replace a vessel without checking the signature',
        'follows(old, r) && signature_holds(signed, r.signer)',
        'follows(old, r)')
-mutant('P05', 'world', 'replace a world by one of another name',
-       ' && r.world.id == old.id',
+mutant('P05', 'vessel', 'replace a vessel by one of another name',
+       ' && r.vessel.id == old.id',
        '')
-mutant('P06', 'world', 'accept one root twice',
+mutant('P06', 'vessel', 'accept one root twice',
        'if w.roots[k].key.x == r.key.x || ',
        'if ')
-mutant('P07', 'world', 'accept one endpoint twice',
+mutant('P07', 'vessel', 'accept one endpoint twice',
        'if r.endpoints[b] == r.endpoints[a] { fail .Value }',
        '{}')
-mutant('P08', 'world', 'accept roots at multicast addresses',
+mutant('P08', 'vessel', 'accept roots at multicast addresses',
        '            if !may_be_root(r.endpoints[a]) { fail .Value }\n',
        '')
-mutant('P09', 'world', 'accept bytes after the last root',
-       '    if r.remaining() != 0 { return .None }\n    let world',
-       '    let world')
-mutant('P10', 'world', 'accept version 0, which means none',
+mutant('P09', 'vessel', 'accept bytes after the last root',
+       '    if r.remaining() != 0 { return .None }\n    let vessel',
+       '    let vessel')
+mutant('P10', 'vessel', 'accept version 0, which means none',
        ' || w.timestamp == 0 {',
        ' {')
 # ---- l2 ----
@@ -393,8 +393,8 @@ mutant('W01', 'wire', 'accept padding that is not zero',
 mutant('W02', 'wire', 'accept bytes after the last field',
        '    if r.remaining() != 0 { return .None }\n    .Some(m)',
        '    .Some(m)')
-mutant('W04', 'wire', 'accept a world of a type that does not exist',
-       '            for i in 0..count { if world_type(body[1 + i * WORLD_REF_LEN]) is .None { return .None } }\n',
+mutant('W04', 'wire', 'accept a vessel of a type that does not exist',
+       '            for i in 0..count { if vessel_type(body[1 + i * VESSEL_REF_LEN]) is .None { return .None } }\n',
        '')
 mutant('W03', 'wire', 'accept more than 16 endpoints',
        'if count > MAX_ENDPOINTS || ',

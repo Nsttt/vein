@@ -62,8 +62,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x07 | RELAYED | src addr[10], packet (from a root) |
 | 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
 | 0x09 | UNREACHABLE | addr[10] (the root has no session with it, for WHOIS or RELAY) |
-| 0x0A | WORLDS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
-| 0x0B | WORLD | one signed world (232 to 985 bytes) |
+| 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
+| 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be |
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
@@ -79,7 +79,7 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 
 ## 3. Paths
 
-A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots come from worlds (below), or are
+A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots come from vessels (below), or are
 set by hand by public key and endpoint. A node keeps a session with each root and sends it a PROBE every 20 s,
 which keeps the NAT mapping open, or every 5 s while the root relays for it. The PROBE_ACK tells the node its
 public endpoint. A root that leaves probes unanswered for 4 s is passed over for any other that answers. A root
@@ -115,11 +115,11 @@ Limits on what others can make a node do:
 - It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Roots, members and controllers stay.
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
-- WHOIS_OK, NET_CHUNK and WORLD, which are longer than their question: 300 at once, then 30 a second for each peer.
-- Signatures of worlds from one peer: 32 checked at once, then one a second.
+- WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
+- Signatures of vessels from one peer: 32 checked at once, then one a second.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
-- 16 worlds: the planet and 15 moons.
+- 16 vessels: the aorta and 15 arteries.
 - UNREACHABLE counts only for a path that runs through the root that sent it.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
@@ -128,7 +128,7 @@ Limits on what others can make a node do:
 
 Where UDP is blocked, a node talks to its roots over TCP (`core/streams.blood` decides when, `node/tcp.blood` has the
 sockets). A root listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
-and 443 for each endpoint of a root, because a world has no place for TCP ports. In the stream each packet is
+and 443 for each endpoint of a root, because a vessel has no place for TCP ports. In the stream each packet is
 
     length u16be (1..2048) | what a UDP datagram would hold
 
@@ -137,7 +137,7 @@ belong to a way, so it goes on when the way changes. To its peers such a node is
 
 - **Endpoints.** The engine knows no sockets. A connection has a made-up endpoint in 100::/64, the range the internet
   discards: 8 bytes that say whose it is (the IPv4 address, or the first half of the IPv6 address), and a number as
-  port. So limits per address still count. Nobody outside can name one: it is refused in ENDPOINTS, worlds, `--advertise`
+  port. So limits per address still count. Nobody outside can name one: it is refused in ENDPOINTS, vessels, `--advertise`
   and the key and place of a root or seed, and a UDP datagram that claims to come from one is dropped.
 - **When.** After 5 s without an answer from any root or seed over UDP. An answer is a PROBE_ACK, a handshake response or
   a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
@@ -176,36 +176,36 @@ endpoint in their subnets, and a datagram from there is dropped. Link-local addr
 interface has the same. The node does not bind to single interfaces, so if the default route itself leads through such
 an interface, packets for the rest of the world still go there.
 
-### Worlds
+### Vessels
 
-A **world** is a signed list of roots. The **planet** is the set everybody uses, and a **moon** is an extra set that a
-user makes and *orbits*. The roots of a moon are used beside the others, never instead of them.
+A **vessel** is a signed list of roots. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
+user makes and *grafts*. The roots of an artery are used beside the others, never instead of them.
 
-    world  = body || Ed25519(signer, "vein world v1" || body)
-    body   = version u8 (1) | type u8 (1 planet, 127 moon) | id addr[10] | timestamp u64be (Unix ms, not 0)
+    vessel  = body || Ed25519(signer, "vein vessel v1" || body)
+    body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
            | signer ed[32] | next ed[32] | root_count u8 (1..4) | roots
     root   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
 
-No two roots of a world share an X25519 or an Ed25519 key, and no root lists an endpoint twice. A world is at most 985
+No two roots of a vessel share an X25519 or an Ed25519 key, and no root lists an endpoint twice. A vessel is at most 985
 bytes, so it fits one packet.
 
-- A world we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
+- A vessel we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
   names as `next`, and only when a root of ours sent it or it came from a file. So a stolen root key changes nothing.
-- The first copy of a moon comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
-  address, if it is itself a root of the moon. A planet comes only from a file, and the first one stays.
-- A node whose own keys, both of them, are in a world it holds is a root. When the last such world drops it, it
+- The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
+  address, if it is itself a root of the artery. An aorta comes only from a file, and the first one stays.
+- A node whose own keys, both of them, are in a vessel it holds is a root. When the last such vessel drops it, it
   forgets the strangers it served.
-- A world vouches for its roots' signing keys no more than a config does: a root's own card overrules it.
-- WORLDS names every world a node holds, and every moon it wants with timestamp 0. It goes to each root when a session
-  opens after an absence, and every 10 minutes. A root answers with a WORLD for each it holds in a newer version. A seed
-  is asked every 10 s until it has the moon, and its session is renewed every 30 s, since a seed that restarted would
+- A vessel vouches for its roots' signing keys no more than a config does: a root's own card overrules it.
+- VESSELS names every vessel a node holds, and every artery it wants with timestamp 0. It goes to each root when a session
+  opens after an absence, and every 10 minutes. A root answers with a VESSEL for each it holds in a newer version. A seed
+  is asked every 10 s until it has the artery, and its session is renewed every 30 s, since a seed that restarted would
   otherwise go unnoticed.
 
-Orbit only moons whose signer you trust. The signer cannot read or change traffic, and cannot replace the other roots.
+Graft only arteries whose signer you trust. The signer cannot read or change traffic, and cannot replace the other roots.
 But with a new version it can:
 
-- make any node that orbits the moon a root, which then relays for strangers;
-- list an address in the range of a network, which every node that orbits the moon then keeps out of that network, or
+- make any node that grafts the artery a root, which then relays for strangers;
+- list an address in the range of a network, which every node that grafts the artery then keeps out of that network, or
   send traffic for that address past an exit node;
 - list a member of your networks as a root at a false address, which makes it hard to reach.
 
@@ -437,7 +437,7 @@ module, with tests beside it in `*_tests.blood`.
         Hello { version: u8, root: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
-        Worlds { raw: [u8] }, World { signed: [u8] },
+        Vessels { raw: [u8] }, Vessel { signed: [u8] },
         NetHello { net: NetId, have: u64 },
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
@@ -447,15 +447,15 @@ module, with tests beside it in `*_tests.blood`.
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
     pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
     pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint>
-    @derive(Copy, Eq) pub struct WorldRef { pub kind: WorldType, pub id: Addr, pub timestamp: u64 }
-    pub fn world_ref_at(raw: [u8], i: u64) -> Option<WorldRef>
+    @derive(Copy, Eq) pub struct VesselRef { pub kind: VesselType, pub id: Addr, pub timestamp: u64 }
+    pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef>
     // Writers append one complete, padded inner message to `out`.
     pub fn put_hello(mut out: Bytes, root: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
-    put_worlds(mut out, list: [WorldRef]); put_world(mut out, signed)
+    put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
 
@@ -557,7 +557,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   the address, and sends it only to a node that has just proved that it knows it. Its policy lets it load and ask nothing but
   this node. Names from the network become text nodes and nothing else. `tools/page_test.mjs` clicks through it with
   two real nodes.
-- `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon or a planet. `settings.blood`
+- `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
@@ -577,7 +577,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
-- `roots.blood` looks up roots, and seeds of moons, by name, in a second copy of the program because the system resolver blocks. A name
+- `roots.blood` looks up roots, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
 - `tcp.blood` has the TCP connections of roots and of nodes without UDP, and `sockname.blood` the names of a socket's
   ends. A root listens on every address at once, on the port where the local API already has 127.0.0.1. Linux and macOS give a

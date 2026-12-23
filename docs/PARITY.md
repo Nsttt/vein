@@ -3,69 +3,69 @@
 Vein must work the way ZeroTier One does: one background service per machine, `vein join NETWORK`, and it stays
 joined across restarts. This file is the contract between the parts being built. SPEC.md stays the protocol.
 
-## 1. Worlds: planets and moons
+## 1. Vessels: aortas and arteries
 
-A **world** is a signed list of root servers. A **planet** is the set everybody uses. A **moon** is an extra set that a
-user makes and *orbits*: its roots are used beside the planet's, never instead of them.
+A **vessel** is a signed list of root servers. An **aorta** is the set everybody uses. An **artery** is an extra set that a
+user makes and *grafts*: its roots are used beside the aorta's, never instead of them.
 
-    world  = body || signature[64]
-    body   = version u8 (1) | type u8 (1 planet, 127 moon) | id addr[10] | timestamp u64be (Unix ms)
+    vessel  = body || signature[64]
+    body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms)
            | signer ed[32] | next ed[32] | root_count u8 (1..4) | roots
     root   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
-    signature = Ed25519(signer, "vein world v1" || body)
+    signature = Ed25519(signer, "vein vessel v1" || body)
 
-- The id of a moon is the address of the root it was started from. The id does not change when roots are replaced.
-- A node replaces a world it holds only by one with the same type and id, a higher timestamp, and
-  `signer == next` of the one it holds. So the key can be rotated, and a stolen root cannot change its world.
-- The first copy of a moon is believed when it comes from a file the user placed, or from the seed the user named: a
-  node with that address, in a session that proves its key, that is itself a root of the moon.
-- A planet comes only from the file `planet` or from what the program was built with, then updates like a moon.
-- A world always fits one packet. Decoding is strict, as everywhere: no trailing bytes, no duplicate roots or
+- The id of an artery is the address of the root it was started from. The id does not change when roots are replaced.
+- A node replaces a vessel it holds only by one with the same type and id, a higher timestamp, and
+  `signer == next` of the one it holds. So the key can be rotated, and a stolen root cannot change its vessel.
+- The first copy of an artery is believed when it comes from a file the user placed, or from the seed the user named: a
+  node with that address, in a session that proves its key, that is itself a root of the artery.
+- An aorta comes only from the file `aorta` or from what the program was built with, then updates like an artery.
+- A vessel always fits one packet. Decoding is strict, as everywhere: no trailing bytes, no duplicate roots or
   endpoints, no endpoint `may_probe` would refuse (loopback is allowed, for tests).
-- **A node that finds its own key in a world it holds is a root.** It needs no other setting.
+- **A node that finds its own key in a vessel it holds is a root.** It needs no other setting.
 
 Inner messages (SPEC section 2):
 
 | type | name | body |
 |---|---|---|
-| 0x0A | WORLDS | count u8 (0..16), then type u8, id[10], timestamp u64be each |
-| 0x0B | WORLD | one world |
+| 0x0A | VESSELS | count u8 (0..16), then type u8, id[10], timestamp u64be each |
+| 0x0B | VESSEL | one vessel |
 
-A node sends WORLDS to each root when a session with it opens, then every 10 minutes: every world it holds, and every
-moon it wants, with timestamp 0. A root answers with one WORLD for each it holds in a newer version. WORLD is accepted
-only from a root of that world, or from the seed.
+A node sends VESSELS to each root when a session with it opens, then every 10 minutes: every vessel it holds, and every
+artery it wants, with timestamp 0. A root answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
+only from a root of that vessel, or from the seed.
 
-`orbit ID [SEED]`: without a seed the moon must be in `moons.d/`. With a seed, the node finds the seed's key with WHOIS
-through a root it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session, and sends WORLDS. It keeps asking until it
-has the moon, across restarts. `deorbit ID` forgets the moon, and drops roots no other world lists.
+`graft ID [SEED]`: without a seed the artery must be in `arteries.d/`. With a seed, the node finds the seed's key with WHOIS
+through a root it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session, and sends VESSELS. It keeps asking until it
+has the artery, across restarts. `sever ID` forgets the artery, and drops roots no other vessel lists.
 
 A root can have several endpoints. A node tries them in turn, one second apart, and stays with the first that answers. It
 prefers the root with the lowest round trip for relaying, and keeps sessions with all of them.
 
-### core/world.blood, `namespace vein`
+### core/vessel.blood, `namespace vein`
 
-    @derive(Copy, Eq, Show) pub enum WorldType { Planet, Moon }
-    pub struct WorldRoot { pub key: Public, pub endpoints: Vec<Endpoint> }
-    pub struct World { pub kind: WorldType, pub id: Addr, pub timestamp: u64, pub next: [u8; 32], pub roots: Vec<WorldRoot> }
-    pub fn World.sign(w: World, seed: [u8; 32]) -> Vec<u8> fails { BadInput }
-    pub fn open_world(signed: [u8]) -> World fails { BadInput }        // checks limits and that signer signed it
-    pub fn world_signer(signed: [u8]) -> Option<[u8; 32]>
-    pub fn replaces(old: World, signed: [u8]) -> bool
+    @derive(Copy, Eq, Show) pub enum VesselType { Aorta, Artery }
+    pub struct VesselRoot { pub key: Public, pub endpoints: Vec<Endpoint> }
+    pub struct Vessel { pub kind: VesselType, pub id: Addr, pub timestamp: u64, pub next: [u8; 32], pub roots: Vec<VesselRoot> }
+    pub fn Vessel.sign(w: Vessel, seed: [u8; 32]) -> Vec<u8> fails { BadInput }
+    pub fn open_vessel(signed: [u8]) -> Vessel fails { BadInput }        // checks limits and that signer signed it
+    pub fn vessel_signer(signed: [u8]) -> Option<[u8; 32]>
+    pub fn replaces(old: Vessel, signed: [u8]) -> bool
 
 ### core/engine.blood
 
-    pub fn Node.add_world(mut n, signed: [u8], now: Now) -> bool       // from a file. True if it is now in force
-    pub fn Node.orbit(mut n, id: Addr, seed: Option<Addr>, now: Now)
-    pub fn Node.orbit_at(mut n, id: Addr, key: Public, at: Endpoint, now: Now)
-    pub fn Node.deorbit(mut n, id: Addr, now: Now) -> bool
-    pub struct WorldInfo { pub kind: WorldType, pub id: Addr, pub timestamp: u64, pub waiting: bool, pub seed: Option<Addr>,
-        pub roots: Vec<WorldRoot> }
-    pub fn Node.world_infos(n: Node) -> Vec<WorldInfo>
-    pub fn Node.world_blob(n: Node, kind: WorldType, id: Addr) -> Option<Vec<u8>>
-    Event.WorldChanged(WorldType, Addr)                                 // save it, or delete it if it is gone
+    pub fn Node.add_vessel(mut n, signed: [u8], now: Now) -> bool       // from a file. True if it is now in force
+    pub fn Node.graft(mut n, id: Addr, seed: Option<Addr>, now: Now)
+    pub fn Node.graft_at(mut n, id: Addr, key: Public, at: Endpoint, now: Now)
+    pub fn Node.sever(mut n, id: Addr, now: Now) -> bool
+    pub struct VesselInfo { pub kind: VesselType, pub id: Addr, pub timestamp: u64, pub waiting: bool, pub seed: Option<Addr>,
+        pub roots: Vec<VesselRoot> }
+    pub fn Node.vessel_infos(n: Node) -> Vec<VesselInfo>
+    pub fn Node.vessel_blob(n: Node, kind: VesselType, id: Addr) -> Option<Vec<u8>>
+    Event.VesselChanged(VesselType, Addr)                                 // save it, or delete it if it is gone
     pub fn Node.is_root(n: Node) -> bool
 
-`PeerInfo` gains `pub role: PeerRole` (`Planet`, `Moon`, `Root` for one set by hand, `Member`, `Other`).
+`PeerInfo` gains `pub role: PeerRole` (`Aorta`, `Artery`, `Root` for one set by hand, `Member`, `Other`).
 
 ## 2. Routes and DNS
 
@@ -101,7 +101,7 @@ the Unix socket on every system.
 | GET /status | address, public key, version, online, roots, port, and `problems` in words |
 | GET /peer | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
-| GET /moon, GET/POST/DELETE /moon/ID | moons. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` orbits |
+| GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
 | GET /controller/network/ID/member, GET/POST/DELETE /controller/network/ID/member/ADDRESS | their members |
 
@@ -117,19 +117,19 @@ Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portD
 
     vein ui [link]                opens the control page in the browser, or prints its address
     vein status | info            200-style one-line summary for humans, --json for the API's answer
-    vein peers | networks | moons      (aliases listpeers, listnetworks, listmoons)
+    vein peers | networks | arteries      (aliases listpeers, listnetworks, listmoons)
     vein join NETWORK | leave NETWORK
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
-    vein orbit ID [SEED] | deorbit ID
-    vein moon init [HOST:PORT]...      makes moon.json with this node as the first root, and a new signing key
-    vein moon sign moon.json           writes ID.moon
-    vein moon init --planet ...        makes planet.json, and vein moon sign planet.json writes planet
+    vein graft ID [SEED] | sever ID
+    vein artery init [HOST:PORT]...      makes artery.json with this node as the first root, and a new signing key
+    vein artery sign artery.json           writes ID.artery
+    vein artery init --aorta ...        makes aorta.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status
     vein up                            runs in the foreground
 
-Files in the state directory: `identity`, `authtoken.secret`, `planet`, `moons.d/ID.moon`, `orbits.json`, `roots`, `networks/`, `hosted/`,
+Files in the state directory: `identity`, `authtoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`, `roots`, `networks/`, `hosted/`,
 `local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf

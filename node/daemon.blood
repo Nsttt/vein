@@ -61,7 +61,7 @@ pub struct Desk {
     pub port: u16
     pub links: Vec<Link>
     pub permits: Vec<Permit>
-    pub orbits: Vec<Orbit>
+    pub grafts: Vec<Graft>
     /// Configured roots whose address is not known yet, and where the others are.
     pub roots_unfound: u64
     pub root_places: Vec<vein.Endpoint>
@@ -87,7 +87,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, links: move links, permits: [], grafts: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -170,10 +170,10 @@ priv fn serve(o: Options) needs { Native }
     for i in 0..12u64 { map_nonce[i] = draw[i] }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_root, read_clock())
     let out = vein.Outbox.new()
-    let orbits = load_worlds(o.dir, mut n, read_clock())?
+    let grafts = load_vessels(o.dir, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
-    if o.roots.is_empty() && !n.is_root() && n.world_infos().is_empty() {
-        log("no root is configured: this node can only use networks it hosts itself. Orbit a moon, add --root, or put a line in ${std.path.join(o.dir, "roots")}")
+    if o.roots.is_empty() && !n.is_root() && n.vessel_infos().is_empty() {
+        log("no root is configured: this node can only use networks it hosts itself. Graft an artery, add --root, or put a line in ${std.path.join(o.dir, "roots")}")
     }
 
     let Doors { udp, api } = open_doors(o.port)?
@@ -201,7 +201,7 @@ priv fn serve(o: Options) needs { Native }
     defer Mapper.close(move mapper)
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
-    d.orbits = move orbits
+    d.grafts = move grafts
     d.root_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
     let _ = look_around(mut d, mut n, mut mapper, o)
@@ -268,7 +268,7 @@ priv fn attend(
                 let _ = try std.sys.Poll.register(mut poll, api_fd, std.sys.Token { raw: TOKEN_API }, readable)
             }
             drop_stalled(mut clients, mut poll, now.mono)
-            finder.follow(d.orbits)
+            finder.follow(d.grafts)
             finder.tick(mut n, now)
             d.roots_unfound = finder.unfound()
             d.root_places = finder.places()
@@ -385,9 +385,9 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .HostedChanged(_) => {}
-            .WorldChanged(kind, id) => {
-                log("${if kind is .Planet { "the planet" } else { "moon $id" }} ${if n.world_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
-                if (try store_world(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }
+            .VesselChanged(kind, id) => {
+                log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
+                if (try store_vessel(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }
             }
         }
     }
@@ -448,7 +448,7 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
 /// Every address a root may have.
 priv fn root_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
     let list = d.root_places.clone()
-    for w in n.world_infos() { for r in w.roots { for e in r.endpoints { list.push(e) } } }
+    for w in n.vessel_infos() { for r in w.roots { for e in r.endpoints { list.push(e) } } }
     list
 }
 

@@ -209,31 +209,31 @@ async function main() {
   });
 
   const a = await tab(b, link("alice"));
-  await test("a node without a root says so, and gets one by a moon", async () => {
+  await test("a node without a root says so, and gets one by an artery", async () => {
     await a.sees("This node knows no root");
-    await a.click("Go to moons");
-    await a.sees("No moons");
-    await look(a, "moons-empty");
-    // The moon is made on the command line: it is the one thing that needs a file kept in a safe place.
-    execFileSync(VEIN, ["--dir", join(work, "ctl"), "moon", "init", `127.0.0.1:${port("ctl")}`], { cwd: work });
-    execFileSync(VEIN, ["--dir", join(work, "ctl"), "moon", "sign", "moon.json"], { cwd: work });
-    mkdirSync(join(work, "ctl", "moons.d"), { recursive: true });
-    writeFileSync(join(work, "ctl", "moons.d", `${address}.moon`), readFileSync(join(work, `${address}.moon`)));
-    vein("ctl", "orbit", address);
-    await a.type("Moon ID", "short");
-    await a.click("Orbit");
-    await a.sees("The ID of a moon has 16 characters. This has 5.");
-    assert.equal(await a.eval("document.activeElement.id"), "orbit-id");
-    await a.type("Moon ID", address.toUpperCase());
+    await a.click("Go to arteries");
+    await a.sees("No arteries");
+    await look(a, "arteries-empty");
+    // The artery is made on the command line: it is the one thing that needs a file kept in a safe place.
+    execFileSync(VEIN, ["--dir", join(work, "ctl"), "artery", "init", `127.0.0.1:${port("ctl")}`], { cwd: work });
+    execFileSync(VEIN, ["--dir", join(work, "ctl"), "artery", "sign", "artery.json"], { cwd: work });
+    mkdirSync(join(work, "ctl", "arteries.d"), { recursive: true });
+    writeFileSync(join(work, "ctl", "arteries.d", `${address}.artery`), readFileSync(join(work, `${address}.artery`)));
+    vein("ctl", "graft", address);
+    await a.type("Artery ID", "short");
+    await a.click("Graft");
+    await a.sees("The ID of an artery has 16 characters. This has 5.");
+    assert.equal(await a.eval("document.activeElement.id"), "graft-id");
+    await a.type("Artery ID", address.toUpperCase());
     await a.type("Where to get it", "nobody@x");
-    await a.click("Orbit");
+    await a.click("Graft");
     await a.sees("is not KEY@HOST:PORT.");
     await a.type("Where to get it", at);
-    await a.click("Orbit");
+    await a.click("Graft");
     await a.sees("In use");
     await a.sees("Yes, in");
     await a.lacks("This node knows no root");
-    await look(a, "moons");
+    await look(a, "arteries");
   });
 
   let net;
@@ -360,7 +360,7 @@ async function main() {
 
   await test("peers, this machine, and the hosted networks", async () => {
     await a.click("Peers");
-    await a.sees("Root of a moon");
+    await a.sees("Root of an artery");
     await a.sees("Direct");
     await look(a, "peers");
     await a.click("This machine");

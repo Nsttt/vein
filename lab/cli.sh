@@ -1,6 +1,6 @@
 #!/bin/bash
 # The program around the protocol: every command and its errors, saved state, crashes, the local API and its bad
-# clients, lost interfaces, moons, root names that resolve late, and two networks on one node.
+# clients, lost interfaces, arteries, root names that resolve late, and two networks on one node.
 LAB=${LAB:-cli}; . "$(dirname "$0")/lib.sh"
 tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/etc/netns/$(ns solo)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
 trap tidy EXIT
@@ -110,7 +110,7 @@ has_ip() { [ -n "$(ip4 "$1" "$2")" ]; }
 check "the second network is up on both" wait_for 10 eval 'has_ip alice vein1 && has_ip bob vein1'
 check "ping on the first" in_ns alice ping -c2 -i0.2 -W3 10.77.0.2
 check "ping on the second" in_ns alice ping -c2 -i0.2 -W3 "$(ip4 bob vein1)"
-for c in id status peers networks moons; do check "JSON of $c" json alice "len(j)" $c; done
+for c in id status peers networks arteries; do check "JSON of $c" json alice "len(j)" $c; done
 for c in "net list" "net members lab"; do check "JSON of $c" json ctl "len(j)" $c; done
 check "JSON names the state" same "$(json alice "[n['status'] + n['portError'] for n in j]" networks)" "['OK', 'OK']"
 expect "an address that is taken" 1 "taken" ctl net allow lab "$(address_of alice)" 10.77.0.2
@@ -343,47 +343,47 @@ expect "whoever takes the port of a dead node" 1 "no node is running" solo statu
 check "does not get its token" [ ! -s "$STATE/thief" ]
 kill $LAST_PID; wait $LAST_PID 2>/dev/null; node solo; wait_for 5 vein_in solo status
 
-echo "--- Moons"
-(cd "$STATE" && "$VEIN" --dir "$STATE/ctl" moon init 198.51.100.2:9797 && "$VEIN" --dir "$STATE/ctl" moon sign moon.json) >"$STATE/out"
-MOON=$(address_of ctl)
-check "the moon and its key are private files" same "$(mode "$STATE/moon.json") $(mode "$STATE/$MOON.moon")" "600 600"
-expect "a moon nobody has" 1 "there is no moons.d/$MOON.moon" bob orbit "$MOON"
-mkdir -p "$STATE/bob/moons.d"; cp "$STATE/$MOON.moon" "$STATE/bob/moons.d/"
-expect "orbit it from its file" 0 "orbiting $MOON" bob orbit "$MOON"
-expect "moons lists it" 0 "$MOON  ok" bob moons
+echo "--- Arteries"
+(cd "$STATE" && "$VEIN" --dir "$STATE/ctl" artery init 198.51.100.2:9797 && "$VEIN" --dir "$STATE/ctl" artery sign artery.json) >"$STATE/out"
+ARTERY=$(address_of ctl)
+check "the artery and its key are private files" same "$(mode "$STATE/artery.json") $(mode "$STATE/$ARTERY.artery")" "600 600"
+expect "an artery nobody has" 1 "there is no arteries.d/$ARTERY.artery" bob graft "$ARTERY"
+mkdir -p "$STATE/bob/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/bob/arteries.d/"
+expect "graft it from its file" 0 "grafted to $ARTERY" bob graft "$ARTERY"
+expect "arteries lists it" 0 "$ARTERY  ok" bob arteries
 check "its root is one more root" says "of 2, peers" vein_in bob status
-expect "and peers says why" 0 "MOON" bob peers
+expect "and peers says why" 0 "ARTERY" bob peers
 stop bob; node bob --root "$ROOT"
 check "after a restart too" wait_for 5 says "of 2, peers" vein_in bob status
-expect "leave the moon" 0 "no longer orbiting" bob deorbit "$MOON"
-check "its file is gone" [ ! -e "$STATE/bob/moons.d/$MOON.moon" ]
-expect "leave it twice" 1 "does not orbit" bob deorbit "$MOON"
+expect "leave the artery" 0 "severed from" bob sever "$ARTERY"
+check "its file is gone" [ ! -e "$STATE/bob/arteries.d/$ARTERY.artery" ]
+expect "leave it twice" 1 "has no graft to" bob sever "$ARTERY"
 stop bob; node bob --root "$ROOT"; wait_for 5 vein_in bob status
-check "and it stays gone" same "$(json bob "len(j)" moons)" 0
-mkdir -p "$STATE/ctl/moons.d"; cp "$STATE/$MOON.moon" "$STATE/ctl/moons.d/"; vein_in ctl orbit "$MOON" >/dev/null
-check "the node the moon starts from is a root now" same "$(json ctl "j['isRoot']" status)" True
-expect "ask it for the moon" 0 "orbiting $MOON" bob orbit "$MOON" "$(key_of ctl)@198.51.100.2:9797"
-has_moon() { vein_in "$1" moons | grep -q "$MOON  ok" && cmp "$STATE/$MOON.moon" "$STATE/$1/moons.d/$MOON.moon"; }
-check "it comes, and is kept" wait_for 10 has_moon bob
-stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 moon.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
-wait_for 5 vein_in solo status; vein_in solo orbit "$MOON" "$(key_of ctl)@moon.lab:9797" >/dev/null
-check "a node without roots gets it from a seed with a name" wait_for 10 has_moon solo
+check "and it stays gone" same "$(json bob "len(j)" arteries)" 0
+mkdir -p "$STATE/ctl/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/ctl/arteries.d/"; vein_in ctl graft "$ARTERY" >/dev/null
+check "the node the artery starts from is a root now" same "$(json ctl "j['isRoot']" status)" True
+expect "ask it for the artery" 0 "grafted to $ARTERY" bob graft "$ARTERY" "$(key_of ctl)@198.51.100.2:9797"
+has_artery() { vein_in "$1" arteries | grep -q "$ARTERY  ok" && cmp "$STATE/$ARTERY.artery" "$STATE/$1/arteries.d/$ARTERY.artery"; }
+check "it comes, and is kept" wait_for 10 has_artery bob
+stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 artery.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
+wait_for 5 vein_in solo status; vein_in solo graft "$ARTERY" "$(key_of ctl)@artery.lab:9797" >/dev/null
+check "a node without roots gets it from a seed with a name" wait_for 10 has_artery solo
 expect "and has a root" 0 "ONLINE, roots 1 of 1" solo status
-vein_in bob deorbit "$MOON" >/dev/null
+vein_in bob sever "$ARTERY" >/dev/null
 
-echo "--- A planet"
-planet() { (cd "$STATE" && "$VEIN" --dir "$STATE/ctl" moon "$@"); }
-planet init --planet 198.51.100.2:9797 >"$STATE/out"
-check "sign it" says "wrote planet" planet sign planet.json
-check "it can be signed again" says "wrote planet" planet sign planet.json
-cp "$STATE/planet.json" "$STATE/first.json"; rm "$STATE/planet.json"; planet init --planet 198.51.100.2:9797 >/dev/null
-check "but not by another key" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' moon sign planet.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
-stop ctl; stop solo; cp "$STATE/planet" "$STATE/ctl/planet"; cp "$STATE/planet" "$STATE/solo/planet"
+echo "--- An aorta"
+aorta() { (cd "$STATE" && "$VEIN" --dir "$STATE/ctl" artery "$@"); }
+aorta init --aorta 198.51.100.2:9797 >"$STATE/out"
+check "sign it" says "wrote aorta" aorta sign aorta.json
+check "it can be signed again" says "wrote aorta" aorta sign aorta.json
+cp "$STATE/aorta.json" "$STATE/first.json"; rm "$STATE/aorta.json"; aorta init --aorta 198.51.100.2:9797 >/dev/null
+check "but not by another key" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' artery sign aorta.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
+stop ctl; stop solo; cp "$STATE/aorta" "$STATE/ctl/aorta"; cp "$STATE/aorta" "$STATE/solo/aorta"
 node ctl --root "$ROOT"; node solo; wait_for 5 vein_in ctl status; wait_for 5 vein_in solo status
-check "its root is a root of the planet" wait_for 10 says "PLANET" vein_in solo peers
-mv "$STATE/first.json" "$STATE/planet.json"; planet sign planet.json >/dev/null
-stop ctl; cp "$STATE/planet" "$STATE/ctl/planet"; node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
-check "a new version spreads from its root" wait_for 30 cmp "$STATE/planet" "$STATE/solo/planet"
+check "its root is a root of the aorta" wait_for 10 says "AORTA" vein_in solo peers
+mv "$STATE/first.json" "$STATE/aorta.json"; aorta sign aorta.json >/dev/null
+stop ctl; cp "$STATE/aorta" "$STATE/ctl/aorta"; node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
+check "a new version spreads from its root" wait_for 30 cmp "$STATE/aorta" "$STATE/solo/aorta"
 
 echo "--- Crashes of the controller"
 before=$(revision); worst=ok

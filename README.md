@@ -36,24 +36,24 @@ runs one for you. Open port 9797 in its firewall, for UDP and TCP.
 
 The commands need `sudo` on Linux and macOS, and an administrator's prompt on Windows.
 
-**1. On the server,** make a moon, which is a signed list of your roots. Use its public address:
+**1. On the server,** make an artery, which is a signed list of your roots. Use its public address:
 
 ```sh
 sudo -i
-vein moon init 203.0.113.7:9797
-vein moon sign moon.json
-mv *.moon /var/lib/vein/moons.d/
-vein orbit $(vein id | awk '/^address/ {print $2}')
+vein artery init 203.0.113.7:9797
+vein artery sign artery.json
+mv *.artery /var/lib/vein/arteries.d/
+vein graft $(vein id | awk '/^address/ {print $2}')
 vein id
 ```
 
-`moon init` prints the moon's ID, which is the address of the server. `vein id` prints it again with the server's key. Copy
-`moon.json` to a safe place and delete it here: it holds the key that can change the moon.
+`artery init` prints the artery's ID, which is the address of the server. `vein id` prints it again with the server's key. Copy
+`artery.json` to a safe place and delete it here: it holds the key that can change the artery.
 
-**2. On every other machine,** use the moon. Type it once:
+**2. On every other machine,** use the artery. Type it once:
 
 ```sh
-vein orbit ID KEY@203.0.113.7:9797
+vein graft ID KEY@203.0.113.7:9797
 vein status
 ```
 
@@ -85,7 +85,7 @@ packets go straight to the other machine, and `relayed` when they go through the
 
 ### The control page
 
-`vein ui` opens a page in your browser that does all of this without commands, except making a moon: join and leave
+`vein ui` opens a page in your browser that does all of this without commands, except making an artery: join and leave
 networks, allow what they may do, make networks, let machines in, and set names, addresses, routes, name servers and
 rules. The node serves the page itself, to this machine only, and the page loads nothing from anywhere else. For a
 machine without a desktop, forward its port with `ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints
@@ -124,8 +124,8 @@ machine that shares a router with its root, because the root cannot tell anyone 
 { "tcpPorts": [443] }
 ```
 
-**Replace or add a root.** Edit `moon.json`, sign it again and give the new file to one root. The other machines get it by
-themselves. [docs/MOONS.md](docs/MOONS.md) explains moons and planets.
+**Replace or add a root.** Edit `artery.json`, sign it again and give the new file to one root. The other machines get it by
+themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains arteries and aortas.
 
 `vein help` lists every command. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,
 `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
@@ -217,7 +217,7 @@ All of this is testing by its authors. It is not an audit.
 ## How it differs from ZeroTier
 
 The idea is ZeroTier's: roots that introduce nodes, controllers that decide membership, an Ethernet switch on top,
-rules on both ends, and moons.
+rules on both ends, and arteries.
 
 What is different:
 

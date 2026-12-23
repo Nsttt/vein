@@ -146,7 +146,7 @@ priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
         .NetworkUp(_) => "joined"
         .NetworkDown(_) => "removed"
         .HostedChanged(_) => "changed"
-        .WorldChanged(_, _) => "world"
+        .VesselChanged(_, _) => "vessel"
     }
     put_field(mut o, "kind", kind)
     if peer is .Some(a) && host_of(d, a) is .Some(h) { put_number(mut o, "peer", h.to_u64()) }

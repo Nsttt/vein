@@ -29,15 +29,15 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
     }
 }
 
-test "Finder looks up a seed that is a name, until nobody asks for its moon" {
+test "Finder looks up a seed that is a name, until nobody asks for its artery" {
     provide { std.sys.Host } {
         let n = node(1)
         let f = Finder.new([], mut n)
         defer Finder.close(move f)
-        let moon = identity(5).public.addr()
-        let named = Orbit { id: moon.text(), seed: "${identity(5).public.text()}@moon.example:07" }
-        let others: Vec<Orbit> = [Orbit { id: identity(6).public.addr().text(), seed: "" }, Orbit { id: identity(7).public.addr().text(), seed: moon.text() },
-            Orbit { id: identity(8).public.addr().text(), seed: "${identity(8).public.text()}@192.0.2.1:7" }, Orbit { id: "x", seed: "x" }]
+        let artery = identity(5).public.addr()
+        let named = Graft { id: artery.text(), seed: "${identity(5).public.text()}@artery.example:07" }
+        let others: Vec<Graft> = [Graft { id: identity(6).public.addr().text(), seed: "" }, Graft { id: identity(7).public.addr().text(), seed: artery.text() },
+            Graft { id: identity(8).public.addr().text(), seed: "${identity(8).public.text()}@192.0.2.1:7" }, Graft { id: "x", seed: "x" }]
         f.follow(others)
         assert f.seats.is_empty()
         f.follow([named.clone(), others[0].clone()])
@@ -48,9 +48,9 @@ test "Finder looks up a seed that is a name, until nobody asks for its moon" {
         assert f.seats.len() == 1 && f.seats[0].told
         f.answer.push_str("192.0.2.8\n")
         settle(mut f, mut n, NOW)
-        assert n.world_infos().any({ w => w.id == moon && w.waiting }) && f.seats[0].at is .Some(_)
-        // Another place for the same moon.
-        f.follow([Orbit { id: moon.text(), seed: "${identity(5).public.text()}@other.example:7" }])
+        assert n.vessel_infos().any({ w => w.id == artery && w.waiting }) && f.seats[0].at is .Some(_)
+        // Another place for the same artery.
+        f.follow([Graft { id: artery.text(), seed: "${identity(5).public.text()}@other.example:7" }])
         assert f.seats.len() == 1 && f.seats[0].line.host == "other.example" && !f.seats[0].told
         f.follow([])
         assert f.seats.is_empty()

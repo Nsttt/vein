@@ -60,7 +60,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // ---- What the page knows ----
 
 let token = "", problem = "", heard = false, epoch = 0, focusNext = "", noteTimer = 0;
-let status = null, networks = [], peers = [], moons = [], hosted = [];
+let status = null, networks = [], peers = [], arteries = [], hosted = [];
 const members = new Map();            // network id -> { mark, at, list }
 const drafts = new Map();             // field id -> what was typed
 const errors = new Map();             // form id -> { text, line }
@@ -135,7 +135,7 @@ async function refresh() {
   const started = ++epoch;
   try {
     const s = await ask("GET", "/status");
-    const got = await Promise.all([ask("GET", "/network"), ask("GET", "/peer"), ask("GET", "/moon"), ask("GET", "/controller/network")]);
+    const got = await Promise.all([ask("GET", "/network"), ask("GET", "/peer"), ask("GET", "/artery"), ask("GET", "/controller/network")]);
     const id = shownNetwork(), net = got[3].find(n => n.id === id);
     let list = null;
     if (net) {
@@ -145,7 +145,7 @@ async function refresh() {
     }
     // Something was changed or asked meanwhile, and this may be from before it.
     if (started !== epoch) return;
-    status = s; [networks, peers, moons, hosted] = got;
+    status = s; [networks, peers, arteries, hosted] = got;
     if (list) members.set(id, list);
     problem = ""; heard = true;
   } catch (e) { if (started !== epoch) return; fail(e); }
@@ -592,10 +592,10 @@ function networkView(id) {
 
 // ---- Peers ----
 
-const ROLES = { PLANET: "Root of the planet", MOON: "Root of a moon", ROOT: "Root set by hand", LEAF: "Not on a network with us" };
+const ROLES = { AORTA: "Root of the aorta", ARTERY: "Root of an artery", ROOT: "Root set by hand", NODE: "Not on a network with us" };
 
 function peersView() {
-  const roots = peers.filter(p => p.role !== "LEAF"), others = peers.filter(p => p.member || p.role === "LEAF").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
+  const roots = peers.filter(p => p.role !== "NODE"), others = peers.filter(p => p.member || p.role === "NODE").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
   // A machine can be both, and is then in both lists.
   const rows = (list, asRoot) => list.slice(0, 300).map((p, i) => h("tr", { key: p.address || `new-${i}`, role: "row" },
     cell("", h("div", { class: "stack" }, p.name && named(p.name), asRoot || !p.member ? h("span", {}, ROLES[p.role]) : !p.name && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
@@ -609,35 +609,35 @@ function peersView() {
       : h("div", { class: "blank" }, h("p", {}, networks.some(n => n.status === "OK") ? "Nobody else is on your networks yet. Send a network ID to another machine and join there." : "Other machines appear here once this one is on a network with them."),
         !networks.length && h("a", { href: "#networks" }, "Join a network"))),
     h("section", {}, h("h2", {}, "Roots"), roots.length ? table("Roots", head, rows(roots, true))
-      : h("div", { class: "blank" }, h("p", {}, status.isRoot ? "This machine is a root itself, and knows no other." : "This machine knows no root. Roots introduce machines to each other, so it needs at least one."), !status.isRoot && h("a", { href: "#moons" }, "Add roots with a moon"))),
+      : h("div", { class: "blank" }, h("p", {}, status.isRoot ? "This machine is a root itself, and knows no other." : "This machine knows no root. Roots introduce machines to each other, so it needs at least one."), !status.isRoot && h("a", { href: "#arteries" }, "Add roots with an artery"))),
   ];
 }
 
-// ---- Moons ----
+// ---- Arteries ----
 
-function moonsView() {
+function arteriesView() {
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Moons"),
-      h("p", { class: "soft" }, "A moon is a list of roots that somebody runs, perhaps you. Roots introduce machines to each other. A machine that orbits a moon uses its roots beside those it has.")),
-    form("orbit", () => run("orbit", async () => {
-      let id = tidy(typed("orbit-id")), seed = typed("orbit-seed").trim();
-      if (!ADDRESS.test(id)) throw wrong(id ? `The ID of a moon has 16 characters. This ${id.length === 16 ? "has one that no ID has" : `has ${id.length}`}.` : "Type the ID of the moon.", "orbit-id");
-      return ask("POST", `/moon/${id}`, seed ? { seed } : {});
-    }, m => m.waiting ? "Asking for the moon. It appears below when it arrives." : "This machine orbits the moon now.", ["orbit-id", "orbit-seed"], "orbit-id"),
-      h("div", { class: "fields" }, field("orbit", "orbit-id", "Moon ID", { mono: true, hint: "16 characters." }),
-        field("orbit", "orbit-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its roots, as KEY@HOST:PORT. If this machine has a root already, the address of the moon's root is enough. Leave it empty if you put the file into moons.d." })),
-      submit("orbit", "Orbit", "Asking…")),
-    moons.length ? h("section", {}, h("h2", { class: "unseen" }, "Moons of this machine"), h("ul", { class: "items" }, moons.map(m => {
-      const id = `deorbit-${m.id}`;
-      return h("li", { key: m.id }, h("div", { class: "stack" }, h("h2", {}, "Moon ", code(m.id)), m.waiting ? state("wait", "Has not arrived yet") : state("good", "In use")),
-        m.waiting && h("p", { class: "notice" }, m.seed ? ["Asking ", code(m.seed), " for it. Check that this machine is on, that UDP reaches it, and that it orbits the moon itself."] : "Nobody has been named to get it from. Name one of its roots above."),
-        m.roots.length > 0 && table(`Roots of moon ${m.id}`, ["Root", "Where", "Answers"], m.roots.map(r => {
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Arteries"),
+      h("p", { class: "soft" }, "An artery is a list of roots that somebody runs, perhaps you. Roots introduce machines to each other. A machine grafted to an artery uses its roots beside those it has.")),
+    form("graft", () => run("graft", async () => {
+      let id = tidy(typed("graft-id")), seed = typed("graft-seed").trim();
+      if (!ADDRESS.test(id)) throw wrong(id ? `The ID of an artery has 16 characters. This ${id.length === 16 ? "has one that no ID has" : `has ${id.length}`}.` : "Type the ID of the artery.", "graft-id");
+      return ask("POST", `/artery/${id}`, seed ? { seed } : {});
+    }, m => m.waiting ? "Asking for the artery. It appears below when it arrives." : "This machine is grafted to the artery now.", ["graft-id", "graft-seed"], "graft-id"),
+      h("div", { class: "fields" }, field("graft", "graft-id", "Artery ID", { mono: true, hint: "16 characters." }),
+        field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its roots, as KEY@HOST:PORT. If this machine has a root already, the address of the artery's root is enough. Leave it empty if you put the file into arteries.d." })),
+      submit("graft", "Graft", "Asking…")),
+    arteries.length ? h("section", {}, h("h2", { class: "unseen" }, "Arteries of this machine"), h("ul", { class: "items" }, arteries.map(m => {
+      const id = `sever-${m.id}`;
+      return h("li", { key: m.id }, h("div", { class: "stack" }, h("h2", {}, "Artery ", code(m.id)), m.waiting ? state("wait", "Has not arrived yet") : state("good", "In use")),
+        m.waiting && h("p", { class: "notice" }, m.seed ? ["Asking ", code(m.seed), " for it. Check that this machine is on, that UDP reaches it, and that it is grafted to the artery itself."] : "Nobody has been named to get it from. Name one of its roots above."),
+        m.roots.length > 0 && table(`Roots of artery ${m.id}`, ["Root", "Where", "Answers"], m.roots.map(r => {
           const p = peers.find(x => x.address === r.address);
           return h("tr", { key: r.address, role: "row" }, cell("", code(r.address)), cell("Where", r.stableEndpoints.map(e => h("div", {}, code(e)))),
             cell("Answers", r.address === status.address ? "This machine" : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
         })),
-        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the moon and its roots. Without another root it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/moon/${m.id}`), "This machine no longer orbits the moon.", [], "orbit-id"), `moon ${m.id}`)));
-    }))) : h("div", { class: "blank" }, h("h2", {}, "No moons"), h("p", {}, "If somebody runs roots for you, they give you an ID and a place to get the moon from. To make a moon of your own, run ", h("code", {}, "vein moon init"), " on a machine with a public address.")),
+        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its roots. Without another root it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine no longer grafts the artery.", [], "graft-id"), `artery ${m.id}`)));
+    }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs roots for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
   ];
 }
 
@@ -678,17 +678,17 @@ function frame() {
   const at = location.hash.slice(1).split("/")[0] || "networks", waiting = hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
   const link = (name, label, count) => h("li", {}, h("a", { href: `#${name}`, "aria-current": at === name ? "page" : undefined }, label, count));
   const count = n => n > 0 && h("span", { class: "count" }, String(n));
-  const views = { networks: networksView, hosted: () => shownNetwork() ? networkView(shownNetwork()) : hostedView(), peers: peersView, moons: moonsView, machine: machineView };
+  const views = { networks: networksView, hosted: () => shownNetwork() ? networkView(shownNetwork()) : hostedView(), peers: peersView, arteries: arteriesView, machine: machineView };
   const trouble = status.problems;
   return h("div", { class: "frame" },
     h("header", { class: "side" }, h("div", {},
       h("div", { class: "me" }, h("p", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), "Vein"), online(), h("span", { class: "own" }, h("span", { class: "unseen" }, "Address of this machine "), h("code", { class: "soft" }, status.address))),
       h("nav", { "aria-label": "Parts of this page" }, h("ul", {},
         link("networks", "Networks", count(networks.length)), link("hosted", "Networks you run", waiting ? h("span", { class: "count new" }, `${waiting} waiting`) : count(hosted.length)),
-        link("peers", "Peers", count(peers.filter(p => p.online).length)), link("moons", "Moons", count(moons.length)), link("machine", "This machine"))))),
+        link("peers", "Peers", count(peers.filter(p => p.online).length)), link("arteries", "Arteries", count(arteries.length)), link("machine", "This machine"))))),
     h("main", { id: "content", tabindex: "-1" },
       problem === "lost" && h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), "What you see is from before. Start it with ", h("code", {}, WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back.")),
-      problem !== "lost" && trouble.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, trouble.map(t => h("li", {}, clean(t)))), !status.roots && !status.isRoot && at !== "moons" && h("a", { href: "#moons" }, "Go to moons")),
+      problem !== "lost" && trouble.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, trouble.map(t => h("li", {}, clean(t)))), !status.roots && !status.isRoot && at !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries")),
       (views[at] || networksView)()));
 }
 

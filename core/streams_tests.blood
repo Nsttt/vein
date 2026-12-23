@@ -164,19 +164,19 @@ test "UDP that comes and goes costs little" {
     }
 }
 
-test "a moon is fetched from its seed over TCP by a node that knows nobody else" {
+test "an artery is fetched from its seed over TCP by a node that knows nobody else" {
     let s = sky(70, 0)
     let alone = s.l.w.add_host(.None, false, 20 * vein.MILLI)
     s.l.w.hosts[alone.to_u64()].udp = false
     s.l.w.hosts[alone.to_u64()].tcp = true
-    s.l.w.orbit(alone, s.moon, s.moon, true)
+    s.l.w.graft(alone, s.artery, s.artery, true)
     s.l.w.run(20 * vein.SECOND)
-    assert moon_version(s, alone) == 1 && role_at(s, alone, s.moon) == .Some(.Moon)
+    assert artery_version(s, alone) == 1 && role_at(s, alone, s.artery) == .Some(.Artery)
     // The seed is a root now, with the same connection.
     s.l.w.run(120 * vein.SECOND)
-    assert role_at(s, alone, s.moon) == .Some(.Moon) && s.l.w.pipes_of(alone) == 1
-    let id = s.l.w.hosts[s.moon.to_u64()].node.address()
-    s.l.w.with_node(alone) { mut n, now, mut _out => let _ = n.deorbit(id, now) }
+    assert role_at(s, alone, s.artery) == .Some(.Artery) && s.l.w.pipes_of(alone) == 1
+    let id = s.l.w.hosts[s.artery.to_u64()].node.address()
+    s.l.w.with_node(alone) { mut n, now, mut _out => let _ = n.sever(id, now) }
     s.l.w.run(vein.SECOND)
     assert s.l.w.pipes_of(alone) == 0
 }
@@ -199,12 +199,12 @@ test "nobody outside can name a connection" {
     let key = l.w.hosts[ROOT.to_u64()].node.identity.public
     let i = l.members[0].to_u64()
     let now = l.w.clock()
-    // By hand, in a world, for a moon, as an address of our own, or from a peer.
+    // By hand, in a vessel, for an artery, as an address of our own, or from a peer.
     let n = vein.Node.new(vein.Identity.from_secret(mut [7; 64]), vein.Drbg.new(mut [7; 32]), false, now)
     n.add_root(key, made_up)
-    n.orbit_at(key.addr(), key, made_up, now)
-    assert n.peer_infos(now).is_empty() && n.world_infos().is_empty()
-    let w = vein.World { kind: .Moon, id: key.addr(), timestamp: 1, next: key.ed, roots: [vein.WorldRoot { key, endpoints: [made_up] }] }
+    n.graft_at(key.addr(), key, made_up, now)
+    assert n.peer_infos(now).is_empty() && n.vessel_infos().is_empty()
+    let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 1, next: key.ed, roots: [vein.VesselRoot { key, endpoints: [made_up] }] }
     assert (try w.sign([7; 32])).is_err()
     n.set_local([made_up])
     assert n.local.is_empty()

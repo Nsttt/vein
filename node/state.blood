@@ -8,7 +8,7 @@
 ///     DIR/port              the port of the running node, locked while it listens
 ///     DIR/lock              locked while a node runs
 ///
-/// See worlds.blood for the planet and moons, and settings.blood for local.json.
+/// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
 ///
 /// DIR has mode 0700. On Windows only administrators and the system can open it. Every file is written beside its
 /// name, flushed to the disk and renamed, so a crash leaves the old file or the new one.

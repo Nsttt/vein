@@ -13,10 +13,10 @@ pub const MAX_ENDPOINTS: u64 = 16
 pub const ENDPOINT_LEN: u64 = 18
 /// Bytes of a signed config in every NET_CHUNK but the last.
 pub const CHUNK_LEN: u64 = 1024
-/// Most worlds one WORLDS message may list.
-pub const MAX_WORLDS: u64 = 16
-/// Bytes of one world in a WORLDS message.
-pub const WORLD_REF_LEN: u64 = 19
+/// Most vessels one VESSELS message may list.
+pub const MAX_VESSELS: u64 = 16
+/// Bytes of one vessel in a VESSELS message.
+pub const VESSEL_REF_LEN: u64 = 19
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -27,8 +27,8 @@ priv const MSG_RELAY: u8 = 0x06
 priv const MSG_RELAYED: u8 = 0x07
 priv const MSG_ENDPOINTS: u8 = 0x08
 priv const MSG_UNREACHABLE: u8 = 0x09
-priv const MSG_WORLDS: u8 = 0x0a
-priv const MSG_WORLD: u8 = 0x0b
+priv const MSG_VESSELS: u8 = 0x0a
+priv const MSG_VESSEL: u8 = 0x0b
 priv const MSG_NET_HELLO: u8 = 0x10
 priv const MSG_NET_STATUS: u8 = 0x11
 priv const MSG_NET_GET: u8 = 0x12
@@ -44,16 +44,16 @@ pub enum NetState {
     Unknown
 }
 
-/// A world by name, and the version of it a node has. Timestamp 0: it has none and wants one.
+/// A vessel by name, and the version of it a node has. Timestamp 0: it has none and wants one.
 @derive(Copy, Eq)
-pub struct WorldRef {
-    pub kind: WorldType
+pub struct VesselRef {
+    pub kind: VesselType
     pub id: Addr
     pub timestamp: u64
 }
 
 /// A decoded inner message. Slices borrow the input. Cards are not checked here: use `read_card`. Neither are
-/// worlds: use `open_world`.
+/// vessels: use `open_vessel`.
 @derive(Copy)
 pub enum Message {
     Hello { version: u8, root: bool, card: [u8] }
@@ -65,8 +65,8 @@ pub enum Message {
     Relayed { src: Addr, packet: [u8] }
     Endpoints { raw: [u8] }
     Unreachable { addr: Addr }
-    Worlds { raw: [u8] }
-    World { signed: [u8] }
+    Vessels { raw: [u8] }
+    Vessel { signed: [u8] }
     NetHello { net: NetId, have: u64 }
     NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] }
     NetGet { net: NetId, revision: u64, chunk: u16 }
@@ -104,15 +104,15 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             .Endpoints { raw: take_rest(mut r, body) }
         }
         MSG_UNREACHABLE => .Unreachable { addr: take_addr(mut r)? }
-        MSG_WORLDS => {
+        MSG_VESSELS => {
             let count = r.u8()?.to_u64()
-            if count > MAX_WORLDS || r.remaining() != count * WORLD_REF_LEN { return .None }
-            for i in 0..count { if world_type(body[1 + i * WORLD_REF_LEN]) is .None { return .None } }
-            .Worlds { raw: take_rest(mut r, body) }
+            if count > MAX_VESSELS || r.remaining() != count * VESSEL_REF_LEN { return .None }
+            for i in 0..count { if vessel_type(body[1 + i * VESSEL_REF_LEN]) is .None { return .None } }
+            .Vessels { raw: take_rest(mut r, body) }
         }
-        MSG_WORLD => {
-            if r.remaining() < MIN_WORLD_LEN || r.remaining() > MAX_WORLD_LEN { return .None }
-            .World { signed: take_rest(mut r, body) }
+        MSG_VESSEL => {
+            if r.remaining() < MIN_VESSEL_LEN || r.remaining() > MAX_VESSEL_LEN { return .None }
+            .Vessel { signed: take_rest(mut r, body) }
         }
         MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()? }
         MSG_NET_STATUS => .NetStatus {
@@ -148,11 +148,11 @@ pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint> {
     take_endpoint(mut r)
 }
 
-/// World `i` of `Message.Worlds.raw`, or `.None` past the end.
-pub fn world_ref_at(raw: [u8], i: u64) -> Option<WorldRef> {
-    if i >= raw.len() / WORLD_REF_LEN { return .None }
-    let r = std.bytes.Reader.new(raw[i * WORLD_REF_LEN..(i + 1) * WORLD_REF_LEN])
-    .Some(WorldRef { kind: world_type(r.u8()?)?, id: take_addr(mut r)?, timestamp: r.u64_be()? })
+/// Vessel `i` of `Message.Vessels.raw`, or `.None` past the end.
+pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
+    if i >= raw.len() / VESSEL_REF_LEN { return .None }
+    let r = std.bytes.Reader.new(raw[i * VESSEL_REF_LEN..(i + 1) * VESSEL_REF_LEN])
+    .Some(VesselRef { kind: vessel_type(r.u8()?)?, id: take_addr(mut r)?, timestamp: r.u64_be()? })
 }
 
 // Writers append one complete, padded message to `out`. A body the format cannot hold (over 65535
@@ -211,22 +211,22 @@ pub fn put_endpoints(mut out: std.bytes.Bytes, list: [Endpoint]) {
 /// Appends an UNREACHABLE.
 pub fn put_unreachable(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_UNREACHABLE, addr.b, []) }
 
-/// Appends a WORLDS with the first `MAX_WORLDS` of `list`.
-pub fn put_worlds(mut out: std.bytes.Bytes, list: [WorldRef]) {
-    let count = std.num.min(list.len(), MAX_WORLDS)
-    if !open_message(mut out, MSG_WORLDS, 1 + count * WORLD_REF_LEN) { return }
+/// Appends a VESSELS with the first `MAX_VESSELS` of `list`.
+pub fn put_vessels(mut out: std.bytes.Bytes, list: [VesselRef]) {
+    let count = std.num.min(list.len(), MAX_VESSELS)
+    if !open_message(mut out, MSG_VESSELS, 1 + count * VESSEL_REF_LEN) { return }
     out.push_byte(count.to_u8())
     for w in list[0..count] {
-        out.push_byte(world_code(w.kind))
+        out.push_byte(vessel_code(w.kind))
         out.push_bytes(w.id.b)
         out.push_u64_be(w.timestamp)
     }
-    close_message(mut out, 1 + count * WORLD_REF_LEN)
+    close_message(mut out, 1 + count * VESSEL_REF_LEN)
 }
 
-/// Appends a WORLD.
-pub fn put_world(mut out: std.bytes.Bytes, signed: [u8]) {
-    if signed.len() >= MIN_WORLD_LEN && signed.len() <= MAX_WORLD_LEN { put_parts(mut out, MSG_WORLD, signed, []) }
+/// Appends a VESSEL.
+pub fn put_vessel(mut out: std.bytes.Bytes, signed: [u8]) {
+    if signed.len() >= MIN_VESSEL_LEN && signed.len() <= MAX_VESSEL_LEN { put_parts(mut out, MSG_VESSEL, signed, []) }
 }
 
 /// Appends a NET_HELLO.

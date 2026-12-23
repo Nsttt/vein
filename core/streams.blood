@@ -29,7 +29,7 @@ pub struct StreamWant {
     pub homes: Vec<Endpoint>
 }
 
-/// Whether we need `p` to reach others: a root, or the seed of a moon, at a place we know.
+/// Whether we need `p` to reach others: a root, or the seed of an artery, at a place we know.
 priv fn is_lifeline(p: Peer) -> bool { p.live && (p.root || p.seed) && p.home is .Some(_) }
 
 /// Where packets for a root or seed go.

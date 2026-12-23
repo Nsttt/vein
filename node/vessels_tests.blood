@@ -1,0 +1,80 @@
+namespace veind
+
+/// An artery that starts from `root`, signed by a key made of sevens.
+priv fn signed_artery(root: vein.Public, timestamp: u64) -> Vec<u8> fails { vein.BadInput } {
+    let seed: [u8; 32] = [7; 32]
+    vein.Vessel {
+        kind: .Artery, id: root.addr(), timestamp, next: std.crypto.ed25519_public_slice(seed),
+        roots: [vein.VesselRoot { key: root, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
+    }.sign(seed)?
+}
+
+priv fn signed_aorta(root: vein.Public) -> Vec<u8> fails { vein.BadInput } {
+    let seed: [u8; 32] = [8; 32]
+    vein.Vessel {
+        kind: .Aorta, id: root.addr(), timestamp: 1, next: std.crypto.ed25519_public_slice(seed),
+        roots: [vein.VesselRoot { key: root, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }],
+    }.sign(seed)?
+}
+
+test "parse_seed tells an address from a key with a place" {
+    let key = identity(5).public
+    assert parse_seed("")? is .None
+    assert parse_seed(key.addr().text())? is .Node(a) && a == key.addr()
+    assert parse_seed("${key.text()}@artery.example:9797")? is .At { line } && line.host == "artery.example" && line.key == key
+    for bad in ["x", " ", "@", key.text(), "${key.text()}@", "${key.addr()}@h:1"] { assert (try parse_seed(bad)).is_err() }
+}
+
+test "an aorta is read at the start, and a damaged one stops it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let n = node(1)
+        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().is_empty()
+        std.os.save_atomic(t.join("aorta")?, signed_aorta(identity(4).public)?)?
+        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].kind is .Aorta
+        // An artery is not an aorta, whatever its file is called.
+        for bad in ["x", ""] { std.os.save_atomic(t.join("aorta")?, bad)?; let m = node(1); assert (try load_vessels(t.path(), mut m, NOW)).is_err() }
+        std.os.save_atomic(t.join("aorta")?, signed_artery(identity(4).public, 1)?)?
+        let m = node(1)
+        assert (try load_vessels(t.path(), mut m, NOW)).is_err()
+    }
+}
+
+test "a damaged artery is skipped, and damaged grafts are not" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let first = node(1)
+        // The first start makes the place for arteries.
+        assert load_vessels(t.path(), mut first, NOW)?.is_empty() && mode_of(t.join("arteries.d")?)? == 448
+        std.os.save_atomic(t.join("arteries.d/a.artery")?, "x")?
+        std.os.save_atomic(t.join("arteries.d/b.artery")?, signed_aorta(identity(4).public)?)?
+        std.os.save_atomic(t.join("arteries.d/c.artery")?, signed_artery(identity(4).public, 1)?)?
+        std.os.save_atomic(t.join("arteries.d/notes.txt")?, "x")?
+        let n = node(1)
+        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].id == identity(4).public.addr()
+        for bad in ["", "[]", "{", "{\"grafts\":[{\"id\":\"x\"}]}", "{\"grafts\":[{\"id\":\"${identity(4).public.addr()}\",\"seed\":\"x\"}]}", "{\"grafts\":[],\"more\":1}"] {
+            std.sys.write_text(t.join("grafts.json")?, bad)?
+            let m = node(1)
+            assert (try load_vessels(t.path(), mut m, NOW)).is_err()
+        }
+    }
+}
+
+test "store_vessel saves what is in force and removes what is gone" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let n = node(1)
+        let id = identity(4).public.addr()
+        let signed = signed_artery(identity(4).public, 3)?
+        assert n.add_vessel(signed, NOW)
+        store_vessel(t.path(), n, .Artery, id)?
+        assert read_artery(t.path(), id)? == .Some(signed) && mode_of(t.join("arteries.d/$id.artery")?)? == 384
+        assert n.sever(id, NOW)
+        store_vessel(t.path(), n, .Artery, id)?
+        store_vessel(t.path(), n, .Aorta, id)?
+        assert read_artery(t.path(), id)? is .None
+    }
+}

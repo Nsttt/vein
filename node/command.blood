@@ -25,11 +25,13 @@ priv const MANY: u64 = 64
 /// The first words of a command, with one name for each that has several.
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
-        "net" | "moon" | "service" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "net" | "artery" | "service" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "info" => "status"
         "listpeers" => "peers"
         "listnetworks" => "networks"
-        "listmoons" => "moons"
+        "listmoons" => "arteries"
+        "orbit" => "graft"
+        "deorbit" => "sever"
         _ => words[0].clone()
     }
 }
@@ -42,16 +44,16 @@ priv fn form_of(name: str) -> Option<Form> {
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
-        "moons" => (1, 1, true, "moons")
+        "arteries" => (1, 1, true, "arteries")
         "join" => (2, 2, false, "join NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
         "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS")
-        "orbit" => (2, 3, false, "orbit ID [SEED]")
-        "deorbit" => (2, 2, false, "deorbit ID")
-        "moon" => (2, 2, false, "moon init|sign")
-        "moon init" => (2, MANY, false, "moon init [--planet] [HOST:PORT]...")
-        "moon sign" => (3, 3, false, "moon sign moon.json|planet.json")
+        "graft" => (2, 3, false, "graft ID [SEED]")
+        "sever" => (2, 2, false, "sever ID")
+        "artery" => (2, 2, false, "artery init|sign")
+        "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
+        "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
         "net" => (2, 2, false, "net new|list|members|allow|deny|name|bridge|rules|route|dns|broadcast")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
@@ -163,10 +165,10 @@ priv fn networks_text(networks: Vec<NetworkView>) -> str {
     ])
 }
 
-priv fn moons_text(moons: Vec<MoonView>) -> str {
-    table(["MOON", "STATUS", "SEED", "ROOTS"], [
+priv fn arteries_text(arteries: Vec<ArteryView>) -> str {
+    table(["ARTERY", "STATUS", "SEED", "ROOTS"], [
         [m.id.clone(), if m.waiting { "waiting" } else { "ok" }, if m.seed is .Some(s) { s.clone() } else { "-" },
-            or_dash(std.text.join([r.address.clone() for r in m.roots], ","))] for m in moons
+            or_dash(std.text.join([r.address.clone() for r in m.roots], ","))] for m in arteries
     ])
 }
 
@@ -212,7 +214,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
             "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
-            "moons" => { let t = fetch(dir, "GET", "/moon", "")?; if json { "$t\n" } else { moons_text(read_view<Vec<MoonView>>(t)?) } }
+            "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
                 let id = parse_network(words[1])?
                 let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", "")?)?
@@ -224,16 +226,16 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 "left $id\n"
             }
             "set" | "get" => run_setting(dir, words)?
-            "orbit" => {
+            "graft" => {
                 let id = parse_address(words[1])?
                 let seed: Option<str> = if words.len() > 2 { .Some(words[2].clone()) } else { .None }
-                let v = read_view<MoonView>(fetch(dir, "POST", "/moon/$id", std.json.encode(OrbitBody { seed }))?)?
-                if v.waiting { "orbiting $id: waiting for the moon\n" } else { "orbiting $id\n" }
+                let v = read_view<ArteryView>(fetch(dir, "POST", "/artery/$id", std.json.encode(GraftBody { seed }))?)?
+                if v.waiting { "grafted to $id: waiting for the artery\n" } else { "grafted to $id\n" }
             }
-            "deorbit" => {
+            "sever" => {
                 let id = parse_address(words[1])?
-                let _ = fetch(dir, "DELETE", "/moon/$id", "")?
-                "no longer orbiting $id\n"
+                let _ = fetch(dir, "DELETE", "/artery/$id", "")?
+                "severed from $id\n"
             }
             "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
             _ => run_net(dir, words, json)?
