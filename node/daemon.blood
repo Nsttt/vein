@@ -19,6 +19,7 @@ priv const TOKEN_SIGNAL: u64 = 3
 priv const TOKEN_FITTER: u64 = 4
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
+priv const TOKEN_LINK: u64 = 1 << 33
 priv const TICK_NS: u64 = 100_000_000
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
@@ -110,10 +111,14 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
 }
 
 /// Notes this machine's addresses, for peers and for what networks may take.
-priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) needs { std.sys.Net } {
-    d.local = local_endpoints(n, d.port, advertise)
+/// True when they are not what they were.
+priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) -> bool needs { std.sys.Net } {
+    let now = local_endpoints(n, d.port, advertise)
+    let changed = now != d.local
+    d.local = move now
     n.set_local(d.local.clone())
     d.needed = machine_needs(d.local, root_addresses(d, n))
+    changed
 }
 
 /// Runs until a signal asks it to stop. Returns the exit status.
@@ -173,7 +178,7 @@ priv fn serve(o: Options) needs { Native }
     d.permits = move permits
     d.orbits = move orbits
     d.root_places = finder.places()
-    look_around(mut d, mut n, o.advertise)
+    let _ = look_around(mut d, mut n, o.advertise)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
@@ -223,7 +228,7 @@ priv fn attend(
             }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
-                look_around(mut d, mut n, o.advertise)
+                if look_around(mut d, mut n, o.advertise) { udp.renew_links() }
                 // The way out may have changed with the network the machine is on.
                 for i in 0..ports.fits.len() { if !ports.fits[i].setup.outside.is_empty() { ports.fits[i].stale = true } }
             }
@@ -254,12 +259,12 @@ priv fn attend(
                 hear_fitter(done, mut d, n, mut ports, mut poll, now.mono)
                 answer_held(ports, mut clients, mut poll)
             }
-            if e.token.raw == TOKEN_UDP {
+            if e.token.raw == TOKEN_UDP || e.token.raw >= TOKEN_LINK {
                 let now = read_clock()
-                let count = udp.receive()
+                let count = if e.token.raw == TOKEN_UDP { udp.receive() } else { udp.receive_link((e.token.raw - TOKEN_LINK).to_i32()) }
                 for i in 0..count { n.on_datagram(udp.source(i), udp.datagram(i), now, mut out) }
             }
-            if e.token.raw >= TOKEN_CLIENT {
+            if e.token.raw >= TOKEN_CLIENT && e.token.raw < TOKEN_LINK {
                 let raw = (e.token.raw - TOKEN_CLIENT).to_i32()
                 let before = ports.asked
                 hear_client(raw, token, mut clients, mut d, mut n, mut out)
@@ -268,9 +273,9 @@ priv fn attend(
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
                 answer_client(raw, mut clients, mut poll)
                 continue
-            } else if e.token.raw >= TOKEN_TAP {
+            } else if e.token.raw >= TOKEN_TAP && e.token.raw < TOKEN_CLIENT {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
-                pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out)
+                if pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out) { udp.renew_links() }
                 // Windows wakes us without these flags when an adapter goes away.
                 if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }
@@ -279,7 +284,8 @@ priv fn attend(
     }
 }
 
-priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
+/// Takes frames from the TAP of network `net`. True when it also had news of the machine's own network.
+priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox) -> bool
     needs { Native } {
     let now = read_clock()
     for i in 0..ports.open.len_linear() {
@@ -288,14 +294,16 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
         for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
             let .Some(len) = ports.open[i].tap.read(mut room) else {
-                if ports.open[i].tap.moved() { ports.ask(.Follow, ports.open[i].id, "", .None, Vec.new_linear<Tap>()) }
-                return
+                if !ports.open[i].tap.moved() { return false }
+                ports.ask(.Follow, ports.open[i].id, "", .None, Vec.new_linear<Tap>())
+                return true
             }
             if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }
     }
+    false
 }
 
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
@@ -308,6 +316,7 @@ priv fn act(
         if p.short { udp.send_short(p.to, out.datagram(p), vein.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
     }
     udp.flush()
+    udp.tend(mut poll, TOKEN_LINK)
     for f in out.deliveries {
         for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
     }

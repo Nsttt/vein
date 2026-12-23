@@ -1,0 +1,136 @@
+/// Links exist on macOS only. Elsewhere these tests check that nothing changes.
+namespace veind
+
+priv const BASE: u64 = 1 << 33
+
+priv fn here(u: Udp) -> vein.Endpoint { vein.Endpoint.v4(127, 0, 0, 1, u.local_port()) }
+
+/// Sends `count` datagrams with `text` from `u` to `to`, the way the node does.
+priv fn send_many(mut u: Udp, mut poll: std.sys.Poller, to: vein.Endpoint, count: u64, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc, UdpSys } {
+    for _i in 0..count { u.queue(to, text) }
+    u.flush()
+    u.tend(mut poll, BASE)
+}
+
+/// Everything the poller has for `u` within 50 ms: what it says, who sent it, and whether it came by a link.
+priv fn hear_all(mut u: Udp, mut poll: std.sys.Poller) -> Vec<(str, vein.Endpoint, bool)> needs { std.sys.Poll, std.os.Libc, UdpSys } {
+    let heard: Vec<(str, vein.Endpoint, bool)> = []
+    let events: Vec<std.sys.PollEvent> = []
+    while (std.sys.Poll.wait(mut poll, mut events, .Some(50_000_000)) ?? 0) > 0 {
+        for e in events {
+            let linked = e.token.raw >= BASE
+            let count = if linked { u.receive_link((e.token.raw - BASE).to_i32()) } else { u.receive() }
+            for i in 0..count { heard.push((std.bytes.to_str(u.datagram(i)) ?? "?", u.source(i), linked)) }
+        }
+    }
+    heard
+}
+
+test "a busy peer gets a link, and what it and strangers send arrives all the same" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poll) }
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let c = Udp.open(0)?
+        defer Udp.close(move c)
+        std.sys.Poll.register(mut poll, a.fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        let mac = std.os.target() is .MacOs
+        // Starts the first second.
+        a.tend(mut poll, BASE)
+        send_many(mut a, mut poll, here(b), LINK_WORTH.to_u64() - 1, "few")
+        assert a.links.list.len_linear() == 0
+        send_many(mut a, mut poll, here(b), 1, "one more")
+        assert a.links.list.len_linear() == (if mac { 1u64 } else { 0u64 })
+        send_many(mut a, mut poll, here(b), 100, "many")
+        assert a.links.list.len_linear() <= 1 && receive_some(mut b, 164) == 164 && b.source(0) == here(a) && a.dropped() == 0
+        b.queue(here(a), "from the peer")
+        b.flush()
+        c.queue(here(a), "from a stranger")
+        c.flush()
+        let heard = hear_all(mut a, mut poll)
+        assert heard.len() == 2
+        assert heard.contains(("from the peer", here(b), mac)) && heard.contains(("from a stranger", here(c), false))
+        // Nobody else gets in, although two sockets share the port now.
+        let port = a.local_port()
+        let third = try { let u = Udp.open(port)?; Udp.close(move u); true } catch { UdpError { .. } => false }
+        assert !third
+        // The network changed: the link goes, and nothing is lost on the way.
+        b.queue(here(a), "in between")
+        b.flush()
+        // Loopback has a thread of its own.
+        std.sys.Clock.sleep(std.time.millis(20))
+        a.renew_links()
+        a.tend(mut poll, BASE)
+        assert hear_all(mut a, mut poll).len() == 1
+        a.tend(mut poll, BASE)
+        assert a.links.list.len_linear() == 0
+        send_many(mut a, mut poll, here(b), 1, "by the main socket")
+        assert receive_some(mut b, 1) == 1
+        b.queue(here(a), "again")
+        b.flush()
+        assert hear_all(mut a, mut poll) == [("again", here(b), false)]
+    }
+}
+
+test "a link whose peer has gone gives way to the main socket, and the peer can come back" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poll) }
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        std.sys.Poll.register(mut poll, a.fd(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+        let b = Udp.open(0)?
+        let to = here(b)
+        send_many(mut a, mut poll, to, 100, "hello")
+        Udp.close(move b)
+        for _i in 0..20u64 { send_many(mut a, mut poll, to, 5, "anyone"); let _ = hear_all(mut a, mut poll) }
+        let again = Udp.open(to.port)?
+        defer Udp.close(move again)
+        send_many(mut a, mut poll, to, 5, "back")
+        send_many(mut a, mut poll, to, 5, "back")
+        let got = receive_some(mut again, 5)
+        assert got >= 5 && a.links.list.len_linear() <= 1
+        again.queue(here(a), "here")
+        again.flush()
+        assert hear_all(mut a, mut poll).any({ h => h.0 == "here" && h.1 == to })
+    }
+}
+
+test "there are never more than a few links, however many peers are busy" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poll) }
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        // 127.0.0.1 with other ports: nobody is there, and that is fine.
+        for round in 0..3u64 {
+            for k in 0..40u16 { send_many(mut a, mut poll, vein.Endpoint.v4(127, 0, 0, 1, 20_000 + k), 70, "x") }
+            assert a.links.list.len_linear() <= UDP_LINKS
+            if round == 0 && std.os.target() is .MacOs { assert a.links.list.len_linear() > 0 }
+        }
+        send_many(mut a, mut poll, here(b), 200, "y")
+        assert receive_some(mut b, 200) == 200
+    }
+}
+
+test "sending by a link allocates nothing" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poll) }
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let to = here(b)
+        send_many(mut a, mut poll, to, 200, "warm")
+        let allocs = std.perf.heap_allocs()
+        for _i in 0..50u64 { send_many(mut a, mut poll, to, 64, "hot") }
+        assert std.perf.heap_allocs() == allocs
+    }
+}

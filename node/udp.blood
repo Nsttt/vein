@@ -170,6 +170,8 @@ pub linear struct Udp {
     priv rx: Ring
     priv tx: Ring
     priv train: Train
+    /// Shorter ways to busy peers, on macOS.
+    priv links: UdpLinks
     priv queued: u64
     priv dropped: u64
     priv last_errno: i32
@@ -247,7 +249,7 @@ pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fai
         e => { std.sys.Net.close_quiet(move fd); fail e },
     }
     let socket = if std.os.target() is .Windows { windows_socket(fd) } else { 0 }
-    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), queued: 0, dropped: 0, last_errno: 0 }
+    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), links: UdpLinks.new(), queued: 0, dropped: 0, last_errno: 0 }
 }
 
 /// The port the socket is bound to.
@@ -264,12 +266,13 @@ pub fn Udp.last_errno(u: Udp) -> i32 { u.last_errno }
 
 /// Closes the socket. Packets queued and not flushed are lost.
 pub fn Udp.close(move u: Udp) needs { std.sys.Net } {
-    let Udp { fd, .. } = move u
+    let Udp { fd, links, .. } = move u
+    UdpLinks.close(move links)
     std.sys.Net.close_quiet(move fd)
 }
 
-/// Reads one datagram into slot `i`. For systems without `recvmmsg`.
-priv fn receive_one(mut u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { std.os.Errno } {
+/// Reads one datagram into slot `i`, from link number `link` if there is one. For systems without `recvmmsg`.
+priv fn receive_one(mut u: Udp, i: u64, link: Option<u64>) needs { std.os.Libc, UdpSys } fails { std.os.Errno } {
     let at = i * UDP_PACKET_MAX
     if std.os.target() is .Windows {
         let name_len = WinLength { value: NAME_LEN.to_i32() }
@@ -280,9 +283,18 @@ priv fn receive_one(mut u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { st
         u.rx.headers[i].len = got.to_u32()
         return
     }
-    let got = std.os.recv_from_slice(u.fd, mut u.rx.data.items.slice_mut(at, at + UDP_PACKET_MAX))?
-    u.rx.headers[i].len = got.len.to_u32()
-    if got.addr is .V6 { ip, port, .. } { put_name(mut u.rx.names, i, ip.octets(), port) }
+    let .Some(k) = link else { receive_into(mut u.rx, i, u.fd)?; return }
+    // The kernel does not say who sent it, since only one peer can have.
+    let from: vein.Endpoint = u.links.list[k].to
+    receive_into(mut u.rx, i, u.links.list[k].fd)?
+    put_name(mut u.rx.names, i, from.ip, from.port)
+}
+
+priv fn receive_into(mut r: Ring, i: u64, fd: std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    let at = i * UDP_PACKET_MAX
+    let got = std.os.recv_from_slice(fd, mut r.data.items.slice_mut(at, at + UDP_PACKET_MAX))?
+    r.headers[i].len = got.len.to_u32()
+    if got.addr is .V6 { ip, port, .. } { put_name(mut r.names, i, ip.octets(), port) }
 }
 
 priv fn put_name(mut names: Vec<u8>, i: u64, ip: [u8; 16], port: u16) {
@@ -308,7 +320,15 @@ priv fn passes(code: i32) -> bool {
 
 /// Takes the waiting datagrams, up to 64, and returns how many. Read them with `datagram` and
 /// `source` before the next call, which overwrites them. Never waits.
-pub fn Udp.receive(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
+pub fn Udp.receive(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } { receive_batch(mut u, .None) }
+
+/// The same for the link with descriptor `raw`, which the poller reported. See [[Udp.tend]].
+pub fn Udp.receive_link(mut u: Udp, raw: i32) -> u64 needs { std.os.Libc, UdpSys } {
+    let .Some(k) = link_of(u.links, raw) else { return 0 }
+    receive_batch(mut u, .Some(k))
+}
+
+priv fn receive_batch(mut u: Udp, link: Option<u64>) -> u64 needs { std.os.Libc, UdpSys } {
     let got: u64 = 0
     let errors: u64 = 0
     while got < UDP_BATCH && errors < UDP_BATCH {
@@ -319,7 +339,7 @@ pub fn Udp.receive(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
                 got = UdpSys.recvmmsg(Udp.fd(u), mut u.rx.headers, UDP_BATCH.to_u32(), 64, 0)?.to_u64()
                 break
             }
-            receive_one(mut u, got)?
+            receive_one(mut u, got, link)?
             got += 1
             0
         } catch { std.os.Errno { code } => code }
@@ -396,7 +416,7 @@ priv fn drop_packets(mut u: Udp, count: u64, code: i32) {
 }
 
 /// Sends slot `i`. For systems without `sendmmsg`.
-priv fn send_one(u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { std.os.Errno } {
+priv fn send_one(mut u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { std.os.Errno } {
     let to = name_at(u.tx.names, i)
     let at = i * UDP_PACKET_MAX
     let packet = u.tx.data.view_of()[at..at + u.tx.iov[i].len]
@@ -406,6 +426,7 @@ priv fn send_one(u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { std.os.Er
         if sent < 0 { fail std.os.Errno { code: std.sys.wsa_err_to_errno(UdpSys.socket_error()) } }
         return
     }
+    if std.os.target() is .MacOs && send_by_link(mut u.links, to, packet)? { return }
     let _ = std.os.send_to(u.fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port), packet)?
 }
 
@@ -438,7 +459,7 @@ priv fn send_train(mut u: Udp, i: u64) -> u64 needs { std.os.Libc, UdpSys } fail
         if code == std.os.EAGAIN || passes(code) { fail std.os.Errno { code } }
         u.train.works = false
     }
-    send_one(u, i)?
+    send_one(mut u, i)?
     1
 }
 

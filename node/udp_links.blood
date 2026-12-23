@@ -1,0 +1,181 @@
+/// Connected sockets for the busiest peers, on macOS only.
+///
+/// There a `sendto` looks up the route each time and costs 10 to 30 microseconds, more than the encryption, and a send
+/// on a connected socket costs 1 to 4. So a peer that gets many datagrams has a **link**: a second socket on our own
+/// port, connected to that peer. The kernel hands what the peer sends to its link, and everything else to the main
+/// socket. The node reads both and does not care which one it was.
+///
+/// A link is only ever a shorter way. When it gives an error, or the machine's network may have changed, it is closed
+/// and the main socket does the work until the peer has earned a new one. A peer that moves has a new address, which
+/// starts on the main socket too.
+///
+/// Two sockets share a port only while both have SO_REUSEPORT, and then any other user of this machine could join them
+/// and take a peer's datagrams away. So the option is on only for the moment in which a link opens.
+namespace veind
+
+/// Links at one time. The kernel compares each datagram with all of them.
+pub const UDP_LINKS: u64 = 8
+/// Datagrams to one peer within a second that earn it a link.
+pub const LINK_WORTH: u32 = 64
+/// A link nobody sends through is closed after this.
+priv const LINK_IDLE: u64 = 10 * vein.SECOND
+/// The oldest a link gets. It keeps the source address it began with, which a new route could make wrong.
+priv const LINK_AGE: u64 = 60 * vein.SECOND
+/// How long a link that is to close waits until its last datagrams are read.
+priv const LINK_LINGER: u64 = vein.SECOND
+priv const SEATS: u64 = 64
+priv const SO_REUSEPORT: i32 = 0x200
+/// Bytes that wait to be read.
+priv const SO_NREAD: i32 = 0x1020
+
+priv linear struct UdpLink {
+    fd: std.os.Fd
+    to: vein.Endpoint
+    born: u64
+    used: u64
+    /// When it closes even if something waits in it, or 0 while it is good.
+    ends: u64
+}
+
+/// How many datagrams went to an address in this second, for some of the addresses.
+@derive(Copy)
+priv struct Heat {
+    to: vein.Endpoint
+    count: u32
+}
+
+/// The links of one [[Udp]].
+pub linear struct UdpLinks {
+    priv list: Vec<UdpLink>
+    priv seats: Vec<Heat>
+    /// A peer that has earned a link.
+    priv wanted: Option<vein.Endpoint>
+    priv clock: u64
+    priv next_look: u64
+}
+
+pub fn UdpLinks.new() -> UdpLinks {
+    UdpLinks { list: Vec.new_linear<UdpLink>(), seats: Vec.filled(SEATS, NOBODY), wanted: .None, clock: 0, next_look: 0 }
+}
+
+priv const NOBODY: Heat = Heat { to: vein.Endpoint { ip: [0; 16], port: 0 }, count: 0 }
+
+pub fn UdpLinks.close(move l: UdpLinks) needs { std.sys.Net } {
+    let UdpLinks { list, .. } = move l
+    Vec.drain_with(move list) { move k =>
+        let UdpLink { fd, .. } = move k
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// The link with descriptor `raw`.
+priv fn link_of(l: UdpLinks, raw: i32) -> Option<u64> {
+    for i in 0..l.list.len_linear() { if std.os.Fd.borrow(l.list[i].fd).raw_fd() == raw { return .Some(i) } }
+    .None
+}
+
+/// Sends `packet` through the link to `to`. False when there is none that works: then the main socket must do it.
+priv fn send_by_link(mut l: UdpLinks, to: vein.Endpoint, packet: [u8]) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    for i in 0..l.list.len_linear() {
+        if l.list[i].to != to { continue }
+        if l.list[i].ends != 0 { return false }
+        let failed: i32 = try {
+            let _ = std.os.Libc.write(std.os.Fd.borrow(l.list[i].fd).raw_fd(), packet)?
+            0
+        } catch { std.os.Errno { code } => code }
+        if failed == 0 { l.list[i].used = l.clock; return true }
+        // These would not go better on another socket.
+        if failed == std.os.EAGAIN || failed == std.os.EINTR || failed == std.os.EMSGSIZE || failed == ENOBUFS { fail std.os.Errno { code: failed } }
+        l.list[i].ends = l.clock + LINK_LINGER
+        l.next_look = 0
+        return false
+    }
+    let at = (to.port.to_u64() ^ to.ip[15].to_u64() ^ (to.ip[14].to_u64() << 3) ^ to.ip[7].to_u64()) % SEATS
+    if l.seats[at].to != to { l.seats[at] = Heat { to, count: 0 } }
+    l.seats[at].count = l.seats[at].count.wrapping_add(1)
+    if l.seats[at].count == LINK_WORTH { l.wanted = .Some(to) }
+    false
+}
+
+priv const ENOBUFS: i32 = 55
+
+/// Opens and closes links as needed. The poller reports a link with the token `base` plus its descriptor. Call it
+/// after each [[Udp.flush]]: nearly always it does nothing.
+pub fn Udp.tend(mut u: Udp, mut poll: std.sys.Poller, base: u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return }
+    let now = std.sys.Clock.now()
+    u.links.clock = now
+    if now >= u.links.next_look { end_links(mut u.links, mut poll, now) }
+    let .Some(to) = u.links.wanted else { return }
+    u.links.wanted = .None
+    if !has_link(u.links, to) && make_room(mut u.links, mut poll, now) { open_link(mut u, to, mut poll, base, now) }
+}
+
+/// Closes the links whose time is up.
+priv fn end_links(mut l: UdpLinks, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
+    l.next_look = now + vein.SECOND
+    for i in 0..SEATS { l.seats[i].count = 0 }
+    let i: u64 = 0
+    while i < l.list.len_linear() {
+        let old = now > l.list[i].used + LINK_IDLE || now > l.list[i].born + LINK_AGE
+        if old && l.list[i].ends == 0 { l.list[i].ends = now + LINK_LINGER }
+        // What waits in it would be lost.
+        let waits: i32 = std.os.get_option(l.list[i].fd, std.os.SOL_SOCKET, SO_NREAD) ?? 0
+        if l.list[i].ends == 0 { i += 1 } else if waits > 0 && now < l.list[i].ends { i += 1; l.next_look = 0 }
+        else { close_link(mut l, i, mut poll) }
+    }
+}
+
+priv fn has_link(l: UdpLinks, to: vein.Endpoint) -> bool {
+    for i in 0..l.list.len_linear() { if l.list[i].to == to { return true } }
+    false
+}
+
+/// Makes sure there is room for one more link. False when all are busy: taking turns would only cost more.
+priv fn make_room(mut l: UdpLinks, mut poll: std.sys.Poller, now: u64) -> bool needs { std.sys.Net, std.sys.Poll } {
+    if l.list.len_linear() < UDP_LINKS { return true }
+    let idlest: u64 = 0
+    for i in 1..l.list.len_linear() { if l.list[i].used < l.list[idlest].used { idlest = i } }
+    if l.list[idlest].used + vein.SECOND > now { return false }
+    close_link(mut l, idlest, mut poll)
+    true
+}
+
+priv fn close_link(mut l: UdpLinks, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = l.list.try_remove(i)
+    if move gone is .Some(k) {
+        let UdpLink { fd, .. } = move k
+        let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(fd).raw_fd())
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Opens a link to `to`. Without one everything works as before, so nobody has to hear of a failure.
+priv fn open_link(mut u: Udp, to: vein.Endpoint, mut poll: std.sys.Poller, base: u64, now: u64)
+    needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
+    let opened = try std.sys.Net.socket(.V6, .Datagram)
+    let .Ok(fd) = move opened else { return }
+    let made: Option<()> = try {
+        std.os.set_option(fd, 41, 27, 0)?
+        raise_buffer(fd, 0, std.os.SO_RCVBUF)
+        raise_buffer(fd, 0, std.os.SO_SNDBUF)
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.os.set_option(fd, std.os.SOL_SOCKET, SO_REUSEPORT, 1)?
+        std.os.set_option(u.fd, std.os.SOL_SOCKET, SO_REUSEPORT, 1)?
+        let bound = try std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(u.port))
+        std.os.set_option(u.fd, std.os.SOL_SOCKET, SO_REUSEPORT, 0)?
+        std.os.set_option(fd, std.os.SOL_SOCKET, SO_REUSEPORT, 0)?
+        if bound is .Err(e) { fail e }
+        std.sys.Net.connect_fd(fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port))?
+        let raw = std.os.Fd.borrow(fd).raw_fd()
+        std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: base + raw.to_u64() }, std.sys.Interest.of(.Readable))?
+    }
+    if made is .Some(_) { u.links.list.push_linear(UdpLink { fd: move fd, to, born: now, used: now, ends: 0 }) }
+        else { std.sys.Net.close_quiet(move fd) }
+}
+
+/// The machine's network may have changed: every link ends, and the peers that are still busy get new ones.
+pub fn Udp.renew_links(mut u: Udp) {
+    for i in 0..u.links.list.len_linear() { if u.links.list[i].ends == 0 { u.links.list[i].ends = u.links.clock + LINK_LINGER } }
+    u.links.next_look = 0
+}
