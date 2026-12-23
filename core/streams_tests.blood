@@ -90,7 +90,17 @@ test "a root that restarts is found again over TCP" {
     assert heard_both(mut l, 5) >= 49
 }
 
-test "UDP that only gets out does not take the root's answers with it" {
+/// Member 1 sends 5 frames a second to member 0, which says nothing itself. Answers how many arrived.
+fn listen(mut l: Lab, rounds: u64, mark: u8) -> u64 {
+    for _r in 0..rounds {
+        let f = frame_to(l, 1, mac_of(l, 0), mark)
+        l.w.send_frame(l.members[1], 0, f)
+        l.w.run(200 * vein.MILLI)
+    }
+    got(l, 0, mark)
+}
+
+test "a listener gets everything while UDP only gets out, and while it returns" {
     let l = walled(50, 2)
     set_udp(mut l, 0, false)
     l.w.run(15 * vein.SECOND)
@@ -98,12 +108,35 @@ test "UDP that only gets out does not take the root's answers with it" {
     // Now its probes reach the root, and nothing comes back.
     set_udp(mut l, 0, true)
     l.w.cut(ROOT, l.members[0], 1000)
-    l.w.hosts[l.members[0].to_u64()].node.stream_needed(vein.Endpoint.v4(1, 1, 1, 1, 1), l.w.clock())
-    chatter(mut l, 0, 1, 300, 2)
-    assert on_tcp(l, 0) && got(l, 0, 2) >= 298 && got(l, 1, 2) >= 298
-    l.w.heal()
-    chatter(mut l, 0, 1, 100, 3)
-    assert !on_tcp(l, 0) && got(l, 0, 3) >= 98
+    l.w.cut(l.members[1], l.members[0], 1000)
+    assert listen(mut l, 300, 2) >= 299 && on_tcp(l, 0)
+    l.w.cut(ROOT, l.members[0], 0)
+    assert listen(mut l, 300, 3) >= 299 && !on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 0
+}
+
+test "a relapse right after UDP returned costs four seconds" {
+    let l = walled(55, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    set_udp(mut l, 0, true)
+    while on_tcp(l, 0) { l.w.run(100 * vein.MILLI) }
+    set_udp(mut l, 0, false)
+    l.w.run(5500 * vein.MILLI)
+    assert on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 1
+    assert heard_both(mut l, 2) >= 49
+}
+
+test "the root still reaches a silent client when its connection closes" {
+    let l = walled(56, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    l.w.run(90 * vein.SECOND)
+    set_udp(mut l, 0, true)
+    l.w.cut(l.members[1], l.members[0], 1000)
+    while l.w.pipes_of(l.members[0]) == 1 { l.w.run(100 * vein.MILLI) }
+    assert listen(mut l, 5, 2) == 5
 }
 
 test "UDP that comes and goes costs little" {
