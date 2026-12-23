@@ -371,6 +371,7 @@ async function putOnClipboard(text) {
 }
 const copied = (text, what) => h("span", { key: text, class: "row" }, code(text), copy(text, what));
 
+const BRAND = () => h("p", { class: "brand" }, h("img", { src: "mark.svg", alt: "Vein" }));
 const state = (kind, word) => h("span", { class: `state ${kind}` }, word);
 const fact = (name, ...value) => [h("dt", { key: `${name}-name` }, name), h("dd", { key: name }, value)];
 
@@ -471,7 +472,7 @@ function permissions(n) {
 function joinedItem(n) {
   const leave = `leave-${n.id}`;
   return h("li", { key: n.id },
-    h("div", { class: "row apart" }, h("div", { class: "stack" }, h("h2", {}, labelOf(n)), networkState(n))),
+    h("div", { class: "row apart" }, h("div", { class: "stack" }, h("h2", { class: "name" }, labelOf(n)), networkState(n))),
     networkHelp(n),
     h("dl", { class: "facts" },
       fact("Network ID", copied(n.id, "network ID")),
@@ -818,9 +819,9 @@ function addButton(n) {
 function aboutPart(n) {
   const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
   const who = (value, label, hint) => tick(`${value ? "ask" : "free"}-${n.id}`, label, hint, n.private === value, () => ask("POST", path, { private: value }), () => value ? "New machines now wait for approval." : "Anyone with the ID now gets in.", "radio", `access-${n.id}`);
-  if (!mayChange()) return h("section", { key: "access" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
+  if (!mayChange()) return h("section", { key: "access", class: "rail" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
     fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
-  return h("section", { key: "access" }, h("h2", {}, "Access and name"),
+  return h("section", { key: "access", class: "rail" }, h("h2", {}, "Access and name"),
     form(id, () => run(id, async () => {
       const name = typed(title, n.name).trim(), change = {}, size = typed(mtu, String(n.mtu)).trim(), text = typed(about, n.description || "").trim();
       if (!name) throw wrong("Give the network a name.", title);
@@ -844,7 +845,7 @@ function aboutPart(n) {
 function routesPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `route-${n.id}`, to = `to-${n.id}`, via = `via-${n.id}`;
   if (!mayChange() && !n.routes.length) return null;
-  return h("section", { key: "routes" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
+  return h("section", { key: "routes", class: "rail" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
       h("p", { class: "soft" }, "A route tells members which one of them leads to other addresses, such as the LAN of an office. Each member decides what it takes: public ranges and 0.0.0.0/0 only where its user allows them.")),
     n.routes.length > 0 && table("Routes", ["To", "Through", ...mayChange() ? [""] : []], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? [code(r.via), memberAt(list, r.via)] : "The network itself"),
       mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => ask("POST", path, { routes: n.routes.filter(x => x !== r) }), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
@@ -862,8 +863,8 @@ const memberAt = (list, ip) => { const m = list.find(x => x.ipAssignments[0] ===
 
 function dnsPart(n) {
   const path = `/controller/network/${n.id}`, id = `dns-${n.id}`, domain = `domain-${n.id}`, servers = `servers-${n.id}`, off = `dnsoff-${n.id}`;
-  if (!mayChange()) return n.dns.domain && h("section", { key: "dns" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", code(n.dns.servers.join(", ")))));
-  return h("section", { key: "dns" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "Members that allow it ask these name servers for everything under the domain, and nothing else.")),
+  if (!mayChange()) return n.dns.domain && h("section", { key: "dns", class: "rail" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", code(n.dns.servers.join(", ")))));
+  return h("section", { key: "dns", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "Members that allow it ask these name servers for everything under the domain, and nothing else.")),
     form(id, () => run(id, async () => {
       const d = typed(domain, n.dns.domain).trim(), s = typed(servers, n.dns.servers.join(", ")).split(/[\s,]+/).filter(Boolean);
       if (!d) throw wrong("Type the domain, such as lab.example.", domain);
@@ -887,7 +888,7 @@ const GRAMMAR = `accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp
 function rulesPart(n) {
   const path = `/controller/network/${n.id}`, id = `rules-${n.id}`, box = `text-${n.id}`, saved = n.rules.join("\n"), text = typed(box, saved);
   const count = text.split("\n").length, bad = errors.get(id), line = bad && bad.line && bad.line <= count ? bad.line : 0;
-  if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules" }, h("h2", {}, "Rules"), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
+  if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules", class: "rail" }, h("h2", {}, "Rules"), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
   const save = () => run(id, () => ask("POST", path, { rules: text.split("\n") }), r => r.rules.length ? `${plural(r.rules.length, "rule is", "rules are")} in force.` : "No rules: everything passes.", [box]).then(() => {
     const e = errors.get(id), area = document.getElementById(box);
     if (!e || !e.line || !area) return;
@@ -895,7 +896,7 @@ function rulesPart(n) {
     area.focus();
     area.setSelectionRange(from, from + (lines[e.line - 1] || "").length);
   });
-  return h("section", { key: "rules" }, h("div", { class: "head" }, h("h2", {}, "Rules"), h("p", { class: "soft" }, "What may pass between members, one rule on each line. The first one that fits decides. What fits none passes.")),
+  return h("section", { key: "rules", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Rules"), h("p", { class: "soft" }, "What may pass between members, one rule on each line. The first one that fits decides. What fits none passes.")),
     form(id, save,
       h("label", { for: box, class: "unseen" }, "Rules, one on each line"),
       h("div", { class: "rules" },
@@ -911,7 +912,7 @@ function rulesPart(n) {
 /** Deleting is for good, so it takes the name of the network and not only a second click. */
 function deletePart(n) {
   const id = `delete-${n.id}`, sure = `sure-${n.id}`, stop = () => { asking = ""; drafts.delete(sure); errors.delete(id); focusNext = id; draw(); };
-  return h("section", { key: "end" }, h("h2", {}, "Delete the network"),
+  return h("section", { key: "end", class: "rail" }, h("h2", {}, "Delete the network"),
     asking !== id ? h("div", { class: "row" }, button("Delete this network", () => { asking = id; errors.delete(id); focusNext = sure; draw(); }, { id }))
       : h("div", { class: "ask", role: "group", "aria-label": "Delete this network", onkeydown: e => { if (e.key === "Escape") stop(); } },
         form(id, () => run(id, async () => {
@@ -934,7 +935,7 @@ function networkView(id) {
   // Before the button that says whether it is open.
   const adding = addPart(n, list);
   return [
-    h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft" }, clean(n.description, 500))),
+    h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft" }, clean(n.description, 500))),
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list ? `, ${on} online` : ""}`))),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
@@ -1065,11 +1066,46 @@ function signIn() {
 }
 
 let waitTimer = 0;
+/** Vessels that grow from the right edge behind the login. They say nothing, so a screen reader does not hear of them. */
+function growVeins(canvas) {
+  const pen = canvas.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)");
+  let tips = [], frame = 0;
+  const step = () => {
+    const more = [];
+    for (const t of tips) {
+      const x = t.x + Math.cos(t.angle) * 5, y = t.y + Math.sin(t.angle) * 5;
+      pen.lineWidth = t.width; pen.beginPath(); pen.moveTo(t.x, t.y); pen.lineTo(x, y); pen.stroke();
+      const next = { x, y, width: t.width * 0.9955 - 0.004, angle: t.angle + (Math.random() - 0.5) * 0.36 + Math.sin(Math.PI - t.angle) * 0.02, age: t.age + 1 };
+      if (next.width < 0.35 || x < canvas.clientWidth * t.end || y < -20 || y > canvas.clientHeight + 20) continue;
+      if (next.age > 14 && Math.random() < 0.075) {
+        const side = Math.random() < 0.5 ? -1 : 1, part = 0.55 + Math.random() * 0.25;
+        more.push({ ...next, end: t.end, width: next.width * part, angle: next.angle + side * (0.45 + Math.random() * 0.4), age: 0 }, { ...next, end: t.end, width: next.width * 0.93, angle: next.angle - side * 0.16, age: 0 });
+      } else more.push({ ...next, end: t.end });
+    }
+    tips = more.slice(0, 160);
+  };
+  const run = () => { for (let i = 0; i < 3; i++) step(); if (tips.length && canvas.isConnected) frame = requestAnimationFrame(run); };
+  const start = () => {
+    cancelAnimationFrame(frame);
+    const w = canvas.clientWidth, tall = canvas.clientHeight, sharp = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = w * sharp; canvas.height = tall * sharp;
+    pen.scale(sharp, sharp); pen.lineCap = "round"; pen.strokeStyle = getComputedStyle(canvas).color;
+    // On a narrow screen there is no room beside the form, so they stay below it.
+    const narrow = w < 832, end = narrow ? 0.02 : 0.38;
+    tips = (narrow ? [0.86, 0.95] : [0.28, 0.62, 0.9]).map((at, i) => ({ x: w + 6, y: tall * at, angle: Math.PI + (i - 1) * 0.12, width: narrow ? 5 : 11 - i * 2, end, age: 0 }));
+    if (still.matches) while (tips.length) step(); else run();
+  };
+  start();
+  let wide = canvas.clientWidth;
+  // Phones change the height all the time, when the keyboard or the address bar comes.
+  new ResizeObserver(() => { if (canvas.clientWidth !== wide) { wide = canvas.clientWidth; start(); } }).observe(canvas);
+}
+
 function loginView() {
   const left = Math.ceil((waitUntil - performance.now()) / 1000);
   clearTimeout(waitTimer);
   if (left > 0) waitTimer = setTimeout(draw, 1000);
-  return h("div", { class: "door login" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"), h("h1", { id: "title", tabindex: "-1" }, "Sign in to the console"),
+  return h("div", { class: "door login" }, h("canvas", { key: "veins", "aria-hidden": "true" }), BRAND(), h("h1", { id: "title", tabindex: "-1" }, "Sign in to the console"),
     loginSays ? h("p", { class: "notice", role: "status" }, loginSays) : session && h("p", { class: "notice", role: "status" }, "Your login has ended. What you were typing is still there when you sign in again."),
     form("login", signIn,
       field("login", "login-user", "Name", { saved: session ? session.user : "", fill: "username", wide: true }),
@@ -1174,7 +1210,7 @@ const COMMAND = WINDOWS ? "vein ui" : "sudo vein ui";
 
 function door() {
   const strange = problem === "stranger" && token;
-  return h("div", { class: "door" }, h("p", { class: "brand" }, !strange && h("img", { src: "icon.svg", alt: "" }), "Vein"), h("h1", { id: "title", tabindex: "-1" }, strange ? "This page has lost its access" : "Open this page from the command line"),
+  return h("div", { class: "door" }, strange ? h("p", { class: "brand" }, "Vein") : BRAND(), h("h1", { id: "title", tabindex: "-1" }, strange ? "This page has lost its access" : "Open this page from the command line"),
     strange && h("p", { class: "notice bad", role: "alert" }, strangerSays || "The program that answers here does not know the token of this page. Either the node has a new token, or it stopped and another program took its port."),
     h("p", {}, "Only somebody who may control this machine can use the page. Run this", WINDOWS && " in a prompt that you opened with “Run as administrator”", ", and it opens with access:"),
     h("pre", {}, COMMAND),
@@ -1211,7 +1247,7 @@ function frame() {
   const all = places(), at = all.find(p => p.id === viewName()) || all[0];
   return h("div", { class: "frame" },
     h("header", { class: "side" }, h("div", {},
-      h("div", { class: "me" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"), status ? online() : state("off", "No answer yet"),
+      h("div", { class: "me" }, BRAND(), status ? online() : state("off", "No answer yet"),
         status && h("span", { class: "own" }, h("span", { class: "unseen" }, `Address of ${CONSOLE ? "the controller" : "this machine"} `), h("code", { class: "soft" }, status.address))),
       h("nav", { "aria-label": "Parts of this page" }, h("ul", {}, all.map(p => h("li", { key: p.id }, h("a", { href: `#${p.id}`, "aria-current": p === at ? "page" : undefined }, p.label, p.count))))),
       CONSOLE && h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), button("Sign out", signOut, { id: "sign-out", class: "small" })))),
@@ -1223,7 +1259,7 @@ function page() {
   if (!CONSOLE && (!token || problem === "stranger")) return door();
   if (CONSOLE && problem === "login") return loginView();
   if (CONSOLE ? session : status) return frame();
-  return h("div", { class: "door" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"),
+  return h("div", { class: "door" }, BRAND(),
     h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : CONSOLE ? "Asking the console…" : "Asking the node…"));
 }
 
@@ -1232,6 +1268,8 @@ function draw() {
   const had = document.activeElement;
   drawing = true;
   patch(app, [page()]);
+  const veins = document.querySelector("canvas");
+  if (veins && !veins.grown) { veins.grown = true; growVeins(veins); }
   const stripe = document.querySelector(".stripe");
   if (stripe) stripe.style.top = `${8 + 22 * (stripe.dataset.line - 1)}px`;
   // A row that moved has lost the focus.

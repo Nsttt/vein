@@ -13,7 +13,7 @@ import { parseArgs } from "node:util";
 const PAGE = join(import.meta.dirname, "../node/page");
 const LETTERS = "0123456789abcdefghjkmnpqrstvwxyz";
 const KINDS = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const TRUSTED = "; require-trusted-types-for 'script'; trusted-types 'none'";
 const NAMES = ["nas", "laptop of Ada", "print server", "camera hall", "camera yard", "build box", "phone of Grace", "router attic", "<img src=x onerror=alert(1)>", "backup", "desk 4", "музыка", "a rather long name that somebody gave to a small machine"];
 
@@ -313,7 +313,7 @@ async function serve(state, ui, q, r) {
   if (path === "/console") return away("/console/");
   if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
   if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED, t => t.replace('data-mode="node"', 'data-mode="console"'));
-  if (/^\/console\/(page\.css|page\.js|icon\.svg)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
+  if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(mono|mono-bold|narrow)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(path === "/" ? "/console/login" : `/console/login?to=${encodeURIComponent(path)}`);
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0" });

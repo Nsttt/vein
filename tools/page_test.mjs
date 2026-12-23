@@ -1,6 +1,6 @@
 // Clicks through the control page as a person would, with two real nodes on this machine and a headless Chromium:
 //   node tools/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
-// Then once more as `vein console` serves it, with tools/mock_console.mjs behind it. ONLY=console leaves out the nodes.
+// Then once more as `vein console` serves it, with tools/mock_console.mjs behind it. ONLY=console or ONLY=node runs one half.
 // CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
 // and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
@@ -95,13 +95,15 @@ async function tab(b, url) {
   t.go = url => send("Page.navigate", { url });
   t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
-  t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, async () => (await t.text()).includes(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
-  t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await t.text()).includes(what));
+  // The style writes some words in capitals, and innerText with them.
+  const has = async what => (await t.text()).toLowerCase().includes(what.toLowerCase());
+  t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, () => has(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
+  t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await has(what)));
   /** Clicks the button, link or label with this name where a finger would. */
   t.click = async name => {
     const at = await until(`a control called "${name}"`, () => t.eval(`(() => {
       const name = ${JSON.stringify(name)};
-      const e = [...document.querySelectorAll("button, a, label, summary")].find(e => (e.getAttribute("aria-label") || e.innerText).trim() === name || e.innerText.trim().split("\\n")[0] === name);
+      const e = [...document.querySelectorAll("button, a, label, summary")].find(e => [e.getAttribute("aria-label") || e.innerText, e.innerText.trim().split("\\n")[0]].some(x => x.trim().toLowerCase() === name.toLowerCase()));
       if (!e || e.getAttribute("aria-disabled")) return null;
       e.scrollIntoView({ block: "center" });
       const r = e.getClientRects()[0], x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
@@ -167,7 +169,7 @@ async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`);
 async function main() {
   const b = await browser();
   if (process.env.ONLY !== "console") await nodeTests(b);
-  await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
+  if (process.env.ONLY !== "node") await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
   console.log(`${count} passed`);
 }
 
@@ -186,7 +188,7 @@ async function nodeTests(b) {
     const t = await tab(b, `http://127.0.0.1:${port("ctl")}/`);
     await t.sees("Open this page from the command line");
     await look(t, "door");
-    assert(t.requests.every(r => ["/", "/page.css", "/page.js", "/icon.svg"].includes(new URL(r.url).pathname)));
+    assert(t.requests.every(r => ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/mono.woff2", "/mono-bold.woff2", "/narrow.woff2"].includes(new URL(r.url).pathname)));
     await t.type("Or paste the token", "nonsense");
     await t.click("Continue");
     await t.sees("does not know the token");
@@ -412,7 +414,7 @@ async function nodeTests(b) {
     await c.click("More about alice in the attic");
     await c.click("Put out alice in the attic");
     await c.sees("stays out, also from an open network");
-    assert.equal(await c.eval("document.activeElement.innerText"), "Cancel");
+    assert.equal(await c.eval("document.activeElement.textContent"), "Cancel");
     await c.key("Escape", 27);
     await c.lacks("stays out, also from an open network");
     await c.click("Put out alice in the attic");
@@ -446,7 +448,7 @@ async function nodeTests(b) {
     await c.sees("<img src=x onerror=alert(1)>");
     await a.click("Peers");
     await a.sees("<img src=x onerror=alert(1)>");
-    assert.equal(await a.eval("[...document.images].filter(i => !i.src.endsWith('/icon.svg')).length"), 0);
+    assert.equal(await a.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0);
   });
 
   await test("when the node stops, whoever takes its port does not get the token", async () => {

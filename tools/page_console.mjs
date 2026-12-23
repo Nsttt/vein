@@ -54,7 +54,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
 
   await test("console: a token for the controller only sees that, and never asks for more", async () => {
     await t.sees("office");
-    const nav = await t.eval("[...document.querySelectorAll('nav a')].map(a => a.innerText.split('\\n')[0])");
+    const nav = await t.eval("[...document.querySelectorAll('nav a')].map(a => a.firstChild.textContent)");
     assert.deepEqual(nav, ["Networks", "Peers", "The controller", "Users", "Your account"]);
     assert(state.asked.length > 0 && state.asked.every(a => /^GET \/(status|peer|controller\/network)/.test(a)), state.asked.join());
     await t.go(`${mock.url}/console/#arteries`);
@@ -96,7 +96,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.sees("laptop of Ada");
     for (const word of ["Direct", "Through a heart", "Online", "Offline", "Bridge", "In the cellar, second shelf", "198.51.100.1:40000"]) await t.sees(word);
     assert.match(await t.text(), /Offline, (\d+ (min|h)|1 day|\d+ days) ago/);
-    assert.equal(await t.eval("[...document.images].filter(i => !i.src.endsWith('/icon.svg')).length"), 0, "a name is text");
+    assert.equal(await t.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0, "a name is text");
     await look(t, "console-network");
     for (const width of [560, 700, 840, 1000]) {
       await t.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -374,7 +374,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await signIn(t, "viewer");
     await t.sees("Signed in as viewer");
     await t.lacks("Make a network");
-    assert(!(await t.eval("document.querySelector('nav').innerText")).includes("Users"));
+    assert(!(await t.eval("document.querySelector('nav').textContent")).includes("Users"));
     office().members.push({ ...office().members[0], address: state.word(16), name: "", ip: 0, authorized: false });
     await t.click("Networks");
     await t.click("office");
@@ -386,7 +386,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.click("Put out and ignored (1)");
     await look(t, "console-viewer");
     const controls = await t.eval("[...document.querySelectorAll('main button, main input, main textarea, main select')].map(e => e.getAttribute('aria-label') || (e.localName === 'select' ? e.id : e.innerText || e.id))");
-    for (const c of controls) assert(/^(Copy |More about |Add a machine|Name$|Address$|IPv4 address$|Status$|sort-by|find-|Less)/.test(c), `a viewer has "${c}"`);
+    for (const c of controls) assert(/^(Copy |More about |Add a machine|Name$|Address$|IPv4 address$|Status$|sort-by|find-|Less)/i.test(c), `a viewer has "${c}"`);
     const before = state.asked.length;
     await t.click("Your account");
     await t.sees("Change your password");
