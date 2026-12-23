@@ -1,0 +1,234 @@
+/// Planets and moons in the simulator. No node here is told that it is a root, or about one: that comes from worlds.
+namespace vein.sim
+
+/// Host 0 is the planet and host 1 the controller, as in `lab`. The moon's first root is `moon`, and `spare` can
+/// become its second.
+struct Sky {
+    l: Lab
+    moon: u32
+    spare: u32
+}
+
+priv const PLANET_KEY: u8 = 40
+priv const MOON_KEY: u8 = 41
+
+/// `count` members behind gateways that no pair can punch, so everything they say goes through a root.
+fn sky(seed: u64, count: u64) -> Sky {
+    let w = World.new(seed)
+    w.skip(1_000_000 * vein.SECOND)
+    let _ = w.add_host(.None, false, 40 * vein.MILLI)
+    let _ = w.add_host(.None, false, 15 * vein.MILLI)
+    let members: Vec<u32> = []
+    for _m in 0..count {
+        let g = w.add_gateway(.Symmetric)
+        members.push(w.add_host(.Some(g), false, 20 * vein.MILLI))
+    }
+    let moon = w.add_host(.None, false, 5 * vein.MILLI)
+    let spare = w.add_host(.None, false, 25 * vein.MILLI)
+    let planet = w.sign_world(.Planet, ROOT, 1, [ROOT], PLANET_KEY)
+    for h in 0..w.hosts.len() { let _ = w.give_world(h.to_u32(), planet) }
+    let _ = w.give_world(moon, w.sign_world(.Moon, moon, 1, [moon], MOON_KEY))
+    let now = w.clock()
+    let net = w.hosts[CONTROLLER.to_u64()].node.host("sky", 0x0a4d_0000, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+    for m in members { let _ = w.hosts[m.to_u64()].node.join(net) }
+    Sky { l: Lab { w: move w, net, members: move members }, moon, spare }
+}
+
+/// The version of the moon that `host` holds, or 0.
+fn moon_version(s: Sky, host: u32) -> u64 {
+    let id = s.l.w.hosts[s.moon.to_u64()].node.address()
+    for o in s.l.w.hosts[host.to_u64()].node.world_infos() { if o.kind is .Moon && o.id == id { return o.timestamp } }
+    0
+}
+
+/// The host through which member `from` reaches member `to`, or 999 when it is not relayed.
+fn relay_between(s: Sky, from: u64, to: u64) -> u32 {
+    let who = addr_of(s.l, to)
+    let node = s.l.w.hosts[s.l.members[from].to_u64()].node
+    for p in node.peer_infos(s.l.w.clock()) {
+        if p.addr == .Some(who) && p.path is .Some(vein.Route.Relay { root, .. }) && node.peers[root.to_u64()].addr is .Some(a) {
+            return host_named(s.l.w, a) ?? 999
+        }
+    }
+    999
+}
+
+fn role_at(s: Sky, host: u32, other: u32) -> Option<vein.PeerRole> {
+    let who = s.l.w.hosts[other.to_u64()].node.address()
+    for p in s.l.w.hosts[host.to_u64()].node.peer_infos(s.l.w.clock()) { if p.addr == .Some(who) && p.up { return .Some(p.role) } }
+    .None
+}
+
+/// Whether member 0 and 1 hear each other at least `least` times in ten seconds.
+fn talk(mut s: Sky, mark: u8, least: u64) -> bool {
+    chatter(mut s.l, 0, 1, 50, mark)
+    got(s.l, 0, mark) >= least && got(s.l, 1, mark) >= least
+}
+
+test "a node that knows only the planet orbits a moon by id and seed, and outlives the planet" {
+    let s = sky(1, 2)
+    s.l.w.run(5 * vein.SECOND)
+    assert s.l.w.hosts[ROOT.to_u64()].node.is_root() && s.l.w.hosts[s.moon.to_u64()].node.is_root()
+    assert role_at(s, s.l.members[0], ROOT) == .Some(.Planet) && role_at(s, s.l.members[0], s.moon) is .None
+    for m in s.l.members.clone() { s.l.w.orbit(m, s.moon, s.moon, false) }
+    s.l.w.run(5 * vein.SECOND)
+    for m in s.l.members { assert moon_version(s, m) == 1 && role_at(s, m, s.moon) == .Some(.Moon) }
+    assert s.l.w.events.any({ e => e.1 == s.l.members[0] && e.2 is .WorldChanged(.Moon, _) })
+    assert !s.l.w.hosts[s.l.members[0].to_u64()].node.is_root()
+    assert talk(mut s, 1, 45)
+    s.l.w.hosts[ROOT.to_u64()].online = false
+    assert talk(mut s, 2, 45)
+    // For long enough that every session had to be made anew.
+    s.l.w.run(600 * vein.SECOND)
+    assert talk(mut s, 3, 45) && relay_between(s, 0, 1) == s.moon
+}
+
+test "a seed is asked until it has the moon, also across a restart" {
+    let s = sky(2, 2)
+    let m = s.l.members[0]
+    let late = s.spare
+    s.l.w.orbit(m, late, late, false)
+    s.l.w.orbit(s.l.members[1], late, late, true)
+    s.l.w.run(100 * vein.SECOND)
+    let waits = [o.waiting for o in s.l.w.hosts[m.to_u64()].node.world_infos()]
+    assert waits == [false, true]
+    s.l.w.reboot(m)
+    s.l.w.reboot(s.l.members[1])
+    s.l.w.run(30 * vein.SECOND)
+    // The seed starts its moon now, and restarts to read the file.
+    s.l.w.restart(late)
+    let _ = s.l.w.give_world(late, s.l.w.sign_world(.Planet, ROOT, 1, [ROOT], PLANET_KEY))
+    let _ = s.l.w.give_world(late, s.l.w.sign_world(.Moon, late, 7, [late], MOON_KEY))
+    s.l.w.run(60 * vein.SECOND)
+    for h in s.l.members.clone() {
+        assert role_at(s, h, late) == .Some(.Moon)
+        assert !s.l.w.hosts[h.to_u64()].node.world_infos().any({ o => o.waiting })
+    }
+}
+
+test "a moon gets a new root and everyone picks it up without being told" {
+    let s = sky(3, 3)
+    s.l.w.orbit(s.spare, s.moon, s.moon, false)
+    for m in s.l.members.clone() { s.l.w.orbit(m, s.moon, s.moon, false) }
+    s.l.w.run(20 * vein.SECOND)
+    assert !s.l.w.hosts[s.spare.to_u64()].node.is_root() && moon_version(s, s.spare) == 1
+    // Only the first root gets the file.
+    assert s.l.w.give_world(s.moon, s.l.w.sign_world(.Moon, s.moon, 2, [s.moon, s.spare], MOON_KEY))
+    s.l.w.run(610 * vein.SECOND)
+    assert s.l.w.hosts[s.spare.to_u64()].node.is_root()
+    for m in s.l.members { assert moon_version(s, m) == 2 && role_at(s, m, s.spare) == .Some(.Moon) }
+    // It carries them alone.
+    s.l.w.hosts[s.moon.to_u64()].online = false
+    s.l.w.hosts[ROOT.to_u64()].online = false
+    let _ = talk(mut s, 1, 0)
+    assert talk(mut s, 2, 45) && relay_between(s, 0, 1) == s.spare
+    // The old root leaves the moon. The news comes from the new one.
+    assert s.l.w.give_world(s.spare, s.l.w.sign_world(.Moon, s.moon, 3, [s.spare], MOON_KEY))
+    s.l.w.run(610 * vein.SECOND)
+    for m in s.l.members { assert moon_version(s, m) == 3 && role_at(s, m, s.moon) is .None }
+    // It comes back, hears of it, and is a root no more.
+    s.l.w.hosts[s.moon.to_u64()].online = true
+    s.l.w.run(20 * vein.SECOND)
+    assert moon_version(s, s.moon) == 3 && !s.l.w.hosts[s.moon.to_u64()].node.is_root()
+    assert talk(mut s, 3, 45)
+}
+
+test "the nearest root is used, and used again when it returns" {
+    let s = sky(4, 2)
+    let both = s.l.w.sign_world(.Moon, s.moon, 2, [s.spare, s.moon], MOON_KEY)
+    for h in 0..s.l.w.hosts.len() { let _ = s.l.w.give_world(h.to_u32(), both) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45)
+    // The planet is 40 ms from the middle, the spare 25 and the moon 5.
+    assert relay_between(s, 0, 1) == s.moon && relay_between(s, 1, 0) == s.moon
+    s.l.w.hosts[s.moon.to_u64()].online = false
+    let _ = talk(mut s, 2, 0)
+    assert talk(mut s, 3, 45) && relay_between(s, 0, 1) == s.spare && relay_between(s, 1, 0) == s.spare
+    s.l.w.hosts[s.moon.to_u64()].online = true
+    // Sessions are renewed every two minutes, through the nearest root.
+    for _k in 0..15u64 { assert talk(mut s, 4, 0) }
+    assert relay_between(s, 0, 1) == s.moon && relay_between(s, 1, 0) == s.moon
+}
+
+test "a pair that shares only the farther root keeps talking through it" {
+    let s = sky(5, 2)
+    // Member 0 has a near moon that member 1 does not know.
+    s.l.w.orbit(s.l.members[0], s.moon, s.moon, false)
+    s.l.w.run(5 * vein.SECOND)
+    let _ = time_to_talk(mut s.l, 0, 1, 10 * vein.SECOND)
+    assert longest_gap(mut s.l, 0, 1, true, 600 * vein.SECOND) <= vein.SECOND
+    assert relay_between(s, 0, 1) == ROOT && relay_between(s, 1, 0) == ROOT
+}
+
+test "a root whose first endpoint is dead is reached at its second" {
+    for seed in 0..10u64 {
+        let s = sky(60 + seed, 2)
+        let entry = s.l.w.root_of(s.moon)
+        let alive = entry.endpoints[0]
+        entry.endpoints = [vein.Endpoint.v4(198, 51, 100, 250, 1), alive, vein.Endpoint.v4(198, 51, 100, 251, 1)]
+        let id = s.l.w.hosts[s.moon.to_u64()].node.address()
+        let signed = sign_list(.Moon, id, 2, [move entry], MOON_KEY)
+        for h in s.l.members.clone() { assert s.l.w.give_world(h, signed) }
+        s.l.w.run(2 * vein.SECOND)
+        for m in s.l.members { assert role_at(s, m, s.moon) == .Some(.Moon) }
+        // Time to get the config from the controller, which only the planet leads to.
+        s.l.w.run(5 * vein.SECOND)
+        s.l.w.hosts[ROOT.to_u64()].online = false
+        let _ = talk(mut s, 1, 0)
+        assert talk(mut s, 2, 45) && relay_between(s, 0, 1) == s.moon
+        // It stays there: a renewal does not go back to the dead one.
+        let node = s.l.w.hosts[s.l.members[0].to_u64()].node
+        assert node.peers.any({ p => p.moon && p.home == .Some(alive) })
+    }
+}
+
+test "a root that moves from one of its endpoints to another is found again" {
+    let s = sky(7, 2)
+    let entry = s.l.w.root_of(s.moon)
+    // Where `move_host` puts it.
+    let later = vein.Endpoint.v4(198, 51, 100, (s.moon + 100).to_u8(), PORT)
+    entry.endpoints.push(later)
+    let id = s.l.w.hosts[s.moon.to_u64()].node.address()
+    let signed = sign_list(.Moon, id, 2, [move entry], MOON_KEY)
+    for h in s.l.members.clone() { assert s.l.w.give_world(h, signed) }
+    s.l.w.run(5 * vein.SECOND)
+    s.l.w.hosts[ROOT.to_u64()].online = false
+    let _ = talk(mut s, 1, 0)
+    s.l.w.move_host(s.moon, .None)
+    assert time_to_talk(mut s.l, 0, 1, 40 * vein.SECOND) <= 15 * vein.SECOND
+}
+
+test "a restarted node that saved its moon needs nobody's help" {
+    let s = sky(8, 2)
+    let v2 = s.l.w.sign_world(.Moon, s.moon, 2, [s.moon, s.spare], MOON_KEY)
+    assert s.l.w.give_world(s.moon, v2) && s.l.w.give_world(s.spare, v2)
+    for m in s.l.members.clone() { s.l.w.orbit(m, s.moon, s.moon, false) }
+    s.l.w.run(10 * vein.SECOND)
+    assert talk(mut s, 1, 45)
+    // The planet, the seed and the controller are all gone when it starts again.
+    for h in [ROOT, s.moon, CONTROLLER] { s.l.w.hosts[h.to_u64()].online = false }
+    for m in s.l.members.clone() { s.l.w.reboot(m) }
+    s.l.w.run(3 * vein.SECOND)
+    assert talk(mut s, 2, 45) && relay_between(s, 0, 1) == s.spare
+    s.l.w.reboot(s.spare)
+    s.l.w.run(10 * vein.SECOND)
+    assert s.l.w.hosts[s.spare.to_u64()].node.is_root() && talk(mut s, 3, 45)
+}
+
+test "a root that is a root of the moon as well leads to its seed" {
+    // The planet's root knows the seed as a root, not as a client, and must still pass packets on to it.
+    let s = sky(9, 2)
+    let both = s.l.w.sign_world(.Moon, s.moon, 2, [s.moon, ROOT], MOON_KEY)
+    assert s.l.w.give_world(s.moon, both) && s.l.w.give_world(ROOT, both)
+    for m in s.l.members.clone() { s.l.w.orbit(m, s.moon, s.moon, false) }
+    s.l.w.run(10 * vein.SECOND)
+    for m in s.l.members {
+        assert moon_version(s, m) == 2 && role_at(s, m, s.moon) == .Some(.Moon) && role_at(s, m, ROOT) == .Some(.Planet)
+    }
+    // Leaving the moon leaves the planet as it was.
+    let id = s.l.w.hosts[s.moon.to_u64()].node.address()
+    s.l.w.with_node(s.l.members[0]) { mut n, now, mut _out => let _ = n.deorbit(id, now) }
+    s.l.w.run(vein.SECOND)
+    assert role_at(s, s.l.members[0], s.moon) is .None && role_at(s, s.l.members[0], ROOT) == .Some(.Planet)
+    assert talk(mut s, 1, 45)
+}
