@@ -112,7 +112,8 @@ If a node has a port forward, or sits behind the same router as its root, tell t
 `--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside.
 
 `vein help` lists every command. `--json` gives output for scripts. `vein up` runs a node in the foreground, and
-`vein service install` has the system run it. It keeps its key and networks in `/var/lib/vein` on Linux,
+`vein service install` has the system run it. For that the program has to be where only root or administrators can
+change it, such as `/usr/local/bin`. A node keeps its key and networks in `/var/lib/vein` on Linux,
 `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows, or in `--dir`. Keep a copy of the
 controller's directory: without it nobody can change the network any more.
 

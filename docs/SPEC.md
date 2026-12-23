@@ -117,6 +117,8 @@ Limits on what others can make a node do:
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and WORLD, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of worlds from one peer: 32 checked at once, then one a second.
+- Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
+  has the system set up an interface again, and everything else waits for that.
 - 16 worlds: the planet and 15 moons.
 - UNREACHABLE counts only for a path that runs through the root that sent it.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
@@ -146,6 +148,14 @@ bytes, so it fits one packet.
   opens after an absence, and every 10 minutes. A root answers with a WORLD for each it holds in a newer version. A seed
   is asked every 10 s until it has the moon, and its session is renewed every 30 s, since a seed that restarted would
   otherwise go unnoticed.
+
+Orbit only moons whose signer you trust. The signer cannot read or change traffic, and cannot replace the other roots.
+But with a new version it can:
+
+- make any node that orbits the moon a root, which then relays for strangers;
+- list an address in the range of a network, which every node that orbits the moon then keeps out of that network, or
+  send traffic for that address past an exit node;
+- list a member of your networks as a root at a false address, which makes it hard to reach.
 
 A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
 for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
@@ -213,11 +223,22 @@ What a hostile controller would try, and what stops it (`core/routes.blood`):
 | Hide IPv4 in IPv6: NAT64, IPv4-translated, IPv4-compatible, 6to4, Teredo | refused. IPv4-mapped is how we write IPv4, and is judged as IPv4 |
 | Take loopback, link-local (with a cloud's metadata server), multicast, reserved ranges, or a range with one inside | refused |
 | Take the LAN's router, which is often the name server, or a machine on the LAN, with a narrow private route | refused by `safe_routes`, which knows the machine's gateways, name servers and subnets |
+| Take a name server of the machine that is not on the LAN | refused by `safe_routes`, unless the network has `dns` |
 | Cut the machine off by routing a root into the tunnel | refused by `safe_routes` |
+| Change the network without end, so that a member does nothing else but set up its interface | the member puts changes off, see section 3 |
 | Take traffic of another network | refused by `safe_routes`, if the caller lists the subnets and routes of the networks before it |
 | Use the subnet as a route: 8.8.8.0/24, or a piece of the LAN | the subnet is judged like a route, and never as a default route. If it is refused there is no IPv4 address, and no IPv4 route |
 | Send a member's traffic to another member | such a config is refused |
 | Put commands into the domain name | such a config is refused |
+
+The daemon (`node/lan.blood`) reads the machine's own network from the system's tables every 30 seconds, for IPv4 and
+IPv6, and leaves its own interfaces out:
+
+- Subnets: each range the system reaches without a gateway and in which the machine has an address. If the system tells
+  of none for an IPv4 address, the /24 around it.
+- Gateways: of every route.
+- Name servers: from `/etc/resolv.conf` and systemd-resolved on Linux, from `/etc/resolv.conf` on macOS, and those that
+  Windows lists (IPv4 only). If the machine's own name server is inside a network, that network needs `allowDNS`.
 
 A refused route is left out and the others stay. What is left, and what the user should know:
 
@@ -407,7 +428,7 @@ module, with tests beside it in `*_tests.blood`.
         pub dns: bool = false }
     pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>           // by the settings alone
     // hosts: roots, gateways, name servers. links: subnets of other interfaces, and what earlier networks were given.
-    pub struct Underlay { pub hosts: Vec<[u8; 16]>, pub links: Vec<Cidr> }
+    pub struct Underlay { pub hosts: Vec<[u8; 16]>, pub links: Vec<Cidr>, pub names: Vec<[u8; 16]> = [] }
     pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
@@ -460,8 +481,9 @@ module, with tests beside it in `*_tests.blood`.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
   saved before members hear of it, and taken back if it cannot be saved.
 - `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon. `settings.blood`
-  keeps what each network may do to this machine, and decides from that what its interface gets. It counts the /24
-  around each of the machine's own IPv4 addresses as its LAN, because no call tells the real size on every system.
+  keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
+  finds the machine's own subnets, gateways and name servers, which no network gets.
+- `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client or a DNS
   server. (It does wait for `ip`, and for the disk when a network changes.) The local API is in PARITY.md section 3. It
   has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token
@@ -477,6 +499,23 @@ module, with tests beside it in `*_tests.blood`.
   adapter is a device `ROOT\VEIN\NAME` with a GUID that starts with `5645494E`, "VEIN" in ASCII. Name server rules have such a
   GUID too, firewall rules are called `Vein ...`, and host routes around a tunnel have a metric that starts with 0x56. So
   uninstalling finds everything that is ours, also after a crash.
+
+### Who else could change what the node runs and believes
+
+The node runs as root or as the system. So before it uses its state directory, it checks who could have prepared it
+(`node/guard.blood`), and refuses with a message that says what to do:
+
+- one that belongs to another user, who could open it again at any time. On Windows the owner has to be the system or
+  the administrators. C:\ProgramData lets every user make directories, so this is where somebody would try.
+- one that others could write in and that is not empty, since the identity in it may be theirs. An empty one is made
+  private. On Windows a new one is private from its first moment, and a link is refused.
+
+`vein service install` also refuses a program or a state directory that somebody without full rights could replace, now
+or by renaming a directory above it. On Windows nobody else may add files beside the program either, because Windows loads
+libraries from there. The packages use `/usr/bin`, `/usr/local/bin` and `C:\Program Files\Vein`. On a Mac where Homebrew
+for Intel gave `/usr/local/bin` to a user, the installation fails for this reason: give the directory back to root.
+
+Tools of the system are run from the system's directories only, whatever the `PATH` says.
 
 ## 8. House rules
 
