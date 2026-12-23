@@ -1,4 +1,4 @@
-# A node that controls networks, and its console:
+# Everything to manage Vein networks from a browser: a node that controls them, and its page with a login.
 #
 #   docker compose up -d
 #   docker compose logs console        the first password
@@ -6,8 +6,11 @@
 # Then open http://localhost:9798. Commands go to the node: docker compose exec node vein status
 #
 # These can be set in the environment, or in a file .env beside this one:
+#   VEIN_HEART                         the public address of this machine, such as 203.0.113.7:9797, for its first start. Then it is
+#                                      a heart too, through which other machines find this one
 #   VEIN_PORT, VEIN_CONSOLE_PORT       other ports of this machine than 9797 and 9798
 #   VEIN_CONSOLE_HOSTS                 other names that people type to get to the console, for its first start
+#   VEIN_UI                            a directory with a page of your own, such as ./my-page or /srv/my-page
 #   VEIN_IMAGE                         the image, if it is not called vein
 name: vein
 services:
@@ -47,6 +50,8 @@ services:
     # Only to be a member of a network itself. A controller or a heart does without these two.
     cap_add: [NET_ADMIN]
     devices: ["/dev/net/tun"]
+    environment:
+      VEIN_HEART: ${VEIN_HEART:-}
     volumes:
       - node:/var/lib/vein
       - token:/run/vein
@@ -70,7 +75,10 @@ services:
     volumes:
       - console:/var/lib/vein-console
       - token:/run/vein:ro
+      # An empty volume, unless VEIN_UI names a directory.
+      - ${VEIN_UI:-ui}:/ui:ro
 volumes:
   node:
   console:
   token:
+  ui:

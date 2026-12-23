@@ -134,6 +134,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     let json = false
     let aorta = false
     let console_dir: Option<str> = .None
+    let ui: Option<str> = .None
     // The last option seen that only `up` takes.
     let for_up: str = ""
     let words: Vec<str> = []
@@ -148,6 +149,11 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
                 let text = value_of(args, mut i)?
                 if text.is_empty() { fail Usage { message: "--console-dir needs a directory" } }
                 console_dir = .Some(text)
+            }
+            "--ui" => {
+                let text = value_of(args, mut i)?
+                if text.is_empty() { fail Usage { message: "--ui needs a directory" } }
+                ui = .Some(text)
             }
             "--port" => {
                 let text = value_of(args, mut i)?
@@ -192,12 +198,13 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     if !by_manager { check_words(words, json)? }
     if aorta && (words[0] != "artery" || words[1] != "init") { fail Usage { message: "--aorta only goes with vein artery init" } }
     if !for_up.is_empty() && words[0] != "up" && !by_manager { fail Usage { message: "$for_up only goes with vein up" } }
+    if ui is .Some(_) && words != ["console"] { fail Usage { message: "--ui only goes with vein console" } }
     if console_dir is .Some(_) && words[0] != "console" { fail Usage { message: "--console-dir only goes with vein console" } }
     try {
         if words[0] == "console" {
             let named = std.sys.Env.var("VEIN_CONSOLE_DIR") ?? ""
             let own = console_dir ?? (if named.is_empty() { default_console_dir() } else { named })
-            if words.len() == 1 { return run_console(own, dir) }
+            if words.len() == 1 { return run_console(own, dir, ui) }
             std.sys.Stdio.write_out(if words[1] == "user" { run_console_user(own, words)? } else { run_console_service(words[1], console_dir, dir)? })?
             return 0
         }
