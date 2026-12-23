@@ -93,9 +93,9 @@ pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>, around:
     for r in roots { u.hosts.push(r.ip) }
     for e in own {
         if around.links.any({ l => l.contains(e.ip) }) { continue }
-        let around = e.ip
-        around[15] = 0
-        if e.is_v4() { u.links.push(vein.Cidr { ip: around, prefix: 120 }) }
+        let base = e.ip
+        base[15] = 0
+        if e.is_v4() { u.links.push(vein.Cidr { ip: base, prefix: 120 }) }
     }
     u
 }
