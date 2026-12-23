@@ -1,0 +1,42 @@
+/// The network setting that turns Ethernet broadcast off.
+namespace vein.l2
+
+/// A 60-byte frame from member `from`, with up to one tag and the frame type in hex.
+priv fn frame_to(to: str, from: u8, kind: str) -> std.bytes.Bytes {
+    let f = hex("$to${net().mac(key(from).addr()).text().replace(":", "")}$kind")
+    f.resize(60, 0)
+    f
+}
+
+test "with broadcast off only ARP and multicast reach everyone" {
+    let c = network([1, 2], [])
+    let s = switch_of(1, c)
+    let cases = [
+        // IPv4, an unknown type, ARP, tagged IPv4, tagged ARP.
+        (BROADCAST, "0800", true), (BROADCAST, "88b5", true), (BROADCAST, "0806", false),
+        (BROADCAST, "810000000800", true), (BROADCAST, "810000000806", false),
+        // IPv4 and IPv6 multicast (with next header 59, nothing), and one bit away from broadcast.
+        ("01005e0000fb", "0800", false), ("333300000001", "86dd6000000000003bff", false), ("fffffffffffe", "88b5", true),
+    ]
+    for (to, kind, stops) in cases {
+        let group = to != "fffffffffffe"
+        for on in [true, false] {
+            c.broadcast = on
+            let dropped = group && stops && !on
+            assert out(mut s, c, frame_to(to, 1, kind), T0) == if dropped { .Drop(.Broadcast) } else { .Flood }
+            // Members enforce it too, because the sender may not.
+            assert s.inbound(c, 1, frame_to(to, 2, kind), T0) == if dropped { .Some(.Broadcast) } else { .None }
+        }
+    }
+}
+
+test "a stopped broadcast costs no storm credit and teaches nothing" {
+    let c = network([1, 2], [2])
+    c.broadcast = false
+    let s = switch_of(1, c)
+    let f = hex("${BROADCAST}${STATION}0800")
+    f.resize(60, 0)
+    for _ in 0..3000u64 { assert s.inbound(c, 1, f, T0) == .Some(.Broadcast) }
+    assert s.learned().is_empty()
+    assert s.inbound(c, 1, frame_to(BROADCAST, 2, "0806"), T0) == .None
+}

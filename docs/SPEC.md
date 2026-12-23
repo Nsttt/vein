@@ -112,7 +112,8 @@ Limits on what others can make a node do:
 
 ## 4. Networks
 
-The controller signs one blob per network: settings, rules, and the list of members with their full public keys.
+The controller signs one blob per network: settings, rules, routes, DNS, and the list of members with their full public
+keys.
 Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
 highest revision. The controller announces a new revision with NET_STATUS and repeats that for a minute to members
 that do not react. A member polls every 60 s, every 2 s while it waits for an answer, and at once when a root
@@ -121,21 +122,73 @@ the last few revisions it was serving, so a fetch can finish while the network c
 other members can add anyone.
 
     signed config = body || Ed25519 signature over ("vein net v1" || body)
-    body = version u8 (1) | netid[12] | revision u64be | issued_at u64be (Unix seconds) | mtu u16be
+    body = version u8 (2) | netid[12] | revision u64be | issued_at u64be (Unix seconds) | mtu u16be
          | v4_net u32be | v4_prefix u8 | name_len u8 | name | rule_count u16be | rules
-         | member_count u16be | members
+         | member_count u16be | members | route_count u16be | routes
+         | domain_len u8 | domain | dns_count u8 | ip[16] * dns_count | flags u8 (bit 0: no broadcast)
     member = x[32] | ed[32] | v4 u32be (0: none) | flags u8 (bit 0: bridge) | name_len u8 | name
+    route  = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
+
+IPv4 is IPv4-mapped in routes and DNS, with 96 added to the prefix. A route without `via` is on the network itself.
+Without DNS, both lengths are 0. Version 1 had none of this and is not read.
 
 No two members may share a key, an address or a MAC. MACs are short enough to grind for a collision, so the
 controller checks a config before it signs it, and a change that would break the config is refused and undone. It
 keeps at most 2048 applicants. After that a newcomer replaces the one that has waited longest.
 
+A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
+forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
+counts on is never given out by itself, or the next stranger would become the router.
+
 A new revision is one more than the last, or the controller's clock in Unix milliseconds if that is higher. So
 revisions keep rising even when a controller loses its saved state or gets an old copy of it back. The controller
 saves a change to the disk before it tells anyone.
 
-Limits: 1024 members, 256 rules, names of at most 63 bytes of UTF-8. Decoding is strict: unknown flags, duplicate
-members or IPs, trailing bytes and out-of-range values are refused.
+Limits: 1024 members, 256 rules, 128 routes, 4 name servers, names of at most 63 bytes of UTF-8. Decoding is strict:
+unknown flags, duplicate members, IPs or route targets, trailing bytes and out-of-range values are refused. For routes and
+DNS that also means:
+
+- No bit of a target is set after its prefix.
+- `via` has the IP version of the target, and is a host address of the IPv4 subnet or in the network's IPv6 /48. That
+  covers every member, and machines behind a bridge. It does not depend on who is a member, so a gateway can always be
+  put out.
+- A target inside the network's own subnet or /48 holds no member's address, except that of the member that is its `via`.
+  A wider target may, because the subnet is narrower and wins.
+- The domain has labels of 1 to 63 letters, digits, `-` and `_`, none of which starts or ends with `-`, and at most 253
+  bytes. The servers are addresses one machine can have.
+
+### What a controller can do to a member's routing
+
+A controller can send new routes at any moment, so a member judges every revision again, and takes nothing the user has
+not allowed. The system always uses the narrowest route that fits, so a small route does more harm than a big one.
+What a hostile controller would try, and what stops it (`core/routes.blood`):
+
+| attack | answer |
+|---|---|
+| Take all traffic with 0.0.0.0/0 or ::/0 | needs `default` |
+| The same in pieces: /1 halves, 2000::/3, or many wide ranges | the halves and 2000::/3 need `default`. Other public routes wider than /8 (IPv4) or /20 (IPv6) need `global` and `default` |
+| Take one public address, such as a bank or a public name server | needs `global` |
+| Hide IPv4 in IPv6: NAT64, IPv4-translated, IPv4-compatible, 6to4, Teredo | refused. IPv4-mapped is how we write IPv4, and is judged as IPv4 |
+| Take loopback, link-local (with a cloud's metadata server), multicast, reserved ranges, or a range with one inside | refused |
+| Take the LAN's router, which is often the name server, or a machine on the LAN, with a narrow private route | refused by `safe_routes`, which knows the machine's gateways, name servers and subnets |
+| Cut the machine off by routing a root into the tunnel | refused by `safe_routes` |
+| Take traffic of another network | refused by `safe_routes`, if the caller lists the subnets and routes of the networks before it |
+| Use the subnet as a route: 8.8.8.0/24, or a piece of the LAN | the subnet is judged like a route, and never as a default route. If it is refused there is no IPv4 address, and no IPv4 route |
+| Send a member's traffic to another member | such a config is refused |
+| Put commands into the domain name | such a config is refused |
+
+A refused route is left out and the others stay. What is left, and what the user should know:
+
+- The default settings let a network take any private range that is not on one of the machine's own links, such as another
+  office behind the LAN's router. Turn `managed` off for a network that should not.
+- With `global`, 128 routes of a /8 still cover half of the public IPv4 addresses. Give it only to a controller you
+  would trust with most of your traffic.
+- With `default`, the exit sees where all traffic goes, and link-local addresses without a route of their own go there too.
+  On a cloud machine that is the metadata server at 169.254.169.254, unless it has a host route.
+- With `dns`, the controller picks the domain. `com` is a valid one, and its servers would answer for all of it.
+- Whoever is the `via` of a route sees and can change the packets that go through it. Encryption ends there.
+- The IPv6 /48 has 40 bits of hash. With 2^40 tries a controller can find an id that hits a chosen /48. A LAN's /64 is
+  narrower and wins.
 
 ## 5. The switch
 
@@ -153,6 +206,8 @@ members or IPs, trailing bytes and out-of-range values are refused.
   over the IPv6 traffic of all the others.
 - Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
 - Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
+- A network can turn broadcast off. Then frames to ff:ff:ff:ff:ff:ff are dropped by the sender and by every receiver,
+  except ARP. Multicast still passes, because IPv6 needs it.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
 - Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
 
@@ -179,6 +234,9 @@ ranges are 0-65535.
 
 The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
 40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
+
+The largest signed config is 153,066 bytes, in 150 chunks: 110 + 63 (network name) + 256 * 47 (rules)
++ 1024 * (70 + 63) (members) + 128 * 34 (routes) + 253 (domain) + 4 * 16 (name servers). An empty one is 110 bytes.
 
 ## 7. Module contract
 
@@ -288,10 +346,34 @@ module, with tests beside it in `*_tests.blood`.
         pub sport_lo: u16, pub sport_hi: u16, pub dport_lo: u16, pub dport_hi: u16 }
     pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str }
     pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
-        pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member> }
+        pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member>,
+        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool }
+    @derive(Copy, Eq) pub struct IpRoute { pub target: Cidr, pub via: Option<[u8; 16]> }
+    @derive(Eq) pub struct Dns { pub domain: str, pub servers: Vec<[u8; 16]> }
+    pub fn Cidr.contains(c: Cidr, ip: [u8; 16]) -> bool; Cidr.covers(c: Cidr, inner: Cidr) -> bool; Cidr.canonical(c: Cidr) -> bool
     pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8>
     pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
         // checks the signature, that controller.addr() == id.controller, and every limit
+
+### core/routes.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
+        pub dns: bool = false }
+    pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>           // by the settings alone
+    // hosts: roots, gateways, name servers. links: subnets of other interfaces, and what earlier networks were given.
+    pub struct Underlay { pub hosts: Vec<[u8; 16]>, pub links: Vec<Cidr> }
+    pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool
+    pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
+    pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
+
+### core/controller.blood, `namespace vein`
+
+    // Each signs a new revision, or fails and changes nothing.
+    pub fn Hosted.set_routes(mut h, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError }
+    Hosted.set_dns(mut h, move dns: Option<Dns>, by, wall); Hosted.set_broadcast(mut h, on: bool, by, wall)
+    Hosted.set_name(mut h, name: str, by, wall); Hosted.set_mtu(mut h, mtu: u16, by, wall)
+    Hosted.remove_applicant(mut h, who: Addr, by, wall)                     // no new revision for one who was not a member
+    pub fn Hosted.set_open(mut h, open: bool)                               // members do not see it: no new revision
 
 ### core/rules.blood and core/l2.blood, `namespace vein.l2`
 
@@ -299,7 +381,8 @@ module, with tests beside it in `*_tests.blood`.
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
     pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
     pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool
-    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember }
+    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
+        Broadcast }
     @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
     pub struct Switch
     pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch

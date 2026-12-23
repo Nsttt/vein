@@ -1,4 +1,4 @@
-/// The signed network config: the settings, rules and members a controller vouches for.
+/// The signed network config: the settings, rules, members and routes a controller vouches for.
 ///
 /// A config arrives from the network and `open_config` decides whether to believe it, so nothing in
 /// here may trap. Each config has one encoding.
@@ -10,6 +10,12 @@ pub const MAX_MEMBERS: u64 = 1024
 pub const MAX_RULES: u64 = 256
 /// Longest network or member name, in bytes of UTF-8.
 pub const MAX_NAME: u64 = 63
+/// Most routes in a network.
+pub const MAX_ROUTES: u64 = 128
+/// Most name servers in a network.
+pub const MAX_DNS_SERVERS: u64 = 4
+/// Longest domain name DNS can carry, written with dots.
+pub const MAX_DOMAIN: u64 = 253
 /// IPv6 needs links of at least 1280 bytes, and every member has an IPv6 address.
 pub const MIN_MTU: u16 = 1280
 /// Jumbo frames.
@@ -18,13 +24,17 @@ pub const MAX_MTU: u16 = 9000
 pub const DEFAULT_MTU: u16 = 1320
 /// Size of the largest signed config. Refuse to fetch a bigger one.
 pub const MAX_CONFIG_LEN: u64 = MIN_CONFIG_LEN + MAX_NAME + MAX_RULES * RULE_LEN + MAX_MEMBERS * (MIN_MEMBER_LEN + MAX_NAME)
+    + MAX_ROUTES * ROUTE_LEN + MAX_DOMAIN + MAX_DNS_SERVERS * 16
 
-/// A config with no name, rules or members.
-priv const MIN_CONFIG_LEN: u64 = 105
+/// A config with no name, rules, members, routes or DNS.
+priv const MIN_CONFIG_LEN: u64 = 110
 priv const MIN_MEMBER_LEN: u64 = 70
 priv const RULE_LEN: u64 = 47
-priv const CONFIG_VERSION: u8 = 1
+priv const ROUTE_LEN: u64 = 34
+priv const CONFIG_VERSION: u8 = 2
 priv const CONFIG_CONTEXT: [u8; 11] = b"vein net v1"
+
+priv const NO_BROADCAST: u8 = 1
 
 priv const RULE_SYN: u8 = 1
 priv const RULE_ETHERTYPE: u8 = 2
@@ -74,6 +84,11 @@ pub struct NetConfig {
     pub name: str
     pub rules: Vec<Rule>
     pub members: Vec<Member>
+    /// What the controller asks for. `safe_routes` picks the ones this machine may add.
+    pub routes: Vec<IpRoute> = []
+    pub dns: Option<Dns> = .None
+    /// Whether frames to ff:ff:ff:ff:ff:ff may pass. ARP always may.
+    pub broadcast: bool = true
 }
 
 /// Signs and encodes. Returns an empty vector for a config that `check` refuses: encoding one could
@@ -105,10 +120,12 @@ pub fn config_hash(signed: [u8]) -> [u8; 32] { std.crypto.blake2s_256(signed) }
 /// Whether a config keeps to every limit. A controller calls it before it signs.
 pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     if c.members.len() > MAX_MEMBERS || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
+    if c.routes.len() > MAX_ROUTES { fail .Length }
     if c.mtu < MIN_MTU || c.mtu > MAX_MTU || c.v4_prefix > 32 { fail .Value }
     let hosts = host_bits(c.v4_prefix)
     if c.v4_net & hosts != 0 || (c.v4_net == 0 && c.v4_prefix != 0) { fail .Value }
     for r in c.rules { if !rule_ok(r) { fail .Value } }
+    if c.dns is .Some(d) && !dns_ok(d) { fail .Value }
     let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let eds: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
@@ -130,6 +147,7 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
         if c.v4_prefix < 31 && (host == 0 || host == hosts) { fail .Value }
         v4s.push(m.v4)
     }
+    if !routes_ok(c, v4s, addrs) { fail .Value }
     // A shared key, address or MAC would make two members one to some layer of the switch. MACs are
     // only 46 bits of hash, so a member can grind for a collision.
     if repeats(mut xs) || repeats(mut eds) || repeats(mut addrs) || repeats(mut macs) || repeats(mut v4s) { fail .Value }
@@ -159,6 +177,101 @@ priv fn rule_ok(r: Rule) -> bool {
     any_port || r.proto == .Some(6) || r.proto == .Some(17)
 }
 
+priv fn routes_ok(c: NetConfig, v4s: Vec<u32>, addrs: Vec<Addr>) -> bool {
+    let v4 = v4_subnet(c.v4_net, c.v4_prefix)
+    let v6 = v6_subnet(c.id)
+    let targets: Vec<KeyBytes> = Vec.with_capacity(c.routes.len())
+    for r in c.routes {
+        if !r.target.canonical() || !via_ok(c, r, v6) { return false }
+        for ip in v4s { if diverts(v4, r, mapped_v4(ip)) { return false } }
+        for a in addrs {
+            let ip = v6.ip
+            for i in 0..10u64 { ip[6 + i] = a.b[i] }
+            if diverts(v6, r, ip) { return false }
+        }
+        let key = KeyBytes { b: [0; 32] }
+        for i in 0..16u64 { key.b[i] = r.target.ip[i] }
+        key.b[16] = r.target.prefix
+        targets.push(key)
+    }
+    !repeats(mut targets)
+}
+
+/// A gateway has to be on the network: a host of the IPv4 subnet, or in the IPv6 /48 where every member is.
+priv fn via_ok(c: NetConfig, r: IpRoute, v6: Cidr) -> bool {
+    let .Some(via) = r.via else { return true }
+    if is_mapped(r.target.ip) != is_mapped(via) { return false }
+    if !is_mapped(via) { return v6.contains(via) }
+    c.v4_net != 0 && usable_v4(c.v4_net, c.v4_prefix, std.bytes.load_u32_be(via, 12))
+}
+
+/// Whether a route takes the traffic for a member's address `ip` to someone else. Only one inside the subnet can:
+/// of two routes the system uses the narrower, so a wide one leaves the members where they are.
+priv fn diverts(subnet: Cidr, r: IpRoute, ip: [u8; 16]) -> bool {
+    subnet.covers(r.target) && r.target.contains(ip) && r.via != .Some(ip)
+}
+
+priv fn mapped_v4(ip: u32) -> [u8; 16] {
+    let out: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0]
+    std.bytes.store_u32_be_slice(mut out, 12, ip)
+    out
+}
+
+priv fn is_mapped(ip: [u8; 16]) -> bool { (Endpoint { ip, port: 0 }).is_v4() }
+
+/// A prefix over 32 gives a range that `canonical` refuses.
+priv fn v4_subnet(net: u32, prefix: u8) -> Cidr { Cidr { ip: mapped_v4(net), prefix: 96 + std.num.min(prefix, 33) } }
+
+priv fn v6_subnet(id: NetId) -> Cidr { Cidr { ip: id.v6(Addr { b: [0; 10] }), prefix: 48 } }
+
+/// The domain ends up in commands and settings of the system, so only letters, digits, '-' and '_' pass, and no
+/// label starts with '-'.
+priv fn dns_ok(d: Dns) -> bool {
+    if d.servers.is_empty() || d.servers.len() > MAX_DNS_SERVERS || d.domain.len() > MAX_DOMAIN { return false }
+    for ip in d.servers { if !is_host(ip) { return false } }
+    let label: u64 = 0
+    let last: u8 = '.'
+    for i in 0..d.domain.len() {
+        let b = d.domain.byte(i)
+        if b == '.' {
+            if label == 0 || last == '-' { return false }
+            label = 0
+        } else {
+            let word = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+            if !word && (b != '-' || label == 0) { return false }
+            label += 1
+            if label > 63 { return false }
+        }
+        last = b
+    }
+    label > 0 && last != '-'
+}
+
+/// The bits of an address that a prefix fixes, as two big-endian halves.
+priv fn prefix_mask(prefix: u8) -> (u64, u64) {
+    let n = prefix.to_u64()
+    let hi = if n == 0 { 0 } else if n >= 64 { std.u64.MAX } else { std.u64.MAX << (64 - n) }
+    let lo = if n <= 64 { 0 } else if n >= 128 { std.u64.MAX } else { std.u64.MAX << (128 - n) }
+    (hi, lo)
+}
+
+/// Whether `ip` is in the range.
+pub fn Cidr.contains(c: Cidr, ip: [u8; 16]) -> bool {
+    let (hi, lo) = prefix_mask(c.prefix)
+    (std.bytes.load_u64_be(c.ip, 0) ^ std.bytes.load_u64_be(ip, 0)) & hi == 0
+        && (std.bytes.load_u64_be(c.ip, 8) ^ std.bytes.load_u64_be(ip, 8)) & lo == 0
+}
+
+/// Whether all of `inner` is in the range.
+pub fn Cidr.covers(c: Cidr, inner: Cidr) -> bool { c.prefix <= inner.prefix && c.contains(inner.ip) }
+
+/// Whether the prefix is possible and no bit is set after it. This also refuses an IPv4 range wider than IPv4,
+/// because the last bit of the IPv4-mapped prefix is a one.
+pub fn Cidr.canonical(c: Cidr) -> bool {
+    let (hi, lo) = prefix_mask(c.prefix)
+    c.prefix <= 128 && std.bytes.load_u64_be(c.ip, 0) & ~hi == 0 && std.bytes.load_u64_be(c.ip, 8) & ~lo == 0
+}
+
 /// `NetConfig.sign` without the check. Tests use it to forge what an honest controller never signs.
 priv fn sign_unchecked(c: NetConfig, by: Identity) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(MIN_CONFIG_LEN + c.rules.len() * RULE_LEN + c.members.len() * 100)
@@ -186,6 +299,20 @@ priv fn push_config(mut out: std.bytes.Bytes, c: NetConfig) {
         out.push_byte(if m.bridge { 1 } else { 0 })
         push_name(mut out, m.name)
     }
+    out.push_u16_be(c.routes.len().to_u16())
+    for r in c.routes {
+        push_cidr(mut out, .Some(r.target))
+        out.push_byte(if r.via.is_some() { 1 } else { 0 })
+        out.push_bytes(r.via ?? [0; 16])
+    }
+    if c.dns is .Some(d) {
+        push_name(mut out, d.domain)
+        out.push_byte(d.servers.len().to_u8())
+        for ip in d.servers { out.push_bytes(ip) }
+    } else {
+        out.push_u16_be(0)
+    }
+    out.push_byte(if c.broadcast { 0 } else { NO_BROADCAST })
 }
 
 priv fn push_name(mut out: std.bytes.Bytes, name: str) {
@@ -228,7 +355,7 @@ priv fn read_config(body: [u8]) -> Option<NetConfig> {
     let mtu = r.u16_be()?
     let v4_net = r.u32_be()?
     let v4_prefix = r.u8()?
-    let name = take_name(mut r)?
+    let name = take_text(mut r, MAX_NAME)?
     let rule_count = r.u16_be()?.to_u64()
     if rule_count > MAX_RULES { return .None }
     let rules: Vec<Rule> = Vec.with_capacity(rule_count)
@@ -237,14 +364,34 @@ priv fn read_config(body: [u8]) -> Option<NetConfig> {
     if member_count > MAX_MEMBERS { return .None }
     let members: Vec<Member> = Vec.with_capacity(member_count)
     for _ in 0..member_count { members.push(take_member(mut r)?) }
-    if r.remaining() != 0 { return .None }
-    .Some(NetConfig { id, revision, issued_at, mtu, v4_net, v4_prefix, name, rules, members })
+    let route_count = r.u16_be()?.to_u64()
+    if route_count > MAX_ROUTES { return .None }
+    let routes: Vec<IpRoute> = Vec.with_capacity(route_count)
+    for _ in 0..route_count { routes.push(take_route(mut r)?) }
+    let domain = take_text(mut r, MAX_DOMAIN)?
+    let servers: Vec<[u8; 16]> = []
+    for _ in 0..r.u8()? { servers.push(take_16(mut r)?) }
+    if domain.is_empty() && !servers.is_empty() { return .None }
+    let dns: Option<Dns> = if domain.is_empty() { .None } else { .Some(Dns { domain, servers }) }
+    let flags = r.u8()?
+    if flags > NO_BROADCAST || r.remaining() != 0 { return .None }
+    .Some(NetConfig {
+        id, revision, issued_at, mtu, v4_net, v4_prefix, name, rules, members, routes, dns, broadcast: flags == 0,
+    })
 }
 
-priv fn take_name(mut r: std.bytes.Reader) -> Option<str> {
+priv fn take_text(mut r: std.bytes.Reader, max: u64) -> Option<str> {
     let len = r.u8()?.to_u64()
-    if len > MAX_NAME { return .None }
+    if len > max { return .None }
     (try std.bytes.to_str(r.take(len)?)).ok()
+}
+
+priv fn take_route(mut r: std.bytes.Reader) -> Option<IpRoute> {
+    let target = take_cidr(mut r)?
+    let has_via = r.u8()?
+    let via = take_16(mut r)?
+    if has_via > 1 || (has_via == 0 && via != [0; 16]) { return .None }
+    .Some(IpRoute { target, via: if has_via == 1 { .Some(via) } else { .None } })
 }
 
 priv fn take_member(mut r: std.bytes.Reader) -> Option<Member> {
@@ -252,7 +399,7 @@ priv fn take_member(mut r: std.bytes.Reader) -> Option<Member> {
     let v4 = r.u32_be()?
     let flags = r.u8()?
     if flags > 1 { return .None }
-    .Some(Member { key, v4, bridge: flags == 1, name: take_name(mut r)? })
+    .Some(Member { key, v4, bridge: flags == 1, name: take_text(mut r, MAX_NAME)? })
 }
 
 priv fn take_rule(mut r: std.bytes.Reader) -> Option<Rule> {

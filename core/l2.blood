@@ -23,6 +23,8 @@ pub enum DropReason {
     NoRoute
     /// This node or the sender is not in the member list.
     NotMember
+    /// The network does not carry broadcasts.
+    Broadcast
 }
 
 /// What to do with a frame from the TAP. `Bridges` and `Flood` never include this node.
@@ -212,6 +214,7 @@ pub fn Switch.outbound(
     }
     if answer(s, me, frame, mut reply) { return .Answer }
     if !allowed(c.rules, frame) { return .Drop(.Rule) }
+    if unwanted_broadcast(c, to, frame) { return .Drop(.Broadcast) }
     if is_group(to) { return if take(mut s.tap, now) { .Flood } else { .Drop(.Storm) } }
     if find(s.macs, 0, to) is .Some(member) { return if member == me { .Drop(.NoRoute) } else { .Unicast(member) } }
     let i = station_at(s.stations, to)
@@ -243,6 +246,7 @@ pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], 
     }
     if !bridge && speaks_for_other(s, from, frame) { return .Some(.SpoofedAddress) }
     if !allowed(c.rules, frame) { return .Some(.Rule) }
+    if unwanted_broadcast(c, to, frame) { return .Some(.Broadcast) }
     if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }
     if owner.is_none() { learn(mut s, source, from, now) }
     .None
@@ -270,6 +274,14 @@ priv fn is_group(mac: u64) -> bool { mac & 0x0100_0000_0000 != 0 }
 
 /// Whether a machine can have this MAC: not a group address and not zero.
 priv fn usable(mac: u64) -> bool { mac != 0 && !is_group(mac) }
+
+/// Whether the network's broadcast setting stops this frame. ARP passes, because without it nobody finds a machine
+/// behind a bridge. Multicast is not broadcast, and IPv6 needs it.
+priv fn unwanted_broadcast(c: vein.NetConfig, to: u64, frame: [u8]) -> bool {
+    if c.broadcast || to != 0xffff_ffff_ffff { return false }
+    let .Some((kind, _)) = ether(frame) else { return true }
+    kind != ARP
+}
 
 priv fn bad_size(frame: [u8], mtu: u16) -> Option<DropReason> {
     let .Some((_, payload)) = ether(frame) else { return .Some(.Runt) }

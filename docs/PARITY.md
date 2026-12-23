@@ -69,10 +69,11 @@ prefers the root with the lowest round trip for relaying, and keeps sessions wit
 
 ## 2. Routes and DNS
 
-Config version 2. After `members`: `route_count u16be (0..128) | routes | dns_domain_len u8 | domain | dns_count u8 (0..4) | ip[16]*`.
+Config version 2. After `members`: `route_count u16be (0..128) | routes | dns_domain_len u8 | domain | dns_count u8 (0..4) | ip[16]*
+| flags u8 (bit 0: no broadcast)`.
 `route = target ip[16] | prefix u8 | has_via u8 | via ip[16]`. `via` must be the address of a member, or an address in the
-subnet. No route may contain another member's managed address as its target unless `via` is that member. A config
-with no routes and no DNS has zeros there. Version 1 is no longer read: nobody has one.
+subnet. No route inside the subnet may contain another member's managed address unless `via` is that member (a wider one
+may: the subnet wins). A config with no routes and no DNS has zeros there. Version 1 is no longer read: nobody has one.
 
 `IpRoute` and `Dns` are in core/netconf.blood, as fields `routes` and `dns: Option<Dns>` of `NetConfig` and `Hosted`.
 
@@ -80,6 +81,9 @@ What a user lets a network do, per network and on this machine only, named as in
 
     pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false, pub dns: bool = false }
     pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>       // core/routes.blood
+    // What the daemon calls: these also protect the roots, the LAN and other networks. See SPEC.md section 4.
+    pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>
+    pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool     // false: no IPv4 address on the interface
 
 `managed` off: no addresses and no routes. `global`: also addresses and routes outside private ranges. `default`: also
 0.0.0.0/0 and ::/0, set as two halves (0.0.0.0/1 and 128.0.0.0/1, ::/1 and 8000::/1) so that the old default route stays,

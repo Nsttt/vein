@@ -1,0 +1,133 @@
+/// What a network may do to a machine's routing.
+///
+/// A controller can change its routes at any moment, so every revision is judged again. The system always uses the
+/// narrowest route that fits, which means that a small route does more harm than a big one. SPEC.md section 4 lists
+/// the attacks.
+namespace vein
+
+/// What the user lets one network do on this machine. The names are ZeroTier's.
+@derive(Copy, Eq)
+pub struct Allow {
+    /// Take addresses and routes from the network at all.
+    pub managed: bool = true
+    /// Also ones outside private ranges.
+    pub global: bool = false
+    /// Also routes for all traffic.
+    pub default: bool = false
+    /// Ask the network's name servers about its domain.
+    pub dns: bool = false
+}
+
+/// What this machine needs outside the network. A network gets no route that would take it away.
+pub struct Underlay {
+    /// The roots, and the gateways and name servers of the machine.
+    pub hosts: Vec<[u8; 16]>
+    /// The subnets of its other interfaces, and what networks joined earlier were given.
+    pub links: Vec<Cidr>
+}
+
+priv fn v4_range(a: u8, b: u8, prefix: u8) -> Cidr {
+    Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, 0, 0], prefix: 96 + prefix }
+}
+
+priv fn v6_range(a: u8, b: u8, prefix: u8) -> Cidr {
+    Cidr { ip: [a, b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix }
+}
+
+/// Whether two ranges share an address.
+priv fn overlap(a: Cidr, b: Cidr) -> bool { a.covers(b) || b.covers(a) }
+
+/// "This network", loopback, link-local, multicast, reserved and broadcast. No network has any business with them.
+priv fn is_special(t: Cidr) -> bool {
+    if !is_mapped(t.ip) {
+        // 2002::/16 (6to4) and 2001::/32 (Teredo) carry an IPv4 address inside. The rest that does, such as NAT64
+        // and IPv4-mapped, is outside 2000::/3, like loopback, link-local and multicast.
+        let inside = v6_range(0x20, 0, 3).covers(t) || is_private(t)
+        return !inside || overlap(t, v6_range(0x20, 0x02, 16)) || overlap(t, v6_range(0x20, 0x01, 32))
+    }
+    overlap(t, v4_range(0, 0, 8)) || overlap(t, v4_range(127, 0, 8)) || overlap(t, v4_range(169, 254, 16))
+        || overlap(t, v4_range(224, 0, 3))
+}
+
+/// RFC 1918, RFC 6598 and RFC 4193.
+priv fn is_private(t: Cidr) -> bool {
+    v4_range(10, 0, 8).covers(t) || v4_range(172, 16, 12).covers(t) || v4_range(192, 168, 16).covers(t)
+        || v4_range(100, 64, 10).covers(t) || v6_range(0xfc, 0, 7).covers(t)
+}
+
+/// Whether one machine can have this address, on a private network or a public one.
+priv fn is_host(ip: [u8; 16]) -> bool { !is_special(Cidr { ip, prefix: 128 }) }
+
+/// A default route, half of one, or 2000::/3, which is every public IPv6 address.
+priv fn is_whole(t: Cidr) -> bool {
+    if is_mapped(t.ip) { t.prefix <= 97 } else { t.prefix <= 1 || t == v6_range(0x20, 0, 3) }
+}
+
+/// Without `default`, public routes have to be at least this narrow. Otherwise a few wide ones make a default route.
+/// 128 routes of a /20 are less than one of the /12 blocks IPv6 is given out in.
+priv const MIN_V4: u8 = 96 + 8
+priv const MIN_V6: u8 = 20
+
+/// Whether the settings let a network have `t`.
+priv fn permits(a: Allow, t: Cidr) -> bool {
+    if !a.managed || !t.canonical() { return false }
+    if is_whole(t) { return a.default }
+    if is_special(t) { return false }
+    if is_private(t) { return true }
+    a.global && (a.default || t.prefix >= if is_mapped(t.ip) { MIN_V4 } else { MIN_V6 })
+}
+
+/// Whether a route to `t` is one that some setting allows.
+priv fn is_routable(t: Cidr) -> bool { permits(Allow { managed: true, global: true, default: true }, t) }
+
+/// Whether the network's IPv4 address may go on the interface. The address brings a route for the whole subnet.
+priv fn allowed_subnet(c: NetConfig, a: Allow) -> bool {
+    c.v4_net != 0 && permits(Allow { default: false, ..a }, v4_subnet(c.v4_net, c.v4_prefix))
+}
+
+/// The routes of a network that the settings allow. A default route comes as two halves, so the machine's own stays.
+/// It knows nothing about the machine: use [[safe_routes]] for what goes into the system.
+pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute> {
+    // Without an address of its own the machine cannot use a gateway in the subnet.
+    let v4 = allowed_subnet(c, a)
+    let usable = c.routes.filter({ r => permits(a, r.target) && (v4 || !is_mapped(r.target.ip)) })
+    let out: Vec<IpRoute> = []
+    for r in usable { if !is_default(r.target) { out.push(r) } }
+    for r in usable {
+        if !is_default(r.target) { continue }
+        for half in halves(r.target) {
+            // The network can also list a half by itself, with another gateway. The narrower route counts.
+            if !out.any({ o => o.target == half }) { out.push(IpRoute { target: half, via: r.via }) }
+        }
+    }
+    out
+}
+
+priv fn is_default(t: Cidr) -> bool { t.prefix == if is_mapped(t.ip) { 96 } else { 0 } }
+
+priv fn halves(t: Cidr) -> [Cidr; 2] {
+    if is_mapped(t.ip) { [v4_range(0, 0, 1), v4_range(128, 0, 1)] } else { [v6_range(0, 0, 1), v6_range(0x80, 0, 1)] }
+}
+
+/// Whether the machine keeps its own network when `t` goes into the tunnel. A route for all traffic is fine, because
+/// it is wider than everything here and comes with host routes for the roots.
+pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool {
+    is_whole(t) || (!u.hosts.any({ ip => t.contains(ip) }) && !u.links.any({ l => l.covers(t) }))
+}
+
+/// Whether this machine may use the IPv4 address the network gives it.
+pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool {
+    allowed_subnet(c, a) && u.spares(v4_subnet(c.v4_net, c.v4_prefix))
+}
+
+/// The routes that node `me` should add for a network. The gateway of a route does not add it: it would send the
+/// traffic to itself.
+pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute> {
+    let v6 = c.id.v6(me)
+    let v4: Option<[u8; 16]> = .None
+    for m in c.members { if m.v4 != 0 && m.key.addr() == me { v4 = .Some(mapped_v4(m.v4)) } }
+    let has_v4 = v4.is_some() && safe_subnet(c, a, u)
+    allowed_routes(c, a).filter({ r =>
+        r.via != .Some(v6) && (r.via.is_none() || r.via != v4) && (has_v4 || !is_mapped(r.target.ip)) && u.spares(r.target)
+    })
+}

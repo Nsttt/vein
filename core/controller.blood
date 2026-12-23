@@ -30,6 +30,10 @@ pub struct Hosted {
     pub v4_net: u32
     pub v4_prefix: u8
     pub rules: Vec<Rule>
+    pub routes: Vec<IpRoute> = []
+    pub dns: Option<Dns> = .None
+    /// Whether members may send Ethernet broadcasts other than ARP.
+    pub broadcast: bool = true
     pub applicants: Vec<Applicant>
     pub revision: u64
     pub signed: Vec<u8>
@@ -50,6 +54,10 @@ pub enum HostError {
     TooManyRules
     /// Shares a key or a MAC with another member.
     Clash
+    /// A route or its gateway that no member could use, or that takes over a member's address.
+    BadRoute
+    /// Not a domain name, or not 1 to 4 servers that can exist.
+    BadDns
 }
 
 /// Replaced revisions kept per network. The one nobody has asked for longest makes room.
@@ -94,6 +102,21 @@ priv fn v4_taken(h: Hosted, ip: u32) -> bool {
     h.applicants.any({ a => a.v4 == ip })
 }
 
+/// Whether a route inside the subnet sends `ip` to someone else.
+priv fn routed_away(h: Hosted, ip: u32) -> bool {
+    let subnet = v4_subnet(h.v4_net, h.v4_prefix)
+    let host = mapped_v4(ip)
+    h.routes.any({ r => diverts(subnet, r, host) })
+}
+
+/// Whether the network counts on `ip` as a gateway or a name server. Whoever gets that address gets the traffic, so
+/// only the operator may give it out.
+priv fn has_duty(h: Hosted, ip: u32) -> bool {
+    let host = mapped_v4(ip)
+    if h.dns is .Some(d) && d.servers.contains(host) { return true }
+    h.routes.any({ r => r.via == .Some(host) })
+}
+
 /// The lowest free address. Addresses stay with a member that is deauthorized, so letting it back
 /// in does not renumber it.
 priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
@@ -101,7 +124,7 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
     let last = h.v4_net | ~mask
     let ip = h.v4_net + 1
     while ip < last {
-        if !v4_taken(h, ip) { return ip }
+        if !v4_taken(h, ip) && !routed_away(h, ip) && !has_duty(h, ip) { return ip }
         ip += 1
     }
     fail .Full
@@ -120,6 +143,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     let c = NetConfig {
         id: h.id, revision: next, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
     }
     let signed = c.sign(by)
     if signed.is_empty() { fail .BadSettings }
@@ -148,6 +172,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     let was = h.applicants[i].authorized
     if v4 != 0 && v4 != h.applicants[i].v4 {
         if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
+        if routed_away(h, v4) { fail .BadAddress }
         h.applicants[i].v4 = v4
     } else if h.applicants[i].v4 == 0 {
         h.applicants[i].v4 = next_v4(h)?
@@ -166,6 +191,14 @@ pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fai
     let was = h.applicants[i].authorized
     h.applicants[i].authorized = false
     h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; fail e } }
+}
+
+/// Forgets someone and frees their address. In an open network they can come straight back: deauthorize them instead.
+pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    let .Some(gone) = h.applicants.try_remove(i) else { fail .NoMember }
+    if !gone.authorized { return }
+    h.publish(by, wall) catch { e => { h.applicants.insert(i, move gone) ?? {}; fail e } }
 }
 
 /// Changes what a member may do or is called.
@@ -188,13 +221,55 @@ pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall
     h.publish(by, wall) catch { e => { h.rules = move old; fail e } }
 }
 
+/// Replaces the routes members are asked to add. Each member decides which ones it takes.
+pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError } {
+    // A config may carry a route that every member ignores. Tell the operator instead.
+    if routes.any({ r => !is_routable(r.target) }) { fail .BadRoute }
+    let old = std.mem.replace(mut h.routes, move routes)
+    h.publish(by, wall) catch { _ => { h.routes = move old; fail .BadRoute } }
+}
+
+/// Sets the name servers for one domain, or none.
+pub fn Hosted.set_dns(mut h: Hosted, move dns: Option<Dns>, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.dns, move dns)
+    h.publish(by, wall) catch { _ => { h.dns = move old; fail .BadDns } }
+}
+
+/// Lets Ethernet broadcasts pass, or stops all but ARP.
+pub fn Hosted.set_broadcast(mut h: Hosted, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.broadcast, on)
+    h.publish(by, wall) catch { e => { h.broadcast = old; fail e } }
+}
+
+/// Renames the network.
+pub fn Hosted.set_name(mut h: Hosted, name: str, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.name, name.clone())
+    h.publish(by, wall) catch { e => { h.name = move old; fail e } }
+}
+
+/// Changes the MTU of every member's interface.
+pub fn Hosted.set_mtu(mut h: Hosted, mtu: u16, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.mtu, mtu)
+    h.publish(by, wall) catch { e => { h.mtu = old; fail e } }
+}
+
+/// Lets anyone in who asks, or only those the operator approves. Members stay either way. Members never see this
+/// setting, so there is no new revision.
+pub fn Hosted.set_open(mut h: Hosted, open: bool) {
+    h.open = open
+    // Those who still wait ask again within a minute, and then get in like anyone new.
+    if open { h.applicants.retain({ a => !untouched(a) }) }
+}
+
+/// Whether the operator never did anything about an applicant. An address means it was a member once.
+priv fn untouched(a: Applicant) -> bool { !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge }
+
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
 /// will ask again.
 priv fn forget_oldest(mut h: Hosted) -> bool {
     let oldest: Option<u64> = .None
     for i in 0..h.applicants.len() {
-        // An address means it was a member once.
-        if h.applicants[i].authorized || h.applicants[i].v4 != 0 || !h.applicants[i].name.is_empty() || h.applicants[i].bridge { continue }
+        if !untouched(h.applicants[i]) { continue }
         if oldest is .Some(o) && h.applicants[o].asked_at <= h.applicants[i].asked_at { continue }
         oldest = .Some(i)
     }

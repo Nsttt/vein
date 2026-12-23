@@ -183,6 +183,8 @@ priv fn host_message(e: vein.HostError) -> CommandError {
         .BadSettings => "bad settings: use a subnet from /8 to /30 and names of at most 63 bytes"
         .TooManyRules => "at most 256 rules"
         .Clash => "it has the same key or MAC address as another member"
+        .BadRoute => "bad route: use at most 128 different ranges, with a gateway inside the network, that take no member's address"
+        .BadDns => "bad DNS settings: use a domain name and 1 to 4 server addresses"
     } }
 }
 

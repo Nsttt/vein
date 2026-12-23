@@ -90,3 +90,141 @@ test "a network keeps at most 2048 applicants, and a newcomer replaces the one t
     assert h.find(applicant(3).addr()) is .Some(_)
     assert h.find(applicant(5000).addr()) is .Some(_)
 }
+
+/// A route for `hosted`. An empty `via` means there is none.
+priv fn route(target: str, via: str) -> IpRoute {
+    IpRoute { target: range(target), via: if via.is_empty() { .None } else { .Some(range(via).ip) } }
+}
+
+/// Whether the failed change left no trace.
+priv fn same_state(a: Hosted, b: Hosted) -> bool {
+    if a.applicants.len() != b.applicants.len() { return false }
+    for i in 0..a.applicants.len() { if a.applicants[i].key != b.applicants[i].key { return false } }
+    a.revision == b.revision && a.signed == b.signed && a.hash == b.hash && a.routes == b.routes && a.dns == b.dns
+        && a.broadcast == b.broadcast && a.name == b.name && a.mtu == b.mtu && a.open == b.open
+}
+
+test "routes and DNS reach the signed config, and bad ones change nothing" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    for n in 1..=2u64 { let _ = h.admit(applicant(n), by, WALL) }
+    let routes: Vec<IpRoute> = [route("192.168.7.0/24", "10.77.0.1"), route("0.0.0.0/0", "10.77.0.2"), route("fd42::/32", "")]
+    h.set_routes(routes.clone(), by, WALL)?
+    let dns = Dns { domain: "lab.example", servers: [range("10.77.0.1").ip] }
+    h.set_dns(.Some(dns.clone()), by, WALL)?
+    let c = open_config(h.signed, by.public)?
+    assert c.revision == h.revision && c.routes == routes && c.dns == .Some(dns) && c.broadcast
+    let before = h.clone()
+    // No setting allows the first four. The rest break a rule of the format.
+    for bad in [route("224.0.0.0/4", ""), route("127.0.0.1/32", "10.77.0.1"), route("64:ff9b::/96", ""), route("169.254.169.254/32", "10.77.0.1"),
+        route("192.168.7.0/24", "10.78.0.1"), route("10.77.0.1/32", "10.77.0.2"), route("192.168.7.0/24", "fd42::1")] {
+        assert (try h.set_routes([bad], by, WALL)) is .Err(.BadRoute)
+        assert same_state(h, before)
+    }
+    let many: Vec<IpRoute> = []
+    for i in 0..129u32 { many.push(IpRoute { target: Cidr { ip: mapped_v4(0xac10_0000 + (i << 8)), prefix: 120 }, via: .None }) }
+    assert (try h.set_routes(many.clone(), by, WALL)) is .Err(.BadRoute)
+    assert (try h.set_dns(.Some(Dns { domain: "a b", servers: [range("10.77.0.1").ip] }), by, WALL)) is .Err(.BadDns)
+    assert (try h.set_dns(.Some(Dns { domain: "lab", servers: [] }), by, WALL)) is .Err(.BadDns)
+    assert same_state(h, before)
+    let _ = many.pop()?
+    h.set_routes(many, by, WALL)?
+    h.set_routes([], by, WALL)?
+    h.set_dns(.None, by, WALL)?
+    let c = open_config(h.signed, by.public)?
+    assert c.routes.is_empty() && c.dns is .None
+}
+
+test "nobody is given an address that a route or DNS counts on" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.set_routes([route("192.168.7.0/24", "10.77.0.1"), route("10.77.0.4/30", "10.77.0.9")], by, WALL)?
+    h.set_dns(.Some(Dns { domain: "lab", servers: [range("10.77.0.3").ip] }), by, WALL)?
+    // .1 is a gateway, .3 a name server, .4 to .7 are behind another gateway, .9.
+    for n in 1..=3u64 { assert h.admit(applicant(n), by, WALL) == .Ok }
+    assert signed_members(h)? == [
+        (applicant(1).addr(), 0x0a4d_0002), (applicant(2).addr(), 0x0a4d_0008), (applicant(3).addr(), 0x0a4d_000a),
+    ]
+    // The operator can choose the gateway, but not an address that is routed elsewhere.
+    h.authorize(applicant(1).addr(), 0x0a4d_0001, by, WALL)?
+    assert (try h.authorize(applicant(1).addr(), 0x0a4d_0005, by, WALL)) is .Err(.BadAddress)
+    // When the gateway goes, the next stranger does not become the router.
+    h.remove_applicant(applicant(1).addr(), by, WALL)?
+    assert h.admit(applicant(4), by, WALL) == .Ok
+    assert signed_members(h)?[2] == (applicant(4).addr(), 0x0a4d_0002)
+}
+
+test "a gateway can be put out of the network" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    let who = applicant(1)
+    let _ = h.admit(who, by, WALL)
+    let v6 = IpRoute { target: range("fd42::/32"), via: .Some(h.id.v6(who.addr())) }
+    h.set_routes([route("192.168.7.0/24", "10.77.0.1"), v6], by, WALL)?
+    h.deauthorize(who.addr(), by, WALL)?
+    assert signed_members(h)?.is_empty() && !h.is_member(who)
+    h.authorize(who.addr(), 0, by, WALL)?
+    h.remove_applicant(who.addr(), by, WALL)?
+    assert signed_members(h)?.is_empty() && h.applicants.is_empty()
+}
+
+test "a removed applicant is forgotten, and its address is free" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    h.publish(by, WALL)?
+    for n in 1..=3u64 { let _ = h.admit(applicant(n), by, WALL) }
+    h.authorize(applicant(1).addr(), 0, by, WALL)?
+    h.authorize(applicant(2).addr(), 0, by, WALL)?
+    let revision = h.revision
+    // Someone who was never in is not in the config either.
+    h.remove_applicant(applicant(3).addr(), by, WALL)?
+    assert h.applicants.len() == 2 && h.revision == revision
+    assert (try h.remove_applicant(applicant(3).addr(), by, WALL)) is .Err(.NoMember)
+    h.remove_applicant(applicant(1).addr(), by, WALL)?
+    assert h.revision == revision + 1 && !h.is_member(applicant(1))
+    assert signed_members(h)? == [(applicant(2).addr(), 0x0a4d_0002)]
+    assert h.admit(applicant(1), by, WALL) == .Pending
+    h.authorize(applicant(1).addr(), 0, by, WALL)?
+    assert signed_members(h)? == [(applicant(2).addr(), 0x0a4d_0002), (applicant(1).addr(), 0x0a4d_0001)]
+    // A removal that cannot be signed is taken back, order included.
+    h.mtu = 1
+    let before = h.clone()
+    assert (try h.remove_applicant(applicant(2).addr(), by, WALL)) is .Err(.BadSettings)
+    assert same_state(h, before) && h.is_member(applicant(2))
+}
+
+test "name, MTU and broadcast changes are signed or undone" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    h.set_name("office", by, WALL)?
+    h.set_mtu(1400, by, WALL)?
+    h.set_broadcast(false, by, WALL)?
+    let c = open_config(h.signed, by.public)?
+    assert c.name == "office" && c.mtu == 1400 && !c.broadcast && c.revision == h.revision
+    let before = h.clone()
+    let long: str = ""
+    for _ in 0..64u64 { long.push("n") }
+    assert (try h.set_name(long, by, WALL)) is .Err(.BadSettings)
+    for mtu in [0u16, 1279, 9001, 65535] { assert (try h.set_mtu(mtu, by, WALL)) is .Err(.BadSettings) }
+    assert same_state(h, before)
+    h.v4_prefix = 0
+    assert (try h.set_broadcast(true, by, WALL)) is .Err(.BadSettings)
+    assert !h.broadcast
+}
+
+test "opening a network lets in those who wait, but not those put out" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    for n in 1..=3u64 { assert h.admit(applicant(n), by, WALL) == .Pending }
+    h.authorize(applicant(1).addr(), 0, by, WALL)?
+    h.authorize(applicant(2).addr(), 0, by, WALL)?
+    h.deauthorize(applicant(2).addr(), by, WALL)?
+    let revision = h.revision
+    h.set_open(true)
+    assert h.revision == revision
+    assert h.admit(applicant(1), by, WALL) == .Ok
+    assert h.admit(applicant(2), by, WALL) == .Pending
+    assert h.admit(applicant(3), by, WALL) == .Ok
+    h.set_open(false)
+    assert h.is_member(applicant(3)) && h.admit(applicant(4), by, WALL) == .Pending
+}
