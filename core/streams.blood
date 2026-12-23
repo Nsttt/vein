@@ -44,10 +44,10 @@ priv fn expect_answer(mut n: Node, i: u32, to: Endpoint, t: u64) {
     if n.peers[at].mute == 0 && !to.is_stream() && is_lifeline(n.peers[at]) { n.peers[at].mute = t }
 }
 
-/// Notes on which way a packet that only peer `i` can have made came in.
-priv fn note_way(mut n: Node, i: u32, route: Route, t: u64) {
+/// Peer `i` answered something we had sent to `from`. Other packets from it prove nothing: a firewall may let them in and
+/// ours not out.
+priv fn note_answer(mut n: Node, i: u32, from: Endpoint, t: u64) {
     let at = i.to_u64()
-    let .Direct(from) = route else { return }
     if from.is_stream() { return }
     n.peers[at].mute = 0
     if !n.peers[at].fallen { return }

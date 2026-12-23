@@ -114,6 +114,16 @@ test "a listener gets everything while UDP only gets out, and while it returns" 
     assert listen(mut l, 300, 3) >= 299 && !on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 0
 }
 
+test "UDP that only gets in is no UDP either" {
+    let l = walled(52, 2)
+    l.w.run(5 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+    l.w.cut(l.members[0], ROOT, 1000)
+    l.w.cut(l.members[0], l.members[1], 1000)
+    chatter(mut l, 0, 1, 100, 2)
+    assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
+}
+
 test "a relapse right after UDP returned costs four seconds" {
     let l = walled(55, 2)
     set_udp(mut l, 0, false)

@@ -1,0 +1,488 @@
+/// Asks the router to forward our UDP port, so that peers reach us even where hole punching fails.
+///
+/// It tries PCP, then NAT-PMP, then UPnP, and keeps what works. Each step sends and looks for an answer on the node's
+/// tick, ten times a second, so nothing waits. It talks to the default gateway only: other machines on the LAN can hear
+/// the UPnP question, but only the router's answer counts. A machine that has a public address needs none of this.
+///
+/// The router may lie. The worst it can do is to have our peers send a few probes to an address of its choice, as any
+/// peer could.
+namespace veind
+
+/// What we ask for, and what we count on at most.
+priv const LEASE: u32 = 7200
+/// How soon to renew at the latest. A router that restarted has forgotten us.
+priv const RENEW_MAX: u64 = 600 * vein.SECOND
+priv const RENEW_MIN: u64 = 30 * vein.SECOND
+/// How often to look whether the machine is on another network.
+priv const GATEWAY_EVERY: u64 = 10 * vein.SECOND
+/// How long to rest after a router that does none of the three: this, then twice as long, up to half an hour.
+priv const MAP_REST: u64 = 120 * vein.SECOND
+priv const MAP_REST_MAX: u64 = 1800 * vein.SECOND
+priv const FIRST_WAIT: u64 = 250 * vein.MILLI
+/// How long one HTTP exchange with the router may take.
+priv const WEB_TIME: u64 = 5 * vein.SECOND
+/// Outside ports to try when others have ours.
+priv const PORT_TRIES: u64 = 4
+/// How long to spend at the end on taking the mapping away.
+priv const GOODBYE: u64 = vein.SECOND
+
+/// How the port was mapped.
+@derive(Copy, Eq, Show)
+pub enum MapWay { Pcp, NatPmp, Upnp }
+
+pub fn MapWay.text(w: MapWay) -> str { match w { .Pcp => "PCP", .NatPmp => "NAT-PMP", .Upnp => "UPnP" } }
+
+@derive(Copy, Eq)
+priv enum MapStage {
+    /// Nothing to do before `next`.
+    Rest
+    Pcp
+    PmpAddress
+    PmpMap
+    Search
+    Describe
+    Address
+    /// Who has the outside port?
+    Look
+    Add
+}
+
+/// A mapping in force.
+priv struct Mapping {
+    way: MapWay
+    at: vein.Endpoint
+    until: u64
+    /// Where to take it away again, for UPnP.
+    service: Option<WanService>
+}
+
+/// One HTTP exchange.
+priv linear struct WebCall {
+    fd: std.os.Fd
+    connected: bool
+    ask: std.bytes.Bytes
+    sent: u64
+    got: std.bytes.Bytes
+    until: u64
+}
+
+/// The mapper of one node. Lists stand for things there can be one of.
+pub linear struct Mapper {
+    priv on: bool
+    priv port: u16
+    priv nonce: [u8; 12]
+    priv ignored: Vec<vein.Cidr>
+    priv router: Option<vein.Endpoint>
+    /// Our address on the router's side.
+    priv me: Option<vein.Endpoint>
+    priv stage: MapStage
+    priv next: u64
+    priv next_look: u64
+    priv fails: u64
+    priv held: Option<Mapping>
+    priv note: str
+    // The step under way.
+    priv sock: Vec<std.os.Fd>
+    priv tries: u64
+    priv send_at: u64
+    priv web: Vec<WebCall>
+    priv described: Option<WebPlace>
+    priv services: Vec<WanService>
+    priv chosen: u64
+    priv outside: vein.Endpoint
+    priv ports_tried: u64
+    /// The router only takes mappings without an end.
+    priv endless: bool
+}
+
+/// Starts a mapper for UDP port `port`. With `on` false it does nothing.
+pub fn Mapper.new(on: bool, port: u16, nonce: [u8; 12]) -> Mapper {
+    Mapper {
+        on, port, nonce, ignored: [], router: .None, me: .None, stage: .Rest, next: 0, next_look: 0, fails: 0, held: .None, note: "",
+        sock: Vec.new_linear<std.os.Fd>(), tries: 0, send_at: 0, web: Vec.new_linear<WebCall>(), described: .None, services: [], chosen: 0,
+        outside: vein.Endpoint { ip: [0; 16], port }, ports_tried: 0, endless: false,
+    }
+}
+
+/// Our address outside, while the router forwards it.
+pub fn Mapper.place(m: Mapper) -> Option<vein.Endpoint> { if m.held is .Some(h) { .Some(h.at) } else { .None } }
+
+/// One phrase for the status.
+pub fn Mapper.text(m: Mapper) -> str {
+    if !m.on { return "off" }
+    if m.held is .Some(h) { return "${endpoint_text(h.at)} by ${h.way.text()}" }
+    if m.note.is_empty() { "looking for a router" } else { m.note.clone() }
+}
+
+/// Interfaces the user wants left alone. A router behind one of them is not asked.
+pub fn Mapper.set_ignored(mut m: Mapper, list: Vec<vein.Cidr>) { m.ignored = list.clone() }
+
+/// Private, shared (RFC 6598) or link-local: an address that others cannot send to.
+priv fn is_inner(ip: [u8; 16]) -> bool {
+    let a = ip[12]
+    let b = ip[13]
+    a == 10 || (a == 172 && b & 0xf0 == 16) || (a == 192 && b == 168) || (a == 100 && b & 0xc0 == 64) || (a == 169 && b == 254)
+}
+
+/// Whether `e` can be our address outside.
+priv fn is_outer(e: vein.Endpoint) -> bool { e.is_v4() && vein.may_probe(e) && !is_inner(e.ip) }
+
+// ---- Steps ----
+
+priv fn close_step(mut m: Mapper) needs { std.sys.Net } {
+    while m.sock.len_linear() > 0 { let gone = m.sock.try_remove(0); if move gone is .Some(fd) { std.sys.Net.close_quiet(move fd) } }
+    while m.web.len_linear() > 0 { let gone = m.web.try_remove(0); if move gone is .Some(w) { hang_up(move w) } }
+}
+
+priv fn hang_up(move w: WebCall) needs { std.sys.Net } {
+    let WebCall { fd, .. } = move w
+    std.sys.Net.close_quiet(move fd)
+}
+
+/// Goes to a step that sends datagrams.
+priv fn enter(mut m: Mapper, stage: MapStage, now: u64) {
+    m.stage = stage
+    m.tries = 0
+    m.send_at = now
+}
+
+/// Ends a round without a mapping. One that is still in force stays until it runs out.
+priv fn give_up(mut m: Mapper, note: str, now: u64) needs { std.sys.Net } {
+    close_step(mut m)
+    m.stage = .Rest
+    m.note = note.clone()
+    // It may be somewhere else next time.
+    m.services = []
+    m.next = now + std.num.min(MAP_REST << std.num.min(m.fails, 8), MAP_REST_MAX)
+    m.fails += 1
+}
+
+/// The router says that `at` is ours for `seconds`.
+priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32, now: u64) needs { std.sys.Net, std.sys.Stdio } {
+    if seconds == 0 || !is_outer(at) {
+        // Another router is in front of this one, or it talks nonsense.
+        give_up(mut m, "the router has no public address to share", now)
+        return
+    }
+    close_step(mut m)
+    let span = std.num.min(seconds, LEASE).to_u64() * vein.SECOND
+    let news = if m.held is .Some(h) { h.at != at || h.way != way } else { true }
+    if news { log("the router sends ${endpoint_text(at)} to us, by ${way.text()}") }
+    let service: Option<WanService> = if way is .Upnp { m.services.get_cloned(m.chosen) } else { .None }
+    m.held = .Some(Mapping { way, at, until: now + std.num.max(span, 2 * RENEW_MIN), service })
+    m.outside = at
+    m.fails = 0
+    m.note = ""
+    m.stage = .Rest
+    m.next = now + std.num.clamp(span / 2, RENEW_MIN, RENEW_MAX)
+}
+
+/// Forgets everything about the network the machine was on.
+priv fn start_over(mut m: Mapper, now: u64) needs { std.sys.Net } {
+    close_step(mut m)
+    m.held = .None
+    m.stage = .Rest
+    m.note = ""
+    m.next = now
+    m.fails = 0
+    m.described = .None
+    m.services = []
+    m.outside = vein.Endpoint { ip: [0; 16], port: m.port }
+    m.endless = false
+}
+
+/// A UDP socket that talks to `to` and hears nobody else.
+priv fn dial_udp(to: vein.Endpoint) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.socket(.V4, .Datagram)?
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true)?
+    std.sys.Net.connect_fd(fd, socket_addr(to))?
+    fd
+}
+
+/// Notes the router and our address on its side, and starts over when either changed.
+priv fn look_for_router(mut m: Mapper, now: u64) needs { Native } {
+    let router = default_gateway(m.ignored)
+    let me: Option<vein.Endpoint> = .None
+    if router is .Some(r) {
+        let made = try dial_udp(vein.Endpoint { port: PCP_PORT, ..r })
+        if move made is .Ok(fd) {
+            if near_end(fd) is .Some(e) { me = .Some(vein.Endpoint { port: 0, ..e }) }
+            std.sys.Net.close_quiet(move fd)
+        }
+    }
+    if router == m.router && me == m.me { return }
+    m.router = router
+    m.me = me
+    start_over(mut m, now)
+}
+
+/// Begins a round: with what worked last, or from the top.
+priv fn begin(mut m: Mapper, now: u64) needs { Native } {
+    let .Some(router) = m.router else { m.note = "no router"; m.next = now + GATEWAY_EVERY; return }
+    let .Some(me) = m.me else { m.note = "no router"; m.next = now + GATEWAY_EVERY; return }
+    if !is_inner(me.ip) { m.note = "not needed: this machine has a public address"; m.next = now + MAP_REST; return }
+    m.ports_tried = 0
+    if m.held is .Some(h) && h.way is .Upnp && !m.services.is_empty() {
+        ask_service(mut m, .Address, now)
+        return
+    }
+    let made = try dial_udp(vein.Endpoint { port: PCP_PORT, ..router })
+    if move made is .Ok(fd) {
+        m.sock.push_linear(move fd)
+        enter(mut m, if m.held is .Some(h) && h.way is .NatPmp { .PmpAddress } else { .Pcp }, now)
+    } else { search(mut m, now) }
+}
+
+/// What the current step asks, for the steps that use PCP's port.
+priv fn question(m: Mapper, seconds: u32) -> std.bytes.Bytes {
+    let ask = std.bytes.Bytes.new()
+    match m.stage {
+        .Pcp => put_pcp_map(mut ask, m.nonce, if m.me is .Some(e) { e.ip } else { [0; 16] }, m.port, m.outside_wish(), seconds)
+        .PmpAddress => put_pmp_address(mut ask)
+        _ => put_pmp_map(mut ask, m.port, if seconds == 0 { 0 } else { m.outside.port }, seconds)
+    }
+    ask
+}
+
+/// What we would like: the same as before. PCP wants an IPv4 address of zeros in its mapped form.
+pub fn Mapper.outside_wish(m: Mapper) -> vein.Endpoint {
+    if m.outside.is_v4() { m.outside } else { vein.Endpoint.v4(0, 0, 0, 0, m.outside.port) }
+}
+
+/// The steps that talk to port 5351.
+priv fn step_port(mut m: Mapper, now: u64) needs { Native } {
+    let got = std.bytes.Bytes.new()
+    let deaf = false
+    for _k in 0..8u64 {
+        got.clear()
+        let read = try std.sys.Net.recv_upto(m.sock[0], mut got, 1500)
+        // Nothing listens there, says the router.
+        if read is .Err(e) { deaf = !(e.kind is .WouldBlock); break }
+        if m.stage is .Pcp {
+            match read_pcp_map(got, m.nonce, m.port) {
+                .Some(.Mapped { at, seconds }) => { take_mapping(mut m, .Pcp, at, seconds, now); return }
+                .Some(_) => { enter(mut m, .PmpAddress, now); break }
+                .None => {}
+            }
+        } else {
+            match read_pmp(got) {
+                .Some(.Address(ip)) if m.stage is .PmpAddress => {
+                    m.outside.ip = ip
+                    enter(mut m, .PmpMap, now)
+                    break
+                }
+                .Some(.Mapped { inside, outside, seconds }) if m.stage is .PmpMap && inside == m.port => {
+                    take_mapping(mut m, .NatPmp, vein.Endpoint { ip: m.outside.ip, port: outside }, seconds, now)
+                    return
+                }
+                .Some(.Refused { .. }) => { deaf = true; break }
+                _ => {}
+            }
+        }
+    }
+    if !deaf && now < m.send_at { return }
+    if m.tries >= 3 || deaf {
+        if m.stage is .Pcp && !deaf { enter(mut m, .PmpAddress, now) } else { search(mut m, now) }
+        return
+    }
+    let _ = try std.sys.Net.send(m.sock[0], question(m, LEASE))
+    m.send_at = now + (FIRST_WAIT << m.tries)
+    m.tries += 1
+}
+
+/// Begins to look for UPnP.
+priv fn search(mut m: Mapper, now: u64) needs { Native } {
+    close_step(mut m)
+    let .Some(me) = m.me else { give_up(mut m, "no router", now); return }
+    let made = try std.sys.bind_udp(socket_addr(me))
+    let good = false
+    if move made is .Ok(fd) {
+        good = (try std.sys.Net.set_nonblocking(fd, true)) is .Ok(_)
+        m.sock.push_linear(move fd)
+    }
+    if good { enter(mut m, .Search, now) } else { give_up(mut m, "no router that maps ports", now) }
+}
+
+priv fn step_search(mut m: Mapper, now: u64) needs { Native } {
+    let .Some(router) = m.router else { give_up(mut m, "no router", now); return }
+    let got = std.bytes.Bytes.new()
+    for _k in 0..32u64 {
+        got.clear()
+        let read = try std.sys.Net.recv_from(m.sock[0], mut got, 2048)
+        if read is .Err(e) { if e.kind is .WouldBlock { break }; continue }
+        if !(read is .Ok(from) && from.addr is .V4 { ip, .. } && v4_endpoint(ip.octets(), 0) == router) { continue }
+        if read_ssdp(got) is .Some(p) && p.at.ip == router.ip {
+            m.described = .Some(p.clone())
+            close_step(mut m)
+            call_web(mut m, p.at, web_get(p), .Describe, now)
+            return
+        }
+    }
+    if now < m.send_at { return }
+    if m.tries >= 3 { give_up(mut m, "no router that maps ports", now); return }
+    for v in 1..=2u64 {
+        for to in [vein.Endpoint { port: 1900, ..router }, ssdp_group()] { let _ = try std.sys.Net.send_to(m.sock[0], socket_addr(to), ssdp_question(v)) }
+    }
+    m.send_at = now + vein.SECOND
+    m.tries += 1
+}
+
+/// Sends `ask` to `at`. The answer is for step `stage`.
+priv fn call_web(mut m: Mapper, at: vein.Endpoint, ask: str, stage: MapStage, now: u64) needs { Native } {
+    close_step(mut m)
+    m.stage = stage
+    let begun = try std.sys.Net.connect_start(socket_addr(at))
+    match move begun {
+        .Ok(.Connected { fd }) | .Ok(.InProgress { fd }) => m.web.push_linear(WebCall {
+            fd: move fd, connected: false, ask: std.bytes.Bytes.from_vec(std.bytes.of_str(ask)), sent: 0, got: std.bytes.Bytes.new(), until: now + WEB_TIME,
+        })
+        .Err(_) => give_up(mut m, "the router does not answer", now)
+    }
+}
+
+/// Moves one exchange on, as far as it goes without waiting.
+priv fn drive(mut w: WebCall, now: u64) -> WebReply needs { Native } {
+    if !w.connected {
+        if (try std.sys.Net.connect_finish(w.fd)) is .Err(_) { return .Bad }
+        // Until it is through, the socket has no other end.
+        if far_end(w.fd) is .None { return if now >= w.until { .Bad } else { .More } }
+        w.connected = true
+    }
+    while w.sent < w.ask.len() {
+        let gone = try std.sys.Net.send_from(w.fd, w.ask, w.sent)
+        if gone is .Ok(count) && count > 0 { w.sent += count; continue }
+        if !(gone is .Err(e) && e.kind is .WouldBlock) { return .Bad }
+        break
+    }
+    let ended = false
+    while w.got.len() <= WEB_MAX {
+        let got = try std.sys.Net.recv_upto(w.fd, mut w.got, 65_536)
+        if got is .Ok(count) && count > 0 { continue }
+        ended = !(got is .Err(e) && e.kind is .WouldBlock)
+        break
+    }
+    let reply = read_web(w.got, ended)
+    if reply is .More && now >= w.until { .Bad } else { reply }
+}
+
+/// Asks the chosen service what step `stage` wants to know.
+priv fn ask_service(mut m: Mapper, stage: MapStage, now: u64) needs { Native } {
+    if m.chosen >= m.services.len() { give_up(mut m, "the router refuses to map ports", now); return }
+    let s = m.services[m.chosen].clone()
+    let outside: (str, str) = ("NewExternalPort", "${m.outside.port}")
+    let text = match stage {
+        .Address => soap_call(s, "GetExternalIPAddress", [])
+        .Look => soap_call(s, "GetSpecificPortMappingEntry", [("NewRemoteHost", ""), outside, ("NewProtocol", "UDP")])
+        _ => soap_call(s, "AddPortMapping", [("NewRemoteHost", ""), outside, ("NewProtocol", "UDP"), ("NewInternalPort", "${m.port}"),
+            ("NewInternalClient", if m.me is .Some(e) { ip_text(e.ip) } else { "" }), ("NewEnabled", "1"), ("NewPortMappingDescription", "Vein"),
+            ("NewLeaseDuration", if m.endless { "0" } else { "$LEASE" })])
+    }
+    call_web(mut m, s.place.at, text, stage, now)
+}
+
+/// Somebody has the outside port, so asks for another.
+priv fn next_port(mut m: Mapper, now: u64) needs { Native } {
+    m.ports_tried += 1
+    if m.ports_tried >= PORT_TRIES { give_up(mut m, "others have the ports of the router", now); return }
+    // Any will do, but the same ones after a restart, and others than our neighbour's.
+    let spread = m.nonce[0].to_u64() << 8 | m.nonce[1].to_u64()
+    m.outside.port = (20_000 + (spread + m.ports_tried * 7919) % 40_000).to_u16()
+    ask_service(mut m, .Look, now)
+}
+
+priv fn step_web(mut m: Mapper, now: u64) needs { Native } {
+    if m.web.len_linear() == 0 { give_up(mut m, "the router does not answer", now); return }
+    let reply = drive(mut m.web[0], now)
+    let (status, body): (u16, str) = match reply {
+        .More => return
+        .Bad => (0, "")
+        .Done { status, body } => (status, body.clone())
+    }
+    let good = status == 200
+    match m.stage {
+        .Describe => {
+            m.services = if good && m.described is .Some(p) { read_description(body, p) } else { [] }
+            m.chosen = 0
+            if m.services.is_empty() { give_up(mut m, "the router's description cannot be used", now) } else { ask_service(mut m, .Address, now) }
+        }
+        .Address => {
+            let ip = endpoint_of(element_text(body, "NewExternalIPAddress") ?? "", m.outside.port)
+            if good && ip is .Some(e) && is_outer(e) {
+                m.outside = e
+                ask_service(mut m, .Look, now)
+            } else { m.chosen += 1; ask_service(mut m, .Address, now) }
+        }
+        .Look => {
+            let mine = m.me is .Some(e) && element_text(body, "NewInternalClient") == .Some(ip_text(e.ip))
+                && element_text(body, "NewInternalPort") == .Some("${m.port}")
+            // An error means that nobody has it. Some routers give a taken port away again, so we ask first.
+            if good && !mine { next_port(mut m, now) } else { ask_service(mut m, .Add, now) }
+        }
+        _ => {
+            let code = soap_error(body)
+            let at = m.outside
+            if good { take_mapping(mut m, .Upnp, at, LEASE, now) }
+                else if code == 718 { next_port(mut m, now) }
+                else if code == 725 && !m.endless { m.endless = true; ask_service(mut m, .Add, now) }
+                else { m.chosen += 1; ask_service(mut m, .Address, now) }
+        }
+    }
+}
+
+/// Does the next bit of work: call it about ten times a second.
+pub fn Mapper.tick(mut m: Mapper, now: u64) needs { Native } {
+    if !m.on { return }
+    if now >= m.next_look {
+        m.next_look = now + GATEWAY_EVERY
+        look_for_router(mut m, now)
+    }
+    if m.held is .Some(h) && h.until <= now {
+        log("the router no longer sends ${endpoint_text(h.at)} to us")
+        m.held = .None
+        m.next = std.num.min(m.next, now + RENEW_MIN)
+    }
+    match m.stage {
+        .Rest => if now >= m.next { begin(mut m, now) }
+        .Pcp | .PmpAddress | .PmpMap => step_port(mut m, now)
+        .Search => step_search(mut m, now)
+        .Describe | .Address | .Look | .Add => step_web(mut m, now)
+    }
+}
+
+/// Takes the mapping away, for a second at most, and ends.
+pub fn Mapper.close(move m: Mapper) needs { Native } {
+    close_step(mut m)
+    let held = std.mem.take(mut m.held)
+    if held is .Some(h) { say_goodbye(mut m, h) }
+    close_step(mut m)
+    let Mapper { sock, web, .. } = move m
+    Vec.drain_with(move sock) { move fd => std.sys.Net.close_quiet(move fd) }
+    Vec.drain_with(move web) { move w => hang_up(move w) }
+}
+
+priv fn say_goodbye(mut m: Mapper, h: Mapping) needs { Native } {
+    let start = std.sys.Clock.now()
+    let .Some(router) = m.router else { return }
+    if h.way is .Upnp {
+        let .Some(s) = h.service else { return }
+        call_web(mut m, s.place.at, soap_call(s, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", "${h.at.port}"), ("NewProtocol", "UDP")]), .Add, start)
+        while m.web.len_linear() > 0 && std.sys.Clock.now() < start + GOODBYE {
+            if !(drive(mut m.web[0], start) is .More) { return }
+            std.sys.Clock.sleep(std.time.millis(10))
+        }
+        return
+    }
+    let made = try dial_udp(vein.Endpoint { port: PCP_PORT, ..router })
+    if move made is .Ok(fd) { m.sock.push_linear(move fd) } else { return }
+    m.stage = if h.way is .Pcp { .Pcp } else { .PmpMap }
+    let got = std.bytes.Bytes.new()
+    // A lost packet costs nothing but a mapping that lasts until its end.
+    for _k in 0..3u64 {
+        let _ = try std.sys.Net.send(m.sock[0], question(m, 0))
+        for _j in 0..15u64 {
+            std.sys.Clock.sleep(std.time.millis(20))
+            if (try std.sys.Net.recv_upto(m.sock[0], mut got, 1500)) is .Ok(_) { return }
+        }
+    }
+}

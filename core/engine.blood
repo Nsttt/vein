@@ -409,6 +409,8 @@ pub struct Node {
     /// Controllers and seeds we know by address only, and when we last asked for their key.
     priv wanted: Vec<(Addr, u64)>
     priv local: Vec<Endpoint>
+    /// Subnets that must not carry our packets.
+    priv ignored: Vec<Cidr>
     /// Our local addresses changed since the last tick.
     priv moved: bool
     priv plain: std.bytes.Bytes
@@ -444,7 +446,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_root: bool, now: No
         identity: move identity, card, addr, always_root: is_root, is_root, drbg: move drbg, gate: move gate,
         slots: [], free_slots: [], peers: [], free_peers: [],
         by_x: std.SecureMap.with_key(k1), by_addr: std.SecureMap.with_key(k2),
-        roots: [], orbits: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], moved: false,
+        roots: [], orbits: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], moved: false,
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
@@ -980,7 +982,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     n.peers[at].current = slot
     n.peers[at].pending = NONE
     n.peers[at].helloed = false
-    note_way(mut n, i, route, now.mono)
+    if route is .Direct(from) { note_answer(mut n, i, from, now.mono) }
     if n.peers[at].root && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }
     if route is .Relay { root, .. } { n.peers[at].via = root }
     heard_from(mut n, i, now.mono)
@@ -1037,7 +1039,7 @@ priv fn heard_from(mut n: Node, i: u32, now: u64) {
 /// Handles one UDP datagram from `from`.
 pub fn Node.on_datagram(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox) {
     // Anyone can write such a sender on a datagram, and the answer would go into somebody's connection.
-    if from.is_stream() { return }
+    if from.is_stream() || n.is_ignored(from) { return }
     dispatch(mut n, Route.Direct(from), packet, now, mut out)
 }
 
@@ -1061,7 +1063,7 @@ priv fn on_cookie(mut n: Node, route: Route, packet: [u8], now: Now) {
         // Try again at once, now with a cookie.
         n.peers[at].pending_sent = 0
         n.peers[at].cookied = true
-        note_way(mut n, at.to_u32(), route, now.mono)
+        if route is .Direct(from) { note_answer(mut n, at.to_u32(), from, now.mono) }
     }
 }
 
@@ -1099,7 +1101,6 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
             }
         }
     }
-    note_way(mut n, i, route, now.mono)
     if slot == n.peers[at].next {
         let returned = is_away(n, i, now.mono)
         let current = n.peers[at].current
@@ -1265,7 +1266,7 @@ priv fn other_root(n: Node, not: u32, now: u64) -> u32 {
 }
 
 /// Whether probes may be sent to `e`. A peer picks these, so keep them away from groups and ourselves.
-priv fn may_probe(e: Endpoint) -> bool {
+pub fn may_probe(e: Endpoint) -> bool {
     if e.port == 0 || e.is_stream() { return false }
     if e.is_v4() { return e.ip[12] != 0 && e.ip[12] != 127 && e.ip[12] < 224 }
     let zero = true
@@ -1273,8 +1274,13 @@ priv fn may_probe(e: Endpoint) -> bool {
     !zero && e.ip[0] != 0xff
 }
 
-/// Whether `e` is inside one of our own networks. A tunnel that runs through itself is a loop.
+/// Whether `e` is where the user wants no packets of ours to go. See [[Node.set_ignored]].
+pub fn Node.is_ignored(n: Node, e: Endpoint) -> bool { !n.ignored.is_empty() && n.ignored.any({ c => c.contains(e.ip) }) }
+
+/// Whether `e` is inside one of our own networks. A tunnel that runs through itself is a loop. Or whether the user wants
+/// no packets there.
 priv fn is_overlay(n: Node, e: Endpoint) -> bool {
+    if n.is_ignored(e) { return true }
     for w in n.networks {
         if w.config.is_empty() { continue }
         if e.is_v4() {
@@ -1331,6 +1337,7 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     let .Some(k) = n.probes.find_index({ p => p.txid == txid }) else { return }
     let p = n.probes[k]
     let _ = try n.probes.swap_remove(k)
+    note_answer(mut n, i, p.to, now.mono)
     let rtt = now.mono - p.sent
     if n.peers[at].root {
         // Through a stream it sees no address that others could use.
@@ -2076,6 +2083,9 @@ pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
     n.local = move list
 }
 
+/// Sets the subnets of interfaces the user wants us to leave alone. Nothing goes to them, and nothing from them counts.
+pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>) { n.ignored = move list }
+
 /// Our addresses changed. Roots must learn the new one, and every direct path is in doubt.
 priv fn on_moved(mut n: Node, now: Now, mut out: Outbox) {
     for i in 0..n.peers.len() {
@@ -2159,16 +2169,13 @@ priv fn tick_root(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let t = now.mono
     // Until the root has said how it sees us, ask often: peers need the answer to reach us directly.
     let fallen = n.peers[at].fallen
+    // Back on UDP, but for how long?
     let settling = n.peers[at].stream is .Some(_) && !fallen
     let gap = if (n.peers[at].seen is .None && !fallen) || settling || n.peers[at].asked != 0 { SECOND }
         else if n.peers[at].relayed != 0 && n.peers[at].relayed + ROOT_PROBE_BUSY > t { ROOT_PROBE_BUSY } else { ROOT_PROBE }
     if n.peers[at].probed != 0 && n.peers[at].probed + gap > t { return }
     n.peers[at].probed = t
-    if outlet(n.peers[at]) is .Some(e) {
-        probe(mut n, i, e, now, mut out)
-        // A probe alone does not move us at the root: see is_only_trying.
-        if settling { let _ = send_on(mut n, i, Route.Direct(e), "", t, mut out) }
-    }
+    if outlet(n.peers[at]) is .Some(e) { probe(mut n, i, e, now, mut out) }
 }
 
 /// How long to wait after the last of `offers` before trying for a direct path again. A pair whose gateways

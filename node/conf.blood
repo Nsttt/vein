@@ -1,0 +1,82 @@
+/// DIR/vein.conf: what the owner of this machine sets for a node that runs as a service, where `vein up` takes no options.
+///
+///     {
+///       "port": 9797,                         UDP, and TCP for the local API. 0 picks one
+///       "advertise": ["203.0.113.7:9797"],    addresses that reach this node from outside
+///       "tcpPorts": [443],                    where a root listens for nodes without UDP, beside its own port
+///       "tcpFallback": true,                  use TCP where UDP is blocked, and serve it as a root
+///       "portMapping": true,                  ask the router to forward the port: PCP, NAT-PMP or UPnP
+///       "interfacePrefixBlacklist": ["docker"]    never reach peers through interfaces with these names
+///     }
+///
+/// Every key may be left out. A mistake must not take a machine off the network, so then all defaults apply and
+/// `vein status` says what is wrong.
+namespace veind
+
+/// Most entries of each list.
+priv const MAX_LISTED: u64 = 8
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct ConfFile {
+    port: Option<u64> = .None
+    advertise: Vec<str> = []
+    tcp_ports: Vec<u64> = []
+    tcp_fallback: bool = true
+    port_mapping: bool = true
+    interface_prefix_blacklist: Vec<str> = []
+}
+
+/// The settings of this machine.
+pub struct Conf {
+    /// `.None` for the default.
+    pub port: Option<u16> = .None
+    pub advertise: Vec<vein.Endpoint>
+    pub tcp_ports: Vec<u16>
+    pub tcp_fallback: bool = true
+    pub port_mapping: bool = true
+    pub ignored: Vec<str>
+    /// What is wrong with the file, or empty.
+    pub problem: str = ""
+}
+
+/// What a node does without the file.
+pub fn default_conf() -> Conf { Conf { advertise: [], tcp_ports: [], ignored: [] } }
+
+/// Reads DIR/vein.conf. Never fails: see the top of this file.
+pub fn load_conf(dir: str) -> Conf needs { std.sys.Fs } {
+    let path = std.path.join(dir, "vein.conf")
+    try {
+        let .Some(text) = read_if_there(path)? else { return default_conf() }
+        read_conf(text)?
+    } catch {
+        StateError { message } => Conf { problem: "$message: using the defaults", ..default_conf() }
+        BadText { message } => Conf { problem: "$path: $message: using the defaults", ..default_conf() }
+    }
+}
+
+priv fn read_conf(text: str) -> Conf fails { BadText } {
+    let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, ..default_conf() }
+    if f.port is .Some(p) {
+        if p > 65535 { fail BadText { message: "port: $p is not a port" } }
+        c.port = .Some(p.to_u16())
+    }
+    for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len()] {
+        if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
+    }
+    for a in f.advertise {
+        let at = parse_endpoint(a)
+        if at is .Some(e) && vein.may_probe(e) { c.advertise.push(e) } else { fail BadText { message: "advertise: \"${shown(a)}\" is not the IP:PORT of a machine" } }
+    }
+    for p in f.tcp_ports {
+        if p == 0 || p > 65535 { fail BadText { message: "tcpPorts: $p is not a port" } }
+        c.tcp_ports.push(p.to_u16())
+    }
+    for i in f.interface_prefix_blacklist {
+        // An empty prefix fits every interface.
+        if i.is_empty() || shown(i) != i { fail BadText { message: "interfacePrefixBlacklist: \"${shown(i)}\" is not the start of a name" } }
+        c.ignored.push(i.clone())
+    }
+    c
+}

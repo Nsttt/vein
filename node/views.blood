@@ -25,6 +25,13 @@ pub struct StatusView {
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
+    /// UDP is blocked here, and roots are reached over TCP.
+    pub tcp_fallback_active: bool = false
+    /// How the router sends our port to us, or why it does not, and our address there or empty.
+    pub port_mapping: str = ""
+    pub mapped_endpoint: str = ""
+    /// What the owner of this machine should look at, one line each.
+    pub problems: Vec<str> = []
 }
 
 /// One way to reach a peer.
@@ -35,6 +42,8 @@ pub struct PathView {
     pub address: str
     pub active: bool
     pub preferred: bool
+    /// A TCP connection, for want of UDP.
+    pub tcp: bool = false
 }
 
 /// One element of GET /peer.

@@ -97,7 +97,7 @@ pub fn main() -> u8 {
 priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError, std.sys.IoError } {
     let dir = std.sys.Env.var("VEIN_DIR") ?? ""
     if dir.is_empty() { dir = default_dir() }
-    let port = DEFAULT_PORT
+    let port: Option<u64> = .None
     let roots: Vec<RootLine> = []
     let is_root = false
     let advertise: Vec<vein.Endpoint> = []
@@ -114,8 +114,9 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             }
             "--port" => {
                 let text = value_of(args, mut i)?
-                port = std.num.parse_u64(text) ?? 65536
-                if port > 65535 { fail Usage { message: "\"$text\" is not a port" } }
+                let number = std.num.parse_u64(text) ?? 65536
+                port = .Some(number)
+                if number > 65535 { fail Usage { message: "\"$text\" is not a port" } }
                 for_up = "--port"
             }
             "--root" => {
@@ -128,6 +129,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             "--advertise" => {
                 let text = value_of(args, mut i)?
                 let .Some(at) = parse_endpoint(text) else { fail Usage { message: "\"$text\" is not IP:PORT" } }
+                if !vein.may_probe(at) { fail Usage { message: "no other machine can reach \"$text\"" } }
                 advertise.push(at)
                 for_up = "--advertise"
             }
@@ -155,7 +157,12 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
         if words[0] == "up" || by_manager {
             open_dir(dir)?
             roots.append_move(load_roots(dir)?)
-            let o = Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise }
+            // What was typed wins over the file.
+            let conf = load_conf(dir)
+            let from_file: Option<u64> = if conf.port is .Some(p) { .Some(p.to_u64()) } else { .None }
+            if advertise.is_empty() { advertise = conf.advertise.clone() }
+            let number = port ?? (from_file ?? DEFAULT_PORT)
+            let o = Options { dir, port: number.to_u16(), roots: move roots, is_root, advertise: move advertise, conf: move conf }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
         let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "moon" {
