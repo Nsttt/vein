@@ -157,13 +157,10 @@ priv fn give_up(mut m: Mapper, note: str, now: u64) needs { std.sys.Net } {
     m.fails += 1
 }
 
-/// The router says that `at` is ours for `seconds`.
-priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32, now: u64) needs { std.sys.Net, std.sys.Stdio } {
-    if seconds == 0 || !is_outer(at) {
-        // Another router is in front of this one, or it talks nonsense.
-        give_up(mut m, "the router has no public address to share", now)
-        return
-    }
+/// The router says that `at` is ours for `seconds`. False when that cannot be: another router is in front of this one,
+/// or it talks nonsense.
+priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32, now: u64) -> bool needs { std.sys.Net, std.sys.Stdio } {
+    if seconds == 0 || !is_outer(at) { return false }
     close_step(mut m)
     let span = std.num.min(seconds, LEASE).to_u64() * vein.SECOND
     let news = if m.held is .Some(h) { h.at != at || h.way != way } else { true }
@@ -175,6 +172,7 @@ priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32
     m.note = ""
     m.stage = .Rest
     m.next = now + std.num.clamp(span / 2, RENEW_MIN, RENEW_MAX)
+    true
 }
 
 /// Forgets everything about the network the machine was on.
@@ -261,7 +259,7 @@ priv fn step_port(mut m: Mapper, now: u64) needs { Native } {
         if read is .Err(e) { deaf = !(e.kind is .WouldBlock); break }
         if m.stage is .Pcp {
             match read_pcp_map(got, m.nonce, m.port) {
-                .Some(.Mapped { at, seconds }) => { take_mapping(mut m, .Pcp, at, seconds, now); return }
+                .Some(.Mapped { at, seconds }) => { if !take_mapping(mut m, .Pcp, at, seconds, now) { enter(mut m, .PmpAddress, now) }; return }
                 .Some(_) => { enter(mut m, .PmpAddress, now); break }
                 .None => {}
             }
@@ -273,7 +271,8 @@ priv fn step_port(mut m: Mapper, now: u64) needs { Native } {
                     break
                 }
                 .Some(.Mapped { inside, outside, seconds }) if m.stage is .PmpMap && inside == m.port => {
-                    take_mapping(mut m, .NatPmp, vein.Endpoint { ip: m.outside.ip, port: outside }, seconds, now)
+                    let at = vein.Endpoint { ip: m.outside.ip, port: outside }
+                    if !take_mapping(mut m, .NatPmp, at, seconds, now) { search(mut m, now) }
                     return
                 }
                 .Some(.Refused { .. }) => { deaf = true; break }
@@ -422,7 +421,8 @@ priv fn step_web(mut m: Mapper, now: u64) needs { Native } {
         _ => {
             let code = soap_error(body)
             let at = m.outside
-            if good { take_mapping(mut m, .Upnp, at, LEASE, now) }
+            // The address was checked when the router told us.
+            if good { let _ = take_mapping(mut m, .Upnp, at, LEASE, now) }
                 else if code == 718 { next_port(mut m, now) }
                 else if code == 725 && !m.endless { m.endless = true; ask_service(mut m, .Add, now) }
                 else { m.chosen += 1; ask_service(mut m, .Address, now) }

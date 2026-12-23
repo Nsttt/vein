@@ -1,0 +1,74 @@
+namespace veind
+
+priv fn problem_of(text: str) -> str { try { let _ = read_conf(text)?; "" } catch { e => e.message } }
+
+test "every setting is read" {
+    let c = read_conf("{\"port\": 1234, \"advertise\": [\"203.0.113.7:9797\", \"[2001:db8::1]:1\"], \"tcpPorts\": [443, 80], \"tcpFallback\": false, \"portMapping\": false, \"interfacePrefixBlacklist\": [\"docker\", \"wg\"]}")?
+    assert c.port == .Some(1234) && c.tcp_ports == [443, 80] && !c.tcp_fallback && !c.port_mapping && c.ignored == ["docker", "wg"]
+    assert c.advertise.len() == 2 && c.advertise[0] == vein.Endpoint.v4(203, 0, 113, 7, 9797)
+    let d = read_conf("{}")?
+    assert d.port is .None && d.tcp_fallback && d.port_mapping && d.advertise.is_empty() && d.tcp_ports.is_empty() && d.ignored.is_empty()
+    assert read_conf("{\"port\": 0}")?.port == .Some(0)
+}
+
+test "a mistake is named" {
+    assert problem_of("{\"prot\": 1}").contains("prot") && problem_of("{\"tcpFallBack\": true}").contains("tcpFallBack")
+    assert problem_of("{\"port\": \"9797\"}").contains("port") && problem_of("{\"port\": 65536}").contains("65536") && !problem_of("{\"port\": -1}").is_empty()
+    assert problem_of("{\"tcpPorts\": [0]}").contains("tcpPorts") && problem_of("{\"tcpPorts\": [70000]}").contains("70000")
+    for bad in ["203.0.113.7", "example.org:1", "0.0.0.0:1", "127.0.0.1:1", "203.0.113.7:0", "[100::1]:1", ""] { assert problem_of("{\"advertise\": [\"$bad\"]}").contains("advertise") }
+    assert problem_of("{\"interfacePrefixBlacklist\": [\"\"]}").contains("interfacePrefixBlacklist")
+    assert problem_of("{\"tcpPorts\": [1,2,3,4,5,6,7,8,9]}").contains("8")
+    for bad in ["", "x", "[]", "{", "{\"port\": 1,}", "{\"port\": 1, \"port\": 2}", "{} {}"] { assert !problem_of(bad).is_empty() }
+}
+
+test "a broken file leaves the defaults in force and says so" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert load_conf(t.path()).problem == "" && load_conf(t.path()).port is .None
+        let path = std.path.join(t.path(), "vein.conf")
+        write_file(path, "{\"port\": 5, \"frob\": 1}")?
+        let c = load_conf(t.path())
+        assert c.port is .None && c.problem.contains("vein.conf") && c.problem.contains("frob")
+        write_file(path, [0xff, 0xfe])?
+        assert !load_conf(t.path()).problem.is_empty()
+        write_file(path, "{\"port\": 5}")?
+        assert load_conf(t.path()).port == .Some(5) && load_conf(t.path()).problem == ""
+    }
+}
+
+test "the owner reads about problems and TCP in vein status" {
+    let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_root: false, roots: 1, roots_online: 1, direct: 0, relayed: 1,
+        networks: 1, refused: 0, port: 1, clock: 1, tcp_fallback_active: true, problems: ["a \u{1b}[31mb"] }
+    let text = status_text(s)
+    assert text.contains("over TCP because UDP is blocked") && text.contains("\nproblem: a ?[31mb\n")
+}
+
+priv const LINUX_ADDRS: str = """
+1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever
+2: eth0@if7    inet 192.0.2.7/24 brd 192.0.2.255 scope global eth0\\       valid_lft forever preferred_lft forever
+2: eth0    inet6 fe80::1/64 scope link \\       valid_lft forever preferred_lft forever
+3: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\\       valid_lft forever preferred_lft forever
+4: tun0    inet 10.8.0.2 peer 10.8.0.1/32 scope global tun0\\       valid_lft forever preferred_lft forever
+5: bad    inet 1.2.3.4/99
+"""
+
+test "addresses are found by the start of their interface's name" {
+    let all = read_ip_addr(LINUX_ADDRS)
+    assert all.len() == 5 && all[1] == NicAddress { name: "eth0", ip: vein.Endpoint.v4(192, 0, 2, 7, 0).ip, prefix: 120 } && all[4].prefix == 128
+    assert addresses_on(all, ["dock", "tun"]).len() == 2 && addresses_on(all, []).is_empty() && addresses_on(all, ["ocker"]).is_empty()
+    let nets = subnets_of(addresses_on(all, ["eth", "docker"]))
+    // Without fe80::/64, which is on every interface.
+    assert nets.len() == 2 && nets[1] == vein.Cidr { ip: vein.Endpoint.v4(172, 17, 0, 0, 0).ip, prefix: 112 }
+    provide { Native } { assert nic_addresses().any({ a => a.ip == vein.Endpoint.v4(127, 0, 0, 1, 0).ip && a.name.starts_with("lo") }) }
+}
+
+priv const ROUTES: str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\nwlan0\t00000000\tFE00A8C0\t0003\t0\t0\t50\t00000000\t0\t0\t0\nvein0\t00000000\t01004D0A\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+
+test "the gateway is that of the best default route, outside what is ignored" {
+    assert linux_gateway(ROUTES, []) == .Some(vein.Endpoint.v4(192, 168, 0, 254, 0))
+    assert linux_gateway(ROUTES, [vein.Cidr { ip: vein.Endpoint.v4(192, 168, 0, 0, 0).ip, prefix: 120 }]) == .Some(vein.Endpoint.v4(192, 168, 1, 1, 0))
+    assert linux_gateway("", []) is .None && linux_gateway("a\tb\nx\t00000000\tzz\t\t\t\t1\t00000000\n", []) is .None
+    let one = MacRoute { ip: mac_mapped(0, 0, 0, 0), prefix: 96, via: .Some(mac_mapped(192, 168, 1, 1)), link: 1, reject: false }
+    assert mac_gateway([MacRoute { prefix: 97, ..one }, MacRoute { via: .None, ..one }, one], []) == .Some(vein.Endpoint.v4(192, 168, 1, 1, 0))
+}
