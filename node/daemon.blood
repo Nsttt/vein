@@ -199,7 +199,7 @@ priv fn serve(o: Options) needs { Native }
                 continue
             } else if e.token.raw >= TOKEN_TAP {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
-                pump_tap(net, mut ports, mut buffer, mut n, mut out)
+                pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out)
                 if e.error || e.hangup { check_tap(net, mut d, mut ports, mut poll, now.mono) }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
@@ -207,14 +207,16 @@ priv fn serve(o: Options) needs { Native }
     }
 }
 
-priv fn pump_tap(net: u32, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
+priv fn pump_tap(net: u32, own_port: u16, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
     needs { Native } {
     let now = read_clock()
     for i in 0..ports.len_linear() {
         if ports[i].net != net { continue }
+        let mac = ports[i].id.mac(n.address())
         for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
             let .Some(len) = ports[i].tap.read(mut room) else { return }
+            if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }
