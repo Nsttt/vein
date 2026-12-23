@@ -1,0 +1,166 @@
+/// Worlds: signed lists of root servers. A planet is the set everybody uses, a moon is one a user adds.
+///
+///     world  = body || Ed25519(signer, "vein world v1" || body)
+///     body   = version u8 | type u8 | id addr[10] | timestamp u64be | signer[32] | next[32] | root_count u8 | roots
+///     root   = x[32] | ed[32] | endpoint_count u8 | endpoint[18] * endpoint_count
+///
+/// These bytes come from peers, so nothing here may trap on them. Each world has one encoding.
+namespace vein
+
+/// Most roots in one world.
+pub const MAX_WORLD_ROOTS: u64 = 4
+/// Most endpoints of one root in a world.
+pub const MAX_ROOT_ENDPOINTS: u64 = 8
+/// The shortest signed world: one root with one endpoint.
+pub const MIN_WORLD_LEN: u64 = 232
+/// The longest signed world. It fits one packet, also when relayed.
+pub const MAX_WORLD_LEN: u64 = 985
+
+priv const WORLD_CONTEXT: [u8; 13] = b"vein world v1"
+priv const WORLD_VERSION: u8 = 1
+
+/// Which kind of world.
+@derive(Copy, Eq, Show)
+pub enum WorldType {
+    Planet
+    Moon
+}
+
+/// One root server: its keys, and where it can be reached, best first.
+@derive(Eq)
+pub struct WorldRoot {
+    pub key: Public
+    pub endpoints: Vec<Endpoint>
+}
+
+/// What a signed world says. `next` is the key that must sign the version after this one.
+@derive(Eq)
+pub struct World {
+    pub kind: WorldType
+    pub id: Addr
+    /// Unix milliseconds. The higher one wins.
+    pub timestamp: u64
+    pub next: [u8; 32]
+    pub roots: Vec<WorldRoot>
+}
+
+/// Signs `w` with the Ed25519 seed `seed`. Fails for a world that nobody would accept.
+pub fn World.sign(w: World, seed: [u8; 32]) -> Vec<u8> fails { BadInput } {
+    check_world(w)?
+    let out = std.bytes.Bytes.with_capacity(MAX_WORLD_LEN)
+    push_world(mut out, w, std.crypto.ed25519_public_slice(seed))
+    let signature = std.crypto.ed25519_sign_slice(seed, signed_bytes(WORLD_CONTEXT, out))
+    out.push_bytes(signature)
+    out.into_vec()
+}
+
+/// Reads a signed world, once every limit and the signature of the signer it names check out. Whether that signer is
+/// the right one is for the caller to know: see [[replaces]].
+pub fn open_world(signed: [u8]) -> World fails { BadInput } {
+    let .Some(r) = read_world(signed) else { fail .Value }
+    if !signature_holds(signed, r.signer) { fail .Value }
+    r.world
+}
+
+/// The key that signed `signed`, or `.None` when it is not a valid world.
+pub fn world_signer(signed: [u8]) -> Option<[u8; 32]> {
+    let r = read_world(signed)?
+    if signature_holds(signed, r.signer) { .Some(r.signer) } else { .None }
+}
+
+/// Whether `signed` is a valid later version of `old`.
+pub fn replaces(old: World, signed: [u8]) -> bool {
+    let .Some(r) = read_world(signed) else { return false }
+    follows(old, r) && signature_holds(signed, r.signer)
+}
+
+/// A decoded world whose signature has not been checked.
+priv struct Unproven {
+    world: World
+    signer: [u8; 32]
+}
+
+/// Everything [[replaces]] asks for but the signature, which takes far longer to check.
+priv fn follows(old: World, r: Unproven) -> bool {
+    r.world.kind == old.kind && r.world.id == old.id && r.world.timestamp > old.timestamp && r.signer == old.next
+}
+
+priv fn signature_holds(signed: [u8], signer: [u8; 32]) -> bool {
+    if signed.len() < 64 { return false }
+    let end = signed.len() - 64
+    std.crypto.ed25519_verify_bytes(signer, signed_bytes(WORLD_CONTEXT, signed[..end]), signed[end..]) is .Valid
+}
+
+/// Decodes a signed world and checks its limits, but not its signature.
+priv fn read_world(signed: [u8]) -> Option<Unproven> {
+    if signed.len() < MIN_WORLD_LEN || signed.len() > MAX_WORLD_LEN { return .None }
+    let r = std.bytes.Reader.new(signed[..signed.len() - 64])
+    if r.u8()? != WORLD_VERSION { return .None }
+    let kind = world_type(r.u8()?)?
+    let id = take_addr(mut r)?
+    let timestamp = r.u64_be()?
+    let signer = take_32(mut r)?
+    let next = take_32(mut r)?
+    let count = r.u8()?.to_u64()
+    if count > MAX_WORLD_ROOTS { return .None }
+    let roots: Vec<WorldRoot> = Vec.with_capacity(count)
+    for _ in 0..count { roots.push(take_root(mut r)?) }
+    if r.remaining() != 0 { return .None }
+    let world = World { kind, id, timestamp, next, roots }
+    if (try check_world(world)) is .Err(_) { return .None }
+    .Some(Unproven { world, signer })
+}
+
+priv fn take_root(mut r: std.bytes.Reader) -> Option<WorldRoot> {
+    let key = Public { x: take_32(mut r)?, ed: take_32(mut r)? }
+    let count = r.u8()?.to_u64()
+    if count > MAX_ROOT_ENDPOINTS { return .None }
+    let endpoints: Vec<Endpoint> = Vec.with_capacity(count)
+    for _ in 0..count { endpoints.push(take_endpoint(mut r)?) }
+    .Some(WorldRoot { key, endpoints })
+}
+
+/// Refuses what no honest signer writes. Timestamp 0 is how a node asks for a moon it does not have yet.
+priv fn check_world(w: World) fails { BadInput } {
+    if w.roots.is_empty() || w.roots.len() > MAX_WORLD_ROOTS || w.timestamp == 0 { fail .Value }
+    for i in 0..w.roots.len() {
+        let r = w.roots[i]
+        if !x_canonical(r.key.x) || r.endpoints.is_empty() || r.endpoints.len() > MAX_ROOT_ENDPOINTS { fail .Value }
+        for k in 0..i { if w.roots[k].key.x == r.key.x || w.roots[k].key.ed == r.key.ed { fail .Value } }
+        for a in 0..r.endpoints.len() {
+            if !may_be_root(r.endpoints[a]) { fail .Value }
+            for b in 0..a { if r.endpoints[b] == r.endpoints[a] { fail .Value } }
+        }
+    }
+}
+
+/// Whether a root can be at `e`: anywhere we would send a probe, and this machine, for tests.
+priv fn may_be_root(e: Endpoint) -> bool {
+    let loopback: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    may_probe(e) || (e.port != 0 && ((e.is_v4() && e.ip[12] == 127) || e.ip == loopback))
+}
+
+priv fn push_world(mut out: std.bytes.Bytes, w: World, signer: [u8; 32]) {
+    out.push_byte(WORLD_VERSION)
+    out.push_byte(world_code(w.kind))
+    out.push_bytes(w.id.b)
+    out.push_u64_be(w.timestamp)
+    out.push_bytes(signer)
+    out.push_bytes(w.next)
+    out.push_byte(w.roots.len().to_u8())
+    for r in w.roots {
+        out.push_bytes(r.key.octets())
+        out.push_byte(r.endpoints.len().to_u8())
+        for e in r.endpoints { push_endpoint(mut out, e) }
+    }
+}
+
+priv fn world_code(kind: WorldType) -> u8 { match kind { .Planet => 1, .Moon => 127 } }
+
+priv fn world_type(code: u8) -> Option<WorldType> {
+    match code {
+        1 => .Some(.Planet)
+        127 => .Some(.Moon)
+        _ => .None
+    }
+}

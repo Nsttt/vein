@@ -63,6 +63,8 @@ pub struct Host {
     priv is_root: bool
     /// The roots it was told about, which a reboot keeps.
     priv roots: Vec<u32>
+    /// The seeds it was given with their place, which a reboot keeps too: moon, key and endpoint.
+    priv seeds: Vec<(vein.Addr, vein.Public, vein.Endpoint)>
     priv secret: [u8; 64]
     priv out: vein.Outbox
 }
@@ -200,7 +202,7 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_root: bool, delay: 
     let identity = vein.Identity.from_secret(mut secret)
     let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_root, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, wall_error: 0, sent: 0, is_root, roots: [], secret: kept, out: vein.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, wall_error: 0, sent: 0, is_root, roots: [], seeds: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
 
@@ -215,6 +217,43 @@ pub fn World.introduce(mut w: World, host: u32, r: u32) {
 /// Makes every other host use root `r`.
 pub fn World.use_root(mut w: World, r: u32) {
     for i in 0..w.hosts.len() { if i != r.to_u64() { w.introduce(i.to_u32(), r) } }
+}
+
+/// How a world lists `host`: its key, and the one endpoint it has.
+pub fn World.root_of(w: World, host: u32) -> vein.WorldRoot {
+    vein.WorldRoot { key: w.hosts[host.to_u64()].node.identity.public, endpoints: [w.hosts[host.to_u64()].endpoint] }
+}
+
+/// A planet or moon with the hosts in `roots`, named after host `id`. `key` stands for the Ed25519 seed that signs
+/// it and every later version. Empty when no node would accept it.
+pub fn World.sign_world(w: World, kind: vein.WorldType, id: u32, version: u64, roots: Vec<u32>, key: u8) -> Vec<u8> {
+    let list = [w.root_of(r) for r in roots]
+    sign_list(kind, w.hosts[id.to_u64()].node.address(), version, move list, key)
+}
+
+/// The same from ready entries, which may hold other endpoints.
+pub fn sign_list(kind: vein.WorldType, id: vein.Addr, version: u64, move roots: Vec<vein.WorldRoot>, key: u8) -> Vec<u8> {
+    let seed: [u8; 32] = [key; 32]
+    let world = vein.World { kind, id, timestamp: version, next: std.crypto.ed25519_public(seed), roots }
+    world.sign(seed) ?? []
+}
+
+/// Gives `host` a world from a file. Returns whether it is in force.
+pub fn World.give_world(mut w: World, host: u32, signed: [u8]) -> bool {
+    let now = w.clock_of(host)
+    w.hosts[host.to_u64()].node.add_world(signed, now)
+}
+
+/// Makes `host` orbit the moon named after host `id`, asking `seed`: by its address, or by key and endpoint when
+/// `placed`.
+pub fn World.orbit(mut w: World, host: u32, id: u32, seed: u32, placed: bool) {
+    let moon = w.hosts[id.to_u64()].node.address()
+    let from = w.root_of(seed)
+    let now = w.clock_of(host)
+    if placed {
+        w.hosts[host.to_u64()].node.orbit_at(moon, from.key, from.endpoints[0], now)
+        w.hosts[host.to_u64()].seeds.push((moon, from.key, from.endpoints[0]))
+    } else { w.hosts[host.to_u64()].node.orbit(moon, .Some(from.key.addr()), now) }
 }
 
 /// Moves a host to another gateway, as when a laptop changes networks.
@@ -242,7 +281,8 @@ pub fn World.restart(mut w: World, host: u32) {
     w.hosts[i].node = move node
 }
 
-/// Restarts a host the way the daemon does: roots, joined networks and hosted networks come back from disk.
+/// Restarts a host the way the daemon does: roots, worlds, orbits, joined networks and hosted networks come back
+/// from disk.
 pub fn World.reboot(mut w: World, host: u32) {
     let i = host.to_u64()
     let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>)> = []
@@ -250,8 +290,18 @@ pub fn World.reboot(mut w: World, host: u32) {
         joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
     }
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
+    let worlds = w.hosts[i].node.world_infos()
+    let blobs = [w.hosts[i].node.world_blob(o.kind, o.id) ?? [] for o in worlds]
+    let seeds = w.hosts[i].seeds.clone()
     w.restart(host)
     w.hosts[i].node.hosted = move hosted
+    let now = w.clock_of(host)
+    for k in 0..worlds.len() {
+        if !worlds[k].waiting { let _ = w.give_world(host, blobs[k]); continue }
+        if seeds.find_index({ s => s.0 == worlds[k].id }) is .Some(s) {
+            w.hosts[i].node.orbit_at(worlds[k].id, seeds[s].1, seeds[s].2, now)
+        } else { w.hosts[i].node.orbit(worlds[k].id, worlds[k].seed, now) }
+    }
     let roots = w.hosts[i].roots.clone()
     for r in roots { w.introduce(host, r) }
     w.with_node(host) { mut n, now, mut out =>

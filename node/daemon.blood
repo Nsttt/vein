@@ -250,6 +250,7 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .HostedChanged(_) => {}
+            .WorldChanged(_, _) => {}
         }
     }
     out.clear()

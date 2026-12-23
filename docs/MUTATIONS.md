@@ -17,6 +17,7 @@ status is 0 when the only survivors are the ones marked equivalent.
 | before | 150 | 79 | 38 | 41 | 0 |
 | with the new tests | 186 | 79 | 78 | 1 | 0 |
 | after the engine was hardened | 251 | 86 | 83 | 3 | 0 |
+| with planets and moons | 283 | 121 | 110 | 11 | 0 |
 
 The suspicion was right. The modules with their own tests (`l2`, `rules`, `session`, `noise`, `wire`, `netconf`) caught
 every mutant except N01. The engine was only tested through the simulator with honest nodes, and missed 32 of 35. The
@@ -30,6 +31,9 @@ controller had no tests and missed 5 of 7, and three faults in the simulated int
 Three mutants survive, and no test can or should see them. N01 compares `mac1` with an ordinary comparison: only the
 time differs, so it takes a measurement or a review. E13 and E20 each remove one of two safeguards that do the same
 job, and the table says which one is left.
+
+The last run was made while 39 tests with pinned vectors failed because of the change of name, and did not count those.
+Eight mutants of `l2` and `netconf` survived it: the tests that caught them before are among those 39. All 35 new ones, for worlds, were caught.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
@@ -45,7 +49,7 @@ All of these are fixed now.
 
 ## Every mutant
 
-E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, M: simulated internet.
+E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, P: worlds, M: simulated internet.
 "(+n)" means that n more tests fail.
 
 | id | file | mutant | first run | now | caught by |
@@ -97,6 +101,40 @@ E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: mess
 | E38 | engine.blood | believe a root about paths that do not run through it | - | caught | a root cannot stop a node from using its other roots |
 | E39 | engine.blood | put no limit on probes to guessed endpoints | - | caught | a list of endpoints does not turn a member into a flood |
 | E40 | engine.blood | answer config requests without limit | - | caught | asking for a config from a false address does not flood that address |
+| E41 | engine.blood | take a new version of a world from a root that is not in it | - | caught | a root that is not in a moon cannot change it, however well it is signed |
+| E42 | engine.blood | take the first copy of a moon from any of its roots, not just the seed | - | caught | a root cannot pass off another node as the seed (+1) |
+| E43 | engine.blood | take the first copy of a moon from anyone, if the seed is in it | - | caught | the first copy of a moon counts only from the seed, and only when the seed is in it |
+| E44 | engine.blood | believe a world with a false signature | - | caught | a root that sends bad signatures is soon not worth checking (+2) |
+| E45 | engine.blood | take an older world, or one signed by another key | - | caught | only the promised key changes a moon, whoever sends it |
+| E46 | engine.blood | answer WORLDS without limit | - | caught | a flood of WORLDS is answered 300 times, and only by a root |
+| E47 | engine.blood | tell anyone about our moons, without being a root | - | caught | a flood of WORLDS is answered 300 times, and only by a root |
+| E48 | engine.blood | serve as a root when a world pairs our session key with another signing key | - | caught | a node is a root while a world lists its own key, and no longer |
+| E49 | engine.blood | keep strangers when we are a root no more | - | caught | a node is a root while a world lists its own key, and no longer |
+| E50 | engine.blood | keep a root that no world lists any more | - | caught | a root that two worlds share stays until the last of them lets go (+3) |
+| E51 | engine.blood | never try the second endpoint of a root | - | caught | a cookie is used at the endpoint that asked for it (+3) |
+| E52 | engine.blood | forget which endpoint of a root answered | - | caught | a root is not looked for inside our own network (+2) |
+| E53 | engine.blood | relay through the farthest root | - | caught | sim.a node that knows only the planet orbits a moon by id and seed, and outlives the planet (+2) |
+| E54 | engine.blood | never go back to a nearer root | - | caught | sim.the nearest root is used, and used again when it returns |
+| E55 | engine.blood | ask a root to forward what is meant for itself | - | caught | random worlds come and go, and the tables stay whole (+1) |
+| E56 | engine.blood | ask for newer worlds only when a session opens | - | caught | sim.a moon gets a new root and everyone picks it up without being told (+1) |
+| E57 | engine.blood | look for a root inside our own network | - | caught | a root is not looked for inside our own network |
+| E58 | engine.blood | keep cards only while we are a root | - | caught | a node is a root while a world lists its own key, and no longer |
+| E59 | engine.blood | take a cookie to the next endpoint of the root | - | caught | a cookie is used at the endpoint that asked for it |
+| E60 | engine.blood | let a world name its roots for good | - | caught | a world cannot rename a root |
+| E61 | engine.blood | check every signature a root sends | - | caught | a root that sends bad signatures is soon not worth checking |
+| E62 | engine.blood | never notice that a seed has restarted | - | caught | sim.a seed that serves another moon is asked again after it restarts |
+| E63 | engine.blood | let another planet replace the one we have | - | caught | there is one planet, and at most fifteen moons |
+| E64 | engine.blood | keep paths found before a peer became a root, or was one | - | caught | random worlds come and go, and the tables stay whole |
+| P01 | world.blood | open a world without checking its signature | - | caught | a world survives no truncation, extension or changed byte |
+| P02 | world.blood | replace a world by the same version | - | caught | a world is replaced only by a later version that the promised key signed (+1) |
+| P03 | world.blood | let any key sign the next version | - | caught | a world is replaced only by a later version that the promised key signed (+2) |
+| P04 | world.blood | replace a world without checking the signature | - | caught | a world is replaced only by a later version that the promised key signed |
+| P05 | world.blood | replace a world by one of another name | - | caught | a world is replaced only by a later version that the promised key signed (+1) |
+| P06 | world.blood | accept one root twice | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
+| P07 | world.blood | accept one endpoint twice | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
+| P08 | world.blood | accept roots at multicast addresses | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
+| P09 | world.blood | accept bytes after the last root | - | caught | a world survives no truncation, extension or changed byte (+1) |
+| P10 | world.blood | accept version 0, which means none | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
 | L01 | l2.blood | let members use any source MAC | caught | caught | l2.a switch that forwards from wire to wire is caught (+2) |
 | L02 | l2.blood | let a bridge use a member's MAC | caught | caught | l2.members send only from their own MAC |
 | L03 | l2.blood | deliver frames meant for someone else | caught | caught | l2.the wire reaches only this node and what it bridges |
@@ -135,4 +173,5 @@ E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: mess
 | M90 | sim.blood | a stray packet claims nothing on a Linux gateway | - | caught | sim.on a Linux gateway without a firewall, whoever comes first holds the port for thirty seconds |
 | W01 | wire.blood | accept padding that is not zero | caught | caught | every single-byte change is refused or canonical (+2) |
 | W02 | wire.blood | accept bytes after the last field | caught | caught | every single-byte change is refused or canonical (+2) |
+| W04 | wire.blood | accept a world of a type that does not exist | - | caught | the reader agrees with an offset model near every length limit (+1) |
 | W03 | wire.blood | accept more than 16 endpoints | caught | caught | the reader agrees with an offset model near every length limit (+1) |

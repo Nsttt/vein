@@ -39,6 +39,12 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .NetStatus { net, status, revision, size, hash } => put_net_status(mut out, net, status, revision, size, hash)
         .NetGet { net, revision, chunk } => put_net_get(mut out, net, revision, chunk)
         .NetChunk { net, revision, chunk, bytes } => put_net_chunk(mut out, net, revision, chunk, bytes)
+        .Worlds { raw } => {
+            let list: Vec<WorldRef> = []
+            for i in 0..MAX_WORLDS { if world_ref_at(raw, i) is .Some(w) { list.push(w) } }
+            put_worlds(mut out, list)
+        }
+        .World { signed } => put_world(mut out, signed)
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
     }
 }
@@ -108,7 +114,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let data = t.bytes(120)
     let card: [u8; 128] = [0; 128]
     for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
-    let same = match t.pick(14) {
+    let same = match t.pick(16) {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card)
@@ -168,6 +174,18 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             put_net_chunk(mut out, net, n, chunk, data)
             read_message(out) is .Some(.NetChunk { net: w, revision, chunk: c, bytes }) && w == net && revision == n && c == chunk && std.bytes.eq(bytes, data)
         }
+        13 => {
+            let list = t.vec<WorldRef>(16) { mut t =>
+                WorldRef { kind: if t.bool() { .Planet } else { .Moon }, id: draw_addr(mut t), timestamp: t.draw<u64>() }
+            }
+            put_worlds(mut out, list)
+            read_message(out) is .Some(.Worlds { raw }) && names(raw, list)
+        }
+        14 => {
+            let blob: Vec<u8> = [data.get_cloned(i % 120) ?? 7 for i in 0..232 + t.pick(754)]
+            put_world(mut out, blob)
+            read_message(out) is .Some(.World { signed }) && std.bytes.eq(signed, blob)
+        }
         _ => {
             put_frame(mut out, n.to_u32(), data)
             read_message(out) is .Some(.Frame { tag, frame }) && tag == n.to_u32() && std.bytes.eq(frame, data)
@@ -179,6 +197,12 @@ priv fn round_trips(mut t: std.Tape) -> bool {
 priv fn lists(raw: [u8], want: Vec<Endpoint>) -> bool {
     if endpoint_count(raw) != want.len() || endpoint_at(raw, want.len()) != .None { return false }
     for i in 0..want.len() { if endpoint_at(raw, i) != .Some(want[i]) { return false } }
+    true
+}
+
+priv fn names(raw: [u8], want: Vec<WorldRef>) -> bool {
+    if raw.len() != 19 * want.len() || world_ref_at(raw, want.len()) is .Some(_) { return false }
+    for i in 0..want.len() { if world_ref_at(raw, i) != .Some(want[i]) { return false } }
     true
 }
 
@@ -224,10 +248,10 @@ test "random bytes are refused or canonical" {
 
 test "random bodies behind a valid header are refused or canonical" {
     verify.property(seed: 23, trials: 6000) { mut t =>
-        let kinds: [u8; 15] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21]
-        let body = t.bytes(180)
+        let kinds: [u8; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21]
+        let body = t.bytes(260)
         let plain = std.bytes.Bytes.new()
-        plain.push_byte(kinds[t.pick(15)])
+        plain.push_byte(kinds[t.pick(17)])
         plain.push_byte(0)
         plain.push_u16_be(body.len().to_u16())
         plain.push_bytes(body)
@@ -260,6 +284,18 @@ test "the reader refuses values the format does not define" {
     list[0] = 16
     assert read_message(framed(0x08, list[..1 + 16 * 18])).is_some()
     assert read_message(framed(0x08, list)).is_none()
+    // WORLDS: at most 16, and only the two types there are. WORLD: only lengths a world can have.
+    assert read_message(framed(0x0a, zeros[..1])).is_some()
+    let worlds: Vec<u8> = zeros[..1 + 17 * 19].to_vec()
+    for i in 0..17u64 { worlds[1 + i * 19] = if i % 2 == 0 { 1 } else { 127 } }
+    worlds[0] = 17
+    assert read_message(framed(0x0a, worlds)).is_none()
+    worlds[0] = 16
+    assert read_message(framed(0x0a, worlds[..1 + 16 * 19])).is_some()
+    assert read_message(framed(0x0a, worlds)).is_none()
+    worlds[1 + 15 * 19] = 2
+    assert read_message(framed(0x0a, worlds[..1 + 16 * 19])).is_none()
+    assert [read_message(framed(0x0b, zeros[..n])).is_some() for n in [0u64, 231, 232, 985, 986]] == [false, false, true, true, false]
     let status: Vec<u8> = zeros[..57].to_vec()
     status[12] = 3
     assert read_message(framed(0x11, status)).is_some()
@@ -296,6 +332,8 @@ test "writers refuse a body the format cannot hold" {
     put_frame(mut out, 1, big[..65532])
     put_net_chunk(mut out, net, 1, 0, [])
     put_net_chunk(mut out, net, 1, 0, big[..1025])
+    put_world(mut out, big[..231])
+    put_world(mut out, big[..986])
     assert out.is_empty()
     put_relay(mut out, net.controller, big[..65525])
     assert read_message(out) is .Some(.Relay { packet, .. }) && packet.len() == 65525

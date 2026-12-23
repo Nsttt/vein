@@ -62,6 +62,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x07 | RELAYED | src addr[10], packet (from a root) |
 | 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
 | 0x09 | UNREACHABLE | addr[10] (the root has no session with it, for WHOIS or RELAY) |
+| 0x0A | WORLDS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
+| 0x0B | WORLD | one signed world (232 to 985 bytes) |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be |
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
@@ -77,11 +79,19 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 
 ## 3. Paths
 
-A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots are configured by public key and
-endpoint. A node keeps a session with each root and sends it a PROBE every 20 s, which keeps the NAT mapping
-open, or every 5 s while the root relays for it. The PROBE_ACK tells the node its public endpoint. A root that
-leaves probes unanswered for 4 s is passed over for any other that answers. A root says UNREACHABLE for a client
-it has not heard from for 45 s.
+A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots come from worlds (below), or are
+set by hand by public key and endpoint. A node keeps a session with each root and sends it a PROBE every 20 s,
+which keeps the NAT mapping open, or every 5 s while the root relays for it. The PROBE_ACK tells the node its
+public endpoint. A root that leaves probes unanswered for 4 s is passed over for any other that answers. A root
+says UNREACHABLE for a client it has not heard from for 45 s.
+
+A root may have several endpoints. A handshake goes to the one in use, then to each of the others, a second apart, and
+the node stays with the first that answers. A retry that carries a cookie goes back to the endpoint that asked for it.
+Endpoints inside one of our own networks are passed over: a tunnel that runs through itself is a loop.
+
+A session is opened through the root with the lowest round trip, and both sides then relay through that one while it
+answers. A renewal, every 120 s, moves to a nearer root when that one is more than a fifth nearer. If the peer is not at
+the nearest root, the retries go through the others.
 
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a root sees only
@@ -105,10 +115,42 @@ Limits on what others can make a node do:
 - It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Roots, members and controllers stay.
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
-- WHOIS_OK and NET_CHUNK, which are longer than their question: 300 at once, then 30 a second for each peer.
+- WHOIS_OK, NET_CHUNK and WORLD, which are longer than their question: 300 at once, then 30 a second for each peer.
+- Signatures of worlds from one peer: 32 checked at once, then one a second.
+- 16 worlds: the planet and 15 moons.
 - UNREACHABLE counts only for a path that runs through the root that sent it.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
+
+### Worlds
+
+A **world** is a signed list of roots. The **planet** is the set everybody uses, and a **moon** is an extra set that a
+user makes and *orbits*. The roots of a moon are used beside the others, never instead of them.
+
+    world  = body || Ed25519(signer, "vein world v1" || body)
+    body   = version u8 (1) | type u8 (1 planet, 127 moon) | id addr[10] | timestamp u64be (Unix ms, not 0)
+           | signer ed[32] | next ed[32] | root_count u8 (1..4) | roots
+    root   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+
+No two roots of a world share an X25519 or an Ed25519 key, and no root lists an endpoint twice. A world is at most 985
+bytes, so it fits one packet.
+
+- A world we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
+  names as `next`, and only when a root of ours sent it or it came from a file. So a stolen root key changes nothing.
+- The first copy of a moon comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
+  address, if it is itself a root of the moon. A planet comes only from a file, and the first one stays.
+- A node whose own keys, both of them, are in a world it holds is a root. When the last such world drops it, it
+  forgets the strangers it served.
+- A world vouches for its roots' signing keys no more than a config does: a root's own card overrules it.
+- WORLDS names every world a node holds, and every moon it wants with timestamp 0. It goes to each root when a session
+  opens after an absence, and every 10 minutes. A root answers with a WORLD for each it holds in a newer version. A seed
+  is asked every 10 s until it has the moon, and its session is renewed every 30 s, since a seed that restarted would
+  otherwise go unnoticed.
+
+A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
+for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
+file again, so wait between one change of the key and the next. And a node that was away while every root it knew was
+replaced has nobody left to ask, so keep one old root for a while.
 
 ## 4. Networks
 
@@ -264,6 +306,7 @@ module, with tests beside it in `*_tests.blood`.
         Hello { version: u8, root: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
+        Worlds { raw: [u8] }, World { signed: [u8] },
         NetHello { net: NetId, have: u64 },
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
@@ -273,12 +316,15 @@ module, with tests beside it in `*_tests.blood`.
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
     pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
     pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint>
+    @derive(Copy, Eq) pub struct WorldRef { pub kind: WorldType, pub id: Addr, pub timestamp: u64 }
+    pub fn world_ref_at(raw: [u8], i: u64) -> Option<WorldRef>
     // Writers append one complete, padded inner message to `out`.
     pub fn put_hello(mut out: Bytes, root: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
+    put_worlds(mut out, list: [WorldRef]); put_world(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
 

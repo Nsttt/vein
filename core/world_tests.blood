@@ -1,0 +1,563 @@
+/// Worlds: the format, and attacks on nodes that hold them. The rig comes from attack_tests.blood.
+namespace vein
+
+/// Made with an Ed25519 written from RFC 8032 in Python, and the layout in docs/SPEC.md. Signer seed 3, next seed 4.
+priv const VEC_WORLD: str = "017f0102030405060708090a000001a29b0c3c00ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c02111111111111111111111111111111111111111111111111111111111111111112121212121212121212121212121212121212121212121212121212121212120200000000000000000000ffffc6336401264520010db800000000000000000000000701bb212121212121212121212121212121212121212121212121212121212121212122222222222222222222222222222222222222222222222222222222222222220100000000000000000000ffff7f0000010001d6ec2b11549c70272c7773ac7f6546d6bc639a19f1eb1c6fc334b72c20c8bac068d8845ff2169bec552adfb15aea6d0e8198a669aaffd4b210762f6a6313930d"
+
+priv fn vector_world() -> World {
+    let v6: [u8; 16] = [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]
+    World {
+        kind: .Moon, id: Addr { b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, timestamp: 1_797_897_600_000, next: signing_key(4),
+        roots: [
+            WorldRoot { key: Public { x: [0x11; 32], ed: [0x12; 32] }, endpoints: [Endpoint.v4(198, 51, 100, 1, 9797), Endpoint { ip: v6, port: 443 }] },
+            WorldRoot { key: Public { x: [0x21; 32], ed: [0x22; 32] }, endpoints: [Endpoint.v4(127, 0, 0, 1, 1)] },
+        ],
+    }
+}
+
+priv fn signing_key(n: u8) -> [u8; 32] { std.crypto.ed25519_public([n; 32]) }
+
+/// `World.sign` without its checks, to forge what it refuses.
+priv fn sign_anything(w: World, n: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    push_world(mut out, w, signing_key(n))
+    reseal(out, n)
+}
+
+/// Signs any body as the holder of key `n` would.
+priv fn reseal(body: [u8], n: u8) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(body)
+    out.push_bytes(std.crypto.ed25519_sign_slice([n; 32], signed_bytes(WORLD_CONTEXT, body)))
+    out.into_vec()
+}
+
+priv fn opens(signed: [u8]) -> bool { (try open_world(signed)) is .Ok(_) }
+
+test "a world matches the Python vector" {
+    let v = unhex(VEC_WORLD)
+    assert v.len() == 333
+    assert vector_world().sign([3; 32])? == v
+    assert open_world(v)? == vector_world()
+    assert world_signer(v) == .Some(signing_key(3))
+}
+
+test "a world survives no truncation, extension or changed byte" {
+    let v = unhex(VEC_WORLD)
+    for n in 0..v.len() { assert !opens(v[..n]) }
+    let bad = v.clone()
+    for i in 0..v.len() {
+        bad[i] ^= 1
+        assert !opens(bad) && world_signer(bad) is .None
+        bad[i] = v[i]
+    }
+    // The same with a good signature: bytes after the last root are refused too.
+    let body = v[..v.len() - 64].to_vec()
+    assert opens(reseal(body, 3))
+    body.push(0)
+    assert !opens(reseal(body, 3))
+}
+
+priv fn loop_v6() -> [u8; 16] {
+    let ip: [u8; 16] = [0; 16]
+    ip[15] = 1
+    ip
+}
+
+test "a signed world with one thing wrong is refused, by the reader and by the signer" {
+    let many: Vec<Endpoint> = [Endpoint.v4(9, 9, 9, k, 1) for k in 0..9u64.to_u8()]
+    let p: [u8; 32] = [0xff; 32]
+    // 2^255 - 19, a second spelling of zero.
+    p[0] = 0xed
+    p[31] = 0x7f
+    for fault in 0..16u64 {
+        let w = vector_world()
+        match fault {
+            1 => w.timestamp = 0
+            2 => w.roots.clear()
+            3 => { for k in 3..6u8 { w.roots.push(WorldRoot { key: Public { x: [k; 32], ed: [k; 32] }, endpoints: [many[0]] }) } }
+            4 => w.roots[1].endpoints.clear()
+            5 => w.roots[1].endpoints = many.clone()
+            6 => w.roots[1].key.x = [0x11; 32]
+            7 => w.roots[1].key.ed = [0x12; 32]
+            8 => w.roots[0].endpoints[1] = Endpoint.v4(198, 51, 100, 1, 9797)
+            9 => w.roots[0].endpoints[0].port = 0
+            10 => w.roots[0].endpoints[0] = Endpoint.v4(224, 0, 0, 1, 5)
+            11 => w.roots[0].endpoints[0] = Endpoint.v4(0, 0, 0, 0, 5)
+            12 => w.roots[0].endpoints[1] = Endpoint { ip: [0xff; 16], port: 5 }
+            13 => w.roots[0].endpoints[1] = Endpoint { ip: [0; 16], port: 5 }
+            14 => w.roots[0].key.x = p
+            15 => w.roots[1].endpoints[0].port = 0
+            _ => {}
+        }
+        assert opens(sign_anything(w, 3)) == (fault == 0)
+        assert (try w.sign([3; 32])) is .Ok(_) == (fault == 0)
+    }
+    let full = vector_world()
+    full.roots = [WorldRoot { key: Public { x: [k; 32], ed: [k; 32] }, endpoints: many[..8].to_vec() } for k in [1u8, 2, 3, 4]]
+    full.roots[0].endpoints[0] = Endpoint { ip: loop_v6(), port: 5 }
+    let signed = full.sign([3; 32])?
+    assert signed.len() == MAX_WORLD_LEN && open_world(signed)? == full
+    // It fits the smallest MTU inside a relayed packet.
+    let m = std.bytes.Bytes.new()
+    put_world(mut m, signed)
+    assert m.len() == 992 && 40 + 8 + 32 + 4 + 10 + 32 + m.len() <= 1280
+    // A version and a type nobody has defined.
+    let body = unhex(VEC_WORLD)[..269].to_vec()
+    for x in 0..256u64 {
+        body[1] = x.to_u8()
+        assert opens(reseal(body, 3)) == (x == 1 || x == 127)
+    }
+    body[1] = 1
+    body[0] = 2
+    assert !opens(reseal(body, 3))
+}
+
+test "random and damaged worlds are refused or mean exactly their bytes" (seed: u64) {
+    let t = std.rand.seeded(seed)
+    let v = unhex(VEC_WORLD)
+    let kept: u64 = 0
+    for _k in 0..400u64 {
+        let body = v[..269].to_vec()
+        for _m in 0..1 + t.below(3) {
+            // The bytes that steer the reader, and any other.
+            let at = [0u64, 1, 84, 149, 250, t.below(269)][t.below(6)]
+            body[at] = [0u8, 1, 2, 4, 8, 127, 255, (t.next() & 255).to_u8()][t.below(8)]
+        }
+        if t.below(4) == 0 { body.truncate(t.below(270)) }
+        if read_world(reseal(body, 3)) is .Some(r) {
+            let again = std.bytes.Bytes.new()
+            push_world(mut again, r.world, r.signer)
+            assert std.bytes.eq(again, body)
+            kept += 1
+        }
+        let noise: Vec<u8> = [(t.next() & 255).to_u8() for _n in 0..t.below(1100)]
+        assert !opens(noise)
+    }
+    assert kept > 0
+}
+
+test "a world is replaced only by a later version that the promised key signed" {
+    let old = vector_world()
+    let next = vector_world()
+    next.timestamp += 1
+    assert replaces(old, next.sign([4; 32])?)
+    // The key that signed the old one, a stranger's, and the promised name over another's signature.
+    assert !replaces(old, next.sign([3; 32])?) && !replaces(old, next.sign([5; 32])?)
+    let out = std.bytes.Bytes.new()
+    push_world(mut out, next, signing_key(4))
+    assert !replaces(old, reseal(out, 5))
+    // The same version, an older one, another moon, and a planet of the same name.
+    assert !replaces(old, old.sign([4; 32])?)
+    next.timestamp -= 2
+    assert !replaces(old, next.sign([4; 32])?)
+    next.timestamp += 2
+    next.id.b[9] = 11
+    assert !replaces(old, next.sign([4; 32])?)
+    next.id.b[9] = 10
+    next.kind = .Planet
+    assert !replaces(old, next.sign([4; 32])?)
+    assert !replaces(old, [])
+}
+
+// ---- Attacks ----
+
+priv const MOON: Addr = Addr { b: [0x77; 10] }
+priv const OTHER_MOON: Addr = Addr { b: [0x78; 10] }
+
+/// World `id` with the nodes in `who` as its roots, signed by key `by`, with `next` to sign the one after.
+priv fn world_of(r: Rig, kind: WorldType, id: Addr, stamp: u64, who: Vec<u64>, by: u8, next: u8) -> Vec<u8> {
+    let roots = [WorldRoot { key: r.nodes[i].identity.public, endpoints: [rig_endpoint(i)] } for i in who]
+    sign_anything(World { kind, id, timestamp: stamp, next: signing_key(next), roots }, by)
+}
+
+priv fn moon_of(r: Rig, stamp: u64, who: Vec<u64>) -> Vec<u8> { world_of(r, .Moon, MOON, stamp, who, 50, 50) }
+
+/// `members` + 1 nodes as in `rig`, and then `more` nodes that are not in the network. They all use node 0 by hand.
+priv fn wide_rig(members: u64, more: u64) -> Rig {
+    let r = rig(members)
+    for _k in 0..more {
+        let n = node_of((r.nodes.len() + 1).to_u8(), false, r.now)
+        n.add_root(r.nodes[0].identity.public, rig_endpoint(0))
+        r.nodes.push(move n)
+    }
+    r
+}
+
+priv fn give(mut r: Rig, i: u64, signed: [u8]) -> bool { r.nodes[i].add_world(signed, r.now) }
+
+/// Sends `signed` as a WORLD from node `i` to node `j`.
+priv fn push_to(mut r: Rig, i: u64, j: u64, signed: [u8]) {
+    let m = std.bytes.Bytes.new()
+    put_world(mut m, signed)
+    assert !m.is_empty()
+    tell(mut r, i, j, m)
+}
+
+/// The version of world `id` that node `i` holds: 0 while it waits, and nothing when it is not in orbit.
+priv fn version_at(r: Rig, i: u64, kind: WorldType, id: Addr) -> Option<u64> {
+    for w in r.nodes[i].world_infos() { if w.kind == kind && w.id == id { return .Some(w.timestamp) } }
+    .None
+}
+
+priv fn moon_at(r: Rig, i: u64) -> Option<u64> { version_at(r, i, .Moon, MOON) }
+
+priv fn is_root_to(r: Rig, i: u64, j: u64) -> bool {
+    let p = peer_no(r, i, j)
+    p != NONE && r.nodes[i].peers[p.to_u64()].root && r.nodes[i].roots.contains(p)
+}
+
+test "only the promised key changes a moon, whoever sends it" {
+    let r = wide_rig(1, 1)
+    assert give(mut r, 1, moon_of(r, 10, [0, 2])) && give(mut r, 2, moon_of(r, 10, [0, 2]))
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    // A root of the moon with its own key, which is all a stolen root has. Node 2 was made from seed 3.
+    push_to(mut r, 2, 1, world_of(r, .Moon, MOON, 11, [2], 3, 3))
+    assert moon_at(r, 1) == .Some(10)
+    // The right name over the wrong signature.
+    let body = moon_of(r, 11, [2])
+    push_to(mut r, 2, 1, reseal(body[..body.len() - 64], 3))
+    assert moon_at(r, 1) == .Some(10)
+    push_to(mut r, 2, 1, moon_of(r, 11, [2]))
+    assert moon_at(r, 1) == .Some(11)
+    // Everything older, again.
+    for stamp in [10u64, 11, 1] {
+        push_to(mut r, 2, 1, world_of(r, .Moon, MOON, stamp, [0, 2], 50, 50))
+        assert moon_at(r, 1) == .Some(11) && !give(mut r, 1, world_of(r, .Moon, MOON, stamp, [0, 2], 50, 50))
+    }
+    check_tables(r.nodes[1])
+}
+
+test "a root that is not in a moon cannot change it, however well it is signed" {
+    let r = wide_rig(2, 1)
+    assert give(mut r, 1, moon_of(r, 10, [3])) && give(mut r, 3, moon_of(r, 10, [3]))
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    say(mut r, 1, 2, 1)
+    let later = moon_of(r, 11, [3])
+    // Our root by hand, and a member.
+    push_to(mut r, 0, 1, later)
+    push_to(mut r, 2, 1, later)
+    assert moon_at(r, 1) == .Some(10)
+    push_to(mut r, 3, 1, later)
+    assert moon_at(r, 1) == .Some(11)
+    // A moon nobody asked for, and a planet, which only a file can bring.
+    push_to(mut r, 3, 1, world_of(r, .Moon, OTHER_MOON, 5, [3], 50, 50))
+    push_to(mut r, 3, 1, world_of(r, .Planet, MOON, 50, [3], 50, 50))
+    assert r.nodes[1].world_infos().len() == 1
+}
+
+test "the first copy of a moon counts only from the seed, and only when the seed is in it" {
+    let r = wide_rig(1, 2)
+    // Node 2 is the seed. Node 3 is a root of the moon too, and node 1 uses it by hand.
+    let third = r.nodes[3].identity.public
+    r.nodes[1].add_root(third, rig_endpoint(3))
+    r.nodes[1].orbit(MOON, .Some(r.nodes[2].address()), r.now)
+    assert give(mut r, 2, world_of(r, .Moon, OTHER_MOON, 1, [2], 50, 50))
+    assert give(mut r, 3, world_of(r, .Moon, OTHER_MOON, 1, [3], 50, 50))
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    assert usable(r.nodes[1], r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].current, r.now.mono)
+    push_to(mut r, 3, 1, moon_of(r, 10, [2, 3]))
+    push_to(mut r, 2, 1, moon_of(r, 10, [3]))
+    push_to(mut r, 2, 1, world_of(r, .Moon, OTHER_MOON, 10, [2], 50, 50))
+    push_to(mut r, 2, 1, world_of(r, .Planet, MOON, 10, [2], 50, 50))
+    let forged = moon_of(r, 10, [2, 3])
+    push_to(mut r, 2, 1, reseal(forged[..forged.len() - 64], 51))
+    assert moon_at(r, 1) == .Some(0) && r.nodes[1].world_infos().len() == 1
+    push_to(mut r, 2, 1, moon_of(r, 10, [2, 3]))
+    assert moon_at(r, 1) == .Some(10)
+    // Without a seed there is nobody to believe.
+    r.nodes[1].orbit(OTHER_MOON, .None, r.now)
+    push_to(mut r, 2, 1, world_of(r, .Moon, OTHER_MOON, 10, [2], 50, 50))
+    assert version_at(r, 1, .Moon, OTHER_MOON) == .Some(0)
+    assert give(mut r, 1, world_of(r, .Moon, OTHER_MOON, 10, [2], 50, 50))
+    check_tables(r.nodes[1])
+}
+
+test "a root cannot pass off another node as the seed" {
+    let r = wide_rig(2, 0)
+    let seed = stranger(5).public.addr()
+    r.nodes[1].orbit(MOON, .Some(seed), r.now)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    // The root answers the WHOIS with a card that is valid, and someone else's.
+    let m = std.bytes.Bytes.new()
+    put_whois_ok(mut m, r.nodes[2].identity.card())
+    tell(mut r, 0, 1, m)
+    assert r.nodes[1].by_addr.get_cloned(seed) is .None && !r.nodes[1].peers.any({ p => p.seed })
+    push_to(mut r, 0, 1, moon_of(r, 10, [0, 2]))
+    assert moon_at(r, 1) == .Some(0)
+    // The true card is found, and nobody else becomes the seed.
+    m.clear()
+    put_whois_ok(mut m, stranger(5).card())
+    tell(mut r, 0, 1, m)
+    let i = r.nodes[1].by_addr.get_cloned(seed) ?? NONE
+    assert i != NONE && r.nodes[1].peers[i.to_u64()].seed && r.nodes[1].peers.filter({ p => p.seed }).len() == 1
+    // Giving up forgets it.
+    assert r.nodes[1].deorbit(MOON, r.now) && !r.nodes[1].deorbit(MOON, r.now)
+    assert r.nodes[1].by_addr.get_cloned(seed) is .None && r.nodes[1].wanted.any({ w => w.0 == r.net.controller }) && r.nodes[1].wanted.len() == 1
+    check_tables(r.nodes[1])
+}
+
+test "a seed is found by its key and place without any root" {
+    let r = Rig {
+        nodes: [node_of(1, false, START), node_of(2, false, START)], controller: identity_of(200), net: vector_net(),
+        now: START, hold: .None, held: [], sent: [], log: false, taps: [],
+    }
+    let seed = r.nodes[0].identity.public
+    r.nodes[1].orbit_at(MOON, seed, rig_endpoint(0), r.now)
+    // The seed is not even running as a root yet.
+    pass(mut r, 30 * SECOND, [0, 1])
+    assert moon_at(r, 1) == .Some(0) && r.nodes[1].world_infos()[0].seed == .Some(r.nodes[0].address())
+    assert give(mut r, 0, moon_of(r, 10, [0])) && r.nodes[0].is_root()
+    pass(mut r, 20 * SECOND, [0, 1])
+    assert moon_at(r, 1) == .Some(10) && is_root_to(r, 1, 0) && !r.nodes[1].is_root()
+}
+
+priv const START: Now = Now { mono: 100 * SECOND, wall: 1_797_897_600 * SECOND }
+
+test "a root that two worlds share stays until the last of them lets go" {
+    let r = wide_rig(1, 2)
+    let second = Endpoint.v4(198, 51, 100, 77, 9797)
+    let other = World {
+        kind: .Moon, id: OTHER_MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [second, rig_endpoint(2)] }]
+    }
+    assert give(mut r, 1, world_of(r, .Planet, MOON, 10, [2, 3], 50, 50)) && give(mut r, 1, other.sign([51; 32])?)
+    let two = peer_no(r, 1, 2).to_u64()
+    assert r.nodes[1].peers[two].homes == [rig_endpoint(2), second]
+    pass(mut r, SECOND, [1])
+    assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Root, .Planet, .Planet]
+    // The planet drops it. The moon still has it.
+    assert give(mut r, 1, world_of(r, .Planet, MOON, 11, [3], 50, 50))
+    assert is_root_to(r, 1, 2) && r.nodes[1].peers[two].homes == [second, rig_endpoint(2)] && r.nodes[1].peers[two].home == .Some(rig_endpoint(2))
+    assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Root, .Moon, .Planet]
+    assert r.nodes[1].deorbit(OTHER_MOON, r.now)
+    assert peer_no(r, 1, 2) == NONE && is_root_to(r, 1, 3) && is_root_to(r, 1, 0)
+    // The daemon has to delete the file.
+    let out = Outbox.new()
+    r.nodes[1].tick(r.now, mut out)
+    assert out.events == [Event.WorldChanged(.Moon, OTHER_MOON)] && r.nodes[1].world_blob(.Moon, OTHER_MOON) is .None
+    check_tables(r.nodes[1])
+}
+
+test "a world that drops the root in use does not stop the traffic" {
+    let r = wide_rig(2, 1)
+    // Only worlds here: no root by hand.
+    for i in 1..3u64 {
+        r.nodes[i] = node_of((i + 1).to_u8(), false, r.now)
+        assert give(mut r, i, moon_of(r, 10, [0, 3]))
+    }
+    assert give(mut r, 3, moon_of(r, 10, [0, 3])) && give(mut r, 0, moon_of(r, 10, [0, 3]))
+    admit_only(mut r, 2, [1, 2])
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    say(mut r, 1, 2, 1)
+    for i in 1..3u64 { r.nodes[i].peers[peer_no(r, i, 3 - i).to_u64()].via = peer_no(r, i, 0) }
+    // Node 0 itself brings the news that it is out.
+    for i in 1..4u64 { push_to(mut r, 0, i, moon_of(r, 11, [3])) }
+    assert peer_no(r, 1, 0) == NONE && peer_no(r, 2, 0) == NONE
+    for i in 1..3u64 { r.nodes[i].peers[peer_no(r, i, 3 - i).to_u64()].direct = .None }
+    say(mut r, 1, 2, 2)
+    say(mut r, 2, 1, 3)
+    assert heard(r, 2, 2) == 1 && heard(r, 1, 3) == 1
+    for i in 1..4u64 { check_tables(r.nodes[i]) }
+}
+
+test "a node is a root while a world lists its own key, and no longer" {
+    let r = wide_rig(2, 0)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    let guest = stranger(1)
+    assert !r.nodes[1].is_root() && intrude(mut r, 1, guest, bystander(1)) is .None
+    // Our session key next to someone else's signing key is not us, and not a peer either.
+    let fake = World {
+        kind: .Moon, id: OTHER_MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: Public { x: r.nodes[1].identity.public.x, ed: guest.public.ed }, endpoints: [rig_endpoint(1)] }]
+    }
+    assert give(mut r, 1, fake.sign([51; 32])?)
+    assert !r.nodes[1].is_root() && peer_no(r, 1, 1) == NONE
+    assert give(mut r, 1, moon_of(r, 10, [1])) && r.nodes[1].is_root() && peer_no(r, 1, 1) == NONE
+    advance(mut r, SECOND)
+    let entered = intrude(mut r, 1, guest, bystander(1))
+    let .Some(s) = move entered else { std.test.fail_msg("the new root does not answer"); return }
+    // It introduces the peers it had before, too.
+    let m = std.bytes.Bytes.new()
+    put_whois(mut m, r.nodes[2].address())
+    let answers = whisper(mut r, 1, mut s, bystander(1), m)
+    let got = std.bytes.Bytes.new()
+    assert answers.len() == 1
+    s.open(answers[0].bytes, r.now.mono, mut got)?
+    assert read_message(got) is .Some(.WhoisOk { card }) && read_card(card)? == r.nodes[2].identity.public
+    say(mut r, 1, 2, 2)
+    say(mut r, 2, 1, 3)
+    // The next version leaves us out: strangers go, the members and the root stay.
+    assert give(mut r, 1, moon_of(r, 11, [0])) && !r.nodes[1].is_root()
+    assert r.nodes[1].by_x.get_cloned(PeerKey { x: guest.public.x }) is .None
+    advance(mut r, SECOND)
+    assert intrude(mut r, 1, stranger(2), bystander(1)) is .None
+    say(mut r, 1, 2, 4)
+    say(mut r, 2, 1, 5)
+    assert heard(r, 2, 2) == 1 && heard(r, 1, 3) == 1 && heard(r, 2, 4) == 1 && heard(r, 1, 5) == 1
+    check_tables(r.nodes[1])
+    // One that was told to serve does so in any case.
+    assert give(mut r, 0, moon_of(r, 10, [1])) && r.nodes[0].is_root()
+    assert r.nodes[0].deorbit(MOON, r.now) && r.nodes[0].is_root()
+}
+
+test "the signing key can be handed on, one version at a time" {
+    let r = wide_rig(1, 1)
+    assert give(mut r, 1, world_of(r, .Moon, MOON, 10, [0], 50, 50))
+    assert give(mut r, 1, world_of(r, .Moon, MOON, 11, [0], 50, 51))
+    // The old key has no more say, even over a later version.
+    assert !give(mut r, 1, world_of(r, .Moon, MOON, 20, [0], 50, 50))
+    // Someone who missed 11 does not know key 51, and must take the file.
+    assert give(mut r, 2, world_of(r, .Moon, MOON, 10, [0], 50, 50))
+    assert !give(mut r, 2, world_of(r, .Moon, MOON, 12, [0], 51, 51))
+    assert give(mut r, 1, world_of(r, .Moon, MOON, 12, [0], 51, 51))
+    assert moon_at(r, 1) == .Some(12) && moon_at(r, 2) == .Some(10)
+}
+
+test "a flood of WORLDS is answered 300 times, and only by a root" {
+    let r = wide_rig(1, 1)
+    assert give(mut r, 0, moon_of(r, 10, [0]))
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let m = std.bytes.Bytes.new()
+    let ask = WorldRef { kind: .Moon, id: MOON, timestamp: 9 }
+    // One world named sixteen times is still one answer.
+    put_worlds(mut m, Vec.filled(16, ask))
+    let answers: u64 = 0
+    for _k in 0..3000u64 { let packet = forge_to(mut r, 1, 0, m); answers += poke(mut r, 0, rig_endpoint(1), packet).len() }
+    assert answers == 300
+    advance(mut r, 10 * SECOND)
+    // Nothing newer, nothing held, and nothing at all.
+    let asked: Vec<Vec<WorldRef>> = [[WorldRef { timestamp: 10, ..ask }], [WorldRef { id: OTHER_MOON, ..ask }], [WorldRef { kind: .Planet, ..ask }], []]
+    for list in asked {
+        m.clear()
+        put_worlds(mut m, list)
+        let packet = forge_to(mut r, 1, 0, m)
+        assert poke(mut r, 0, rig_endpoint(1), packet).is_empty()
+    }
+    // A node that is not a root keeps its moons to itself.
+    assert give(mut r, 1, moon_of(r, 10, [0]))
+    m.clear()
+    put_worlds(mut m, [ask])
+    let packet = forge_to(mut r, 0, 1, m)
+    assert poke(mut r, 1, rig_endpoint(0), packet).is_empty()
+}
+
+test "a root that sends bad signatures is soon not worth checking" {
+    let r = wide_rig(1, 0)
+    assert give(mut r, 1, moon_of(r, 10, [0]))
+    pass(mut r, 2 * SECOND, [0, 1])
+    let good = moon_of(r, 11, [0])
+    let bad = reseal(good[..good.len() - 64], 51)
+    for _k in 0..32u64 { push_to(mut r, 0, 1, bad) }
+    push_to(mut r, 0, 1, good)
+    assert moon_at(r, 1) == .Some(10)
+    advance(mut r, SECOND)
+    push_to(mut r, 0, 1, good)
+    assert moon_at(r, 1) == .Some(11)
+}
+
+test "a cookie is used at the endpoint that asked for it" {
+    let r = wide_rig(1, 1)
+    let w = World {
+        kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [Endpoint.v4(198, 51, 100, 88, 1), rig_endpoint(2)] }]
+    }
+    assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, w.sign([51; 32])?)
+    // A second for the dead endpoint, a third of one for jitter, and then no more waiting.
+    for _k in 0..18u64 {
+        // Node 2 is under load, so it wants a cookie before it answers.
+        r.nodes[2].second = (r.now.mono + 100 * MILLI) / SECOND
+        r.nodes[2].handshakes = 1000
+        pass(mut r, 100 * MILLI, [1])
+    }
+    assert usable(r.nodes[1], r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].current, r.now.mono)
+}
+
+test "there is one planet, and at most fifteen moons" {
+    let r = wide_rig(1, 1)
+    assert give(mut r, 1, world_of(r, .Planet, MOON, 10, [0], 50, 50))
+    // Another planet does not push it out, and neither does an older one or the same one twice.
+    assert !give(mut r, 1, world_of(r, .Planet, OTHER_MOON, 20, [2], 50, 50))
+    assert give(mut r, 1, world_of(r, .Planet, MOON, 10, [0], 50, 50)) && !give(mut r, 1, world_of(r, .Planet, MOON, 9, [0], 50, 50))
+    for k in 0..20u8 { r.nodes[1].orbit(Addr { b: [k; 10] }, .None, r.now) }
+    assert r.nodes[1].world_infos().len() == 16 && !give(mut r, 1, moon_of(r, 10, [0]))
+    // The planet has a place also when it comes last.
+    for k in 0..20u8 { r.nodes[2].orbit(Addr { b: [k; 10] }, .None, r.now) }
+    assert r.nodes[2].world_infos().len() == 15 && give(mut r, 2, world_of(r, .Planet, MOON, 10, [0], 50, 50))
+    assert !give(mut r, 1, []) && !give(mut r, 1, "not a world")
+}
+
+test "a root is not looked for inside our own network" {
+    let r = wide_rig(1, 1)
+    let inside = Endpoint.v4(10, 77, 0, 9, 9797)
+    let w = World {
+        kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [inside, Endpoint.v4(198, 51, 100, 88, 1), Endpoint { port: 1, ..inside }, rig_endpoint(2)] }]
+    }
+    assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, w.sign([51; 32])?)
+    r.log = true
+    pass(mut r, 10 * SECOND, [0, 1, 2])
+    assert !r.sent.any({ p => p.to.ip == inside.ip })
+    assert r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].home == .Some(rig_endpoint(2))
+}
+
+test "a world cannot rename a root" {
+    let r = wide_rig(1, 1)
+    // The moon pairs the root's session key with a false signing key.
+    let w = World {
+        kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: Public { x: r.nodes[2].identity.public.x, ed: signing_key(9) }, endpoints: [rig_endpoint(2)] }]
+    }
+    assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, moon_of(r, 5, [2]))
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    assert r.nodes[1].by_addr.get_cloned(r.nodes[2].address()) == .Some(peer_no(r, 1, 2)) && is_root_to(r, 1, 2)
+    check_tables(r.nodes[1])
+}
+
+test "random worlds come and go, and the tables stay whole" (seed: u64) {
+    let r = wide_rig(2, 3)
+    let t = std.rand.seeded(seed)
+    let stamp: u64 = 100
+    let revision: u64 = 5
+    for _k in 0..400u64 {
+        stamp += 1
+        let roots: Vec<u64> = []
+        for i in 0..6u64 { if roots.len() < 4 && t.below(3) == 0 { roots.push(i) } }
+        if roots.is_empty() { roots.push(t.below(6)) }
+        let id = Addr { b: [t.below(3).to_u8(); 10] }
+        let kind = if t.below(4) == 0 { WorldType.Planet } else { WorldType.Moon }
+        let signed = world_of(r, kind, id, stamp, roots, 50, 50)
+        let a = t.below(6)
+        let b = t.below(6)
+        match t.below(8) {
+            0 | 1 => { let _ = give(mut r, a, signed) }
+            2 => { let _ = r.nodes[a].deorbit(id, r.now) }
+            3 => r.nodes[a].orbit(id, .Some(r.nodes[b].address()), r.now)
+            4 => {
+                let seed = r.nodes[b].identity.public
+                r.nodes[a].orbit_at(id, seed, rig_endpoint(b), r.now)
+            }
+            5 => { if peer_no(r, a, b) != NONE { push_to(mut r, a, b, signed) } }
+            6 => { revision += 1; admit_only(mut r, revision, if revision % 2 == 0 { [1, 2] } else { [1, 2, 3] }) }
+            _ => pass(mut r, t.below(12) * SECOND, [0, 1, 2, 3, 4, 5])
+        }
+        for i in 0..6u64 { check_tables(r.nodes[i]) }
+        for i in 0..6u64 { check_roles(r, i) }
+    }
+}
+
+/// Who is a root must follow from the worlds alone, whatever happened before.
+priv fn check_roles(r: Rig, i: u64) needs { std.test.Asserts } {
+    let own = i == 0
+    let infos = r.nodes[i].world_infos()
+    for w in infos { for k in w.roots { if k.key == r.nodes[i].identity.public { own = true } } }
+    assert r.nodes[i].is_root() == own
+    for j in 0..r.nodes.len() {
+        if j == i { assert peer_no(r, i, i) == NONE; continue }
+        let key = r.nodes[j].identity.public
+        // Node 0 is everyone's root by hand.
+        for p in r.nodes[i].peers { if p.live && !p.root { assert !p.planet && !p.moon && p.homes.is_empty() } }
+        assert is_root_to(r, i, j) == (j == 0 || infos.any({ w => w.roots.any({ k => k.key == key }) }))
+    }
+}
