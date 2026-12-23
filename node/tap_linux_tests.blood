@@ -23,7 +23,7 @@ test "listed_addresses reads iproute2 output and skips link-local addresses" {
 
 test "TapError messages say what to do" {
     assert (TapError.Attach { name: "vein0", code: std.os.EPERM }).message()
-        == "interface vein0: Operation not permitted (run as root or with CAP_NET_ADMIN)"
+        == "interface vein0: Operation not permitted (run as root${if std.os.target() is .Linux { " or with CAP_NET_ADMIN" } else { "" }})"
     assert (TapError.BadMtu { mtu: 900 }).message() == "MTU 900 is out of range: use 1280 to 65521"
     assert "${TapError.Unsupported}" == "this system has no Ethernet interface we can use"
 }

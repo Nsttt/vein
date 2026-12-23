@@ -72,6 +72,8 @@ done
 fresh; printf '  501 %s\n  502 %s\n  503 /bin/%s\n    0 /sbin/launchd\n' "$runs" "$runs" zsh >"$work/running"; run "$work/postinstall"
 ok "an update starts the app again for each who had it open, and opens no window" \
   '[ $code = 0 ] && grep -q "^pkill" "$said" && [ "$(grep -c "^open " "$said")" = 2 ] && [ "$(grep -c "^open .* --args --at-login$" "$said")" = 2 ] && heard "launchctl asuser 502 sudo -u #502 open $disk/Applications/Vein.app --args --at-login"'
+fresh; mkdir -p "$disk/Library/Application Support/Vein App"; run "$work/postinstall"
+ok "an update allows nobody anew, since somebody may have been put out" '[ $code = 0 ] && heard "vein service install" && ! grep -q "app allow" "$said"'
 fresh; fail="app allow" no_open=1; run "$work/postinstall"; no_open=
 ok "when the app fails the node is installed all the same, and it says so" '[ $code = 0 ] && grep -q "sudo vein app allow kim" "$work/out" && grep -q "did not open for user 501" "$work/out"'
 fresh; fail="service install"; run "$work/postinstall"
