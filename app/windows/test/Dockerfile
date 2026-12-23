@@ -8,7 +8,7 @@ RUN mkdir -p /out && if [ "$(dpkg --print-architecture)" = arm64 ]; then \
 
 FROM debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
 RUN dpkg --add-architecture amd64 && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl fonts-dejavu-core fonts-liberation fonts-wine imagemagick xvfb xz-utils \
+ && apt-get install -y --no-install-recommends ca-certificates curl fonts-dejavu-core fonts-liberation fonts-wine imagemagick iproute2 xvfb xz-utils \
       libxcomposite1 libxcursor1 libxfixes3 libxi6 libxinerama1 libxrandr2 libxrender1 \
       libwine:amd64 wine64:amd64 \
  && rm -rf /var/lib/apt/lists/*

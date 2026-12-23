@@ -86,7 +86,7 @@ static class Drive {
         // What a window drew last may still be on its way to the screen.
         Thread.Sleep(400);
         File.WriteAllText(At("shot"), name);
-        for (int i = 0; i < 100 && File.Exists(At("shot")); i++) Thread.Sleep(50);
+        for (int i = 0; i < 800 && File.Exists(At("shot")); i++) Thread.Sleep(50);
     }
 
     static void Start(params string[] args) { app = Again(args); }
@@ -236,6 +236,35 @@ static class Drive {
         });
     }
 
+    /// <summary>Has inside.sh do something with the real nodes, and fails if that does.</summary>
+    static void Node(string what) { File.Delete(At("bad")); Shot("!" + what); if (File.Exists(At("bad"))) { Shot("failed"); throw new Exception(what + ": " + File.ReadAllText(At("bad"))); } }
+
+    /// <summary>With the real vein.exe and two real nodes. The one that it asks runs on Linux, since Wine cannot do all that a node needs.</summary>
+    static void Real() {
+        const string title = "Join a network";
+        var invite = File.ReadAllText(At("invite")).Trim();
+        Clip(invite.Substring(0, 50));
+        Start();
+        Check("nobody has allowed this user", () => { Until("the reason", () => Shows(title, "You may not use Vein yet.")); Shot("denied"); });
+        Check("now an administrator has", () => { Node("permit"); Until("it notices", () => Shows(title, "Not on a network yet.")); });
+        Check("half an invite", () => { Key(Enter); Until("the reason", () => Shows(title, "A part of this invite is missing")); Shot("half"); });
+        Check("all of it, as a mail program left it", () => {
+            Key((byte)'A', Control); Clip("\"" + invite.Substring(0, 50) + "\r\n   " + invite.Substring(50) + "\"\r\n"); Key((byte)'V', Control); Key(Enter);
+            Until("it closes", () => Titled(title) == IntPtr.Zero, 40);
+            Node("waits");
+            Thread.Sleep(2500);
+            OpenMenu(); Shot("waits"); Key(Escape);
+        });
+        Check("the other side approves", () => {
+            Node("approve");
+            Until("the address", () => { Clip("x"); Pick('>'); Key(Down); Key(Enter); Thread.Sleep(300); Key(Escape); Key(Escape); return Clip().StartsWith("10.77.0."); }, 40);
+            Pick('>'); Shot("connected"); Key(Escape); Key(Escape);
+        });
+        Check("settings", () => { Pick('>', 'n'); Node("names"); Pick('>', 'i'); Until("the question", () => Shows("Vein", "Send all internet traffic")); Key(Tab); Key(Enter); Node("all"); });
+        Check("leaving", () => { Pick('>', 'l'); Until("the question", () => Shows("Vein", "Leave home?")); Key(Tab); Key(Enter); Node("gone"); });
+        Check("the node goes away", () => { Node("stop"); Again().WaitForExit(20000); Until("it notices", () => Shows(title, "Vein is not running.")); Shot("stopped"); });
+    }
+
     /// <summary>Only for people to look at, in other colours or sizes.</summary>
     static void Looks() {
         Clip(Invite);
@@ -260,7 +289,7 @@ static class Drive {
         Console.SetOut(new StreamWriter(At("out")) { AutoFlush = true });
         int code = 1;
         try {
-            if (args[0] == "use") Use(); else if (args[0] == "trouble") Trouble(); else Looks();
+            if (args[0] == "use") Use(); else if (args[0] == "trouble") Trouble(); else if (args[0] == "real") Real(); else Looks();
             Console.WriteLine(args[0] + ": " + done + " passed");
             code = 0;
         } catch (Exception e) { Console.WriteLine("fail  " + e); }
