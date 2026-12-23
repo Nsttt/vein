@@ -108,14 +108,20 @@ test "there are never more than a few links, however many peers are busy" {
         defer Udp.close(move a)
         let b = Udp.open(0)?
         defer Udp.close(move b)
-        // 127.0.0.1 with other ports: nobody is there, and that is fine.
-        for round in 0..3u64 {
-            for k in 0..40u16 { send_many(mut a, mut poll, vein.Endpoint.v4(127, 0, 0, 1, 20_000 + k), 70, "x") }
+        // 127.0.0.1 with other ports: nobody is there, and that is fine. macOS silently loses what a flood of these
+        // has no room for, also datagrams of other programs, so each gets a moment.
+        for round in 0..2u64 {
+            for k in 0..12u16 {
+                send_many(mut a, mut poll, vein.Endpoint.v4(127, 0, 0, 1, 20_000 + k), LINK_WORTH.to_u64() + 1, "x")
+                std.sys.Clock.sleep(std.time.millis(2))
+            }
             assert a.links.list.len_linear() <= UDP_LINKS
             if round == 0 && std.os.target() is .MacOs { assert a.links.list.len_linear() > 0 }
         }
-        send_many(mut a, mut poll, here(b), 200, "y")
-        assert receive_some(mut b, 200) == 200
+        // It may still lose some, so there is more than one try.
+        let whole = false
+        for _i in 0..10u64 { if !whole { send_many(mut a, mut poll, here(b), 100, "y"); whole = receive_some(mut b, 100) >= 100 } }
+        assert whole && a.dropped() == 0
     }
 }
 
