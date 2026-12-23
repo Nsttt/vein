@@ -24,20 +24,20 @@ The log has the password of the user `admin`. Open `http://localhost:9798` or `h
 9797 open for UDP and TCP. Do this once:
 
 ```sh
-node="docker compose -f packaging/container/compose.yaml exec -T node"
-$node vein artery init 203.0.113.7:9797
-$node vein artery sign artery.json
-$node sh -c 'mv ./*.artery arteries.d/ && vein graft "$(vein id | sed -n "s/^address *//p")"'
+on_node() { docker compose -f packaging/container/compose.yaml exec -T node "$@"; }
+on_node vein artery init 203.0.113.7:9797
+on_node vein artery sign artery.json
+on_node sh -c 'mv ./*.artery arteries.d/ && vein graft "$(vein id | sed -n "s/^address *//p")"'
 ```
 
 Then *Add a machine* on the page of a network has the commands for the others. `artery.json` holds the key that can change the
 artery. Take it out of the container and keep it somewhere safe:
 
 ```sh
-$node cat artery.json >artery.json && $node rm artery.json
+(umask 077; on_node cat artery.json >artery.json) && on_node rm artery.json
 ```
 
-Every other command goes to the node in the same way, such as `$node vein status`.
+Every other command goes to the node in the same way, such as `on_node vein status`.
 
 The volume `node` holds the identity of the controller. Without it the networks cannot be changed any more, so keep a copy.
 
