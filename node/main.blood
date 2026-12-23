@@ -22,7 +22,8 @@ Use the running node
   vein status
   vein peers
   vein networks
-  vein join NETWORK
+  vein join INVITE                 the line that whoever runs the network gives you, or only the ID of the network if
+                                   this node can find it already
   vein leave NETWORK
   vein set NETWORK SETTING=1|0     what the network may do to this machine:
                                      allowManaged  give it addresses and routes (on)
@@ -30,6 +31,12 @@ Use the running node
                                      allowDefault  take over the default route
                                      allowDNS      answer for the network's domain
   vein get NETWORK SETTING
+  vein watch                       for programs: a line of JSON with how it is now, and one whenever that changes
+
+The app in the tray, and these commands without administrator rights
+  vein app allow [USER]            lets a user join and leave networks. What a network may do counts for the whole machine
+  vein app forbid USER
+  vein app list
 
 Arteries: hearts of your own
   vein arteries
@@ -194,6 +201,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             std.sys.Stdio.write_out(if words[1] == "user" { run_console_user(own, words)? } else { run_console_service(words[1], console_dir, dir)? })?
             return 0
         }
+        if words[0] == "watch" { run_watch(dir)?; return 0 }
         if words[0] == "up" || by_manager {
             open_dir(dir)?
             hearts.append_move(load_hearts(dir)?)

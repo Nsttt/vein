@@ -37,7 +37,7 @@ pub struct StatusView {
     pub problems: Vec<str> = []
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
     pub api_version: u32 = API_VERSION
-    /// What the token of this request may do: `full` or `controller`.
+    /// What the token of this request may do: `full`, `controller` or `user`.
     pub access: str = ""
 }
 
@@ -196,6 +196,8 @@ pub struct HostedView {
     pub creation_time: u64 = 0
     /// Rises with every change that is saved, also with those members do not see. 0 before the first one.
     pub changes: u64 = 0
+    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
+    pub invite: str = ""
 }
 
 /// One element of GET /controller/network/ID/member.

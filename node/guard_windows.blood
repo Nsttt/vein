@@ -151,10 +151,13 @@ priv fn windows_look(path: str) -> Option<WinGuard> needs { WinSys } {
 }
 
 /// Makes directory `path`, closed to others from its first moment. False when there is something already.
-priv fn windows_make_private(path: str) -> bool needs { WinSys } {
+priv fn windows_make_private(path: str) -> bool needs { WinSys } { windows_make_dir(path, PRIVATE_SDDL) }
+
+/// The same with the owner and the access list in `sddl`.
+priv fn windows_make_dir(path: str, sddl: str) -> bool needs { WinSys } {
     if !(std.os.target() is .Windows) { return false }
     let security: u64 = 0
-    if WinSys.read_sddl(wide(PRIVATE_SDDL), 1, mut security, .None) == 0 { return false }
+    if WinSys.read_sddl(wide(sddl), 1, mut security, .None) == 0 { return false }
     let made = WinSys.make_directory(wide(path), WinSecurity { size: 24, pad: 0, descriptor: security, inherit: 0, pad1: 0 }) != 0
     let _ = WinSys.free_local(win_at(security))
     made

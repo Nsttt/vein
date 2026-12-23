@@ -25,7 +25,7 @@ priv const MANY: u64 = 64
 /// The first words of a command, with one name for each that has several.
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
-        "net" | "artery" | "service" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "net" | "artery" | "service" | "app" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "console" => if words.len() > 2 && words[1] == "user" { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
         "listpeers" => "peers"
@@ -46,7 +46,8 @@ priv fn form_of(name: str) -> Option<Form> {
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
         "arteries" => (1, 1, true, "arteries")
-        "join" => (2, 2, false, "join NETWORK")
+        "watch" => (1, 1, false, "watch")
+        "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
         "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS")
@@ -77,6 +78,10 @@ priv fn form_of(name: str) -> Option<Form> {
         "console user password" => (4, 4, false, "console user password NAME")
         "console user remove" => (4, 4, false, "console user remove NAME")
         "console user list" => (3, 3, false, "console user list")
+        "app" => (2, 2, false, "app allow|forbid|list")
+        "app allow" => (2, 3, false, "app allow [USER]")
+        "app forbid" => (3, 3, false, "app forbid USER")
+        "app list" => (2, 2, false, "app list")
         "service" => (2, 2, false, "service install|uninstall|start|stop|status")
         "service install" | "service uninstall" | "service start" | "service stop" | "service status" => (2, 2, false, name.clone())
         _ => return .None
@@ -237,7 +242,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
             "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
-                let id = parse_network(words[1])?
+                let id = if is_invite(words[1]) { accept_invite(dir, read_invite(words[1])?)? } else { parse_network(words[1])? }
                 let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", "")?)?
                 "joined $id on ${v.port_device_name}\n"
             }
@@ -258,6 +263,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 let _ = fetch(dir, "DELETE", "/artery/$id", "")?
                 "severed from $id\n"
             }
+            "app allow" | "app forbid" | "app list" => run_app(dir, words)?
             "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
             _ => run_net(dir, words, json)?
         }
@@ -268,10 +274,19 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
     }
 }
 
+/// Has the node find the artery of an invite, and answers the network to join.
+priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails { CommandError } {
+    // One that is here already stays as it is.
+    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?
+    if !here.any({ a => a.id == i.artery.text() && !a.waiting }) { let _ = fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))? }
+    i.net
+}
+
 /// Opens the control page of the running node, or only answers where it is.
 priv fn run_ui(dir: str, only_link: bool) -> str needs { Native } fails { CommandError } {
-    let (port, token) = find_node(dir) catch { e => fail CommandError { message: e.message } }
-    let link = page_link(port, token)
+    let door = find_node(dir) catch { e => fail CommandError { message: e.message } }
+    let port = door.port
+    let link = page_link(port, door.token)
     if only_link { return "$link\n" }
     open_browser(link) catch { e => fail CommandError { message: "${e.message}: open this yourself, and show it to nobody:\n$link" } }
     "opened http://127.0.0.1:$port/ in the browser\n"

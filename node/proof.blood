@@ -46,7 +46,7 @@ pub fn asks_proof(h: RequestHead) -> bool { h.method == "GET" && h.path == "/pro
 pub fn proof_text(tokens: Tokens, port: u16, nonce: Option<str>) -> str fails { Refusal } {
     let n = nonce ?? ""
     if !is_nonce(n) { fail refusal(400, "send 64 hex digits in the X-Vein-Nonce header, new ones every time") }
-    std.json.encode(ProofView { port: port.to_u64(), proofs: [api_proof(tokens.controller, port, n), api_proof(tokens.full, port, n)] })
+    std.json.encode(ProofView { port: port.to_u64(), proofs: [api_proof(tokens.controller, port, n), api_proof(tokens.full, port, n), api_proof(tokens.user, port, n)] })
 }
 
 /// Reads `text`, which may come from anybody, as the answer to `nonce` at `port`.

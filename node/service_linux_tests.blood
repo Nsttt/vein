@@ -4,10 +4,10 @@ test "the unit names the program and lets it write its state, wherever that is" 
     let usual = linux_unit_text("/usr/bin/vein", "/var/lib/vein").lines()
     assert usual[0] == "# Written by vein service install."
     assert usual.contains("ExecStart=\"/usr/bin/vein\" --dir \"/var/lib/vein\" up")
-    assert usual.contains("StateDirectory=vein")
+    assert usual.contains("StateDirectory=vein") && usual.contains("ReadWritePaths=\"-/var/lib/vein-app\"")
     let other = linux_unit_text("/opt/my vein", "/srv/v x").lines()
     assert other.contains("ExecStart=\"/opt/my vein\" --dir \"/srv/v x\" up")
-    assert other.contains("ReadWritePaths=\"/srv/v x\"")
+    assert other.contains("ReadWritePaths=\"/srv/v x\"") && other.contains("ReadWritePaths=\"-/srv/v x-app\"")
     assert !linux_unit_text("/a", "/var/lib/a/b").contains("StateDirectory")
     for l in other { assert !l.contains("@EXE@") && !l.contains("@DIR@") && !l.contains("@STATE@") }
 }

@@ -5,7 +5,10 @@ priv const FRESH: str = "00112233445566778899aabbccddeeff00112233445566778899aab
 test "a proof is an HMAC over the port and the nonce, and there is one for each token" {
     // The expected values are Python's hmac.new(TOKEN, b"vein api v1 9797 " + FRESH, "sha256").hexdigest().
     let text = proof_text(Tokens { full: "right", controller: "less" }, 9797, .Some(FRESH))?
-    assert text == "{\"port\":9797,\"proofs\":[\"4c8e3023d85b4ffaadfa137d19e283413711eacc1487960acfffd03943744e9d\",\"56de775f0064d5c6f78a24f116adef0700a2109a58fcaa238ca558700f4f3c70\"]}"
+    assert text == "{\"port\":9797,\"proofs\":[\"4c8e3023d85b4ffaadfa137d19e283413711eacc1487960acfffd03943744e9d\",\"56de775f0064d5c6f78a24f116adef0700a2109a58fcaa238ca558700f4f3c70\",\"\"]}"
+    let three = Tokens { full: "right", controller: "less", user: "least" }
+    let all = proof_text(three, 9797, .Some(FRESH))?
+    for token in ["right", "less", "least"] { assert check_proof(all, token, 9797, FRESH) == .Yes }
     // Not what the page gets for the same words.
     assert page_proof("right", 9797, FRESH) != api_proof("right", 9797, FRESH) && !text.contains(page_proof("right", 9797, FRESH))
     // A token that is not there proves nothing.

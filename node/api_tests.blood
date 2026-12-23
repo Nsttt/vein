@@ -182,7 +182,7 @@ test "hosted networks and their members change through the API" {
         // What is saved comes back.
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert hosted_view(again.hosted[0]).routes == new.routes && hosted_view(again.hosted[0]).dns == new.dns && !again.hosted[0].broadcast && again.hosted[0].open
+        assert hosted_view(again.hosted[0], .None).routes == new.routes && hosted_view(again.hosted[0], .None).dns == new.dns && !again.hosted[0].broadcast && again.hosted[0].open
         assert view<HostedView>(mut b, "POST $path", "{\"private\":true,\"dns\":{\"domain\":\"\",\"servers\":[]},\"routes\":[]}")?.dns.servers.is_empty()
 
         let who = identity(2).public
@@ -648,5 +648,50 @@ test "one that is expected and cannot get in is among the problems" {
         assert b.d.unwelcome.len() == 1 && view<StatusView>(mut b, "GET /status", "")?.problems.any({ p => p.starts_with(hint) })
         assert status(mut b, "POST /controller/network/$id", "{\"routes\":[]}") == 200 && b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok
         assert !view<StatusView>(mut b, "GET /status", "")?.problems.any({ p => p.starts_with(hint) })
+    }
+}
+
+/// What the node says to somebody with the token of users.
+priv fn user_says(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+    let words = line.split(" ")
+    serve_request(words[0], words[1], body, .User, mut b.d, mut b.n, NOW, mut b.out)
+}
+
+test "a user joins, leaves and grafts, and does nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let heart = identity(2).public
+        let artery = "/artery/${heart.addr()}"
+        for (line, body) in [("GET /status", ""), ("GET /network", ""), ("POST /network/$net", "{}"), ("GET /network/$net", ""), ("POST /network/$net", "{\"allowDefault\":true}"), ("PUT /network/$net", "{\"allowDefault\":false}"),
+            ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert user_says(mut b, line, body).status == 200 }
+        assert user_says(mut b, "GET /status", "").body.contains("\"access\":\"user\"")
+        for line in ["GET /peer", "GET /controller", "GET /controller/network", "POST /controller/network", "GET /controller/network/$net", "DELETE /controller/network/$net", "GET /controller/network/$net/member",
+            "POST /controller/network/$net/member/${heart.addr()}", "DELETE $artery", "GET /frob", "GET /", "GET //network"] { assert user_says(mut b, line, "{}").status == 403 }
+        assert b.n.hosted.len() == 1 && b.d.grafts.len() == 1
+    }
+}
+
+test "a network has an invite once this node is on an artery" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        assert net.invite.is_empty()
+        // One artery whose heart does not answer, and then one of this node itself, which is the better one.
+        let far = identity(7).public
+        let near = b.n.identity.public
+        for (key, place) in [(far, vein.Endpoint.v4(192, 0, 2, 1, 9797)), (near, vein.Endpoint.v4(192, 0, 2, 2, 9797))] {
+            let seed: [u8; 32] = [3; 32]
+            let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 5, next: std.crypto.ed25519_public_slice(seed), hearts: [vein.VesselHeart { key, endpoints: [place] }] }
+            assert b.n.add_vessel(w.sign(seed)?, NOW)
+            let v = view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?
+            let i = read_invite(v.invite)?
+            assert i.net.text() == net.id && i.artery == key.addr() && i.seed == "${key.text()}@${endpoint_text(place)}"
+            assert view<Vec<HostedView>>(mut b, "GET /controller/network", "")?[0].invite == v.invite
+        }
     }
 }

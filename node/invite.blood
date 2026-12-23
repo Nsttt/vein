@@ -1,0 +1,71 @@
+/// An invite: one line of text that gets a new machine to a network. The page of the console and `vein net list` show it, and
+/// `vein join` and the tray app take it.
+///
+///     vein1/NETWORK/ARTERY/KEY@HOST:PORT/
+///
+/// It says which artery to graft to, where to get that, and which network to join. It is no secret and no permission: a
+/// private network still has to let the machine in. The slash at the end shows that nothing was cut off when it was copied.
+namespace veind
+
+priv const INVITE_MARK: str = "vein1"
+/// Longer than any invite can be, with room for the line breaks of a mail program.
+priv const INVITE_MOST: u64 = 1024
+
+pub struct Invite {
+    pub net: vein.NetId
+    pub artery: vein.Addr
+    /// KEY@HOST:PORT of a heart that has the artery.
+    pub seed: str
+}
+
+pub fn Invite.text(i: Invite) -> str { "$INVITE_MARK/${i.net}/${i.artery}/${i.seed}/" }
+
+/// Whether somebody meant `text` as an invite, though it may be a broken one. The ID of a network has no slash.
+pub fn is_invite(text: str) -> bool { text.contains("/") || text.trim().starts_with("vein") }
+
+/// Reads an invite as people paste it: with quotes around it, or with line breaks where a mail program put them.
+pub fn read_invite(text: str) -> Invite fails { BadText } {
+    if text.len() > INVITE_MOST { fail BadText { message: "this is too long for an invite" } }
+    let line: str = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c <= 32 || c == '"' || c == '\'' || c == '`' || c == '<' || c == '>' { continue }
+        if c >= 127 { fail BadText { message: "this is not an invite: it has characters that no invite has" } }
+        std.text.push_scalar(mut line, small_letter(c).to_u32())
+    }
+    let parts: Vec<str> = [p.clone() for p in line.split("/")]
+    if parts[0] != INVITE_MARK {
+        fail BadText { message: if parts.len() > 1 && parts[0].starts_with("vein") { "this invite is for another version of Vein: update Vein on this machine" } else { "this is not an invite: one starts with $INVITE_MARK/" } }
+    }
+    // The last slash leaves an empty part behind it.
+    if parts.len() != 5 || !parts[4].is_empty() { fail BadText { message: "a part of this invite is missing: copy all of it, up to the / at the end" } }
+    let net = parse_network(parts[1])?
+    let artery = parse_address(parts[2])?
+    let seed = parse_seed(parts[3])?
+    if !(seed is .At) { fail BadText { message: "this invite does not say where to find a heart" } }
+    Invite { net, artery, seed: parts[3].clone() }
+}
+
+/// The artery and the heart that invites of this node name, if it is on an artery. The best heart is this node itself, since who
+/// gets an invite wants to reach it anyway. After that comes one that answers now.
+pub fn invite_way(n: vein.Node, now: vein.Now) -> Option<(vein.Addr, str)> {
+    let peers = n.peer_infos(now)
+    let best: Option<(vein.Addr, str)> = .None
+    let rank: u64 = 0
+    for w in n.vessel_infos() {
+        if !(w.kind is .Artery) || w.waiting { continue }
+        for r in w.hearts {
+            if r.endpoints.is_empty() { continue }
+            let who = r.key.addr()
+            let good: u64 = if r.key == n.identity.public { 3 } else if peers.any({ p => p.up && p.addr == .Some(who) }) { 2 } else { 1 }
+            if good > rank { rank = good; best = .Some((w.id, "${r.key.text()}@${endpoint_text(r.endpoints[0])}")) }
+        }
+    }
+    best
+}
+
+/// The invite to network `id`, or nothing if a new machine could not find this node.
+pub fn invite_text(id: vein.NetId, way: Option<(vein.Addr, str)>) -> str {
+    let .Some((artery, seed)) = way else { return "" }
+    (Invite { net: id, artery, seed: seed.clone() }).text()
+}

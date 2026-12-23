@@ -40,7 +40,7 @@ uninstall | purge)
   fi
   rm -f "$bin"
   # systemd keeps what belongs to the console in the second, and the first is a link to it.
-  if [ "${1:-}" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-console /var/lib/private/vein-console; say "removed, with this machine's identity"
+  if [ "${1:-}" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-app /var/lib/vein-console /var/lib/private/vein-console; say "removed, with this machine's identity"
   else say "removed. /var/lib/vein still has this machine's identity: ./install.sh purge removes it"; fi
   ;;
 esac

@@ -1,0 +1,77 @@
+namespace veind
+
+/// The name of whoever runs the tests, without `sudo`.
+priv fn me() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/id")
+    std.sys.arg(mut cmd, "-un")
+    if (try std.sys.Process.run_status(cmd)) is .Ok(o) { o.stdout.trim() } else { "" }
+}
+
+test "a user who is allowed finds the port and the token, and loses both" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        // The directory of tests may be one that others can write above, as root sees it.
+        let dir = std.path.join(std.path.resolve(t.path())?, "node")
+        assert find_ticket(dir) is .None && run_app(dir, ["app", "list"])? == "nobody but administrators\n"
+        // Nothing is made for somebody who is not there.
+        for bad in ["nobody-has-this-name", "-u", "a\nb", "", "/etc"] { assert (try run_app(dir, ["app", "allow", bad.clone()])).is_err() }
+        assert !std.sys.Fs.exists(app_dir(dir))?
+        assert run_app(dir, ["app", "allow", me()])?.contains("${me()} can use the Vein app")
+        let token = read_token(std.path.join(dir, USER_TOKEN))?
+        assert find_ticket(dir) is .Some(k) && k.token == token && k.port == 0
+        assert run_app(dir, ["app", "list"])? == "${me()}\n"
+        // The node says where it is, for everybody to read, and the token is for one.
+        tell_app_port(dir, 4711)
+        assert find_ticket(dir) is .Some(k) && k.port == 4711
+        let file = std.path.join(app_dir(dir), "${std.os.current_euid() ?? 0}.json")
+        assert std.sys.stat_mode(std.os.lstat(file)?) & 0o777 == 0o400 && std.sys.stat_mode(std.os.lstat(std.path.join(app_dir(dir), "port"))?) & 0o777 == 0o644
+        assert std.sys.stat_mode(std.os.lstat(app_dir(dir))?) & 0o777 == 0o755
+        withdraw_app_port(dir)
+        assert find_ticket(dir) is .Some(k) && k.port == 0
+        // Whoever is put out leaves with a token that is no longer good.
+        assert run_app(dir, ["app", "forbid", me()])?.contains("can no longer")
+        assert find_ticket(dir) is .None && read_token(std.path.join(dir, USER_TOKEN))? != token
+        assert (try run_app(dir, ["app", "forbid", me()])) is .Err(e) && e.message.contains("was not allowed")
+    }
+}
+
+test "what a user writes into their own file harms nobody else" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.path.join(std.path.resolve(t.path())?, "node")
+        let _ = run_app(dir, ["app", "allow", me()])?
+        let file = std.path.join(app_dir(dir), "${std.os.current_euid() ?? 0}.json")
+        for bad in ["", "{", "{\"user\":\"root\",\"token\":\"\"}", "{\"user\":\"root\",\"token\":\"0123456789abcdef\\r\\nX: y\"}"] {
+            write_file(file, bad)?
+            assert find_ticket(dir) is .None && run_app(dir, ["app", "list"])? == "${me()}\n"
+        }
+        // A new token reaches them all the same, and only the name of the file says who gets it.
+        let gone = std.path.join(app_dir(dir), "4294967200.json")
+        write_file(gone, "{}")?
+        renew_tokens(dir, app_dir(dir))?
+        assert find_ticket(dir) is .Some(k) && k.token == read_token(std.path.join(dir, USER_TOKEN))?
+        assert !std.sys.Fs.exists(gone)?
+    }
+}
+
+test "the node notices a new token within a second, and lets nobody in without one" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let d = Desk.new(t.path(), 9797, [])
+        refresh_user_token(mut d, 1)
+        assert d.user_token.is_empty()
+        let first = make_user_token(t.path())?
+        refresh_user_token(mut d, USER_TOKEN_AGE)
+        assert d.user_token.is_empty()
+        refresh_user_token(mut d, USER_TOKEN_AGE + 1)
+        assert d.user_token == first
+        std.sys.Fs.remove(std.path.join(t.path(), USER_TOKEN))?
+        refresh_user_token(mut d, 3 * USER_TOKEN_AGE)
+        assert d.user_token.is_empty()
+    }
+}

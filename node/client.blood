@@ -4,30 +4,69 @@ namespace veind
 /// A question no node answered, for the person at the other end.
 pub struct AskError {
     pub message: str
+    pub why: AskWhy = .Other
+}
+
+@derive(Copy, Eq)
+pub enum AskWhy {
+    /// There is no node.
+    Off
+    /// Nobody has allowed this user to ask.
+    Denied
+    Other
+}
+
+/// Where a node is, and the token to show it.
+pub struct NodeDoor {
+    pub port: u16
+    pub token: str
+    /// The lock on its port says that this is the node. Without that it has to prove it first.
+    pub sure: bool
 }
 
 /// Sends one request to the node running in `dir`, and answers the status and the JSON it sent back. `path` is made
 /// of our own words, ids and addresses.
 pub fn ask(dir: str, method: str, path: str, body: str) -> (u16, str)
-    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc } fails { AskError } {
-    let (port, token) = find_node(dir)?
-    let reply = try { exchange(port, request_text(method, path, port, token, body))? } catch {
-        std.sys.IoError { kind, .. } => fail AskError { message: "cannot reach the node in $dir on 127.0.0.1:$port: $kind" }
+    needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.os.Libc } fails { AskError } {
+    let door = find_node(dir)?
+    try {
+        if !door.sure { make_sure(door)? }
+        let reply = exchange(door.port, request_text(method, path, door.port, door.token, body))?
+        let .Some(answer) = read_answer(reply) else {
+            fail AskError { message: if reply.is_empty() { "the node in $dir did not answer" } else { "the node in $dir gave half an answer" } }
+        }
+        answer
+    } catch {
+        AskError { message, why } => fail AskError { message, why }
+        std.sys.IoError { kind, .. } => fail AskError { message: "cannot reach the node in $dir on 127.0.0.1:${door.port}: $kind", why: .Off }
     }
-    let .Some(answer) = read_answer(reply) else {
-        fail AskError { message: if reply.is_empty() { "the node in $dir did not answer" } else { "the node in $dir gave half an answer" } }
-    }
-    answer
 }
 
-/// The port and the token of the node that runs in `dir`.
-pub fn find_node(dir: str) -> (u16, str) needs { std.sys.Fs, std.os.Libc } fails { AskError } {
+/// Fails unless what listens at `door` proves that it knows our token. Any program can take the port of a node that is off.
+priv fn make_sure(door: NodeDoor) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { AskError, std.sys.IoError } {
+    let draw = std.sys.Random.bytes(32) catch { _ => fail AskError { message: "the system has no randomness" } }
+    let nonce = std.enc.hex_str(draw)
+    let said = read_answer(exchange(door.port, "GET /proof HTTP/1.1\r\nHost: 127.0.0.1:${door.port}\r\nX-Vein-Nonce: $nonce\r\n\r\n")?)
+    if said is .Some(a) && a.0 == 200 && check_proof(a.1, door.token, door.port, nonce) == .Yes { return }
+    fail AskError { message: "what answers on port ${door.port} is not the node, or no longer takes the token that you have. An administrator can give you a new one: ${admin_command("vein app allow USER")}" }
+}
+
+/// A command as somebody without rights has to type it.
+pub fn admin_command(words: str) -> str { if std.os.target() is .Windows { "$words, in a prompt opened with Run as administrator" } else { "sudo $words" } }
+
+/// Finds the node that runs in `dir`: as an administrator, who can read its directory, or as a user who was given a token.
+pub fn find_node(dir: str) -> NodeDoor needs { std.sys.Fs, std.os.Libc } fails { AskError } {
+    let off = "no node is running in $dir (start one with vein up, or vein service install)"
     try {
-        let .Some(port) = running_port(dir)? else { fail AskError { message: "no node is running in $dir (start one with vein up, or vein service install)" } }
-        (port, load_token(dir)?)
+        let .Some(port) = running_port(dir)? else { fail AskError { message: off, why: .Off } }
+        NodeDoor { port, token: load_token(dir)?, sure: true }
     } catch {
-        AskError { message } => fail AskError { message }
-        StateError { message } => fail AskError { message }
+        AskError { message, why } => fail AskError { message, why }
+        StateError { message } => {
+            let .Some(t) = find_ticket(dir) else { fail AskError { message: "$message. To use Vein without that: ${admin_command("vein app allow USER")}", why: .Denied } }
+            if t.port == 0 { fail AskError { message: off, why: .Off } }
+            NodeDoor { port: t.port, token: t.token, sure: false }
+        }
     }
 }
 

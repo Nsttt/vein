@@ -80,6 +80,9 @@ pub struct Desk {
     priv unsaved: Vec<vein.NetId>
     /// Who was let in before they asked, has come, and could not get in all the same.
     priv unwelcome: Vec<(vein.NetId, vein.Addr)>
+    /// The token of users, and until when we take it for the current one.
+    pub user_token: str
+    pub user_token_until: u64
     priv next_mend: u64
     priv second: u64
     priv lines: u64
@@ -89,7 +92,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -161,6 +164,7 @@ priv fn serve(o: Options) needs { Native }
     defer std.sys.SigpipeGuard.restore(move pipes)
     let identity = load_identity(o.dir)?
     let tokens = Tokens { full: make_token(o.dir)?, controller: make_controller_token(o.dir)? }
+    let _ = make_user_token(o.dir)?
     let permits = load_permits(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
@@ -213,6 +217,8 @@ priv fn serve(o: Options) needs { Native }
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
+    tell_app_port(o.dir, udp.local_port())
+    defer withdraw_app_port(o.dir)
     log("address ${n.address()}, port ${udp.local_port()}${if n.is_heart() { ", serving as a heart" } else { "" }}")
     if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
     let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?
@@ -780,6 +786,8 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
         if leaving { return }
         clients[i].inbox = move inbox
         let outbox = std.bytes.Bytes.new()
+        refresh_user_token(mut d, std.sys.Clock.now())
+        let tokens = Tokens { full: tokens.full.clone(), controller: tokens.controller.clone(), user: d.user_token.clone() }
         try {
             if !is_whole(mut clients[i], tokens, d.port)? { return }
             let .Some(h) = clients[i].head else { return }
