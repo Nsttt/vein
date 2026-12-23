@@ -237,6 +237,41 @@ priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
     rows
 }
 
+/// The subnets, gateways and name servers of this machine that are not ours.
+priv fn windows_lan() -> vein.Underlay needs { WinSys } {
+    let u = vein.Underlay { hosts: [], links: [] }
+    if !(std.os.target() is .Windows) { return u }
+    let own = [octets(a.at) for a in all_addresses().filter({ a => !is_ours(a.luid) })]
+    let routes = all_routes().filter({ r => !is_ours(r.luid) })
+    for r in routes {
+        // Without a gateway, the next hop is all zeros. This also lists the subnet of every address.
+        if octets(r.via) == octets(WinInet { family: r.via.family, ..NOWHERE }) {
+            add_link(mut u, own, vein.Cidr { ip: octets(r.target), prefix: r.prefix.saturating_add(if r.target.family == V4 { 96 } else { 0 }) })
+        }
+    }
+    for r in routes { add_gateway(mut u, octets(r.via)) }
+    // MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE. The answer is a list with pointers into itself.
+    let room: u32 = 65_536
+    let memory = WinSys.allocate(.None, room.to_u64(), 0x3000, 4)
+    if memory is .None { return u }
+    if WinSys.network_params(memory, mut room) == 0 {
+        // `DnsServerList` in `FIXED_INFO`: a pointer to the next one, then the address as text.
+        let at = win_addr(memory) + 272
+        for _i in 0..16u64 {
+            let entry: [u8; 24] = [0; 24]
+            WinSys.copy_out(mut entry, win_at(at), 24)
+            let len: u64 = 0
+            while len < 16 && entry[8 + len] != 0 { len += 1 }
+            add_name_server(mut u, std.bytes.to_str(entry[8..8 + len]) ?? "")
+            at = std.bytes.load_u64_le(entry, 0)
+            if at == 0 { break }
+        }
+    }
+    // MEM_RELEASE.
+    let _ = WinSys.release(memory, 0, 0x8000)
+    u
+}
+
 /// The row count that every table of the IP Helper API starts with.
 priv fn table_count(table: u64) -> u64 needs { WinSys } {
     if !(std.os.target() is .Windows) { return 0 }

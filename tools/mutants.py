@@ -7,7 +7,7 @@ MUTANTS = []
 
 
 def mutant(id, file, what, old, new, equivalent=None):
-    m = {"id": id, "file": f"core/{file}.blood", "what": what, "old": old, "new": new}
+    m = {"id": id, "file": f"{file}.blood" if "/" in file else f"core/{file}.blood", "what": what, "old": old, "new": new}
     if equivalent:
         m["equivalent"] = equivalent
     MUTANTS.append(m)
@@ -399,3 +399,107 @@ mutant('W04', 'wire', 'accept a world of a type that does not exist',
 mutant('W03', 'wire', 'accept more than 16 endpoints',
        'if count > MAX_ENDPOINTS || ',
        'if ')
+mutant('E65', 'engine', 'take every change a controller makes, however fast',
+       '    if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }\n',
+       '')
+mutant('E66', 'engine', 'count a change we put off as the last one',
+       '{ n.networks[k].settled = false; return }',
+       '{ return }')
+# ---- routes ----
+
+mutant('T01', 'routes', 'let a network have the gateways and roots',
+       '(!u.hosts.any({ ip => t.contains(ip) }) && ',
+       '(')
+mutant('T02', 'routes', "let a network have a piece of the machine's LAN",
+       ' && !u.links.any({ l => l.covers(t) })',
+       '')
+mutant('T03', 'routes', "route the machine's name servers into a network",
+       '&& u.spares(r.target) && spares_names(u, a, r.target)',
+       '&& u.spares(r.target)')
+mutant('T04', 'routes', "take a subnet with the machine's name server in it",
+       '&& u.spares(t) && spares_names(u, a, t)',
+       '&& u.spares(t)')
+mutant('T05', 'routes', 'take a default route that nobody allowed',
+       '    if is_whole(t) { return a.default }\n',
+       '')
+mutant('T06', 'routes', 'take loopback and link-local ranges',
+       '    if is_special(t) { return false }\n    if is_private(t)',
+       '    if is_private(t)')
+# ---- the daemon: files and programs of others ----
+
+mutant('G01', 'node/guard', 'trust a program that belongs to somebody else',
+       '    if uid != 0 && uid != me { return true }\n',
+       '')
+mutant('G02', 'node/guard', 'trust the sticky bit on a file',
+       'if mode & 0o170000 == 0o040000 && mode & 0o1000 != 0',
+       'if mode & 0o1000 != 0')
+mutant('G03', 'node/guard', 'forget that a group may write',
+       ' || (mode & 0o020 != 0 && gid != 0 && !staff)',
+       '')
+mutant('G04', 'node/guard', 'look at the program and not at the directories above it',
+       '        at = up\n',
+       '        return real\n')
+mutant('G05', 'node/guard_windows', 'trust a directory that somebody else made',
+       '    if !is_master(owner) { return .Some(owner) }\n',
+       '')
+mutant('G06', 'node/guard_windows', 'take a missing access list for a closed one',
+       '    if list[0..start].contains("NO_ACCESS_CONTROL") { return .Some("everybody") }\n',
+       '')
+mutant('G07', 'node/guard_windows', 'ignore rights we do not know',
+       '            _ => ANY_ACCESS\n',
+       '            _ => 0\n')
+mutant('G08', 'node/guard_windows', 'ignore who may open the files made in a directory',
+       'if !inside && has_flag(fields[1], "IO")',
+       'if has_flag(fields[1], "IO")')
+mutant('G09', 'node/guard_windows', 'ignore entries with a condition',
+       '["A", "OA", "XA", "ZA"]',
+       '["A", "OA"]')
+mutant('G10', 'node/state', 'believe an identity in a directory that everybody can write in',
+       '        let shared = mode & 18 != 0\n',
+       '        let shared = mode & 18 == 1\n')
+mutant('G11', 'node/tap_linux', "run what the user's PATH calls ip",
+       '"-i", "PATH=/usr/sbin',
+       '"VEIN=/usr/sbin')
+# ---- the daemon: the local API ----
+
+mutant('A01', 'node/http', 'answer a page whose name was made to point here',
+       '    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }\n',
+       '    let _ = local\n')
+mutant('A02', 'node/http', 'answer a page of another origin',
+       ' && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {',
+       ' && o.is_empty() {')
+mutant('A03', 'node/http', 'let in everybody when there is no token',
+       '!token.is_empty() && std.crypto.ct_eq(t, token)',
+       'std.crypto.ct_eq(t, token)')
+mutant('A04', 'node/http', 'take the last of two headers with one name',
+       '    if slot is .Some(_) { fail refusal(400, "a header appears twice") }\n',
+       '')
+mutant('A05', 'node/http', 'ignore Transfer-Encoding',
+       '        if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }\n',
+       '')
+mutant('A06', 'node/http', 'take a lone line feed inside a header',
+       "if (c < 32 && c != '\\t') || c == 127",
+       'if c == 127')
+mutant('A07', 'node/text', 'take a domain that looks like an option',
+       "if !letter && (label == 0 || (c != '-' && c != '.'))",
+       "if !letter && c != '-' && c != '.'")
+# ---- the daemon: what a network may take ----
+
+mutant('H01', 'node/lan', 'take a route through one of our networks for the LAN',
+       'if is_link_name(w[0]) { inner.push(c) } else { near.push(c) }',
+       'near.push(c)')
+mutant('H02', 'node/lan', 'count every place without a gateway as a subnet of ours',
+       '&& own.any({ ip => is_plain(ip) && link.contains(ip) })',
+       '&& own.any({ ip => is_plain(ip) })')
+mutant('H03', 'node/lan', 'miss IPv6 subnets when DHCPv6 gave the address',
+       'if flags & 2 != 0 { gateways.push(via) } else { near.push(vein.Cidr { ip: to, prefix: std.num.min(prefix, 255).to_u8() }) }',
+       'if flags & 2 != 0 { gateways.push(via) }')
+mutant('H04', 'node/lan', 'forget the gateways',
+       '    for via in gateways { add_gateway(mut u, via) }\n',
+       '')
+mutant('H05', 'node/settings', 'protect the guess instead of the subnet',
+       '    let u = around.clone()\n',
+       '    let u = vein.Underlay { links: [], ..around.clone() }\n')
+mutant('H06', 'node/settings', 'protect nothing around an address whose subnet is unknown',
+       '        if e.is_v4() { u.links.push(vein.Cidr { ip: base, prefix: 120 }) }\n',
+       '')

@@ -55,13 +55,14 @@ priv fn mac_root() fails { ServiceError } { if std.os.current_euid() != .Some(0)
 
 priv fn mac_exists() -> bool needs { std.sys.Fs } { std.sys.Fs.exists(MAC_PLIST) ?? false }
 
-priv fn mac_service_install(exe: str, dir: str) needs { Native } fails { ServiceError } {
+priv fn mac_service_install(program: str, state: str) needs { Native } fails { ServiceError } {
     mac_root()?
-    if !exe.starts_with("/") || !dir.starts_with("/") {
+    if !program.starts_with("/") || !state.starts_with("/") {
         fail ServiceError.Failed { step: "install the service", reason: "launchd needs absolute paths" }
     }
+    let exe = service_program(program, "/usr/local/bin")?
     // The log goes there before the node has made the directory.
-    try { open_dir(dir)? } catch { e => fail ServiceError.Failed { step: "prepare $dir", reason: e.message.clone() } }
+    let dir = service_state_dir(state)?
     // An older one keeps running the old file until it is unloaded.
     mac_unload()?
     try {

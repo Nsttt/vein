@@ -254,7 +254,10 @@ priv fn claim_pair(number: u64) -> Option<i32> needs { std.os.Libc } {
     try {
         // O_NOFOLLOW is 0x100: others than root may write to this directory.
         let fd = std.os.open("$CLAIMS/vein-${feth(number)}", std.os.O_RDWR | std.os.O_CREAT | 0x100, 384)?
-        if (try std.os.flock(fd, .ExclusiveNonBlocking)) is .Err(_) { std.os.close_quiet(move fd); return .None }
+        // What it says to undo is believed later, so it must be ours.
+        let st = try fd.fstat()
+        let ours = st is .Ok(s) && std.os.current_euid() == .Some(std.sys.stat_uid(s))
+        if !ours || (try std.os.flock(fd, .ExclusiveNonBlocking)) is .Err(_) { std.os.close_quiet(move fd); return .None }
         .Some(std.os.into_raw(move fd))
     } catch { std.os.Errno { .. } => .None }
 }

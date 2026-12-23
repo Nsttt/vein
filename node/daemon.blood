@@ -64,6 +64,8 @@ pub struct Desk {
     pub root_places: Vec<vein.Endpoint>
     /// What no network may take from this machine.
     pub needed: vein.Underlay
+    /// The machine's own network.
+    priv outside: vein.Underlay
     priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
@@ -75,7 +77,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] }, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -109,12 +111,13 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
 
 /// Notes this machine's addresses, for peers and for what networks may take.
 /// True when they are not what they were.
-priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) -> bool needs { std.sys.Net } {
+priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) -> bool needs { Native } {
+    d.outside = look_outside()
     let now = local_endpoints(n, d.port, advertise)
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
-    d.needed = machine_needs(d.local, root_addresses(d, n))
+    d.needed = machine_needs(d.local, root_addresses(d, n), d.outside)
     changed
 }
 
@@ -240,7 +243,7 @@ priv fn attend(
             finder.tick(mut n, now)
             d.roots_unfound = finder.unfound()
             d.root_places = finder.places()
-            d.needed = machine_needs(d.local, root_addresses(d, n))
+            d.needed = machine_needs(d.local, root_addresses(d, n), d.outside)
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono) }
             n.tick(now, mut out)
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)

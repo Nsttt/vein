@@ -165,9 +165,10 @@ priv fn wait_state(service: u64, state: u32) -> bool needs { WinSys } {
     false
 }
 
-priv fn windows_service_install(exe: str, dir: str) needs { Native } fails { ServiceError } {
+priv fn windows_service_install(program: str, state: str) needs { Native } fails { ServiceError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
-    if (try open_dir(dir)) is .Err(e) { fail ServiceError.Failed { step: "make $dir", reason: e.message } }
+    let exe = service_program(program, "a directory in C:\\Program Files")?
+    let dir = service_state_dir(state)?
     // SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE.
     let manager = WinSys.open_manager(.None, .None, 3)
     if manager == 0 { fail service_error("reach the service manager") }

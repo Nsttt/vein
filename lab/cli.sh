@@ -32,7 +32,9 @@ says() { local want=$1; shift; "$@" >"$STATE/said"; grep -qF -- "$want" "$STATE/
 echo "--- Files"
 internet; public root 1; public ctl 2; public solo 3
 for i in 1 2 3 4; do "$VEIN" --dir "$STATE/race" id >"$STATE/race.$i" & P[i]=$!; done; wait "${P[@]}"
+crowd() { local k; for k in $(seq 100); do for i in 1 2 3 4; do "$VEIN" --dir "$STATE/crowd$k" id & P[i]=$!; done >"$STATE/crowd" 2>&1; wait "${P[@]}"; [ "$(sort -u "$STATE/crowd" | wc -l)" = 2 ] || { cat "$STATE/crowd"; return 1; }; done; }
 check "ids asked for at once agree" same "$(cat "$STATE"/race.? | sort -u | wc -l)" 2
+check "a hundred times" crowd
 check "the state directory is private" same "$(mode "$STATE/race") $(mode "$STATE/race/identity")" "700 600"
 mkdir -m 755 "$STATE/empty"; "$VEIN" --dir "$STATE/empty" id >/dev/null
 check "an empty directory is made private" same "$(mode "$STATE/empty")" 700
@@ -41,6 +43,11 @@ expect "a shared directory with other files is refused" 1 "chmod 700" solo id
 check "and left as it was" same "$(mode "$STATE/solo")" 755
 rm -r "$STATE/solo"; mkdir -m 700 "$STATE/solo"; echo nonsense >"$STATE/solo/identity"
 expect "a damaged identity is refused" 1 "expected 128 hex digits" solo up
+chown 1234 "$STATE/solo"
+expect "a directory of another user is refused" 1 "belongs to another user" solo id
+chown 0 "$STATE/solo"; chmod 777 "$STATE/solo"
+expect "and one that others can write in, whatever is in it" 1 "other users can write in it" solo up
+chmod 700 "$STATE/solo"
 rm "$STATE/solo/identity"; printf '# mine\n\nnot-a-root\n' >"$STATE/solo/roots"
 expect "a bad line in the roots file is named" 1 "roots, line 3" solo up
 rm "$STATE/solo/roots"
@@ -110,7 +117,9 @@ expect "an address outside" 1 "outside the subnet" ctl net allow lab "$(address_
 v4() { in_ns alice ip -4 -o addr show dev vein0 | grep -q "inet 10.77.0.1/24"; }
 expect "forbid the network to set addresses" 0 "allowManaged is 0" alice set "$NET" allowManaged=0
 check "the address is gone when set returns" no v4
-stop alice; node alice --root "$ROOT"; wait_for 10 in_ns alice ip link show dev vein0 up
+mkdir "$STATE/evil"; printf '#!/bin/sh\n[ "$1" = netns ] || touch %s/evil/ran\nexec %s "$@"\n' "$STATE" "$(command -v ip)" >"$STATE/evil/ip"; chmod 755 "$STATE/evil/ip"
+stop alice; PATH="$STATE/evil:$PATH" node alice --root "$ROOT"; wait_for 10 in_ns alice ip link show dev vein0 up
+check "a program called ip in the PATH of the user is not run" no test -e "$STATE/evil/ran"
 check "and does not come back with a restart" no v4
 expect "get says so" 0 0 alice get "$NET" allowManaged
 vein_in alice set "$NET" allowManaged=1 >/dev/null

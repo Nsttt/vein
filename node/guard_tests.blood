@@ -1,0 +1,104 @@
+namespace veind
+
+/// Only full rights may change these.
+priv const FILES: str = "O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)"
+
+test "an access list says who else could change something" {
+    // C:\Program Files, C:\, C:\ProgramData and a directory made right below C:\, as Windows 11 has them.
+    let drive = "O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;SDGXGWGR;;;AU)(A;;LC;;;AU)"
+    let data = "O:SYG:SYD:PAI(A;OICIIO;GA;;;CO)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;CI;DCLCRPCR;;;BU)"
+    let own = "O:BAG:SYD:AI(A;OICIID;FA;;;BA)(A;OICIID;FA;;;SY)(A;OICIID;0x1200a9;;;BU)(A;ID;0x1301bf;;;AU)(A;OICIIOID;SDGXGWGR;;;AU)"
+    assert sddl_outsider(FILES, CHANGE, false) is .None && sddl_outsider(FILES, CHANGE, true) == .Some("CO")
+    // Everybody may make directories in C:\, but not remove those of others.
+    assert sddl_outsider(drive, TAKE_OVER, false) is .None && sddl_outsider(drive, CHANGE, false) == .Some("AU")
+    assert sddl_outsider(data, TAKE_OVER, false) is .None && sddl_outsider(data, CHANGE, false) == .Some("BU")
+    assert sddl_outsider(own, TAKE_OVER, false) == .Some("AU")
+}
+
+test "a state directory is ours only if nobody else made it or can open it" {
+    let ours = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    assert PRIVATE_SDDL == ours && sddl_outsider(ours, ANY_ACCESS, true) is .None
+    assert sddl_outsider(ours.replace("O:BA", "O:SYG:S-1-5-21-1-2-3-513"), ANY_ACCESS, true) is .None
+    // Whoever made it can change the list back, whatever it says now.
+    let theirs = ours.replace("O:BA", "O:S-1-5-21-1-2-3-1001")
+    assert sddl_outsider(theirs, 0, true) == .Some("S-1-5-21-1-2-3-1001")
+    for (list, who) in [
+        ("D:P(A;OICI;FA;;;SY)(A;;FR;;;BU)", "BU"), ("D:P(A;OICIIO;GR;;;WD)", "WD"), ("D:P(XA;;FX;;;AU;(@User.a==\"x;y)\"))", "AU"),
+        ("D:P(OA;;CC;;;S-1-5-21-1-2-3-1001)", "S-1-5-21-1-2-3-1001"), ("D:NO_ACCESS_CONTROL", "everybody"), ("", "everybody"),
+        ("D:P(A;OICI;FA;;;SY", "somebody"), ("D:P(A;FA;SY)", "somebody"),
+    ] { if sddl_outsider("O:BA$list", ANY_ACCESS, true) != .Some(who.clone()) { std.test.fail_msg(list) } }
+    // Nobody is let in by an empty list, or by one that only refuses.
+    for list in ["D:", "D:P", "D:P(D;OICI;FA;;;WD)(A;OICI;FA;;;S-1-5-18)", "D:AI(A;;;;;BU)S:(ML;;NW;;;HI)"] {
+        assert sddl_outsider("O:BA$list", if list.contains("BU") { 0 } else { ANY_ACCESS }, true) is .None
+    }
+    assert sddl_outsider("", ANY_ACCESS, true) == .Some("nobody") && sddl_outsider("D:P", 0, true) == .Some("nobody")
+}
+
+test "rights are read as numbers and as letters, and unknown ones count as all" {
+    for (text, mask) in [("0x1200a9", 0x12_00a9u32), ("FA", 0x1f_01ff), ("DCLCRPCR", 0x116), ("SDGXGWGR", 0xe001_0000), ("0xffffffff", ANY_ACCESS), ("0x1", 1),
+        ("", ANY_ACCESS), ("0x", ANY_ACCESS), ("0x123456789", ANY_ACCESS), ("0xz", ANY_ACCESS), ("QQ", ANY_ACCESS), ("FRX", ANY_ACCESS)] {
+        if sddl_rights(text) != mask { std.test.fail_msg(text) }
+    }
+}
+
+test "what others may write by mode" {
+    let dir: u32 = 0o040000
+    // owner, group, mode, and whether somebody besides root could change it.
+    for (uid, gid, mode, bad) in [
+        (0u32, 0u32, dir | 0o755, false), (0, 0, dir | 0o775, false), (0, 80, dir | 0o775, true), (0, 80, dir | 0o755, false), (0, 0, dir | 0o757, true),
+        (501, 0, dir | 0o700, true), (0, 0, dir | 0o1777, false), (501, 0, dir | 0o1777, true), (0, 0, 0o100755, false), (0, 20, 0o100775, true),
+        // The sticky bit does nothing for a file.
+        (0, 0, 0o101777, true),
+    ] { assert others_may_write(uid, gid, mode, 0, "/opt/x") == bad }
+    assert !others_may_write(501, 20, dir | 0o755, 501, "/opt/x")
+}
+
+test "a program that others could replace is refused, however deep the hole" {
+    provide { std.sys.Host, std.os.Libc, WinSys } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let deep = t.join("a/b")?
+        std.sys.Fs.make_dir_all(deep)?
+        let program = std.path.join(deep, "vein")
+        std.sys.write_text(program, "x")?
+        let real = std.path.resolve(program)?
+        assert guarded_path(program, true)? == real
+        // A link leads to what it names, and the answer has none.
+        std.os.symlink(program, t.join("link")?)?
+        assert guarded_path(t.join("link")?, true)? == real
+        let above = std.path.parent(std.path.parent(real)?)?
+        open_up(above, 0o777)?
+        assert (try guarded_path(program, true)) is .Err(e) && e.message == "other users can change $above"
+        open_up(above, 0o755)?
+        assert guarded_path(program, true)? == real
+        assert (try guarded_path(t.join("none")?, true)) is .Err
+    }
+}
+
+priv fn open_up(path: str, mode: i32) needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.open(path, std.os.O_RDONLY, 0)?
+    defer std.os.close_quiet(move fd)
+    std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), mode.to_u32())?
+}
+
+test "a state directory that others could write in is not trusted" {
+    provide { std.sys.Host, std.os.Libc, WinSys } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.join("state")?
+        std.os.mkdir(dir, 448)?
+        open_up(dir, 0o777)?
+        // Empty, it is made private.
+        open_dir(dir)?
+        assert mode_of(dir)? == 448
+        std.sys.write_text(std.path.join(dir, "identity"), "x")?
+        open_dir(dir)?
+        // Only readable so far: the files in it are still ours.
+        open_up(dir, 0o755)?
+        open_dir(dir)?
+        assert mode_of(dir)? == 448
+        open_up(dir, 0o777)?
+        assert (try open_dir(dir)) is .Err(e) && e.message.contains("other users can write in it")
+        assert mode_of(dir)? == 511
+    }
+}

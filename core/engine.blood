@@ -93,6 +93,11 @@ priv const SEED_RENEW: u64 = 30 * SECOND
 priv const PROOF_COST: u64 = SECOND
 priv const PROOF_BURST: u64 = 32 * PROOF_COST
 
+/// Changes of one network: 40 at once, then one every 5 seconds. Each has the system set up an interface again, which
+/// holds up every other network.
+priv const CHANGE_COST: u64 = 5 * SECOND
+priv const CHANGE_BURST: u64 = 40 * CHANGE_COST
+
 /// A datagram to send: `Outbox.datagram` has its bytes.
 @derive(Copy)
 pub struct Datagram {
@@ -343,6 +348,8 @@ priv struct Network {
     /// When we last asked the controller where we stand, and when it last said.
     asked: u64
     answered: u64
+    /// When the credit for changes is whole again.
+    changes: u64 = 0
     dropped: u64
 }
 
@@ -1498,6 +1505,8 @@ priv fn on_net_status(
         // Finish what is still arriving: a network that keeps changing would otherwise never be fetched.
         if n.networks[k].fetch[0].heard + 2 * SECOND > now.mono { return }
     }
+    // Not settled, so we ask again in a moment and then get the newest one.
+    if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }
     let chunks = (size + CHUNK - 1) / CHUNK
     n.networks[k].fetch.clear()
     n.networks[k].fetch.push(Fetch {

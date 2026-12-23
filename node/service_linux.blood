@@ -77,7 +77,7 @@ priv fn linux_path_ok(path: str) -> bool {
 
 /// Runs systemctl and returns what it printed.
 priv fn systemctl(step: str, args: str) -> str needs { Native } fails { ServiceError } {
-    let cmd = std.sys.command("systemctl")
+    let cmd = linux_command("systemctl")
     for a in args.split(" ") { std.sys.arg(mut cmd, a) }
     std.sys.timeout(mut cmd, 60 * vein.SECOND)
     let out = try { std.sys.Process.run_status(cmd)? } catch {
@@ -110,9 +110,11 @@ priv fn linux_own_unit() -> bool needs { Native } {
     text.starts_with(LINUX_UNIT_MARK)
 }
 
-priv fn linux_service_install(exe: str, dir: str) needs { Native } fails { ServiceError } {
+priv fn linux_service_install(program: str, state: str) needs { Native } fails { ServiceError } {
     linux_need_root()?
     let step = "install the service"
+    let exe = service_program(program, "/usr/local/bin")?
+    let dir = service_state_dir(state)?
     for p in [exe.clone(), dir.clone()] {
         if !linux_path_ok(p) { fail ServiceError.Failed { step, reason: "systemd needs a full path without quotes, \\, %, $$ or @, not ${shown(p)}" } }
     }
@@ -123,13 +125,11 @@ priv fn linux_service_install(exe: str, dir: str) needs { Native } fails { Servi
     // A package brings its own unit, for its own program.
     if !(linux_exists(LINUX_PACKAGED_UNIT) && exe == "/usr/bin/vein" && dir == "/var/lib/vein") {
         try {
-            open_dir(dir)?
             std.os.save_atomic(LINUX_UNIT_FILE, linux_unit_text(exe, dir))?
             let fd = std.os.open(LINUX_UNIT_FILE, std.os.O_RDONLY, 0)?
             defer std.os.close_quiet(move fd)
             std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 420)?
         } catch {
-            StateError { message } => fail ServiceError.Failed { step, reason: message }
             std.os.Errno { code } => fail ServiceError.Failed { step, reason: "$LINUX_UNIT_FILE: ${(std.os.Errno { code }).message()}" }
         }
     } else if linux_own_unit() { linux_remove_unit(step)? }

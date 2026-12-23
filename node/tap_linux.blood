@@ -132,9 +132,18 @@ pub fn LinuxSetup.close(move s: LinuxSetup) needs { std.sys.Process } {
 /// Runs `ip` with space-separated `args` and returns what it printed.
 priv fn ip(args: str) -> str needs { std.sys.Process } fails { TapError } { linux_run("ip", args)? }
 
+/// A command that runs `program` of the system, and never one that the PATH of whoever started us puts before it.
+/// Nothing else of our environment goes along either.
+priv fn linux_command(program: str) -> std.sys.Command {
+    let cmd = std.sys.command("/usr/bin/env")
+    // The last one is where NixOS has everything.
+    for a in ["-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin:/run/current-system/sw/bin", program.clone()] { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
 /// Runs `program` with space-separated `args` and returns what it printed.
 priv fn linux_run(program: str, args: str) -> str needs { std.sys.Process } fails { TapError } {
-    let cmd = std.sys.command(program)
+    let cmd = linux_command(program)
     for a in args.split(" ") { std.sys.arg(mut cmd, a) }
     // Far more than it takes; a stuck netlink lock must not hang the daemon for ever.
     std.sys.timeout(mut cmd, 10_000_000_000)

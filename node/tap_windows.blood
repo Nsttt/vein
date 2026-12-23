@@ -202,6 +202,8 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn free_table(table: Option<WinAt>) = "FreeMibTable";
     @target(os: "windows")
+    fn network_params(to: Option<WinAt>, mut room: u32) -> u32 = "GetNetworkParams";
+    @target(os: "windows")
     fn read_addresses(@ptr mut to: [WinAddress], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
     @target(os: "windows")
     fn read_routes(@ptr mut to: [WinRoute], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
@@ -213,6 +215,14 @@ pub shareable extern service WinSys {
     fn set_file_security(@ptr path: [u16], what: u32, security: Option<WinAt>) -> i32 = "SetFileSecurityW";
     @target(os: "windows")
     fn free_local(at: Option<WinAt>) -> u64 = "LocalFree";
+    @target(os: "windows")
+    fn write_sddl(@ptr security: [u8], revision: u32, what: u32, mut text: u64, mut units: u32) -> i32 = "ConvertSecurityDescriptorToStringSecurityDescriptorW";
+    @target(os: "windows")
+    fn object_security(handle: u64, what: u32, @ptr mut security: [u8], room: u32, mut needed: u32) -> i32 = "GetKernelObjectSecurity";
+    @target(os: "windows")
+    fn file_info(file: u64, what: u32, @ptr mut info: [u8], room: u32) -> i32 = "GetFileInformationByHandleEx";
+    @target(os: "windows")
+    fn make_directory(@ptr path: [u16], security: WinSecurity) -> i32 = "CreateDirectoryW";
 
     // Services.
     @target(os: "windows")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks that the tests of core/ can fail: breaks the code one small way at a time and runs them.
+"""Checks that the tests can fail: breaks the code one small way at a time and runs them.
 
     tools/mutate.py                          every mutant in tools/mutants.py
     tools/mutate.py --only E01,S03           some of them
@@ -61,11 +61,15 @@ def copy_workspace(to):
 SLOW = {"core/liveness_tests.blood", "core/soak_tests.blood"}
 
 
-def run_tests(tree, slow):
-    """Runs the slow tests or all the others. Returns (picked, failed test names), or (None, reason) when the
-    run itself broke."""
-    files = sorted(str(p.relative_to(tree)) for p in (tree / "core").glob("*_tests.blood"))
-    chosen = [f for f in files if (f in SLOW) == slow]
+# The groups of tests that a mutant of each directory has to pass, in order.
+GROUPS = {"core": ("core", "slow"), "node": ("node",)}
+
+
+def run_tests(tree, group):
+    """Runs one group of tests. Returns (picked, failed test names), or (None, reason) when the run itself broke."""
+    top = "node" if group == "node" else "core"
+    files = sorted(str(p.relative_to(tree)) for p in (tree / top).glob("*_tests.blood"))
+    chosen = [f for f in files if (f in SLOW) == (group == "slow")]
     status, out, err = run(["blood", "--json", "test", *chosen, "--release", "--timeout", str(ONE_TEST_LIMIT)],
                            tree, TEST_LIMIT)
     if status is None:
@@ -90,17 +94,17 @@ def try_mutant(tree, mutant, baseline):
         status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
         if status != 0:
             return "did not compile", [], (out + err)[-600:]
-        for slow in (False, True):
-            picked, failed = run_tests(tree, slow)
-            if picked is None or failed or picked != baseline[slow]:
+        for group in GROUPS[Path(mutant["file"]).parts[0]]:
+            picked, failed = run_tests(tree, group)
+            if picked is None or failed or picked != baseline[group]:
                 break
     finally:
         path.write_text(original)
     if picked is None:
         # A hang is a caught mutant. Anything else is a fault in this script or the toolchain.
         return ("caught", ["(the run timed out)"], "") if failed == "timeout" else ("error", [], failed)
-    if picked != baseline[slow]:
-        return "error", [], f"picked {picked} tests, not {baseline[slow]}"
+    if picked != baseline[group]:
+        return "error", [], f"picked {picked} tests, not {baseline[group]}"
     return ("caught" if failed else "survived"), failed, ""
 
 
@@ -127,9 +131,9 @@ def worker(tree, jobs, results, lock, state):
         if status != 0:
             raise RuntimeError("the unchanged workspace does not check: " + (out + err)[-600:])
         baseline = {}
-        for slow in (False, True):
-            baseline[slow], failed = run_tests(tree, slow)
-            if not baseline[slow] or failed:
+        for group in ("core", "slow", "node"):
+            baseline[group], failed = run_tests(tree, group)
+            if not baseline[group] or failed:
                 raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
         state["baseline"] = sum(baseline.values())
         while not state["fault"]:
@@ -157,7 +161,7 @@ def print_table(first, last):
         new = last["results"][m["id"]]
         by = m.get("equivalent", "")
         if new["failed"]:
-            names = [n.removeprefix("vein.") for n in new["failed"]]
+            names = [n.removeprefix("vein.").removeprefix("veind.") for n in new["failed"]]
             by = names[0] + (f" (+{len(names) - 1})" if len(names) > 1 else "")
         print(f"| {m['id']} | {Path(m['file']).name} | {m['what']} | {old} | {new['verdict']} | {by} |")
 

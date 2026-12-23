@@ -41,7 +41,7 @@ test "an address in a public range or in the machine's own is withheld" {
 
 test "a network cannot take the machine's router, its LAN or a root" {
     let me = identity(1).public
-    let spared = machine_needs([vein.Endpoint.v4(192, 168, 9, 20, 1)], [vein.Endpoint.v4(10, 1, 2, 3, 9797)])
+    let spared = machine_needs([vein.Endpoint.v4(192, 168, 9, 20, 1)], [vein.Endpoint.v4(10, 1, 2, 3, 9797)], no_machine())
     for (text, fine) in [("192.168.9.1/32", false), ("192.168.9.0/24", false), ("192.168.0.0/16", false), ("192.168.10.0/24", true), ("10.1.2.3/32", false), ("10.1.0.0/16", false),
         ("10.2.0.0/16", true)] {
         let c = a_config(0x0a4d_0005)

@@ -74,7 +74,7 @@ test "load_identity makes one secret, keeps it, and refuses a damaged file" {
         // 0600 is 384.
         let path = t.join("identity")?
         assert mode_of(path)? == 384
-        assert !std.sys.Fs.exists("$path.new")?
+        assert std.sys.Fs.list(t.path())?.len() == 1
         let digits = std.enc.hex_str(Vec.filled(64, 7u8))
         for bad in ["", "00", "${digits}0", digits.replace("0707", "0g07")] {
             std.sys.write_text(path, bad)?

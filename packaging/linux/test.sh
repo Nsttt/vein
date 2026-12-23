@@ -95,6 +95,10 @@ wait_for 10 "$up"
 check "still joined after a reboot, as the same node" "$up && $same"
 check "installing again restarts it, still joined" "systemctl show vein -p MainPID --value >/root/pid && $sh_in && sleep 1 && $back $up && $same"
 check "stops and starts" 'vein service stop && ! systemctl is-active vein && vein service start && systemctl is-active vein'
+check "a program that a user could replace does not become the service" "install -d -o 1000 /srv/user && cp /usr/local/bin/vein /srv/user/ &&
+  ! /srv/user/vein service install 2>/root/said && grep -q 'other users can change /srv/user' /root/said && rm -r /srv/user && $running"
+check "nor does a state directory that a user could swap" "install -d -o 1000 /srv/user && ! vein --dir /srv/user/state service install 2>/root/said &&
+  grep -q 'other users can change /srv/user' /root/said && rm -r /srv/user && $running"
 check "the package takes over from it" "dpkg -i /root/pkg/vein_*_$arch.deb && sleep 1 && $same && [ ! -e /etc/systemd/system/vein.service ] &&
   systemctl show vein -p ExecStart | grep -q /usr/bin/vein"
 check "install.sh does not touch a package" "! ($sh_in uninstall)"

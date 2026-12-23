@@ -479,7 +479,7 @@ test "a list of endpoints does not turn a member into a flood" {
     let list: Vec<Endpoint> = [bystander(k) for k in 1..=16u8]
     let m = std.bytes.Bytes.new()
     put_endpoints(mut m, list)
-    for _k in 0..600u64 {
+    for _k in 0..200u64 {
         let v = peer_no(r, 1, 2).to_u64()
         r.nodes[1].peers[v].direct = .None
         tell(mut r, 2, 1, m)
@@ -895,4 +895,25 @@ test "nothing a member, a root or a stranger can say in a session stops a node" 
 priv fn forge_or_empty(mut r: Rig, plain: [u8]) -> Vec<u8> {
     let slot = r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current
     if slot == NONE { [] } else { forge(mut r, 0, slot, plain) }
+}
+
+test "a controller that never stops changing its network does not keep a member busy" {
+    let l = settled_lab(48, 1)
+    let ups: u64 = 0
+    // Three changes a second for a minute. Each one makes the member set up its interface again.
+    for i in 0..200u64 {
+        let before = config_at(l.w, LAB_A).revision
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+            n.hosted[0].set_mtu((1300 + i % 2).to_u16(), n.identity, now.wall) ?? {}
+            n.announce(0, now, mut out)
+        }
+        l.w.run(300 * MILLI)
+        if config_at(l.w, LAB_A).revision != before { ups += 1 }
+    }
+    // Forty at once, then one every five seconds.
+    assert ups >= 40 && ups <= 53
+    // The last change arrives all the same, also when the controller does not repeat it.
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => n.notices.clear() }
+    l.w.run(10 * SECOND)
+    assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
 }

@@ -38,3 +38,12 @@ test "open_tap refuses names it cannot use" {
         if std.os.target() is .Linux { assert opened is .Some(.BadName { .. }) } else { assert opened is .Some(_) }
     }
 }
+
+test "tools of the system are found without the PATH and the settings of whoever started us" {
+    if std.os.target() is .Windows { return }
+    provide { std.sys.Host } {
+        assert linux_run("printenv", "PATH")? == "/usr/sbin:/usr/bin:/sbin:/bin:/run/current-system/sw/bin\n"
+        assert std.sys.Env.var("PATH") is .Some(_) && (try linux_run("printenv", "HOME")) is .Err
+        assert (try linux_run("vein-has-no-such-tool", "x")) is .Err(.Link { reason, .. }) && reason.contains("vein-has-no-such-tool")
+    }
+}

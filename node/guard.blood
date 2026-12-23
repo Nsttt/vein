@@ -1,0 +1,33 @@
+/// Who else on this machine could change a file: the node runs as root or as the system, so what it runs and what it
+/// believes must be out of everybody else's reach.
+///
+/// A file is as safe as the directories above it: whoever may rename one of those can put another in its place.
+namespace veind
+
+/// Fails when somebody without full rights could change what is at `path`, which has to exist, or put something else
+/// there. `program` says that it will be run. Answers `path` without links in it, for others to use.
+pub fn guarded_path(path: str, program: bool) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
+    if std.os.target() is .Windows { return windows_guarded(path, program)? }
+    let real = std.path.resolve(path) catch { e => fail StateError { message: "$path: ${e.kind}" } }
+    let me = std.os.current_euid() ?? 0
+    let at = real.clone()
+    loop {
+        let st = std.os.lstat(at) catch { std.os.Errno { code } => fail StateError { message: "$at: ${(std.os.Errno { code }).message()}" } }
+        if others_may_write(std.sys.stat_uid(st), std.sys.stat_gid(st), std.sys.stat_mode(st).to_u32(), me, at) {
+            fail StateError { message: "other users can change $at" }
+        }
+        let up = std.path.parent(at) ?? ""
+        if at == "/" || up.is_empty() || up == at { return real }
+        at = up
+    }
+}
+
+/// Whether anybody but root and `me` could change the file or directory `path` with this owner, group and mode.
+priv fn others_may_write(uid: u32, gid: u32, mode: u32, me: u32, path: str) -> bool {
+    if uid != 0 && uid != me { return true }
+    // In a directory with the sticky bit, such as /tmp, nobody can touch what belongs to somebody else.
+    if mode & 0o170000 == 0o040000 && mode & 0o1000 != 0 { return false }
+    // Debian lets its group staff (50) write here and says that this is as good as being root.
+    let staff = std.os.target() is .Linux && gid == 50 && path.starts_with("/usr/local")
+    mode & 0o002 != 0 || (mode & 0o020 != 0 && gid != 0 && !staff)
+}

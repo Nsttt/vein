@@ -1,0 +1,202 @@
+/// The same questions as in guard.blood for Windows, where an access list takes the place of the mode.
+///
+/// Windows writes the owner and the access list of a file as text (SDDL), and that is what we judge, so that the
+/// judging can be tested anywhere. C:\ProgramData lets every user make directories, and who made one may always
+/// change it. So the owner counts as much as the list.
+namespace veind
+
+/// `SECURITY_ATTRIBUTES`.
+@derive(Copy)
+@repr(C)
+pub struct WinSecurity {
+    pub size: u32
+    pub pad: u32
+    pub descriptor: u64
+    pub inherit: i32
+    pub pad1: u32
+}
+
+/// What only the owner of a path would notice: a link, its owner and access list.
+priv struct WinGuard {
+    link: bool
+    sddl: str
+}
+
+/// Full access for the system and administrators, and nothing for anybody else, also for what is made inside.
+priv const PRIVATE_SDDL: str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+
+/// Bits of an access mask: everything, delete, write the access list or owner, and delete what is inside.
+priv const ANY_ACCESS: u32 = 0xffff_ffff
+priv const TAKE_OVER: u32 = 0x500d_0040
+/// The same and to write, or to make files and directories inside.
+priv const CHANGE: u32 = 0x500d_0046
+
+/// Whether SID `who` stands for somebody who has full rights anyway: the system, administrators, the ones of a
+/// domain, and the installer of Windows, which owns C:\ and what is in Program Files.
+priv fn is_master(who: str) -> bool {
+    ["SY", "BA", "LA", "DA", "EA", "S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"].any({ m => m == who })
+}
+
+/// The access mask that `text` stands for: a number, or pairs of letters. What we do not know counts as everything.
+priv fn sddl_rights(text: str) -> u32 {
+    if text.starts_with("0x") {
+        let mask: u64 = 0
+        if text.len() == 2 || text.len() > 10 { return ANY_ACCESS }
+        for i in 2..text.len() {
+            let .Some(d) = std.enc.hex_nibble(text.byte(i)) else { return ANY_ACCESS }
+            mask = mask << 4 | d.to_u64()
+        }
+        return mask.to_u32()
+    }
+    let mask: u32 = 0
+    let i: u64 = 0
+    while i + 2 <= text.len() {
+        let pair: view str = text[i..i + 2]
+        mask = mask | match pair {
+            "CC" => 0x1, "DC" => 0x2, "LC" => 0x4, "SW" => 0x8, "RP" => 0x10, "WP" => 0x20, "DT" => 0x40, "LO" => 0x80, "CR" => 0x100
+            "SD" => 0x1_0000, "RC" => 0x2_0000, "WD" => 0x4_0000, "WO" => 0x8_0000
+            "GA" => 0x1000_0000, "GX" => 0x2000_0000, "GW" => 0x4000_0000, "GR" => 0x8000_0000
+            "FA" => 0x1f_01ff, "FR" => 0x12_0089, "FW" => 0x12_0116, "FX" => 0x12_00a0
+            _ => ANY_ACCESS
+        }
+        i += 2
+    }
+    if i != text.len() || i == 0 { ANY_ACCESS } else { mask }
+}
+
+/// The part of `sddl` that starts with `tag`, such as `O:`, up to the next part. Letters inside parentheses do not count.
+priv fn sddl_part(sddl: str, tag: str) -> Option<str> {
+    let depth: u64 = 0
+    let from: Option<u64> = .None
+    for i in 0..sddl.len() {
+        let c = sddl.byte(i)
+        if c == '(' { depth += 1 }
+        if c == ')' { depth = depth.saturating_sub(1) }
+        if depth > 0 || i + 1 >= sddl.len() || sddl.byte(i + 1) != ':' { continue }
+        if from is .Some(at) { return .Some(sddl[at..i].clone()) }
+        if c == tag.byte(0) { from = .Some(i + 2) }
+    }
+    let .Some(at) = from else { return .None }
+    .Some(sddl[at..].clone())
+}
+
+/// Who, besides those with full rights, owns the thing that `sddl` describes or may do some of `rights` to it. `inside`
+/// also counts what is only passed on to new files. Text we cannot read counts against it.
+priv fn sddl_outsider(sddl: str, rights: u32, inside: bool) -> Option<str> {
+    let .Some(owner) = sddl_part(sddl, "O:") else { return .Some("nobody") }
+    if !is_master(owner) { return .Some(owner) }
+    // No list at all lets everybody do everything.
+    let .Some(list) = sddl_part(sddl, "D:") else { return .Some("everybody") }
+    let start = list.find("(") ?? list.len()
+    if list[0..start].contains("NO_ACCESS_CONTROL") { return .Some("everybody") }
+    // Conditions after the SID can hold parentheses and semicolons. They only narrow an entry, so we ignore them.
+    let depth: u64 = 0
+    let from: u64 = 0
+    for i in start..list.len() {
+        let c = list.byte(i)
+        if c == '(' { depth += 1; if depth == 1 { from = i + 1 } }
+        if c != ')' { continue }
+        depth = depth.saturating_sub(1)
+        if depth != 0 { continue }
+        let entry = list[from..i].clone()
+        let fields = entry.split(";")
+        if fields.len() < 6 { return .Some("somebody") }
+        // Those that take rights away, and labels.
+        if !["A", "OA", "XA", "ZA"].any({ k => k == fields[0] }) { continue }
+        if !inside && has_flag(fields[1], "IO") { continue }
+        if !is_master(fields[5]) && sddl_rights(fields[2]) & rights != 0 { return .Some(fields[5].clone()) }
+    }
+    if depth != 0 { .Some("somebody") } else { .None }
+}
+
+/// Whether flag `flag` is in `flags`, which is pairs of letters.
+priv fn has_flag(flags: str, flag: str) -> bool {
+    let i: u64 = 0
+    while i + 2 <= flags.len() { if flags[i..i + 2] == flag { return true }; i += 2 }
+    false
+}
+
+/// Looks at `path` itself, not at what a link there leads to. `.None` when it cannot be opened.
+priv fn windows_look(path: str) -> Option<WinGuard> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    // READ_CONTROL | FILE_READ_ATTRIBUTES, shared with everybody, OPEN_EXISTING, and flags that open directories and
+    // links. One handle for all questions: a name could mean something else the next time.
+    let file = WinSys.open_device(wide(path), 0x2_0080, 7, .None, 3, 0x0220_0000, 0)
+    if file == std.u64.MAX { return .None }
+    let g = WinGuard { link: true, sddl: "" }
+    // FileAttributeTagInfo: attributes, and what kind of link it is. FILE_ATTRIBUTE_REPARSE_POINT is 0x400.
+    let tag: [u8; 8] = [0; 8]
+    if WinSys.file_info(file, 9, mut tag, 8) != 0 { g.link = tag[1] & 4 != 0 }
+    let raw: Vec<u8> = Vec.zeroed_u8(65_536)
+    let needed: u32 = 0
+    // OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION.
+    if WinSys.object_security(file, 5, mut raw, 65_536, mut needed) != 0 {
+        let text: u64 = 0
+        let units: u32 = 0
+        if WinSys.write_sddl(raw, 1, 5, mut text, mut units) != 0 && text != 0 {
+            let size = 2 * units.to_u64()
+            let bytes: Vec<u8> = Vec.zeroed_u8(size)
+            WinSys.copy_out(mut bytes, win_at(text), size)
+            let _ = WinSys.free_local(win_at(text))
+            let wide_text: Vec<u16> = []
+            for i in 0..units.to_u64() {
+                let u = bytes[2 * i].to_u16() | bytes[2 * i + 1].to_u16() << 8
+                if u != 0 { wide_text.push(u) }
+            }
+            g.sddl = std.sys.utf16_to_utf8(wide_text) ?? ""
+        }
+    }
+    let _ = WinSys.close_handle(file)
+    .Some(move g)
+}
+
+/// Makes directory `path`, closed to others from its first moment. False when there is something already.
+priv fn windows_make_private(path: str) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let security: u64 = 0
+    if WinSys.read_sddl(wide(PRIVATE_SDDL), 1, mut security, .None) == 0 { return false }
+    let made = WinSys.make_directory(wide(path), WinSecurity { size: 24, pad: 0, descriptor: security, inherit: 0, pad1: 0 }) != 0
+    let _ = WinSys.free_local(win_at(security))
+    made
+}
+
+/// Creates the state directory `dir`, or checks that nobody else made the one that is there or could have put
+/// anything in it. An identity that somebody else knows is no identity.
+priv fn windows_open_dir(dir: str) needs { std.sys.Fs, WinSys } fails { StateError, std.sys.IoError } {
+    let parent = std.path.parent(dir) ?? ""
+    if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+    if windows_make_private(dir) { return }
+    let .Some(g) = windows_look(dir) else { fail StateError { message: "$dir: cannot keep other users out: use an elevated prompt (Run as administrator)" } }
+    if g.link { fail StateError { message: "$dir: it is a link to another place: remove it, or use --dir" } }
+    if sddl_outsider(g.sddl, 0, true) is .Some(who) {
+        fail StateError { message: "$dir: another user ($who) made it and could read the keys in it: remove it, or use an empty name" }
+    }
+    let shared = sddl_outsider(g.sddl, ANY_ACCESS, true)
+    if shared is .Some(_) && !std.sys.Fs.list(dir)?.is_empty() {
+        fail StateError { message: "$dir: other users can open it, so its files may not be yours: remove it, or look at what is in it and then run icacls \"$dir\" /inheritance:r /grant \"*S-1-5-18:(OI)(CI)F\" \"*S-1-5-32-544:(OI)(CI)F\"" }
+    }
+    if !is_state_dir(dir)? { fail StateError { message: "$dir: it holds other files: use an empty directory" } }
+    if !windows_private(dir) { fail StateError { message: "$dir: cannot keep other users out: use an elevated prompt (Run as administrator)" } }
+    if shared is .Some(_) && !std.sys.Fs.list(dir)?.is_empty() { fail StateError { message: "$dir: another user is writing to it: remove it" } }
+}
+
+/// [[guarded_path]] for Windows. Nobody may add a file beside a program either: Windows loads libraries from there.
+priv fn windows_guarded(path: str, program: bool) -> str needs { WinSys } fails { StateError } {
+    let full = path.replace("/", "\\")
+    let drive = full.len() > 3 && full.byte(1) == ':' && full.byte(2) == '\\'
+    if !drive || full.contains("\\..") { fail StateError { message: "$path: it has to be a full path on a drive of this computer" } }
+    let end = full.len()
+    let depth: u64 = 0
+    loop {
+        let at: str = full[0..std.num.max(end, 3)]
+        let .Some(g) = windows_look(at) else { fail StateError { message: "cannot look at $at" } }
+        if g.link { fail StateError { message: "$at is a link to another place" } }
+        if sddl_outsider(g.sddl, if program && depth < 2 { CHANGE } else { TAKE_OVER }, false) is .Some(who) {
+            fail StateError { message: "other users ($who) can change $at" }
+        }
+        if end == 2 { return full }
+        depth += 1
+        end -= 1
+        while end > 2 && full.byte(end) != '\\' { end -= 1 }
+    }
+}
