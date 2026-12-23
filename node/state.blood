@@ -52,8 +52,6 @@ priv struct HostedFile {
     applicants: Vec<ApplicantFile>
     revision: u64
     signed: str
-    routes: Vec<RouteView> = []
-    dns: Option<DnsView>
 }
 
 /// A root server to use.
@@ -356,7 +354,6 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
-        routes: route_views(h.routes), dns: if h.dns is .Some(_) { .Some(dns_view(h.dns)) } else { .None },
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -395,10 +392,12 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         if !h.signed.is_empty() {
             let c = vein.open_config(h.signed, me)?
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
+            // The file does not list these again.
+            h.routes = c.routes.clone()
+            h.dns = c.dns.clone()
+            h.broadcast = c.broadcast
         }
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
-        h.routes = read_routes(f.routes)?
-        if f.dns is .Some(d) { h.dns = read_dns(d)? }
         for a in f.applicants {
             let key = vein.Public.parse(a.key)?
             h.applicants.push(vein.Applicant {

@@ -2,7 +2,7 @@
 # The program around the protocol: every command and its errors, saved state, crashes, the local API and its bad
 # clients, lost interfaces, moons, root names that resolve late, and two networks on one node.
 LAB=${LAB:-cli}; . "$(dirname "$0")/lib.sh"
-tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
+tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/etc/netns/$(ns solo)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
 trap tidy EXIT
 
 # Runs vein as NAME and checks its exit status, and that it says TEXT.
@@ -196,6 +196,16 @@ expect "a route less" 0 ok ctl net route api del 10.8.0.0/24
 expect "a route that is not there" 1 "no route to 10.6.0.0/16" ctl net route api del 10.6.0.0/16
 check "what is left" same "$(json ctl "[n['routes'] for n in j if n['name'] == 'api'][0]" net list)" "[{'target': '10.7.0.0/16', 'via': None}]"
 expect "no name servers" 0 ok ctl net dns api off
+expect "a route for the lab" 0 ok ctl net route lab add 192.168.50.0/24 via 10.77.0.2
+expect "name servers for it" 0 ok ctl net dns lab lab.example 10.77.0.2
+heard() { [ "$(json alice "[(n['routes'], n['dns']) for n in j if n['name'] == 'lab'][0]" networks)" = "$1" ]; }
+check "alice hears of both" wait_for 5 heard "([{'target': '192.168.50.0/24', 'via': '10.77.0.2'}], {'domain': 'lab.example', 'servers': ['10.77.0.2']})"
+vein_in ctl net route lab del 192.168.50.0/24 >/dev/null; vein_in ctl net dns lab off >/dev/null
+PUBLIC=$(vein_in ctl net new public 11.0.0.0/24 open); vein_in alice join "$PUBLIC" >/dev/null
+check "a public range is not taken" wait_for 10 says "ok, but its IPv4 range is not used" vein_in alice networks
+expect "unless it may" 0 "allowGlobal is 1" alice set "$PUBLIC" allowGlobal=1
+check "then the address is there" in_ns alice ip -4 addr show dev vein2 to 11.0.0.1 up
+vein_in alice leave "$PUBLIC" >/dev/null
 check "delete the network" says ' 200' api ctl DELETE "/controller/network/$API"
 check "and it is gone" says ' 404' api ctl GET "/controller/network/$API"
 
@@ -311,6 +321,16 @@ check "its file is gone" [ ! -e "$STATE/bob/moons.d/$MOON.moon" ]
 expect "leave it twice" 1 "does not orbit" bob deorbit "$MOON"
 stop bob; node bob --root "$ROOT"; wait_for 5 vein_in bob status
 check "and it stays gone" same "$(json bob "len(j)" moons)" 0
+mkdir -p "$STATE/ctl/moons.d"; cp "$STATE/$MOON.moon" "$STATE/ctl/moons.d/"; vein_in ctl orbit "$MOON" >/dev/null
+check "the node the moon starts from is a root now" same "$(json ctl "j['isRoot']" status)" True
+expect "ask it for the moon" 0 "orbiting $MOON" bob orbit "$MOON" "$(key_of ctl)@198.51.100.2:9797"
+has_moon() { vein_in "$1" moons | grep -q "$MOON  ok" && cmp "$STATE/$MOON.moon" "$STATE/$1/moons.d/$MOON.moon"; }
+check "it comes, and is kept" wait_for 10 has_moon bob
+stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 moon.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
+wait_for 5 vein_in solo status; vein_in solo orbit "$MOON" "$(key_of ctl)@moon.lab:9797" >/dev/null
+check "a node without roots gets it from a seed with a name" wait_for 10 has_moon solo
+expect "and has a root" 0 "ONLINE, roots 1 of 1" solo status
+vein_in bob deorbit "$MOON" >/dev/null
 
 echo "--- Crashes of the controller"
 before=$(revision); worst=ok

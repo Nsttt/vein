@@ -104,8 +104,12 @@ priv fn peer_views(n: vein.Node, now: vein.Now) -> Vec<PeerView> {
 
 // ---- Networks ----
 
+/// Why a network that is up gives this machine no IPv4 address.
+pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), or this machine needs it for a root, its own network or another one"
+
 priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     let rows: Vec<NetworkView> = []
+    let setups = all_setups(d.links, d.permits, n, d.hosts, [])
     for w in n.network_infos() {
         let allow = permit_of(d.permits, w.id)
         let v = NetworkView {
@@ -131,12 +135,14 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             v.netconf_revision = c.revision
             v.members = c.members.len()
             for m in c.members { if m.key == n.identity.public { v.bridge = m.bridge } }
-            // What the interface has, not all that the network would like to set.
-            let s = link_setup(c, allow, n.identity.public, [])
-            if s.v4 != 0 { v.assigned_addresses.push("${v4_text(s.v4)}/${s.v4_prefix}") }
-            v.assigned_addresses.push("${ip_text(w.id.v6(n.address()))}/48")
-            v.routes = route_views(s.routes)
             v.dns = dns_view(c.dns)
+            // What the interface has, not all that the network would like to set.
+            if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
+                if setups[k].1.v4 != 0 { v.assigned_addresses.push("${v4_text(setups[k].1.v4)}/${c.v4_prefix}") }
+                v.routes = route_views(setups[k].1.routes)
+                if setups[k].1.withheld && v.port_error.is_empty() { v.port_error = WITHHELD }
+            }
+            v.assigned_addresses.push("${ip_text(w.id.v6(n.address()))}/48")
         }
         rows.push(move v)
     }
@@ -215,6 +221,10 @@ priv fn orbit_moon(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, now:
     // False when a version as new is in force already.
     if file is .Some(signed) { let _ = n.add_world(signed, now) }
     begin_orbit(mut n, id, from, now)
+    if n.world_infos().any({ w => w.kind is .Moon && w.id == id }) { return }
+    d.orbits.retain({ o => o.id != id.text() })
+    save_orbits(d.dir, d.orbits)?
+    fail Refusal { status: 409, message: "this node orbits as many moons as it can" }
 }
 
 priv fn leave_moon(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
@@ -299,6 +309,8 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .BadSettings => (400, "the network would break a limit")
         .TooManyRules => (400, "at most ${vein.MAX_RULES} rules")
         .Clash => (409, "it has the same key or MAC address as another member")
+        .BadRoute => (400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address")
+        .BadDns => (400, "name a domain, and 1 to 4 name servers that can exist")
     }
     Refusal { status, message }
 }
@@ -354,19 +366,22 @@ priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: v
 /// Applies POST /controller/network/ID.
 priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
     if b.subnet is .Some(_) { fail Refusal { status: 400, message: "the subnet of a network cannot be changed" } }
-    if b.name is .Some(name) { check_label(name)?; h.name = name.clone() }
-    if b.private is .Some(p) { h.open = !p }
+    if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
+    if b.private is .Some(p) { h.set_open(!p) }
     if b.rules is .Some(lines) {
-        h.rules = vein.l2.parse_rules(std.text.join(lines, "\n")) catch {
+        let rules = vein.l2.parse_rules(std.text.join(lines, "\n")) catch {
             vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
         }
-        if h.rules.len() > vein.MAX_RULES { fail host_refusal(.TooManyRules) }
+        h.set_rules(move rules, me, wall) catch { e => fail host_refusal(e) }
     }
-    if b.routes is .Some(rows) { h.routes = read_routes(rows)? }
-    if b.dns is .Some(row) { h.dns = read_dns(row)? }
-    h.publish(me, wall) catch { e => fail if b.routes is .Some(_) && e is .BadSettings {
-        Refusal { status: 400, message: "the network cannot have these routes: via must be a member's address or one in the subnet, and a target may not cover another member's address" }
-    } else { host_refusal(e) } }
+    if b.routes is .Some(rows) {
+        let routes = read_routes(rows)?
+        h.set_routes(move routes, me, wall) catch { e => fail host_refusal(e) }
+    }
+    if b.dns is .Some(row) {
+        let dns = read_dns(row)?
+        h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
+    }
 }
 
 /// Applies POST /controller/network/ID/member/ADDRESS.

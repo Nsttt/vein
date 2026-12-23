@@ -50,6 +50,9 @@ pub struct Desk {
     /// Configured roots whose address is not known yet, and where the others are.
     pub roots_unfound: u64
     pub root_places: Vec<vein.Endpoint>
+    /// Addresses no network may take: this machine's own, and the roots.
+    pub hosts: Vec<[u8; 16]>
+    priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
     priv next_mend: u64
@@ -60,7 +63,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], hosts: [], local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -93,6 +96,12 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
         if o[0] != 127 && !ours.contains(a.addr) && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
     }
     list
+}
+
+/// Notes this machine's addresses, for peers and for what networks may take.
+priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) needs { std.sys.Net } {
+    d.local = local_endpoints(n, d.port, advertise)
+    n.set_local(d.local.clone())
 }
 
 /// Runs until a signal asks it to stop. Returns the exit status.
@@ -154,7 +163,7 @@ priv fn serve(o: Options) needs { Native }
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
     d.orbits = move orbits
-    n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
+    look_around(mut d, mut n, o.advertise)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
@@ -174,9 +183,9 @@ priv fn serve(o: Options) needs { Native }
             if ask_signals && (try std.sys.Signals.try_recv(signals)) is .Ok(.Some(_)) { log("stopping"); return }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
-                n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
+                look_around(mut d, mut n, o.advertise)
                 // The way out may have changed with the network the machine is on.
-                for i in 0..ports.len_linear() { if !ports[i].setup.underlay.is_empty() { ports[i].ready = false } }
+                for i in 0..ports.len_linear() { if !ports[i].setup.outside.is_empty() { ports[i].ready = false } }
             }
             if deaf_until != 0 && now.mono >= deaf_until {
                 deaf_until = 0
@@ -187,6 +196,9 @@ priv fn serve(o: Options) needs { Native }
             finder.tick(mut n, now)
             d.roots_unfound = finder.unfound()
             d.root_places = finder.places()
+            d.hosts = [e.ip for e in d.local]
+            for e in d.root_places { d.hosts.push(e.ip) }
+            for w in n.world_infos() { for r in w.roots { for e in r.endpoints { d.hosts.push(e.ip) } } }
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, mut poll, now.mono) }
             n.tick(now, mut out)
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
@@ -219,32 +231,6 @@ priv fn serve(o: Options) needs { Native }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
-    }
-}
-
-/// The two sockets of a node: UDP for peers, and TCP on the same port for programs on this machine.
-priv linear struct Doors {
-    udp: Udp
-    api: std.os.Fd
-}
-
-priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpError } {
-    let tries: u64 = 0
-    loop {
-        let udp = Udp.open(port)?
-        let at = udp.local_port()
-        let got = try {
-            let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { backlog: MAX_CLIENTS.to_i32() })?
-            errdefer std.sys.Net.close_quiet(move fd)
-            std.sys.Net.set_nonblocking(fd, true)?
-            fd
-        }
-        let problem: str = if got is .Err(e) { "${e.kind}" } else { "" }
-        if move got is .Ok(api) { return Doors { udp: move udp, api: move api } }
-        Udp.close(move udp)
-        // The system picked a port, and somebody has the other half of it.
-        if port == 0 && tries < 20 { tries += 1; continue }
-        fail StateError { message: "TCP port $at on 127.0.0.1: $problem" }
     }
 }
 
@@ -287,6 +273,8 @@ priv fn act(
             .NetworkUp(id) => {
                 raise(mut d, n, id, mut ports, mut poll)
                 store_joined(d, n, id)
+                // The networks joined after it may have to make room.
+                d.next_mend = 0
             }
             .NetworkDown(id) => {
                 log("network $id is down")
@@ -325,17 +313,13 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
     }
 }
 
-/// Tries again what failed before: interfaces that are missing or half set up, and saves.
+/// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
+/// interface depends on beside its own network: the others, the roots and the peers.
 priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
     needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
-    for w in n.network_infos() {
-        let fine = false
-        for p in ports { if p.net == w.number && p.ready { fine = true } }
-        // The addresses to keep out of its way change all the time.
-        if w.up && (!fine || permit_of(d.permits, w.id).default) { raise(mut d, n, w.id, mut ports, mut poll) }
-    }
+    for l in d.links.clone() { raise(mut d, n, l.net, mut ports, mut poll) }
 }
 
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never
@@ -383,7 +367,9 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
         let at: Option<u64> = .None
         for i in 0..ports.len_linear() { if ports[i].id == id { at = .Some(i) } }
         let .Some(c) = n.config(w.number) else { return }
-        let setup = link_setup(c, permit_of(d.permits, id), n.identity.public, outside(d, n))
+        let setups = all_setups(d.links, d.permits, n, d.hosts, if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] })
+        let .Some(k) = setups.find_index({ s => s.0 == id }) else { return }
+        let setup = setups[k].1.clone()
         if at is .Some(i) && ports[i].ready && ports[i].setup == setup { return }
         // A repeat that only refreshes host routes is no news.
         let news = if at is .Some(i) { !same_link(ports[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
@@ -404,10 +390,10 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
             let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
             ports[at ?? 0].tap.configure(LinkConfig {
                 mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
-                routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.underlay.clone(),
+                routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(),
             })?
             note_problem(mut d, id, "")
-            if news { log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}") }
+            if news { log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}${if setup.withheld { ": $WITHHELD" } else { "" }}") }
             if at is .Some(i) { ports[i].setup = move setup; ports[i].ready = true }
         } catch { e => note_problem(mut d, id, e.message()) }
         return
@@ -415,7 +401,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
 }
 
 /// Whether two setups differ at most in the addresses to keep outside.
-priv fn same_link(a: LinkSetup, b: LinkSetup) -> bool { a == LinkSetup { underlay: a.underlay.clone(), ..b.clone() } }
+priv fn same_link(a: LinkSetup, b: LinkSetup) -> bool { a == LinkSetup { outside: a.outside.clone(), ..b.clone() } }
 
 priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
     for i in 0..ports.len_linear() {
@@ -427,6 +413,32 @@ priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) ne
             Tap.close(move tap)
         }
         return
+    }
+}
+
+/// The two sockets of a node: UDP for peers, and TCP on the same port for programs on this machine.
+priv linear struct Doors {
+    udp: Udp
+    api: std.os.Fd
+}
+
+priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpError } {
+    let tries: u64 = 0
+    loop {
+        let udp = Udp.open(port)?
+        let at = udp.local_port()
+        let got = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { backlog: MAX_CLIENTS.to_i32() })?
+            errdefer std.sys.Net.close_quiet(move fd)
+            std.sys.Net.set_nonblocking(fd, true)?
+            fd
+        }
+        let problem: str = if got is .Err(e) { "${e.kind}" } else { "" }
+        if move got is .Ok(api) { return Doors { udp: move udp, api: move api } }
+        Udp.close(move udp)
+        // The system picked a port, and somebody has the other half of it.
+        if port == 0 && tries < 20 { tries += 1; continue }
+        fail StateError { message: "TCP port $at on 127.0.0.1: $problem" }
     }
 }
 

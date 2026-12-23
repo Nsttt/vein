@@ -142,7 +142,7 @@ priv fn peers_text(peers: Vec<PeerView>) -> str {
 /// What a network's status means, and what to do about it.
 priv fn status_words(n: NetworkView) -> str {
     match n.status {
-        "OK" => "ok"
+        "OK" => if n.port_error.is_empty() { "ok" } else { "ok, but ${shown_line(n.port_error)}" }
         "AUTHORIZATION_PENDING" => "waiting for authorization"
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
