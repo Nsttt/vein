@@ -1,0 +1,145 @@
+/// The machine's own network, as the system describes it: the subnets it is on, its gateways and its name servers.
+/// No network it joins may take those. Our own interfaces are left out, and so are addresses that every rule refuses
+/// anyway, such as link-local ones.
+///
+/// The node asks every half minute, so everything here comes from tables that answer at once.
+namespace veind
+
+/// Most gateways we keep. Only a router on the internet has more.
+priv const MAX_GATEWAYS: u64 = 64
+/// The most we read of one of the kernel's text files.
+priv const MAX_TABLE: u64 = 1_048_576
+
+/// Whether a network could be given a range with `ip` in it at all.
+priv fn is_plain(ip: [u8; 16]) -> bool {
+    if is_mapped(ip) { return ip[12] != 0 && ip[12] != 127 && ip[12] < 224 && !(ip[12] == 169 && ip[13] == 254) }
+    ip[0] & 0xe0 == 0x20 || ip[0] & 0xfe == 0xfc
+}
+
+/// Notes the subnet of address `ip`. One without a subnet is a machine of its own.
+priv fn add_link(mut u: vein.Underlay, ip: [u8; 16], prefix: u8) {
+    if !is_plain(ip) || prefix <= (if is_mapped(ip) { 96u8 } else { 0u8 }) || prefix > 128 { return }
+    let link = vein.Cidr { ip: network_of(ip, prefix), prefix }
+    if !u.links.contains(link) { u.links.push(link) }
+}
+
+/// Notes a gateway, unless it is in a subnet we have.
+priv fn add_gateway(mut u: vein.Underlay, ip: [u8; 16]) {
+    if is_plain(ip) && u.hosts.len() < MAX_GATEWAYS && !u.hosts.contains(ip) && !u.links.any({ l => l.contains(ip) }) { u.hosts.push(ip) }
+}
+
+priv fn add_name_server(mut u: vein.Underlay, text: str) {
+    // An IPv6 address may name its interface.
+    let end = text.find("%") ?? text.len()
+    if endpoint_of(text[0..end], 0) is .Some(e) && is_plain(e.ip) && !u.names.contains(e.ip) { u.names.push(e.ip) }
+}
+
+/// What is around this machine now.
+pub fn look_outside() -> vein.Underlay needs { Native } {
+    match std.os.target() {
+        .Linux => {
+            let own: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
+            let u = linux_lan(table_text("/proc/net/route"), table_text("/proc/net/ipv6_route"), table_text("/proc/net/if_inet6"), [mapped_bits(a.bits()) for a in own])
+            read_resolv_conf(table_text("/etc/resolv.conf"), mut u)
+            // Where systemd-resolved lists the servers that it asks itself.
+            read_resolv_conf(table_text("/run/systemd/resolve/resolv.conf"), mut u)
+            u
+        }
+        .MacOs => {
+            let u = mac_lan(read_links(kernel_table(3)), read_routes(kernel_table(1)))
+            read_resolv_conf(table_text("/etc/resolv.conf"), mut u)
+            u
+        }
+        .Windows => windows_lan()
+        .Wasm => vein.Underlay { hosts: [], links: [] }
+    }
+}
+
+/// The start of a text file, or nothing.
+priv fn table_text(path: str) -> str needs { std.os.Libc } {
+    let bytes: Vec<u8> = Vec.zeroed_u8(65_536)
+    let filled: u64 = 0
+    try {
+        let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK, 0)?
+        defer std.os.close_quiet(move fd)
+        while filled < MAX_TABLE {
+            if filled == bytes.len() { bytes.append_move(Vec.zeroed_u8(filled)) }
+            let got = std.os.read(fd, mut bytes.items.slice_mut(filled, bytes.len()))?
+            if got == 0 { break }
+            filled += got
+        }
+    } catch { std.os.Errno { .. } => {} }
+    std.bytes.to_str(bytes.view_of()[..filled]) ?? ""
+}
+
+/// The words of a line.
+priv fn words_of(line: str) -> Vec<str> {
+    let words: Vec<str> = []
+    for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    words
+}
+
+/// 4 or 16 bytes in hex. The kernel prints an IPv4 address as a number, which turns its bytes around.
+priv fn table_ip(text: str) -> Option<[u8; 16]> {
+    let b: Vec<u8> = std.enc.hex_decode_vec(text) ?? []
+    if b.len() == 4 { return .Some(mac_mapped(b[3], b[2], b[1], b[0])) }
+    if b.len() != 16 { return .None }
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = b[i] }
+    .Some(ip)
+}
+
+/// Reads /proc/net/route, /proc/net/ipv6_route and /proc/net/if_inet6. The first of them does not say which routes
+/// are subnets: those are the ones without a gateway that have an address in them that this machine has, one of `own`.
+priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein.Underlay {
+    let u = vein.Underlay { hosts: [], links: [] }
+    let gateways: Vec<[u8; 16]> = []
+    let near: Vec<vein.Cidr> = []
+    let inner: Vec<vein.Cidr> = []
+    for line in four.lines() {
+        // Interface, target, gateway, flags, three counters, mask. Flag 1 is up, 2 a gateway and 0x200 a refusal.
+        let w = words_of(line)
+        if w.len() < 8 || w[3].len() != 4 { continue }
+        let (.Some(to), .Some(via), .Some(mask)) = (table_ip(w[1]), table_ip(w[2]), table_ip(w[7])) else { continue }
+        let flags: Vec<u8> = std.enc.hex_decode_vec(w[3]) ?? []
+        if flags.len() != 2 || flags[1] & 1 == 0 || flags[0] & 2 != 0 { continue }
+        if flags[1] & 2 != 0 { if !is_link_name(w[0]) { gateways.push(via) }; continue }
+        let prefix: u8 = 96
+        for i in 12..16u64 { prefix += mask[i].popcount() }
+        if is_link_name(w[0]) { inner.push(vein.Cidr { ip: to, prefix }) } else { near.push(vein.Cidr { ip: to, prefix }) }
+    }
+    // An address that one of our networks gave us says nothing about the others.
+    let outer = own.filter({ ip => !inner.any({ c => c.contains(ip) }) })
+    for c in near { if outer.any({ ip => c.contains(ip) }) { add_link(mut u, c.ip, c.prefix) } }
+    for line in six_own.lines() {
+        // Address, interface number, prefix, scope, flags, name.
+        let w = words_of(line)
+        if w.len() < 6 || is_link_name(w[5]) { continue }
+        let prefix: Vec<u8> = std.enc.hex_decode_vec(w[2]) ?? []
+        if table_ip(w[0]) is .Some(ip) && prefix.len() == 1 { add_link(mut u, ip, prefix[0]) }
+    }
+    for line in six.lines() {
+        // Target, prefix, source, prefix, gateway, metric, two counters, flags, interface.
+        let w = words_of(line)
+        if w.len() < 10 || is_link_name(w[9]) { continue }
+        if table_ip(w[4]) is .Some(via) { gateways.push(via) }
+    }
+    for via in gateways { add_gateway(mut u, via) }
+    u
+}
+
+priv fn read_resolv_conf(text: str, mut u: vein.Underlay) {
+    for line in text.lines() {
+        let w = words_of(line)
+        if w.len() >= 2 && w[0] == "nameserver" { add_name_server(mut u, w[1]) }
+    }
+}
+
+priv fn mac_lan(all: MacLinks, routes: Vec<MacRoute>) -> vein.Underlay {
+    let u = vein.Underlay { hosts: [], links: [] }
+    let ours: Vec<u16> = []
+    for l in all.links { if pair_of(l.name) is .Some(_) { ours.push(l.index) } }
+    for a in all.addresses { if !ours.contains(a.link) { add_link(mut u, a.ip, a.prefix) } }
+    for r in routes { if r.via is .Some(via) && !ours.contains(r.link) { add_gateway(mut u, via) } }
+    u
+}

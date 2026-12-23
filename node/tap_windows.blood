@@ -196,6 +196,8 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn free_table(table: Option<WinAt>) = "FreeMibTable";
     @target(os: "windows")
+    fn network_params(to: Option<WinAt>, mut room: u32) -> u32 = "GetNetworkParams";
+    @target(os: "windows")
     fn read_addresses(@ptr mut to: [WinAddress], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
     @target(os: "windows")
     fn read_routes(@ptr mut to: [WinRoute], from: Option<WinAt>, len: u64) = "RtlMoveMemory";

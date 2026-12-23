@@ -231,3 +231,19 @@ test "whatever a controller lists, some addresses stay out of reach" {
         prefix > 128 || raw.contains(near) && raw.contains(u.hosts[0]) == holds(raw, u.hosts[0])
     }
 }
+
+test "a network answers no names it was not asked to" {
+    let u = home()
+    u.names = [range("10.60.0.53").ip, range("9.9.9.9").ip]
+    let some = Allow { global: true }
+    for (text, stands) in [("10.60.0.53/32", false), ("10.60.0.0/16", false), ("10.61.0.0/16", true), ("9.9.9.0/24", false), ("9.9.8.0/24", true)] {
+        let c = routed([IpRoute { target: range(text), via: .None }])
+        assert (safe_routes(c, some, me(), u).len() == 1) == stands
+        // With DNS allowed, the machine's name server may be one inside the network.
+        assert safe_routes(c, Allow { dns: true, ..some }, me(), u).len() == 1
+    }
+    let c = routed([IpRoute { target: range("0.0.0.0/0"), via: .Some(range("10.7.0.2").ip) }])
+    assert safe_routes(c, Allow { default: true }, me(), u).len() == 2
+    c.v4_net = std.bytes.load_u32_be(range("10.60.0.0").ip, 12)
+    assert !safe_subnet(c, some, u) && safe_subnet(c, Allow { dns: true, ..some }, u)
+}

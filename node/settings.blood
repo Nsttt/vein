@@ -85,13 +85,14 @@ pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, machine: ve
     s
 }
 
-/// What no network may take from this machine: its own addresses `own`, the /24 around each, and the roots. The system
-/// does not tell us in one way how large its subnets are, or where its router and name server are. In most they are
-/// in that /24.
-pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>) -> vein.Underlay {
-    let u = vein.Underlay { hosts: [e.ip for e in own], links: [] }
+/// What no network may take from this machine: its own addresses `own`, the roots, and what [[look_outside]] found. An
+/// address whose subnet the system does not tell gets the /24 around it, since most routers are in there.
+pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>, around: vein.Underlay) -> vein.Underlay {
+    let u = around.clone()
+    for e in own { u.hosts.push(e.ip) }
     for r in roots { u.hosts.push(r.ip) }
     for e in own {
+        if around.links.any({ l => l.contains(e.ip) }) { continue }
         let around = e.ip
         around[15] = 0
         if e.is_v4() { u.links.push(vein.Cidr { ip: around, prefix: 120 }) }

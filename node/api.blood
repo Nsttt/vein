@@ -105,7 +105,7 @@ priv fn peer_views(n: vein.Node, now: vein.Now) -> Vec<PeerView> {
 // ---- Networks ----
 
 /// Why a network that is up gives this machine no IPv4 address.
-pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), or this machine needs it for a root, its own network or another one"
+pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), has the name server of this machine in it (see allowDNS), or this machine needs it for a root, its own network or another one"
 
 priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     let rows: Vec<NetworkView> = []
