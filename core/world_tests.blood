@@ -461,10 +461,11 @@ test "a cookie is used at the endpoint that asked for it" {
     let r = wide_rig(1, 1)
     let w = World {
         kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
-        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [rig_endpoint(2), Endpoint.v4(198, 51, 100, 88, 1)] }]
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [Endpoint.v4(198, 51, 100, 88, 1), rig_endpoint(2)] }]
     }
     assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, w.sign([51; 32])?)
-    for _k in 0..3u64 {
+    // A second for the dead endpoint, a third of one for jitter, and then no more waiting.
+    for _k in 0..18u64 {
         // Node 2 is under load, so it wants a cookie before it answers.
         r.nodes[2].second = (r.now.mono + 100 * MILLI) / SECOND
         r.nodes[2].handshakes = 1000
@@ -492,12 +493,12 @@ test "a root is not looked for inside our own network" {
     let inside = Endpoint.v4(10, 77, 0, 9, 9797)
     let w = World {
         kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
-        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [inside, Endpoint.v4(198, 51, 100, 88, 1), rig_endpoint(2)] }]
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [inside, Endpoint.v4(198, 51, 100, 88, 1), Endpoint { port: 1, ..inside }, rig_endpoint(2)] }]
     }
     assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, w.sign([51; 32])?)
     r.log = true
     pass(mut r, 10 * SECOND, [0, 1, 2])
-    assert !r.sent.any({ p => p.to == inside })
+    assert !r.sent.any({ p => p.to.ip == inside.ip })
     assert r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].home == .Some(rig_endpoint(2))
 }
 
@@ -556,6 +557,7 @@ priv fn check_roles(r: Rig, i: u64) needs { std.test.Asserts } {
         if j == i { assert peer_no(r, i, i) == NONE; continue }
         let key = r.nodes[j].identity.public
         // Node 0 is everyone's root by hand.
+        for p in r.nodes[i].peers { if p.live && !p.root { assert !p.planet && !p.moon && p.homes.is_empty() } }
         assert is_root_to(r, i, j) == (j == 0 || infos.any({ w => w.roots.any({ k => k.key == key }) }))
     }
 }

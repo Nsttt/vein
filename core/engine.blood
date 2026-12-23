@@ -237,6 +237,8 @@ priv struct Peer {
     home: Option<Endpoint> = .None
     /// Where the last handshake to a root with several endpoints went.
     trying: Option<Endpoint> = .None
+    /// It got a cookie in answer.
+    cookied: bool = false
     /// When we last sent WORLDS, or 0.
     worlds_sent: u64 = 0
     /// When the credit for checking worlds it sends is whole again.
@@ -787,14 +789,14 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].backoff_until > now.mono || n.peers[at].yield_until > now.mono { return }
     // 0 stands for "try again now", also on a machine whose clock has only just started.
-    let retry_now = n.peers[at].pending != NONE && n.peers[at].pending_sent == 0
     // Each endpoint of a root gets a second, so a dead one costs little.
     let wait = if n.peers[at].homes.len() * 2 > n.peers[at].tries { SECOND } else { patience(n.peers[at].tries) }
-    if n.peers[at].pending != NONE && !retry_now && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
+    if n.peers[at].pending != NONE && n.peers[at].pending_sent != 0 && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
     // Trouble of a minute ago says nothing about now.
     if n.peers[at].pending_sent + 60 * SECOND < now.mono { n.peers[at].tries = 0 }
     // A cookie is good for the endpoint that asked for it.
-    if !retry_now { next_home(mut n, i) }
+    if !n.peers[at].cookied { next_home(mut n, i) }
+    n.peers[at].cookied = false
     let .Some(route) = handshake_route(n, i, now.mono) else { return }
     free_slot(mut n, n.peers[at].pending)
     n.peers[at].pending = NONE
@@ -1037,6 +1039,7 @@ priv fn on_cookie(mut n: Node, packet: [u8], now: Now) {
     if (try n.peers[at].jar.accept(packet, now.mono)) is .Ok {
         // Try again at once, now with a cookie.
         n.peers[at].pending_sent = 0
+        n.peers[at].cookied = true
     }
 }
 
@@ -1138,10 +1141,6 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         }
         .ProbeAck { txid, seen } => on_probe_ack(mut n, i, txid, seen, now, mut out)
         .Endpoints { raw } => {
-            // A root does not probe, but a member that does not know it as a root can still come to it directly.
-            if n.is_root && n.peers[at].shared && !n.peers[at].root && n.peers[at].endpoints_sent + 2 * SECOND < now.mono {
-                offer_endpoints(mut n, i, now, mut out)
-            }
             if !punches(n, i) { return }
             let before = std.mem.take(mut n.peers[at].candidates)
             for k in 0..MAX_CANDIDATES {

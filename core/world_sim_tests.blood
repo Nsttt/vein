@@ -106,6 +106,17 @@ test "a seed is asked until it has the moon, also across a restart" {
     }
 }
 
+test "a seed that serves another moon is asked again after it restarts" {
+    let s = sky(11, 2)
+    // Named after the spare, but started from the moon's root, which answers strangers already.
+    for m in s.l.members.clone() { s.l.w.orbit(m, s.spare, s.moon, false) }
+    s.l.w.run(125 * vein.SECOND)
+    s.l.w.reboot(s.moon)
+    let _ = s.l.w.give_world(s.moon, s.l.w.sign_world(.Moon, s.spare, 1, [s.moon, s.spare], MOON_KEY))
+    s.l.w.run(45 * vein.SECOND)
+    for m in s.l.members { assert !s.l.w.hosts[m.to_u64()].node.world_infos().any({ o => o.waiting }) && role_at(s, m, s.moon) == .Some(.Moon) }
+}
+
 test "a moon gets a new root and everyone picks it up without being told" {
     let s = sky(3, 3)
     s.l.w.orbit(s.spare, s.moon, s.moon, false)

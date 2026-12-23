@@ -215,7 +215,7 @@ mutant('E58', 'engine', 'keep cards only while we are a root',
        '                if n.peers[at].public == .Some(public) {',
        '                if n.is_root && n.peers[at].public == .Some(public) {')
 mutant('E59', 'engine', 'take a cookie to the next endpoint of the root',
-       '    if !retry_now { next_home(mut n, i) }\n',
+       '    if !n.peers[at].cookied { next_home(mut n, i) }\n',
        '    next_home(mut n, i)\n')
 mutant('E60', 'engine', 'let a world name its roots for good',
        '                name_peer(mut n, i, key, false)\n                n.peers[i.to_u64()].root = true\n',
@@ -229,10 +229,7 @@ mutant('E62', 'engine', 'never notice that a seed has restarted',
 mutant('E63', 'engine', 'let another planet replace the one we have',
        '        if !replaces(n.orbits[k].world[0], signed) { return false }\n',
        '        if w.kind is .Moon && !replaces(n.orbits[k].world[0], signed) { return false }\n')
-mutant('E64', 'engine', 'a root ignores members that look for a direct path to it',
-       'if n.is_root && n.peers[at].shared && !n.peers[at].root && n.peers[at].endpoints_sent',
-       'if false && n.peers[at].endpoints_sent')
-mutant('E65', 'engine', 'keep paths found before a peer became a root, or was one',
+mutant('E64', 'engine', 'keep paths found before a peer became a root, or was one',
        '        if n.peers[i].root != was_root { change_role(mut n, i) }\n',
        '')
 # ---- world ----
