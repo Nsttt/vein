@@ -1,0 +1,339 @@
+#!/usr/bin/python3 -I
+"""The app in the tray: whether this machine is connected, and joining and leaving networks. docs/APP.md says what it does.
+
+    vein-app              opens the window
+    vein-app --at-login   only shows the icon, and ends if this user may not use Vein"""
+
+import os
+import sys
+import textwrap
+import urllib.parse
+
+# Its own files are beside it, and nothing of the user is in the way: see -I above.
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+
+try:
+    import gi
+
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+except (ImportError, ValueError) as e:
+    sys.exit(f"vein-app: this needs Python with GObject and GTK 4: {e}")
+
+try:
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLibUnix
+
+    on_signal = GLibUnix.signal_add
+except (ImportError, ValueError, AttributeError):
+    # Where it was before PyGObject 3.52.
+    on_signal = GLib.unix_signal_add
+
+import windows
+from node import Node, clean, program_path
+from tray import Item, Tray
+
+NAME = windows.NAME
+SUGGESTED_PAGE = "http://localhost:9798"
+
+
+def page_problem(text):
+    """What is wrong with `text` as the address of a page, or None."""
+    try:
+        read = urllib.parse.urlsplit(text)
+        good = read.scheme in ("http", "https") and read.hostname and (read.port is None or read.port > 0)
+    except ValueError:
+        good = False
+    if good and not any(c.isspace() or not c.isprintable() for c in text):
+        return None
+    return f"An address starts with http:// or https://, such as {SUGGESTED_PAGE}"
+
+
+def lines(text):
+    """`text` in pieces that fit into a menu, which does not break lines."""
+    return textwrap.wrap(text, 58)
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=NAME, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.node = Node(program_path(HERE), self.node_changed)
+        self.tray = None
+        self.main = None
+        # Nobody has asked for a window, so nobody hears from us unless they may use Vein.
+        self.quiet = False
+        self.token = None
+        self.page_file = os.path.join(GLib.get_user_config_dir(), "vein-app", "page")
+        self.page = self.load_page()
+
+    # Its life. It runs without a window, so it holds itself.
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()
+        windows.follow_colours()
+        # Beside the files of the app only where nobody has installed them.
+        if os.path.isdir(os.path.join(HERE, "icons")):
+            Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(os.path.join(HERE, "icons"))
+        for name, action, keys in (("quit", self.quit, "<Control>q"), ("close", self.close_window, "<Control>w")):
+            a = Gio.SimpleAction.new(name, None)
+            a.connect("activate", lambda *_, action=action: action())
+            self.add_action(a)
+            self.set_accels_for_action(f"app.{name}", [keys])
+        for signal in (1, 2, 15):
+            on_signal(GLib.PRIORITY_DEFAULT, signal, self.quit)
+        self.connect("window-removed", lambda *_: GLib.idle_add(self.window_gone))
+        self.node.watch(True)
+
+    def do_command_line(self, line):
+        by_hand = "--at-login" not in line.get_arguments()
+        if by_hand:
+            self.quiet = False
+            self.show_main()
+        elif not line.get_is_remote():
+            self.quiet = True
+        return 0
+
+    def do_shutdown(self):
+        self.node.watch(False)
+        Gtk.Application.do_shutdown(self)
+
+    def close_window(self):
+        if self.get_active_window():
+            self.get_active_window().close()
+
+    @property
+    def seen(self):
+        return bool(self.get_windows() or (self.tray and self.tray.shown))
+
+    def tray_changed(self):
+        # Without a tray it waits for one, and leaves the node alone until then. A panel that restarts brings one back.
+        self.node.watch(self.seen)
+
+    def window_gone(self):
+        if self.main not in self.get_windows():
+            self.main = None
+        # There would be no way back to it.
+        if not self.seen:
+            self.quit()
+
+    def show(self, window):
+        """Brings `window` to the front. On Wayland that takes the token that the click in the tray came with."""
+        if self.token:
+            window.set_startup_id(self.token)
+            self.token = None
+        window.present()
+
+    def show_main(self):
+        if not self.main:
+            self.main = windows.Main(self)
+            self.main.update(self.node.state, self.icon())
+        self.node.watch(True)
+        self.show(self.main)
+
+    # What the node says.
+
+    def node_changed(self, state):
+        if self.quiet and state.state == "denied":
+            self.quit()
+            return
+        self.quiet = False
+        if not self.tray and self.get_dbus_connection():
+            own = os.path.join(HERE, "icons")
+            self.tray = Tray(self.get_dbus_connection(), own if os.path.isdir(own) else "", self.tray_changed, self.show_main, self.take_token)
+            # By then it knows whether there is a tray.
+            GLib.timeout_add_seconds(5, self.tray_changed)
+        if self.tray:
+            count = state.waiting
+            more = "" if state.look != "attention" else "There is a problem" if not count else "One network needs attention" if count == 1 else f"{count} networks need attention"
+            self.tray.update(self.icon(), state.line, more, self.menu(state))
+        if self.main:
+            self.main.update(state, self.icon())
+
+    def icon(self):
+        look = self.node.state.look if self.node.state else "off"
+        return NAME if look == "on" else f"{NAME}-{look}"
+
+    def take_token(self, token):
+        self.token = token
+
+    def menu(self, state):
+        items = [Item("state", state.line, self.show_main)]
+        for i, text in enumerate([state.help, *state.problems]):
+            items += [Item(f"help {i} {j}", part) for j, part in enumerate(lines(text))]
+        items.append(Item("line 1"))
+        for n in state.networks:
+            shown = n.addresses[0] if n.state == "ok" and n.addresses else n.line
+            items.append(Item(f"network {n.id}", f"{n.name}: {shown}", children=tuple(self.network_menu(n))))
+        if state.networks:
+            items.append(Item("line 2"))
+        items.append(Item("join", "Join a network…", self.join))
+        if state.address:
+            items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy("The address of this machine", state.address)))
+        items.append(Item("page", "Open the page of your networks", self.open_page))
+        if self.page:
+            items.append(Item("change page", "Change the address of the page…", lambda: self.ask_page(False)))
+        return [*items, Item("line 3"), Item("quit", "Quit", self.quit)]
+
+    def network_menu(self, n):
+        yield Item(f"{n.id} state", n.line)
+        for i, part in enumerate(lines(n.help)):
+            yield Item(f"{n.id} help {i}", part)
+        yield Item(f"{n.id} line 1")
+        for a in n.addresses:
+            yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(f"This machine in {n.name}", a))
+        if n.addresses:
+            yield Item(f"{n.id} line 2")
+        for setting, text in windows.SETTINGS:
+            on = n.settings[setting]
+            # The number of the entry says which way it goes, so a second click on an old menu does not turn it back.
+            yield Item(f"{n.id} {setting} {on}", text, lambda setting=setting, on=on: self.change(n, setting, not on), checked=on)
+        yield Item(f"{n.id} line 3")
+        yield Item(f"{n.id} leave", "Leave…", lambda: self.leave(n))
+
+    # What it does.
+
+    def join(self):
+        for w in self.get_windows():
+            if isinstance(w, windows.Join):
+                self.show(w)
+                return
+        self.show(windows.Join(self, self.do_join))
+
+    def do_join(self, window):
+        text = window.text
+        # What starts like that would be an option of `vein`.
+        if not text or text.startswith("-"):
+            window.failed("Paste an invite, which starts with vein1/, or the ID of a network." if not text else "This is neither an invite nor the ID of a network.")
+            return
+        window.busy("Joining…")
+
+        def joined(why):
+            if why:
+                self.tell_in(window, "This did not work", why)
+                return
+            # It shows what to do next, which is to wait for approval in most networks.
+            self.show_main()
+            window.close()
+
+        self.node.run(["join", text], joined)
+
+    def tell_in(self, window, title, why):
+        """Says what went wrong in `window`, or in one of its own if that is closed."""
+        if window in self.get_windows():
+            window.failed(why)
+        else:
+            self.tell(title, why)
+
+    def tell(self, title, text):
+        self.show(windows.Dialog(self, title, text, "Close", None))
+
+    def ask(self, *question, **more):
+        window = windows.Dialog(self, *question, **more)
+        if self.main and self.main.is_active():
+            window.set_transient_for(self.main)
+            window.set_modal(True)
+        self.show(window)
+
+    def change(self, network, setting, on, undo=lambda: None):
+        """Changes one of the four settings. `undo` puts back a mark that was set already."""
+        def ended(why):
+            if why:
+                undo()
+                self.tell("This did not work", why)
+
+        def go(window=None):
+            if window:
+                window.close()
+            self.node.run(["set", network.id, f"{setting}={int(on)}"], ended)
+
+        if on and setting in windows.RISKS:
+            question, meaning, confirm = windows.RISKS[setting]
+            self.ask(question.format(network.name), f"{meaning} {windows.EVERYBODY}", confirm, go, refused=undo)
+        else:
+            go()
+
+    def leave(self, network):
+        def go(window):
+            window.busy("Leaving…")
+            self.node.run(["leave", network.id], lambda why: self.tell_in(window, "This did not work", why) if why else window.close())
+
+        text = f"This machine, and everybody who uses it, is then no longer on this network. To come back, join again with an invite or with its ID: {network.id}"
+        self.ask(f"Leave “{network.name}”?", text, "Leave", go, style="destructive-action")
+
+    def copy(self, title, text):
+        """Copies `text` for an entry in the tray."""
+        display = Gdk.Display.get_default()
+        if display.__gtype__.name == "GdkWaylandDisplay":
+            self.show(windows.Address(self, title, text))
+        else:
+            display.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(text))
+
+    # The page of the container.
+
+    def load_page(self):
+        try:
+            with open(self.page_file, encoding="utf-8") as f:
+                text = f.read(4096).strip()
+        except (OSError, ValueError):
+            return ""
+        return "" if page_problem(text) else text
+
+    def ask_page(self, then_open):
+        def save(window):
+            text = window.field.get_text().strip()
+            why = page_problem(text)
+            if not why:
+                try:
+                    os.makedirs(os.path.dirname(self.page_file), exist_ok=True)
+                    with open(self.page_file, "w", encoding="utf-8") as f:
+                        f.write(text + "\n")
+                except OSError as e:
+                    why = f"Cannot keep it: {e.strerror}"
+            if why:
+                window.failed(why)
+                return
+            self.page = text
+            if self.node.state:
+                self.node_changed(self.node.state)
+            window.close()
+            if then_open:
+                self.open_page()
+
+        self.show(windows.Page(self, self.page or SUGGESTED_PAGE, "Open" if then_open else "Save", save))
+
+    def open_page(self):
+        if not self.page:
+            self.ask_page(True)
+            return
+        context = Gdk.Display.get_default().get_app_launch_context()
+        if self.token:
+            context.setenv("XDG_ACTIVATION_TOKEN", self.token)
+            self.token = None
+
+        def opened(_, result):
+            try:
+                Gio.AppInfo.launch_default_for_uri_finish(result)
+            except GLib.Error as e:
+                self.tell("The page did not open", clean(e.message))
+
+        Gio.AppInfo.launch_default_for_uri_async(self.page, context, None, opened)
+
+
+def main():
+    if sys.argv[1:] not in ([], ["--at-login"]):
+        print(__doc__)
+        return 0 if sys.argv[1:] in (["--help"], ["-h"]) else 2
+    # Gtk.init_check() is no answer: in Debian 12 it says yes all the same.
+    if not Gdk.Display.get_default():
+        print("vein-app: there is no desktop here. On a server, use the vein commands", file=sys.stderr)
+        return 1
+    GLib.set_prgname(NAME)
+    GLib.set_application_name("Vein")
+    return App().run(sys.argv)
+
+
+sys.exit(main())

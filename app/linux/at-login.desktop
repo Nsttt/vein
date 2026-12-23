@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vein
+Comment=Shows in the tray whether this machine is connected
+Exec=@BIN@/vein-app --at-login
+TryExec=@BIN@/vein-app
+Icon=vein.App
