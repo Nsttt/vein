@@ -125,6 +125,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.addButton(withTitle: yes)
         if let no { a.addButton(withTitle: no) }
         a.accessoryView = field
+        // Return in the field means the first button, whatever has the keyboard otherwise.
+        field?.target = a.buttons[0]
+        field?.action = #selector(NSButton.performClick(_:))
+        field?.cell?.sendsActionOnEndEditing = false
         a.window.initialFirstResponder = field
         a.window.collectionBehavior = .moveToActiveSpace
         present(a.window)

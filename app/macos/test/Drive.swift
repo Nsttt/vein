@@ -102,6 +102,7 @@ final class Drive {
         d["browsed"] = Self.browsed
         d["modal"] = NSApp.modalWindow != nil
         if let w = front() {
+            d["number"] = w.windowNumber
             d["window"] = ["title": w.title, "texts": all(NSTextField.self, in: w.contentView!).map(\.stringValue).filter { !$0.isEmpty },
                            "field": all(NSTextView.self, in: w.contentView!).first?.string ?? "", "focus": (w.firstResponder as? NSView)?.accessibilityLabel() ?? "",
                            "buttons": all(NSButton.self, in: w.contentView!).filter(\.isEnabled).map(\.title)]
