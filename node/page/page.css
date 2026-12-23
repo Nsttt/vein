@@ -279,9 +279,10 @@ button.place.mono { font: 400 0.9375rem/1.5 var(--code); }
 button.place:hover { border-color: var(--edge); background: var(--sheet); cursor: text; }
 input.place:not([type=checkbox]) { width: calc(100% + 0.5rem); margin-left: -0.5rem; min-height: 1.875rem; padding: 0 calc(0.5rem - 1px); }
 input.place.mono:not([type=checkbox]) { font-size: 0.9375rem; }
-/* The names need the room more. "More" has the address too. */
+/* The names need the room more. "More" has the address too. The column stays, without a width, because an open row spans it. */
 @container (max-width: 62rem) {
-  .people th:nth-child(5), .people .m-at { display: none; }
+  .people th:nth-child(5), .people .m-at { width: 0; padding: 0; overflow: hidden; visibility: hidden; }
+  .people .m-at > * { display: none; }
 }
 
 /* The rules. The line height is a number of pixels because the mark of a bad line is placed by it. */
@@ -334,6 +335,7 @@ pre { margin: 0; padding: 0.75rem 1.125rem; background: var(--side); border-radi
   .people .m-name { grid-row: 1; grid-column: 1; }
   .people .m-how { grid-row: 2; grid-column: 1; }
   .people .m-ip { grid-row: 2; grid-column: 2; }
+  .people .m-at { display: none; }
   .people .m-id { grid-row: 3; grid-column: 1 / -1; color: var(--soft); }
   .nets td:nth-child(5) { display: grid; }
   .nets td[data-label] { grid-template-columns: 6.5rem minmax(0, 1fr); }

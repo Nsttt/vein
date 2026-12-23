@@ -185,6 +185,12 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.click("Bridge");
     await until("the bridge", () => m.activeBridge);
     await look(t, "console-more");
+    // An open row takes no width from the others, also where a column is hidden.
+    for (const width of [800, 1200, 1440]) {
+      await t.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      assert.equal(await t.eval("(() => { const end = e => e.getBoundingClientRect().right; return Math.round(end(document.querySelector('.people')) - end(document.querySelector('.people .act'))); })()"), 0, `the rows are as wide as the table at ${width}`);
+    }
+    await t.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     await t.click("More about storage");
   });
 
