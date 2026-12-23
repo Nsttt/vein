@@ -1,0 +1,325 @@
+/// The console without sockets: requests go in as text, and what it would do comes out.
+namespace veind
+
+/// Hashes that cost nothing, for users whose passwords are "NAME password".
+priv fn cheap_hash(password: str) -> PasswordHash fails { std.crypto.Argon2Error } {
+    PasswordHash { memory: 64, passes: 1, lanes: 1, salt: "30313233343536373839616263646566", hash: std.enc.hex_str(std.crypto.argon2id(password, b"0123456789abcdef", 64, 1, 1, 32)?) }
+}
+
+/// A console in `dir` with the admins ann and bob and the viewer vic.
+priv fn set_up(dir: str, conf: str) -> Front needs { Serving, WinSys } fails { StateError, BadText, std.sys.IoError, std.crypto.Argon2Error } {
+    open_console_dir(dir)?
+    std.sys.Fs.write(std.path.join(dir, "console.conf"), std.bytes.of_str(conf))?
+    std.sys.Fs.write(std.path.join(dir, "token"), std.bytes.of_str("0123456789abcdef-token\n"))?
+    for (name, role) in [("ann", UserRole.Admin), ("bob", UserRole.Admin), ("vic", UserRole.Viewer)] {
+        let _ = change_users(dir, .Add { name: name.clone(), role, password: cheap_hash("$name password")? })?
+    }
+    let f = Front.open(dir, "/nowhere", "")?
+    // The same names share a counter every time.
+    f.throttle = Throttle.new([7; 32])
+    f
+}
+
+priv const FROM_PAGE: str = "Sec-Fetch-Site: same-origin\r\n"
+
+/// What the console does with one request, up to the point where it waits for something.
+priv fn ask_front(mut f: Front, line: str, more: str, body: str, now: u64) -> Verdict needs { Serving } fails { Refusal } {
+    let h = read_head("$line HTTP/1.1\r\nHost: 127.0.0.1:9798\r\n${more}Content-Length: ${body.len()}\r\n\r\n")?
+    if f.greet(h, now) is .Some(reply) { return .Say { reply } }
+    f.serve(h, body, 1, now)
+}
+
+/// The same, with every hash made. A question to the node becomes status 299 with the question as the body.
+priv fn full_answer(mut f: Front, line: str, more: str, body: str, now: u64) -> ConsoleReply needs { Serving } fails { Refusal } {
+    let v = ask_front(mut f, line, more, body, now)?
+    if v is .Hash { job, errand } { v = f.hashed(errand, do_hash(job), "192.0.2.1", now) }
+    match v {
+        .Say { reply } => reply.clone()
+        .Ask { request, errand } => if errand is .Whoami { .. } { f.told(errand, .Some((200, "{}"))) } else { ConsoleReply { status: 299, body: request.view_of().to_vec() } }
+        .Hash { .. } => sorry(500, "hashes again")
+    }
+}
+
+priv fn said(r: ConsoleReply) -> str { "${r.status} ${std.bytes.to_str(r.body) ?? "?"}" }
+
+/// Logs in and answers the header that proves it.
+priv fn log_in(mut f: Front, name: str, now: u64) -> str needs { Serving } fails { Refusal, NotFound } {
+    let r = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"$name\",\"password\":\"$name password\"}", now)?
+    let at = r.more.find("vein-console=")?
+    "Cookie: ${r.more[at..at + 77]}\r\n$FROM_PAGE"
+}
+
+test "without a session there is a login page and nothing else" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        assert full_answer(mut f, "GET /", "", "", 1)?.more.starts_with("Location: /console/\r\n") && full_answer(mut f, "GET /console", "", "", 1)?.status == 302
+        for path in ["/console/", "/console/login", "/console/login?to=/a", "/console/page.js", "/console/page.css?1", "/console/icon.svg"] { assert full_answer(mut f, "GET $path", "", "", 1)?.status == 200 }
+        for path in ["/api/status", "/api/controller/network", "/console/session", "/console/user", "/console/user/ann", "/api/../console/user"] { assert full_answer(mut f, "GET $path", "", "", 1)?.status == 401 }
+        for line in ["POST /api/controller/network", "DELETE /console/user/bob", "POST /console/user/ann", "PUT /api/x", "POST /", "POST /console/"] { assert full_answer(mut f, line, FROM_PAGE, "{}", 1)?.status == 401 }
+        for path in ["/x", "/console/x", "/page.js", "/apix"] { assert full_answer(mut f, "GET $path", "", "", 1)?.status == 404 }
+        assert full_answer(mut f, "GET /console/login?to=//evil.example", "", "", 1)?.more.starts_with("Location: /console/login\r\n")
+        for cookie in ["", "vein-console=", "vein-console=0000000000000000000000000000000000000000000000000000000000000000"] { assert full_answer(mut f, "GET /console/session", "Cookie: $cookie\r\n", "", 1)?.status == 401 }
+    }
+}
+
+test "greet refuses strange names, other pages, odd methods and long bodies before it reads one" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let me = log_in(mut f, "ann", 1)?
+        for (text, status) in [("GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n", 403u16), ("GET /api/status HTTP/1.1\r\n\r\n", 400), ("POST /console/login HTTP/1.1\r\nHost: localhost\r\n\r\n", 403),
+            ("POST /console/login HTTP/1.1\r\nHost: localhost\r\nOrigin: http://evil.example\r\n\r\n", 403), ("POST /console/login HTTP/1.1\r\nHost: localhost\r\n${FROM_PAGE}Content-Length: 4097\r\n\r\n", 413),
+            ("OPTIONS /api/status HTTP/1.1\r\nHost: localhost\r\n\r\n", 405), ("GET / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\n", 400), ("POST /api/x HTTP/1.1\r\nHost: localhost\r\n${FROM_PAGE}Content-Length: 9\r\n\r\n", 401),
+            ("DELETE /console/user/bob HTTP/1.1\r\nHost: localhost\r\n${me.replace("Sec-Fetch-Site: same-origin", "Sec-Fetch-Site: same-site")}\r\n", 403)] {
+            assert f.greet(read_head(text)?, 2) is .Some(r) && r.status == status
+        }
+        assert f.greet(read_head("POST /api/x HTTP/1.1\r\nHost: localhost\r\n${me}Content-Length: 262144\r\n\r\n")?, 2) is .None
+    }
+}
+
+test "a login gives a session, and a logout takes it" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let r = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"vic password\"}", 1)?
+        assert said(r) == "200 {\"user\":\"vic\",\"role\":\"viewer\",\"node\":true,\"version\":\"$VERSION\"}" && r.more.contains("HttpOnly; SameSite=Strict\r\n")
+        let me = log_in(mut f, "ann", 1)?
+        assert said(full_answer(mut f, "GET /console/session", me, "", 2)?).starts_with("200 {\"user\":\"ann\",\"role\":\"admin\",\"node\":true")
+        // A new login of the same browser ends the session it had.
+        let again = log_in_with(mut f, "ann", me)?
+        assert full_answer(mut f, "GET /console/session", me, "", 2)?.status == 401 && full_answer(mut f, "GET /console/session", again, "", 2)?.status == 200
+        let out = full_answer(mut f, "POST /console/logout", again, "", 3)?
+        assert said(out) == "200 {\"result\":true}" && out.more.contains("vein-console=; Path=/; Max-Age=0")
+        assert full_answer(mut f, "GET /console/session", again, "", 3)?.status == 401 && full_answer(mut f, "POST /console/logout", FROM_PAGE, "", 3)?.status == 200
+    }
+}
+
+priv fn log_in_with(mut f: Front, name: str, more: str) -> str needs { Serving } fails { Refusal, NotFound } {
+    let r = full_answer(mut f, "POST /console/login", more, "{\"user\":\"$name\",\"password\":\"$name password\"}", 2)?
+    let at = r.more.find("vein-console=")?
+    "Cookie: ${r.more[at..at + 77]}\r\n$FROM_PAGE"
+}
+
+test "a wrong login says nothing about why, and soon has to wait" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        for body in ["", "{", "[]", "{\"user\":\"ann\"}", "{\"user\":1,\"password\":\"x\"}", "{\"user\":\"ann\",\"password\":\"x\",\"x\":1}", "\u{0}"] { assert full_answer(mut f, "POST /console/login", FROM_PAGE, body, 1)?.status == 400 }
+        for name in ["ann", "nobody"] {
+            for _i in 0..5 { assert said(full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"$name\",\"password\":\"guess\"}", 1)?) == "401 {\"error\":\"wrong name or password\"}" }
+            let r = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"$name\",\"password\":\"$name password\"}", 1)?
+            assert r.status == 429 && r.more.contains("\r\nRetry-After: 1\r\n")
+        }
+        // Others are not bothered, and those who are in stay in.
+        let bob = log_in(mut f, "bob", 1)?
+        assert full_answer(mut f, "GET /console/session", bob, "", 1)?.status == 200
+        assert full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"ann password\"}", 2 * vein.SECOND)?.status == 200
+        assert f.news.any({ l => l == "wrong password for ann from 192.0.2.1" }) && f.news.len() <= NEWS_MOST
+    }
+}
+
+test "an unknown name costs as much as a known one" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let v = ask_front(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"nobody\",\"password\":\"x\"}", 1)?
+        let fresh = hash_password("x", b"0123456789abcdef")?
+        assert v is .Hash { job, .. } && (job.check is .Some(c) && c.1.memory == fresh.memory && c.1.passes == fresh.passes && c.1.lanes == fresh.lanes && c.1.hash.len() == fresh.hash.len() && c.1.salt.len() == fresh.salt.len())
+    }
+}
+
+test "a password that changed while it was being checked lets nobody in" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let v = ask_front(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"ann password\"}", 1)?
+        let _ = change_users(f.dir, .Password { name: "ann", password: some_hash("aaaa") })?
+        assert v is .Hash { job, errand } && (f.hashed(errand, do_hash(job), "x", 2) is .Say { reply } && reply.status == 401)
+        assert f.sessions.count() == 0
+    }
+}
+
+test "the node hears what an admin says, and only looks from a viewer" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        let vic = log_in(mut f, "vic", 1)?
+        assert said(full_answer(mut f, "POST /api/controller/network", ann, "{\"a\":1}", 2)?) == "299 POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: 0123456789abcdef-token\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
+        for method in ["GET", "PUT", "DELETE"] { assert said(full_answer(mut f, "$method /api/controller", ann, "", 2)?).starts_with("299 $method /controller HTTP/1.1\r\n") }
+        assert full_answer(mut f, "GET /api/controller", vic, "", 2)?.status == 299
+        for method in ["POST", "PUT", "DELETE"] { assert full_answer(mut f, "$method /api/controller", vic, "", 2)?.status == 403 }
+        for path in ["/api/", "/api//status", "/api/a/../b", "/api/status?x=1", "/api/%73tatus", "/api/status/", "/api/a.b"] { assert full_answer(mut f, "GET $path", ann, "", 2)?.status == 400 }
+    }
+}
+
+test "the page hears about the node, and never a 401 that is not about its login" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        assert said(f.told(.Api, .None)) == "503 {\"error\":\"the node does not answer\"}"
+        assert said(f.told(.Api, .Some((404, "{\"error\":\"no\"}")))) == "404 {\"error\":\"no\"}"
+        assert f.told(.Api, .Some((401, "{}"))).status == 502 && f.told(.Api, .Some((0, ""))).status == 502 && f.told(.Api, .Some((999, ""))).status == 502 && f.told(.Api, .Some((101, ""))).status == 502
+        for (answer, up) in [(Option<(u16, str)>.None, false), (.Some((401, "")), false), (.Some((200, "{}")), true)] {
+            assert said(f.told(.Whoami { user: "ann", role: .Admin, more: "X: y\r\n" }, answer)).contains("\"node\":$up")
+        }
+        // Without a token there is nothing to ask the node with.
+        let ann = log_in(mut f, "ann", 1)?
+        std.sys.Fs.remove(std.path.join(f.dir, "token"))?
+        assert full_answer(mut f, "GET /api/status", ann, "", 2)?.status == 503 && said(full_answer(mut f, "GET /console/session", ann, "", 2)?).contains("\"node\":false")
+        std.sys.Fs.write(std.path.join(f.dir, "token"), std.bytes.of_str("bad token with spaces"))?
+        assert full_answer(mut f, "GET /api/status", ann, "", 2)?.status == 503
+        std.sys.Fs.write(std.path.join(f.dir, "token"), std.bytes.of_str("another-good-token"))?
+        assert said(full_answer(mut f, "GET /api/status", ann, "", 2)?).contains("X-Vein-Auth: another-good-token\r\n")
+    }
+}
+
+priv fn token_now(mut f: Front) -> str needs { std.sys.Fs } { 
+    let v = f.whoami("ann", .Admin, "")
+    if v is .Ask { request, .. } {
+        let sent = request.to_str() ?? ""
+        for line in sent.lines() { if line.starts_with("X-Vein-Auth: ") { return line[13..].clone() } }
+    }
+    ""
+}
+
+test "the token comes from the best place that has one" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let c = t.join("c")?
+        let _ = set_up(c, "{}")?
+        for d in ["node", "cred"] { std.sys.Fs.make_dir_all(t.join(d)?)? }
+        std.sys.Fs.remove(std.path.join(c, "token"))?
+        let f = Front.open(c, t.join("node")?, t.join("cred")?)?
+        assert token_now(mut f) == ""
+        // From the last resort to the best.
+        for (name, text) in [("node/authtoken.secret", "full-token-of-the-node"), ("node/controllertoken.secret", "small-token-of-the-node"), ("c/token", "token-in-our-own-place"), ("cred/token", "token-of-the-service")] {
+            std.sys.Fs.write(t.join(name)?, std.bytes.of_str(text))?
+            f.news.clear()
+            assert token_now(mut f) == text && token_now(mut f) == text && f.news.len() == 1 && f.news[0].contains(name)
+            assert f.news[0].contains("join networks") == (name == "node/authtoken.secret")
+        }
+        std.sys.Fs.write(t.join("c/console.conf")?, std.bytes.of_str("{ \"token\": \"elsewhere\" }"))?
+        let g = Front.open(c, t.join("node")?, t.join("cred")?)?
+        assert token_now(mut g) == ""
+        std.sys.Fs.write(t.join("c/elsewhere")?, std.bytes.of_str("token-that-was-named"))?
+        assert token_now(mut g) == "token-that-was-named"
+    }
+}
+
+test "admins manage users, and everybody their own password" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        let vic = log_in(mut f, "vic", 1)?
+        let vic2 = log_in(mut f, "vic", 1)?
+        assert said(full_answer(mut f, "GET /console/user", ann, "", 2)?) == "200 [{\"name\":\"ann\",\"user\":\"ann\",\"role\":\"admin\"},{\"name\":\"bob\",\"user\":\"bob\",\"role\":\"admin\"},{\"name\":\"vic\",\"user\":\"vic\",\"role\":\"viewer\"}]"
+        for (line, body) in [("GET /console/user", ""), ("POST /console/user/ann", "{\"password\":\"12345678\"}"), ("DELETE /console/user/bob", ""), ("DELETE /console/user/vic", ""), ("POST /console/user/new", "{\"password\":\"12345678\"}"),
+            ("POST /console/user/vic", "{\"role\":\"admin\"}"), ("POST /console/user/vic", "{\"role\":\"admin\",\"password\":\"12345678\",\"current\":\"vic password\"}")] {
+            assert full_answer(mut f, line, vic, body, 2)?.status == 403
+        }
+        for body in ["", "{}", "{\"password\":\"short\"}", "{\"role\":\"root\"}", "{\"pass\":\"12345678\"}", "{\"password\":1}"] { assert full_answer(mut f, "POST /console/user/bob", ann, body, 2)?.status == 400 }
+        for name in ["A", "a b", "", "a/b", "%61", "..%2f"] { let r = try full_answer(mut f, "POST /console/user/$name", ann, "{\"password\":\"12345678\"}", 2); assert r is .Err(_) || (r is .Ok(o) && (o.status == 400 || o.status == 405)) }
+
+        // Their own password, with the old one.
+        assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\"}", 2)?.status == 400
+        assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"guess\"}", 2)?.status == 403
+        assert said(full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"vic password\"}", 2)?) == "200 {\"name\":\"vic\",\"user\":\"vic\",\"role\":\"viewer\"}"
+        assert full_answer(mut f, "GET /console/session", vic, "", 2)?.status == 200 && full_answer(mut f, "GET /console/session", vic2, "", 2)?.status == 401
+        assert full_answer(mut f, "POST /console/user/ann", ann, "{\"password\":\"another one\"}", 2)?.status == 400
+
+        // An admin needs no old password for others, whose sessions end.
+        assert full_answer(mut f, "POST /console/user/vic", ann, "{\"password\":\"a third one\"}", 2)?.status == 200 && full_answer(mut f, "GET /console/session", vic, "", 2)?.status == 401
+        assert said(full_answer(mut f, "POST /console/user/new", ann, "{\"password\":\"12345678\"}", 2)?).contains("viewer")
+        assert said(full_answer(mut f, "POST /console/user/new", ann, "{\"role\":\"admin\"}", 2)?).contains("admin")
+        assert full_answer(mut f, "POST /console/user/none", ann, "{\"role\":\"admin\"}", 2)?.status == 409
+        assert full_answer(mut f, "DELETE /console/user/new", ann, "", 2)?.status == 200 && full_answer(mut f, "DELETE /console/user/new", ann, "", 2)?.status == 404
+        assert full_answer(mut f, "DELETE /console/user/bob", ann, "", 2)?.status == 200
+        assert full_answer(mut f, "DELETE /console/user/ann", ann, "", 2)?.status == 409 && full_answer(mut f, "POST /console/user/ann", ann, "{\"role\":\"viewer\"}", 2)?.status == 409
+        assert load_users(f.dir)?.len() == 2
+    }
+}
+
+test "guessing the current password has to wait as well" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let vic = log_in(mut f, "vic", 1)?
+        for _i in 0..5 { assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"guess\"}", 2)?.status == 403 }
+        assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"vic password\"}", 2)?.status == 429
+    }
+}
+
+test "what the command line changes counts at once" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        let bob = log_in(mut f, "bob", 1)?
+        let vic = log_in(mut f, "vic", 1)?
+        let _ = change_users(f.dir, .Password { name: "vic", password: cheap_hash("new password")? })?
+        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Viewer), password: .None })?
+        assert full_answer(mut f, "GET /console/session", vic, "", 2)?.status == 401 && full_answer(mut f, "POST /api/controller/network", ann, "{}", 2)?.status == 403
+        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Admin), password: .None })?
+        let _ = change_users(f.dir, .Drop { name: "bob" })?
+        assert full_answer(mut f, "GET /console/session", bob, "", 2)?.status == 401
+        f.tick(3)
+        assert f.sessions.count() == 1
+        // A file that nobody can read lets nobody in, and ends nothing.
+        let path = users_path(f.dir)
+        let good = std.sys.Fs.read(path)?
+        std.sys.Fs.write(path, std.bytes.of_str("{"))?
+        for line in ["GET /console/session", "GET /api/status", "POST /console/login"] { assert full_answer(mut f, line, ann, if line.starts_with("P") { "{\"user\":\"ann\",\"password\":\"ann password\"}" } else { "" }, 4)?.status == 503 }
+        f.tick(4)
+        std.sys.Fs.write(path, good)?
+        assert full_answer(mut f, "GET /console/session", ann, "", 5)?.status == 200
+        std.sys.Fs.remove(path)?
+        assert full_answer(mut f, "GET /console/session", ann, "", 6)?.status == 401 && full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"ann password\"}", 6)?.status == 403
+    }
+}
+
+test "a page of your own is for those who are logged in" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        std.sys.Fs.make_dir_all(t.join("c/ui")?)?
+        let c = t.join("c")?
+        let fd = std.os.open(c, std.os.O_RDONLY, 0)?
+        std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 0o700) ?? ()
+        std.os.close_quiet(move fd)
+        std.sys.Fs.write(t.join("c/ui/index.html")?, std.bytes.of_str("mine"))?
+        let f = set_up(c, "{ \"ui\": \"ui\" }")?
+        assert full_answer(mut f, "GET /", "", "", 1)?.more.starts_with("Location: /console/login\r\n")
+        assert full_answer(mut f, "GET /a?b=1", "", "", 1)?.more.starts_with("Location: /console/login?to=%2Fa%3Fb%3D1\r\n")
+        assert full_answer(mut f, "GET //evil.example", "", "", 1)?.more.starts_with("Location: /console/login\r\n")
+        assert full_answer(mut f, "GET /console/", "", "", 1)?.status == 200
+        let vic = log_in(mut f, "vic", 1)?
+        assert said(full_answer(mut f, "GET /", vic, "", 2)?) == "200 mine" && said(full_answer(mut f, "GET /networks/x?y=/../..", vic, "", 2)?) == "200 mine" && full_answer(mut f, "GET /console/", vic, "", 2)?.more == PAGE_GUARD
+        assert full_answer(mut f, "GET /console.conf", vic, "", 2)?.status == 404 && full_answer(mut f, "GET /../users.json", vic, "", 2)?.status == 404 && full_answer(mut f, "POST /", vic, "", 2)?.status == 405
+    }
+}
+
+test "a console that nobody can log in to says so" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = Front.open(t.path(), "/nowhere", "")?
+        assert !f.has_users() && said(full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"x\"}", 1)?).contains("vein console user add")
+        std.sys.Fs.write(t.join("users.json")?, std.bytes.of_str("[]"))?
+        assert (try Front.open(t.path(), "/nowhere", "")) is .Err(e) && e.message.contains("users.json")
+    }
+}

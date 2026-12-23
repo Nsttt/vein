@@ -1,0 +1,78 @@
+namespace veind
+
+priv fn conf_problem(text: str) -> str { try { let _ = read_console_conf(text)?; "" } catch { e => e.message } }
+
+test "console.conf may be empty, and then only this machine gets in" {
+    let c = read_console_conf("{}")?
+    assert c.listen == [vein.Endpoint.v4(127, 0, 0, 1, 9798)] && c.hosts.is_empty() && c.https is .Off
+    assert endpoint_text(c.node) == "127.0.0.1:9797" && c.token is .None && c.ui is .None
+    assert site_names(c) == ["localhost", "127.0.0.1", "[::1]"]
+}
+
+test "console.conf takes everything that its guide shows" {
+    let vein_net = read_console_conf("{ \"listen\": [\"127.0.0.1:9798\", \"10.77.0.1:9798\"], \"https\": \"off\", \"plainHttp\": true }")?
+    assert vein_net.listen.len() == 2 && site_names(vein_net).contains("10.77.0.1")
+    let proxy = read_console_conf("{ \"hosts\": [\"vein.example.com\"], \"https\": \"proxy\" }")?
+    assert proxy.https is .Proxy && proxy.hosts == [SiteName { name: "vein.example.com", port: .None }]
+    let own = read_console_conf("{ \"listen\": [\"0.0.0.0:9798\"], \"hosts\": [\"192.168.1.5\"], \"https\": \"self-signed\" }")?
+    assert own.https is .SelfSigned && !site_names(own).contains("0.0.0.0")
+    let files = read_console_conf("{ \"listen\": [\"[::]:9798\"], \"https\": { \"certificate\": \"/etc/vein/cert.pem\", \"key\": \"key.pem\" }, \"token\": \"t\", \"ui\": \"u\", \"node\": \"localhost:97\" }")?
+    assert files.https == .Files { certificate: "/etc/vein/cert.pem", key: "key.pem" }
+    assert files.token == .Some("t") && files.ui == .Some("u") && files.node.port == 97 && !site_names(files).contains("[::]")
+}
+
+test "a mistake in console.conf names the key" {
+    for (text, key) in [
+        ("{ \"listen\": \"127.0.0.1:1\" }", "listen: "), ("{ \"listen\": [] }", "listen: "), ("{ \"listen\": [1] }", "listen: "), ("{ \"listen\": [\"\"] }", "listen: "),
+        ("{ \"listen\": [\"vein.example:9798\"] }", "listen: "), ("{ \"listen\": [\"127.0.0.1\"] }", "listen: "), ("{ \"listen\": [\"127.0.0.1:0\"] }", "listen: "),
+        ("{ \"listen\": [\"127.0.0.1:70000\"] }", "listen: "), ("{ \"listen\": [\"127.0.0.1:1\", \"localhost:1\"] }", "listen: "),
+        ("{ \"listen\": [\"127.0.0.1:1\", \"127.0.0.1:2\", \"127.0.0.1:3\", \"127.0.0.1:4\", \"127.0.0.1:5\", \"127.0.0.1:6\", \"127.0.0.1:7\", \"127.0.0.1:8\", \"127.0.0.1:9\"] }", "listen: "),
+        ("{ \"hosts\": [\"https://vein.example\"] }", "hosts: "), ("{ \"hosts\": [\"vein.example/ui\"] }", "hosts: "), ("{ \"hosts\": {} }", "hosts: "), ("{ \"hosts\": [\"*\"] }", "hosts: "),
+        ("{ \"https\": true }", "https: "), ("{ \"https\": \"on\" }", "https: "), ("{ \"https\": {} }", "https: "), ("{ \"https\": { \"certificate\": \"a\" } }", "https: "),
+        ("{ \"https\": { \"certificate\": \"a\", \"key\": 1 } }", "https: key: "), ("{ \"https\": { \"certificate\": \"a\", \"key\": \"b\", \"c\": \"d\" } }", "https: "),
+        ("{ \"plainHttp\": 1 }", "plainHttp: "), ("{ \"node\": \"node.example:9797\" }", "node: "), ("{ \"node\": \"127.0.0.1:0\" }", "node: "), ("{ \"token\": \"\" }", "token: "),
+        ("{ \"token\": null }", "token: "), ("{ \"ui\": [\"a\"] }", "ui: "), ("{ \"ui\": \"a\\u0000b\" }", "ui: "), ("{ \"ui\": \"a\", \"ui\": \"b\" }", "ui: "),
+        ("{ \"port\": 1 }", "\"port\" is not a setting"), ("{ \"plainhttp\": true }", "\"plainhttp\" is not a setting"),
+    ] { assert conf_problem(text).starts_with(key) }
+    for bad in ["", "[]", "1", "{", "{} x", "{\"listen\"}", "null"] { assert !conf_problem(bad).is_empty() }
+}
+
+test "plain HTTP leaves this machine only when somebody says so" {
+    for at in ["0.0.0.0:9798", "10.77.0.1:9798", "[::]:9798", "[fd00::1]:9798", "192.168.1.5:80"] {
+        assert conf_problem("{ \"listen\": [\"127.0.0.1:9798\", \"$at\"] }").contains("plainHttp")
+        for fine in ["\"plainHttp\": true", "\"https\": \"proxy\"", "\"https\": \"self-signed\""] { assert conf_problem("{ $fine, \"listen\": [\"$at\"] }").is_empty() }
+    }
+    for near in ["127.0.0.1:1", "127.9.9.9:1", "[::1]:1", "localhost:1"] { assert conf_problem("{ \"listen\": [\"$near\"] }").is_empty() }
+}
+
+test "read_site knows names, both kinds of address, and ports" {
+    for (text, name, port) in [("vein.example.com", "vein.example.com", 0u16), ("Vein.Example:8443", "vein.example", 8443), ("127.0.0.1:9798", "127.0.0.1", 9798), ("[::1]", "[::1]", 0),
+        ("[FD00:0::1]:80", "[fd00::1]", 80), ("fd00::1", "[fd00::1]", 0), ("nas", "nas", 0), ("my_nas-2:1", "my_nas-2", 1)] {
+        assert read_site(text) is .Some(s) && s.name == name && (s.port ?? 0) == port
+    }
+    for bad in ["", ":", ":80", "a:", "a:0", "a:65536", "a:123456", "a:-1", "a:8 0", "a b", "a/b", "[", "[]", "[::1", "[::1]x", "[::1]:", "[vein]:80", "::1::", "a:1:2", "é", "a@b", "a\\b", "a%2e", "*"] {
+        assert read_site(bad) is .None
+    }
+    let long: str = ""
+    for _i in 0..263 { long.push("a") }
+    assert read_site(long) is .None
+}
+
+test "a path may be longer than a line of the log" {
+    let long = "/srv"
+    for _i in 0..40 { long.push("/directory") }
+    assert read_console_conf("{ \"ui\": \"$long\" }")?.ui == .Some(long)
+}
+
+test "load_console_conf finds files beside itself" {
+    provide { std.sys.MemFs } {
+        assert load_console_conf("/c")?.token is .None
+        std.sys.Fs.make_dir_all("/c")?
+        std.sys.Fs.write("/c/console.conf", std.bytes.of_str("{ \"token\": \"mine\", \"ui\": \"/srv/ui\", \"https\": { \"certificate\": \"c.pem\", \"key\": \"/k.pem\" } }"))?
+        let c = load_console_conf("/c")?
+        assert c.token == .Some("/c/mine") && c.ui == .Some("/srv/ui") && c.https == .Files { certificate: "/c/c.pem", key: "/k.pem" }
+        std.sys.Fs.write("/c/console.conf", std.bytes.of_str("{ \"node\": 1 }"))?
+        let r = try load_console_conf("/c")
+        assert r is .Err(e) && e.message.starts_with("/c/console.conf: node: ")
+    }
+}

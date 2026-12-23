@@ -5,19 +5,21 @@ test "check_words knows every command, its length and its choices" {
         "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
         "artery sign artery.json", "ui", "ui link", "net broadcast N on", "net broadcast N off", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
-        "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status"] {
+        "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
+        "console", "console user list", "console user add ann", "console user add ann viewer", "console user password ann", "console user remove ann"] {
         assert (try check_words(good.split(" "), false)).is_ok()
     }
     for bad in ["", "frob", "up now", "status x", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
         "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne",
         "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N", "net dns N D",
-        "net dns N D 1 2 3 4 5", "ui x", "ui link x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "service", "service frob", "service install x", "resolve x", "help"] {
+        "net dns N D 1 2 3 4 5", "ui x", "ui link x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "service", "service frob", "service install x", "resolve x", "help",
+        "console x", "console user", "console user frob", "console user list x", "console user add", "console user add ann admin", "console user add ann viewer x", "console user password", "console user remove ann x"] {
         assert (try check_words(bad.split(" "), false)).is_err()
     }
     assert (try check_words([], false)).is_err()
     for has in ["id", "status", "peers", "networks", "arteries", "listpeers", "net list", "net members N"] { assert (try check_words(has.split(" "), true)).is_ok() }
-    for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS"] { assert (try check_words(lacks.split(" "), true)).is_err() }
+    for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS", "console", "console user list"] { assert (try check_words(lacks.split(" "), true)).is_err() }
 }
 
 test "table lines up names that are not ASCII" {

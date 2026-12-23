@@ -1,0 +1,135 @@
+namespace veind
+
+priv fn some_hash(fill: str) -> PasswordHash { PasswordHash { memory: 64, passes: 1, lanes: 1, salt: "00112233445566778899aabbccddeeff", hash: "${fill}000000000000000000000000000000000000000000000000000000000000" } }
+
+priv fn person(name: str, role: UserRole) -> ConsoleUser { ConsoleUser { name: name.clone(), role, password: some_hash("0123") } }
+
+priv fn trouble_with(users: Vec<ConsoleUser>, c: UserChange) -> str {
+    let list = users.clone()
+    try {
+        match c { .Put { name, role, password } => put_user(mut list, name, role, password)?, .Drop { name } => drop_user(mut list, name)?, _ => {} }
+        ""
+    } catch { e => e.message }
+}
+
+test "user names and passwords have limits" {
+    let long: str = ""
+    for _i in 0..33 { long.push("a") }
+    for good in ["a", "admin", "ann.b-c_9", "9", long[1..].clone()] { check_user_name(good)? }
+    for bad in ["", long, "Ann", "a b", "é", "a/b", "a\n", "a\"", "a\x00", "<a>"] { assert (try check_user_name(bad)).is_err() }
+    for good in ["12345678", "pässwörd", "a b c d e f g"] { check_new_password(good)? }
+    let endless: str = ""
+    for _i in 0..257 { endless.push("a") }
+    for bad in ["", "1234567", "1234567\n", "12345678\x7f", "\x0012345678", endless.clone()] { assert (try check_new_password(bad)).is_err() }
+    check_new_password(endless[1..])?
+}
+
+test "Argon2id gives what another program gives" {
+    // openssl kdf -keylen 32 -kdfopt pass:"correct horse" -kdfopt salt:0123456789abcdef -kdfopt iter:2 -kdfopt memcost:19456 -kdfopt lanes:1 ARGON2ID
+    let h = hash_password("correct horse", b"0123456789abcdef")?
+    assert h.hash == "ae4d8c8b713876044c8347c76986a9b5655944aaacfffe9bea4dff9e7b6a1899" && h.memory == 19456 && h.passes == 2 && h.lanes == 1
+    assert is_password("correct horse", h) && !is_password("correct hors", h) && !is_password("", h) && !is_password("correct horsf", h)
+}
+
+test "no stored hash traps, and none that is broken fits a password" {
+    let h = some_hash("0123")
+    for bad in [PasswordHash { hash: "", ..h.clone() }, PasswordHash { hash: "0123", ..h.clone() }, PasswordHash { hash: "xyz", ..h.clone() }, PasswordHash { salt: "", ..h.clone() }, PasswordHash { salt: "zz", ..h.clone() },
+        PasswordHash { memory: 0, ..h.clone() }, PasswordHash { passes: 0, ..h.clone() }, PasswordHash { lanes: 0, ..h.clone() }, nobody_hash()] {
+        assert !is_password("", bad) && !is_password("00000000", bad)
+    }
+    let much: Vec<u8> = Vec.filled(100_000, 'a')
+    assert !is_password(much, h)
+}
+
+test "a made password is one that we take, and never the same" {
+    provide { std.sys.Random.Live } {
+        let a = made_password()?
+        assert a.len() == 23 && a.split("-").len() == 4 && a != made_password()?
+        check_new_password(a)?
+    }
+}
+
+test "the last admin stays" {
+    let users: Vec<ConsoleUser> = [person("ann", .Admin), person("bob", .Viewer)]
+    assert trouble_with(users, .Drop { name: "ann" }).contains("only admin")
+    assert trouble_with(users, .Put { name: "ann", role: .Some(.Viewer), password: .None }).contains("only admin")
+    assert trouble_with(users, .Put { name: "ann", role: .Some(.Admin), password: .Some(some_hash("aaaa")) }).is_empty()
+    assert trouble_with(users, .Drop { name: "bob" }).is_empty()
+    put_user(mut users, "bob", .Some(.Admin), .None)?
+    drop_user(mut users, "ann")?
+    assert users.len() == 1 && trouble_with(users, .Drop { name: "bob" }).contains("only admin")
+}
+
+test "a user is added with a password, as a viewer unless somebody says more" {
+    let users: Vec<ConsoleUser> = []
+    assert !trouble_with(users, .Put { name: "ann", role: .Some(.Admin), password: .None }).is_empty()
+    assert !trouble_with(users, .Put { name: "Ann", role: .None, password: .Some(some_hash("aaaa")) }).is_empty()
+    assert trouble_with(users, .Drop { name: "ann" }) == "there is no user \"ann\""
+    put_user(mut users, "ann", .None, .Some(some_hash("aaaa")))?
+    assert users[0].role is .Viewer
+    put_user(mut users, "ann", .None, .Some(some_hash("bbbb")))?
+    assert users.len() == 1 && users[0].password == some_hash("bbbb") && users[0].role is .Viewer
+    for i in 1..64u64 { put_user(mut users, "u$i", .None, .Some(some_hash("aaaa")))? }
+    assert trouble_with(users, .Put { name: "more", role: .None, password: .Some(some_hash("aaaa")) }).contains("64")
+}
+
+test "users come back as they were written, and a damaged file is refused" {
+    let text = users_text([person("ann", .Admin), person("bob", .Viewer)])
+    let back = read_users(text)?
+    assert back.len() == 2 && back[0].name == "ann" && back[0].role is .Admin && back[1].role is .Viewer && back[0].password == some_hash("0123")
+    assert read_users("{\"users\":[]}")?.is_empty()
+    for (from, to) in [("\"ann\"", "\"bob\""), ("\"ann\"", "\"Ann\""), ("\"admin\"", "\"root\""), ("\"memory\":64", "\"memory\":999999999"), ("\"memory\":64", "\"memory\":1"), ("\"passes\":1", "\"passes\":0"),
+        ("\"passes\":1", "\"passes\":99999"), ("\"lanes\":1", "\"lanes\":0"), ("\"lanes\":1", "\"lanes\":4000000000"), ("\"memory\":64", "\"memory\":-1"), ("\"hash\":\"0123", "\"hash\":\"xx23"), ("00112233445566778899aabbccddeeff", "00"),
+        ("\"role\"", "\"rule\""), ("[", "[[")] {
+        assert text.contains(from) && (try read_users(text.replace(from, to))).is_err()
+    }
+    for cut in 0..text.len() { assert (try read_users(text[0..cut])).is_err() }
+}
+
+test "the file of users is for its owner only, and a second writer waits its turn" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-users")?
+        defer std.r#test.TempDir.close(move t)?
+        let dir = t.join("console")?
+        open_console_dir(dir)?
+        open_console_dir(dir)?
+        assert load_users(dir)?.is_empty()
+        let list = change_users(dir, .Add { name: "ann", role: .Admin, password: some_hash("aaaa") })?
+        assert list.len() == 1 && load_users(dir)?.len() == 1
+        assert std.sys.Fs.stat(std.path.join(dir, "users.json"))?.mode & 0o777 == 0o600
+        assert (try std.sys.Fs.stat(std.path.join(dir, "users.json.new"))).is_err()
+        assert (try change_all(dir, .Add { name: "ann", role: .Admin, password: some_hash("aaaa") })) is .Err(a) && a.message.contains("already")
+        assert (try change_all(dir, .Password { name: "eve", password: some_hash("aaaa") })) is .Err(e) && e.message.contains("no user")
+        // What a crash left behind is in nobody's way.
+        std.sys.Fs.write(std.path.join(dir, "users.json.new"), std.bytes.of_str("junk"))?
+        let _ = change_users(dir, .Password { name: "ann", password: some_hash("bbbb") })?
+        assert load_users(dir)?[0].password == some_hash("bbbb")
+        let held = lock_users(dir)?
+        assert (try change_all(dir, .Drop { name: "ann" })).is_err()
+        std.os.close_quiet(move held)
+        assert (try change_all(dir, .Drop { name: "ann" })) is .Err(o) && o.message.contains("only admin")
+        // A link in the place of the file is not followed.
+        std.sys.Fs.rename(std.path.join(dir, "users.json"), std.path.join(dir, "real.json"))?
+        std.sys.Fs.symlink(std.path.join(dir, "real.json"), std.path.join(dir, "users.json"))?
+        assert (try load_users(dir)).is_err()
+    }
+}
+
+priv fn change_all(dir: str, c: UserChange) -> () needs { std.sys.Fs, std.sys.Clock, std.os.Libc, OwnerSys } fails { BadText } {
+    try { let _ = change_users(dir, c)? } catch { StateError { message } => fail BadText { message }, BadText { message } => fail BadText { message } }
+}
+
+test "a directory that others can write in is refused" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-users")?
+        defer std.r#test.TempDir.close(move t)?
+        let dir = t.join("console")?
+        std.sys.Fs.create_dir_mode(dir, 448)?
+        let fd = std.os.open(dir, std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move fd)
+        std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 0o777)?
+        assert (try open_console_dir(dir)) is .Err(e) && e.message.contains("other users can write")
+        std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 0o755)?
+        open_console_dir(dir)?
+    }
+}

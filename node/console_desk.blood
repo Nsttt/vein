@@ -1,0 +1,464 @@
+/// What the console does with a request, without the sockets: see console.blood for those.
+///
+/// A request goes through [[Front.greet]] once its head is here, and through [[Front.serve]] once it is whole. That
+/// answers it, or says what has to happen first: a password to hash, or a question to the node. The answer to that comes
+/// back through [[Front.hashed]] or [[Front.told]].
+namespace veind
+
+/// Everything the console knows.
+pub struct Front {
+    pub dir: str
+    pub conf: ConsoleConf
+    /// Names that lead here.
+    priv names: Vec<str>
+    /// Files that may hold the token for the node, best first.
+    priv token_places: Vec<str>
+    /// The one that did, last time.
+    priv token_from: str
+    priv users: Vec<ConsoleUser>
+    /// The file they are from, or `.None` when it was not there.
+    priv users_file: Option<std.sys.Stat>
+    priv users_read: bool
+    pub sessions: Sessions
+    pub throttle: Throttle
+    /// Lines for the log. Strangers can cause some, so there is a limit.
+    pub news: Vec<str>
+}
+
+/// Who asks, and with which session.
+pub struct Visitor {
+    pub session: u64
+    pub user: str
+    pub role: UserRole
+}
+
+/// A password to look at, or to make a hash of, or both.
+pub struct HashJob {
+    /// The guest it is for.
+    pub ticket: u64
+    /// Whether this password fits this hash.
+    pub check: Option<(Vec<u8>, PasswordHash)>
+    /// The hash of this one with this salt. Not made if `check` fails.
+    pub make: Option<(Vec<u8>, Vec<u8>)>
+}
+
+pub struct HashDone {
+    pub ticket: u64
+    pub good: bool
+    pub made: Option<PasswordHash>
+}
+
+/// What a request waits for the end of.
+pub enum Errand {
+    /// Log in `user`, whose password has the hash `stamp`, and end the sessions `old` that the browser had.
+    Login { user: str, stamp: str, old: Vec<str> }
+    /// Give `user` a new password, for the visitor with the cookies `ids`.
+    Password { user: str, role: Option<UserRole>, own: bool, ids: Vec<str> }
+    /// Say who `user` is and whether the node answers. `more` goes into the head of the answer.
+    Whoami { user: str, role: UserRole, more: str }
+    /// Pass on what the node says.
+    Api
+}
+
+/// One change to the list of users.
+pub enum UserChange {
+    /// Only if there is no such user.
+    Add { name: str, role: UserRole, password: PasswordHash }
+    /// Only if there is one.
+    Password { name: str, password: PasswordHash }
+    Put { name: str, role: Option<UserRole>, password: Option<PasswordHash> }
+    Drop { name: str }
+}
+
+/// What a request may need.
+pub bundle Serving = { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys }
+
+/// What to do about a request.
+pub enum Verdict {
+    Say { reply: ConsoleReply }
+    Hash { job: HashJob, errand: Errand }
+    Ask { request: std.bytes.Bytes, errand: Errand }
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct LoginBody { user: str, password: str }
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct UserBody { password: Option<str> = .None, role: Option<str> = .None, current: Option<str> = .None }
+
+@derive(std.Json)
+priv struct SessionView { user: str, role: str, node: bool, version: str }
+
+/// The name is there twice, as `id` is in the API of the node.
+@derive(std.Json)
+priv struct UserView { name: str, user: str, role: str }
+
+/// The longest body that somebody without a session may send: a name and a password.
+priv const LOGIN_BODY_MAX: u64 = 4096
+priv const NEWS_MOST: u64 = 20
+
+/// Reads the settings and the users in `dir`. `node_dir` is where the node keeps its token, and `credentials` is the
+/// directory in which a service manager put one, or empty.
+pub fn Front.open(dir: str, node_dir: str, credentials: str) -> Front needs { std.sys.Fs, std.sys.Random } fails { StateError } {
+    let conf = load_console_conf(dir)?
+    let places: Vec<str> = []
+    if conf.token is .Some(t) { places.push(t.clone()) } else {
+        if !credentials.is_empty() { places.push(std.path.join(credentials, "token")) }
+        places.push(std.path.join(dir, "token"))
+        places.push(std.path.join(node_dir, "controllertoken.secret"))
+        // A node that is older than that file.
+        places.push(std.path.join(node_dir, "authtoken.secret"))
+    }
+    let key: [u8; 32] = [0; 32]
+    let draw = std.sys.Random.bytes(32) catch { std.os.Errno { code } => fail StateError { message: "no randomness from the system: errno $code" } }
+    for i in 0..32u64 { key[i] = draw[i] }
+    let names = site_names(conf)
+    let f = Front {
+        dir: dir.clone(), conf: move conf, names: move names, token_places: move places, token_from: "", users: [], users_file: .None, users_read: false,
+        sessions: Sessions.new(), throttle: Throttle.new(key), news: [],
+    }
+    f.read_users_again()?
+    f
+}
+
+/// Keeps `line` for the log, unless there are many already.
+priv fn Front.note(mut f: Front, line: str) { if f.news.len() < NEWS_MOST { f.news.push(line.clone()) } }
+
+/// Reads the users again if the file is another one than last time.
+priv fn Front.read_users_again(mut f: Front) needs { std.sys.Fs } fails { StateError } {
+    let path = users_path(f.dir)
+    let now: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(path)?) } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .None
+        std.sys.IoError { kind, .. } => fail io_message(kind, path)
+    }
+    if f.users_read && now == f.users_file { return }
+    f.users_read = false
+    f.users = load_users(f.dir)?
+    f.users_file = now
+    f.users_read = true
+}
+
+pub fn Front.has_users(f: Front) -> bool { !f.users.is_empty() }
+
+/// Ends sessions that are over: of time, of users who are gone, and those from before a new password.
+pub fn Front.tick(mut f: Front, now: u64) {
+    if !f.users_read { return }
+    f.sessions.sweep(now, [(u.name.clone(), u.password.hash.clone()) for u in f.users])
+}
+
+/// Who has the session that the cookie of `h` names. A file of users that cannot be read lets nobody in.
+priv fn Front.visitor(mut f: Front, h: RequestHead, now: u64) -> Option<Visitor> needs { std.sys.Fs } fails { ConsoleReply } {
+    let ids = cookie_ids(h, f.conf.https)
+    if ids.is_empty() { return .None }
+    f.known(ids, now)?
+}
+
+priv fn Front.known(mut f: Front, ids: Vec<str>, now: u64) -> Option<Visitor> needs { std.sys.Fs } fails { ConsoleReply } {
+    f.fresh_users()?
+    let i = f.sessions.find(ids, now)?
+    let s = f.sessions.at(i)?
+    let k = user_at(f.users, s.user)?
+    if f.users[k].password.hash != s.stamp { return .None }
+    f.sessions.touch(i, now)
+    .Some(Visitor { session: i, user: s.user.clone(), role: f.users[k].role })
+}
+
+priv fn Front.fresh_users(mut f: Front) needs { std.sys.Fs } fails { ConsoleReply } {
+    f.read_users_again() catch { StateError { message } => {
+        f.note(message)
+        fail sorry(503, "the console cannot read its list of users: its log says why")
+    } }
+}
+
+// ---- A request comes in ----
+
+/// Looks at the head of a request before anything reads its body. Answers a refusal, or `.None` to go on.
+pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleReply> needs { std.sys.Fs } {
+    let (path, _) = split_query(h.path)
+    let for_page = path.starts_with("/api/") || path == "/console/session" || path.starts_with("/console/user") || h.method != "GET"
+    try { admit_site(h, f.names)? } catch { Refusal { status, message } => return .Some(if for_page { sorry(status, message) } else { sorry_text(status, message) }) }
+    if h.method == "GET" { return if h.body_len > 0 { .Some(sorry(400, "a GET takes no body")) } else { .None } }
+    if h.method != "POST" && h.method != "PUT" && h.method != "DELETE" { return .Some(sorry(405, "the console takes GET, POST, PUT and DELETE")) }
+    if !is_from_us(h, f.conf) { return .Some(sorry(403, "only a page of this console may change anything: the Origin of the request is not one of its addresses. Behind a web server, \"hosts\" and \"https\" in console.conf have to say so")) }
+    if path == "/console/login" || path == "/console/logout" { return if h.body_len > LOGIN_BODY_MAX { .Some(sorry(413, "the body is too long")) } else { .None } }
+    // Who may not ask need not send a body.
+    try { if f.visitor(h, now)? is .None { .Some(over()) } else { .None } } catch { r => .Some(r) }
+}
+
+/// Whether the request with the head `h` has a live session.
+pub fn Front.is_known(f: Front, h: RequestHead, now: u64) -> bool { f.sessions.find(cookie_ids(h, f.conf.https), now) is .Some(_) }
+
+priv fn over() -> ConsoleReply { sorry(401, "log in first") }
+
+/// Decides about a whole request from `ticket`.
+pub fn Front.serve(mut f: Front, h: RequestHead, body: [u8], ticket: u64, now: u64) -> Verdict needs { Serving } {
+    let (path, query) = split_query(h.path)
+    try {
+        if path.starts_with("/api/") { return f.serve_api(h, body, now)? }
+        if path == "/console/session" { return f.serve_session(h, now)? }
+        if path == "/console/logout" { return f.serve_logout(h)? }
+        if path == "/console/login" && h.method != "GET" { return f.serve_login(h, body, ticket, now)? }
+        if path == "/console/user" || path.starts_with("/console/user/") { return f.serve_users(h, path, body, ticket, now)? }
+        if h.method != "GET" { return .Say { reply: sorry(405, "this only takes GET") } }
+        // Somebody made this link. Our page checks it too.
+        if path == "/console/login" && login_target(query) is .Some(to) && !is_local_path(to) { return .Say { reply: go_to("/console/login") } }
+        if path == "/console" { return .Say { reply: go_to("/console/") } }
+        if path.starts_with("/console/") { return .Say { reply: console_page(path) ?? sorry_text(404, "There is no such page.") } }
+        let .Some(root) = f.conf.ui else { return .Say { reply: if path == "/" { go_to("/console/") } else { sorry_text(404, "There is no such page.") } } }
+        if f.visitor(h, now)? is .None { return .Say { reply: go_to(login_place(h.path)) } }
+        .Say { reply: own_file(root, path, h.if_none_match) }
+    } catch { r => .Say { reply: r } }
+}
+
+priv fn Front.must_know(mut f: Front, h: RequestHead, now: u64) -> Visitor needs { std.sys.Fs } fails { ConsoleReply } {
+    let who = f.visitor(h, now)?
+    let .Some(v) = who else { fail over() }
+    v
+}
+
+priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
+    let who = f.must_know(h, now)?
+    if h.method != "GET" && !(who.role is .Admin) { fail sorry(403, "you may look here, but not change anything: ask an admin") }
+    let path: str = h.path[4..].clone()
+    if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
+    .Ask { request: node_request(h.method, path, f.conf.node, f.token()?, body), errand: .Api }
+}
+
+/// The token for the node. Read every time: the node may have made a new one, and nobody has to tell us.
+priv fn Front.token(mut f: Front) -> str needs { std.sys.Fs } fails { ConsoleReply } {
+    let trouble: str = ""
+    for p in f.token_places {
+        let got = try read_token_file(p)
+        if got is .Err(e) && trouble.is_empty() { trouble = e.message.clone() }
+        if got is .Ok(.Some(token)) {
+            if f.token_from != p {
+                let all = p.ends_with("authtoken.secret")
+                f.note("using the token in $p${if all { ", which can also make this machine join networks" } else { "" }}")
+                f.token_from = p.clone()
+            }
+            return token.clone()
+        }
+    }
+    if trouble.is_empty() { trouble = "it is not in ${std.text.join(f.token_places, " or ")}" }
+    if f.token_from != trouble { f.note("no token for the node: $trouble"); f.token_from = trouble.clone() }
+    fail sorry(503, "the console has no token for the node: its log says where it looked")
+}
+
+/// The token in the file at `path`, or `.None` if there is no such file.
+priv fn read_token_file(path: str) -> Option<str> needs { std.sys.Fs } fails { StateError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, 4096) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return .None
+        std.sys.IoError { kind, .. } => fail io_message(kind, path)
+    }
+    let token = (bytes.to_str() ?? "").trim()
+    let good = token.len() >= 16 && token.len() <= 128
+    for i in 0..token.len() { if token.byte(i) <= 32 || token.byte(i) >= 127 { good = false } }
+    if !good { fail StateError { message: "$path: expected 16 to 128 letters and digits" } }
+    .Some(token)
+}
+
+priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
+    if h.method != "GET" { fail sorry(405, "this only takes GET") }
+    let who = f.must_know(h, now)?
+    f.whoami(who.user, who.role, "")
+}
+
+/// Asks the node whether it is there, and then says who somebody is.
+pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
+    let token = try f.token()
+    let .Ok(t) = token else { return .Say { reply: who_reply(user, role, more, false) } }
+    .Ask { request: node_request("GET", "/status", f.conf.node, t, b""), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
+}
+
+priv fn who_reply(user: str, role: UserRole, more: str, node: bool) -> ConsoleReply {
+    let r = json_reply(200, std.json.encode(SessionView { user: user.clone(), role: role.text(), node, version: VERSION }))
+    r.more.push(more)
+    r
+}
+
+priv fn Front.serve_logout(mut f: Front, h: RequestHead) -> Verdict fails { ConsoleReply } {
+    if h.method != "POST" { fail sorry(405, "this only takes POST") }
+    f.sessions.end(cookie_ids(h, f.conf.https))
+    let r = json_reply(200, done())
+    r.more.push(cookie_line(f.conf.https, "", 0))
+    .Say { reply: r }
+}
+
+priv fn read_asked<T: std.Json>(body: [u8]) -> T fails { ConsoleReply } {
+    let text = std.bytes.to_str(body) catch { _ => fail sorry(400, "the body is not UTF-8") }
+    std.json.decode<T>(text) catch { b => fail sorry(400, "the body is not what this takes: ${b.format()}") }
+}
+
+priv fn slow_down(seconds: u64) -> ConsoleReply { wait_reply(seconds, "too many wrong passwords: wait ${if seconds == 1 { "a second" } else { "$seconds seconds" }}") }
+
+priv fn Front.serve_login(mut f: Front, h: RequestHead, body: [u8], ticket: u64, now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
+    if h.method != "POST" { fail sorry(405, "this only takes POST") }
+    let b = read_asked<LoginBody>(body)?
+    f.fresh_users()?
+    if f.users.is_empty() { fail sorry(403, "there are no users yet: run vein console user add NAME on the machine of the console") }
+    if f.throttle.enter(b.user, now) is .Some(wait) { fail slow_down(wait) }
+    let hash = if user_at(f.users, b.user) is .Some(i) { f.users[i].password.clone() } else { nobody_hash() }
+    let stamp = hash.hash.clone()
+    .Hash { job: HashJob { ticket, check: .Some((std.bytes.of_str(b.password), move hash)), make: .None }, errand: .Login { user: b.user.clone(), stamp, old: cookie_ids(h, f.conf.https) } }
+}
+
+// ---- Users ----
+
+priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], ticket: u64, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
+    let who = f.must_know(h, now)?
+    let admin = who.role is .Admin
+    if path.len() <= 14 {
+        if !admin { fail only_admin() }
+        if h.method != "GET" || path != "/console/user" { fail sorry(405, "this only takes GET. Name a user: /console/user/NAME") }
+        return .Say { reply: json_reply(200, std.json.encode([user_view(u) for u in f.users])) }
+    }
+    let name: str = path[14..].clone()
+    let own = name == who.user
+    check_user_name(name) catch { BadText { message } => fail sorry(400, message) }
+    if h.method == "GET" { fail sorry(405, "this takes POST and DELETE") }
+    if !admin && (!own || h.method == "DELETE") { fail only_admin() }
+    if h.method == "DELETE" {
+        if user_at(f.users, name) is .None { fail sorry(404, "there is no user \"$name\"") }
+        f.change(.Drop { name: name.clone() })?
+        f.note("${who.user} removed the user $name")
+        return .Say { reply: json_reply(200, done()) }
+    }
+    let b = read_asked<UserBody>(body)?
+    let role: Option<UserRole> = .None
+    if b.role is .Some(text) {
+        if !admin { fail only_admin() }
+        role = UserRole.parse(text)
+        if role is .None { fail sorry(400, "a role is admin or viewer") }
+    }
+    let .Some(password) = b.password else {
+        if role is .None { fail sorry(400, "say what to change: password or role") }
+        f.change(.Put { name: name.clone(), role, password: .None })?
+        f.note("${who.user} changed the role of $name")
+        return .Say { reply: f.user_reply(name) }
+    }
+    check_new_password(password) catch { BadText { message } => fail sorry(400, message) }
+    let check: Option<(Vec<u8>, PasswordHash)> = .None
+    if own {
+        let .Some(current) = b.current else { fail sorry(400, "send your password as \"current\" too") }
+        let .Some(i) = user_at(f.users, name) else { fail over() }
+        // Somebody at an open browser could guess here as well.
+        if f.throttle.enter(name, now) is .Some(wait) { fail slow_down(wait) }
+        check = .Some((std.bytes.of_str(current), f.users[i].password.clone()))
+    }
+    let salt = std.sys.Random.bytes(16) catch { _ => fail sorry(500, "the system has no randomness") }
+    .Hash {
+        job: HashJob { ticket, check: move check, make: .Some((std.bytes.of_str(password), move salt)) },
+        errand: .Password { user: name, role, own, ids: cookie_ids(h, f.conf.https) },
+    }
+}
+
+priv fn only_admin() -> ConsoleReply { sorry(403, "only an admin may do this") }
+
+priv fn user_view(u: ConsoleUser) -> UserView { UserView { name: u.name.clone(), user: u.name.clone(), role: u.role.text() } }
+
+priv fn Front.user_reply(f: Front, name: str) -> ConsoleReply {
+    let .Some(i) = user_at(f.users, name) else { return sorry(404, "there is no user \"$name\"") }
+    json_reply(200, std.json.encode(user_view(f.users[i])))
+}
+
+/// Makes one change to the users, in the file first. Somebody else may have changed that a moment ago.
+priv fn Front.change(mut f: Front, c: UserChange) needs { Serving } fails { ConsoleReply } {
+    try { f.users = change_users(f.dir, c)? } catch {
+        BadText { message } => fail sorry(409, message)
+        StateError { message } => {
+            f.note(message)
+            fail sorry(500, "the console cannot save its list of users: its log says why")
+        }
+    }
+    // The next request reads it again.
+    f.users_read = false
+}
+
+/// Makes one change to the users in `dir`, and answers the new list.
+pub fn change_users(dir: str, c: UserChange) -> Vec<ConsoleUser> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError, BadText } {
+    let lock = lock_users(dir)?
+    defer std.os.close_quiet(move lock)
+    let users = load_users(dir)?
+    match c {
+        .Add { name, role, password } => {
+            if user_at(users, name) is .Some(_) { fail BadText { message: "there is a user \"$name\" already" } }
+            put_user(mut users, name, .Some(role), .Some(password.clone()))?
+        }
+        .Password { name, password } => {
+            if user_at(users, name) is .None { fail no_user(name) }
+            put_user(mut users, name, .None, .Some(password.clone()))?
+        }
+        .Put { name, role, password } => put_user(mut users, name, role, password)?
+        .Drop { name } => drop_user(mut users, name)?
+    }
+    save_users(dir, users)?
+    users
+}
+
+// ---- What was waited for ----
+
+/// Does a [[HashJob]]. Runs on another thread, because it takes a while.
+pub fn do_hash(job: HashJob) -> HashDone {
+    let good = true
+    if job.check is .Some(c) { good = is_password(c.0, c.1) }
+    let made: Option<PasswordHash> = .None
+    if good && job.make is .Some(m) { made = (try hash_password(m.0, m.1)).ok() }
+    HashDone { ticket: job.ticket, good, made }
+}
+
+/// Goes on with `errand` after its password was looked at. Much may have changed since then.
+pub fn Front.hashed(mut f: Front, errand: Errand, d: HashDone, from: str, now: u64) -> Verdict needs { Serving } {
+    try {
+        match errand {
+            .Login { user, stamp, old } => f.finish_login(user, stamp, old, d, from, now)?
+            .Password { user, role, own, ids } => f.finish_password(user, role, own, ids, d, now)?
+            _ => .Say { reply: sorry(500, "the console lost its place") }
+        }
+    } catch { r => .Say { reply: r } }
+}
+
+priv fn Front.finish_login(mut f: Front, user: str, stamp: str, old: Vec<str>, d: HashDone, from: str, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
+    f.fresh_users()?
+    let at = user_at(f.users, user)
+    let .Some(i) = at else { f.note("wrong name or password for \"${shown(user)}\" from $from"); fail wrong_login() }
+    // Somebody may have set another password meanwhile.
+    if !d.good || f.users[i].password.hash != stamp { f.note("wrong password for $user from $from"); fail wrong_login() }
+    f.throttle.right(user)
+    let id = new_session_id() catch { _ => fail sorry(500, "the system has no randomness") }
+    f.sessions.end(old)
+    f.sessions.start(id, user, f.users[i].password.hash, now)
+    f.note("$user logged in from $from")
+    f.whoami(user, f.users[i].role, cookie_line(f.conf.https, id, SESSION_MOST / vein.SECOND))
+}
+
+priv fn wrong_login() -> ConsoleReply { sorry(401, "wrong name or password") }
+
+priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, own: bool, ids: Vec<str>, d: HashDone, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
+    // 401 would tell the page that the login is over.
+    if !d.good { fail sorry(403, "your current password is not that") }
+    if own { f.throttle.right(user) }
+    let .Some(hash) = d.made else { fail sorry(500, "the console could not hash the password") }
+    // The one who asked may be no admin any more, or gone.
+    let who = f.known(ids, now)?
+    let .Some(v) = who else { fail over() }
+    if !(v.role is .Admin) && (v.user != user || role is .Some(_)) { fail only_admin() }
+    f.change(.Put { name: user.clone(), role, password: .Some(hash.clone()) })?
+    if v.user == user { f.sessions.renew(v.session, hash.hash) }
+    f.note(if own { "$user has a new password" } else { "${v.user} set the password of $user" })
+    .Say { reply: f.user_reply(user) }
+}
+
+/// Goes on with `errand` after the node answered with a status and a body, or did not: `.None`.
+pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> ConsoleReply {
+    if errand is .Whoami { user, role, more } { return who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
+    let .Some(a) = answer else { return sorry(503, "the node does not answer") }
+    if a.0 == 401 {
+        // It would tell the page that the login is over.
+        f.note("the node does not take the token in ${f.token_from}")
+        return sorry(502, "the node does not take the token of the console: see the log of the console")
+    }
+    if a.0 < 200 || a.0 > 599 { return sorry(502, "the node gave an answer that makes no sense") }
+    json_reply(a.0, a.1)
+}

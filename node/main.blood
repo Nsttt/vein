@@ -60,8 +60,18 @@ Control a network from the node that made it
   vein net broadcast NETWORK on|off
                                    whether broadcasts other than ARP pass (on)
 
+A web page with a login, for the networks this node controls
+  vein console                     run it here, until Ctrl-C: http://127.0.0.1:9798
+  vein console user add NAME [viewer]
+                                   asks for a password. An admin may do everything, a viewer may only look
+  vein console user password NAME
+  vein console user remove NAME
+  vein console user list
+
 Options
   --dir DIR    where the node keeps its identity and networks (default $$VEIN_DIR or the system's place)
+  --console-dir DIR
+               where the console keeps its settings and users (default: the system's place)
   --port N     UDP port, and TCP port of the local API (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
   --json       for scripts: id, status, peers, networks, arteries, net list and net members
@@ -113,6 +123,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     let advertise: Vec<vein.Endpoint> = []
     let json = false
     let aorta = false
+    let console_dir: Option<str> = .None
     // The last option seen that only `up` takes.
     let for_up: str = ""
     let words: Vec<str> = []
@@ -122,6 +133,11 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             "--dir" => {
                 dir = value_of(args, mut i)?
                 if dir.is_empty() { fail Usage { message: "--dir needs a directory" } }
+            }
+            "--console-dir" => {
+                let text = value_of(args, mut i)?
+                if text.is_empty() { fail Usage { message: "--console-dir needs a directory" } }
+                console_dir = .Some(text)
             }
             "--port" => {
                 let text = value_of(args, mut i)?
@@ -166,7 +182,14 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     if !by_manager { check_words(words, json)? }
     if aorta && (words[0] != "artery" || words[1] != "init") { fail Usage { message: "--aorta only goes with vein artery init" } }
     if !for_up.is_empty() && words[0] != "up" && !by_manager { fail Usage { message: "$for_up only goes with vein up" } }
+    if console_dir is .Some(_) && words[0] != "console" { fail Usage { message: "--console-dir only goes with vein console" } }
     try {
+        if words[0] == "console" {
+            let own = console_dir ?? default_console_dir()
+            if words.len() == 1 { return run_console(own, dir) }
+            std.sys.Stdio.write_out(run_console_user(own, words)?)?
+            return 0
+        }
         if words[0] == "up" || by_manager {
             open_dir(dir)?
             hearts.append_move(load_hearts(dir)?)

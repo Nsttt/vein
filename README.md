@@ -203,6 +203,9 @@ system needs in files of its own.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the control page in a headless browser, with two real nodes behind it. It needs
   Node.js 22 and Chromium.
+- `tools/console_test.mjs` runs a real node and real consoles, and treats them as browsers and attackers would: logins, other
+  sites, slow and idle connections, paths that lead out of a directory. Build `out/vein` first, then run
+  `node tools/console_test.mjs`. It needs Node.js 22 and takes half a minute.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a

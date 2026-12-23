@@ -166,3 +166,9 @@ test "other machines may use any name, and no web page may ask there" {
         assert (try admit_remote(h, tokens)) is .Err(r) && r.status == 403
     }
 }
+
+test "read_head keeps what only the console looks at, once each" {
+    let h = head_of("GET / HTTP/1.1\r\nCookie: a=b; c=d\r\nSEC-FETCH-SITE: same-origin\r\nIf-None-Match: \"x\"\r\n\r\n")?
+    assert h.cookie == .Some("a=b; c=d") && h.fetch_site == .Some("same-origin") && h.if_none_match == .Some("\"x\"") && h.token is .None
+    for name in ["Cookie", "Sec-Fetch-Site", "If-None-Match"] { assert status_of("GET / HTTP/1.1\r\n$name: a\r\n$name: a\r\n\r\n") == 400 }
+}

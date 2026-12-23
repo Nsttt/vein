@@ -20,6 +20,10 @@ pub struct RequestHead {
     pub authorization: Option<str> = .None
     /// What our page asks us to prove that we know the token with.
     pub nonce: Option<str> = .None
+    /// Only the console looks at these three.
+    pub cookie: Option<str> = .None
+    pub fetch_site: Option<str> = .None
+    pub if_none_match: Option<str> = .None
     /// Bytes up to and with the empty line, and bytes of body after them.
     pub head_len: u64
     pub body_len: u64
@@ -99,6 +103,9 @@ pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
         if same_name(name, "x-vein-auth") { put_once(mut out.token, value)? }
         if same_name(name, "authorization") { put_once(mut out.authorization, value)? }
         if same_name(name, "x-vein-nonce") { put_once(mut out.nonce, value)? }
+        if same_name(name, "cookie") { put_once(mut out.cookie, value)? }
+        if same_name(name, "sec-fetch-site") { put_once(mut out.fetch_site, value)? }
+        if same_name(name, "if-none-match") { put_once(mut out.if_none_match, value)? }
         if same_name(name, "content-length") { put_once(mut length, value)? }
         if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }
     }
@@ -200,6 +207,8 @@ priv fn shown_token(h: RequestHead) -> Option<str> fails { Refusal } {
 priv fn reason(status: u16) -> str {
     match status {
         200 => "OK"
+        302 => "Found"
+        304 => "Not Modified"
         400 => "Bad Request"
         401 => "Unauthorized"
         403 => "Forbidden"
@@ -208,8 +217,10 @@ priv fn reason(status: u16) -> str {
         409 => "Conflict"
         411 => "Length Required"
         413 => "Content Too Large"
+        429 => "Too Many Requests"
         431 => "Request Header Fields Too Large"
         500 => "Internal Server Error"
+        502 => "Bad Gateway"
         503 => "Service Unavailable"
         505 => "HTTP Version Not Supported"
         _ => "Other"

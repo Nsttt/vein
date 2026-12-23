@@ -1,0 +1,100 @@
+/// Files that the console serves: our page, and the directory of somebody else's.
+///
+/// Only regular files inside that directory go out. A link may point to another one in it. Names that start with a dot
+/// are nobody's business, since people keep `.git` and `.env` there.
+namespace veind
+
+/// The largest file, which is held in memory while it is sent.
+priv const FILE_MOST: u64 = 16_777_216
+priv const PARTS_MOST: u64 = 32
+
+/// Headers that go with files of a page of your own. It may load from here only.
+priv const OWN_GUARD: str = "Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: same-origin\r\nCross-Origin-Resource-Policy: same-origin\r\nCross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-cache\r\n"
+
+/// A file of our own page, where `path` starts with `/console/`.
+pub fn console_page(path: str) -> Option<ConsoleReply> {
+    let name: str = if path == "/console/login" { "/" } else { path[8..].clone() }
+    let f = page_file("GET", name)?
+    let text = if name == "/" { for_console(f.text) } else { f.text.clone() }
+    .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body: std.bytes.of_str(text) })
+}
+
+/// The page as the console serves it: it says so in `data-mode`, and its files are under `/console/`.
+priv fn for_console(html: str) -> str {
+    let out = html.replace("\"/page.css\"", "\"/console/page.css\"").replace("\"/page.js\"", "\"/console/page.js\"").replace("\"/icon.svg\"", "\"/console/icon.svg\"")
+    if out.contains("data-mode=\"node\"") { return out.replace("data-mode=\"node\"", "data-mode=\"console\"") }
+    if out.contains("data-mode=") { return out }
+    let at = out.find("<html") ?? out.len()
+    if at == out.len() { return out }
+    "${out[0..at + 5]} data-mode=\"console\"${out[at + 5..]}"
+}
+
+/// The parts of the path that `path` means, or `.None` if it could mean something outside or something hidden.
+priv fn file_parts(path: str) -> Option<Vec<str>> {
+    let bytes = (try std.enc.percent_decode_bytes(path)).ok()?
+    let text = (try std.bytes.to_str(bytes)).ok()?
+    if !text.starts_with("/") || text.len() > 1024 { return .None }
+    let rest: str = text[1..].clone()
+    let parts: Vec<str> = [p.clone() for p in rest.split("/")]
+    if parts.len() > PARTS_MOST { return .None }
+    for i in 0..parts.len() {
+        // A path may end in a slash.
+        if parts[i].is_empty() && i + 1 == parts.len() { continue }
+        if !is_plain_name(parts[i]) { return .None }
+    }
+    .Some(parts)
+}
+
+/// Whether `name` is an ordinary file name on every system. Windows gives colons, backslashes and dots at the end a
+/// meaning.
+priv fn is_plain_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 255 || name.starts_with(".") || name.ends_with(".") || name.ends_with(" ") { return false }
+    for i in 0..name.len() { let c = name.byte(i); if c < 32 || c == 127 || c == '/' || c == '\\' || c == ':' { return false } }
+    true
+}
+
+/// The file at `parts` below `root` with its size and times, if it is a regular one and really in there.
+priv fn find_file(root: str, parts: Vec<str>) -> Option<(str, std.sys.Stat)> needs { std.sys.Fs } {
+    let real_root = (try std.path.resolve(root)).ok()?
+    let at = real_root.clone()
+    for p in parts { if !p.is_empty() { at = std.path.join_in(std.path.host_flavor(), at, p) } }
+    let real = (try std.path.resolve(at)).ok()?
+    if !std.path.is_under_in(std.path.host_flavor(), real, real_root) { return .None }
+    // A link in there could lead to a hidden file in there.
+    for part in std.path.relative_in(std.path.host_flavor(), real_root, real).replace("\\", "/").split("/") { if !is_plain_name(part) { return .None } }
+    let st = (try std.sys.Fs.stat(real)).ok()?
+    if !(st.kind is .File) { return .None }
+    .Some((real, st))
+}
+
+/// The file of the page in `root` that `path` asks for. `known` is the version that the browser has.
+pub fn own_file(root: str, path: str, known: Option<str>) -> ConsoleReply needs { std.sys.Fs } {
+    let missing = sorry_text(404, "There is no such file.")
+    let .Some(parts) = file_parts(path) else { return missing }
+    let last: str = if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
+    let index: Vec<str> = parts.clone()
+    if last.is_empty() { index.push("index.html") }
+    let found = find_file(root, index)
+    if found is .None {
+        // The page may have its own idea of paths. A name with a dot was meant to be a file.
+        if last.contains(".") { return missing }
+        found = find_file(root, ["index.html"])
+    }
+    let .Some((at, st)) = found else { return sorry_text(404, "The directory \"ui\" of console.conf has no index.html, or the console may not read it.") }
+    let tag = "\"${st.modified.ns}-${st.changed.ns}-${st.inode}-${st.len}\""
+    let more = "ETag: $tag\r\n$OWN_GUARD"
+    // A web server in front may have made it a weak one.
+    if known is .Some(k) && k.contains(tag) { return ConsoleReply { status: 304, more, body: [] } }
+    let body = std.sys.Fs.read_regular_bounded_nofollow(at, FILE_MOST) catch {
+        std.sys.IoError { kind: .Invalid, .. } => return sorry_text(500, "This file is larger than 16 MiB, which is the most the console serves.")
+        std.sys.IoError { .. } => return sorry_text(500, "The console may not read this file.")
+    }
+    ConsoleReply { status: 200, kind: file_kind(at), more, body: body.into_vec() }
+}
+
+/// The media type for the file at `path`. Text says that it is UTF-8.
+priv fn file_kind(path: str) -> str {
+    let kind = std.mime.from_path(path) ?? "application/octet-stream"
+    let text = kind.starts_with("text/") || ["application/json", "application/javascript", "application/manifest+json", "application/xml", "image/svg+xml"].any({ t => t == kind })
+    if text { "$kind; charset=utf-8" } else { kind }
+}
