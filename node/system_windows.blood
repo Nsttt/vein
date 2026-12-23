@@ -112,11 +112,17 @@ priv const NOT_FOUND: u32 = 1168
 priv const EXISTS: u32 = 5010
 priv const DNS_RULES: str = "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters\\DnsPolicyConfig"
 
+/// Where Windows remembers networks it has seen: their names, and how to know them again.
+priv const PROFILES: str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Profiles"
+priv const SIGNATURES: str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\NetworkList\\Signatures\\Unmanaged"
+
 /// What is set for one adapter.
 pub linear struct WindowsLink {
     priv name: str
     priv guid: str
     priv luid: u64
+    /// This machine has no IPv6. Finding out takes a while, so it is done once.
+    priv no_v6: bool
     /// The firewall rule in force, or empty.
     priv rule: str
     /// The script that tells Windows this is a private network. It has to wait for Windows to notice the network.
@@ -124,7 +130,7 @@ pub linear struct WindowsLink {
 }
 
 pub fn WindowsLink.new(name: str) -> WindowsLink {
-    WindowsLink { name: name.clone(), guid: "", luid: 0, rule: "", helper: Vec.new_linear<std.sys.IoChild>() }
+    WindowsLink { name: name.clone(), guid: "", luid: 0, no_v6: false, rule: "", helper: Vec.new_linear<std.sys.IoChild>() }
 }
 
 /// The adapter runs, with GUID `guid`.
@@ -273,7 +279,8 @@ pub fn WindowsLink.apply(mut l: WindowsLink, c: LinkConfig) needs { Native } fai
     let four = wait_interface(l.luid, V4)
     if four is .None { fail TapError.Link { command: "set up ${l.name}", reason: "TCP/IP does not see the adapter" } }
     // A machine without IPv6 still gets IPv4.
-    let six = wait_interface(l.luid, V6)
+    let six: Option<WinInterface> = if l.no_v6 { .None } else { wait_interface(l.luid, V6) }
+    l.no_v6 = six is .None
     for row in [four, six] { if row is .Some(r) { set_interface(l.name, r, c.mtu)? } }
     no_dhcp(l, c.v4)?
     set_name(l)?
@@ -292,7 +299,7 @@ pub fn WindowsLink.apply(mut l: WindowsLink, c: LinkConfig) needs { Native } fai
     set_ways(l, ways)?
     set_hosts(l, hosts, false)?
     set_names(l, c.dns)?
-    set_rule(mut l, wanted)?
+    set_rule(mut l, wanted)
     if l.helper.len_linear() == 0 { call_it_private(mut l) }
 }
 
@@ -416,7 +423,7 @@ priv fn set_ways(l: WindowsLink, ways: Vec<Way>) needs { WinSys } fails { TapErr
 }
 
 /// A route to one address that must not go through a tunnel, and the interface it goes through instead.
-@derive(Copy, Eq)
+@derive(Eq)
 priv struct HostWay {
     luid: u64
     way: Way
@@ -448,6 +455,8 @@ priv fn around(l: WindowsLink, ways: Vec<Way>, underlay: Vec<vein.Endpoint>) -> 
             if better { best = .Some(r); cost = its }
         }
         let .Some(b) = best else { continue }
+        // A narrower route, to our own LAN for one, wins without help.
+        if !ways.any({ w => w.prefix >= b.prefix && leads_to(w, ip) }) { continue }
         let h = HostWay { luid: b.luid, way: Way { target: ip, prefix: if ip.family == V4 { 32 } else { 128 }, via: WinInet { port: 0, ..b.via } } }
         if !found.contains(h) { found.push(h) }
     }
@@ -503,8 +512,9 @@ priv fn set_names(l: WindowsLink, dns: Option<vein.Dns>) needs { WinSys } fails 
 
 priv fn rule_name(name: str) -> str { "Vein $name ping" }
 
-/// Lets pings to our own addresses in. Windows drops them otherwise, even on a private network.
-priv fn set_rule(mut l: WindowsLink, addresses: Vec<(WinInet, u8)>) needs { std.sys.Process, std.sys.Env } fails { TapError } {
+/// Lets pings to our own addresses in. Windows drops them otherwise, even on a private network. Everything else works
+/// without this rule, so a failure is not reported.
+priv fn set_rule(mut l: WindowsLink, addresses: Vec<(WinInet, u8)>) needs { std.sys.Process, std.sys.Env } {
     let rule = std.text.join([inet_text(a.0) for a in addresses], ",")
     if rule == l.rule { return }
     let name = rule_name(l.name)
@@ -519,10 +529,25 @@ priv fn set_rule(mut l: WindowsLink, addresses: Vec<(WinInet, u8)>) needs { std.
 
 /// Has Windows treat the network as private. It would be public otherwise, since it has no gateway to know it by,
 /// and then the firewall lets in nearly nothing, whatever the user has allowed at home. Windows only knows the
-/// network a few seconds after the cable is in, so a script waits for that.
+/// network a few seconds after the cable is in, so a script waits for that. It also puts our name on what Windows
+/// remembers of the network, for the user to read and for [[windows_sweep]] to find.
 priv fn call_it_private(mut l: WindowsLink) needs { std.sys.Process, std.sys.Env } {
     // The name has only letters, digits, '-', '_' and '.': see check_name.
-    let script = "foreach ($$i in 1..60) { $$p = Get-NetConnectionProfile -InterfaceAlias '${l.name}' -ErrorAction SilentlyContinue; if ($$p) { if ($$p.NetworkCategory -eq 'Public') { $$p | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue }; if ((Get-NetConnectionProfile -InterfaceAlias '${l.name}').NetworkCategory -ne 'Public') { exit 0 } }; Start-Sleep 1 }; exit 1"
+    let script = """
+        foreach ($$i in 1..60) {
+            $$p = Get-NetConnectionProfile -InterfaceAlias '${l.name}' -ErrorAction SilentlyContinue
+            if ($$p) {
+                if ($$p.NetworkCategory -eq 'Public') { Set-NetConnectionProfile -InputObject $$p -NetworkCategory Private -ErrorAction SilentlyContinue }
+                Get-ItemProperty 'HKLM:\\$PROFILES\\*' | Where-Object ProfileName -eq $$p.Name | ForEach-Object {
+                    Set-ItemProperty $$_.PSPath ProfileName 'Vein ${l.name}'
+                    Set-ItemProperty $$_.PSPath Description Vein
+                }
+                if ((Get-NetConnectionProfile -InterfaceAlias '${l.name}').NetworkCategory -ne 'Public') { exit 0 }
+            }
+            Start-Sleep 1
+        }
+        exit 1
+        """
     let cmd = std.sys.command(tool_path("WindowsPowerShell\\v1.0\\powershell.exe"))
     for a in ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script] { std.sys.arg(mut cmd, a) }
     let made = try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })
@@ -550,20 +575,18 @@ pub fn windows_sweep() needs { std.sys.Process, std.sys.Env, WinSys } {
     for name in our_adapters() {
         let _ = tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=${rule_name(name)}"])
         let _ = WinSys.delete_tree(LOCAL_MACHINE, wide(dns_rule(name)))
-        remove_adapter(name)
+        remove_adapter(name, true)
     }
-    let key = open_machine_key(DNS_RULES, false)
-    if key == 0 { return }
-    let ours: Vec<str> = []
-    for i in 0..10_000u32 {
-        let name: [u16; 260] = [0; 260]
-        let room: u32 = 260
-        if WinSys.list_key(key, i, mut name, mut room, .None, .None, .None, .None) != 0 { break }
-        let text: str = std.sys.utf16_slice_to_utf8(name) ?? ""
-        if text.starts_with(OUR_GUID_START) { ours.push(text) }
+    for rule in keys_in(DNS_RULES) {
+        if rule.starts_with(OUR_GUID_START) { let _ = WinSys.delete_tree(LOCAL_MACHINE, wide("$DNS_RULES\\$rule")) }
     }
-    let _ = WinSys.close_key(key)
-    for name in ours { let _ = WinSys.delete_tree(LOCAL_MACHINE, wide("$DNS_RULES\\$name")) }
+    for profile in keys_in(PROFILES) {
+        if text_in("$PROFILES\\$profile", "Description") != "Vein" { continue }
+        for known in keys_in(SIGNATURES) {
+            if text_in("$SIGNATURES\\$known", "ProfileGuid") == profile { let _ = WinSys.delete_tree(LOCAL_MACHINE, wide("$SIGNATURES\\$known")) }
+        }
+        let _ = WinSys.delete_tree(LOCAL_MACHINE, wide("$PROFILES\\$profile"))
+    }
 }
 
 /// Lets only the system and administrators into directory `path`, which holds a secret key.

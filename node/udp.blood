@@ -49,6 +49,30 @@ pub struct WinFlag { pub value: u32 }
 @repr(C)
 pub struct WinLength { pub value: i32 }
 
+/// `WSABUF`.
+@derive(Copy)
+@repr(C)
+pub struct WinPiece {
+    pub len: u32
+    pub pad: u32
+    pub base: u64
+}
+
+/// `WSAMSG`.
+@derive(Copy)
+@repr(C)
+pub struct WinMessage {
+    pub name: u64
+    pub name_len: u32
+    pub pad0: u32
+    pub pieces: u64
+    pub piece_count: u32
+    pub pad1: u32
+    pub control: WinPiece
+    pub flags: u32
+    pub pad2: u32
+}
+
 /// The C calls behind `Udp`. `memset` over zero bytes changes nothing and returns its
 /// argument, which is how a buffer's address is read without `std.Unsafe`.
 @target(os: "linux", os: "macos", os: "windows")
@@ -65,6 +89,10 @@ pub shareable extern service UdpSys {
     fn receive_from(socket: u64, @ptr mut data: [u8], len: i32, flags: i32, @ptr mut name: [u8], mut name_len: WinLength) -> i32 = "recvfrom";
     @target(os: "windows")
     fn send_to(socket: u64, @ptr data: [u8], len: i32, flags: i32, @ptr name: [u8], name_len: i32) -> i32 = "sendto";
+    @target(os: "windows")
+    fn send_message(socket: u64, message: WinMessage, flags: u32, mut sent: u32, overlap: Option<WinAt>, done: Option<WinAt>) -> i32 = "WSASendMsg";
+    fn address_pieces(@ptr mut of: [WinPiece], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
+    fn address_words(@ptr mut of: [u64], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
     fn address(@ptr mut of: [u8], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
     fn address_iov(@ptr mut of: [IoVec], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
 }
@@ -112,6 +140,27 @@ priv fn new_ring() -> Ring needs { UdpSys } {
     Ring { data, names, iov, headers }
 }
 
+/// For Windows, which takes several datagrams in one call if they have one length and one destination: their
+/// addresses, and the control message that says where to cut. C has only the addresses, so neither may grow.
+priv struct Train {
+    pieces: Vec<WinPiece>
+    pieces_at: u64
+    control: Vec<u64>
+    control_at: u64
+    /// Windows before version 2004 cannot do this.
+    works: bool
+}
+
+priv fn new_train() -> Train needs { UdpSys } {
+    let none = std.ffi.CSize.from_u64(0)
+    let pieces = Vec.filled(UDP_BATCH, WinPiece { len: 0, pad: 0, base: 0 })
+    let pieces_at = UdpSys.address_pieces(mut pieces, 0, none).raw()
+    // WSACMSGHDR: a length of 20, IPPROTO_UDP and UDP_SEND_MSG_SIZE, and then the length of one datagram.
+    let control: Vec<u64> = [20, 17 | 2 << 32, 0]
+    let control_at = UdpSys.address_words(mut control, 0, none).raw()
+    Train { pieces, pieces_at, control, control_at, works: true }
+}
+
 /// A bound, non-blocking UDP socket with its receive and send batches.
 pub linear struct Udp {
     priv fd: std.os.Fd
@@ -120,6 +169,7 @@ pub linear struct Udp {
     priv port: u16
     priv rx: Ring
     priv tx: Ring
+    priv train: Train
     priv queued: u64
     priv dropped: u64
     priv last_errno: i32
@@ -197,7 +247,7 @@ pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fai
         e => { std.sys.Net.close_quiet(move fd); fail e },
     }
     let socket = if std.os.target() is .Windows { windows_socket(fd) } else { 0 }
-    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), queued: 0, dropped: 0, last_errno: 0 }
+    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), queued: 0, dropped: 0, last_errno: 0 }
 }
 
 /// The port the socket is bound to.
@@ -358,6 +408,39 @@ priv fn send_one(u: Udp, i: u64) needs { std.os.Libc, UdpSys } fails { std.os.Er
     let _ = std.os.send_to(u.fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port), packet)?
 }
 
+/// The most one call may carry.
+priv const TRAIN_MAX: u64 = 65_000
+
+/// Sends slot `i` on Windows, together with those after it that fit one call, and returns how many went. On most
+/// machines a system call costs more than the encryption, and full-size frames come in rows.
+priv fn send_train(mut u: Udp, i: u64) -> u64 needs { std.os.Libc, UdpSys } fails { std.os.Errno } {
+    let size = u.tx.iov[i].len
+    let count: u64 = 1
+    let total = size
+    let to = name_at(u.tx.names, i)
+    // Only the last one may be shorter.
+    while u.train.works && size > 0 && i + count < u.queued && u.tx.iov[i + count - 1].len == size && u.tx.iov[i + count].len > 0
+        && u.tx.iov[i + count].len <= size && total + u.tx.iov[i + count].len <= TRAIN_MAX && name_at(u.tx.names, i + count) == to {
+        total += u.tx.iov[i + count].len
+        count += 1
+    }
+    if std.os.target() is .Windows && count > 1 {
+        for k in 0..count { u.train.pieces[k] = WinPiece { len: u.tx.iov[i + k].len.to_u32(), pad: 0, base: u.tx.iov[i + k].base } }
+        u.train.control[2] = size
+        let sent: u32 = 0
+        let message = WinMessage {
+            name: u.tx.headers[i].name, name_len: NAME_LEN, pad0: 0, pieces: u.train.pieces_at, piece_count: count.to_u32(), pad1: 0,
+            control: WinPiece { len: 24, pad: 0, base: u.train.control_at }, flags: 0, pad2: 0,
+        }
+        if UdpSys.send_message(u.socket, message, 0, mut sent, .None, .None) == 0 { return count }
+        let code = std.sys.wsa_err_to_errno(UdpSys.socket_error())
+        if code == std.os.EAGAIN || passes(code) { fail std.os.Errno { code } }
+        u.train.works = false
+    }
+    send_one(u, i)?
+    1
+}
+
 /// Sends everything queued. Never waits and never fails: a packet the kernel refuses (no route,
 /// a firewall, a bad address from a peer) is dropped and counted, and the rest still go.
 pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
@@ -370,8 +453,7 @@ pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
                 let left = (u.queued - sent).to_u32()
                 sent += UdpSys.sendmmsg(Udp.fd(u), mut u.tx.headers.items.slice_mut(sent, u.queued), left, 0x4040)?.to_u64()
             } else {
-                send_one(u, sent)?
-                sent += 1
+                sent += send_train(mut u, sent)?
             }
             0
         } catch { std.os.Errno { code } => code }

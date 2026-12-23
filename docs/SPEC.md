@@ -336,6 +336,11 @@ module, with tests beside it in `*_tests.blood`.
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
   skipped.
 - `links.blood` gives each joined network an interface name, which it keeps until it is left.
+- Windows: `tap_windows.blood` reads and writes the driver, `adapter_windows.blood` makes and removes adapters,
+  `system_windows.blood` sets addresses, routes, names and the firewall, and `service_windows.blood` is the service. Each
+  adapter is a device `ROOT\VEIN\NAME` with a GUID that starts with `5645494E`, "VEIN" in ASCII. Name server rules have such a
+  GUID too, firewall rules are called `Vein ...`, and host routes around a tunnel have a metric that starts with 0x56. So
+  uninstalling finds everything that is ours, also after a crash.
 
 ## 8. House rules
 

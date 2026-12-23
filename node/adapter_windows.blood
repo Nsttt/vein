@@ -73,6 +73,32 @@ priv fn open_machine_key(path: str, make: bool) -> u64 needs { WinSys } {
     if code == 0 { key } else { 0 }
 }
 
+/// The names of the keys right below key `path` of this machine.
+priv fn keys_in(path: str) -> Vec<str> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return [] }
+    let key = open_machine_key(path, false)
+    let names: Vec<str> = []
+    if key == 0 { return names }
+    for i in 0..10_000u32 {
+        let name: [u16; 260] = [0; 260]
+        let room: u32 = 260
+        if WinSys.list_key(key, i, mut name, mut room, .None, .None, .None, .None) != 0 { break }
+        names.push(std.sys.utf16_slice_to_utf8(name) ?? "")
+    }
+    let _ = WinSys.close_key(key)
+    names
+}
+
+/// Text `name` of key `path` of this machine, or empty.
+priv fn text_in(path: str, name: str) -> str needs { WinSys } {
+    if !(std.os.target() is .Windows) { return "" }
+    let key = open_machine_key(path, false)
+    if key == 0 { return "" }
+    let text = get_text(key, name)
+    let _ = WinSys.close_key(key)
+    text
+}
+
 /// A GUID that is the same every time for `kind` and `name`, and that we recognise: it starts with "VEIN".
 priv fn our_guid(kind: u16, name: str) -> WinGuid {
     // FNV-1a. Only names we gave out go in, and there are few.
@@ -212,25 +238,30 @@ priv fn start_node(name: str, node: u32, restart: bool) needs { WinSys } fails {
     for _i in 0..300u64 {
         // DN_STARTED.
         if WinSys.node_status(mut status, mut problem, node, 0) == 0 && status & 8 != 0 { return }
-        // CM_PROB_DISABLED: a person did that, and gets to undo it.
-        if problem == 22 { fail TapError.Link { command: "start $name", reason: "the adapter is disabled in Windows" } }
+        if problem == DISABLED { fail TapError.Link { command: "start $name", reason: "the adapter is disabled in Windows" } }
         WinSys.pause(50)
     }
     fail TapError.Link { command: "start $name", reason: "Windows reports problem $problem with the device" }
 }
 
-/// Removes the adapter called `name`.
-pub fn remove_adapter(name: str) needs { WinSys } {
-    if std.os.target() is .Windows {
-        let list = WinSys.new_device_list(NET_CLASS, 0)
-        if list == std.u64.MAX { return }
-        let device = no_device()
+/// CM_PROB_DISABLED: a person disabled the device.
+priv const DISABLED: u32 = 22
+
+/// Removes the adapter called `name`. One that a person disabled stays, unless `always`: if it went, the next one
+/// would be enabled again.
+pub fn remove_adapter(name: str, always: bool) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    let list = WinSys.new_device_list(NET_CLASS, 0)
+    if list == std.u64.MAX { return }
+    let device = no_device()
+    if WinSys.find_device(list, wide("$OUR_BRANCH$name"), 0, 0, mut device) != 0 {
+        let status: u32 = 0
+        let problem: u32 = 0
+        let _ = WinSys.node_status(mut status, mut problem, device.node, 0)
         let reboot: i32 = 0
-        if WinSys.find_device(list, wide("$OUR_BRANCH$name"), 0, 0, mut device) != 0 {
-            let _ = WinSys.remove_device(0, list, device, 0, mut reboot)
-        }
-        let _ = WinSys.free_device_list(list)
+        if always || problem != DISABLED { let _ = WinSys.remove_device(0, list, device, 0, mut reboot) }
     }
+    let _ = WinSys.free_device_list(list)
 }
 
 /// The names of all adapters we ever made and that are still there.

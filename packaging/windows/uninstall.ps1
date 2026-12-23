@@ -1,0 +1,38 @@
+#Requires -RunAsAdministrator
+<#
+Removes Vein: the service, its adapters, routes, name server and firewall rules, the program, and the TAP driver if
+install.ps1 added it and nobody else uses it.
+  powershell -ExecutionPolicy Bypass -File "C:\Program Files\Vein\uninstall.ps1" [-Purge]
+Networks and keys stay in C:\ProgramData\Vein, unless you say -Purge. Without them this computer gets a new address.
+#>
+param([switch]$Purge)
+$ErrorActionPreference = 'Stop'
+$to = "$env:ProgramFiles\Vein"
+Set-Location $env:SystemRoot
+if (Test-Path "$to\vein.exe") {
+    & "$to\vein.exe" service uninstall
+    if ($LASTEXITCODE) { throw 'The service was not removed.' }
+}
+
+if (Test-Path "$to\driver-added.txt") {
+    $driver = (Get-Content "$to\driver-added.txt" -First 1).Trim()
+    $used = Get-PnpDevice -Class Net -ErrorAction SilentlyContinue | Where-Object { $_.HardwareID -contains 'root\tap0901' -or $_.HardwareID -contains 'tap0901' }
+    if ($used) { Write-Host 'The TAP driver stays: another program uses it.' }
+    elseif ($driver -match '^oem\d+\.inf$') {
+        & "$env:SystemRoot\System32\pnputil.exe" /delete-driver $driver | Out-Host
+        # What the driver package leaves behind once no device uses it.
+        if (Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\tap0901) { & "$env:SystemRoot\System32\sc.exe" delete tap0901 | Out-Null }
+        Remove-Item "$env:SystemRoot\System32\drivers\tap0901.sys" -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+$path = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+$rest = ($path -split ';' | Where-Object { $_ -ne $to }) -join ';'
+if ($rest -ne $path) { $key.SetValue('Path', $rest, $key.GetValueKind('Path')) }
+$key.Close()
+[Environment]::SetEnvironmentVariable('VEIN_INSTALL', $null, 'Machine')
+
+Remove-Item $to -Recurse -Force
+if ($Purge) { Remove-Item "$env:ProgramData\Vein" -Recurse -Force -ErrorAction SilentlyContinue }
+Write-Host 'Vein is gone.'

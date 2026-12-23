@@ -478,6 +478,7 @@ priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails 
         t.events.push(event)
         WinSys.put_overlap(win_at(overlap_at(t, i)), WinOverlap { status: 0, count: 0, offset: 0, event }, OVERLAP_SIZE)
     }
+    // The driver answers controls at once, so they need no OVERLAPPED.
     let count: u32 = 0
     let answer: [u8; 6] = [0; 6]
     let off: [u8; 4] = [0; 4]
@@ -538,7 +539,7 @@ pub fn WindowsTap.close(move t: WindowsTap) needs { Native } {
     let WindowsTap { name, bell, wait, system, .. } = move t
     WindowsLink.close(move system)
     if std.os.target() is .Windows {
-        if made { remove_adapter(name) }
+        if made { remove_adapter(name, false) }
         WinSys.close_wait(wait)
     }
     std.sys.Net.close_quiet(move bell)

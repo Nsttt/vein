@@ -1,0 +1,65 @@
+/// What the Windows parts compute without Windows. Sizes come from the headers of the Windows 11 SDK (10.0.26100), as
+/// clang lays them out for x86-64.
+namespace veind
+
+test "structs for Windows have the size that its headers give them" {
+    assert std.mem.size_of<WinInet>() == 28
+    assert std.mem.size_of<WinRoute>() == 104
+    assert std.mem.size_of<WinAddress>() == 80
+    assert std.mem.size_of<WinInterface>() == 168
+    assert std.mem.size_of<WinOverlap>() == 32
+    assert std.mem.size_of<WinDevice>() == 32
+    assert std.mem.size_of<WinService>() == 28
+    assert std.mem.size_of<WinPiece>() == 16
+    assert std.mem.size_of<WinMessage>() == 56
+}
+
+test "a GUID is written as Windows writes it, and read back" {
+    // GUID_DEVCLASS_NET, as in every INF file of a network driver.
+    let text = "{4d36e972-e325-11ce-bfc1-08002be10318}"
+    assert guid_text(NET_CLASS) == "{4D36E972-E325-11CE-BFC1-08002BE10318}"
+    let read = guid_of(text)
+    assert read is .Some(g) && guid_text(g) == guid_text(NET_CLASS)
+    assert guid_of("{4d36e972}") is .None
+    assert guid_of("") is .None
+}
+
+test "our GUIDs start with VEIN, stay the same, and differ by name and by use" {
+    let a = guid_text(our_guid(1, "vein0"))
+    // "VEIN" in ASCII is 56 45 49 4e.
+    assert a.starts_with("{5645494E-0001-4000-80") && a.len() == 38
+    assert a == guid_text(our_guid(1, "vein0"))
+    assert a != guid_text(our_guid(1, "vein1")) && a != guid_text(our_guid(2, "vein0"))
+}
+
+test "text for the registry is UTF-16 with a zero at the end" {
+    assert wide_bytes("Aé") == [0x41, 0, 0xe9, 0, 0, 0]
+}
+
+priv fn cidr(ip: [u8; 16], prefix: u8) -> vein.Cidr { vein.Cidr { ip, prefix } }
+
+test "a route loses the bits behind its prefix, and IPv4 gets a prefix of its own" {
+    let w = way_to(cidr((vein.Endpoint.v4(10, 1, 130, 9, 0)).ip, 96 + 17), .Some((vein.Endpoint.v4(10, 77, 0, 1, 0)).ip))
+    assert inet_text(w.target) == "10.1.128.0" && w.prefix == 17 && inet_text(w.via) == "10.77.0.1"
+    let six = way_to(cidr([0xfd, 0x12, 0x3f, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 20), .None)
+    assert inet_text(six.target) == "fd12:3000::" && six.prefix == 20 && inet_text(six.via) == "::"
+}
+
+test "the two halves of a default route lead everywhere, each address through one of them" {
+    let low = way_to(cidr((vein.Endpoint.v4(0, 0, 0, 0, 0)).ip, 97), .None)
+    let high = way_to(cidr((vein.Endpoint.v4(128, 0, 0, 0, 0)).ip, 97), .None)
+    assert low.prefix == 1 && high.prefix == 1
+    let near = inet((vein.Endpoint.v4(10, 1, 2, 3, 0)).ip)
+    let far = inet((vein.Endpoint.v4(203, 0, 113, 9, 0)).ip)
+    assert leads_to(low, near) && !leads_to(high, near)
+    assert leads_to(high, far) && !leads_to(low, far)
+    let six = inet([0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    assert !leads_to(low, six) && !leads_to(high, six)
+    assert leads_to(way_to(cidr([0; 16], 1), .None), six)
+    assert !leads_to(way_to(cidr([0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1), .None), six)
+}
+
+test "marks on host routes differ between interfaces" {
+    assert host_metric("vein0") != host_metric("vein1")
+    assert host_metric("vein0") >> 24 == 0x56 && host_metric("vein1") >> 24 == 0x56
+}
