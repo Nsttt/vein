@@ -510,9 +510,9 @@ mutant('G11', 'node/tap_linux', "run what the user's PATH calls ip",
 mutant('A01', 'node/http', 'answer a page whose name was made to point here',
        '    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }\n',
        '    let _ = local\n')
-mutant('A02', 'node/http', 'answer a page of another origin',
-       ' && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {',
-       ' && o.is_empty() {')
+mutant('A02', 'node/http', 'answer a web page on this machine',
+       '    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }\n    admit_far(h)?\n',
+       '    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }\n')
 mutant('A03', 'node/http', 'let in everybody when there is no token',
        '!tokens.full.is_empty() && std.crypto.ct_eq(said, tokens.full)',
        'std.crypto.ct_eq(said, tokens.full)')
@@ -585,13 +585,13 @@ mutant('K11', 'engine', 'listen to an interface the user wants left alone',
        '    if from.is_stream() || n.is_ignored(from) { return }\n',
        '    if from.is_stream() { return }\n')
 
-# ---- the control page and the queue behind the Windows driver ----
+# ---- who may ask what, and the queue behind the Windows driver ----
 
-mutant('A08', 'node/page', 'prove nothing about the port in the proof of the token',
-       '"vein page v1 $port $nonce"',
-       '"vein page v1 $nonce"')
-mutant('A09', 'node/http', 'let any host name ask for the page',
-       '    admit_local(h, port)?\n    access_of(h, tokens)?',
+mutant('A08', 'node/invite', 'take an invite that was cut off',
+       '    if parts.len() != 5 || !parts[4].is_empty() {',
+       '    if parts.len() < 4 {')
+mutant('A09', 'node/http', 'let any host name ask',
+       '    admit_local(h)?\n    access_of(h, tokens)?',
        '    access_of(h, tokens)?')
 mutant('A10', 'node/http', 'let web pages ask at the listener for other machines',
        '    if h.origin is .Some(_) { fail refusal(403, "web pages may not use this") }\n',
@@ -630,8 +630,8 @@ mutant('A21', 'node/places', 'let clients that do not read take every place',
        'if chairs.filter({ s => is_guest(s) }).len() > MAX_GUESTS {',
        'if chairs.filter({ s => is_guest(s) }).len() > MAX_CLIENTS {')
 mutant('A22', 'node/places', 'take clients on other machines with the full token for the owner',
-       's.trusted && (s.remote || s.access is .Controller)',
-       's.trusted && s.access is .Controller')
+       's.trusted && (s.remote || !(s.access is .Full))',
+       's.trusted && !(s.access is .Full)')
 mutant('A23', 'node/places', 'let a guest push out another one that reads',
        'if stranger is .Some(_) || remote { stranger }',
        'if stranger is .Some(_) { stranger }')
@@ -668,3 +668,33 @@ mutant('Q02', 'node/fair_queue', 'put fragments in lanes by bytes that are not p
 mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
        'if ports != 0 && ports + 4 <= f.len {',
        'if ports != 0 && ports + 4 > f.len {')
+
+# ---- the token of users ----
+
+mutant('U01', 'node/api', 'let a user change the networks this node controls',
+       'first == "status" || first == "network" || (first == "artery" && method != "DELETE")',
+       'first == "status" || first == "network" || first == "controller" || (first == "artery" && method != "DELETE")')
+mutant('U02', 'node/api', 'let a user take an artery away',
+       '(first == "artery" && method != "DELETE")',
+       'first == "artery"')
+mutant('U03', 'node/http', 'take the token of users from other machines',
+       'access_of(h, Tokens { user: "", full',
+       'access_of(h, Tokens { user: tokens.user.clone(), full')
+mutant('U04', 'node/app_users', 'keep the token when a user is put out',
+       '    remove_file(std.path.join(dir, USER_TOKEN))?\n',
+       '')
+mutant('U05', 'node/app_users', 'leave the token open to everybody',
+       'std.os.fchmod(raw, 0o400)?',
+       'std.os.fchmod(raw, 0o444)?')
+mutant('U06', 'node/app_users', 'never notice a new token',
+       '    d.user_token_until = now + USER_TOKEN_AGE\n',
+       '    d.user_token_until = std.u64.MAX\n')
+mutant('U07', 'node/app_users', 'stop at what one user wrote into their file',
+       '        if ticket_owner(path) is .Some(u) { write_ticket(path, u.0, u.1, token)? } else { remove_file(path)? }',
+       '        let _ = read_ticket(path)?\n        if ticket_owner(path) is .Some(u) { write_ticket(path, u.0, u.1, token)? } else { remove_file(path)? }')
+mutant('U08', 'node/places', 'take a user for the owner of the machine',
+       '!(s.access is .Full)',
+       's.access is .Controller')
+mutant('U09', 'node/invite', 'name a heart that does not answer before one that does',
+       'if good > rank {',
+       'if rank == 0 {')

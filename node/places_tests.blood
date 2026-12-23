@@ -31,3 +31,11 @@ test "guests leave eight places to the owner" {
         assert crowd.len() <= 24 && crowd[crowd.len() - 1].until == i
     }
 }
+
+test "a user is a guest too" {
+    let users: Vec<Chair> = []
+    for i in 0..25 { users.push(chair(false, true, .User, 100 - i)) }
+    assert guest_too_many(users) == .Some(24)
+    let owners: Vec<Chair> = [chair(false, true, .Full, 1) for _i in 0..25]
+    assert guest_too_many(owners) is .None
+}

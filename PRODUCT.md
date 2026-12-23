@@ -8,25 +8,23 @@ web
 
 ## Users
 
-People who run their own virtual network: at home, in a small office, or for a few rented servers. They come to the control
-page or the console to do one thing and leave: let a machine in, find out why one is offline, change a setting. Some use a
-console only as viewers, who can look and change nothing.
+People who run their own virtual network: at home, in a small office, or for a few rented servers. They come to the
+page to do one thing and leave: let a machine in, find out why one is offline, change a setting. Some are viewers only, who can look
+and change nothing. Their machines join with the app in the tray, which is another thing.
 
 ## Product Purpose
 
-Vein joins machines on different networks into one virtual Ethernet switch, encrypted from end to end. The control page
-(`vein ui`) and the console (`vein console`) do without commands what the command line does. They succeed when somebody can
-read what is going on, and act on it, without help.
+Vein joins machines on different networks into one virtual Ethernet switch, encrypted from end to end. The page
+manages those networks without commands. It succeeds when somebody can read what is going on, and act on it, without help.
 
 ## Positioning
 
-There is no company in the middle: people run their own hearts and controllers. The node serves the page itself, and the page
-loads nothing from anywhere else.
+There is no company in the middle: people run their own hearts and controllers. The page is part of the
+program, runs in a container of their own, and loads nothing from anywhere else.
 
 ## Operating Context
 
-- `vein ui` opens the page on the machine itself, with a token. `vein console` serves the same files behind a login, also to
-  other machines, desktop and phone.
+- The console in the container serves the page behind a login, also to other machines, desktop and phone.
 - What people compare and copy: addresses of 16 characters, network IDs of 20, IPv4 addresses, commands for a terminal.
 - A network may have 1024 members. The page asks the node every two seconds and draws what changed.
 

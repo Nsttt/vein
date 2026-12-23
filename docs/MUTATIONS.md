@@ -48,6 +48,10 @@ Windows driver. Q02 survived at first, so there is a new test that keeps the pie
 The API for other UIs added 10: C08 to C12 for people who are expected or ignored, and A10 to A14 for the two tokens and the second
 listener. Only these, and the three whose text had changed (E40, A03, A09), were run then. All are caught.
 
+The token of users and invites added 9: U01 to U09. A08 went away with the page that every node had, and its name is now one for
+invites. Only these, and those whose text had changed (A01, A02, A03, A09, A10, A12, A15, A21, A22), were run then. All are caught.
+The table above is from before that.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine

@@ -66,6 +66,6 @@ test "proof_trouble says why somebody is not the node" {
     // It asks as a node takes it, wherever it is, and says no token.
     let sent = proof_request(9797, nonce)
     let h = read_head(sent)?
-    admit_proof(h, false, 9797)?
+    admit_proof(h, false)?
     assert asks_proof(h) && h.nonce == .Some(nonce.clone()) && h.token is .None && h.authorization is .None
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Puts the files of the control page into node/page_files.blood. With --check it only says whether that is up to date.
+# Puts the files of the page into node/page_files.blood. With --check it only says whether that is up to date.
 cd "$(dirname "$0")/.." || exit 1
 make() {
   printf '%s\n' '/// The files of node/page/, as tools/page.sh put them here. Change those and run it again.' 'namespace veind'

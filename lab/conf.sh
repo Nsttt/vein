@@ -47,7 +47,7 @@ check "under any name" gets ' 200' bob 172.17.0.1:7100/controller -H 'Host: vein
 check "a machine that is not listed does not, not even this one" wait_for 5 gets ' 403' alice 172.17.0.1:7100/status
 check "the token is needed" eval '[ "$(in_ns bob curl -s -m 5 -o /dev/null -w "%{http_code}" -H "X-Vein-Auth: wrong" http://172.17.0.1:7100/status)" = 401 ]'
 check "no web page may ask" gets ' 403' bob 172.17.0.1:7100/status -H 'Origin: http://172.17.0.1:7100'
-check "the page is not there" gets ' 403' bob 172.17.0.1:7100/
+check "nor is there a page" gets ' 403' bob 172.17.0.1:7100/
 check "the other port stays closed" fails gets ' 200' bob 172.17.0.1:7000/status
 check "there is nothing to report" wait_for 5 says alice '.problems == []'
 restart '{"port": 7000, "apiListen": "172.17.0.9:7100", "allowManagementFrom": ["172.17.0.0/24"]}'

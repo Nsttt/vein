@@ -58,24 +58,22 @@ priv fn verdict(host: str, origin: str, token: str) -> u16 {
     let h = RequestHead { method: "GET", path: "/status", host: .Some(host.clone()), origin: .None, token: .None, head_len: 0, body_len: 0 }
     if !origin.is_empty() { h.origin = .Some(origin.clone()) }
     if !token.is_empty() { h.token = .Some(token.clone()) }
-    try { let _ = admit(h, one_token("right"), 9797)?; 200 } catch { r => r.status }
+    try { let _ = admit(h, one_token("right"))?; 200 } catch { r => r.status }
 }
 
-test "admit wants the token, a local Host and no foreign Origin" {
+test "admit wants the token, a local Host and no web page" {
     assert verdict("127.0.0.1:9797", "", "right") == 200
-    assert verdict("localhost", "http://localhost:9797", "right") == 200
-    assert verdict("127.0.0.1", "http://127.0.0.1:9797", "right") == 200
     for bad in ["", "wrong", "righ", "rightt", "Right"] { assert verdict("127.0.0.1", "", bad) == 401 }
     assert verdict("evil.example", "", "right") == 403
-    for bad in ["null", "http://localhost:3000", "https://localhost:9797", "http://127.0.0.1", "http://evil.example"] {
+    for bad in ["null", "http://localhost:3000", "http://localhost:9797", "http://127.0.0.1:9797", "http://evil.example"] {
         assert verdict("127.0.0.1", bad, "right") == 403
     }
     let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some(""), head_len: 0, body_len: 0 }
     // A node without a token serves nobody.
-    assert (try admit(h, one_token(""), 9797)).is_err()
+    assert (try admit(h, one_token(""))).is_err()
     h.host = .None
     h.token = .Some("right")
-    assert (try admit(h, one_token("right"), 9797)).is_err()
+    assert (try admit(h, one_token("right"))).is_err()
 }
 
 test "an answer reads back, and half of one does not" {
@@ -87,46 +85,8 @@ test "an answer reads back, and half of one does not" {
     for cut in 0..out.len() { assert read_answer(out.view_range(0, cut)) is .None }
     let request = request_text("POST", "/artery/x", 7, "tok", "{}")
     let h = read_head(request[..request.len() - 2])?
-    assert admit(h, one_token("tok"), 7)? == .Full
+    assert admit(h, one_token("tok"))? == .Full
     assert h.method == "POST" && h.path == "/artery/x" && h.body_len == 2
-}
-
-test "the page needs no token, and only our own page may have it" {
-    let get = RequestHead { method: "GET", path: "/", host: .Some("127.0.0.1:9797"), origin: .None, token: .None, head_len: 0, body_len: 0 }
-    admit_local(get, 9797)?
-    get.host = .Some("evil.example:9797")
-    assert (try admit_local(get, 9797)) is .Err(r) && r.status == 403
-    get.host = .Some("localhost:9797")
-    get.origin = .Some("http://evil.example")
-    assert (try admit_local(get, 9797)).is_err()
-    for path in ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/text.woff2", "/code.woff2"] {
-        assert page_file("GET", path) is .Some(f) && f.text.len() > 100
-        assert page_file("POST", path) is .None
-    }
-    for path in ["", "//", "/?a", "/index.html", "/page.js/", "/status", "/authtoken.secret"] { assert page_file("GET", path) is .None }
-}
-
-test "an answer with the page allows nothing from outside, and proves the token without saying it" {
-    let out = std.bytes.Bytes.new()
-    // The expected value is Python's hmac.new(b"tok", b"vein page v1 9797 abc", "sha256").hexdigest().
-    let proof = page_proof("tok", 9797, "abc")
-    assert proof == "c94c0f4026996c46e48934ab393cf623f19375275d94d44fba94c5173cefc4e5"
-    assert page_proof("tok", 9798, "abc") != proof && page_proof("tok", 9797, "") == ""
-    put_page(mut out, PageFile { kind: "text/html; charset=utf-8", text: "<p>é" }, proof)
-    let text = out.to_str()?
-    assert text.contains("\r\nContent-Length: 5\r\n") && text.contains("\r\nX-Vein-Proof: $proof\r\n") && text.ends_with("\r\n\r\n<p>é") && !text.contains("tok\r")
-    assert text.contains("Content-Security-Policy: default-src 'none'; script-src 'self';") && !text.contains("unsafe") && text.contains("frame-ancestors 'none'")
-    let h = read_head("GET / HTTP/1.1\r\nHost: localhost\r\nX-Vein-Nonce: abc\r\n\r\n")?
-    assert h.nonce == .Some("abc")
-}
-
-test "the link to the page keeps the token behind the #" {
-    assert page_link(9797, "00ffAZ") == "http://127.0.0.1:9797/#token=00ffAZ"
-    assert page_link(1, "a%#\"&=+/\\") == "http://127.0.0.1:1/#token=a%25%23%22%26%3d%2b%2f%5c"
-}
-
-test "root does not run the browser" {
-    assert as_user(["open", "x"], "") == ["open", "x"] && as_user(["open", "x"], "0") == ["open", "x"] && as_user(["open", "x"], "; rm") == ["open", "x"]
 }
 
 test "a token comes in either header, and two that differ are refused" {
@@ -136,7 +96,7 @@ test "a token comes in either header, and two that differ are refused" {
         ("Authorization: Bearer wrong", 401), ("Authorization: right", 401), ("Authorization: Basic right", 401), ("Authorization: Bearerright", 401), ("Authorization: Bearer", 401), ("Authorization:", 401),
         ("Authorization: Bearer right right", 401), ("Authorization: é", 401), ("X-Vein-Auth: right\r\nAuthorization: Basic x", 401), ("X: y", 401)] {
         let h = read_head("GET /status HTTP/1.1\r\nHost: localhost\r\n$lines\r\n\r\n")?
-        let got: u16 = try { let _ = admit(h, tokens, 9797)?; 200 } catch { r => r.status }
+        let got: u16 = try { let _ = admit(h, tokens)?; 200 } catch { r => r.status }
         assert got == want
         // The other listener takes the same ones.
         let far: u16 = try { let _ = admit_remote(h, tokens)?; 200 } catch { r => r.status }
@@ -148,30 +108,30 @@ test "a token comes in either header, and two that differ are refused" {
 test "each token opens what it is for, and an empty one opens nothing" {
     let tokens = Tokens { full: "right", controller: "less" }
     let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some("less"), head_len: 0, body_len: 0 }
-    assert admit(h, tokens, 1)? == .Controller && admit_remote(h, tokens)? == .Controller
+    assert admit(h, tokens)? == .Controller && admit_remote(h, tokens)? == .Controller
     h.token = .Some("right")
-    assert admit(h, tokens, 1)? == .Full
+    assert admit(h, tokens)? == .Full
     h.token = .Some("")
     for t in [Tokens { full: "", controller: "" }, Tokens { full: "right", controller: "" }, Tokens { full: "", controller: "less" }] {
-        assert (try admit(h, t, 1)).is_err() && (try admit_remote(h, t)).is_err()
+        assert (try admit(h, t)).is_err() && (try admit_remote(h, t)).is_err()
     }
 }
 
 test "the token of users is good on this machine only" {
     let tokens = Tokens { full: "right", controller: "less", user: "least" }
     let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some("least"), head_len: 0, body_len: 0 }
-    assert admit(h, tokens, 1)? == .User && (try admit_remote(h, tokens)) is .Err(r) && r.status == 401
+    assert admit(h, tokens)? == .User && (try admit_remote(h, tokens)) is .Err(r) && r.status == 401
     h.token = .Some("less")
-    assert admit(h, tokens, 1)? == .Controller && admit_remote(h, tokens)? == .Controller
+    assert admit(h, tokens)? == .Controller && admit_remote(h, tokens)? == .Controller
     // Nobody has one before the node has read it.
     h.token = .Some("")
-    assert (try admit(h, Tokens { full: "right", controller: "less", user: "" }, 1)).is_err()
+    assert (try admit(h, Tokens { full: "right", controller: "less", user: "" })).is_err()
 }
 
 test "other machines may use any name, and no web page may ask there" {
     let tokens = Tokens { full: "right", controller: "less" }
     let h = RequestHead { method: "GET", path: "/status", host: .Some("vein.lan:9798"), origin: .None, token: .Some("less"), head_len: 0, body_len: 0 }
-    assert admit_remote(h, tokens)? == .Controller && (try admit(h, tokens, 9798)).is_err()
+    assert admit_remote(h, tokens)? == .Controller && (try admit(h, tokens)).is_err()
     for page in ["null", "", "http://127.0.0.1:9798", "http://vein.lan:9798"] {
         h.origin = .Some(page.clone())
         assert (try admit_remote(h, tokens)) is .Err(r) && r.status == 403

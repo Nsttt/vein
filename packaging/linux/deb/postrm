@@ -1,17 +1,15 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = purge ]; then
-  for unit in vein-console.service vein.service; do
-    # One that this program wrote for another state directory has nothing to run any more.
-    own=/etc/systemd/system/$unit
-    if [ -f $own ] && head -n 1 $own | grep -q '^# Written by vein ' && grep -q '^ExecStart="/usr/bin/vein"' $own; then rm -f $own; fi
-    if command -v deb-systemd-helper >/dev/null; then deb-systemd-helper purge $unit >/dev/null || true; fi
-  done
+  # One that this program wrote for another state directory has nothing to run any more.
+  own=/etc/systemd/system/vein.service
+  if [ -f $own ] && head -n 1 $own | grep -q '^# Written by vein ' && grep -q '^ExecStart="/usr/bin/vein"' $own; then rm -f $own; fi
+  if command -v deb-systemd-helper >/dev/null; then deb-systemd-helper purge vein.service >/dev/null || true; fi
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
-    systemctl reset-failed vein-console.service vein.service 2>/dev/null || true
+    systemctl reset-failed vein.service 2>/dev/null || true
   fi
 fi
-# The identity and the users of the console go only when the user says so. systemd keeps what belongs to the console in
-# the last of these, and the one before is a link to it.
+# The identity goes only when the user says so. The last two are of the console that earlier versions had as a service: systemd
+# kept its files in the one, and the other is a link to it.
 if [ "$1" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-app /var/lib/vein-console /var/lib/private/vein-console; fi

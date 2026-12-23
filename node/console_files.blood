@@ -14,19 +14,8 @@ priv const OWN_GUARD: str = "Content-Security-Policy: default-src 'self'; img-sr
 /// A file of our own page, where `path` starts with `/console/`.
 pub fn console_page(path: str) -> Option<ConsoleReply> {
     let name: str = if path == "/console/login" { "/" } else { path[8..].clone() }
-    let f = page_file("GET", name)?
-    let body = if name == "/" { std.bytes.of_str(for_console(f.text)) } else { f.bytes() }
-    .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body })
-}
-
-/// The page as the console serves it: it says so in `data-mode`, and its files are under `/console/`.
-priv fn for_console(html: str) -> str {
-    let out = html.replace("\"/page.css\"", "\"/console/page.css\"").replace("\"/page.js\"", "\"/console/page.js\"").replace("\"/icon.svg\"", "\"/console/icon.svg\"")
-    if out.contains("data-mode=\"node\"") { return out.replace("data-mode=\"node\"", "data-mode=\"console\"") }
-    if out.contains("data-mode=") { return out }
-    let at = out.find("<html") ?? out.len()
-    if at == out.len() { return out }
-    "${out[0..at + 5]} data-mode=\"console\"${out[at + 5..]}"
+    let f = page_file(name)?
+    .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body: f.bytes() })
 }
 
 /// The parts of the path that `path` means, or `.None` if it could mean something outside or something hidden.

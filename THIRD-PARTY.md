@@ -38,7 +38,7 @@ SOFTWARE.
 - How it is used: `packaging/windows/build.sh` puts it in the package as it was released, together with its license and its
   source. `install.ps1` adds it to Windows. Vein opens the device it makes and is not linked with it.
 
-## Fonts of the control page
+## Fonts of the page
 
 - What: Libre Franklin in `node/page/text.woff2` and Atkinson Hyperlegible Mono in `node/page/code.woff2`, cut down to Latin letters
   and signs, and to the weights 400 to 700. The word Vein in `node/page/mark.svg` is drawn after Libre Franklin.

@@ -1,4 +1,4 @@
-// Plays `vein console` and the node behind it, with made-up data, to work on the page or on a UI of your own:
+// Plays the console and the node behind it, with made-up data, to work on the page or on a UI of your own:
 //   node tools/mock_console.mjs [--port 9898] [--members 1000] [--ui DIR] [--old] [--full]
 // Then open what it prints. The users are admin and viewer, and both have the password "open sesame".
 // --old plays a node from before the API had descriptions, last seen and the rest. --full gives the console the token
@@ -298,12 +298,12 @@ async function readBody(q) {
   try { return JSON.parse(text); } catch { return refuse(400, "the body is not JSON"); }
 }
 
-function file(r, dir, path, csp, change = t => t) {
+function file(r, dir, path, csp) {
   const at = resolve(dir, `.${path}`);
   if (!at.startsWith(resolve(dir)) || !existsSync(at) || !statSync(at).isFile()) refuse(404, "no such file");
   const kind = KINDS[extname(at)] || "application/octet-stream", data = readFileSync(at);
   r.writeHead(200, { "Content-Type": kind, "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-  r.end(extname(at) === ".html" ? change(data.toString()) : data);
+  r.end(data);
 }
 
 async function serve(state, ui, q, r) {
@@ -313,7 +313,7 @@ async function serve(state, ui, q, r) {
   if (q.method !== "GET" && q.headers.origin && new URL(q.headers.origin).host !== q.headers.host) refuse(403, "this came from another site");
   if (path === "/console") return away("/console/");
   if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
-  if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED, t => t.replace('data-mode="node"', 'data-mode="console"'));
+  if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED);
   if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(text|code)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(q.url)}`);

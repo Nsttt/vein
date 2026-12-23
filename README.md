@@ -30,13 +30,43 @@ There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, w
 
 ## Set up your first network
 
-You need one machine that the others can reach from the internet, such as a rented server. It becomes the **heart**: it
-introduces machines to each other, and passes on what it cannot read when no direct path opens. ZeroTier calls that a
-root. There is no company that runs one for you. Open port 9797 in its firewall, for UDP and TCP.
+Two things are needed. **One container manages the networks,** from a page in the browser. **The app in the tray joins them,** on each
+Mac, Windows PC and Linux desktop. Servers join with a command.
 
-The commands need `sudo` on Linux and macOS, and an administrator's prompt on Windows.
+**1. Start the container** on a machine that is always on and has Docker. Build the image first: see [Build](#build).
 
-**1. On the server,** make an artery, which is a signed list of your hearts, like a moon in ZeroTier. Use its public address:
+```sh
+cd packaging/container
+echo VEIN_HEART=203.0.113.7:9797 >.env      # the public address of this machine
+docker compose up -d
+docker compose logs console                 # the password of admin
+```
+
+Machines find each other through a **heart**, a node that they can reach from the internet. It introduces them to each other, and passes
+on what it cannot read when no direct path opens. ZeroTier calls that a root. There is no company that runs one for you. `VEIN_HEART`
+makes the container one, and port 9797 has to be open there for UDP and TCP. If the machine has no public address, leave that line out
+and use [a heart on a server of its own](#a-heart-on-a-server-of-its-own). That is also safer, and
+[docs/CONSOLE.md](docs/CONSOLE.md#start) says why.
+
+**2. Make a network.** Open `http://localhost:9798`, log in, and give it a name. *Add a machine* then shows the invite: one line that
+starts with `vein1/`.
+
+**3. Join from each machine.** Install Vein there. Click its icon in the menu bar or the tray, then *Join a network…*, and paste the
+invite. On a server:
+
+```sh
+sudo vein join INVITE
+```
+
+**4. Let them in.** Each machine that asks appears on the page. Click *Allow*, and they can ping each other.
+
+[docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
+[docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either.
+
+### A heart on a server of its own
+
+Take a small server with a public address, install Vein there, and open port 9797 for UDP and TCP. Make an artery, which is a signed list
+of your hearts, like a moon in ZeroTier:
 
 ```sh
 sudo -i
@@ -44,74 +74,20 @@ vein artery init 203.0.113.7:9797
 vein artery sign artery.json
 mv *.artery /var/lib/vein/arteries.d/
 vein graft $(vein id | awk '/^address/ {print $2}')
-vein id
 ```
 
-`artery init` prints the artery's ID, which is the address of the server. `vein id` prints it again with the server's key. Copy
-`artery.json` to a safe place and delete it here: it holds the key that can change the artery.
-
-**2. On every other machine,** use the artery. Type it once:
+`vein artery sign` prints the command that tells another node about the artery. Run it once in the container, and all invites have it:
 
 ```sh
-vein graft ID KEY@203.0.113.7:9797
-vein status
+docker compose exec node vein graft ID KEY@203.0.113.7:9797
 ```
 
-`status` says `ONLINE` after a moment.
-
-**3. On one of them,** make a network. That machine is now its **controller**: it decides who is in it. The server is a good
-place too, since it is always on.
-
-```sh
-vein net new home 10.77.0.0/24
-```
-
-**4. Join it** from every machine with the ID that this printed, also from the controller if it should take part:
-
-```sh
-vein join NETWORK
-```
-
-**5. Let them in** on the controller. `members` shows who asks:
-
-```sh
-vein net members home
-vein net allow home MEMBER
-vein net name home MEMBER laptop
-```
-
-`vein networks` shows the address each machine got. They can ping each other now. `vein peers` says `direct` when
-packets go straight to the other machine, and `relayed` when they go through the heart.
-
-### The control page
-
-`vein ui` opens a page in your browser that does all of this without commands, except making an artery: join and leave
-networks, allow what they may do, make networks, let machines in, and set names, addresses, routes, name servers and
-rules. The node serves the page itself, to this machine only, and the page loads nothing from anywhere else. For a
-machine without a desktop, forward its port with `ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints
-there. Show that link to nobody: it gives control of the node.
-
-### The console, and a UI of your own
-
-`vein console` is a page with a login for the networks that a controller runs, as ztncui is for ZeroTier. Several people can have
-an account, and it works from other machines. The easiest way to run it, together with a node, is a container:
-
-```sh
-packaging/linux/build.sh && packaging/container/build.sh
-docker compose -f packaging/container/compose.yaml up -d
-docker compose -f packaging/container/compose.yaml logs console      # the password of admin
-```
-
-Then open `http://localhost:9798`. [docs/CONSOLE.md](docs/CONSOLE.md) has the ways without a container, HTTPS, and the settings.
-
-You can put a page of your own in its place. The console does the login and holds the token, so plain HTML and JavaScript
-are enough: [examples/ui](examples/ui) is one to start from, and [docs/API.md](docs/API.md) has the calls, also for a program
-that talks to the node itself. `node tools/mock_console.mjs --ui examples/ui` shows it with made-up data, without a node.
+Copy `artery.json` to a safe place and delete it on the server: it holds the key that can change the artery.
 
 ## More you can do
 
 **What a network may do to your machine** is up to you. It may set addresses and routes in private ranges, and nothing
-else until you allow it: `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`. It never gets your own LAN, your
+else until you allow it, in the menu of the app or with `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`. It never gets your own LAN, your
 router or your name servers.
 
 **Reach a whole LAN** through one member: `vein net route NETWORK add 192.168.7.0/24 via IP`. That member has to forward
@@ -218,14 +194,15 @@ system needs in files of its own.
   allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/all.sh` runs
   sixteen of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
-- `tools/page_test.mjs` clicks through the control page in a headless browser, with two real nodes behind it. It needs
-  Node.js 22 and Chromium.
+- `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
+  joins. It needs Node.js 22 and Chromium.
+- `tools/user_test.mjs` joins, changes and leaves networks as the app does, with the token of a user, and takes that away again.
 - `tools/console_test.mjs` runs a real node and real consoles, and treats them as browsers and attackers would: logins, other
   sites, slow and idle connections, paths that lead out of a directory. Build `out/vein` first, then run
   `node tools/console_test.mjs`. It needs Node.js 22 and takes half a minute.
 - `packaging/container/test.sh` builds the container image, logs in with the password from the log, joins a second container to a
   network, restarts everything, and looks at what the console may do.
-- `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges the Linux packages, node and console, in a container
+- `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges the Linux packages in a container
   that runs systemd, and looks for what is left behind.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
@@ -251,8 +228,7 @@ What is different:
 - Addresses have 80 bits instead of 40.
 - There are no public hearts, and no company runs a controller for you. You run both yourself.
 - Members get the full member list with keys, signed. ZeroTier gives each member a certificate of its own.
-- The control page and the console with its login are part of the program. ZeroTier's are a website of the company or programs
-  from others.
+- The page to manage networks is yours, in a container. ZeroTier's is a website of the company, or a program from others.
 
 What ZeroTier has and this does not:
 
@@ -281,6 +257,6 @@ What ZeroTier has and this does not:
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - Nodes on one LAN find each other over IPv4 only.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
-- The console manages the networks of one controller. It cannot join or leave networks: `vein ui` and the commands do that.
+- The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.
 - The console's own HTTPS is young code that nobody has audited. On the open internet, put a web server in front.

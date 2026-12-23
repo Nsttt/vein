@@ -1,5 +1,5 @@
 ---
-name: Vein control page and console
+name: Vein console
 description: A blood test report. Every value has its column, and only what is out of range is bold red with a flag.
 colors:
   red: "#b3122b"
@@ -146,7 +146,7 @@ components:
     padding: "0.75rem 1.125rem"
 ---
 
-# Design System: Vein control page and console
+# Design System: Vein console
 
 ## Overview
 
@@ -158,7 +158,7 @@ and only a value that is out of range is bold red, with a flag that points at it
 People come to do one thing and leave, so the page is made to be read. Sentences are in a text face, in sentence case. No text
 is smaller than 15 pixels. Hairlines keep the rows apart, and there are no cards around them.
 
-This covers the files in `node/page/`: the control page, the console and its login. The web demo (`web/page.html`) and
+This covers the files in `node/page/`: the console and its login. The web demo (`web/page.html`) and
 `examples/ui` have looks of their own and are not covered.
 
 **Key Characteristics:**

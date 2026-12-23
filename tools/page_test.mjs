@@ -1,10 +1,12 @@
-// Clicks through the control page as a person would, with two real nodes on this machine and a headless Chromium:
+// Clicks through the page of the console as a person would, in a headless Chromium:
 //   node tools/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
-// Then once more as `vein console` serves it, with tools/mock_console.mjs behind it. ONLY=console or ONLY=node runs one half.
-// CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
+// First with a real console, the real node it controls, and another one that joins. Then in all its corners, with
+// tools/mock_console.mjs in the place of both. ONLY=real or ONLY=mock runs one half, and the two can run side by side. CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
 // and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { createServer } from "node:net";
+import { createServer as createHttp } from "node:http";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -180,94 +182,48 @@ async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`);
 
 async function main() {
   const b = await browser();
-  if (process.env.ONLY !== "console") await nodeTests(b);
-  if (process.env.ONLY !== "node") await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
+  if (process.env.ONLY !== "mock") await realTests(b);
+  if (process.env.ONLY !== "real") await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
   console.log(`${count} passed`);
 }
 
-async function nodeTests(b) {
-  const heart = start("ctl", "--port", "0", "--serve-heart");
+const PASSWORD = "a password of admin";
+
+/** A free port, for a console: it wants to know its own. */
+const freePort = () => new Promise((yes, no) => { const s = createServer().once("error", no).listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => yes(port)); }); });
+
+/** The page as people use it: a console with a login, the node it controls, and another machine that joins. */
+async function realTests(b) {
+  let heart = start("ctl", "--port", "0", "--serve-heart");
   await running("ctl");
-  const [address, key] = vein("ctl", "id").trim().split("\n").map(l => l.split(/\s+/)[1]);
-  const at = `${key}@127.0.0.1:${port("ctl")}`;
+  const address = vein("ctl", "id").split(/\s+/)[1], nodePort = port("ctl"), at = await freePort(), url = `http://127.0.0.1:${at}`;
+  const again = async () => { heart = start("ctl", "--port", String(nodePort), "--serve-heart"); await running("ctl"); };
+  const secrets = ["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(work, "ctl", f), "utf8").trim());
   start("alice", "--port", "0");
   await running("alice");
   const alice = vein("alice", "id").split(/\s+/)[1];
-  const link = dir => vein(dir, "ui", "link").trim();
-  const token = readFileSync(join(work, "ctl", "authtoken.secret"), "utf8").trim();
+  mkdirSync(join(work, "console"), { mode: 0o700 });
+  writeFileSync(join(work, "console/console.conf"), JSON.stringify({ listen: [`127.0.0.1:${at}`], node: `127.0.0.1:${nodePort}` }));
+  execFileSync(VEIN, ["--console-dir", join(work, "console"), "console", "user", "add", "admin"], { input: `${PASSWORD}\n`, timeout: 20000, stdio: ["pipe", "ignore", "pipe"] });
+  const server = spawn(VEIN, ["--dir", join(work, "ctl"), "--console-dir", join(work, "console"), "console"], { stdio: ["ignore", "ignore", "pipe"] });
+  server.log = "";
+  server.stderr.on("data", d => { server.log += d; });
+  children.push(server);
+  await until("the console listens", () => server.log.includes("listening on"));
 
-  await test("without a token there is only the page, and it says how to get in", async () => {
-    const t = await tab(b, `http://127.0.0.1:${port("ctl")}/`);
-    await t.sees("Open this page from the command line");
-    await look(t, "door");
-    assert(t.requests.every(r => ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/text.woff2", "/code.woff2"].includes(new URL(r.url).pathname)));
-    await t.type("Or paste the token", "nonsense");
-    await t.click("Continue");
-    await t.sees("does not know the token");
-    assert(t.requests.every(r => !JSON.stringify(r).includes("nonsense")), "a wrong token never leaves the page");
-    await t.type("Or paste the token", token);
-    await t.key("Enter", 13);
-    await t.sees("This machine is not on a network yet");
-  });
-
-  await test("vein ui gives the browser the link, and says when there is none", async () => {
-    const opener = join(work, "opener");
-    writeFileSync(opener, `#!/bin/sh\nprintf %s "$1" >"${work}/opened"\n`, { mode: 0o755 });
-    const ui = browser => execFileSync(VEIN, ["--dir", join(work, "ctl"), "ui"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, BROWSER: browser } });
-    assert.equal(ui(opener), `opened http://127.0.0.1:${port("ctl")}/ in the browser\n`);
-    assert.equal(readFileSync(join(work, "opened"), "utf8"), link("ctl"));
-    for (const bad of [join(work, "nothing"), "/usr/bin/false"]) assert.throws(() => ui(bad), e => e.status === 1 && e.stderr.includes("open this yourself") && e.stderr.includes(link("ctl")));
-  });
-
-  const c = await tab(b, link("ctl"));
-  await test("the link opens it, and the token is gone from the address", async () => {
-    await c.sees("This machine is not on a network yet");
-    assert.equal(await c.eval("location.href"), `http://127.0.0.1:${port("ctl")}/`);
-    assert.equal(await c.eval("sessionStorage.getItem('token')"), token);
-    assert(c.requests.every(r => !r.url.includes(token) && !r.url.includes("token=")));
-    assert(c.requests.every(r => new URL(r.url).host === `127.0.0.1:${port("ctl")}`), "it asks nobody else");
-    await c.go(`http://127.0.0.1:${port("ctl")}/`);
-    await c.sees("This machine is not on a network yet");
-    await look(c, "networks-empty");
-  });
-
-  const a = await tab(b, link("alice"));
-  await test("a node without a heart says so, and gets one by an artery", async () => {
-    await a.sees("This node knows no heart");
-    await a.click("Go to arteries");
-    await a.sees("No arteries");
-    await look(a, "arteries-empty");
-    // The artery is made on the command line, with the steps that the page gives, word for word.
-    await a.click("How to get a heart");
-    await a.sees("Sign it.");
-    await look(a, "arteries-how");
-    const steps = await a.eval("[...document.querySelectorAll('.steps pre, .steps .command code')].map(e => e.textContent)");
-    assert.equal(steps.length, 7);
-    const own = steps.slice(2, 6).join("\n").replaceAll("sudo vein", '"$VEIN" --dir "$DIR"').replaceAll("sudo ", "").replaceAll("/var/lib/vein/", '"$DIR"/').replace(/PUBLIC-ADDRESS:\d+/, `127.0.0.1:${port("ctl")}`).replace(/ID$/, address);
-    const said = execFileSync("/bin/sh", ["-ec", own], { cwd: work, encoding: "utf8", env: { ...process.env, VEIN, DIR: join(work, "ctl") } });
-    assert(said.includes(`vein graft ${address} ${at}`), "signing prints what the last step asks for");
-    assert.match(steps[6], /vein graft ID KEY@PUBLIC-ADDRESS:\d+$/);
-    await a.type("Artery ID", "short");
-    await a.click("Graft");
-    await a.sees("The ID of an artery has 16 characters. This has 5.");
-    assert.equal(await a.eval("document.activeElement.id"), "graft-id");
-    await a.type("Artery ID", address.toUpperCase());
-    await a.type("Where to get it", "nobody@x");
-    await a.click("Graft");
-    await a.sees("is not KEY@HOST:PORT.");
-    await a.type("Where to get it", at);
-    await a.click("Graft");
-    await a.sees("In use");
-    await a.sees("Yes, in");
-    await a.lacks("This node knows no heart");
-    await look(a, "arteries");
+  const c = await tab(b, `${url}/`);
+  await test("a login at a real console", async () => {
+    await c.sees("Sign in to the console");
+    await c.type("Name", "admin");
+    await c.type("Password", PASSWORD);
+    await c.key("Enter", 13);
+    await c.sees("No networks yet");
+    assert(c.requests.every(r => new URL(r.url).host === `127.0.0.1:${at}`), "it asks nobody else");
+    await look(c, "real-empty");
   });
 
   let net;
-  await test("make a network, with this machine on it", async () => {
-    await c.click("Make a network");
-    await c.sees("You run no network yet");
-    await look(c, "hosted-empty");
+  await test("make a network, whose name is text", async () => {
     await c.click("Make the network");
     await c.sees("Give the network a name.");
     await c.type("Name", "home <b>lab</b>");
@@ -279,37 +235,36 @@ async function nodeTests(b) {
     await c.sees("Nobody is waiting");
     net = JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     assert.equal(net.name, "home <b>lab</b>");
-    assert.equal(net.authorizedMembers, 1);
-    await c.sees("10.77.0.1");
-    assert.equal(await c.eval("document.querySelectorAll('h1 b').length"), 0, "a name is text");
+    assert.equal(await c.eval("document.querySelectorAll('h1 b').length"), 0);
   });
 
-  await test("join it from the other machine", async () => {
-    await a.click("Networks");
-    await a.click("Join");
-    await a.sees("Type the ID of the network.");
-    await a.type("Join a network by its ID", alice);
-    await a.click("Join");
-    await a.sees("This is the address of a machine.");
-    await a.type("Join a network by its ID", ` ${net.id} `);
-    await a.key("Enter", 13);
-    await a.sees("Waiting for approval");
-    await a.sees(alice);
-    await look(a, "networks-waiting");
+  await test("without a heart it says how to get one, and those steps work word for word", async () => {
+    await c.sees("There is no invite yet");
+    await c.click("How to get a heart");
+    await c.sees("Sign it.");
+    const steps = await c.eval("[...document.querySelectorAll('.how .steps pre, .how .steps .command code')].map(e => e.textContent)");
+    assert.deepEqual(steps.slice(0, 2), ["VEIN_HEART=PUBLIC-ADDRESS:9797", "docker compose up -d"]);
+    assert.equal(steps.length, 7);
+    const own = steps.slice(2, 6).join("\n").replaceAll("sudo vein", '"$VEIN" --dir "$DIR"').replaceAll("sudo ", "").replaceAll("/var/lib/vein/", '"$DIR"/').replace(/PUBLIC-ADDRESS:\d+/, `127.0.0.1:${nodePort}`).replace(/ID$/, address);
+    const said = execFileSync("/bin/sh", ["-ec", own], { cwd: work, encoding: "utf8", env: { ...process.env, VEIN, DIR: join(work, "ctl") } });
+    assert(said.includes(`vein graft ${address} `), "signing prints what the last step asks for");
+    assert.match(steps[6], /vein graft ID KEY@PUBLIC-ADDRESS:\d+$/);
+    await c.sees("Give it this invite.");
+    await look(c, "real-invite");
   });
 
-  await test("approve the member with one click", async () => {
+  await test("another machine joins with the invite from the page, and is let in with one click", async () => {
+    const invite = await c.eval("document.querySelector('.add .steps .command code + button[id=copy-invite]').previousSibling.textContent");
+    vein("alice", "join", invite);
     await c.sees("One machine waits for approval");
     assert.equal(await c.eval("document.title"), "(1) Vein");
-    await look(c, "network-waiting");
+    await look(c, "real-waiting");
     await c.click(`Allow ${alice}`);
     await c.sees("Nobody is waiting");
-    assert.match(await c.eval("document.getElementById('note').innerText"), new RegExp(`Let ${alice} in as 10\\.77\\.0\\.2`));
+    assert.match(await c.eval("document.getElementById('note').innerText"), new RegExp(`Let ${alice} in as 10\\.77\\.0\\.1`));
     assert.equal(await c.eval("document.activeElement.id"), "members");
-    // Without rights there is no interface, which the page has to say.
-    await a.sees("10.77.0.2");
-    await a.sees("No interface");
-    await look(a, "networks");
+    await until("alice is on it", () => vein("alice", "networks").includes("10.77.0.1"));
+    await c.sees("Direct");
   });
 
   await test("name a member and give it an address and a bridge", async () => {
@@ -319,23 +274,19 @@ async function nodeTests(b) {
     await c.sees("A name has 1 to 63 bytes and no control characters.");
     await c.type(`The name of ${alice}`, "alice");
     await c.key("Enter", 13);
-    await c.click("10.77.0.2, change the IPv4 address of alice");
+    await c.click("10.77.0.1, change the IPv4 address of alice");
     await c.type("The IPv4 address of alice", "10.99.0.1");
     await c.key("Enter", 13);
     await c.sees("That address is outside the subnet, reserved or taken.");
-    await c.click("More about alice");
-    await c.sees("It may bring in");
-    await look(c, "member-edit");
     await c.type("The IPv4 address of alice", "10.77.0.50");
     await c.key("Enter", 13);
     await c.sees("10.77.0.50");
-    await c.click("Bridge");
-    await until("it is a bridge", () => JSON.parse(vein("ctl", "net", "members", net.id, "--json")).some(m => m.activeBridge));
     await c.click("More about alice");
-    await c.lacks("It may bring in");
-    const m = JSON.parse(vein("ctl", "net", "members", net.id, "--json")).find(m => m.address === alice);
-    assert.deepEqual([m.name, m.ipAssignments, m.activeBridge, m.authorized], ["alice", ["10.77.0.50"], true, true]);
-    await a.sees("10.77.0.50");
+    await c.click("Bridge");
+    const m = await until("it is a bridge", () => JSON.parse(vein("ctl", "net", "members", net.id, "--json")).find(m => m.activeBridge));
+    assert.deepEqual([m.name, m.ipAssignments, m.authorized], ["alice", ["10.77.0.50"], true]);
+    await c.click("More about alice");
+    await until("alice has the address", () => vein("alice", "networks").includes("10.77.0.50"));
   });
 
   await test("what is being typed stays while the page refreshes", async () => {
@@ -343,8 +294,8 @@ async function nodeTests(b) {
     const before = c.requests.length;
     vein("ctl", "net", "name", net.id, alice, "alice in the attic");
     await c.sees("alice in the attic");
-    await until("two more refreshes", () => c.requests.length > before + 12);
-    assert.deepEqual(await c.eval("(e => [e.value, e.selectionStart, document.activeElement === e])(document.getElementById('title-" + net.id + "'))"), ["half a na", 9, true]);
+    await until("two more refreshes", () => c.requests.length > before + 6);
+    assert.deepEqual(await c.eval(`(e => [e.value, e.selectionStart, document.activeElement === e])(document.getElementById('title-${net.id}'))`), ["half a na", 9, true]);
     await c.type("Name of the network", "home");
     await c.key("Enter", 13);
     await until("the new name", () => JSON.parse(vein("ctl", "net", "list", "--json"))[0].name === "home");
@@ -358,13 +309,13 @@ async function nodeTests(b) {
     assert.equal(await c.eval("(t => t.value.slice(t.selectionStart, t.selectionEnd))(document.activeElement)"), "accept everything");
     const [stripe, first] = await c.eval("[document.querySelector('.stripe').getBoundingClientRect().top, document.querySelector('.gutter .wrong').getBoundingClientRect().top]");
     assert.equal(stripe, first);
-    await look(c, "network-rules");
+    await look(c, "real-rules");
     await c.type("Rules, one on each line", "drop tcp dport 23\n# fine\ndrop udp dport 53");
     await c.click("Save rules");
     await until("the rules are saved", () => vein("ctl", "net", "rules", net.id) === "drop tcp dport 23\ndrop udp dport 53\n");
   });
 
-  await test("routes, names, broadcasts and who gets in", async () => {
+  await test("routes, names, broadcasts and who gets in, as the node takes them", async () => {
     await c.type("To", "192.168.50.0/24");
     await c.type("Through", "10.99.0.1");
     await c.click("Add route");
@@ -381,54 +332,37 @@ async function nodeTests(b) {
     await c.click("Open the network");
     const now = () => JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });
-    await a.sees("What it may do to this machine: addresses");
-    await a.click("What it may do to this machine: addresses");
-    await a.sees("lab.example");
-    await a.click("Look up names of the network");
-    await until("the setting", () => vein("alice", "get", net.id, "allowDNS") === "1\n");
-    await look(c, "network");
-    await look(a, "networks-permissions");
+    await until("and the member has it", () => { const n = JSON.parse(vein("alice", "networks", "--json"))[0]; return n.dns.domain === "lab.example" && !n.broadcastEnabled; });
     await c.click("Remove the route to 192.168.50.0/24");
     await until("no routes", () => now().routes.length === 0);
     await c.click("Machines you approve");
     await until("by approval", () => now().private);
   });
 
-  await test("peers, this machine, and the hosted networks", async () => {
-    await a.click("Peers");
-    await a.sees("Heart of an artery");
-    await a.sees("Direct");
-    await look(a, "peers");
-    await a.click("This machine");
-    await a.sees(vein("alice", "id").split(/\s+/)[3]);
-    await look(a, "machine");
-    await c.click("Networks you run");
-    await c.sees("10.77.0.0/24");
-    await look(c, "hosted");
-    await c.click("home");
-  });
-
   await test("the keyboard is enough, and shows where it is", async () => {
-    await a.click("Networks");
-    await a.sees("Network ID");
-    await a.eval("document.activeElement.blur(); document.body.focus()");
-    await a.go(`http://127.0.0.1:${port("alice")}/`);
-    await a.sees("Network ID");
-    await a.key("Tab", 9);
-    assert.equal(await a.eval("document.activeElement.className"), "skip");
-    await a.key("Enter", 13);
-    assert.equal(await a.eval("document.activeElement.id"), "content");
+    await c.go(`${url}/console/#hosted`);
+    await c.go(`${url}/console/`);
+    await c.sees("Make a network");
+    await c.eval("document.activeElement.blur()");
+    await c.go("about:blank");
+    await c.go(`${url}/console/`);
+    await c.sees("Make a network");
+    await c.key("Tab", 9);
+    assert.equal(await c.eval("document.activeElement.className"), "skip");
+    await c.key("Enter", 13);
+    assert.equal(await c.eval("document.activeElement.id"), "content");
     const seen = new Set();
-    for (let i = 0; i < 40; i++) {
-      await a.key("Tab", 9);
-      const [id, visible] = await a.eval("(e => [e.id || e.innerText.slice(0, 20), e === document.body || getComputedStyle(e).outlineStyle !== 'none' || !!e.closest('.rules')])(document.activeElement)");
+    for (let i = 0; i < 25; i++) {
+      await c.key("Tab", 9);
+      const [id, visible] = await c.eval("(e => [e.id || e.innerText.slice(0, 20), e === document.body || getComputedStyle(e).outlineStyle !== 'none' || !!e.closest('.rules')])(document.activeElement)");
       assert(visible, `no visible focus on ${id}`);
       seen.add(id);
     }
-    for (const id of ["join-id", `leave-${net.id}`]) assert(seen.has(id), id);
+    for (const id of ["home", "new-name", "new-range"]) assert(seen.has(id), `${id} is not among ${[...seen]}`);
   });
 
-  await test("put a member out, let it back, and leave", async () => {
+  await test("put a member out, let it back, and forget it", async () => {
+    await c.click("home");
     await c.click("More about alice in the attic");
     await c.click("Put out alice in the attic");
     await c.sees("stays out, also from an open network");
@@ -437,76 +371,64 @@ async function nodeTests(b) {
     await c.lacks("stays out, also from an open network");
     await c.click("Put out alice in the attic");
     await c.click("Put it out");
+    await until("alice is out", () => !vein("alice", "networks").includes("10.77.0.50"));
     await c.click("Put out and ignored (1)");
-    await c.sees("Let back in");
-    await a.sees("Waiting for approval");
     await c.click("Let back in alice in the attic");
     await c.lacks("Let back in");
-    await a.sees("10.77.0.50");
-    await a.click("Leave home");
-    await a.click("Leave the network");
-    await a.sees("This machine is not on a network yet");
-    assert.equal(vein("alice", "networks", "--json"), "[]\n");
-  });
-
-  await test("forget a member, which then has to ask again", async () => {
+    await until("alice is back, with her address", () => vein("alice", "networks").includes("10.77.0.50"));
     await c.click("More about alice in the attic");
     await c.click("Forget alice in the attic");
     await c.sees("it waits for approval again");
     await c.click("Forget it");
     await c.lacks("alice in the attic");
-    assert.equal(JSON.parse(vein("ctl", "net", "members", net.id, "--json")).length, 1);
-    vein("alice", "join", net.id);
     await c.click(`Allow ${alice}`);
-    await until("alice is back", () => vein("alice", "networks").includes("10.77.0.2"));
+    await until("alice is in again", () => { const now = vein("alice", "networks"); if (!/ 10\.77\.0\.\d+\//.test(now)) throw new Error(now); return true; });
   });
 
   await test("a hostile name from another machine stays text", async () => {
-    vein("ctl", "net", "name", net.id, address, "<img src=x onerror=alert(1)>");
+    vein("ctl", "net", "name", net.id, alice, "<img src=x onerror=alert(1)>");
     await c.sees("<img src=x onerror=alert(1)>");
-    await a.click("Peers");
-    await a.sees("<img src=x onerror=alert(1)>");
-    assert.equal(await a.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0);
+    await c.click("Peers");
+    await c.sees("<img src=x onerror=alert(1)>");
+    await look(c, "real-peers");
+    assert.equal(await c.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0);
+    await c.click("The controller");
+    await c.sees(vein("ctl", "id").split(/\s+/)[3]);
+    await look(c, "real-controller");
+    await c.click("Networks");
+    await c.click("home");
   });
 
-  await test("when the node stops, whoever takes its port does not get the token", async () => {
-    const was = port("ctl");
+  await test("a node that is off is said to be off, and whoever takes its port gets no token", async () => {
     heart.kill();
     await ended(heart);
-    const { createServer } = await import("node:http");
-    const heard = [];
-    const thief = createServer((q, r) => { heard.push(JSON.stringify(q.headers)); r.setHeader("X-Vein-Proof", "0".repeat(64)); r.end("{}"); });
-    await new Promise(r => thief.listen(was, "127.0.0.1", r));
-    await c.sees("This page has lost its access");
-    assert(heard.length > 0 && heard.every(x => !x.includes(token)));
-    await look(c, "lost-access");
+    await c.sees("does not answer.");
+    for (const word of ["Online", "Direct", "Has no heart"]) await c.lacks(word);
+    await look(c, "real-lost");
+    const heard = [], thief = createHttp((q, r) => { heard.push(JSON.stringify([q.url, q.headers])); r.writeHead(200, { "Content-Length": 2, Connection: "close" }); r.end("{}"); });
+    await new Promise(r => thief.listen(nodePort, "127.0.0.1", r));
+    await c.sees("so it did not get");
+    assert(heard.length > 0 && heard.every(x => secrets.every(s => !x.includes(s))));
     thief.closeAllConnections();
     await new Promise(r => thief.close(r));
     // It comes back by itself, on the page where it was.
-    start("ctl", "--port", String(was), "--serve-heart");
+    await again();
     await c.sees("Access and name");
+    await c.lacks("so it did not get");
   });
 
-  await test("a node that is off is said to be off", async () => {
-    const node = children.at(-1);
-    node.kill();
-    await ended(node);
-    await c.sees("The node does not answer.");
-    await c.sees("No answer");
-    for (const word of ["Online", "Direct", "Has no heart"]) await c.lacks(word);
-    await look(c, "lost");
-    start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-heart");
-    await c.lacks("The node does not answer.");
+  await test("delete the network, and only with its name", async () => {
     await c.click("Delete this network");
     await c.type("Name of the network to delete", "hom");
     await c.click("Delete it for good");
     await c.sees("That is not the name of this network.");
     await c.type("Name of the network to delete", "home");
     await c.click("Delete it for good");
-    await c.sees("You run no network yet");
+    await c.sees("No networks yet");
+    assert.equal(vein("ctl", "net", "list", "--json"), "[]\n");
   });
 
-  assert.deepEqual([...c.complaints, ...a.complaints], [], "the browser complains about nothing");
+  assert.deepEqual(c.complaints, [], "the browser complains about nothing");
 }
 
 let code = 0;

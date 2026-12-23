@@ -56,7 +56,6 @@ rm "$STATE/solo/hearts"
 echo "--- Without a node"
 expect "help" 0 "vein net new" solo help
 expect "no node" 1 "no node is running" solo status
-expect "nor a page without one" 1 "no node is running" solo ui link
 expect "unknown command" 2 'unknown command "frob"' solo frob
 expect "unknown option" 2 "unknown option --frob" solo status --frob
 expect "missing argument" 2 "usage: vein join INVITE|NETWORK" solo join
@@ -299,16 +298,9 @@ vein_in alice leave "$PUBLIC" >/dev/null
 check "delete the network" says ' 200' api ctl DELETE "/controller/network/$API"
 check "and it is gone" says ' 404' api ctl GET "/controller/network/$API"
 
-echo "--- The control page"
-check "anybody may have the page" says '<div id="app">' plain ctl /
-check "but nothing else" says ' 401' plain ctl /network
-check "nor change anything by its path" says ' 401' plain ctl / -X POST
-check "a name that was made to point here gets no page" says ' 403' plain ctl / -H 'Host: evil.example:9797'
-check "nor does a page of another site" says ' 403' plain ctl /page.js -H 'Origin: http://evil.example'
-check "it may load nothing from elsewhere" says "default-src 'none'" plain ctl / -D -
-check "and no body is read for it" says ' 400' plain ctl / -X GET -d x
-expect "its link has the token behind the #" 0 "http://127.0.0.1:9797/#token=$(token ctl)" ctl ui link
-expect "without a desktop it says what to do" 1 "there is no desktop here: open this yourself" ctl ui
+echo "--- What the members hear of"
+check "there is no page here" says ' 401' plain ctl /
+check "nor for a page at this address" says ' 403' api ctl GET /status -H 'Origin: http://127.0.0.1:9797'
 expect "stop broadcasts" 0 ok ctl net broadcast lab off
 check "and the members hear of it" wait_for 5 same "$(json ctl "[n['enableBroadcast'] for n in j if n['name'] == 'lab'][0]" net list)" False
 no_broadcast() { [ "$(json alice "[n['broadcastEnabled'] for n in j if n['name'] == 'lab'][0]" networks)" = False ]; }
@@ -354,12 +346,12 @@ import socket, time
 held = []
 for i in range(200):
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048); s.connect(("127.0.0.1", 9797)); held.append(s)
-    try: s.send(b"GET /page.js HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    try: s.send(b"GET /proof HTTP/1.1\r\nHost: localhost\r\nX-Vein-Nonce: " + b"0" * 64 + b"\r\n\r\n")
     except OSError: pass
 time.sleep(3)
 P
 IDLERS=$!; sleep 1
-check "nor do two hundred that ask for the page and do not read it" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
+check "nor do two hundred that ask for a proof and do not read it" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
 wait $IDLERS
 check "one that sends a byte at a time is cut off after five seconds" talk <<'P'
 import socket, time

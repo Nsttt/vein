@@ -580,23 +580,24 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `main.blood` reads the command line. The exit status is 0 for done, 1 for failed and 2 for wrong usage.
 - `command.blood` checks and runs the commands, and writes tables for people. `client.blood` asks the running node. It
   sends the token only while a node holds the lock on `DIR/port`, so that a program which takes the port of a dead
-  node learns nothing.
+  node learns nothing. A user who cannot see that lock has the node prove itself instead.
+- `app_users.blood` gives single users a token of their own, for joining and leaving networks, and says why it is not for everybody.
+  `invite.blood` writes and reads the line that gets a new machine to a network. `watch.blood` says how the machine is in words
+  for people, as JSON. The apps in `app/` draw that, run `vein` for everything they do, and never see a token.
 - `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
-  saved before members hear of it, and taken back if it cannot be saved. There are two tokens. `api.blood` lists what the one for
-  the controller opens, and everything else is closed to it.
+  saved before members hear of it, and taken back if it cannot be saved. There are three tokens. `api.blood` lists what those for
+  the controller and for users open, and everything else is closed to them.
 - `gate.blood` is the second listener of the local API, for `apiListen` in `vein.conf`. It checks the address of the other side
   before it reads anything, and tries again every 5 seconds while it cannot listen.
 - `proof.blood` is how a node shows that it knows a token without a word about it: `GET /proof`. `console_link.blood` is the
   console's side: it finds the node, by name if it has to, and believes a proof for one second. The token goes out in a
   second connection after that. The file says what the proof cannot stop.
-- `page.blood` serves the control page, which is written in `node/page/`. `tools/page.sh` puts those files into
-  `page_files.blood`, and `tools/test.sh` checks that they are the same. `vein ui` (`browser.blood`) opens the page with the
-  token behind the `#` of the address, where no request carries it. The page moves it to `sessionStorage`, takes it out of
-  the address, and sends it only to a node that has just proved that it knows it. Its policy lets it load and ask nothing but
-  this node. Names from the network become text nodes and nothing else. The console serves the same page with
-  `data-mode="console"`: then a cookie stands in for the token and the API is at `/api/`. `tools/page_test.mjs` clicks through
-  it with two real nodes, and then as the console serves it, with `tools/mock_console.mjs` behind it.
+- `page.blood` has the page of the console, which is written in `node/page/`. `tools/page.sh` puts those files into
+  `page_files.blood`, and `tools/test.sh` checks that they are the same. The page asks the console, at `/api/`, and a cookie says who
+  asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
+  `tools/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
+  `tools/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.
@@ -605,7 +606,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   started. (It does wait for the disk when a network changes.) The local API is in API.md and PARITY.md section 3. It
   has room for 32 clients. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `places.blood` decides who gets those places. When all are taken, the client that has kept the node waiting longest without
-  showing a token makes room. Guests are clients with the controller token and all that come through the gate. While they
+  showing a token makes room. Guests are clients with the token of the controller or of users, and all that come through the gate. While they
   read an answer they get 24 places, and one more pushes out the one that has been reading longest. So the owner of the
   machine gets in, however many of them do not read. A program on the same machine that asks for long lists without a
   pause can still keep the node busy.
@@ -653,9 +654,6 @@ The node runs as root or as the system. So before it uses its state directory, i
 or by renaming a directory above it. On Windows nobody else may add files beside the program either, because Windows loads
 libraries from there. The packages use `/usr/bin`, `/usr/local/bin` and `C:\Program Files\Vein`. On macOS it
 is `/Library/Vein` with links in `/usr/local/bin`, since Homebrew for Intel gives that directory to a user.
-
-`vein console install` refuses the same, since root reads the token there and hands a copy to the console. The console itself is
-a user without rights: see `node/console_service.blood`.
 
 Tools of the system are run from the system's directories only, whatever the `PATH` says.
 

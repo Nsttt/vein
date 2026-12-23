@@ -756,16 +756,13 @@ priv fn seat_client(move fd: std.os.Fd, remote: bool, mut clients: Vec<Client>, 
 
 /// Whether the request in the inbox of `c` is whole. Checks the head once, as soon as it is there: who may not ask
 /// need not send a body.
-priv fn is_whole(mut c: Client, tokens: Tokens, port: u16) -> bool fails { Refusal } {
+priv fn is_whole(mut c: Client, tokens: Tokens) -> bool fails { Refusal } {
     if c.head is .None {
         let end = head_end(c.inbox, c.searched)
         if (end ?? c.inbox.len()) > HEAD_MAX { fail Refusal { status: 431, message: "the head of the request is too long" } }
         let .Some(e) = end else { c.searched = c.inbox.len().saturating_sub(3); return false }
         let h = read_head(c.inbox.view_range(0, e))?
-        if asks_proof(h) { admit_proof(h, c.remote, port)? } else if c.remote { c.access = admit_remote(h, tokens)? } else if page_file(h.method, h.path) is .Some(_) {
-            admit_local(h, port)?
-            if h.body_len > 0 { fail Refusal { status: 400, message: "this takes no body" } }
-        } else { c.access = admit(h, tokens, port)? }
+        if asks_proof(h) { admit_proof(h, c.remote)? } else if c.remote { c.access = admit_remote(h, tokens)? } else { c.access = admit(h, tokens)? }
         c.head = .Some(move h)
     }
     let .Some(h) = c.head else { return false }
@@ -789,11 +786,9 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
         refresh_user_token(mut d, std.sys.Clock.now())
         let tokens = Tokens { full: tokens.full.clone(), controller: tokens.controller.clone(), user: d.user_token.clone() }
         try {
-            if !is_whole(mut clients[i], tokens, d.port)? { return }
+            if !is_whole(mut clients[i], tokens)? { return }
             let .Some(h) = clients[i].head else { return }
-            // The page is for a browser on this machine only.
-            let page: Option<PageFile> = if clients[i].remote { .None } else { page_file(h.method, h.path) }
-            if page is .Some(f) { put_page(mut outbox, f, page_proof(tokens.full, d.port, h.nonce ?? "")) } else if asks_proof(h) {
+            if asks_proof(h) {
                 put_answer(mut outbox, 200, proof_text(tokens, clients[i].port, h.nonce)?)
             } else {
                 let r = serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), clients[i].access, mut d, mut n, read_clock(), mut out)
@@ -808,22 +803,27 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
         clients[i].outbox = move outbox
         clients[i].inbox = std.bytes.Bytes.new()
         clients[i].stage = .Answering
-        // Anybody can ask for the page or a proof, so asking for those earns no more time.
+        // Anybody can ask for a proof, so asking for one earns no more time.
         clients[i].until = std.sys.Clock.now() + if clients[i].trusted { ANSWER_TIME } else { ASK_TIME }
         return
     }
 }
 
-/// Whether the request of `c` was to leave a network.
-priv fn is_leaver(c: Client) -> bool { c.head is .Some(h) && h.method == "DELETE" && h.path.starts_with("/network/") }
+/// Whether the request of `c` is about an interface that is still coming or going. One that leaves a network whose interface is only
+/// just coming has to wait for it to come and go. One that changes what a network may do then waits for the interface to come, and
+/// for the change after that, which the fitter hears of only when it has finished the first.
+priv fn Ports.unsettled(p: Ports, c: Client) -> bool {
+    let .Some(h) = c.head else { return false }
+    if !h.path.starts_with("/network/") || h.method == "GET" { return false }
+    if h.method == "DELETE" { p.leaving() } else { p.fits.any({ f => f.stage is .Working }) }
+}
 
 /// Keeps the answer of the client with descriptor `raw` for later, if its request gave the fitter work: `busy`. A
 /// script may count on the interface when the command returns.
 priv fn hold_client(raw: i32, ports: Ports, busy: bool, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Poll } {
     for i in 0..clients.len_linear() {
         if raw_of(clients[i]) != raw || !(clients[i].stage is .Answering) || clients[i].sent > 0 { continue }
-        // One that leaves a network whose interface is only just coming has to wait for it to come and go.
-        if !busy && !(is_leaver(clients[i]) && ports.leaving()) { continue }
+        if !busy && !ports.unsettled(clients[i]) { continue }
         // It may hang up now, which would wake us again and again.
         if (try std.sys.Poll.deregister(mut poll, raw)) is .Ok { clients[i].held = .Some(ports.asked) }
     }
@@ -834,7 +834,7 @@ priv fn answer_held(ports: Ports, mut clients: Vec<Client>, mut poll: std.sys.Po
     let ready: Vec<i32> = []
     for i in 0..clients.len_linear() {
         let .Some(turn) = clients[i].held else { continue }
-        if ports.answered < turn || (is_leaver(clients[i]) && ports.leaving()) { continue }
+        if ports.answered < turn || ports.unsettled(clients[i]) { continue }
         clients[i].held = .None
         let raw = raw_of(clients[i])
         // If this fails, answering fails too, and drops the client.
