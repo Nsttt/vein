@@ -51,11 +51,12 @@ is still there and works.
 | Who runs the planet | ZeroTier's company | You, or someone you trust. Vein has no servers of its own. |
 | Address of a node | 40 bits, so a collision can be searched for | 80 bits |
 | First copy of a moon | accepted if it names the seed among its roots | the same, and it must carry a valid signature by the key it names |
-| Finding the seed | through the planet only | through the planet, or directly: `orbit MOON KEY@HOST:PORT` |
+| Finding the seed with `orbit` | through the planet | through the planet, or directly: `orbit MOON KEY@HOST:PORT` |
 | Fixed addresses per root | 32 | 8, so that a world always fits in one packet |
 
-The fourth row is the one that matters most. With ZeroTier, the first contact with a moon always needs the company's planet.
-With Vein, a moon alone is enough.
+The fourth row is the one that matters most. With ZeroTier, `orbit` finds the seed through the planet, so the first
+contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
+with the seed's key and address is enough, and there may be no planet at all.
 
 ## What a moon cannot do
 
