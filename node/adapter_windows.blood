@@ -1,0 +1,287 @@
+/// Making and removing adapters of the tap-windows6 driver.
+///
+/// Others use the same driver, OpenVPN for one. Ours are the devices named `ROOT\VEIN\NAME`, a branch of the device
+/// tree that nobody else writes to, and this file never touches a device outside it.
+namespace veind
+
+priv const TAP_HARDWARE: str = "root\\tap0901"
+priv const OUR_BRANCH: str = "ROOT\\VEIN\\"
+/// `GUID_DEVCLASS_NET`.
+priv const NET_CLASS: WinGuid = WinGuid { a: 0x4d36_e972, b: 0xe325, c: 0x11ce, d: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18] }
+
+/// `HKEY_LOCAL_MACHINE`.
+priv const LOCAL_MACHINE: u64 = 0xffff_ffff_8000_0002
+priv const KEY_READ: u32 = 0x2_0019
+priv const KEY_ALL: u32 = 0xf_003f
+priv const REG_SZ: u32 = 1
+priv const REG_DWORD: u32 = 4
+priv const REG_MULTI_SZ: u32 = 7
+
+/// `s` as Windows takes text: UTF-16 with a zero at the end.
+priv fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
+
+/// The bytes of `s` in UTF-16 with a zero at the end, for the registry.
+priv fn wide_bytes(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for u in wide(s) { out.push((u & 255).to_u8()); out.push((u >> 8).to_u8()) }
+    out
+}
+
+/// Sets text `name` of an open key. False when Windows refused.
+priv fn put_text(key: u64, name: str, kind: u32, value: str) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let data = wide_bytes(value)
+    // A list of texts ends with an empty one.
+    if kind == REG_MULTI_SZ { data.push(0); data.push(0) }
+    WinSys.set_value(key, wide(name), 0, kind, data, data.len().to_u32()) == 0
+}
+
+priv fn put_number(key: u64, name: str, value: u32) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let data: [u8; 4] = [(value & 255).to_u8(), (value >> 8 & 255).to_u8(), (value >> 16 & 255).to_u8(), (value >> 24).to_u8()]
+    WinSys.set_value(key, wide(name), 0, REG_DWORD, data, 4) == 0
+}
+
+/// Text `name` of an open key, or empty.
+priv fn get_text(key: u64, name: str) -> str needs { WinSys } {
+    if !(std.os.target() is .Windows) { return "" }
+    let data: [u8; 1024] = [0; 1024]
+    let kind: u32 = 0
+    let len: u32 = 1024
+    if WinSys.get_value(key, wide(name), .None, mut kind, mut data, mut len) != 0 || kind != REG_SZ || len > 1024 { return "" }
+    let units: Vec<u16> = []
+    for i in 0..len.to_u64() / 2 { units.push(data[2 * i].to_u16() | data[2 * i + 1].to_u16() << 8) }
+    std.sys.utf16_to_utf8(units) ?? ""
+}
+
+/// Number `name` of an open key.
+priv fn get_number(key: u64, name: str) -> Option<u32> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    let data: [u8; 4] = [0; 4]
+    let kind: u32 = 0
+    let len: u32 = 4
+    if WinSys.get_value(key, wide(name), .None, mut kind, mut data, mut len) != 0 || kind != REG_DWORD || len != 4 { return .None }
+    .Some(data[0].to_u32() | data[1].to_u32() << 8 | data[2].to_u32() << 16 | data[3].to_u32() << 24)
+}
+
+/// Opens a key of this machine, making it if `make`. 0 when that fails.
+priv fn open_machine_key(path: str, make: bool) -> u64 needs { WinSys } {
+    if !(std.os.target() is .Windows) { return 0 }
+    let key: u64 = 0
+    let code = if make { WinSys.make_key(LOCAL_MACHINE, wide(path), 0, .None, 0, KEY_ALL, .None, mut key, .None) }
+        else { WinSys.open_key(LOCAL_MACHINE, wide(path), 0, KEY_ALL, mut key) }
+    if code == 0 { key } else { 0 }
+}
+
+/// The names of the keys right below key `path` of this machine.
+priv fn keys_in(path: str) -> Vec<str> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return [] }
+    let key = open_machine_key(path, false)
+    let names: Vec<str> = []
+    if key == 0 { return names }
+    for i in 0..10_000u32 {
+        let name: [u16; 260] = [0; 260]
+        let room: u32 = 260
+        if WinSys.list_key(key, i, mut name, mut room, .None, .None, .None, .None) != 0 { break }
+        names.push(std.sys.utf16_slice_to_utf8(name) ?? "")
+    }
+    let _ = WinSys.close_key(key)
+    names
+}
+
+/// Text `name` of key `path` of this machine, or empty.
+priv fn text_in(path: str, name: str) -> str needs { WinSys } {
+    if !(std.os.target() is .Windows) { return "" }
+    let key = open_machine_key(path, false)
+    if key == 0 { return "" }
+    let text = get_text(key, name)
+    let _ = WinSys.close_key(key)
+    text
+}
+
+/// A GUID that is the same every time for `kind` and `name`, and that we recognise: it starts with "VEIN".
+priv fn our_guid(kind: u16, name: str) -> WinGuid {
+    // FNV-1a. Only names we gave out go in, and there are few.
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for i in 0..name.len() { h = (h ^ name.byte(i).to_u64()).wrapping_mul(0x100_0000_01b3) }
+    let d: [u8; 8] = [0; 8]
+    d[0] = 0x80
+    for i in 1..8u64 { d[i] = (h >> (8 * i) & 255).to_u8() }
+    WinGuid { a: 0x5645_494e, b: kind, c: 0x4000, d }
+}
+
+priv const OUR_GUID_START: str = "{5645494E-"
+
+priv fn guid_text(g: WinGuid) -> str {
+    let b: Vec<u8> = [(g.a >> 24).to_u8(), (g.a >> 16 & 255).to_u8(), (g.a >> 8 & 255).to_u8(), (g.a & 255).to_u8(),
+        (g.b >> 8).to_u8(), (g.b & 255).to_u8(), (g.c >> 8).to_u8(), (g.c & 255).to_u8()]
+    for x in g.d { b.push(x) }
+    let out: str = "{"
+    for i in 0..b.len() {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push("-") }
+        for half in [b[i] >> 4, b[i] & 15] {
+            let at = half.to_u64()
+            out.push("0123456789ABCDEF"[at..at + 1])
+        }
+    }
+    out.push("}")
+    out
+}
+
+priv fn guid_of(text: str) -> Option<WinGuid> {
+    let bytes: Vec<u8> = std.enc.hex_decode_vec(text.replace("{", "").replace("}", "").replace("-", "")) ?? []
+    if bytes.len() != 16 { return .None }
+    let d: [u8; 8] = [0; 8]
+    for i in 0..8u64 { d[i] = bytes[8 + i] }
+    .Some(WinGuid {
+        a: bytes[0].to_u32() << 24 | bytes[1].to_u32() << 16 | bytes[2].to_u32() << 8 | bytes[3].to_u32(),
+        b: bytes[4].to_u16() << 8 | bytes[5].to_u16(), c: bytes[6].to_u16() << 8 | bytes[7].to_u16(), d,
+    })
+}
+
+priv fn no_device() -> WinDevice {
+    WinDevice { size: 32, class: WinGuid { a: 0, b: 0, c: 0, d: [0; 8] }, node: 0, reserved: 0 }
+}
+
+/// The settings of the adapter with GUID `guid` that TCP/IP keeps.
+priv fn tcpip_key(guid: str) -> str { "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$guid" }
+
+/// Makes sure that the adapter called `name` exists, runs, and has the address `mac`. Answers its GUID.
+priv fn ready_adapter(name: str, mac: vein.Mac) -> str needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    let list = WinSys.new_device_list(NET_CLASS, 0)
+    if list == std.u64.MAX { fail link_error("SetupDiCreateDeviceInfoList", WinSys.last_error()) }
+    let made = try { find_or_make(list, name, mac.text().replace(":", ""))? }
+    let _ = WinSys.free_device_list(list)
+    match made {
+        .Ok(guid) => guid.clone()
+        .Err(e) => fail e.clone()
+    }
+}
+
+priv fn find_or_make(list: u64, name: str, mac: str) -> str needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    let id = wide("$OUR_BRANCH$name")
+    let device = no_device()
+    if WinSys.find_device(list, id, 0, 0, mut device) != 0 {
+        // KEY_ALL_ACCESS. A power cut can leave an adapter that was never finished: that one is made again.
+        let key = WinSys.open_driver_key(list, device, 1, 0, 2, KEY_ALL)
+        if key != std.u64.MAX {
+            let guid = get_text(key, "NetCfgInstanceId")
+            let same = get_text(key, "NetworkAddress") == mac
+            let set = same || put_text(key, "NetworkAddress", REG_SZ, mac)
+            let _ = WinSys.close_key(key)
+            if !guid.is_empty() && set {
+                start_node(name, device.node, !same)?
+                return guid
+            }
+        }
+        let reboot: i32 = 0
+        let _ = WinSys.remove_device(0, list, device, 0, mut reboot)
+        device = no_device()
+    }
+    if WinSys.make_device(list, id, NET_CLASS, wide("Vein network adapter"), 0, 0, mut device) == 0 {
+        fail link_error("create the adapter $name", WinSys.last_error())
+    }
+    let made = try { set_up_device(list, mut device, name, mac)? }
+    match made {
+        .Ok(guid) => { start_node(name, device.node, false)?; guid.clone() }
+        .Err(e) => {
+            let reboot: i32 = 0
+            let _ = WinSys.remove_device(0, list, device, 0, mut reboot)
+            fail e.clone()
+        }
+    }
+}
+
+/// Registers a new device, writes its settings, and only then puts the driver on it: so it starts once, with the
+/// right address.
+priv fn set_up_device(list: u64, mut device: WinDevice, name: str, mac: str) -> str needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    let hardware = wide(TAP_HARDWARE)
+    hardware.push(0)
+    // SPDRP_HARDWAREID, then DIF_REGISTERDEVICE.
+    if WinSys.set_device_property(list, mut device, 1, hardware, (hardware.len() * 2).to_u32()) == 0
+        || WinSys.class_installer(0x19, list, mut device) == 0 { fail link_error("register the adapter $name", WinSys.last_error()) }
+    // DICS_FLAG_GLOBAL, DIREG_DRV.
+    let key = WinSys.make_driver_key(list, device, 1, 0, 2, 0, .None)
+    if key == std.u64.MAX { fail link_error("write the settings of $name", WinSys.last_error()) }
+    // Windows remembers networks by the GUID of their adapter. With a new one each time it would collect them.
+    let wanted = guid_text(our_guid(0x6e65, name))
+    let set = put_text(key, "NetworkAddress", REG_SZ, mac) && put_text(key, "NetSetupAnticipatedInstanceId", REG_SZ, wanted)
+    let _ = WinSys.close_key(key)
+    if !set { fail TapError.Link { command: "write the settings of $name", reason: "the registry refused" } }
+    let reboot: i32 = 0
+    if WinSys.install_device(0, list, device, .None, 0, mut reboot) == 0 {
+        let code = WinSys.last_error()
+        let reason = match code {
+            // ERROR_NO_DRIVER_SELECTED, ERROR_NO_COMPAT_DRIVERS and ERROR_NO_MORE_ITEMS.
+            0xe000_0203 | 0xe000_0228 | 259 => "the TAP driver is not installed: run the installer of Vein"
+            // ERROR_DEVICE_INSTALLER_NOT_READY, seen while Windows starts. The node tries again.
+            0xe000_0246 => "Windows cannot install devices yet"
+            _ => windows_message(code)
+        }
+        fail TapError.Link { command: "install the adapter $name", reason }
+    }
+    let made = WinSys.open_driver_key(list, device, 1, 0, 2, KEY_READ)
+    let guid: str = if made == std.u64.MAX { "" } else { get_text(made, "NetCfgInstanceId") }
+    if made != std.u64.MAX { let _ = WinSys.close_key(made) }
+    if guid.is_empty() { fail TapError.Link { command: "install the adapter $name", reason: "Windows gave it no GUID" } }
+    guid
+}
+
+/// Waits until device node `node` runs, restarting it first if it must read its settings again.
+priv fn start_node(name: str, node: u32, restart: bool) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    if restart { let _ = WinSys.disable_node(node, 0) }
+    if restart { let _ = WinSys.enable_node(node, 0) }
+    let status: u32 = 0
+    let problem: u32 = 0
+    for _i in 0..300u64 {
+        // DN_STARTED.
+        if WinSys.node_status(mut status, mut problem, node, 0) == 0 && status & 8 != 0 { return }
+        if problem == DISABLED { fail TapError.Link { command: "start $name", reason: "the adapter is disabled in Windows" } }
+        WinSys.pause(50)
+    }
+    fail TapError.Link { command: "start $name", reason: "Windows reports problem $problem with the device" }
+}
+
+/// CM_PROB_DISABLED: a person disabled the device.
+priv const DISABLED: u32 = 22
+
+/// Removes the adapter called `name`. One that a person disabled stays, unless `always`: if it went, the next one
+/// would be enabled again.
+pub fn remove_adapter(name: str, always: bool) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    let list = WinSys.new_device_list(NET_CLASS, 0)
+    if list == std.u64.MAX { return }
+    let device = no_device()
+    if WinSys.find_device(list, wide("$OUR_BRANCH$name"), 0, 0, mut device) != 0 {
+        let status: u32 = 0
+        let problem: u32 = 0
+        let _ = WinSys.node_status(mut status, mut problem, device.node, 0)
+        let reboot: i32 = 0
+        if always || problem != DISABLED { let _ = WinSys.remove_device(0, list, device, 0, mut reboot) }
+    }
+    let _ = WinSys.free_device_list(list)
+}
+
+/// The names of all adapters we ever made and that are still there.
+pub fn our_adapters() -> Vec<str> needs { WinSys } {
+    let names: Vec<str> = []
+    if std.os.target() is .Windows {
+        // No flags: also devices that do not run now.
+        let list = WinSys.class_devices(NET_CLASS, wide("ROOT"), 0, 0)
+        if list == std.u64.MAX { return names }
+        for i in 0..10_000u32 {
+            let device = no_device()
+            if WinSys.list_device(list, i, mut device) == 0 { break }
+            let id: [u16; 200] = [0; 200]
+            if WinSys.device_id(list, device, mut id, 200, .None) == 0 { continue }
+            let text: str = std.sys.utf16_slice_to_utf8(id) ?? ""
+            if text.starts_with(OUR_BRANCH) { names.push(text.replace(OUR_BRANCH, "")) }
+        }
+        let _ = WinSys.free_device_list(list)
+    }
+    names
+}

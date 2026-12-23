@@ -8,6 +8,8 @@ pub struct Options {
     pub is_root: bool
     /// Public addresses the operator says reach this node.
     pub advertise: Vec<vein.Endpoint>
+    /// On Windows, an event that asks the node to stop, or 0. A service gets no signals there.
+    pub stop: u64 = 0
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -107,7 +109,6 @@ priv fn serve(o: Options) needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
-    Tap.sweep()
     // A log reader that goes away must not take the network down with it.
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
@@ -163,6 +164,11 @@ priv fn serve(o: Options) needs { Native }
         let now = read_clock()
         if now.mono >= next_tick {
             next_tick = now.mono + TICK_NS
+            // The poller of Windows cannot wait for either of these.
+            if std.os.target() is .Windows && (windows_stop_asked(o.stop) || (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_)) {
+                log("stopping")
+                return
+            }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
                 n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
@@ -200,24 +206,23 @@ priv fn serve(o: Options) needs { Native }
                 continue
             } else if e.token.raw >= TOKEN_TAP {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
-                pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out)
-                if e.error || e.hangup { check_tap(net, mut d, mut ports, mut poll, now.mono) }
+                pump_tap(net, mut ports, mut buffer, mut n, mut out)
+                // Windows wakes us without these flags when an adapter goes away.
+                if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll, now.mono) }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
     }
 }
 
-priv fn pump_tap(net: u32, own_port: u16, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
+priv fn pump_tap(net: u32, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
     needs { Native } {
     let now = read_clock()
     for i in 0..ports.len_linear() {
         if ports[i].net != net { continue }
-        let mac = ports[i].id.mac(n.address())
         for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
             let .Some(len) = ports[i].tap.read(mut room) else { return }
-            if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }
@@ -253,7 +258,6 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .HostedChanged(_) => {}
-            .WorldChanged(_, _) => {}
         }
     }
     out.clear()
@@ -341,7 +345,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
             }
             if at is .Some(i) { ports[i].ready = false }
             let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
-            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], dns: .None, underlay: [] })?
+            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], underlay: [], dns: .None })?
             if at is .Some(i) { ports[i].setup = setup; ports[i].ready = true }
             note_problem(mut d, id, "")
             log("network ${shown(c.name)} ($id) is up on $name${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}")

@@ -75,7 +75,7 @@ pub fn main() -> u8 {
 
 priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, StateError, std.sys.IoError } {
     let dir = std.sys.Env.var("VEIN_DIR") ?? ""
-    if dir.is_empty() { dir = "/var/lib/vein" }
+    if dir.is_empty() { dir = if std.os.target() is .Windows { "C:\\ProgramData\\Vein" } else { "/var/lib/vein" } }
     let port = DEFAULT_PORT
     let roots: Vec<RootLine> = []
     let is_root = false
@@ -126,6 +126,12 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, StateError, 
     }
     // Not in the help: a running node starts this to look up the name of a root.
     if words[0] == "resolve" && words.len() == 2 { return print_addresses(words[1]) }
+    // Not in the help either: how the Windows service manager starts the node.
+    if words == ["service", "run"] {
+        open_dir(dir)?
+        roots.append_move(load_roots(dir)?)
+        return windows_service_run(Options { dir, port: port.to_u16(), roots: move roots, is_root, advertise: move advertise })
+    }
     check_words(words, json)?
     if !for_up.is_empty() && words[0] != "up" { fail Usage { message: "$for_up only goes with vein up" } }
     if words[0] == "up" {

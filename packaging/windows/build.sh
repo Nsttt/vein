@@ -1,0 +1,37 @@
+#!/bin/bash
+# build.sh [OUT.zip]: makes the Windows package on a Mac or a Linux machine.
+#   WINDOWS_SDK  the directory `xwin splat` made, with crt/ and sdk/ in it
+# `blood` must be on the PATH, and lld-link too unless rustup has one.
+# With VEIN_EXE the package gets that program and nothing is built.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+out=${1:-$root/out/vein-windows-x86_64.zip}
+case $out in /*) ;; *) out=$PWD/$out ;; esac
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+pack=$work/vein; mkdir -p "$pack/driver" "$(dirname "$out")"
+
+if [ -n "$VEIN_EXE" ]; then cp "$VEIN_EXE" "$pack/vein.exe"; else
+  : "${WINDOWS_SDK:?set it to the directory that xwin splat made}"
+  command -v lld-link >/dev/null || PATH=$(dirname "$(ls ~/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/lld-link 2>/dev/null | head -1)"):$PATH
+  # A fresh Windows has no VCRUNTIME140.dll. Under this name the linker takes the static one, and the program needs
+  # only what every Windows 10 has.
+  mkdir "$work/lib"; cp "$WINDOWS_SDK/crt/lib/x86_64/libvcruntime.lib" "$work/lib/vcruntime.lib"
+  export LIB="$work/lib;$WINDOWS_SDK/crt/lib/x86_64;$WINDOWS_SDK/sdk/lib/um/x86_64;$WINDOWS_SDK/sdk/lib/ucrt/x86_64"
+  (cd "$root" && blood build veind.main --target x86_64-pc-windows-msvc -o "$pack/vein.exe")
+fi
+
+# The driver as OpenVPN released it, signed by Microsoft, and its source, which its license wants to go with it.
+tap=https://github.com/OpenVPN/tap-windows6
+fetch() { # URL SHA256 FILE
+  curl -sSfL "$1" -o "$3"
+  echo "$2  $3" | shasum -a 256 -c - >/dev/null || { echo "$1 is not the file it was" >&2; exit 1; }
+}
+fetch $tap/releases/download/9.27.0/dist.win10.zip 36e2609b7ceefedcb978ce5c48caf9e0e5af83423717c4e2e3c1d7ebca8f62a5 "$work/driver.zip"
+fetch $tap/archive/refs/tags/9.27.0.tar.gz 5e807ab86740b654a2a63866b8749f582f16258d8e4dbcb6813be488ec59dde3 "$pack/driver/tap-windows6-9.27.0-source.tar.gz"
+unzip -q -j "$work/driver.zip" 'dist.win10/amd64/OemVista.inf' 'dist.win10/amd64/tap0901.*' -d "$pack/driver"
+tar -xzf "$pack/driver/tap-windows6-9.27.0-source.tar.gz" -C "$pack/driver" --strip-components 1 tap-windows6-9.27.0/COPYING tap-windows6-9.27.0/COPYRIGHT.GPL
+
+cp "$here/install.ps1" "$here/uninstall.ps1" "$here/README.txt" "$pack/"
+rm -f "$out"; (cd "$work" && zip -q -X -r "$out" vein)
+echo "$out"

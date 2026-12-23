@@ -1,33 +1,555 @@
-/// The Windows switch port.
+/// The Windows switch port: an adapter of the tap-windows6 driver, read and written with overlapped I/O.
+///
+/// The poller of a node waits for sockets, and a driver is no socket. So each adapter has a bell, a loopback socket
+/// that gets one byte when a frame waits:
+///
+/// - The node keeps `READS` reads waiting in the driver, which fills them in order. While frames keep coming it
+///   takes them one after another and nobody else is involved.
+/// - When there is none left it asks the Windows thread pool to watch the event of the read that will be filled
+///   next. The pool then calls [[tap_ready]] once, which sends the byte.
+///
+/// Nothing is shared with that thread. It gets one number, the socket, by value, and it makes one system call. The
+/// socket outlives it, because `close` waits for the pool to be done with it first. The frames lie in memory that
+/// Windows allocated and Blood never sees, only copies from, and which is freed when no read or write is left.
 namespace veind
 
-/// The C calls this needs beyond `std.os.Libc`.
+/// An address Windows gave us or gets from us. `@repr(transparent)`, so C sees a pointer.
+@derive(Copy)
+@repr(transparent)
+pub struct WinAt { priv addr: u64 }
+
+/// `addr` as C takes it: 0 is NULL.
+pub fn win_at(addr: u64) -> Option<WinAt> { if addr == 0 { .None } else { .Some(WinAt { addr }) } }
+
+priv fn win_addr(p: Option<WinAt>) -> u64 { if p is .Some(a) { a.addr } else { 0 } }
+
+/// `OVERLAPPED`.
+@derive(Copy)
+@repr(C)
+pub struct WinOverlap {
+    pub status: u64
+    pub count: u64
+    pub offset: u64
+    pub event: u64
+}
+
+/// `GUID`.
+@derive(Copy)
+@repr(C)
+pub struct WinGuid {
+    pub a: u32
+    pub b: u16
+    pub c: u16
+    pub d: [u8; 8]
+}
+
+/// `SP_DEVINFO_DATA`.
+@derive(Copy)
+@repr(C)
+pub struct WinDevice {
+    pub size: u32
+    pub class: WinGuid
+    pub node: u32
+    pub reserved: u64
+}
+
+/// The one byte that rings a bell.
+@derive(Copy)
+@repr(C)
+pub struct WinByte { pub value: u8 }
+
+/// The C calls this needs beyond `std.os.Libc`. A symbol that `std` declares too has the same types here, because one
+/// program can declare it only once.
 @target(os: "linux", os: "macos", os: "windows")
 pub shareable extern service WinSys {
     @target(os: "windows")
-    fn last_error() -> i32 = "GetLastError";
+    fn last_error() -> u32 = "GetLastError";
+    @target(os: "windows")
+    fn format_message(flags: u32, from: Option<WinAt>, code: u32, language: u32, @ptr mut text: [u16], room: u32, args: Option<WinAt>) -> u32 = "FormatMessageW";
+    @target(os: "windows")
+    fn close_handle(handle: u64) -> i32 = "CloseHandle";
+    @target(os: "windows")
+    fn pause(ms: u32) = "Sleep";
+    @target(os: "windows")
+    fn create_event(security: Option<WinAt>, manual: i32, initial: i32, name: Option<WinAt>) -> u64 = "CreateEventW";
+    @target(os: "windows")
+    fn set_event(event: u64) -> i32 = "SetEvent";
+    @target(os: "windows")
+    fn wait_one(handle: u64, ms: u32) -> u32 = "WaitForSingleObject";
+    @target(os: "windows")
+    fn allocate(at: Option<WinAt>, size: u64, kind: u32, protect: u32) -> Option<WinAt> = "VirtualAlloc";
+    @target(os: "windows")
+    fn release(at: Option<WinAt>, size: u64, kind: u32) -> i32 = "VirtualFree";
+    @target(os: "windows")
+    fn copy_out(@ptr mut to: [u8], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
+    @target(os: "windows")
+    fn copy_in(to: Option<WinAt>, @ptr from: [u8], len: u64) = "RtlCopyMemory";
+    @target(os: "windows")
+    fn put_overlap(to: Option<WinAt>, from: WinOverlap, len: u64) = "RtlCopyMemory";
+
+    @target(os: "windows")
+    fn open_device(@ptr path: [u16], access: u32, share: u32, security: Option<WinAt>, how: u32, flags: u32, template: u64) -> u64 = "CreateFileW";
+    @target(os: "windows")
+    fn read_file(file: Option<WinAt>, to: Option<WinAt>, len: u32, got: Option<WinAt>, overlap: Option<WinAt>) -> i32 = "ReadFile";
+    @target(os: "windows")
+    fn write_file(file: Option<WinAt>, from: Option<WinAt>, len: u32, done: Option<WinAt>, overlap: Option<WinAt>) -> i32 = "WriteFile";
+    @target(os: "windows")
+    fn overlap_result(file: u64, overlap: Option<WinAt>, mut count: u32, wait: i32) -> i32 = "GetOverlappedResult";
+    @target(os: "windows")
+    fn cancel_io(file: u64, overlap: Option<WinAt>) -> i32 = "CancelIoEx";
+    @target(os: "windows")
+    fn control(file: u64, code: u32, @ptr give: [u8], give_len: u32, @ptr mut take: [u8], take_len: u32, mut count: u32, overlap: Option<WinAt>) -> i32 = "DeviceIoControl";
+
+    @c_symbol("vein_tap_ready")
+    @target(os: "windows")
+    fn ready_call() -> std.ffi.CFn<fn(u64, u64, u64, u32) -> ()>;
+    @target(os: "windows")
+    fn create_wait(call: std.ffi.CFn<fn(u64, u64, u64, u32) -> ()>, context: u64, environment: Option<WinAt>) -> u64 = "CreateThreadpoolWait";
+    @target(os: "windows")
+    fn set_wait(wait: u64, event: u64, timeout: Option<WinAt>) = "SetThreadpoolWait";
+    @target(os: "windows")
+    fn finish_wait(wait: u64, cancel: i32) = "WaitForThreadpoolWaitCallbacks";
+    @target(os: "windows")
+    fn close_wait(wait: u64) = "CloseThreadpoolWait";
+    @target(os: "windows")
+    fn ring(socket: u64, byte: WinByte, len: i32, flags: i32) -> i32 = "send";
+    @target(os: "windows")
+    fn hush(socket: u64, mut byte: WinByte, len: i32, flags: i32) -> i32 = "recv";
+
+    // Devices.
+    @target(os: "windows")
+    fn new_device_list(class: WinGuid, window: u64) -> u64 = "SetupDiCreateDeviceInfoList";
+    @target(os: "windows")
+    fn class_devices(class: WinGuid, @ptr of: [u16], window: u64, flags: u32) -> u64 = "SetupDiGetClassDevsW";
+    @target(os: "windows")
+    fn free_device_list(list: u64) -> i32 = "SetupDiDestroyDeviceInfoList";
+    @target(os: "windows")
+    fn list_device(list: u64, index: u32, mut device: WinDevice) -> i32 = "SetupDiEnumDeviceInfo";
+    @target(os: "windows")
+    fn device_id(list: u64, device: WinDevice, @ptr mut id: [u16], room: u32, needed: Option<WinAt>) -> i32 = "SetupDiGetDeviceInstanceIdW";
+    @target(os: "windows")
+    fn find_device(list: u64, @ptr id: [u16], window: u64, flags: u32, mut device: WinDevice) -> i32 = "SetupDiOpenDeviceInfoW";
+    @target(os: "windows")
+    fn make_device(list: u64, @ptr id: [u16], class: WinGuid, @ptr about: [u16], window: u64, flags: u32, mut device: WinDevice) -> i32 = "SetupDiCreateDeviceInfoW";
+    @target(os: "windows")
+    fn set_device_property(list: u64, mut device: WinDevice, property: u32, @ptr value: [u16], bytes: u32) -> i32 = "SetupDiSetDeviceRegistryPropertyW";
+    @target(os: "windows")
+    fn class_installer(step: u32, list: u64, mut device: WinDevice) -> i32 = "SetupDiCallClassInstaller";
+    @target(os: "windows")
+    fn make_driver_key(list: u64, device: WinDevice, scope: u32, profile: u32, kind: u32, inf: u64, section: Option<WinAt>) -> u64 = "SetupDiCreateDevRegKeyW";
+    @target(os: "windows")
+    fn open_driver_key(list: u64, device: WinDevice, scope: u32, profile: u32, kind: u32, access: u32) -> u64 = "SetupDiOpenDevRegKey";
+    @target(os: "windows")
+    fn install_device(window: u64, list: u64, device: WinDevice, driver: Option<WinAt>, flags: u32, mut reboot: i32) -> i32 = "DiInstallDevice";
+    @target(os: "windows")
+    fn remove_device(window: u64, list: u64, device: WinDevice, flags: u32, mut reboot: i32) -> i32 = "DiUninstallDevice";
+    @target(os: "windows")
+    fn disable_node(node: u32, flags: u32) -> u32 = "CM_Disable_DevNode";
+    @target(os: "windows")
+    fn enable_node(node: u32, flags: u32) -> u32 = "CM_Enable_DevNode";
+    @target(os: "windows")
+    fn node_status(mut status: u32, mut problem: u32, node: u32, flags: u32) -> u32 = "CM_Get_DevNode_Status";
+
+    // Registry.
+    @target(os: "windows")
+    fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
+    @target(os: "windows")
+    fn make_key(root: u64, @ptr path: [u16], reserved: u32, class: Option<WinAt>, options: u32, access: u32, security: Option<WinAt>, mut key: u64, made: Option<WinAt>) -> i32 = "RegCreateKeyExW";
+    @target(os: "windows")
+    fn close_key(key: u64) -> i32 = "RegCloseKey";
+    @target(os: "windows")
+    fn delete_tree(root: u64, @ptr path: [u16]) -> i32 = "RegDeleteTreeW";
+    @target(os: "windows")
+    fn list_key(key: u64, index: u32, @ptr mut name: [u16], mut room: u32, reserved: Option<WinAt>, class: Option<WinAt>, class_room: Option<WinAt>, written: Option<WinAt>) -> i32 = "RegEnumKeyExW";
+    @target(os: "windows")
+    fn set_value(key: u64, @ptr name: [u16], reserved: u32, kind: u32, @ptr data: [u8], len: u32) -> i32 = "RegSetValueExW";
+    @target(os: "windows")
+    fn get_value(key: u64, @ptr name: [u16], reserved: Option<WinAt>, mut kind: u32, @ptr mut data: [u8], mut len: u32) -> i32 = "RegQueryValueExW";
+
+    // Addresses and routes.
+    @target(os: "windows")
+    fn luid_of_guid(guid: WinGuid, mut luid: u64) -> u32 = "ConvertInterfaceGuidToLuid";
+    @target(os: "windows")
+    fn guid_of_luid(luid: WinLuid, mut guid: WinGuid) -> u32 = "ConvertInterfaceLuidToGuid";
+    @target(os: "windows")
+    fn alias_of_luid(luid: WinLuid, @ptr mut alias: [u16], room: u64) -> u32 = "ConvertInterfaceLuidToAlias";
+    @target(os: "windows")
+    fn get_interface(mut row: WinInterface) -> u32 = "GetIpInterfaceEntry";
+    @target(os: "windows")
+    fn set_interface(mut row: WinInterface) -> u32 = "SetIpInterfaceEntry";
+    @target(os: "windows")
+    fn address_table(family: u16, mut table: u64) -> u32 = "GetUnicastIpAddressTable";
+    @target(os: "windows")
+    fn new_address(mut row: WinAddress) = "InitializeUnicastIpAddressEntry";
+    @target(os: "windows")
+    fn add_address(row: WinAddress) -> u32 = "CreateUnicastIpAddressEntry";
+    @target(os: "windows")
+    fn drop_address(row: WinAddress) -> u32 = "DeleteUnicastIpAddressEntry";
+    @target(os: "windows")
+    fn route_table(family: u16, mut table: u64) -> u32 = "GetIpForwardTable2";
+    @target(os: "windows")
+    fn new_route(mut row: WinRoute) = "InitializeIpForwardEntry";
+    @target(os: "windows")
+    fn add_route(row: WinRoute) -> u32 = "CreateIpForwardEntry2";
+    @target(os: "windows")
+    fn drop_route(row: WinRoute) -> u32 = "DeleteIpForwardEntry2";
+    @target(os: "windows")
+    fn free_table(table: Option<WinAt>) = "FreeMibTable";
+    @target(os: "windows")
+    fn read_addresses(@ptr mut to: [WinAddress], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
+    @target(os: "windows")
+    fn read_routes(@ptr mut to: [WinRoute], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
+
+    // Who may read what.
+    @target(os: "windows")
+    fn read_sddl(@ptr text: [u16], revision: u32, mut security: u64, size: Option<WinAt>) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW";
+    @target(os: "windows")
+    fn set_file_security(@ptr path: [u16], what: u32, security: Option<WinAt>) -> i32 = "SetFileSecurityW";
+    @target(os: "windows")
+    fn free_local(at: Option<WinAt>) -> u64 = "LocalFree";
+
+    // Services.
+    @target(os: "windows")
+    fn open_manager(machine: Option<WinAt>, database: Option<WinAt>, access: u32) -> u64 = "OpenSCManagerW";
+    @target(os: "windows")
+    fn make_service(manager: u64, @ptr name: [u16], @ptr title: [u16], access: u32, kind: u32, start: u32, on_error: u32, @ptr command: [u16],
+        group: Option<WinAt>, tag: Option<WinAt>, @ptr after: [u16], account: Option<WinAt>, password: Option<WinAt>) -> u64 = "CreateServiceW";
+    @target(os: "windows")
+    fn open_service(manager: u64, @ptr name: [u16], access: u32) -> u64 = "OpenServiceW";
+    @target(os: "windows")
+    fn close_service(handle: u64) -> i32 = "CloseServiceHandle";
+    @target(os: "windows")
+    fn change_service(service: u64, kind: u32, start: u32, on_error: u32, @ptr command: [u16], group: Option<WinAt>, tag: Option<WinAt>,
+        @ptr after: [u16], account: Option<WinAt>, password: Option<WinAt>, title: Option<WinAt>) -> i32 = "ChangeServiceConfigW";
+    @target(os: "windows")
+    fn describe_service(service: u64, level: u32, @ptr info: [u64]) -> i32 = "ChangeServiceConfig2W";
+    @target(os: "windows")
+    fn start_service(service: u64, count: u32, args: Option<WinAt>) -> i32 = "StartServiceW";
+    @target(os: "windows")
+    fn control_service(service: u64, control: u32, mut status: WinService) -> i32 = "ControlService";
+    @target(os: "windows")
+    fn query_service(service: u64, mut status: WinService) -> i32 = "QueryServiceStatus";
+    @target(os: "windows")
+    fn delete_service(service: u64) -> i32 = "DeleteService";
+    @c_symbol("vein_service_main")
+    @target(os: "windows")
+    fn service_main_call() -> std.ffi.CFn<fn(u32, u64) -> ()>;
+    @c_symbol("vein_service_control")
+    @target(os: "windows")
+    fn service_control_call() -> std.ffi.CFn<fn(u32, u32, u64, u64) -> u32>;
+    @c_symbol("StartServiceCtrlDispatcherW")
+    @target(os: "windows")
+    fn dispatcher_call() -> std.ffi.CFn<fn(u64) -> u32>;
+    @target(os: "windows")
+    fn on_control(@ptr name: [u16], call: std.ffi.CFn<fn(u32, u32, u64, u64) -> u32>, context: u64) -> u64 = "RegisterServiceCtrlHandlerExW";
+    @target(os: "windows")
+    fn tell_state(service: u64, status: WinService) -> i32 = "SetServiceStatus";
+    @target(os: "windows")
+    fn words_at(@ptr mut of: [u64], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
+    @target(os: "windows")
+    fn start_thread(security: Option<WinAt>, stack: u64, call: std.ffi.CFn<fn(u64) -> u32>, context: Option<WinAt>, flags: u32, id: Option<WinAt>) -> u64 = "CreateThread";
+    @target(os: "windows")
+    fn set_slot(slot: i32, value: Option<WinAt>) -> i32 = "SetStdHandle";
+    @target(os: "windows")
+    fn get_slot(slot: i32) -> Option<WinAt> = "GetStdHandle";
+
 }
 
+priv const READS: u64 = 64
+/// The driver holds a written frame until the network stack is done with it, which can take a while.
+priv const WRITES: u64 = 192
+/// Half a page, so no buffer crosses one.
+priv const SLOT: u64 = 2048
+/// Room for `READS + WRITES` of `OVERLAPPED`, in whole pages.
+priv const OVERLAPS: u64 = 8192
+priv const OVERLAP_SIZE: u64 = 32
+/// The most the driver takes: it tells Windows it has 1500 bytes, whatever its setting says.
+pub const TAP_WINDOWS_MTU: u16 = 1500
+priv const TAP_FRAME: u64 = 1518
+
+priv const IO_INCOMPLETE: u32 = 996
+priv const IO_PENDING: u32 = 997
+priv const MORE_DATA: u32 = 234
+
+priv const IOCTL_GET_MAC: u32 = 0x22_0004
+priv const IOCTL_SET_MEDIA: u32 = 0x22_0018
+priv const IOCTL_PRIORITY: u32 = 0x22_002c
+
+/// One adapter. `device` is 0 until [[WindowsTap.configure]] has made and opened it: its MAC must be known first.
 pub linear struct WindowsTap {
     priv name: str
+    priv bell: std.os.Fd
+    priv bell_socket: u64
+    priv wait: u64
+    priv device: u64
+    priv mac: [u8; 6]
+    priv memory: u64
+    /// The read that is filled next, and the write slot to try first.
+    priv next_read: u64
+    priv next_write: u64
+    priv events: Vec<u64>
+    /// Which slots the driver has now, reads first. After a refusal the slot itself still looks busy.
+    priv busy: Vec<bool>
+    /// The driver gave up on us: the adapter is disabled or gone.
+    priv dead: bool
+    priv system: WindowsLink
 }
 
-pub fn WindowsTap.open(_name: str) -> WindowsTap fails { TapError } { fail .Unsupported }
+/// Runs on a thread of the Windows thread pool when a frame waits. See the top of this file.
+@c_fn("vein_tap_ready", signal_safe: true)
+priv fn tap_ready(_instance: u64, socket: u64, _wait: u64, _result: u32) needs { WinSys } {
+    if std.os.target() is .Windows { let _ = WinSys.ring(socket, WinByte { value: 1 }, 1, 0) }
+}
 
-pub fn WindowsTap.read(mut _t: WindowsTap, mut _buf: [u8]) -> Option<u64> { .None }
+/// What Windows says about error `code`.
+pub fn windows_message(code: u32) -> str needs { WinSys } {
+    if std.os.target() is .Windows {
+        let text: [u16; 512] = [0; 512]
+        // FORMAT_MESSAGE_FROM_SYSTEM and IGNORE_INSERTS.
+        let len = WinSys.format_message(0x1200, .None, code, 0, mut text, 512, .None).to_u64()
+        let said: str = if len == 0 || len > 512 { "" } else { std.sys.utf16_slice_to_utf8(text[0..len]) ?? "" }
+        if !said.trim().is_empty() { return "${said.trim()} (error $code)" }
+    }
+    // Codes without a text are looked up in hex.
+    let hex: str = ""
+    for i in 0..8u32 { hex.push("0123456789abcdef"[nibble(code, i)..nibble(code, i) + 1]) }
+    "error 0x$hex"
+}
 
-pub fn WindowsTap.write(mut _t: WindowsTap, _frame: [u8]) -> bool { false }
+priv fn nibble(code: u32, i: u32) -> u64 { (code >> (28 - 4 * i) & 15).to_u64() }
 
-pub fn WindowsTap.alive(_t: WindowsTap) -> bool { false }
+priv fn link_error(what: str, code: u32) -> TapError needs { WinSys } {
+    .Link { command: what.clone(), reason: windows_message(code) }
+}
+
+/// Only checks that an adapter could be made. [[WindowsTap.configure]] makes it.
+pub fn WindowsTap.open(name: str) -> WindowsTap needs { std.sys.Net, WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    check_name(name)?
+    let bell = try { new_bell()? } catch { e => fail TapError.Link { command: "open a loopback socket", reason: e.kind.message() } }
+    let socket: u64 = std.os.with_win32_socket(bell.borrow(), { s => s }) ?? 0
+    // Keeps the function in the program: only its C name is used below.
+    if false { tap_ready(0, 0, 0, 0) }
+    let wait = WinSys.create_wait(WinSys.ready_call(), socket, .None)
+    if wait == 0 {
+        let e = link_error("CreateThreadpoolWait", WinSys.last_error())
+        std.sys.Net.close_quiet(move bell)
+        fail move e
+    }
+    WindowsTap {
+        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, mac: [0; 6], memory: 0, next_read: 0,
+        next_write: 0, events: [], busy: Vec.filled(READS + WRITES, false), dead: false, system: WindowsLink.new(name),
+    }
+}
+
+/// A loopback socket that talks to itself: connected, it takes nothing from anybody else.
+priv fn new_bell() -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.socket(.V4, .Datagram)?
+    let made = try {
+        std.sys.Net.bind(fd, std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0x7f00_0001), 0))?
+        std.sys.Net.connect_fd(fd, std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0x7f00_0001), std.sys.Net.local_port(fd)?))?
+        std.sys.Net.set_nonblocking(fd, true)?
+    }
+    if made is .Err(e) { std.sys.Net.close_quiet(move fd); fail e }
+    fd
+}
+
+priv fn overlap_at(t: WindowsTap, slot: u64) -> u64 { t.memory + slot * OVERLAP_SIZE }
+
+priv fn buffer_at(t: WindowsTap, slot: u64) -> u64 { t.memory + OVERLAPS + slot * SLOT }
+
+/// Asks the driver to fill read slot `slot`.
+priv fn start_read(mut t: WindowsTap, slot: u64) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    t.busy[slot] = WinSys.read_file(win_at(t.device), win_at(buffer_at(t, slot)), SLOT.to_u32(), .None, win_at(overlap_at(t, slot))) != 0
+        || WinSys.last_error() == IO_PENDING
+    if !t.busy[slot] { t.dead = true }
+}
+
+/// Has the bell ring when the next read is filled. If it is filled already, it rings at once.
+priv fn arm(t: WindowsTap) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    WinSys.set_wait(t.wait, t.events[t.next_read], .None)
+}
+
+/// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. Call it when the poller says
+/// so, and until it answers `.None` or the poller is asked again.
+pub fn WindowsTap.read(mut t: WindowsTap, mut buf: [u8]) -> Option<u64> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    while t.device != 0 && !t.dead {
+        let slot = t.next_read
+        let got: u32 = 0
+        let code: u32 = 0
+        if WinSys.overlap_result(t.device, win_at(overlap_at(t, slot)), mut got, 0) == 0 { code = WinSys.last_error() }
+        if code == IO_INCOMPLETE {
+            // First silence the bell, then arm it: a frame that comes in between rings it again.
+            let byte = WinByte { value: 0 }
+            let _ = WinSys.hush(t.bell_socket, mut byte, 1, 0)
+            arm(t)
+            return .None
+        }
+        if code != 0 && code != MORE_DATA { t.dead = true; break }
+        let len = std.num.min(std.num.min(got.to_u64(), SLOT), buf.len)
+        if code == 0 && len > 0 { WinSys.copy_out(mut buf, win_at(buffer_at(t, slot)), len) }
+        start_read(mut t, slot)
+        t.next_read = (slot + 1) % READS
+        if code == 0 && len > 0 { return .Some(len) }
+    }
+    .None
+}
+
+/// Hands one frame to the driver. False when it is too long or too short for it, or when the network stack has not
+/// given back any of the last `WRITES`.
+pub fn WindowsTap.write(mut t: WindowsTap, frame: [u8]) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    if t.device == 0 || t.dead || frame.len < 14 || frame.len > TAP_FRAME { return false }
+    for i in 0..WRITES {
+        let n = (t.next_write + i) % WRITES
+        let slot = READS + n
+        if t.busy[slot] {
+            let done: u32 = 0
+            if WinSys.overlap_result(t.device, win_at(overlap_at(t, slot)), mut done, 0) == 0
+                && WinSys.last_error() == IO_INCOMPLETE { continue }
+            t.busy[slot] = false
+        }
+        t.next_write = (n + 1) % WRITES
+        WinSys.copy_in(win_at(buffer_at(t, slot)), frame, frame.len)
+        if WinSys.write_file(win_at(t.device), win_at(buffer_at(t, slot)), frame.len.to_u32(), .None, win_at(overlap_at(t, slot))) != 0 { return true }
+        t.busy[slot] = WinSys.last_error() == IO_PENDING
+        return t.busy[slot]
+    }
+    false
+}
+
+/// Whether the adapter still works. It does not when somebody disables or removes it.
+pub fn WindowsTap.alive(t: WindowsTap) -> bool { !t.dead }
 
 pub fn WindowsTap.name(t: WindowsTap) -> str { t.name.clone() }
 
-pub fn WindowsTap.watch(mut _t: WindowsTap, mut _poll: std.sys.Poller, _token: std.sys.Token) fails { std.sys.IoError } {
-    fail std.sys.io_of(std.os.ENOTSUP, "")
+/// Has `poll` report `token` when a frame is ready.
+pub fn WindowsTap.watch(mut t: WindowsTap, mut poll: std.sys.Poller, token: std.sys.Token)
+    needs { std.sys.Poll } fails { std.sys.IoError } {
+    std.sys.Poll.register(mut poll, std.os.Fd.borrow(t.bell).raw_fd(), token, std.sys.Interest.of(.Readable))?
 }
 
-pub fn WindowsTap.unwatch(mut _t: WindowsTap, mut _poll: std.sys.Poller) {}
+pub fn WindowsTap.unwatch(mut t: WindowsTap, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(t.bell).raw_fd())
+}
 
-pub fn WindowsTap.configure(mut _t: WindowsTap, _c: LinkConfig) fails { TapError } { fail .Unsupported }
+/// Makes the adapter if there is none, and gives it everything in `c`. The driver cannot do more than 1500 bytes, so
+/// a larger MTU is cut to that.
+pub fn WindowsTap.configure(mut t: WindowsTap, c: LinkConfig) needs { Native } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    if c.mtu < 1280 || c.mtu > 65521 { fail TapError.BadMtu { mtu: c.mtu } }
+    if t.device != 0 && t.mac != c.mac.b { t.detach() }
+    if t.device == 0 { attach_adapter(mut t, c.mac)? }
+    t.system.apply(c)?
+}
 
-pub fn WindowsTap.close(move t: WindowsTap) { let WindowsTap { .. } = move t }
+/// Opens the adapter with the address `mac` and starts reading.
+priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails { TapError } {
+    if !(std.os.target() is .Windows) { fail .Unsupported }
+    let guid = ready_adapter(t.name, mac)?
+    let path = wide("\\\\.\\Global\\$guid.tap")
+    let device: u64 = 0
+    // The driver makes this name a moment after the adapter has started.
+    for tries in 0..200u64 {
+        // GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_SYSTEM | FILE_FLAG_OVERLAPPED.
+        device = WinSys.open_device(path, 0xc000_0000, 0, .None, 3, 0x4000_0004, 0)
+        if device != std.u64.MAX { break }
+        let code = WinSys.last_error()
+        // ERROR_GEN_FAILURE is how the driver says that it is open already.
+        if code == 31 && tries > 20 { fail TapError.Link { command: "open ${t.name}", reason: "another process has it open" } }
+        if (code != 2 && code != 3 && code != 31) || tries == 199 { fail link_error("open ${t.name}", code) }
+        WinSys.pause(50)
+    }
+    // MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE.
+    let memory = win_addr(WinSys.allocate(.None, OVERLAPS + (READS + WRITES) * SLOT, 0x3000, 4))
+    if memory == 0 {
+        let e = link_error("VirtualAlloc", WinSys.last_error())
+        let _ = WinSys.close_handle(device)
+        fail move e
+    }
+    t.device = device
+    t.memory = memory
+    t.mac = mac.b
+    t.dead = false
+    t.next_read = 0
+    t.next_write = 0
+    for i in 0..READS + WRITES { t.busy[i] = false }
+    for i in 0..READS {
+        let event = WinSys.create_event(.None, 1, 0, .None)
+        if event == 0 {
+            let e = link_error("CreateEvent", WinSys.last_error())
+            t.detach()
+            fail move e
+        }
+        t.events.push(event)
+        WinSys.put_overlap(win_at(overlap_at(t, i)), WinOverlap { status: 0, count: 0, offset: 0, event }, OVERLAP_SIZE)
+    }
+    // The driver answers controls at once, so they need no OVERLAPPED.
+    let count: u32 = 0
+    let answer: [u8; 6] = [0; 6]
+    let off: [u8; 4] = [0; 4]
+    if WinSys.control(device, IOCTL_GET_MAC, off, 0, mut answer, 6, mut count, .None) == 0 || answer != mac.b {
+        t.detach()
+        fail TapError.Link { command: "set the MAC of ${t.name}", reason: "the driver kept another one" }
+    }
+    // Frames as they are, without a VLAN header that only carries a priority.
+    let _ = WinSys.control(device, IOCTL_PRIORITY, off, 4, mut answer, 4, mut count, .None)
+    // First, because the driver takes no reads and writes while the cable is out.
+    let on: [u8; 4] = [1, 0, 0, 0]
+    if WinSys.control(device, IOCTL_SET_MEDIA, on, 4, mut answer, 4, mut count, .None) != 0 {
+        for i in 0..READS { if !t.dead { start_read(mut t, i) } }
+    } else { t.dead = true }
+    if t.dead {
+        let e = link_error("connect ${t.name}", WinSys.last_error())
+        t.detach()
+        fail move e
+    }
+    arm(t)
+    t.system.attached(guid)
+}
+
+/// Closes the device and gives its memory back. The adapter stays.
+priv fn WindowsTap.detach(mut t: WindowsTap) needs { WinSys } {
+    if !(std.os.target() is .Windows) { return }
+    // After this no thread waits for an event, and none is inside `tap_ready`.
+    WinSys.set_wait(t.wait, 0, .None)
+    WinSys.finish_wait(t.wait, 1)
+    if t.device != 0 {
+        let _ = WinSys.cancel_io(t.device, .None)
+        let waiting = true
+        for _i in 0..300u64 {
+            waiting = false
+            for slot in 0..READS + WRITES {
+                if !t.busy[slot] { continue }
+                let count: u32 = 0
+                if WinSys.overlap_result(t.device, win_at(overlap_at(t, slot)), mut count, 0) == 0
+                    && WinSys.last_error() == IO_INCOMPLETE { waiting = true }
+            }
+            if !waiting { break }
+            WinSys.pause(10)
+        }
+        let _ = WinSys.close_handle(t.device)
+        // MEM_RELEASE. Memory the driver might still write to is better lost than given to somebody else.
+        if !waiting { let _ = WinSys.release(win_at(t.memory), 0, 0x8000) }
+    }
+    t.device = 0
+    t.memory = 0
+    for e in t.events { let _ = WinSys.close_handle(e) }
+    t.events.clear()
+}
+
+/// Closes and removes the adapter, and everything that was set for it.
+pub fn WindowsTap.close(move t: WindowsTap) needs { Native } {
+    let made = t.device != 0
+    if std.os.target() is .Windows { t.detach() }
+    let WindowsTap { name, bell, wait, system, .. } = move t
+    WindowsLink.close(move system)
+    if std.os.target() is .Windows {
+        if made { remove_adapter(name, false) }
+        WinSys.close_wait(wait)
+    }
+    std.sys.Net.close_quiet(move bell)
+}

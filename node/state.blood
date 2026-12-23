@@ -76,11 +76,12 @@ priv fn flush_dir(path: str) needs { std.sys.Fs } {
 }
 
 /// Creates the state directory, or takes away what other users may do in it.
-pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
     try {
         let parent = std.path.parent(dir) ?? ""
         if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
         make_private(dir)?
+        if std.os.target() is .Windows { return close_dir(dir)? }
         let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
         defer std.os.close_quiet(move fd)
         let mode = std.sys.stat_mode(fd.fstat()?)
@@ -96,10 +97,20 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError }
     }
 }
 
+/// Windows has access lists where others have modes. The same rule holds: a directory with other files in it stays
+/// as it is.
+priv fn close_dir(dir: str) needs { std.sys.Fs, WinSys } fails { StateError, std.sys.IoError } {
+    let ours = std.sys.Fs.exists(std.path.join(dir, "identity"))? || std.sys.Fs.list(dir)?.is_empty()
+    if !ours { fail StateError { message: "$dir holds other files: use an empty directory" } }
+    if !windows_private(dir) { fail StateError { message: "$dir: cannot keep other users out: run this from an elevated prompt" } }
+}
+
 /// Claims `dir` for one running node, until the answer closes or the process ends, however it ends.
 pub fn lock_dir(dir: str) -> std.os.Fd needs { std.os.Libc } fails { StateError } {
     try {
-        let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+        // Windows locks files only.
+        let fd = if std.os.target() is .Windows { std.os.open(std.path.join(dir, "lock"), std.os.O_RDWR | std.os.O_CREAT, 384)? }
+            else { std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)? }
         let locked = try std.os.flock(fd, .ExclusiveNonBlocking)
         if locked is .Err(e) {
             std.os.close_quiet(move fd)
