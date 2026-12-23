@@ -159,9 +159,10 @@ const askConsole = async (method, path, body) => answerOf(await reach(path, { me
 
 async function answerOf(r) {
   if (r.status === 401) throw new Stranger("");
-  if (CONSOLE && [502, 503, 504].includes(r.status)) throw new Lost("node");
   let answer;
   try { answer = await r.json(); } catch { throw new Lost(); }
+  // The console is there, and says why it has nothing from the node.
+  if (CONSOLE && [502, 503, 504].includes(r.status)) { lostSays = String(answer.error || ""); throw new Lost("node"); }
   // Somebody may have made a viewer of this user.
   if (CONSOLE && r.status === 403) sessionAt = -Infinity;
   if (!r.ok) throw new Error(answer.error || `The answer has the status ${r.status}.`);
@@ -176,7 +177,7 @@ function fail(e) {
   else if (e instanceof Lost) problem = CONSOLE && e.message !== "node" ? "gone" : "lost";
   else say(sentence(e.message));
 }
-let strangerSays = "";
+let strangerSays = "", lostSays = "";
 
 /** The new list, with the old objects where they say the same, so that `once` sees what is new. */
 function renew(old, list, key) {
@@ -823,12 +824,12 @@ function aboutPart(n) {
       if (!name) throw wrong("Give the network a name.", title);
       if (name !== n.name) change.name = name;
       if ("description" in n && text !== n.description) change.description = text;
-      if (size !== String(n.mtu)) { if (!/^\d{4}$/.test(size) || size < 1280 || size > 9000) throw wrong("The MTU goes from 1280 to 9000.", mtu); change.mtu = Number(size); }
+      if (size !== String(n.mtu)) { if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu); change.mtu = Number(size); }
       if (Object.keys(change).length) await ask("POST", path, change);
     }, "Saved.", [title, about, mtu]),
       h("div", { class: "fields" }, field(id, title, "Name of the network", { saved: n.name, hint: "Members see it." }),
         modern() && field(id, about, "Description", { saved: n.description, wide: true, hint: "Only people who control the network see it." }),
-        modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "1280 to 9000 bytes." })),
+        modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "In bytes." })),
       submit(id, "Save", "Saving…", drafts.has(title) || drafts.has(about) || drafts.has(mtu))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
@@ -1053,7 +1054,7 @@ function signIn() {
       throw wrong("There were too many wrong passwords.", "login-password");
     }
     if (r.status === 401) throw wrong("The name or the password is wrong.", "login-password");
-    await answerOf(r);
+    if (!r.ok) throw wrong((await r.json().catch(() => ({}))).error || "The console cannot take a login now.", "");
     drafts.delete("login-password");
     problem = ""; sessionAt = -Infinity;
   }, null, ["login-user", "login-password"], "title").then(poll);
@@ -1084,8 +1085,8 @@ async function signOut() {
 const ROLE = { admin: "Admin", viewer: "Viewer" };
 const userPath = name => {
   // A browser takes a path of dots for another path.
-  if (/^\.*$/.test(name)) throw wrong("Type a name with letters.", "user-name");
-  return `user/${encodeURIComponent(name)}`;
+  if (!/^[a-z0-9._-]{1,32}$/.test(name) || /^\.+$/.test(name)) throw wrong("The name of a user has up to 32 small letters, digits, dots, dashes and underscores.", "user-name");
+  return `user/${name}`;
 };
 const LETTERS = "abcdefghjkmnpqrstvwxyz23456789";
 /** 80 bits, in letters that nobody takes for another. */
@@ -1154,10 +1155,9 @@ function accountView() {
       if (!next) throw wrong("Type a new password.", "own-next");
       if (next !== typed("own-again")) throw wrong("The two new passwords are not the same.", "own-again");
       await askConsole("POST", userPath(session.user), { password: next, current: now });
-      sessionAt = -Infinity; loginSays = "Your password is changed. Sign in with the new one.";
-    }, "Your password is changed.", ["own-now", "own-next", "own-again"], "title").then(() => { if (problem !== "login") loginSays = ""; }),
+    }, "Your password is changed.", ["own-now", "own-next", "own-again"], "title"),
       field("own", "own-now", "Password you have now", { secret: true, fill: "current-password" }),
-      field("own", "own-next", "New password", { secret: true, fill: "new-password", hint: "It ends your sessions everywhere." }),
+      field("own", "own-next", "New password", { secret: true, fill: "new-password", hint: "Other browsers where you are signed in have to sign in again." }),
       field("own", "own-again", "New password again", { secret: true, fill: "new-password" }),
       submit("own", "Change the password", "Changing it…", drafts.has("own-next")))),
   ];
@@ -1198,6 +1198,7 @@ const viewName = () => location.hash.slice(1).split("/")[0];
 
 function troubles() {
   if (problem === "gone") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The console does not answer. "), "What you see is from before. The page goes on by itself when it is back."));
+  if (problem === "lost" && lostSays && !/does not answer/.test(lostSays)) return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "Nothing comes from the node. "), sentence(clean(lostSays))));
   if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), status ? "What you see is from before. " : "", CONSOLE ? "On the controller, start it with " : "Start it with ", h("code", {}, !CONSOLE && WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back."));
   return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }

@@ -247,9 +247,12 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
   await test("console: the settings of a network", async () => {
     const n = office();
     await t.type("Description", "Ask Grace");
+    await t.type("MTU", "a lot");
+    await t.key(...ENTER);
+    await t.sees("Type a number of bytes");
     await t.type("MTU", "900");
     await t.key(...ENTER);
-    await t.sees("The MTU goes from 1280 to 9000.");
+    await t.sees("The MTU is from 1280 to 1900.");
     await t.type("MTU", "1380");
     await t.key(...ENTER);
     await until("they are saved", () => n.mtu === 1380 && n.description === "Ask Grace" && n.name === "office");
@@ -311,7 +314,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.type("Password", "long enough");
     await t.click("Add the user");
     await t.sees("There is a user with this name already.");
-    for (const bad of ["..", "."]) { await t.type("Name", bad); await t.key(...ENTER); await t.sees("Type a name with letters."); }
+    for (const bad of ["..", ".", "a/b", "Grace", "é"]) { await t.type("Name", bad); await t.key(...ENTER); await t.sees("The name of a user has up to 32 small letters"); }
     await t.type("Name", "grace");
     await t.type("Password", "short");
     await t.click("Add the user");
@@ -351,9 +354,9 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await look(t, "console-account");
     await t.type("Password you have now", PASSWORD);
     await t.key(...ENTER);
-    await t.sees("Your password is changed. Sign in with the new one.");
-    await signIn(t, "admin", "new and longer");
+    await until("it is changed", () => state.users.get("admin").password === "new and longer");
     await t.sees("You are signed in as admin");
+    await until("the fields are empty", async () => await t.eval(`${field("own-now")}.value + ${field("own-next")}.value`) === "");
     await t.click("Sign out");
     await t.sees("You are signed out.");
     assert.equal(state.sessions.size > 0 && [...state.sessions.values()].includes("admin"), false);
@@ -406,6 +409,8 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await look(fresh, "console-node-off-new");
     await fresh.click("Users");
     await fresh.sees("Add a user");
+    state.down = "the console has no token for the node: its log says where it looked";
+    await fresh.sees("The console has no token for the node");
     state.down = false;
     await t.lacks("The node does not answer.");
     await fresh.click("Networks");

@@ -64,7 +64,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1400, enableBroadcast: true, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -145,7 +145,7 @@ function changeNetwork(state, n, body, made) {
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("private" in b) next.private = b.private;
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
-  if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 9000) refuse(400, "the MTU goes from 1280 to 9000"); next.mtu = b.mtu; }
+  if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("rules" in b) {
     next.rules = [];
     b.rules.forEach((line, i) => {
@@ -244,7 +244,7 @@ function node(state, method, path, body) {
 // ---- The console around it ----
 
 const sessionOf = (state, q) => { const id = /(?:^|; )vein_session=([0-9a-f]{64})/.exec(q.headers.cookie || "")?.[1], name = state.sessions.get(id), user = state.users.get(name); return user && { id, name, role: user.role }; };
-const endSessions = (state, name) => { for (const [id, who] of state.sessions) if (who === name) state.sessions.delete(id); };
+const endSessions = (state, name, but) => { for (const [id, who] of state.sessions) if (who === name && id !== but) state.sessions.delete(id); };
 const lastAdmin = (state, name) => state.users.get(name)?.role === "admin" && [...state.users.values()].filter(u => u.role === "admin").length === 1;
 
 function login(state, body) {
@@ -259,7 +259,7 @@ function login(state, body) {
   state.tries.delete(b.user);
   const id = randomBytes(32).toString("hex");
   state.sessions.set(id, b.user);
-  return { body: { user: b.user, role: state.users.get(b.user).role }, headers: { "Set-Cookie": `vein_session=${id}; Path=/; HttpOnly; SameSite=Strict` } };
+  return { body: { user: b.user, role: state.users.get(b.user).role, node: !state.down, version: "0.1.0" }, headers: { "Set-Cookie": `vein_session=${id}; Path=/; HttpOnly; SameSite=Strict` } };
 }
 
 function users(state, me, method, name, body) {
@@ -279,14 +279,14 @@ function users(state, me, method, name, body) {
   }
   const b = fields(body, { password: "text", role: "text", current: "text" });
   if ("role" in b && (me.role !== "admin" || !["admin", "viewer"].includes(b.role))) refuse(me.role === "admin" ? 400 : 403, "a role is admin or viewer");
-  if (!was && (!/^[\w.@-]{1,32}$/.test(name) || !("password" in b))) refuse(400, "a new user needs a name of 1 to 32 letters and digits, and a password");
+  if (!was && (!/^[a-z0-9._-]{1,32}$/.test(name) || !("password" in b))) refuse(400, "a user name has 1 to 32 characters from a-z, 0-9, dot, dash and underscore");
   if ("password" in b) {
     if (own && b.current !== was.password) refuse(403, "the current password is wrong");
     if ([...b.password].length < 8) refuse(400, "a password has at least 8 characters");
   }
   if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, "this is the last admin");
   state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer" });
-  if ("password" in b) endSessions(state, name);
+  if ("password" in b) endSessions(state, name, me.id);
   return { name, role: state.users.get(name).role };
 }
 
@@ -316,13 +316,13 @@ async function serve(state, ui, q, r) {
   if (/^\/console\/(page\.css|page\.js|icon\.svg)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(path)}`);
-  if (path === "/console/session") return say({ user: me.name, role: me.role, node: state.address, version: "0.1.0" });
+  if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0" });
   if (path === "/console/logout" && q.method === "POST") { state.sessions.delete(me.id); return say({ result: true }, 200, { "Set-Cookie": "vein_session=; Path=/; Max-Age=0" }); }
   if (path === "/console/user") return say(users(state, me, q.method));
   if (path.startsWith("/console/user/")) return say(users(state, me, q.method, decodeURIComponent(path.slice(14)), await readBody(q)));
   if (path.startsWith("/api/")) {
     const at = path.slice(4), body = await readBody(q);
-    if (state.down) refuse(502, "the node does not answer");
+    if (state.down) refuse(503, state.down === true ? "the node does not answer" : state.down);
     state.asked.push(`${q.method} ${at}`);
     if (q.method !== "GET" && me.role !== "admin") refuse(403, "a viewer changes nothing");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
