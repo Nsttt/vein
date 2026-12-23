@@ -93,7 +93,7 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { Stat
     try {
         if std.os.target() is .Windows {
             if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
-            if !is_ours(dir)? { fail StateError { message: "$dir: it holds other files: use an empty directory" } }
+            if !is_state_dir(dir)? { fail StateError { message: "$dir: it holds other files: use an empty directory" } }
             // An access list does there what the mode does elsewhere. What is made inside inherits it.
             if !windows_private(dir) { fail StateError { message: "$dir: cannot keep other users out: use an elevated prompt (Run as administrator)" } }
             return
@@ -105,7 +105,7 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { Stat
         defer std.os.close_quiet(move fd)
         let mode = std.sys.stat_mode(fd.fstat()?)
         if mode & 63 == 0 { return }
-        if !is_ours(dir)? { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
+        if !is_state_dir(dir)? { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
         std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 448)?
     } catch {
         StateError { message } => fail StateError { message }
@@ -115,7 +115,7 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { Stat
 }
 
 /// Whether `dir` is empty or already has a node in it. `--dir /tmp` must not lock everybody else out of /tmp.
-priv fn is_ours(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn is_state_dir(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.exists(std.path.join(dir, "identity"))? || std.sys.Fs.list(dir)?.is_empty()
 }
 
