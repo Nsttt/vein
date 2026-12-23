@@ -539,3 +539,21 @@ mutant('K10', 'engine', 'send to an interface the user wants left alone',
 mutant('K11', 'engine', 'listen to an interface the user wants left alone',
        '    if from.is_stream() || n.is_ignored(from) { return }\n',
        '    if from.is_stream() { return }\n')
+
+# ---- the control page and the queue behind the Windows driver ----
+
+mutant('A08', 'node/page', 'prove nothing about the port in the proof of the token',
+       '"vein page v1 $port $nonce"',
+       '"vein page v1 $nonce"')
+mutant('A09', 'node/http', 'let any host name ask for the page',
+       '    admit_local(h, port)?\n    let good',
+       '    let good')
+mutant('Q01', 'node/fair_queue', 'drop from the first lane instead of the fattest',
+       'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = i }',
+       'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = 0 }')
+mutant('Q02', 'node/fair_queue', 'put fragments in lanes by bytes that are not ports',
+       '&& f[20] & 0x3f == 0 && f[21] == 0 { ports',
+       '{ ports')
+mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
+       'if ports != 0 && ports + 4 <= f.len {',
+       'if ports != 0 && ports + 4 > f.len {')

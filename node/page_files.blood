@@ -241,6 +241,8 @@ pre { margin: 0; padding: 0.75rem 1rem; background: var(--side); border-radius: 
   summary { padding: 0.5rem 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* The page puts the focus on a heading for screen readers. Safari would draw a ring around it. */
+h1:focus, main:focus { outline: none; }
 "###
 
 priv const PAGE_JS: str = r###"// The control page of a Vein node. It keeps no state of its own but what somebody is typing: every two seconds it asks
@@ -897,7 +899,7 @@ function machineView() {
       fact("Roots", status.isRoot ? "This machine is a root. " : "", status.roots ? `${status.rootsOnline} of ${status.roots} answer` : status.isRoot ? "" : "None"),
       fact("Members reached", `${status.direct} directly, ${status.relayed} through a root`),
       fact("Port", `${status.port}, UDP. Other machines reach this one better if the router forwards it.`),
-      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : `Opens no port by itself: ${clean(sentence(status.portMapping || "off"))}`),
+      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
       status.tcpFallbackActive && fact("UDP", "Blocked here. This machine reaches its roots over TCP, which is slower."),
       fact("Version", status.version)),
   ];

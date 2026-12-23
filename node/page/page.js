@@ -652,7 +652,7 @@ function machineView() {
       fact("Roots", status.isRoot ? "This machine is a root. " : "", status.roots ? `${status.rootsOnline} of ${status.roots} answer` : status.isRoot ? "" : "None"),
       fact("Members reached", `${status.direct} directly, ${status.relayed} through a root`),
       fact("Port", `${status.port}, UDP. Other machines reach this one better if the router forwards it.`),
-      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : `Opens no port by itself: ${clean(sentence(status.portMapping || "off"))}`),
+      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
       status.tcpFallbackActive && fact("UDP", "Blocked here. This machine reaches its roots over TCP, which is slower."),
       fact("Version", status.version)),
   ];

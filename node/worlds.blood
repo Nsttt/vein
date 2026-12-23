@@ -78,12 +78,14 @@ pub fn save_orbits(dir: str, orbits: Vec<Orbit>) needs { std.os.Libc } fails { S
 
 /// Gives a new node its planet and moons, and answers which moons were asked for. A damaged moon is reported and
 /// skipped, since its other roots may still send it. A damaged planet or `orbits.json` is an error.
-pub fn load_worlds(dir: str, mut n: vein.Node, now: vein.Now) -> Vec<Orbit> needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
+pub fn load_worlds(dir: str, mut n: vein.Node, now: vein.Now) -> Vec<Orbit> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "planet")
     if read_bytes_if_there(path)? is .Some(signed) {
         let good = if (try vein.open_world(signed)) is .Ok(w) { w.kind is .Planet } else { false }
         if !good || !n.add_world(signed, now) { fail StateError { message: "$path: not a signed planet" } }
     }
+    // Made here, so that there is a place to put one.
+    make_private(std.path.join(dir, "moons.d"))?
     for path in files_in(std.path.join(dir, "moons.d"), ".moon")? {
         let signed = read_bytes_if_there(path)? ?? []
         let good = if (try vein.open_world(signed)) is .Ok(w) { w.kind is .Moon } else { false }

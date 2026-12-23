@@ -45,7 +45,9 @@ test "a damaged moon is skipped, and damaged orbits are not" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        std.os.mkdir(t.join("moons.d")?, 448)?
+        let first = node(1)
+        // The first start makes the place for moons.
+        assert load_worlds(t.path(), mut first, NOW)?.is_empty() && mode_of(t.join("moons.d")?)? == 448
         std.os.save_atomic(t.join("moons.d/a.moon")?, "x")?
         std.os.save_atomic(t.join("moons.d/b.moon")?, signed_planet(identity(4).public)?)?
         std.os.save_atomic(t.join("moons.d/c.moon")?, signed_moon(identity(4).public, 1)?)?

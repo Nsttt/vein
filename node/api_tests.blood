@@ -226,7 +226,6 @@ test "a moon comes from its file or from a seed, and stays gone when it is left"
         assert v.waiting && v.seed == .Some(id.text()) && v.roots.is_empty()
         assert load_worlds(t.path(), mut b.n, NOW)?.len() == 1
         // Now somebody puts the file there.
-        std.os.mkdir(t.join("moons.d")?, 448)?
         let file = t.join("moons.d/$id.moon")?
         std.os.save_atomic(file, "nonsense")?
         assert status(mut b, "POST /moon/$id", "") == 500

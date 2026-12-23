@@ -1,0 +1,68 @@
+# Moving from ZeroTier
+
+Vein cannot talk to ZeroTier nodes, so a network has to be made anew. Both can run on one machine meanwhile: they use
+different ports (9797 and 9993) and different interfaces.
+
+## Before you start
+
+- **You need a root of your own.** ZeroTier's company runs the planet, and nobody runs one for Vein. The README shows how to
+  make a moon on a server with a public address.
+- **You need a controller of your own.** ZeroTier Central has no counterpart here. Any node can be one, with `vein net` or the
+  control page. If you run your own ZeroTier controller already, this is the same idea.
+- **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
+  it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
+  and `vein net allow NETWORK MEMBER IP` gives each machine its old address.
+- **Read the warning at the top of the README.** Vein is young and nobody has audited it.
+
+## Commands
+
+| ZeroTier | Vein |
+|---|---|
+| `zerotier-cli info` | `vein status`, or `vein info` |
+| `zerotier-cli listpeers` | `vein peers`, or `vein listpeers` |
+| `zerotier-cli listnetworks` | `vein networks`, or `vein listnetworks` |
+| `zerotier-cli join ID` | `vein join ID` |
+| `zerotier-cli leave ID` | `vein leave ID` |
+| `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. |
+| `zerotier-cli get ID allowDNS` | `vein get ID allowDNS` |
+| `zerotier-cli listmoons` | `vein moons`, or `vein listmoons` |
+| `zerotier-cli orbit MOON SEED` | `vein orbit MOON KEY@HOST:PORT`, or `vein orbit MOON SEED` once a root is known |
+| `zerotier-cli deorbit MOON` | `vein deorbit MOON` |
+| `zerotier-idtool initmoon identity.public` | `vein moon init HOST:PORT` |
+| `zerotier-idtool genmoon moon.json` | `vein moon sign moon.json` |
+| `-j` | `--json` |
+| my.zerotier.com | `vein ui` on the controller, or `vein net ...` |
+
+## Files
+
+| ZeroTier | Vein |
+|---|---|
+| `/var/lib/zerotier-one` | `/var/lib/vein` |
+| `/Library/Application Support/ZeroTier/One` | `/Library/Application Support/Vein` |
+| `C:\ProgramData\ZeroTier\One` | `C:\ProgramData\Vein` |
+| `identity.secret`, `identity.public` | `identity` |
+| `local.conf` | `vein.conf`, with fewer settings |
+| `moons.d/`, `planet`, `authtoken.secret` | the same names |
+| `controller.d/` | `hosted/` |
+
+## Settings of a network
+
+| ZeroTier | Vein |
+|---|---|
+| Private or public | private, or `vein net new NAME SUBNET open` |
+| Managed routes | `vein net route NETWORK add TARGET [via IP]` |
+| IPv4 pool | always the whole subnet. An address can be set for each member. |
+| RFC 4193 and 6PLANE addresses | each member has one fixed IPv6 address from its key |
+| DNS | `vein net dns NETWORK DOMAIN IP...` |
+| Active bridge | `vein net bridge NETWORK MEMBER on` |
+| Broadcast | `vein net broadcast NETWORK on` or `off`. The multicast limit has no counterpart. |
+| Flow rules | `vein net rules NETWORK FILE`. The language is smaller: no tags, no capabilities, no `tee`, `redirect` or `watch`. |
+
+## The local API
+
+It is at `http://127.0.0.1:9797` with the token in `X-Vein-Auth`, where ZeroTier has port 9993 and `X-ZT1-Auth`. Paths and
+field names are ZeroTier's where the meaning is the same. [PARITY.md](PARITY.md) has all of them.
+
+## When everything works
+
+Remove ZeroTier the way you installed it. Vein does not touch it or its files.

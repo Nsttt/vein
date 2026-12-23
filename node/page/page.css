@@ -219,3 +219,5 @@ pre { margin: 0; padding: 0.75rem 1rem; background: var(--side); border-radius: 
   summary { padding: 0.5rem 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* The page puts the focus on a heading for screen readers. Safari would draw a ring around it. */
+h1:focus, main:focus { outline: none; }

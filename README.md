@@ -2,150 +2,134 @@
 
 Vein joins machines on different networks into one virtual Ethernet switch. Each machine gets an interface, and
 the machines see each other as if they were plugged into the same switch, also from behind home routers. Traffic is
-encrypted from end to end. It works like ZeroTier, and it is written in [Blood](https://github.com/anomalyco/blood).
+encrypted from end to end. It works like ZeroTier, runs on Linux, macOS and Windows, and is written in
+[Blood](https://github.com/anomalyco/blood).
 
 > **This is an experiment. Do not trust it with anything that matters.** Blood is a pre-alpha language and its
 > cryptography has not been audited. Neither has this program. It may have holes that nobody has looked for.
 
-## Build it
+Coming from ZeroTier? [docs/FROM_ZEROTIER.md](docs/FROM_ZEROTIER.md) has the commands side by side. To try Vein without
+installing anything, [docs/TRY.md](docs/TRY.md) runs three machines inside one Linux machine.
 
-You need Linux (arm64, or x86-64 with AVX2), Clang 16 or later, iproute2, and Blood 0.0.19 from its
-[releases](https://github.com/anomalyco/blood/releases).
+## Install
 
-```sh
-blood pkg fetch
-blood build veind.main -o vein
-```
+There is nothing to download yet, so build the packages first: see [Build](#build). Each package starts a service that
+comes back after a restart.
 
-The program also builds on macOS. There it can be a root or a controller, but it has no interface to carry traffic.
+| | install | remove, and keep the machine's identity | remove everything |
+|---|---|---|---|
+| Debian 12, Ubuntu 24.04 or later | `sudo apt install ./vein_0.1.0_amd64.deb` | `sudo apt remove vein` | `sudo apt purge vein` |
+| Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
+| macOS 15 or later, Apple silicon | `sudo installer -pkg vein-0.1.0.pkg -target /` | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
+| Windows 10 or 11, x86-64 | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
 
-## Five minutes with it
+On Windows use a PowerShell that you opened with "Run as administrator". `uninstall.ps1` is in `C:\Program Files\Vein`. The
+macOS package is not signed, so the Finder refuses to open it. The command above works.
 
-This runs three machines inside one Linux machine, as network namespaces. Run it as root, in the directory with the
-`vein` you built. On real machines the `vein` commands are the same, without the first two blocks.
+There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, which most have had since 2013.
 
-Make the machines `root`, `alice` and `bob`, on one bridge:
+## Set up your first network
 
-```sh
-ip link add demo type bridge
-ip link set demo up
-i=1
-for m in root alice bob; do
-  ip netns add $m
-  ip link add demo-$m type veth peer name eth0 netns $m
-  ip link set demo-$m master demo up
-  ip -n $m link set lo up
-  ip -n $m link set eth0 up
-  ip -n $m addr add 198.51.100.$i/24 dev eth0
-  i=$((i + 1))
-done
-```
+You need one machine that the others can reach from the internet, such as a rented server. It becomes the **root**: it
+introduces machines to each other, and passes on what it cannot read when no direct path opens. There is no company that
+runs one for you. Open port 9797 in its firewall, for UDP and TCP.
 
-A shorthand to run vein on one of them:
+The commands need `sudo` on Linux and macOS, and an administrator's prompt on Windows.
+
+**1. On the server,** make a moon, which is a signed list of your roots. Use its public address:
 
 ```sh
-vein() { ip netns exec $1 ./vein --dir /tmp/demo/$1 "${@:2}"; }
+sudo -i
+vein moon init 203.0.113.7:9797
+vein moon sign moon.json
+mv *.moon /var/lib/vein/moons.d/
+vein orbit $(vein id | awk '/^address/ {print $2}')
+vein id
 ```
 
-Start a root. The others meet through it, so it needs an address they can all reach. They know it by its key.
+`moon init` prints the moon's ID, which is the address of the server. `vein id` prints it again with the server's key. Copy
+`moon.json` to a safe place and delete it here: it holds the key that can change the moon.
+
+**2. On every other machine,** use the moon. Type it once:
 
 ```sh
-vein root up --serve-root &
-sleep 1
-KEY=$(vein root id | awk '/^key/ {print $2}')
-vein alice up --root $KEY@198.51.100.1:9797 &
-vein bob up --root $KEY@198.51.100.1:9797 &
-sleep 2
+vein orbit ID KEY@203.0.113.7:9797
+vein status
 ```
 
-Alice makes a network. That makes her its controller: she decides who is in it. Then both ask to join.
+`status` says `ONLINE` after a moment.
+
+**3. On one of them,** make a network. That machine is now its **controller**: it decides who is in it. The server is a good
+place too, since it is always on.
 
 ```sh
-NET=$(vein alice net new lan 10.77.0.0/24)
-vein alice join $NET
-vein bob join $NET
-sleep 4
-vein alice net members lan
+vein net new home 10.77.0.0/24
 ```
 
-Nobody is authorized yet. Let both in, and give Bob a name:
+**4. Join it** from every machine with the ID that this printed, also from the controller if it should take part:
 
 ```sh
-ALICE=$(vein alice id | awk '/^address/ {print $2}')
-BOB=$(vein bob id | awk '/^address/ {print $2}')
-vein alice net allow lan $ALICE
-vein alice net allow lan $BOB 10.77.0.50
-vein alice net name lan $BOB bob
-sleep 3
-vein bob networks
+vein join NETWORK
 ```
 
-Now they share a switch:
+**5. Let them in** on the controller. `members` shows who asks:
 
 ```sh
-ip netns exec alice ping -c 3 10.77.0.50
-vein alice peers
+vein net members home
+vein net allow home MEMBER
+vein net name home MEMBER laptop
 ```
 
-`peers` says `direct` when packets go straight to the other machine, and `relayed` when they go through the root.
+`vein networks` shows the address each machine got. They can ping each other now. `vein peers` says `direct` when
+packets go straight to the other machine, and `relayed` when they go through the root.
 
-Block a port for everyone, and look at the rules:
+### The control page
 
-```sh
-echo 'drop tcp dport 23' > rules.txt
-vein alice net rules lan rules.txt
-vein alice net rules lan
+`vein ui` opens a page in your browser that does all of this without commands, except making a moon: join and leave
+networks, allow what they may do, make networks, let machines in, and set names, addresses, routes, name servers and
+rules. The node serves the page itself, to this machine only, and the page loads nothing from anywhere else. For a
+machine without a desktop, forward its port with `ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints
+there. Show that link to nobody: it gives control of the node.
+
+## More you can do
+
+**What a network may do to your machine** is up to you. It may set addresses and routes in private ranges, and nothing
+else until you allow it: `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`. It never gets your own LAN, your
+router or your name servers.
+
+**Reach a whole LAN** through one member: `vein net route NETWORK add 192.168.7.0/24 via IP`. That member has to forward
+packets. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`.
+
+**Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it.
+
+**Names:** `vein net dns NETWORK home.example 10.77.0.1`, and `allowDNS=1` on each machine.
+
+**Rules** for everybody, checked at both ends. Write them to a file and load it with `vein net rules NETWORK FILE`:
+
+```
+drop tcp dport 23
 ```
 
-Clean up:
+**Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
+stay away from. [docs/PARITY.md](docs/PARITY.md) has every one. A root behind port forwarding needs this, and so does a
+machine that shares a router with its root, because the root cannot tell anyone how such a machine looks from outside:
 
-```sh
-for m in root alice bob; do
-  kill $(ip netns pids $m)
-  ip netns del $m
-done
-ip link del demo
-rm -r /tmp/demo rules.txt
+```json
+{ "advertise": ["203.0.113.7:9797"] }
 ```
 
-If a node has a port forward, or sits behind the same router as its root, tell the others where to reach it with
-`--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside. Often there is
-no need: a node asks its router to forward the port with PCP, NAT-PMP or UPnP. `vein status --json` says what came of it.
-
-Where UDP is blocked, a node reaches its roots over TCP. That works best if the root also listens on port 443, which its
-owner turns on in `vein.conf` in the state directory:
+**Where UDP is blocked,** a node reaches its roots over TCP. That works best if the root also listens on port 443:
 
 ```json
 { "tcpPorts": [443] }
 ```
 
-The same file sets the port, turns TCP or port mapping off, and names interfaces to stay away from.
-[docs/PARITY.md](docs/PARITY.md) has every setting.
+**Replace or add a root.** Edit `moon.json`, sign it again and give the new file to one root. The other machines get it by
+themselves. [docs/MOONS.md](docs/MOONS.md) explains moons and planets.
 
-`vein help` lists every command. `--json` gives output for scripts. `vein up` runs a node in the foreground, and
-`vein service install` has the system run it. For that the program has to be where only root or administrators can
-change it, such as `/usr/local/bin`. A node keeps its key and networks in `/var/lib/vein` on Linux,
-`/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows, or in `--dir`. Keep a copy of the
-controller's directory: without it nobody can change the network any more.
-
-What a network may do to your machine is up to you. It may set addresses and routes in private ranges, and nothing
-else until you allow it: `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`.
-
-### The control page
-
-`sudo vein ui` opens a page in your browser that does all of this without commands: join and leave networks, allow what
-they may do, make networks, let machines in, and set names, addresses, routes, name servers and rules. On Windows run
-`vein ui` in a prompt that you opened as administrator. The node serves the page itself, to this machine only, and the
-page loads nothing from anywhere else. For a machine without a desktop, forward its port with
-`ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints there. Show that link to nobody: it gives control of the
-node.
-
-### Your own roots: a moon
-
-On a machine with a public address, `vein moon init HOST:9797` writes `moon.json` and `vein moon sign moon.json` makes
-`ID.moon` from it. Put that into `moons.d` in the state directory there and run `vein orbit ID`. Other nodes get the
-moon from that machine with `vein orbit ID KEY@HOST:9797`, where `vein id` prints the key. Keep `moon.json` safe: it
-holds the key that can change the moon.
+`vein help` lists every command. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,
+`/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
+without it nobody can change the network any more.
 
 ### The local API
 
@@ -156,6 +140,20 @@ curl -H "X-Vein-Auth: $(cat /var/lib/vein/authtoken.secret)" http://127.0.0.1:97
 ```
 
 [docs/PARITY.md](docs/PARITY.md) lists the paths. The names in the JSON are ZeroTier's where they mean the same.
+
+## Build
+
+You need Blood 0.0.19 from its [releases](https://github.com/anomalyco/blood/releases) and Clang 16 or later. Each script
+says at its top what else it needs.
+
+```sh
+blood pkg fetch
+packaging/linux/build.sh        # on Linux, or anywhere with Docker
+packaging/macos/build.sh        # on a Mac
+packaging/windows/build.sh      # anywhere, with the libraries of the Windows SDK
+```
+
+The packages land in `out/`. For the program alone, `blood build veind.main -o vein`. `vein up` runs it in the foreground.
 
 ## How it works
 
@@ -185,7 +183,8 @@ curl -H "X-Vein-Auth: $(cat /var/lib/vein/authtoken.secret)" http://127.0.0.1:97
 
 [docs/SPEC.md](docs/SPEC.md) has the whole protocol.
 
-The code in `core/` does no I/O. Packets and the time go in, packets come out. `node/` is the Linux program around it.
+The code in `core/` does no I/O. Packets and the time go in, packets come out. `node/` is the program around it, with what each
+system needs in files of its own.
 
 ## How it is tested
 
@@ -205,8 +204,8 @@ The code in `core/` does no I/O. Packets and the time go in, packets come out. `
   Node.js 22 and Chromium.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
-- Once, by hand, it ran between a home network and a rented server somewhere else. It found a direct
-  path in the end, and what was wrong at first became the sixth kind of router in the simulator.
+- By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a
+  rented server somewhere else. What went wrong became tests, and a sixth kind of router in the simulator.
 
 `web/index.html` is the same engine in a web page, on the made-up internet. Open it in a browser.
 
@@ -218,7 +217,7 @@ All of this is testing by its authors. It is not an audit.
 ## How it differs from ZeroTier
 
 The idea is ZeroTier's: roots that introduce nodes, controllers that decide membership, an Ethernet switch on top,
-and rules on both ends.
+rules on both ends, and moons.
 
 What is different:
 
@@ -226,14 +225,16 @@ What is different:
 - Addresses have 80 bits instead of 40.
 - There are no public roots and no company service. You run a root and a controller yourself.
 - Members get the full member list with keys, signed. ZeroTier gives each member a certificate of its own.
+- The control page is part of the program.
 
 What ZeroTier has and this does not:
 
-- Windows, macOS, phones, and packages for any of them.
 - Years of use by many people.
+- Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - Using more than one path at once.
-- Tags and capabilities in rules, single sign-on.
+- Tags and capabilities in rules, and single sign-on.
 - Multicast only to those who want it. Here the sender sends a copy to every member.
+- Signed installers.
 
 ## Limits
 

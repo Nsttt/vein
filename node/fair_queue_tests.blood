@@ -151,3 +151,20 @@ test "a warm queue allocates nothing" {
     let buf: [u8; 2048] = [0; 2048]
     assert pass(mut q, numbered(3, 0, 1334), mut buf) == 1499 * 1334
 }
+
+test "the pieces of one packet stay together, whatever they carry where ports would be" {
+    let first = numbered(1, 0, 600)
+    first[17] = 9
+    first[20] = 0x20
+    for i in 1..200u64 {
+        let piece = numbered(i.to_u8(), i, 600)
+        piece[17] = 9
+        piece[20] = 0x20
+        piece[21] = i.to_u8()
+        assert lane_of(piece) == lane_of(first)
+    }
+    // Whole packets of other conversations do not follow them.
+    let apart: u64 = 0
+    for i in 1..200u64 { if lane_of(numbered(i.to_u8(), i, 600)) != lane_of(first) { apart += 1 } }
+    assert apart > 190
+}
