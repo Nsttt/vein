@@ -10,7 +10,7 @@ check "alice and bob are direct" wait_for 10 pings_to alice 10.77.0.2 direct bob
 check "carol reaches dave" in_ns carol ping -c2 -i0.2 -W2 10.77.0.4
 
 # On the internet's side of each cable, so every packet meets it once per link it crosses.
-for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port heart netem delay 40ms loss 5% reorder 25% 50%; done
+for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port root netem delay 40ms loss 5% reorder 25% 50%; done
 in_ns alice ping -q -c100 -i0.05 -W1 10.77.0.2 >"$STATE/ping"
 LOST=$(grep -o '[0-9.]*% packet loss' "$STATE/ping" | cut -d% -f1)
 RTT=$(awk -F/ '/^rtt/ { print $5 }' "$STATE/ping")

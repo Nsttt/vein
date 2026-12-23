@@ -27,7 +27,7 @@ in_ns bob ip addr add 10.77.0.2/24 dev br0
 in_ns bob ip addr add "$V6" dev br0 nodad
 in_ns bob ip link set br0 up
 
-background dnsmasq alice dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= --user=heart --log-facility=- --log-dhcp \
+background dnsmasq alice dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= --user=root --log-facility=- --log-dhcp \
   --port=0 --interface=vein0 --bind-interfaces --dhcp-range=10.77.0.100,10.77.0.150,255.255.255.0,1h \
   --dhcp-option=26,1320 --dhcp-leasefile="$STATE/leases"
 

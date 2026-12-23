@@ -7,7 +7,7 @@ behind alice gw1 2; behind bob gw2 2
 # A cable between the two that is faster than the internet, as a container network or another VPN would be.
 wire alice docker0 bob docker0
 in_ns alice ip addr add 172.17.0.1/24 dev docker0; in_ns bob ip addr add 172.17.0.2/24 dev docker0
-in_ns net tc qdisc add dev p11 heart netem delay 20ms
+in_ns net tc qdisc add dev p11 root netem delay 20ms
 conf() { mkdir -p "$STATE/$1"; echo "$2" >"$STATE/$1/vein.conf"; } # NAME JSON
 
 conf alice '{"port": 7000}'

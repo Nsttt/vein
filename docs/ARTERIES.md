@@ -1,19 +1,34 @@
-# Moons: what ZeroTier does, and what Vein does
+# Arteries: what ZeroTier's moons do, and what Vein does
 
 This is from reading ZeroTierOne at commit `899352e` (July 2026): `node/World.hpp`, `node/Topology.cpp`,
 `node/IncomingPacket.cpp`, `one.cpp` and `service/OneService.cpp`. No code was copied.
 
-## Why roots exist
+## The names
 
-Two machines behind home routers cannot find each other alone. Both keep a connection to a **root server** with a public
-address. The root introduces them, passes their first packets along, and keeps doing so if no direct path opens. It
-never has their keys, so it cannot read anything.
+Vein names these things after the body. ZeroTier takes its names from the sky.
 
-If the roots are gone, new connections fail and relayed ones stop. So who runs the roots matters.
+| Vein | ZeroTier | what it is |
+|---|---|---|
+| **heart** | root | a server with a public address that introduces machines to each other. Everything passes through it at first |
+| **artery** | moon | a list of hearts that you make |
+| **aorta** | planet | the list of hearts that everybody uses |
+| **vessel** | world | either of these lists |
+| **graft** | orbit | start to use an artery |
+| **sever** | deorbit | stop using it |
+
+This file says root, moon and planet where it is about ZeroTier.
+
+## Why hearts exist
+
+Two machines behind home routers cannot find each other alone. Both keep a connection to a server with a public
+address, the **heart**. It introduces them, passes their first packets along, and keeps doing so if no direct path opens.
+It never has their keys, so it cannot read anything.
+
+If the hearts are gone, new connections fail and relayed ones stop. So who runs them matters.
 
 ## Planets and moons in ZeroTier
 
-ZeroTier calls a list of roots a **world**. There are two kinds:
+ZeroTier calls such a server a root, and a list of roots a **world**. There are two kinds:
 
 - The **planet** is the list everybody uses. It is built into the program, ZeroTier's company runs the servers, and a file
   named `planet` can replace it.
@@ -39,39 +54,42 @@ is still there and works.
 
 ## What Vein does the same
 
-- Planets, moons, `orbit`, `deorbit`, `moons`, `moons.d/`, seeds, updates that spread by themselves, and roots that know they
-  are roots.
-- Moons are used beside the planet, never instead of it.
+- An artery is a moon, and an aorta is a planet: seeds, a directory for the files (`arteries.d/`), updates that spread by
+  themselves, and hearts that know they are hearts.
+- Arteries are used beside the aorta, never instead of it.
 - The key that signs the next version is part of the current one, so it can be changed.
 
-To make a planet of your own, run `vein moon init --planet HOST:PORT` and `vein moon sign planet.json`. That writes a file
-named `planet`, which goes into the state directory of every machine once. Later versions spread from its roots, as with
-a moon. `vein moon sign` refuses a version that nodes with the old one would not take.
+To make an artery, run `vein artery init HOST:PORT` and `vein artery sign artery.json` on its first heart. The README has every
+step. `vein graft ID KEY@HOST:PORT` uses it, `vein arteries` lists those in use, and `vein sever ID` stops.
+
+To make an aorta of your own, run `vein artery init --aorta HOST:PORT` and `vein artery sign aorta.json`. That writes a file
+named `aorta`, which goes into the state directory of every machine once. Later versions spread from its hearts, as with
+an artery. `vein artery sign` refuses a version that nodes with the old one would not take.
 
 ## What is different
 
 | | ZeroTier | Vein |
 |---|---|---|
-| Who runs the planet | ZeroTier's company | You, or someone you trust. Vein has no servers of its own. |
+| Who runs the planet, or aorta | ZeroTier's company | You, or someone you trust. Vein has no servers of its own. |
 | Address of a node | 40 bits, so a collision can be searched for | 80 bits |
-| First copy of a moon | accepted if it names the seed among its roots | the same, and it must carry a valid signature by the key it names |
-| Finding the seed with `orbit` | through the planet | through the planet, or directly: `orbit MOON KEY@HOST:PORT` |
-| Fixed addresses per root | 32 | 8, so that a world always fits in one packet |
+| First copy of a moon, or artery | accepted if it names the seed among its roots | the same, and it must carry a valid signature by the key it names |
+| Finding the seed | through the planet | through a heart it knows, or directly: `vein graft ID KEY@HOST:PORT` |
+| Fixed addresses per root, or heart | 32 | 8, so that a vessel always fits in one packet |
 
-The fourth row is the one that matters most. With ZeroTier, `orbit` finds the seed through the planet, so the first
+The row about finding the seed matters most. With ZeroTier, `orbit` finds the seed through the planet, so the first
 contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
-with the seed's key and address is enough, and there may be no planet at all.
+with the seed's key and address is enough, and there may be no aorta at all.
 
-## A root for nodes without UDP
+## A heart for nodes without UDP
 
-A root listens on TCP too, on the same port number as for UDP. Many networks that block UDP allow little but the web, so nodes
-also try port 443. To serve it, put `{"tcpPorts": [443]}` into `vein.conf` in the state directory of the root and open both
+A heart listens on TCP too, on the same port number as for UDP. Many networks that block UDP allow little but the web, so nodes
+also try port 443. To serve it, put `{"tcpPorts": [443]}` into `vein.conf` in the state directory of the heart and open both
 ports in its firewall.
 
-## What a moon cannot do
+## What an artery cannot do
 
-- It does not decide who is in a network. The controller does. A bad root can drop or delay packets and can see who talks
+- It does not decide who is in a network. The controller does. A bad heart can drop or delay packets and can see who talks
   to whom, but cannot read, change or join anything.
 - It does not replace the controller. A network still needs the node that made it to change members.
-- A stolen root key lets someone pose as that root. It does not let them change the moon, because the signing key is a
-  different one. Keep `moon.json` off the roots.
+- A stolen heart key lets someone pose as that heart. It does not let them change the artery, because the signing key is a
+  different one. Keep `artery.json` off the hearts.

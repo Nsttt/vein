@@ -179,12 +179,12 @@ an interface, packets for the rest of the world still go there.
 ### Vessels
 
 A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
-user makes and *grafts*. The hearts of an artery are used beside the others, never instead of them.
+user makes and that nodes are *grafted* to. The hearts of an artery are used beside the others, never instead of them.
 
-    vessel  = body || Ed25519(signer, "vein vessel v1" || body)
+    vessel = body || Ed25519(signer, "vein vessel v1" || body)
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
            | signer ed[32] | next ed[32] | heart_count u8 (1..4) | hearts
-    heart   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+    heart  = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
 
 No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists an endpoint twice. A vessel is at most 985
 bytes, so it fits one packet.
@@ -204,8 +204,8 @@ bytes, so it fits one packet.
 Graft only arteries whose signer you trust. The signer cannot read or change traffic, and cannot replace the other hearts.
 But with a new version it can:
 
-- make any node that grafts the artery a heart, which then relays for strangers;
-- list an address in the range of a network, which every node that grafts the artery then keeps out of that network, or
+- make any node that is grafted to the artery a heart, which then relays for strangers;
+- list an address in the range of a network, which every node grafted to the artery then keeps out of that network, or
   send traffic for that address past an exit node;
 - list a member of your networks as a heart at a false address, which makes it hard to reach.
 

@@ -5,13 +5,14 @@ joined across restarts. This file is the contract between the parts being built.
 
 ## 1. Vessels: aortas and arteries
 
-A **vessel** is a signed list of hearts, the servers that introduce nodes to each other. An **aorta** is the set everybody uses. An **artery** is an extra set that a
-user makes and *grafts*: its hearts are used beside the aorta's, never instead of them.
+A **heart** is a server that introduces nodes to each other: ZeroTier's root. A **vessel** is a signed list of hearts, where
+ZeroTier says world. An **aorta**, its planet, is the set everybody uses. An **artery**, its moon, is an extra set that a user
+makes and that nodes are *grafted* to: its hearts are used beside the aorta's, never instead of them.
 
-    vessel  = body || signature[64]
+    vessel = body || signature[64]
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms)
            | signer ed[32] | next ed[32] | heart_count u8 (1..4) | hearts
-    heart   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+    heart  = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
     signature = Ed25519(signer, "vein vessel v1" || body)
 
 - The id of an artery is the address of the heart it was started from. The id does not change when hearts are replaced.
@@ -110,20 +111,20 @@ Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC
 `vein page v1 PORT N`, in hex. The page checks that before it sends the token, since any program can take the port of a node
 that stopped.
 
-Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `role`, `latency`,
+Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `latency`,
 `paths`, `allowManaged`, `authorized`, `activeBridge`, ...).
 
 ## 4. The command line
 
     vein ui [link]                opens the control page in the browser, or prints its address
     vein status | info            200-style one-line summary for humans, --json for the API's answer
-    vein peers | networks | arteries      (aliases listpeers, listnetworks, listmoons)
+    vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
     vein join NETWORK | leave NETWORK
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
-    vein graft ID [SEED] | sever ID
-    vein artery init [HOST:PORT]...      makes artery.json with this node as the first heart, and a new signing key
-    vein artery sign artery.json           writes ID.artery
-    vein artery init --aorta ...        makes aorta.json, and vein artery sign aorta.json writes aorta
+    vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
+    vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
+    vein artery sign artery.json       writes ID.artery
+    vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status

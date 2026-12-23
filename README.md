@@ -31,12 +31,12 @@ There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, w
 ## Set up your first network
 
 You need one machine that the others can reach from the internet, such as a rented server. It becomes the **heart**: it
-introduces machines to each other, and passes on what it cannot read when no direct path opens. There is no company that
-runs one for you. Open port 9797 in its firewall, for UDP and TCP.
+introduces machines to each other, and passes on what it cannot read when no direct path opens. ZeroTier calls that a
+root. There is no company that runs one for you. Open port 9797 in its firewall, for UDP and TCP.
 
 The commands need `sudo` on Linux and macOS, and an administrator's prompt on Windows.
 
-**1. On the server,** make an artery, which is a signed list of your hearts. Use its public address:
+**1. On the server,** make an artery, which is a signed list of your hearts, like a moon in ZeroTier. Use its public address:
 
 ```sh
 sudo -i
@@ -125,7 +125,7 @@ machine that shares a router with its heart, because the heart cannot tell anyon
 ```
 
 **Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
-themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains arteries and aortas.
+themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
 
 `vein help` lists every command. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,
 `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
@@ -216,8 +216,9 @@ All of this is testing by its authors. It is not an audit.
 
 ## How it differs from ZeroTier
 
-The idea is ZeroTier's: hearts that introduce nodes, controllers that decide membership, an Ethernet switch on top,
-rules on both ends, and arteries.
+The idea is ZeroTier's: servers that introduce nodes, controllers that decide membership, an Ethernet switch on top,
+rules on both ends, and your own servers beside or instead of the common ones. ZeroTier's roots, moons and planet are hearts,
+arteries and the aorta here.
 
 What is different:
 

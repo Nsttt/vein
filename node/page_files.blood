@@ -22,7 +22,7 @@ priv const PAGE_HTML: str = r###"<!doctype html>
 
 priv const PAGE_CSS: str = r###"/* A tool for one person at a desk: a list of places on the left, the work on the right. Colour is only for what can
    be pressed and for what needs attention. */
-:heart {
+:root {
   color-scheme: light;
   --ground: #ffffff;
   --side: #f1f5f6;
@@ -44,7 +44,7 @@ priv const PAGE_CSS: str = r###"/* A tool for one person at a desk: a list of pl
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :heart {
+  :root {
     color-scheme: dark;
     --ground: #11191d;
     --side: #182227;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>:heart { padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px) } [hidden] { display: none !important }</style>
+<style>:root { padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px) } [hidden] { display: none !important }</style>
 <title>Vein switchboard</title>
 <meta name="claude:search" content="A live, interactive network diagram of Vein, an encrypted virtual Ethernet switch. The real engine runs in the page as WebAssembly on a simulated internet: add machines behind different NATs, ping between them, watch packets move from a relay to a direct path, switch the heart off, remove a member, add packet loss.">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -13,7 +13,7 @@
 <style>
 /* Layout: the network is the page. A wide stage with its controls under it, one inspector beside it,
    then two plain sections that prove what the stage shows. */
-:heart {
+:root {
   --ground: #eff4f5; --surface: #ffffff; --ink: #10222c; --muted: #52666f; --line: #cfdbdf; --soft: #e2eaed;
   --handshake: #f47230; --direct: #257de0; --relayed: #00b894; --upkeep: #7d9099;
   --bad: #b8282c; --bad-soft: #fbe9e8; --good: #14713a;
@@ -21,11 +21,11 @@
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) { :heart:not([data-theme="light"]) {
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --ground: #0d1318; --surface: #141b22; --ink: #e4ecef; --muted: #97a9b2; --line: #2b3943; --soft: #1e2831;
   --handshake: #e76624; --direct: #338ced; --relayed: #00a888; --upkeep: #7f929c;
   --bad: #ff8d88; --bad-soft: #351d20; --good: #5fc98a; color-scheme: dark } }
-:heart[data-theme="dark"] {
+:root[data-theme="dark"] {
   --ground: #0d1318; --surface: #141b22; --ink: #e4ecef; --muted: #97a9b2; --line: #2b3943; --soft: #1e2831;
   --handshake: #e76624; --direct: #338ced; --relayed: #00a888; --upkeep: #7f929c;
   --bad: #ff8d88; --bad-soft: #351d20; --good: #5fc98a; color-scheme: dark }

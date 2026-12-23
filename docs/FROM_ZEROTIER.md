@@ -3,10 +3,21 @@
 Vein cannot talk to ZeroTier nodes, so a network has to be made anew. Both can run on one machine meanwhile: they use
 different ports (9797 and 9993) and different interfaces.
 
+## The words
+
+| ZeroTier | Vein |
+|---|---|
+| root server | heart |
+| moon | artery |
+| planet | aorta |
+| orbit, deorbit | graft, sever |
+
+Node, network, member, peer and controller mean the same in both.
+
 ## Before you start
 
-- **You need a root of your own.** ZeroTier's company runs the planet, and nobody runs one for Vein. The README shows how to
-  make a moon on a server with a public address.
+- **You need a heart of your own.** ZeroTier's company runs the planet, and nobody runs hearts for Vein. The README shows how
+  to make an artery on a server with a public address.
 - **You need a controller of your own.** ZeroTier Central has no counterpart here. Any node can be one, with `vein net` or the
   control page. If you run your own ZeroTier controller already, this is the same idea.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
@@ -25,11 +36,11 @@ different ports (9797 and 9993) and different interfaces.
 | `zerotier-cli leave ID` | `vein leave ID` |
 | `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. |
 | `zerotier-cli get ID allowDNS` | `vein get ID allowDNS` |
-| `zerotier-cli listmoons` | `vein moons`, or `vein listmoons` |
-| `zerotier-cli orbit MOON SEED` | `vein orbit MOON KEY@HOST:PORT`, or `vein orbit MOON SEED` once a root is known |
-| `zerotier-cli deorbit MOON` | `vein deorbit MOON` |
-| `zerotier-idtool initmoon identity.public` | `vein moon init HOST:PORT` |
-| `zerotier-idtool genmoon moon.json` | `vein moon sign moon.json` |
+| `zerotier-cli listmoons` | `vein arteries`, or `vein listmoons` |
+| `zerotier-cli orbit MOON SEED` | `vein graft ID KEY@HOST:PORT`, or `vein graft ID SEED` once a heart is known. `vein orbit` works too. |
+| `zerotier-cli deorbit MOON` | `vein sever ID`, or `vein deorbit ID` |
+| `zerotier-idtool initmoon identity.public` | `vein artery init HOST:PORT` |
+| `zerotier-idtool genmoon moon.json` | `vein artery sign artery.json` |
 | `-j` | `--json` |
 | my.zerotier.com | `vein ui` on the controller, or `vein net ...` |
 
@@ -42,7 +53,8 @@ different ports (9797 and 9993) and different interfaces.
 | `C:\ProgramData\ZeroTier\One` | `C:\ProgramData\Vein` |
 | `identity.secret`, `identity.public` | `identity` |
 | `local.conf` | `vein.conf`, with fewer settings |
-| `moons.d/`, `planet`, `authtoken.secret` | the same names |
+| `moons.d/`, `planet` | `arteries.d/`, `aorta` |
+| `authtoken.secret` | the same name |
 | `controller.d/` | `hosted/` |
 
 ## Settings of a network
@@ -60,8 +72,9 @@ different ports (9797 and 9993) and different interfaces.
 
 ## The local API
 
-It is at `http://127.0.0.1:9797` with the token in `X-Vein-Auth`, where ZeroTier has port 9993 and `X-ZT1-Auth`. Paths and
-field names are ZeroTier's where the meaning is the same. [PARITY.md](PARITY.md) has all of them.
+It is at `http://127.0.0.1:9797` with the token in `X-Vein-Auth`, where ZeroTier has port 9993 and `X-ZT1-Auth`. Most paths
+and field names are ZeroTier's where the meaning is the same. `/moon` is `/artery`, and the roles of a peer are `AORTA`,
+`ARTERY`, `HEART` and `NODE`. [PARITY.md](PARITY.md) has all of them.
 
 ## When everything works
 
