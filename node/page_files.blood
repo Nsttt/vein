@@ -775,14 +775,15 @@ function question(id, label, why, yes, doing, act) {
 /** The question or error of a row in a table, in a row of its own below it. */
 const belowRow = (id, columns, ...parts) => parts.some(Boolean) && h("tr", { key: `${id}-below`, class: "below", role: "row" }, h("td", { colspan: String(columns), role: "cell" }, parts));
 
-/** A box that saves itself. Of a `group` only one is on, and `ask` stops for a question before anything is saved. */
+/** A box that saves itself. Of a `group` only one is on, and `ask` stops for a question before anything is saved. `not`
+ * says that this time there is nothing to save. */
 function tick(id, label, hint, on, save, done, o = {}) {
   const slot = o.group || id, now = turned.has(slot) ? turned.get(slot) === (o.group ? id : true) : on;
   return h("div", { key: id, class: "tick" },
     h("input", { type: o.group ? "radio" : "checkbox", id, name: o.group, checked: now, "aria-describedby": hint ? `${id}-hint` : undefined, onchange: e => {
       if (o.ask) { asking = id; errors.delete(id); focusNext = `${id}-no`; draw(); return; }
+      if (o.not?.()) { draw(); return; }
       const want = e.target.checked;
-      if (o.group) asking = "";
       turned.set(slot, o.group ? id : want);
       run(id, () => save(want), () => done(want)).then(() => { turned.delete(slot); draw(); });
     } }),
@@ -1288,8 +1289,13 @@ function addButton(n) {
 function aboutPart(n) {
   const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
   const free = `free-${n.id}`, wait = n.waitingMembers, came = cameIn.get(n.id);
-  const who = (value, label, hint) => tick(value ? `ask-${n.id}` : free, label, hint, (n.private && asking !== free) === value, () => n.private || ask("POST", path, { private: true }),
-    () => n.private ? "Nothing has changed." : opened.has(n.id) || cameIn.has(n.id) ? "New machines now wait for approval." : "New machines now wait for approval. Who came in before stays a member.", { group: `access-${n.id}`, ask: !value });
+  const who = (value, label, hint) => tick(value ? `ask-${n.id}` : free, label, hint, (n.private && asking !== free) === value, () => ask("POST", path, { private: true }),
+    () => opened.has(n.id) || cameIn.has(n.id) ? "New machines now wait for approval." : "New machines now wait for approval. Who came in before stays a member.", { group: `access-${n.id}`, ask: !value, not: () => {
+      // While it is being opened this would come before that, and be lost. While that is only a question, this is a no.
+      const only = asking === free;
+      if (only && !busy.has(free)) asking = "";
+      return only || busy.has(free);
+    } });
   const openUp = () => run(free, async () => {
     const before = await ask("GET", `${path}/member`);
     await ask("POST", path, { private: false });

@@ -577,9 +577,14 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await v.key(...ESCAPE);
     await v.lacks("Whoever came in stays");
     assert.deepEqual(await v.eval(`[${field(`ask-${n.id}`)}.checked, ${field(`free-${n.id}`)}.checked]`), [true, false]);
+    // The other choice is a no as well.
+    await v.click("Anyone with the network ID");
+    await v.click("Machines you approve");
+    await v.lacks("Whoever came in stays");
     await v.click("Anyone with the network ID");
     await v.click("Open the network");
     await until("it is open", () => !n.private);
+    await v.lacks("Whoever came in stays");
     // What the node does with who waits.
     const came = n.members.filter(x => !x.authorized && !x.ignored && !x.ip);
     came.forEach((x, i) => { x.authorized = true; x.ip = n.range.at + 800 + i; });

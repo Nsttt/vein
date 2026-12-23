@@ -310,7 +310,7 @@ test "a page of your own is for those who are logged in" {
         std.os.close_quiet(move fd)
         std.sys.Fs.write(t.join("c/ui/index.html")?, std.bytes.of_str("mine"))?
         let f = set_up(c, "{ \"ui\": \"ui\" }")?
-        assert full_answer(mut f, "GET /", "", "", 1)?.more.starts_with("Location: /console/login\r\n")
+        assert full_answer(mut f, "GET /", "", "", 1)?.more.starts_with("Location: /console/login?to=%2F\r\n")
         assert full_answer(mut f, "GET /a?b=1", "", "", 1)?.more.starts_with("Location: /console/login?to=%2Fa%3Fb%3D1\r\n")
         assert full_answer(mut f, "GET //evil.example", "", "", 1)?.more.starts_with("Location: /console/login\r\n")
         assert full_answer(mut f, "GET /console/", "", "", 1)?.status == 200

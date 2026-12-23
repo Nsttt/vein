@@ -89,7 +89,7 @@ async function tab(b, url) {
     if (v.method === "Log.entryAdded" && v.params.entry.source !== "network") t.complaints.push(v.params.entry.text);
   });
   for (const d of ["Page", "Runtime", "Network", "Log"]) await send(`${d}.enable`);
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "addEventListener('click', e => { window.lastClick = e; }, true)" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "addEventListener('click', e => { window.lastClick ??= e; }, true)" });
   t.eval = async js => {
     const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -108,16 +108,18 @@ async function tab(b, url) {
       const e = [...document.querySelectorAll("button, a, label, summary")].find(e => [e.getAttribute("aria-label") || e.innerText, e.innerText.trim().split("\\n")[0]].some(x => x.trim().toLowerCase() === name.toLowerCase()));
       if (!e || e.getAttribute("aria-disabled")) return null;
       e.scrollIntoView({ block: "center" });
+      window.aimed = e;
       const r = e.getClientRects()[0], x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
       return top && (e.contains(top) || top.contains(e)) ? { x, y } : null;
     })()`));
   t.press = async (at, clickCount = 1) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount }); };
-  /** Clicks it. The page takes no click on what has just moved or appeared, so this tries again as a person would. */
+  /** Clicks it. The page takes no click on what has just moved or appeared, and it may move before the click is there. So
+   * this tries again, as a person would. After a click that leads to another page there is nothing to ask any more. */
   t.click = name => until(`the page takes a click on "${name}"`, async () => {
     const at = await t.spot(name);
     await t.eval("window.lastClick = null");
     await t.press(at);
-    return !(await t.eval("window.lastClick?.defaultPrevented").catch(() => false));
+    return !(await t.eval("window.aimed !== undefined && (!window.lastClick || lastClick.defaultPrevented || !aimed.contains(lastClick.target))").catch(() => false));
   });
   /** A double click, with the time between the two that a person needs. */
   t.twice = async name => { const at = await t.spot(name); await sleep(600); await t.press(at); await sleep(180); await t.press(at, 2); await sleep(300); };

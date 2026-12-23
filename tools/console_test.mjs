@@ -437,6 +437,8 @@ async function main() {
     users(other, "ann password\n", "add", "ann");
     const c = await startConsole(other), ann = new Browser(uiPort);
     assert.equal((await ann.get("/networks/x?tab=1")).headers.location, "/console/login?to=%2Fnetworks%2Fx%3Ftab%3D1");
+    // Also for the start, or the login page would take what follows a # for a place in the console.
+    assert.equal((await ann.get("/")).headers.location, "/console/login?to=%2F");
     assert.equal((await ann.get("/assets/app.js")).status, 302);
     await ann.login("ann", "ann password");
     const r = await ann.get("/");
