@@ -1,0 +1,96 @@
+/// The second listener of the local API, for programs on other machines and in containers: `apiListen` in vein.conf.
+///
+/// Its address may come later than the node, for example with the interface of a network. So it tries again until
+/// it can listen, and says so meanwhile.
+namespace veind
+
+/// How soon to try again.
+priv const GATE_EVERY: u64 = 5 * vein.SECOND
+
+pub linear struct Gate {
+    /// `.None` when nobody asked for it.
+    priv at: Option<vein.Endpoint>
+    priv from: Vec<vein.Cidr>
+    /// One while it listens, or none.
+    priv doors: Vec<Door>
+    priv next: u64
+    priv problem: str
+}
+
+/// Listens nowhere yet: see [[Gate.tick]]. `taken` are the TCP ports the node has in use itself.
+pub fn Gate.new(c: Conf, taken: Vec<u16>) -> Gate {
+    let g = Gate { at: c.api_listen, from: c.allow_from.clone(), doors: Vec.new_linear<Door>(), next: 0, problem: "" }
+    if g.at is .Some(e) && taken.contains(e.port) {
+        g.at = .None
+        g.problem = "apiListen in vein.conf: this node uses port ${e.port} itself: give it another one"
+    }
+    g
+}
+
+pub fn Gate.close(move g: Gate) needs { std.sys.Net } {
+    let Gate { doors, .. } = move g
+    Vec.drain_with(move doors) { move d => let Door { fd, .. } = move d; std.sys.Net.close_quiet(move fd) }
+}
+
+/// Why it does not listen, or empty.
+pub fn Gate.problem(g: Gate) -> str { g.problem.clone() }
+
+/// Whether the machine at `ip` may ask anything.
+pub fn Gate.allows(g: Gate, ip: [u8; 16]) -> bool { g.from.any({ c => c.contains(ip) }) }
+
+/// Listens if it should and does not. The poller then reports `token`.
+pub fn Gate.tick(mut g: Gate, mut poll: std.sys.Poller, token: u64, now: u64) needs { Native } {
+    let .Some(at) = g.at else { return }
+    if g.doors.len_linear() > 0 || now < g.next { return }
+    g.next = now + GATE_EVERY
+    let got = try open_gate(at, mut poll, token)
+    let problem = if got is .Err(e) { "apiListen in vein.conf: cannot listen on ${endpoint_text(at)}: ${e.kind}: still trying" } else { "" }
+    if move got is .Ok(fd) {
+        g.doors.push_linear(Door { fd: move fd, at })
+        log("other machines can use the API at ${endpoint_text(at)}")
+    } else if problem != g.problem { log(problem) }
+    g.problem = move problem
+}
+
+priv fn open_gate(at: vein.Endpoint, mut poll: std.sys.Poller, token: u64) -> std.os.Fd needs { Native } fails { std.sys.IoError } {
+    let fd = std.sys.Net.listen(socket_addr(at), std.sys.ListenOptions { backlog: 32 })?
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true)?
+    std.sys.Poll.register(mut poll, std.os.Fd.borrow(fd).raw_fd(), std.sys.Token { raw: token }, std.sys.Interest.of(.Readable))?
+    fd
+}
+
+/// Takes one connection from a machine that may ask. Any other hears that it may not, and nothing it sent is read.
+pub fn Gate.knock(mut g: Gate, mut poll: std.sys.Poller, now: u64) -> Option<std.os.Fd> needs { Native } {
+    if g.doors.len_linear() == 0 { return .None }
+    let taken = try std.sys.Net.accept_nonblocking(g.doors[0].fd)
+    let hopeless = taken is .Err(e) && !(e.kind is .WouldBlock) && !is_code(e.kind, std.os.ECONNABORTED)
+    if move taken is .Ok(fd) {
+        if far_end(fd) is .Some(e) && g.allows(e.ip) { return .Some(move fd) }
+        turn_away(move fd)
+    }
+    if hopeless {
+        // Out of descriptors, most likely. Left open it would wake us at once, for ever.
+        close_gate(mut g, mut poll)
+        g.next = now + vein.SECOND
+    }
+    .None
+}
+
+/// Says why, as well as that goes without reading what the other side sent.
+priv fn turn_away(move fd: std.os.Fd) needs { std.sys.Net } {
+    let no = std.bytes.Bytes.new()
+    put_answer(mut no, 403, std.json.encode(ErrorView { error: "allowManagementFrom in vein.conf does not have your address" }))
+    let _ = try std.sys.Net.send_from(fd, no, 0)
+    let _ = try std.sys.Net.shutdown_write(fd)
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn close_gate(mut g: Gate, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = g.doors.try_remove(0)
+    if move gone is .Some(d) {
+        let Door { fd, .. } = move d
+        let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(fd).raw_fd())
+        std.sys.Net.close_quiet(move fd)
+    }
+}

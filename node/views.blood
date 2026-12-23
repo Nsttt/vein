@@ -2,6 +2,9 @@
 /// the same shapes back.
 namespace veind
 
+/// See `StatusView.api_version`.
+pub const API_VERSION: u32 = 1
+
 /// GET /status.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -32,6 +35,10 @@ pub struct StatusView {
     pub mapped_endpoint: str = ""
     /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
+    /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
+    pub api_version: u32 = API_VERSION
+    /// What the token of this request may do: `full` or `controller`.
+    pub access: str = ""
 }
 
 /// One way to reach a peer.
@@ -141,6 +148,26 @@ pub struct ArteryView {
     pub hearts: Vec<ArteryHeartView>
 }
 
+/// GET /controller.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ControllerView {
+    pub controller: bool
+    pub api_version: u32
+    pub address: str
+    /// Unix time in milliseconds.
+    pub clock: u64
+    pub arteries: Vec<SeedView>
+}
+
+/// An artery that a new machine can graft to, to find this node.
+@derive(std.Json)
+pub struct SeedView {
+    pub id: str
+    /// KEY@HOST:PORT of each of its hearts.
+    pub seeds: Vec<str>
+}
+
 /// One element of GET /controller/network: a network this node controls.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
@@ -164,6 +191,9 @@ pub struct HostedView {
     pub waiting_members: u64
     /// Authorized or not.
     pub total_members: u64
+    /// Only the controller has these two. The time is Unix milliseconds, or 0.
+    pub description: str = ""
+    pub creation_time: u64 = 0
 }
 
 /// One element of GET /controller/network/ID/member.
@@ -178,8 +208,21 @@ pub struct MemberView {
     pub authorized: bool
     pub active_bridge: bool
     pub ip_assignments: Vec<str>
-    /// When it first asked to join, in Unix milliseconds.
+    /// When it first asked to join, in Unix milliseconds, or 0.
     pub creation_time: u64
+    /// Only the controller has this.
+    pub description: str = ""
+    /// Nobody wants to hear of it. It is told that it may not join.
+    pub ignored: bool = false
+    /// It was let in before it asked, and has not come yet. Its key is not known then.
+    pub expected: bool = false
+    /// Its fixed address in the network.
+    pub ipv6: str = ""
+    /// When we last heard from it, in Unix milliseconds, or 0, and whether that was in the last three minutes.
+    pub last_seen: u64 = 0
+    pub online: bool = false
+    /// IP:PORT it was last heard from, or empty if that was through a heart.
+    pub physical_address: str = ""
 }
 
 /// The body of POST /network/ID.
@@ -213,6 +256,8 @@ pub struct HostBody {
     pub dns: Option<DnsView>
     @std.Json(rename: "enableBroadcast")
     pub enable_broadcast: Option<bool>
+    pub description: Option<str> = .None
+    pub mtu: Option<u64> = .None
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.
@@ -224,6 +269,8 @@ pub struct MemberBody {
     pub active_bridge: Option<bool>
     /// One IPv4 address, or none to have one picked.
     pub ip_assignments: Option<Vec<str>>
+    pub description: Option<str> = .None
+    pub ignored: Option<bool> = .None
 }
 
 /// What a request that failed says.

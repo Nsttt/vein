@@ -5,6 +5,7 @@
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
 ///     DIR/authtoken.secret  what a program has to send to use the local API
+///     DIR/controllertoken.secret  the same, for the networks this node controls and nothing else
 ///     DIR/port              the port of the running node, locked while it listens
 ///     DIR/lock              locked while a node runs
 ///
@@ -38,6 +39,21 @@ priv struct ApplicantFile {
     bridge: bool
     authorized: bool
     asked_at: u64
+    // From here on, files of older versions have nothing.
+    description: str = ""
+    ignored: bool = false
+    last_seen: u64 = 0
+    /// IP:PORT, or empty.
+    seen_at: str = ""
+}
+
+@derive(std.Json)
+priv struct ExpectedFile {
+    address: str
+    name: str
+    v4: u32
+    bridge: bool
+    description: str
 }
 
 @derive(std.Json)
@@ -52,6 +68,9 @@ priv struct HostedFile {
     applicants: Vec<ApplicantFile>
     revision: u64
     signed: str
+    description: str = ""
+    created_at: u64 = 0
+    expected: Vec<ExpectedFile> = []
 }
 
 /// A heart to use.
@@ -257,9 +276,17 @@ priv fn read_secret(text: [u8], mut secret: [u8; 64]) -> bool {
     true
 }
 
+/// The names of the two files with a token.
+priv const FULL_TOKEN: str = "authtoken.secret"
+priv const CONTROLLER_TOKEN: str = "controllertoken.secret"
+
 /// Reads DIR/authtoken.secret. Whoever knows it can use the local API.
-pub fn load_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } {
-    let path = std.path.join(dir, "authtoken.secret")
+pub fn load_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } { read_token(std.path.join(dir, FULL_TOKEN))? }
+
+/// Reads DIR/controllertoken.secret. It is good for the networks this node controls and nothing else.
+pub fn load_controller_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } { read_token(std.path.join(dir, CONTROLLER_TOKEN))? }
+
+priv fn read_token(path: str) -> str needs { std.sys.Fs } fails { StateError } {
     let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path is missing: restart the node to make a new one" } }
     let token = text.trim()
     let good = token.len() >= 16 && token.len() <= 128
@@ -269,14 +296,19 @@ pub fn load_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } {
 }
 
 /// Like [[load_token]], making a token first if there is none.
-pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
-    let path = std.path.join(dir, "authtoken.secret")
+pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, FULL_TOKEN)? }
+
+/// Like [[load_controller_token]], making a token first if there is none.
+pub fn make_controller_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, CONTROLLER_TOKEN)? }
+
+priv fn ensure_token(dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, name)
     try { if !std.sys.Fs.exists(path)? { make_secret(dir, path, 24)? } } catch {
         StateError { message } => fail StateError { message }
         std.sys.IoError { kind, path } => fail io_message(kind, path)
         std.os.Errno { code } => fail os_message(code, path)
     }
-    load_token(dir)?
+    read_token(path)?
 }
 
 /// Reads DIR/hearts. A missing file means no hearts.
@@ -341,10 +373,17 @@ pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs
 pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let applicants = [ApplicantFile {
         key: a.key.text(), name: a.name.clone(), v4: a.v4, bridge: a.bridge, authorized: a.authorized, asked_at: a.asked_at,
+        description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen,
+        // The endpoint of a TCP connection means nothing after a restart.
+        seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
     } for a in h.applicants]
+    let expected = [ExpectedFile {
+        address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(),
+    } for e in h.expected]
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
+        description: h.description.clone(), created_at: h.created_at, expected,
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -394,7 +433,13 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             h.applicants.push(vein.Applicant {
                 key, addr: key.addr(), name: a.name.clone(), v4: a.v4, bridge: a.bridge,
                 authorized: a.authorized, asked_at: a.asked_at,
+                description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
             })
+        }
+        h.description = f.description.clone()
+        h.created_at = f.created_at
+        for e in f.expected {
+            h.expect(vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone() })?
         }
         move h
     } catch {

@@ -15,7 +15,9 @@ pub struct RequestHead {
     pub path: str
     pub host: Option<str>
     pub origin: Option<str>
+    /// X-Vein-Auth.
     pub token: Option<str>
+    pub authorization: Option<str> = .None
     /// What our page asks us to prove that we know the token with.
     pub nonce: Option<str> = .None
     /// Bytes up to and with the empty line, and bytes of body after them.
@@ -95,6 +97,7 @@ pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
         if same_name(name, "host") { put_once(mut out.host, value)? }
         if same_name(name, "origin") { put_once(mut out.origin, value)? }
         if same_name(name, "x-vein-auth") { put_once(mut out.token, value)? }
+        if same_name(name, "authorization") { put_once(mut out.authorization, value)? }
         if same_name(name, "x-vein-nonce") { put_once(mut out.nonce, value)? }
         if same_name(name, "content-length") { put_once(mut length, value)? }
         if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }
@@ -146,11 +149,52 @@ pub fn admit_local(h: RequestHead, port: u16) fails { Refusal } {
     }
 }
 
-/// Decides who may ask the node anything: whoever [[admit_local]] lets in and can read the token.
-pub fn admit(h: RequestHead, token: str, port: u16) fails { Refusal } {
+/// What a token is good for.
+@derive(Copy, Eq, Show)
+pub enum Access {
+    /// The networks this node controls, and what it says about itself and its peers.
+    Controller
+    /// Everything.
+    Full
+}
+
+/// The tokens a node takes. An empty one lets in nobody.
+pub struct Tokens {
+    pub full: str
+    pub controller: str
+}
+
+/// Decides who may ask the node anything: whoever [[admit_local]] lets in and can read a token.
+pub fn admit(h: RequestHead, tokens: Tokens, port: u16) -> Access fails { Refusal } {
     admit_local(h, port)?
-    let good = if h.token is .Some(t) { !token.is_empty() && std.crypto.ct_eq(t, token) } else { false }
-    if !good { fail refusal(401, "send the token from authtoken.secret in the X-Vein-Auth header") }
+    access_of(h, tokens)?
+}
+
+/// The same for the listener that other machines can reach. The caller has checked the address. Names mean nothing
+/// here, but no web page may ask, not even with a token.
+pub fn admit_remote(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
+    if h.origin is .Some(_) { fail refusal(403, "web pages may not use this") }
+    access_of(h, tokens)?
+}
+
+priv fn access_of(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
+    let said = shown_token(h)? ?? ""
+    let full = !tokens.full.is_empty() && std.crypto.ct_eq(said, tokens.full)
+    let controller = !tokens.controller.is_empty() && std.crypto.ct_eq(said, tokens.controller)
+    if full { return .Full }
+    if controller { return .Controller }
+    fail refusal(401, "send the token from authtoken.secret or controllertoken.secret in the X-Vein-Auth header, or as Authorization: Bearer")
+}
+
+/// The token a request has in either of the two headers. Two that differ are refused, since a proxy in between may have
+/// looked at the other one.
+priv fn shown_token(h: RequestHead) -> Option<str> fails { Refusal } {
+    let .Some(line) = h.authorization else { return h.token.clone() }
+    let bytes: [u8] = line
+    if bytes.len() < 7 || !same_name(bytes[..7], "bearer ") { fail refusal(401, "Authorization takes Bearer and the token") }
+    let bearer = line[7..].trim()
+    if h.token is .Some(t) && !std.crypto.ct_eq(t, bearer) { fail refusal(400, "the two headers have different tokens") }
+    .Some(bearer)
 }
 
 priv fn reason(status: u16) -> str {

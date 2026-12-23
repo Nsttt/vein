@@ -13,7 +13,7 @@ priv fn bench(dir: str) -> Bench { Bench { n: node(1), d: Desk.new(dir, 9797, []
 /// Sends METHOD PATH and a body.
 priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     let words = line.split(" ")
-    serve_request(words[0], words[1], body, mut b.d, mut b.n, NOW, mut b.out)
+    serve_request(words[0], words[1], body, .Full, mut b.d, mut b.n, NOW, mut b.out)
 }
 
 /// The same, when only the status matters.
@@ -58,7 +58,7 @@ test "no body traps, and a setting nobody knows is not ignored" {
             for bad in ["[]", "null", "1", "\"x\"", "{", "{\"name\":", "{\"frob\":1}", "{}{}", "{\"name\":1,\"authorized\":1,\"seed\":1,\"allowDNS\":1}", deep.clone(), "{\"rules\":$deep"] {
                 assert status(mut b, "POST $path", bad) == 400
             }
-            assert serve_request("POST", path, [0xff, 0xfe, 0], mut b.d, mut b.n, NOW, mut b.out).status == 400
+            assert serve_request("POST", path, [0xff, 0xfe, 0], .Full, mut b.d, mut b.n, NOW, mut b.out).status == 400
         }
         assert b.d.links.is_empty() && b.d.grafts.is_empty() && b.n.hosted.len() == 1 && b.n.hosted[0].name == "lab"
     }
