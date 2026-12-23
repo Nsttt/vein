@@ -55,9 +55,10 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|members|allow|deny|expect|ignore|name|bridge|about|rules|route|dns|broadcast")
+        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|rules|route|dns|broadcast")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
+        "net invite" => (3, 3, false, "net invite NETWORK")
         "net members" => (3, 3, true, "net members NETWORK")
         "net allow" => (4, 5, false, "net allow NETWORK MEMBER [IP]")
         "net deny" => (4, 4, false, "net deny NETWORK MEMBER")
@@ -272,9 +273,12 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
 
 /// Has the node find the artery of an invite, and answers the network to join.
 priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails { CommandError } {
-    // One that is here already stays as it is.
-    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?
-    if !here.any({ a => a.id == i.artery.text() && !a.waiting }) { let _ = fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))? }
+    // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
+    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == i.artery.text() && !a.waiting })
+    if here && read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?.online { return i.net }
+    let grafted = try fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))
+    // A user may not change an artery that an administrator put there, but may join all the same.
+    if grafted is .Err(e) && !here { fail e.clone() }
     i.net
 }
 
@@ -343,6 +347,11 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         "members" => {
             let t = fetch(dir, "GET", "$path/member", "")?
             return if json { "$t\n" } else { members_text(read_view<Vec<MemberView>>(t)?, std.sys.Clock.wall().ns.to_u64() / vein.MILLI) }
+        }
+        "invite" => {
+            let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
+            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
+            return "$invite\n"
         }
         "rules" => {
             if words.len() == 3 { return std.text.join(["$r\n" for r in read_view<HostedView>(fetch(dir, "GET", path, "")?)?.rules], "") }

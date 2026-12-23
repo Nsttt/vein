@@ -30,12 +30,22 @@ are two ways:
   container and keep it somewhere safe:
 
   ```sh
-  (umask 077; docker compose exec -T node cat artery.json >artery.json) && docker compose exec -T node rm artery.json
+  (umask 077; set -C; docker compose exec -T node cat artery.json >artery.json) && docker compose exec -T node rm artery.json
+  ```
+
+  With `set -C` this never writes over a file that you have already. If the address was wrong, or changes later, write the new one into
+  `.env` and start again. That takes the key, so put it back first:
+
+  ```sh
+  docker compose cp artery.json node:/var/lib/vein/artery.json
   ```
 
   It is the easiest way, and it has a price: heart and controller are then one node with one key. A heart has to be open to the whole
   internet. Whoever breaks into this one and steals the key can add members to your networks and read what they send to those, and not
   only see who talks to whom.
+
+  Do this on Linux only. On a Mac or on Windows Docker stands between the heart and everybody else, and the heart sees one address for all
+  of them. Then no direct paths open, and all traffic goes through the heart.
 - **The heart is another machine,** such as a small rented server with nothing else on it. Then the container can be at home, behind your
   router. [The README](../README.md#a-heart-on-a-server-of-its-own) has the steps. At the end, tell the container about it:
 
@@ -52,8 +62,8 @@ These may be in `.env`, or in the environment:
 
 | | |
 |---|---|
-| `VEIN_HEART` | the public address of the host with the port, to make the container a heart. Only used while it is on no artery |
-| `VEIN_PORT`, `VEIN_CONSOLE_PORT` | other ports of the host than 9797 and 9798 |
+| `VEIN_HEART` | the public address of the host with the port, to make the container a heart |
+| `VEIN_PORT`, `VEIN_CONSOLE_PORT` | other ports of the host than 9797 and 9798. If Vein is installed on the host too, as for the app, it has 9797. Then say `VEIN_PORT=9799`, and `VEIN_HEART=ADDRESS:9799` if the container is the heart |
 | `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start: later `hosts` in `console.conf` counts |
 | `VEIN_UI` | a directory with [a page of your own](#your-own-page) |
 | `VEIN_IMAGE` | the image, if it is not called `vein` |
@@ -62,7 +72,14 @@ These may be in `.env`, or in the environment:
 This writes a copy, which is as secret as the volume:
 
 ```sh
-(umask 077; docker compose exec -T node tar -C /var/lib/vein -cf - . >vein-node.tar)
+(umask 077; docker compose exec -T node tar -C /var/lib/vein -cf - . >vein-node.new) && mv vein-node.new vein-node.tar
+```
+
+To start from a copy, on another machine or with new volumes, put it back **before** the first `docker compose up -d`. The users of the page
+are on the volume `console`, and not in it:
+
+```sh
+docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-node.tar
 ```
 
 **A new version.** Build the image again, then `docker compose up -d`. The volumes stay.
@@ -224,11 +241,13 @@ If a node that is not in the container controls your networks already, the page 
 
 ```sh
 sudo install -m 400 -o 9798 /var/lib/vein/controllertoken.secret /etc/vein-console-token
-docker run -d --name vein-console --network host --user vein-console -e CREDENTIALS_DIRECTORY=/run/vein \
+docker run -d --name vein-console --restart unless-stopped --network host --user vein-console -e CREDENTIALS_DIRECTORY=/run/vein \
   -v /etc/vein-console-token:/run/vein/token:ro -v vein-console:/var/lib/vein-console vein console
 ```
 
-The first line makes a copy of the token that the page may read. On a Mac or on Windows, leave out `--network host` and add this:
+The first line makes a copy of the token that the page may read. On a Mac the token is in `/Library/Application Support/Vein`, and on
+Windows in `C:\ProgramData\Vein`. Copy it as an administrator to a place that Docker can read, and name that in `-v`. There, leave out
+`--network host` and add this:
 
 ```
 -p 127.0.0.1:9798:9798 -e VEIN_CONSOLE_LISTEN=0.0.0.0:9798 -e VEIN_NODE=host.docker.internal:9797
@@ -236,6 +255,14 @@ The first line makes a copy of the token that the page may read. On a Mac or on 
 
 A node in another container has to listen for the page there: `apiListen` and `allowManagementFrom` in its `vein.conf`, as
 [API.md](API.md#from-another-machine-or-a-container) says. Then `VEIN_NODE` is the name of that container with the port of `apiListen`.
+
+**The console was a service** in earlier versions, with `vein console install`. An update takes the service away and leaves its users. To
+take them along, run this before the `docker run` above:
+
+```sh
+sudo tar -C /var/lib/vein-console -cf - users.json |
+  docker run --rm -i -v vein-console:/c --entrypoint sh vein -c 'tar -C /c -xf - && chown 9798:9798 /c/users.json'
+```
 
 ## What it protects
 

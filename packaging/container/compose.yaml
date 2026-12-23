@@ -6,9 +6,10 @@
 # Then open http://localhost:9798. Commands go to the node: docker compose exec node vein status
 #
 # These can be set in the environment, or in a file .env beside this one:
-#   VEIN_HEART                         the public address of this machine, such as 203.0.113.7:9797, for its first start. Then it is
-#                                      a heart too, through which other machines find this one
-#   VEIN_PORT, VEIN_CONSOLE_PORT       other ports of this machine than 9797 and 9798
+#   VEIN_HEART                         the public address of this machine, such as 203.0.113.7:9797. Then it is a heart too, through
+#                                      which other machines find this one
+#   VEIN_PORT, VEIN_CONSOLE_PORT       other ports of this machine than 9797 and 9798. If Vein is also installed on this machine, it
+#                                      has 9797 already
 #   VEIN_CONSOLE_HOSTS                 other names that people type to get to the console, for its first start
 #   VEIN_UI                            a directory with a page of your own, such as ./my-page or /srv/my-page
 #   VEIN_IMAGE                         the image, if it is not called vein
@@ -72,6 +73,7 @@ services:
       CREDENTIALS_DIRECTORY: /run/vein
       VEIN_CONSOLE_LISTEN: 0.0.0.0:9798
       VEIN_CONSOLE_HOSTS: ${VEIN_CONSOLE_HOSTS:-}
+      VEIN_UI: ${VEIN_UI:-}
     volumes:
       - console:/var/lib/vein-console
       - token:/run/vein:ro

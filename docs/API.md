@@ -13,7 +13,7 @@ network has one subnet that is set when it is made, a member has one IPv4 addres
 ## What stays the same
 
 `apiVersion` in `/status` and `/controller` is 1. Within one version, fields and paths may be added. None is removed or
-gets another type or meaning. So ignore fields you do not know.
+gets another type or meaning. So ignore fields you do not know. This is about what is in this file.
 
 ## Reaching it
 
@@ -27,25 +27,10 @@ directory:
 | file | what it may do |
 |---|---|
 | `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls |
-| `usertoken.secret` | `/status`, `/network`, and `/artery` except DELETE: joining and leaving networks. On this machine only |
+| `usertoken.secret` | `/status`, `/network` and `/artery`: joining and leaving networks. On this machine only |
 | `authtoken.secret` | everything |
 
 Give a UI the first one unless it needs more. `access` in `/status` is `controller`, `user` or `full`.
-
-### The token of users
-
-Only administrators can read the state directory. `sudo vein app allow USER` puts a copy of `usertoken.secret` where that user can
-read it, for the app in the tray and for `vein` without `sudo`. The installers do that for whoever installs Vein.
-
-Each person has to be allowed by name, also on a machine that many use. A network can change the routes of the machine, and with
-`allowDefault` it gets the traffic of everybody who uses the machine. So whoever is allowed can do that to the others, and so can
-any program that runs as that person. `sudo vein app forbid USER` takes it back. It makes a new token at once, so an old copy is
-worth nothing. `sudo vein app list` says who is allowed.
-
-The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
-Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
-nobody else can read. A program of your own can use it too, but it has to ask for a [proof](#who-gets-your-token) first, or it can run
-`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes.
 
 ```sh
 curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://127.0.0.1:9797/controller/network
@@ -54,6 +39,24 @@ curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://1
 It is HTTP/1.1, with one request per connection, and bodies need a `Content-Length`. The `Host` has to be `127.0.0.1` or
 `localhost`, and a request with an `Origin` is refused: there is no CORS. So a browser cannot call it directly from your
 page. Put your program or the console in between, and keep the token there.
+
+### The token of users
+
+Only administrators can read the state directory. `sudo vein app allow USER` puts a copy of `usertoken.secret` where that user can
+read it, for the app in the tray and for `vein` without `sudo`. The first installation of the app does that for one person: [APP.md](APP.md#who-can-use-it) says for whom.
+
+Each person has to be allowed by name, also on a machine that many use. A network can change the routes of the machine, and with
+`allowDefault` it gets the traffic of everybody who uses the machine. So whoever is allowed can do that to the others, and so can
+any program that runs as that person. `sudo vein app forbid USER` takes it back. It makes a new token at once, so an old copy is
+worth nothing. `sudo vein app list` says who is allowed. On Linux and macOS a copy is for the number of a user, which the system may give to
+somebody else later. So put somebody out before you delete their account.
+
+Users may take away arteries that a user added, and up to 8 of those can be there. They cannot change one that an administrator added.
+
+The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
+Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
+nobody else can read. Its name starts with the number of the user, or on Windows with the SID of the account. A program of your own can use it too, but it has to ask for a [proof](#who-gets-your-token) first, or it can run
+`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes.
 
 ### From another machine or a container
 
@@ -100,7 +103,7 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 | 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
 | 404 | no such path, network or member |
 | 405 | the path does not take this method |
-| 409 | the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. For an artery: this node can hold no more |
+| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. For an artery: this node can hold no more |
 | 411 | the body has no `Content-Length` |
 | 413 | the body is over 262144 bytes |
 | 431 | the headers are over 8192 bytes |
@@ -108,8 +111,8 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 | 503 | all 32 places for clients are taken. Try again in a moment |
 | 505 | it is not HTTP/1.1 |
 
-Send the whole request within 5 seconds, and read the answer within 30. Clients with the token of the controller, and all
-that come from other machines, have 24 of the places while they read. If there are more, the one that has been reading
+Send the whole request within 5 seconds, and read the answer within 30. Clients with the token of the controller or of users, and
+all that come from other machines, have 24 of the places while they read. If there are more, the one that has been reading
 longest is cut off.
 
 A name has to have something to see in it. Names and descriptions with control characters, marks that turn the direction of
@@ -221,6 +224,6 @@ no permission: a private network still has to let the machine in. Take it as it 
 | | |
 |---|---|
 | GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
-| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}`. DELETE takes the full token |
+| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 [PARITY.md](PARITY.md) has these in detail.

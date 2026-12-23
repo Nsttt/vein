@@ -213,6 +213,22 @@ function node(state, method, path, body) {
   if (path === "/status") { only(get); return statusView(state); }
   if (path === "/peer") { only(get); return peerViews(state); }
   if (path === "/network") { only(get); return state.joined; }
+  if (parts[0] === "network" && parts.length === 2) {
+    if (!/^[0-9a-hjkmnp-tv-z]{20}$/.test(parts[1])) refuse(400, `"${parts[1]}" is not a network id (20 characters)`);
+    let n = state.joined.find(n => n.id === parts[1]);
+    if (method === "DELETE") { if (!n) refuse(404, `this node has not joined ${parts[1]}`); state.joined = state.joined.filter(x => x !== n); return done; }
+    const b = fields(body || {}, { allowManaged: "flag", allowGlobal: "flag", allowDefault: "flag", allowDNS: "flag" });
+    if (!n) state.joined.push(n = { id: parts[1], nwid: parts[1], name: "elsewhere", mac: "", status: "OK", mtu: 1320, bridge: false, broadcastEnabled: true, netconfRevision: 1, portDeviceName: "vein0", portError: "", allowManaged: true, allowGlobal: false, allowDefault: false, allowDNS: false, assignedAddresses: ["10.5.0.2/24"], routes: [{ target: "10.5.0.0/24", via: null }], dns: { domain: "", servers: [] }, members: 3, dropped: 0 });
+    Object.assign(n, b);
+    return n;
+  }
+  if (parts[0] === "artery" && parts.length === 2 && !get) {
+    if (method === "DELETE") { state.arteries = state.arteries.filter(a => a.id !== parts[1]); return done; }
+    const { seed = "" } = fields(body, { seed: "text" });
+    if (seed && !/^[0-9a-z]+@[^@]+:\d+$/.test(seed)) refuse(400, `"${seed}" is not KEY@HOST:PORT`);
+    state.arteries.push({ id: parts[1], seeds: [seed] });
+    return { id: parts[1], timestamp: 0, waiting: true, seed, hearts: [] };
+  }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
   if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");

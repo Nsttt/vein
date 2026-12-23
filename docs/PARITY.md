@@ -97,7 +97,7 @@ with host routes for every heart and direct peer through the old gateway. `dns`:
 HTTP/1.1 on 127.0.0.1, TCP, the same port number as UDP. Every request needs the header `X-Vein-Auth: TOKEN` or
 `Authorization: Bearer TOKEN`. If it has both, they have to be equal. The token is in `authtoken.secret` (mode 0600), or in
 `controllertoken.secret`, which is good for `/status`, `/peer` and `/controller` only and gets 403 for the rest, or in
-`usertoken.secret`, which is good for `/status`, `/network` and `/artery` without DELETE, on 127.0.0.1 only. Compared
+`usertoken.secret`, which is good for `/status`, `/network` and `/artery`, on 127.0.0.1 only. Compared
 in constant time. Requests with a `Host` that is not 127.0.0.1 or localhost, or with an `Origin`, are
 refused, which stops web pages from reaching it. It replaces the Unix socket on every system. `PUT` is the same as `POST`.
 
@@ -128,13 +128,14 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein leave NETWORK
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
     vein app allow [USER] | forbid USER | list
-                                       who may use the app in the tray, and the commands above without administrator rights
+                                       who may use the app in the tray, and all of the commands above but peers without
+                                       administrator rights
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
-    vein net ...                       as before, and: net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+    vein net ...                       as before, and: net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+# Only people whom an administrator has allowed can use Vein. Whoever installs this is one, so they are allowed, if it says who
+# that is: sudo, doas and pkexec do. A login as root and a graphical installer do not. Not again with each upgrade, since
+# somebody may have taken it back meanwhile. Nothing here is a reason for the installation to fail.
+if [ "$1" = configure ] && { [ -z "$2" ] || [ ! -d /var/lib/vein-app ]; }; then
+  who=${SUDO_USER:-${DOAS_USER:-}}
+  if [ -z "$who" ] && [ -n "${PKEXEC_UID:-}" ]; then who=$(id -un -- "$PKEXEC_UID" 2>/dev/null) || who=; fi
+  if [ "$who" = root ]; then who=; fi
+  if [ -z "$who" ] || ! vein app allow "$who"; then
+    echo "vein-app: nobody can use the app yet. To allow somebody: sudo vein app allow USER"
+  fi
+fi

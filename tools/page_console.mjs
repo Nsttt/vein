@@ -481,6 +481,46 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await old.close();
   });
 
+  await test("console: with the full token, the networks and arteries of the controller itself", async () => {
+    const m = await startMock({ access: "full" }), v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.click("Networks it is on");
+    await v.sees("is not on a network yet");
+    await v.type("Join a network by its ID", "short");
+    await v.key(...ENTER);
+    await v.sees("A network ID has 20 characters. This has 5.");
+    const id = m.state.word(20);
+    await v.type("Join a network by its ID", ` ${id.toUpperCase()} `);
+    await v.key(...ENTER);
+    await v.sees("10.5.0.2");
+    await v.click("What it may do to this machine: addresses");
+    await v.click("Look up names of the network");
+    await until("the setting", () => m.state.joined[0].allowDNS);
+    await look(v, "console-joined");
+    await v.click("Leave elsewhere");
+    await v.click("Leave the network");
+    await until("it has left", () => m.state.joined.length === 0);
+    await v.click("Arteries");
+    await v.sees("In use");
+    await look(v, "console-arteries");
+    await v.type("Artery ID", "short");
+    await v.click("Graft");
+    await v.sees("The ID of an artery has 16 characters. This has 5.");
+    const artery = m.state.word(16);
+    await v.type("Artery ID", artery);
+    await v.type("Where to get it", "nobody");
+    await v.click("Graft");
+    await v.sees("is not KEY@HOST:PORT.");
+    await v.type("Where to get it", `${m.state.key}@192.0.2.44:9797`);
+    await v.click("Graft");
+    await until("it is grafted", () => m.state.arteries.length === 2);
+    await v.click(`Stop using it artery ${artery}`);
+    // The button that asks has the same words as the one that does it.
+    await until("the question", () => v.eval(`document.getElementById("sever-${artery}-yes")?.click() ?? true`));
+    await until("it is severed", () => m.state.arteries.length === 1);
+    await m.close();
+  });
+
   await test("console: a thousand members, and only what is new is drawn", async () => {
     const big = await startMock({ members: 1000 }), n = big.state.networks[0];
     const v = await visit(big, "/console/");

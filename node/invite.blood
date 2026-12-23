@@ -1,4 +1,4 @@
-/// An invite: one line of text that gets a new machine to a network. The page of the console and `vein net list` show it, and
+/// An invite: one line of text that gets a new machine to a network. The page of the console and `vein net invite` show it, and
 /// `vein join` and the tray app take it.
 ///
 ///     vein1/NETWORK/ARTERY/KEY@HOST:PORT/

@@ -5,9 +5,9 @@ primary_target: "node/page/index.html"
 related_targets: ["node/page/page.css","node/page/page.js"]
 ---
 
-# Control page and console
+# The page of the console
 
-Mode: Operate. Audience: people who run their own network, on a desktop or a phone; some only look. Job: let a machine in, see what is offline, change a setting, leave. Scope: `node/page/`, which `vein ui` and `vein console` serve, login included. The web demo and the example UI are not part of it. Behaviour, words and routes stay. Constraints: strict content security policy, no build step, fonts inside the program, light and dark.
+Mode: Operate. Audience: people who run their own network, on a desktop or a phone; some only look. Job: let a machine in, see what is offline, change a setting, leave. Scope: `node/page/`, which the console in the container serves, login included. The web demo and the example UI are not part of it. Behaviour, words and routes stay. Constraints: strict content security policy, no build step, fonts inside the program, light and dark.
 
 The owner said what was hard to read: the text itself. Size, typewriter letters for sentences, capitals, grey help.
 

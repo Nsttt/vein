@@ -13,7 +13,8 @@ if [ "$1" = configure ]; then
   fi
   # The page with a login was a service in earlier versions. Now it runs in a container.
   old=/etc/systemd/system/vein-console.service
-  if [ -d /run/systemd/system ] && systemctl --quiet is-active vein-console.service; then
+  # Also one that fails and is about to be tried again.
+  if [ -d /run/systemd/system ] && ! systemctl show -p ActiveState vein-console.service 2>/dev/null | grep -qx 'ActiveState=inactive'; then
     systemctl stop vein-console.service || true
     echo "vein: the console is no longer a service. Run it in a container: /usr/share/doc/vein/CONSOLE.md. /var/lib/vein-console still has its users"
   fi
@@ -23,6 +24,7 @@ if [ "$1" = configure ]; then
   rmdir /etc/systemd/system/vein.service.wants 2>/dev/null || true
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
+    systemctl reset-failed vein-console.service 2>/dev/null || true
     # Not one the user turned off: deb-systemd-invoke looks.
     deb-systemd-invoke restart vein.service || true
   fi

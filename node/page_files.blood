@@ -1201,7 +1201,7 @@ function awayPart(n, list) {
 // ---- A new machine ----
 
 const SYSTEMS = {
-  linux: { name: "Linux", install: "sudo apt install ./vein_*.deb", hint: ["On Debian and Ubuntu. Elsewhere unpack the .tar.gz and run ", code("sudo ./install.sh"), "."], sudo: "sudo " },
+  linux: { name: "Linux", install: "sudo apt install ./vein*.deb", hint: ["On Debian and Ubuntu. A server needs only the file that starts with vein_. Elsewhere unpack the .tar.gz and run ", code("sudo ./install.sh"), "."], sudo: "sudo " },
   mac: { name: "macOS", install: "sudo installer -pkg vein-*.pkg -target /", hint: "In the Terminal.", sudo: "sudo " },
   windows: { name: "Windows", install: "powershell -ExecutionPolicy Bypass -File install.ps1", hint: "Unpack the .zip first. All of this needs a PowerShell that you opened with “Run as administrator”.", sudo: "" },
 };

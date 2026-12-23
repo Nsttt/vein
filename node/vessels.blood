@@ -12,6 +12,8 @@ pub struct Graft {
     pub id: str
     /// ADDRESS, KEY@HOST:PORT, or empty.
     pub seed: str = ""
+    /// A user added it, and no administrator. Then users may take it away too.
+    pub user: bool = false
 }
 
 @derive(std.Json)

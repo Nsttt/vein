@@ -672,17 +672,17 @@ mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
 # ---- the token of users ----
 
 mutant('U01', 'node/api', 'let a user change the networks this node controls',
-       'first == "status" || first == "network" || (first == "artery" && method != "DELETE")',
-       'first == "status" || first == "network" || first == "controller" || (first == "artery" && method != "DELETE")')
-mutant('U02', 'node/api', 'let a user take an artery away',
-       '(first == "artery" && method != "DELETE")',
-       'first == "artery"')
+       'first == "status" || first == "network" || first == "artery" }',
+       'first == "status" || first == "network" || first == "artery" || first == "controller" }')
+mutant('U02', 'node/api', 'let a user take away the artery of an administrator',
+       'if access is .User && !get { user_graft(id, post, d, n)? }',
+       'if access is .User && !get { let _ = try user_graft(id, post, d, n) }')
 mutant('U03', 'node/http', 'take the token of users from other machines',
        'access_of(h, Tokens { user: "", full',
        'access_of(h, Tokens { user: tokens.user.clone(), full')
 mutant('U04', 'node/app_users', 'keep the token when a user is put out',
-       '    remove_file(std.path.join(dir, USER_TOKEN))?\n',
-       '')
+       '    remove_file(std.path.join(dir, USER_TOKEN))?\n    let token',
+       '    let token')
 mutant('U05', 'node/app_users', 'leave the token open to everybody',
        'std.os.fchmod(raw, 0o400)?',
        'std.os.fchmod(raw, 0o444)?')
@@ -690,11 +690,20 @@ mutant('U06', 'node/app_users', 'never notice a new token',
        '    d.user_token_until = now + USER_TOKEN_AGE\n',
        '    d.user_token_until = std.u64.MAX\n')
 mutant('U07', 'node/app_users', 'stop at what one user wrote into their file',
-       '        if ticket_owner(path) is .Some(u) { write_ticket(path, u.0, u.1, token)? } else { remove_file(path)? }',
-       '        let _ = read_ticket(path)?\n        if ticket_owner(path) is .Some(u) { write_ticket(path, u.0, u.1, token)? } else { remove_file(path)? }')
+       'let done = try { if ticket_owner(path)',
+       'let done = try { let _ = read_ticket(path)?; if ticket_owner(path)')
 mutant('U08', 'node/places', 'take a user for the owner of the machine',
        '!(s.access is .Full)',
        's.access is .Controller')
 mutant('U09', 'node/invite', 'name a heart that does not answer before one that does',
        'if good > rank {',
        'if rank == 0 {')
+mutant('U10', 'node/app_users', 'read the copy of another user',
+       'if std.os.current_euid() is .Some(me) { [ticket_path(app, "$me")] } else {',
+       'if false { [] } else {')
+mutant('U11', 'node/app_users', 'work in a directory that somebody else made',
+       '(try guarded_path(app, false)).is_ok()',
+       'true')
+mutant('U12', 'node/app_users', 'keep the mode of a copy that its user opened to others',
+       '    // A file that is there would pass on its mode, and its user may have opened it to others.\n    drop_ticket(path)?\n',
+       '')

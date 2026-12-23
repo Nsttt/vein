@@ -10,6 +10,8 @@ work=$(mktemp -d)
 free_port() { local p; while p=$((20000 + RANDOM % 20000)); (: <"/dev/tcp/127.0.0.1/$p") 2>/dev/null; do :; done; echo "$p"; }
 export VEIN_IMAGE=$name VEIN_PORT=$(free_port) VEIN_CONSOLE_PORT=$(free_port) VEIN_CONSOLE_HOSTS='vein.example.com, nas:8443'
 export COMPOSE_PROJECT_NAME=$name COMPOSE_FILE=$here/compose.yaml
+# Not what somebody has set for their own.
+export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI
 compose() { docker compose "$@"; }
 clean() {
   # First, since these are on the network of the others.
@@ -30,7 +32,7 @@ check() { # DESCRIPTION SCRIPT
 }
 wait_for() { # SECONDS SCRIPT
   for ((i = 0; i < $1 * 5; i++)); do eval "$2" >/dev/null 2>&1 && return; sleep 0.2; done
-  echo "gave up waiting for: $2"; return 1
+  echo "gave up waiting for: $2"; tail -c 400 "$work/said" 2>/dev/null; return 1
 }
 # A browser at the console on port $at. It keeps the answer in $work/said.
 at=$VEIN_CONSOLE_PORT
@@ -65,8 +67,11 @@ echo "== a network"
 check "without a heart there is no invite, and the page can make a network all the same" 'ask POST /api/controller/network -d "{\"name\":\"home\",\"subnet\":\"10.77.0.0/24\"}" && says "\"name\":\"home\"" && says "\"invite\":\"\""'
 net=$(sed -n 's/.*"nwid":"\([^"]*\)".*/\1/p' "$work/said")
 check "an address that is none stops the node, and says why" '! compose run --rm -T --no-deps -e VEIN_HEART="not an address" node 2>"$work/said" && says "VEIN_HEART takes the public address"'
+check "nor does one that only this machine reaches" 'for h in localhost 127.0.0.1:9797 "[::1]"; do ! compose run --rm -T --no-deps -e VEIN_HEART="$h" node 2>"$work/said" && says "where no other machine finds this one" || exit 1; done'
+check "VEIN_HEART makes it one" 'VEIN_HEART=192.0.2.9 compose up -d && wait_for 15 "ask GET /api/controller/network && says @192.0.2.9:9797/"'
+artery=$(in_node vein arteries --json | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 export VEIN_HEART=node
-check "VEIN_HEART makes it one" 'compose up -d && wait_for 15 "ask GET /api/controller/network && grep -q vein1/ $work/said" && compose logs --no-color node | grep -q "at node:9797"'
+check "a wrong address can be put right, and it is the same artery" 'compose up -d && wait_for 15 "ask GET /api/controller/network && grep -q vein1/ $work/said && ! says 192.0.2.9" && [ "$(in_node vein arteries --json | grep -o "\"id\"" | wc -l)" -eq 1 ] && in_node vein arteries | grep -q "$artery"'
 invite=$(sed -n 's/.*"invite":"\([^"]*\)".*/\1/p' "$work/said") id=$(in_node vein id | sed -n 's/^address *//p')
 check "the key of the artery is in the volume, for root only" '[ "$(in_node stat -c "%a %u" /var/lib/vein/artery.json)" = "600 0" ] && in_node vein arteries | grep -q $id'
 check "another container joins with the invite and nothing else" 'docker run -d --name $name-member --network ${name}_default --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 $name &&
@@ -89,7 +94,8 @@ check "the network is still there, and its members" 'ask GET /api/controller/net
 check "containers can be made anew" 'compose down -t 5 && VEIN_CONSOLE_HOSTS=other.example compose up -d && wait_for 15 "login \"$secret\"" && ask GET /api/controller/network && says "$net" && wait_for 15 "ask GET $members/$other"'
 check "without another password, and with the names from the first time" '[ -z "$(password compose logs --no-color console)" ] && [ "$(get -H "Host: vein.example.com" "http://127.0.0.1:$at/console/")" = 200 ]'
 
-check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "making an artery" && in_node rm /var/lib/vein/artery.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
+check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "is a heart now" && in_node rm /var/lib/vein/artery.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
+check "without its key a new address is not taken, and it says so" 'VEIN_HEART=192.0.2.9 compose up -d && wait_for 15 "login \"$secret\" && ask GET /api/controller/network && says $invite" && compose logs --no-color node | grep -q "Put artery.json back"; r=$?; compose up -d; wait_for 15 "ask GET /api/status"; [ $r = 0 ]'
 
 echo "== the page over the Vein network"
 from_member() { docker exec $name-member bash -c "exec 3<>/dev/tcp/$near/9798; printf 'GET /console/ HTTP/1.1\\r\\nHost: $near:9798\\r\\n\\r\\n' >&3; head -n 1 <&3"; }
@@ -102,6 +108,9 @@ mkdir -p "$work/ui"; cp "$here"/../../examples/ui/* "$work/ui/"; chmod -R go+rX 
 check "VEIN_UI is all it takes, and the settings stay" 'VEIN_UI=$work/ui compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 200 ] && says app.js && [ "$(get "http://localhost:$at/app.js")" = 200 ] && ask GET /api/controller/network && says "$net"'
 check "ours is still at /console/, and nobody writes into yours" 'ask GET /console/ && says "data-mode=\"console\"" && ! in_console touch /ui/x'
 check "a directory without a page is said, and changes nothing" 'mkdir -p $work/empty && touch $work/empty/x && VEIN_UI=$work/empty compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ] && compose logs --no-color console | grep -q "no index.html"'
+# On a Mac Docker opens every directory of the user.
+closed=; [ "$(uname -s)" = Darwin ] || closed=$work/closed
+check "so is one that is closed, and one that is not there" 'mkdir -p $work/closed && cp $work/ui/index.html $work/closed/ && chmod 700 $work/closed && for d in $closed $work/typo; do VEIN_UI=$d compose up -d && wait_for 15 "compose logs --no-color console | grep -q \"no index.html in $d\"" || exit 1; done'
 check "without it, ours is at the start again" 'compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ]'
 
 echo "== a console alone, and a node elsewhere"

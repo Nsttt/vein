@@ -669,8 +669,44 @@ test "a user joins, leaves and grafts, and does nothing else" {
             ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert user_says(mut b, line, body).status == 200 }
         assert user_says(mut b, "GET /status", "").body.contains("\"access\":\"user\"")
         for line in ["GET /peer", "GET /controller", "GET /controller/network", "POST /controller/network", "GET /controller/network/$net", "DELETE /controller/network/$net", "GET /controller/network/$net/member",
-            "POST /controller/network/$net/member/${heart.addr()}", "DELETE $artery", "GET /frob", "GET /", "GET //network"] { assert user_says(mut b, line, "{}").status == 403 }
+            "POST /controller/network/$net/member/${heart.addr()}", "GET /frob", "GET /", "GET //network"] { assert user_says(mut b, line, "{}").status == 403 }
         assert b.n.hosted.len() == 1 && b.d.grafts.len() == 1
+    }
+}
+
+test "a user takes away the arteries of users, and touches none of an administrator" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let seed = "{\"seed\":\"${identity(2).public.text()}@127.0.0.1:1\"}"
+        let other = "{\"seed\":\"${identity(3).public.text()}@127.0.0.1:1\"}"
+        assert say(mut b, "POST /artery/${identity(10).public.addr()}", seed).status == 200
+        for line in ["POST /artery/${identity(10).public.addr()}", "DELETE /artery/${identity(10).public.addr()}"] { assert user_says(mut b, line, other).status == 403 }
+        assert b.d.grafts.len() == 1 && b.d.grafts[0].seed.contains(identity(2).public.text())
+        // Their own they may change and take away.
+        for i in 11..19 { assert user_says(mut b, "POST /artery/${identity(i.to_u8()).public.addr()}", seed).status == 200 }
+        assert user_says(mut b, "POST /artery/${identity(11).public.addr()}", other).status == 200
+        // There is room left for an administrator.
+        assert user_says(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 409 && say(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 200
+        assert user_says(mut b, "DELETE /artery/${identity(11).public.addr()}", "").status == 200 && user_says(mut b, "DELETE /artery/${identity(11).public.addr()}", "").status == 404
+        // It is in the file too.
+        assert load_vessels(t.path(), mut b.n, NOW)?.filter({ g => g.user }).len() == 7
+    }
+}
+
+test "a machine is on a limited number of networks" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let who = identity(9).public.addr()
+        for i in 0..MAX_JOINED { assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: i.to_u16() }}", "").status == 200 }
+        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 409
+        // Those it is on can still be changed and left.
+        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 5 }}", "{\"allowDNS\":true}").status == 200
+        assert user_says(mut b, "DELETE /network/${vein.NetId { controller: who, number: 5 }}", "").status == 200
+        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 200
     }
 }
 

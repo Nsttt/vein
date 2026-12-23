@@ -52,7 +52,7 @@ test "what a user writes into their own file harms nobody else" {
         // A new token reaches them all the same, and only the name of the file says who gets it.
         let gone = std.path.join(app_dir(dir), "4294967200.json")
         write_file(gone, "{}")?
-        renew_tokens(dir, app_dir(dir))?
+        assert renew_tokens(dir, app_dir(dir), "nobody")?.is_empty()
         assert find_ticket(dir) is .Some(k) && k.token == read_token(std.path.join(dir, USER_TOKEN))?
         assert !std.sys.Fs.exists(gone)?
     }
@@ -73,5 +73,81 @@ test "the node notices a new token within a second, and lets nobody in without o
         std.sys.Fs.remove(std.path.join(t.path(), USER_TOKEN))?
         refresh_user_token(mut d, 3 * USER_TOKEN_AGE)
         assert d.user_token.is_empty()
+    }
+}
+
+test "nobody reads the copy of somebody else, even if that is open" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.path.join(std.path.resolve(t.path())?, "node")
+        let _ = run_app(dir, ["app", "allow", me()])?
+        write_file(std.path.join(app_dir(dir), "0000.json"), "{\"user\":\"x\",\"token\":\"another token of another user\"}")?
+        assert find_ticket(dir) is .Some(k) && k.token == read_token(std.path.join(dir, USER_TOKEN))?
+        // However somebody types the directory, it is the same one.
+        assert find_ticket("$dir/") is .Some(_) && app_dir("$dir//") == app_dir(dir) && app_dir("${default_dir()}/") == app_dir(default_dir())
+    }
+}
+
+test "a user cannot keep their copy by locking it, nor by opening it to others" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.path.join(std.path.resolve(t.path())?, "node")
+        let _ = run_app(dir, ["app", "allow", me()])?
+        let file = std.path.join(app_dir(dir), "${std.os.current_euid() ?? 0}.json")
+        set_mode(file, 0o666)?
+        if std.os.target() is .MacOs {
+            let cmd = std.sys.command("/usr/bin/chflags")
+            for a in ["uchg", file.clone()] { std.sys.arg(mut cmd, a) }
+            assert std.sys.Process.run_status(cmd)?.status == std.sys.Exit.Code(0)
+            assert (try std.sys.Fs.remove(file)).is_err()
+        }
+        // A new one is closed again, whatever the old one was.
+        assert renew_tokens(dir, app_dir(dir), "nobody")?.is_empty()
+        assert std.sys.stat_mode(std.os.lstat(file)?) & 0o777 == 0o400 && find_ticket(dir) is .Some(_)
+        assert run_app(dir, ["app", "forbid", me()])?.contains("can no longer") && !std.sys.Fs.exists(file)?
+    }
+}
+
+test "putting somebody out can be done again after it broke off" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = std.path.join(std.path.resolve(t.path())?, "node")
+        let _ = run_app(dir, ["app", "allow", me()])?
+        // The new token is there, and the copies are still the old one.
+        std.sys.Fs.remove(std.path.join(dir, USER_TOKEN))?
+        let new = make_user_token(dir)?
+        assert find_ticket(dir) is .Some(k) && k.token != new
+        // "root" was never allowed. Saying so still brings the others up to date.
+        assert (try run_app(dir, ["app", "forbid", "root"])) is .Err(e) && e.message.contains("was not allowed")
+        assert find_ticket(dir) is .Some(k) && k.token == new
+    }
+}
+
+test "the directory for users is ours, and no link" {
+    provide { Native } {
+        if std.os.target() is .Windows { return }
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = std.path.resolve(t.path())?
+        let dir = std.path.join(root, "node")
+        tell_app_port(dir, 1)
+        assert !std.sys.Fs.exists(app_dir(dir))?
+        let other = std.path.join(root, "other")
+        std.os.mkdir(other, 0o755)?
+        std.os.symlink(other, app_dir(dir))?
+        tell_app_port(dir, 1)
+        withdraw_app_port(dir)
+        assert std.sys.Fs.list(other)?.is_empty() && (try run_app(dir, ["app", "allow", me()])).is_err()
+        std.sys.Fs.remove(app_dir(dir))?
+        std.os.mkdir(app_dir(dir), 0o755)?
+        set_mode(app_dir(dir), 0o777)?
+        tell_app_port(dir, 1)
+        assert std.sys.Fs.list(app_dir(dir))?.is_empty()
     }
 }

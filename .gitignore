@@ -1,6 +1,13 @@
 .blood/
 .blood-linux/
 /out/
+# What docs/CONSOLE.md has people make beside compose.yaml: secrets, and settings of their own.
+/packaging/container/.env
+/packaging/container/*.json
+/packaging/container/*.artery
+/packaging/container/*.tar
+/packaging/container/console.conf
+/packaging/container/ui/
 *.wasm
 __pycache__/
 .claude/worktrees/

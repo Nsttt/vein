@@ -27,7 +27,7 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
         let parts = path.split("/")
         let _ = try parts.remove(0)
         if access is .Controller && !controller_may(parts[0]) { fail Refusal { status: 403, message: "the token from controllertoken.secret is not for this: it takes the one from authtoken.secret" } }
-        if access is .User && !user_may(method, parts[0]) { fail Refusal { status: 403, message: "this takes an administrator of this machine: with the token of a user one can join networks, leave them and say what they may do here" } }
+        if access is .User && !user_may(parts[0]) { fail Refusal { status: 403, message: "this takes an administrator of this machine: with the token of a user one can join networks, leave them and say what they may do here" } }
         Reply { status: 200, body: route(method, parts, body, access, mut d, mut n, now, mut out)? }
     } catch {
         Refusal { status, message } => error_reply(Refusal { status, message })
@@ -40,9 +40,22 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
 /// What the controller token opens. Everything that is new stays closed to it until it is listed here.
 priv fn controller_may(first: str) -> bool { first == "status" || first == "peer" || first == "controller" }
 
-/// What the token of a user opens: the networks this machine is on, and a new artery, since an invite may need one. Taking an
-/// artery away stays with administrators, because networks of others can depend on it, and those that this node controls.
-priv fn user_may(method: str, first: str) -> bool { first == "status" || first == "network" || (first == "artery" && method != "DELETE") }
+/// What the token of a user opens: the networks this machine is on, and arteries, since an invite may need one. [[user_graft]] keeps
+/// those of an administrator from them.
+priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" }
+
+/// Arteries that users may have added at one time. The node has room for a few more, for administrators.
+priv const USER_GRAFTS: u64 = 8
+
+/// Refuses a change of artery `id` by a user, if an administrator put it there. Networks of others can depend on it, and those that
+/// this node controls.
+priv fn user_graft(id: vein.Addr, adds: bool, d: Desk, n: vein.Node) fails { Refusal } {
+    let own = d.grafts.any({ g => g.id == id.text() && g.user })
+    if !own && (d.grafts.any({ g => g.id == id.text() }) || n.vessel_infos().any({ w => w.kind is .Artery && w.id == id })) {
+        fail Refusal { status: 403, message: "an administrator of this machine added this artery, so only one can change it" }
+    }
+    if adds && !own && d.grafts.filter({ g => g.user }).len() >= USER_GRAFTS { fail Refusal { status: 409, message: "users have added $USER_GRAFTS arteries already: take one away first, with vein sever" } }
+}
 
 priv fn access_word(a: Access) -> str { match a { .Full => "full", .Controller => "controller", .User => "user" } }
 
@@ -71,7 +84,8 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "artery" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(artery_views(n)) }
         "artery" if parts.len() == 2 => {
             let id = parse_address(parts[1])?
-            if post { graft_artery(id, read_body<GraftBody>(body)?.seed ?? "", mut d, mut n, now)? }
+            if access is .User && !get { user_graft(id, post, d, n)? }
+            if post { graft_artery(id, read_body<GraftBody>(body)?.seed ?? "", access is .User, mut d, mut n, now)? }
             if !get && !post { leave_artery(id, mut d, mut n, now)?; return done() }
             for v in artery_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has no graft to $id" }
@@ -240,15 +254,19 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     rows
 }
 
+/// Networks that one machine may be on. Each costs the thread that moves packets a little.
+priv const MAX_JOINED: u64 = 128
+
 /// Joins network `id`, or changes what it may do here.
 priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
-    needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    needs { std.sys.Fs, std.os.Libc } fails { StateError, Refusal } {
     let was = permit_of(d.permits, id)
     let new = vein.Allow {
         managed: b.allow_managed ?? was.managed, global: b.allow_global ?? was.global,
         default: b.allow_default ?? was.default, dns: b.allow_dns ?? was.dns,
     }
     let joins = link_at(d.links, id) is .None
+    if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
     let name = free_name(d.links)
     // First, because removing a file works when writing one does not.
     if joins { save_joined(d.dir, n, id, name)? }
@@ -297,7 +315,7 @@ priv fn artery_views(n: vein.Node) -> Vec<ArteryView> {
     rows
 }
 
-priv fn graft_artery(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, now: vein.Now)
+priv fn graft_artery(id: vein.Addr, seed: str, user: bool, mut d: Desk, mut n: vein.Node, now: vein.Now)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
     let from = parse_seed(seed)?
     let held = n.vessel_infos().any({ w => w.kind is .Artery && w.id == id && !w.waiting })
@@ -309,7 +327,7 @@ priv fn graft_artery(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, no
     if !n.can_graft(id) { fail Refusal { status: 409, message: "this node has as many grafts as it can hold" } }
     let next = d.grafts.clone()
     next.retain({ o => o.id != id.text() })
-    next.push(Graft { id: id.text(), seed: seed.clone() })
+    next.push(Graft { id: id.text(), seed: seed.clone(), user })
     save_grafts(d.dir, next)?
     d.grafts = move next
     // False when a version as new is in force already.

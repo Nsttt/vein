@@ -53,7 +53,7 @@ pub fn TapError.message(e: TapError) -> str {
             "/dev/net/tun: ${(std.os.Errno { code }).message()}$hint"
         },
         .Attach { name, code } => {
-            let hint = if code == std.os.EPERM { " (run as root or with CAP_NET_ADMIN)" }
+            let hint = if code == std.os.EPERM { if std.os.target() is .Linux { " (run as root or with CAP_NET_ADMIN)" } else { " (run as root)" } }
                 else if code == std.os.EBUSY { " (another process has it open)" }
                 else if code == std.os.EINVAL { " (an interface of another kind has this name)" }
                 else { "" }

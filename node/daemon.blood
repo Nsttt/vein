@@ -809,13 +809,17 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
     }
 }
 
-/// Whether the request of `c` is about an interface that is still coming or going. One that leaves a network whose interface is only
+/// Whether the request of `c` was granted and is about an interface that is still coming or going. One that leaves a network whose interface is only
 /// just coming has to wait for it to come and go. One that changes what a network may do then waits for the interface to come, and
 /// for the change after that, which the fitter hears of only when it has finished the first.
 priv fn Ports.unsettled(p: Ports, c: Client) -> bool {
     let .Some(h) = c.head else { return false }
     if !h.path.starts_with("/network/") || h.method == "GET" { return false }
-    if h.method == "DELETE" { p.leaving() } else { p.fits.any({ f => f.stage is .Working }) }
+    if h.method == "DELETE" { return p.leaving() }
+    // Only its own network: another one may take as long as it likes.
+    let id: view str = h.path[9..]
+    let granted = c.outbox.len() > 12 && c.outbox.view_of()[..12].eq(b"HTTP/1.1 200")
+    granted && p.fits.any({ f => f.stage is .Working && f.id.text() == id })
 }
 
 /// Keeps the answer of the client with descriptor `raw` for later, if its request gave the fitter work: `busy`. A

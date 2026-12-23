@@ -49,6 +49,7 @@ Arteries: hearts of your own
 Control a network from the node that made it
   vein net new NAME SUBNET [open]  prints the network id; open lets anyone join
   vein net list
+  vein net invite NETWORK          the line that gets a new machine to it: vein join INVITE there
   vein net members NETWORK
   vein net allow NETWORK MEMBER [IP]
   vein net deny NETWORK MEMBER

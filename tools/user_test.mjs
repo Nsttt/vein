@@ -1,7 +1,7 @@
 // What somebody without rights can do with `vein` and the token that `vein app allow` gave them, with two real nodes:
 //   node tools/user_test.mjs [VEIN]      VEIN is the program, by default out/vein
 // The apps in the tray do all they do with these commands. A locked directory with the app directory of the node beside it
-// stands in for being another user, so this needs no rights. lab/cli.sh does it with a real one. It takes about twenty seconds.
+// stands in for being another user, so this needs no rights. lab/cli.sh does it with a real one. It takes about half a minute.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
@@ -103,9 +103,12 @@ async function main() {
 
   await check("the four settings, and leaving", async () => {
     for (const [name, on] of [["allowDefault", "1"], ["allowGlobal", "1"], ["allowDNS", "1"], ["allowManaged", "0"]]) { vein("guest", "set", net, `${name}=${on}`); await w.is(name, v => v.networks[0][name] === (on === "1")); }
-    assert.match(fails("guest", "sever", id), /takes an administrator/);
     assert.match(fails("guest", "net", "new", "mine", "10.9.0.0/24"), /takes an administrator/);
     assert.match(fails("guest", "peers"), /takes an administrator/);
+    // The artery came with the invite of a user, so users may take it away. One of an administrator they may not.
+    vein("guest", "sever", id);
+    vein("alice", "graft", id, vein("ctl", "net", "invite", "home").split("/")[3]);
+    assert.match(fails("guest", "sever", id), /only one can change it/);
     vein("guest", "leave", net);
     await w.is("gone", v => v.networks.length === 0);
     vein("guest", "join", net);
@@ -125,9 +128,26 @@ async function main() {
     fails("guest", "join", invite());
     assert(heard.length > 0 && heard.every(x => x.startsWith("GET /proof ") && !x.includes(token)), heard.join());
     await new Promise(r => thief.close(r));
+    // One that sends without end costs a moment and no memory.
+    let sent = 0;
+    const flood = createServer(s => { const more = () => { while (s.writable && s.write("x".repeat(65536))) sent += 65536; }; s.on("error", () => {}).on("drain", more); s.write("HTTP/1.1 200 OK\r\n"); more(); });
+    await new Promise(r => flood.listen(was, "127.0.0.1", r));
+    fails("guest", "status");
+    assert(sent < 64e6, `it read ${sent} bytes`);
+    flood.close();
     alice = await start("alice");
     await w.is("there again", v => v.state === "on" && v.networks.length === 1);
     assert.notEqual(portOf("alice"), 0);
+  });
+
+  await check("a wrong invite does no harm, and the right one mends it", async () => {
+    vein("alice", "sever", id);
+    vein("guest", "leave", net);
+    // Whoever made it had mistyped the place of the heart.
+    vein("guest", "join", invite().replace(`:${heartPort}/`, ":1/"));
+    await w.is("lost", v => v.state === "offline" && v.networks[0]?.state === "wait");
+    vein("guest", "join", invite());
+    await w.is("connected", v => v.state === "on" && v.networks[0].addresses[0] === "10.77.0.1");
   });
 
   await check("who is put out is out at once, also with the token they had", async () => {
