@@ -1,4 +1,5 @@
-/// The running node: one thread, one readiness queue, and [[vein.Node]] in the middle.
+/// The running node: one readiness queue, and [[vein.Node]] in the middle. One thread does everything except setting up
+/// interfaces, which can take seconds: see [[fit_loop]].
 namespace veind
 
 pub struct Options {
@@ -15,6 +16,7 @@ pub struct Options {
 priv const TOKEN_UDP: u64 = 1
 priv const TOKEN_API: u64 = 2
 priv const TOKEN_SIGNAL: u64 = 3
+priv const TOKEN_FITTER: u64 = 4
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
 priv const TICK_NS: u64 = 100_000_000
@@ -36,9 +38,16 @@ priv linear struct Port {
     net: u32
     id: vein.NetId
     tap: Tap
-    setup: LinkSetup
-    /// `setup` is in force.
-    ready: bool
+}
+
+/// The interfaces frames go through, how far each network is, and the way to the fitter.
+priv linear struct Ports {
+    open: Vec<Port>
+    fits: Vec<Fit>
+    jobs: std.sync.Sink<Job>
+    /// Jobs given that have an answer, and answers heard. They come in the same order.
+    asked: u64
+    answered: u64
 }
 
 /// What the running node keeps beside [[vein.Node]].
@@ -156,8 +165,6 @@ priv fn serve(o: Options) needs { Native }
         std.sys.Poll.register(mut poll, fd.raw_fd(), std.sys.Token { raw: TOKEN_SIGNAL }, readable)?
     }
 
-    let ports = Vec.new_linear<Port>()
-    defer close_ports(move ports)
     let clients = Vec.new_linear<Client>()
     defer close_clients(move clients)
     let finder = Finder.new(o.roots.clone(), mut n)
@@ -171,8 +178,34 @@ priv fn serve(o: Options) needs { Native }
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
     log("address ${n.address()}, port ${udp.local_port()}${if n.is_root() { ", serving as a root" } else { "" }}")
-    act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+    if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
+    let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?
+    defer std.sys.Waker.release(move bell)
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let done = std.sync.Channel.unbounded<Done>()
+    let ended = scope {
+        let fitter = fork { fit_loop(jobs, done, bell) }
+        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0 }
+        let ended = try { attend(o, token, done, signals, api, mut d, mut n, mut udp, mut ports, mut clients, mut finder, mut poll, mut out)? }
+        // The last way to the fitter: it takes every interface away, and ends.
+        close_ports(move ports)
+        jobs.close()
+        std.tasks.Task.join_ok(move fitter)
+        ended
+    }
+    std.sync.Channel.close_drain(move jobs) { move j => drop_job(move j) }
+    std.sync.Channel.close_drain(move done) { move a => drop_done(move a) }
+    if ended is .Err(e) { fail e }
+}
 
+/// Does everything there is to do, until something asks the node to stop.
+priv fn attend(
+    o: Options, token: str, done: std.sync.Channel<Done>, signals: std.sys.SignalWatcher, api: std.os.Fd, mut d: Desk, mut n: vein.Node,
+    mut udp: Udp, mut ports: Ports, mut clients: Vec<Client>, mut finder: Finder, mut poll: std.sys.Poller, mut out: vein.Outbox,
+) needs { Native } fails { std.sys.IoError } {
+    act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+    let api_fd = std.os.Fd.borrow(api).raw_fd()
+    let readable = std.sys.Interest.of(.Readable)
     let buffer = std.bytes.Bytes.zeroed(FRAME_ROOM + vein.HEADROOM + vein.TAILROOM)
     let events: Vec<std.sys.PollEvent> = []
     let next_tick: u64 = 0
@@ -192,7 +225,7 @@ priv fn serve(o: Options) needs { Native }
                 next_local = now.mono + 30 * vein.SECOND
                 look_around(mut d, mut n, o.advertise)
                 // The way out may have changed with the network the machine is on.
-                for i in 0..ports.len_linear() { if !ports[i].setup.outside.is_empty() { ports[i].ready = false } }
+                for i in 0..ports.fits.len() { if !ports.fits[i].setup.outside.is_empty() { ports.fits[i].stale = true } }
             }
             if deaf_until != 0 && now.mono >= deaf_until {
                 deaf_until = 0
@@ -204,7 +237,7 @@ priv fn serve(o: Options) needs { Native }
             d.roots_unfound = finder.unfound()
             d.root_places = finder.places()
             d.needed = machine_needs(d.local, root_addresses(d, n))
-            if now.mono >= d.next_mend { mend(mut d, n, mut ports, mut poll, now.mono) }
+            if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono) }
             n.tick(now, mut out)
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
@@ -217,6 +250,10 @@ priv fn serve(o: Options) needs { Native }
                 let _ = try std.sys.Poll.deregister(mut poll, api_fd)
                 deaf_until = now.mono + vein.SECOND
             }
+            if e.token.raw == TOKEN_FITTER {
+                hear_fitter(done, mut d, n, mut ports, mut poll, now.mono)
+                answer_held(ports, mut clients, mut poll)
+            }
             if e.token.raw == TOKEN_UDP {
                 let now = read_clock()
                 let count = udp.receive()
@@ -224,31 +261,36 @@ priv fn serve(o: Options) needs { Native }
             }
             if e.token.raw >= TOKEN_CLIENT {
                 let raw = (e.token.raw - TOKEN_CLIENT).to_i32()
+                let before = ports.asked
                 hear_client(raw, token, mut clients, mut d, mut n, mut out)
                 // The answer goes out last, so a script finds the interface gone when `leave` returns.
                 act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+                hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
                 answer_client(raw, mut clients, mut poll)
                 continue
             } else if e.token.raw >= TOKEN_TAP {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
                 pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out)
                 // Windows wakes us without these flags when an adapter goes away.
-                if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll, now.mono) }
+                if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
     }
 }
 
-priv fn pump_tap(net: u32, own_port: u16, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
+priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
     needs { Native } {
     let now = read_clock()
-    for i in 0..ports.len_linear() {
-        if ports[i].net != net { continue }
-        let mac = ports[i].id.mac(n.address())
+    for i in 0..ports.open.len_linear() {
+        if ports.open[i].net != net { continue }
+        let mac = ports.open[i].id.mac(n.address())
         for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
-            let .Some(len) = ports[i].tap.read(mut room) else { return }
+            let .Some(len) = ports.open[i].tap.read(mut room) else {
+                if ports.open[i].tap.moved() { ports.ask(.Follow, ports.open[i].id, "", .None, Vec.new_linear<Tap>()) }
+                return
+            }
             if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
@@ -258,7 +300,7 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Vec<Port>, mut buffer: std.
 
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
-    mut d: Desk, mut n: vein.Node, mut udp: Udp, mut ports: Vec<Port>, mut poll: std.sys.Poller, mut out: vein.Outbox,
+    mut d: Desk, mut n: vein.Node, mut udp: Udp, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } {
     // First, so that no member hears of a revision a crash could take back.
     for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
@@ -267,7 +309,7 @@ priv fn act(
     }
     udp.flush()
     for f in out.deliveries {
-        for i in 0..ports.len_linear() { if ports[i].net == f.net { let _ = ports[i].tap.write(out.frame(f)) } }
+        for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
     }
     for e in out.events {
         match e {
@@ -279,7 +321,7 @@ priv fn act(
             }
             .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
-                raise_all(mut d, n, mut ports, mut poll)
+                raise_all(mut d, n, mut ports, false)
                 store_joined(d, n, id)
             }
             .NetworkDown(id) => {
@@ -321,25 +363,23 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 
 /// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
 /// interface depends on beside its own network: the others, the roots and the peers.
-priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
-    needs { Native } {
+priv fn mend(mut d: Desk, n: vein.Node, mut ports: Ports, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
-    raise_all(mut d, n, mut ports, mut poll)
+    raise_all(mut d, n, mut ports, true)
 }
 
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never
 /// rests again, and make it anew soon.
-priv fn check_tap(net: u32, mut d: Desk, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
-    needs { Native } {
-    for i in 0..ports.len_linear() {
-        if ports[i].net != net { continue }
-        if ports[i].tap.alive() { return }
-        let id = ports[i].id
+priv fn check_tap(net: u32, mut d: Desk, mut ports: Ports, mut poll: std.sys.Poller) needs { Native } {
+    for i in 0..ports.open.len_linear() {
+        if ports.open[i].net != net { continue }
+        if ports.open[i].tap.alive() { return }
+        let id = ports.open[i].id
+        if ports.fit_at(id) is .Some(k) { ports.fits[k].broken = true }
         lower(id, mut ports, mut poll)
         if link_at(d.links, id) is .Some(l) { d.links[l].device = "" }
         note_problem(mut d, id, "it was deleted")
-        d.next_mend = now + vein.SECOND
         return
     }
 }
@@ -369,49 +409,30 @@ priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clo
     list
 }
 
-/// Gives every network that is up its interface, set up as it should be now. One network can depend on another, since
-/// two may want the same range.
-priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
+/// Has every network that is up get its interface, set up as it should be now. One network can depend on another,
+/// since two may want the same range. `again` also tries what failed before.
+priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Ports, again: bool) needs { Native } {
     let around: Vec<vein.Endpoint> = if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] }
-    for s in all_setups(d.links, d.permits, n, d.needed, around) { raise(mut d, n, s.0, s.1, mut ports, mut poll) }
+    for s in all_setups(d.links, d.permits, n, d.needed, around) { raise(d, n, s.0, s.1, mut ports, again) }
 }
 
-/// Creates or updates the interface of network `id`.
-priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports: Vec<Port>, mut poll: std.sys.Poller)
-    needs { Native } {
+/// Asks the fitter to create or update the interface of network `id`, unless it is as it should be.
+priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports: Ports, again: bool) needs { Native } {
     let .Some(l) = link_at(d.links, id) else { return }
-    let name = d.links[l].name.clone()
-    let at: Option<u64> = .None
-    for i in 0..ports.len_linear() { if ports[i].id == id { at = .Some(i) } }
-    if at is .Some(i) && ports[i].ready && ports[i].setup == setup { return }
+    let at = ports.fit_at(id)
+    if at is .Some(i) && !ports.fits[i].needs_work(setup, again) { return }
     for w in n.network_infos() {
         if w.id != id { continue }
-        let .Some(c) = n.config(w.number) else { return }
         // A repeat that only refreshes host routes is no news.
-        let news = if at is .Some(i) { !same_link(ports[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
-        try {
-            if at is .None {
-                let tap = Tap.open(name)?
-                let watched = try tap.watch(mut poll, std.sys.Token { raw: TOKEN_TAP + w.number.to_u64() })
-                if watched is .Err(e) {
-                    Tap.close(move tap)
-                    note_problem(mut d, id, "cannot watch it: ${e.kind}")
-                    return
-                }
-                d.links[l].device = tap.name()
-                ports.push_linear(Port { net: w.number, id, tap: move tap, setup: setup.clone(), ready: false })
-                at = .Some(ports.len_linear() - 1)
-            }
-            if at is .Some(i) { ports[i].ready = false }
-            let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
-            ports[at ?? 0].tap.configure(LinkConfig {
-                mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
-                routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(),
-            })?
-            note_problem(mut d, id, "")
-            if news { log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}${if setup.withheld { ": $WITHHELD" } else { "" }}") }
-            if at is .Some(i) { ports[i].setup = setup.clone(); ports[i].ready = true }
-        } catch { e => note_problem(mut d, id, e.message()) }
+        let news = if at is .Some(i) { ports.fits[i].news || !same_link(ports.fits[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
+        let fit = Fit { id, net: w.number, stage: .Working, setup: setup.clone(), news }
+        if at is .Some(i) { ports.fits[i] = move fit } else { ports.fits.push(move fit) }
+        let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
+        let config = LinkConfig {
+            mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
+            routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(),
+        }
+        ports.ask(.Raise, id, d.links[l].name, .Some(move config), Vec.new_linear<Tap>())
         return
     }
 }
@@ -419,17 +440,103 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut p
 /// Whether two setups differ at most in the addresses to keep outside.
 priv fn same_link(a: LinkSetup, b: LinkSetup) -> bool { a == LinkSetup { outside: a.outside.clone(), ..b.clone() } }
 
-priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
-    for i in 0..ports.len_linear() {
-        if ports[i].id != id { continue }
-        ports[i].tap.unwatch(mut poll)
-        let gone = ports.try_remove(i)
+/// Has the fitter take the interface of network `id` away. No frame goes through it from now on.
+priv fn lower(id: vein.NetId, mut ports: Ports, mut poll: std.sys.Poller) needs { Native } {
+    let .Some(k) = ports.fit_at(id) else { return }
+    if ports.fits[k].stage is .Leaving { return }
+    let taps = Vec.new_linear<Tap>()
+    for i in 0..ports.open.len_linear() {
+        if ports.open[i].id != id { continue }
+        ports.open[i].tap.unwatch(mut poll)
+        let gone = ports.open.try_remove(i)
         if move gone is .Some(p) {
             let Port { tap, .. } = move p
-            Tap.close(move tap)
+            taps.push_linear(move tap)
         }
-        return
+        break
     }
+    // It is on its way. The fitter could take it away now, but its packet end would come here all the same.
+    if taps.len_linear() == 0 && ports.fits[k].stage is .Working { ports.fits[k].unwanted = true; close_taps(move taps); return }
+    ports.fits[k].stage = .Leaving
+    ports.ask(.Lower, id, "", .None, move taps)
+}
+
+/// Takes in what the fitter has finished.
+priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut ports: Ports, mut poll: std.sys.Poller, now: u64)
+    needs { Native } {
+    while true {
+        let next = done.try_recv()
+        if move next is .Ok(answer) {
+            let Done { what, id, tap, problem } = move answer
+            ports.answered += 1
+            let .Some(k) = ports.fit_at(id) else { close_taps(move tap); continue }
+            if what is .Lower {
+                close_taps(move tap)
+                let broken = ports.fits[k].broken
+                let _ = try ports.fits.swap_remove(k)
+                // It may have been joined again meanwhile. One that disappeared gets a moment.
+                d.next_mend = if broken { now + vein.SECOND } else { 0 }
+                continue
+            }
+            let came = tap.len_linear() > 0
+            // It was left while the fitter set it up again: the answer to .Lower follows.
+            if ports.fits[k].stage is .Leaving { close_taps(move tap); continue }
+            let trouble = take_in(id, ports.fits[k].net, move tap, mut ports, mut poll)
+            if trouble.is_empty() { trouble = move problem }
+            if ports.fits[k].unwanted {
+                ports.fits[k].stage = .Failed
+                lower(id, mut ports, mut poll)
+                continue
+            }
+            if link_at(d.links, id) is .Some(l) && came { d.links[l].device = ports.device(id) }
+            ports.fits[k].stage = if trouble.is_empty() { .Ready } else { .Failed }
+            note_problem(mut d, id, trouble)
+            if trouble.is_empty() && ports.fits[k].news { log_up(d, n, id, ports.fits[k].setup); ports.fits[k].news = false }
+            // What it should be may have changed since the fitter was asked.
+            raise_all(mut d, n, mut ports, false)
+        } else { return }
+    }
+}
+
+/// Puts the packet end of a new interface to work. Returns what is wrong, or nothing.
+priv fn take_in(id: vein.NetId, net: u32, move taps: Vec<Tap>, mut ports: Ports, mut poll: std.sys.Poller) -> str needs { Native } {
+    let problem: str = ""
+    while taps.len_linear() > 0 {
+        let first = taps.try_remove(0)
+        if move first is .Some(tap) {
+            let watched = try tap.watch(mut poll, std.sys.Token { raw: TOKEN_TAP + net.to_u64() })
+            if watched is .Err(e) { problem = "cannot watch it: ${e.kind}" }
+            ports.open.push_linear(Port { net, id, tap: move tap })
+        }
+    }
+    close_taps(move taps)
+    problem
+}
+
+priv fn log_up(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup) needs { std.sys.Stdio } {
+    let .Some(l) = link_at(d.links, id) else { return }
+    for w in n.network_infos() {
+        if w.id != id { continue }
+        let .Some(c) = n.config(w.number) else { return }
+        log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}${if setup.withheld { ": $WITHHELD" } else { "" }}")
+    }
+}
+
+/// Where the state of network `id` is in the list.
+priv fn Ports.fit_at(p: Ports, id: vein.NetId) -> Option<u64> { p.fits.find_index({ f => f.id == id }) }
+
+/// Whether an interface is on its way out.
+priv fn Ports.leaving(p: Ports) -> bool { p.fits.any({ f => f.stage is .Leaving || f.unwanted }) }
+
+/// What the system calls the interface of network `id`.
+priv fn Ports.device(p: Ports, id: vein.NetId) -> str {
+    for i in 0..p.open.len_linear() { if p.open[i].id == id { return p.open[i].tap.name() } }
+    ""
+}
+
+priv fn Ports.ask(mut p: Ports, what: Task, id: vein.NetId, name: str, move config: Option<LinkConfig>, move tap: Vec<Tap>) needs { Native } {
+    if what != .Follow { p.asked += 1 }
+    give_job(p.jobs, Job { what, id, name: name.clone(), config: move config, tap: move tap })
 }
 
 /// The two sockets of a node: UDP for peers, and TCP on the same port for programs on this machine.
@@ -458,11 +565,16 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
     }
 }
 
-priv fn close_ports(move ports: Vec<Port>) needs { Native } {
-    Vec.drain_with(move ports) { move p =>
-        let Port { tap, .. } = move p
-        Tap.close(move tap)
+/// Gives every interface back to the fitter, which removes them.
+priv fn close_ports(move p: Ports) needs { Native } {
+    let Ports { open, jobs, .. } = move p
+    Vec.drain_with(move open) { move o =>
+        let Port { id, tap, .. } = move o
+        let taps = Vec.new_linear<Tap>()
+        taps.push_linear(move tap)
+        give_job(jobs, Job { what: .Lower, id, name: "", config: .None, tap: move taps })
     }
+    std.sync.Sink.release(move jobs)
 }
 
 priv fn close_signals(move w: std.sys.SignalWatcher) needs { std.sys.Signals } {
@@ -496,6 +608,9 @@ priv linear struct Client {
     sent: u64
     /// It may still be sending.
     cut_short: bool
+    /// Its request changed an interface, and it hears so when that is done: after this many answers of the fitter.
+    /// Until then the poller does not watch it.
+    held: Option<u64>
     /// When it has to be done with its stage. Bytes that trickle in do not move this.
     until: u64
 }
@@ -545,7 +660,7 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
         )) is .Ok {
             clients.push_linear(Client {
                 fd: move fd, stage: .Asking, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
-                outbox: std.bytes.Bytes.new(), sent: 0, cut_short: false, until: std.sys.Clock.now() + ASK_TIME,
+                outbox: std.bytes.Bytes.new(), sent: 0, cut_short: false, held: .None, until: std.sys.Clock.now() + ASK_TIME,
             })
         } else { std.sys.Net.close_quiet(move fd) }
     }
@@ -593,12 +708,43 @@ priv fn hear_client(raw: i32, token: str, mut clients: Vec<Client>, mut d: Desk,
     }
 }
 
+/// Whether the request of `c` was to leave a network.
+priv fn is_leaver(c: Client) -> bool { c.head is .Some(h) && h.method == "DELETE" && h.path.starts_with("/network/") }
+
+/// Keeps the answer of the client with descriptor `raw` for later, if its request gave the fitter work: `busy`. A
+/// script may count on the interface when the command returns.
+priv fn hold_client(raw: i32, ports: Ports, busy: bool, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    for i in 0..clients.len_linear() {
+        if raw_of(clients[i]) != raw || !(clients[i].stage is .Answering) || clients[i].sent > 0 { continue }
+        // One that leaves a network whose interface is only just coming has to wait for it to come and go.
+        if !busy && !(is_leaver(clients[i]) && ports.leaving()) { continue }
+        // It may hang up now, which would wake us again and again.
+        if (try std.sys.Poll.deregister(mut poll, raw)) is .Ok { clients[i].held = .Some(ports.asked) }
+    }
+}
+
+/// Answers everyone who waited for what the fitter has done now.
+priv fn answer_held(ports: Ports, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let ready: Vec<i32> = []
+    for i in 0..clients.len_linear() {
+        let .Some(turn) = clients[i].held else { continue }
+        if ports.answered < turn || (is_leaver(clients[i]) && ports.leaving()) { continue }
+        clients[i].held = .None
+        let raw = raw_of(clients[i])
+        // If this fails, answering fails too, and drops the client.
+        let _ = try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Readable))
+        ready.push(raw)
+    }
+    for raw in ready { answer_client(raw, mut clients, mut poll) }
+}
+
 /// Sends the client what it still has to get. One that does not read keeps its answer and stops nobody.
 priv fn answer_client(raw: i32, mut clients: Vec<Client>, mut poll: std.sys.Poller)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let token = std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }
     for i in 0..clients.len_linear() {
         if raw_of(clients[i]) != raw { continue }
+        if clients[i].held is .Some(_) { return }
         if !(clients[i].stage is .Answering) {
             if clients[i].until == 0 { drop_at(i, mut clients, mut poll) }
             return

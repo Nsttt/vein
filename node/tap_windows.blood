@@ -75,6 +75,8 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn pause(ms: u32) = "Sleep";
     @target(os: "windows")
+    fn system_directory(@ptr mut path: [u16], room: u32) -> u32 = "GetSystemDirectoryW";
+    @target(os: "windows")
     fn create_event(security: Option<WinAt>, manual: i32, initial: i32, name: Option<WinAt>) -> u64 = "CreateEventW";
     @target(os: "windows")
     fn set_event(event: u64) -> i32 = "SetEvent";
@@ -281,14 +283,13 @@ priv const IOCTL_GET_MAC: u32 = 0x22_0004
 priv const IOCTL_SET_MEDIA: u32 = 0x22_0018
 priv const IOCTL_PRIORITY: u32 = 0x22_002c
 
-/// One adapter. `device` is 0 until [[WindowsTap.configure]] has made and opened it: its MAC must be known first.
+/// One open adapter. `device` is 0 while it is not open.
 pub linear struct WindowsTap {
     priv name: str
     priv bell: std.os.Fd
     priv bell_socket: u64
     priv wait: u64
     priv device: u64
-    priv mac: [u8; 6]
     priv memory: u64
     /// Frames taken from the driver that the node has not used yet.
     priv queue: FairQueue
@@ -300,7 +301,6 @@ pub linear struct WindowsTap {
     priv busy: Vec<bool>
     /// The driver gave up on us: the adapter is disabled or gone.
     priv dead: bool
-    priv system: WindowsLink
 }
 
 /// Runs on a thread of the Windows thread pool when a frame waits. See the top of this file.
@@ -330,10 +330,9 @@ priv fn link_error(what: str, code: u32) -> TapError needs { WinSys } {
     .Link { command: what.clone(), reason: windows_message(code) }
 }
 
-/// Only checks that an adapter could be made. [[WindowsTap.configure]] makes it.
-pub fn WindowsTap.open(name: str) -> WindowsTap needs { std.sys.Net, WinSys } fails { TapError } {
+/// Opens the adapter called `name`, which has the GUID `guid` and the address `mac`, and starts reading.
+pub fn WindowsTap.open(name: str, guid: str, mac: vein.Mac) -> WindowsTap needs { std.sys.Net, WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
-    check_name(name)?
     let bell = try { new_bell()? } catch { e => fail TapError.Link { command: "open a loopback socket", reason: e.kind.message() } }
     let socket: u64 = std.os.with_win32_socket(bell.borrow(), { s => s }) ?? 0
     // Keeps the function in the program: only its C name is used below.
@@ -344,10 +343,13 @@ pub fn WindowsTap.open(name: str) -> WindowsTap needs { std.sys.Net, WinSys } fa
         std.sys.Net.close_quiet(move bell)
         fail move e
     }
-    WindowsTap {
-        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, mac: [0; 6], memory: 0, queue: FairQueue.new(), next_read: 0,
-        next_write: 0, events: [], busy: Vec.filled(READS + WRITES, false), dead: false, system: WindowsLink.new(name),
+    let t = WindowsTap {
+        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, memory: 0, queue: FairQueue.new(), next_read: 0,
+        next_write: 0, events: [], busy: Vec.filled(READS + WRITES, false), dead: false,
     }
+    let made = try { attach_adapter(mut t, guid, mac)? }
+    if made is .Err(e) { WindowsTap.close(move t); fail e }
+    move t
 }
 
 /// A loopback socket that talks to itself: connected, it takes nothing from anybody else.
@@ -455,20 +457,8 @@ pub fn WindowsTap.unwatch(mut t: WindowsTap, mut poll: std.sys.Poller) needs { s
     let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(t.bell).raw_fd())
 }
 
-/// Makes the adapter if there is none, and gives it everything in `c`. The driver cannot do more than 1500 bytes, so
-/// a larger MTU is cut to that.
-pub fn WindowsTap.configure(mut t: WindowsTap, c: LinkConfig) needs { Native } fails { TapError } {
+priv fn attach_adapter(mut t: WindowsTap, guid: str, mac: vein.Mac) needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
-    if c.mtu < 1280 || c.mtu > 65521 { fail TapError.BadMtu { mtu: c.mtu } }
-    if t.device != 0 && t.mac != c.mac.b { t.detach() }
-    if t.device == 0 { attach_adapter(mut t, c.mac)? }
-    t.system.apply(c)?
-}
-
-/// Opens the adapter with the address `mac` and starts reading.
-priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails { TapError } {
-    if !(std.os.target() is .Windows) { fail .Unsupported }
-    let guid = ready_adapter(t.name, mac)?
     let path = wide("\\\\.\\Global\\$guid.tap")
     let device: u64 = 0
     // The driver makes this name a moment after the adapter has started.
@@ -491,7 +481,6 @@ priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails 
     }
     t.device = device
     t.memory = memory
-    t.mac = mac.b
     t.dead = false
     t.next_read = 0
     t.next_write = 0
@@ -527,7 +516,6 @@ priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails 
         fail move e
     }
     arm(t)
-    t.system.attached(guid)
 }
 
 /// Closes the device and gives its memory back. The adapter stays.
@@ -561,15 +549,10 @@ priv fn WindowsTap.detach(mut t: WindowsTap) needs { WinSys } {
     t.queue.clear()
 }
 
-/// Closes and removes the adapter, and everything that was set for it.
-pub fn WindowsTap.close(move t: WindowsTap) needs { Native } {
-    let made = t.device != 0
+/// Closes the adapter. It stays until [[WindowsSetup.close]].
+pub fn WindowsTap.close(move t: WindowsTap) needs { std.sys.Net, WinSys } {
     if std.os.target() is .Windows { t.detach() }
-    let WindowsTap { name, bell, wait, system, .. } = move t
-    WindowsLink.close(move system)
-    if std.os.target() is .Windows {
-        if made { remove_adapter(name, false) }
-        WinSys.close_wait(wait)
-    }
+    let WindowsTap { bell, wait, .. } = move t
+    if std.os.target() is .Windows { WinSys.close_wait(wait) }
     std.sys.Net.close_quiet(move bell)
 }

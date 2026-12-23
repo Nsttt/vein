@@ -1,0 +1,73 @@
+/// The thread that sets up interfaces, and what the node remembers about each.
+namespace veind
+
+priv fn some_setup(mtu: u16) -> LinkSetup { LinkSetup { mtu, v4: 0x0a4d_0002, v4_prefix: 24, routes: [], dns: .None, outside: [], withheld: false } }
+
+priv fn some_fit(stage: FitStage) -> Fit {
+    Fit { id: vein.NetId { controller: vein.Addr { b: [1; 10] }, number: 0 }, net: 0, stage, setup: some_setup(1320) }
+}
+
+test "the fitter is asked again only for a reason, and never while it is busy" {
+    let same = some_setup(1320)
+    let other = some_setup(1280)
+    for again in [false, true] {
+        assert !some_fit(.Working).needs_work(other, again) && !some_fit(.Leaving).needs_work(other, again)
+        assert !some_fit(.Ready).needs_work(same, again) && some_fit(.Ready).needs_work(other, again)
+        assert some_fit(.Failed).needs_work(other, again)
+        assert some_fit(.Failed).needs_work(same, again) == again
+    }
+    let f = some_fit(.Ready)
+    f.stale = true
+    assert f.needs_work(same, false)
+}
+
+/// Waits for the next answer, and returns what it was for, for whom, and whether there was a problem.
+priv fn next_answer(done: std.sync.Channel<Done>) -> Option<(Task, vein.NetId, bool)> needs { Fitting } {
+    let got = done.recv_timeout(20 * vein.SECOND)
+    if move got is .Ok(d) {
+        let seen = (d.what, d.id, !d.problem.is_empty())
+        drop_done(move d)
+        return .Some(seen)
+    }
+    .None
+}
+
+priv fn ask_for(jobs: std.sync.Sink<Job>, what: Task, number: u16, name: str) needs { Fitting } {
+    let id = vein.NetId { controller: vein.Addr { b: [1; 10] }, number }
+    let config = LinkConfig { mac: vein.Mac { b: [2, 0, 0, 0, 0, 1] }, mtu: 1320, v4: .None, v6: [0xfd; 16], routes: [], underlay: [], dns: .None }
+    give_job(jobs, Job { what, id, name: name.clone(), config: .Some(move config), tap: Vec.new_linear<Tap>() })
+}
+
+test "the fitter does its jobs in order on a thread of its own, answers each, and ends when nobody can ask any more" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut poll) }
+        let bell = poll.waker(std.sys.Token { raw: 9 })?
+        let jobs = std.sync.Channel.unbounded<Job>()
+        let done = std.sync.Channel.unbounded<Done>()
+        let answers: Vec<Option<(Task, vein.NetId, bool)>> = scope {
+            let fitter = fork { fit_loop(jobs, done, bell) }
+            let sink = jobs.sink()
+            // No system takes this name, so nothing is made here.
+            ask_for(sink, .Raise, 1, "bad name")
+            ask_for(sink, .Follow, 1, "")
+            ask_for(sink, .Lower, 1, "")
+            ask_for(sink, .Raise, 2, "bad name")
+            let seen = [next_answer(done), next_answer(done), next_answer(done)]
+            std.sync.Sink.release(move sink)
+            jobs.close()
+            std.tasks.Task.join_ok(move fitter)
+            seen
+        }
+        let owner = vein.Addr { b: [1; 10] }
+        assert answers[0] == .Some((.Raise, vein.NetId { controller: owner, number: 1 }, true))
+        assert answers[1] == .Some((.Lower, vein.NetId { controller: owner, number: 1 }, false))
+        assert answers[2] == .Some((.Raise, vein.NetId { controller: owner, number: 2 }, true))
+        let events: Vec<std.sys.PollEvent> = []
+        let _ = try std.sys.Poll.wait(mut poll, mut events, .Some(0))
+        std.sys.Waker.release(move bell)
+        std.sync.Channel.close_drain(move jobs) { move j => drop_job(move j) }
+        std.sync.Channel.close_drain(move done) { move d => drop_done(move d) }
+        assert events.len() == 1 && events[0].token.raw == 9
+    }
+}

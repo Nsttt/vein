@@ -3,8 +3,8 @@ namespace veind
 /// A port with nothing open behind it.
 priv fn idle_tap(room: u64) -> MacTap {
     MacTap {
-        number: FIRST_PAIR, link: 0, claim: -1, bpf: -1, ndrv: -1, news: -1, bell_out: -1, bell_in: -1, rung: false,
-        inbox: Vec.zeroed_u8(room), filled: 0, at: 0, mac: .None, routes: [], hosts: [], underlay: [], dns: .None,
+        number: FIRST_PAIR, bpf: -1, ndrv: -1, news: -1, bell_out: -1, bell_in: -1, rung: false, inbox: Vec.zeroed_u8(room),
+        filled: 0, at: 0, moved: false,
     }
 }
 

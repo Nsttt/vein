@@ -1,0 +1,181 @@
+/// The thread that sets up interfaces, so that the one that moves packets never waits for it.
+///
+/// Making an adapter on Windows takes a second or two, and a command on Linux or macOS takes as long as it likes:
+/// `resolvectl` waits 25 seconds for a systemd-resolved that does not start. So the node only sends a [[Job]] and goes
+/// on. The fitter does one job after the other, in order, and rings the poller when a [[Done]] waits.
+///
+/// Each network with an interface, or on the way to one, has one [[Fit]]. There is at most one job for it at a time:
+///
+///     Working -> Ready | Failed        the answer to .Raise
+///     Ready | Failed -> Working        its setup changed, or it is time to try again
+///     any of them -> Leaving -> gone   the answer to .Lower
+///
+/// The packet end of the interface travels with the messages. It belongs to the node from the first .Raise until
+/// .Lower, so frames keep moving while the fitter changes addresses or routes.
+namespace veind
+
+/// What the fitter can do.
+@derive(Copy, Eq)
+pub enum Task {
+    /// Make the interface if there is none, and set it up.
+    Raise
+    /// The machine's own network changed: put the way around the tunnel right. Has no answer.
+    Follow
+    /// Take the interface away.
+    Lower
+}
+
+/// One thing to do for network `id`.
+pub linear struct Job {
+    pub what: Task
+    pub id: vein.NetId
+    /// For .Raise.
+    pub name: str
+    pub config: Option<LinkConfig>
+    /// For .Lower: the packet end, if the node has it.
+    pub tap: Vec<Tap>
+}
+
+/// The answer to one .Raise or .Lower.
+pub linear struct Done {
+    pub what: Task
+    pub id: vein.NetId
+    /// The packet end, if this .Raise has made the interface.
+    pub tap: Vec<Tap>
+    /// Why it is not set up, or empty.
+    pub problem: str
+}
+
+/// An interface the fitter looks after.
+priv linear struct Fitted {
+    id: vein.NetId
+    setup: TapSetup
+}
+
+priv fn close_taps(move taps: Vec<Tap>) needs { Fitting } { Vec.drain_with(move taps) { move t => Tap.close(move t) } }
+
+/// Does jobs until `jobs` is closed and empty, then removes every interface that is left.
+pub fn fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: std.sys.Waker) needs { Fitting } {
+    let all = Vec.new_linear<Fitted>()
+    while true {
+        let next = try jobs.recv()
+        if move next is .Ok(job) {
+            let Job { what, id, name, config, tap } = move job
+            let at: Option<u64> = .None
+            for i in 0..all.len_linear() { if all[i].id == id { at = .Some(i) } }
+            match what {
+                .Raise => {
+                    close_taps(move tap)
+                    let answer = Done { what, id, tap: Vec.new_linear<Tap>(), problem: "" }
+                    let worked = try {
+                        let .Some(c) = config else { fail TapError.Unsupported }
+                        if at is .None {
+                            let TapEnds { tap, setup } = open_tap(name, c.mac)?
+                            answer.tap.push_linear(move tap)
+                            all.push_linear(Fitted { id, setup: move setup })
+                            at = .Some(all.len_linear() - 1)
+                        }
+                        all[at ?? 0].setup.configure(c)?
+                    }
+                    if worked is .Err(e) { answer.problem = e.message() }
+                    answer_job(done, bell, move answer)
+                }
+                .Follow => {
+                    close_taps(move tap)
+                    if at is .Some(i) { all[i].setup.follow() }
+                }
+                .Lower => {
+                    close_taps(move tap)
+                    if at is .Some(i) { take_down(mut all, i) }
+                    answer_job(done, bell, Done { what, id, tap: Vec.new_linear<Tap>(), problem: "" })
+                }
+            }
+        } else { break }
+    }
+    // Interfaces that were made after the node had stopped to listen.
+    drain_done(done)
+    Vec.drain_with(move all) { move f =>
+        let Fitted { setup, .. } = move f
+        TapSetup.close(move setup)
+    }
+}
+
+priv fn answer_job(done: std.sync.Channel<Done>, bell: std.sys.Waker, move d: Done) needs { Fitting } {
+    let sent = done.send(move d)
+    if move sent is .Err(e) {
+        match move e { .Full { item } => drop_done(move item), .Closed { item } => drop_done(move item) }
+    }
+    bell.wake()
+}
+
+priv fn drop_done(move d: Done) needs { Fitting } {
+    let Done { tap, .. } = move d
+    close_taps(move tap)
+}
+
+/// Gives the fitter a job. It has no limit on how many wait, and only stops after the node has.
+pub fn give_job(jobs: std.sync.Sink<Job>, move j: Job) needs { Fitting } {
+    let sent = jobs.send(move j)
+    if move sent is .Err(e) {
+        match move e { .Full { item } => drop_job(move item), .Closed { item } => drop_job(move item) }
+    }
+}
+
+priv fn drop_job(move j: Job) needs { Fitting } {
+    let Job { tap, .. } = move j
+    close_taps(move tap)
+}
+
+priv fn take_down(mut all: Vec<Fitted>, i: u64) needs { Fitting } {
+    let gone = all.try_remove(i)
+    if move gone is .Some(f) {
+        let Fitted { setup, .. } = move f
+        TapSetup.close(move setup)
+    }
+}
+
+priv fn drain_done(done: std.sync.Channel<Done>) needs { Fitting } {
+    while true {
+        let next = done.try_recv()
+        if move next is .Ok(d) { drop_done(move d) } else { return }
+    }
+}
+
+/// How far the interface of a network is.
+@derive(Copy, Eq, Show)
+pub enum FitStage {
+    /// The fitter is busy with it. Until the first time that ends well there is no interface.
+    Working
+    Ready
+    /// The last try did not work. The interface may be there, half set up.
+    Failed
+    /// The fitter is taking it away.
+    Leaving
+}
+
+/// The interface of one network, as the node sees it.
+pub struct Fit {
+    pub id: vein.NetId
+    /// The network's number in the node.
+    pub net: u32
+    pub stage: FitStage
+    /// What the fitter was last asked for.
+    pub setup: LinkSetup
+    /// `setup` may need doing again, though it is the same.
+    pub stale: bool = false
+    /// The network was left before the interface was there. It goes as soon as it comes.
+    pub unwanted: bool = false
+    /// It disappeared by itself, so making it again at once may be useless.
+    pub broken: bool = false
+    /// The user should hear when it is up.
+    pub news: bool = true
+}
+
+/// Whether the fitter should be asked for `setup` now. `again` also tries what failed before.
+pub fn Fit.needs_work(f: Fit, setup: LinkSetup, again: bool) -> bool {
+    match f.stage {
+        .Working | .Leaving => false
+        .Ready => f.stale || f.setup != setup
+        .Failed => again || f.stale || f.setup != setup
+    }
+}

@@ -3,7 +3,11 @@
 namespace veind
 
 /// Everything a node needs from the system it runs on.
-pub bundle Native = { std.sys.Host, std.os.Libc, TapSys, UdpSys, MacSys, WinSys }
+pub bundle Native = { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, TapSys, UdpSys, MacSys, WinSys }
+
+/// What setting up an interface needs: a part of [[Native]] that is safe on a second thread. Reading the environment is
+/// not.
+pub bundle Fitting = { std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.os.Libc, TapSys, MacSys, WinSys }
 
 /// How an interface should be set up. Applying the same one twice changes nothing.
 pub struct LinkConfig {
@@ -74,36 +78,65 @@ priv fn check_name(name: str) fails { TapError } {
     if !ok { fail TapError.BadName { name: name.clone() } }
 }
 
-/// An open interface. It goes away when this closes. Exactly one of the lists has one entry: a list, because
-/// Blood can change what is inside one in place and cannot do that for an enum.
+/// The end of an interface that moves frames. Nothing here waits. Exactly one of the lists has one entry: a list,
+/// because Blood can change what is inside one in place and cannot do that for an enum.
 pub linear struct Tap {
     priv linux: Vec<LinuxTap>
     priv mac: Vec<MacTap>
     priv windows: Vec<WindowsTap>
 }
 
-/// Creates the interface. `name` is what we would like to call it, and [[Tap.name]] is what the system made of it.
-/// It is down and has no address until [[Tap.configure]].
-pub fn Tap.open(name: str) -> Tap needs { Native } fails { TapError } {
-    let linux = Vec.new_linear<LinuxTap>()
-    let mac = Vec.new_linear<MacTap>()
-    let windows = Vec.new_linear<WindowsTap>()
+/// The end that names, addresses and routes. It runs other programs and waits for them, so it belongs to a thread
+/// that moves no packets: see [[fit_loop]].
+pub linear struct TapSetup {
+    priv linux: Vec<LinuxSetup>
+    priv mac: Vec<MacSetup>
+    priv windows: Vec<WindowsSetup>
+}
+
+/// Both ends of one interface.
+pub linear struct TapEnds {
+    pub tap: Tap
+    pub setup: TapSetup
+}
+
+/// Closes both ends in the right order.
+pub fn TapEnds.close(move e: TapEnds) needs { Fitting } {
+    let TapEnds { tap, setup } = move e
+    Tap.close(move tap)
+    TapSetup.close(move setup)
+}
+
+/// Creates the interface, which can take seconds. `name` is what we would like to call it, and [[Tap.name]] is what
+/// the system made of it. It is down and has no address until [[TapSetup.configure]].
+pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds needs { Fitting } fails { TapError } {
+    let t = Tap { linux: Vec.new_linear<LinuxTap>(), mac: Vec.new_linear<MacTap>(), windows: Vec.new_linear<WindowsTap>() }
+    let s = TapSetup { linux: Vec.new_linear<LinuxSetup>(), mac: Vec.new_linear<MacSetup>(), windows: Vec.new_linear<WindowsSetup>() }
     let made = try {
         match std.os.target() {
-            .Linux => linux.push_linear(LinuxTap.open(name)?)
-            .MacOs => mac.push_linear(MacTap.open(name)?)
-            .Windows => windows.push_linear(WindowsTap.open(name)?)
+            .Linux => {
+                t.linux.push_linear(LinuxTap.open(name)?)
+                s.linux.push_linear(LinuxSetup.new(name))
+            }
+            .MacOs => {
+                s.mac.push_linear(MacSetup.open(name)?)
+                t.mac.push_linear(MacTap.open(s.mac[0].pair())?)
+            }
+            .Windows => {
+                s.windows.push_linear(WindowsSetup.open(name, mac)?)
+                t.windows.push_linear(WindowsTap.open(name, s.windows[0].guid(), mac)?)
+                s.windows[0].in_use()
+            }
             .Wasm => fail TapError.Unsupported
         }
     }
-    let t = Tap { linux: move linux, mac: move mac, windows: move windows }
-    if made is .Err(e) { Tap.close(move t); fail e }
-    move t
+    if made is .Err(e) { Tap.close(move t); TapSetup.close(move s); fail e }
+    TapEnds { tap: move t, setup: move s }
 }
 
-/// Removes what a node that was killed left behind. Call it once at the start, before the first [[Tap.open]]. Only
+/// Removes what a node that was killed left behind. Call it once at the start, before the first [[open_tap]]. Only
 /// macOS needs it: the others remove an interface with the process that opened it.
-pub fn Tap.sweep() needs { Native } { if std.os.target() is .MacOs { MacTap.sweep() } }
+pub fn Tap.sweep() needs { Fitting } { if std.os.target() is .MacOs { MacTap.sweep() } }
 
 /// What the system calls the interface.
 pub fn Tap.name(t: Tap) -> str {
@@ -117,7 +150,7 @@ pub fn Tap.name(t: Tap) -> str {
 
 /// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. Never waits. Give `buf` the
 /// MTU plus 18 bytes (Ethernet header and a VLAN tag).
-pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Native } {
+pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Fitting } {
     match std.os.target() {
         .Linux => t.linux[0].read(mut buf)
         .MacOs => t.mac[0].read(mut buf)
@@ -127,7 +160,7 @@ pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Native } {
 }
 
 /// Hands one frame to the system. False when it refused.
-pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Native } {
+pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Fitting } {
     match std.os.target() {
         .Linux => t.linux[0].write(frame)
         .MacOs => t.mac[0].write(frame)
@@ -137,7 +170,7 @@ pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Native } {
 }
 
 /// Whether the interface still exists. A deleted one looks idle to `read`.
-pub fn Tap.alive(t: Tap) -> bool needs { Native } {
+pub fn Tap.alive(t: Tap) -> bool needs { Fitting } {
     match std.os.target() {
         .Linux => t.linux[0].alive()
         .MacOs => t.mac[0].alive()
@@ -147,7 +180,7 @@ pub fn Tap.alive(t: Tap) -> bool needs { Native } {
 }
 
 /// Has `poll` report `token` when a frame is ready.
-pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) needs { Native } fails { std.sys.IoError } {
+pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) needs { std.sys.Poll } fails { std.sys.IoError } {
     match std.os.target() {
         .Linux => t.linux[0].watch(mut poll, token)?
         .MacOs => t.mac[0].watch(mut poll, token)?
@@ -157,7 +190,7 @@ pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) nee
 }
 
 /// Stops the reports of [[Tap.watch]].
-pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { Native } {
+pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { std.sys.Poll } {
     match std.os.target() {
         .Linux => t.linux[0].unwatch(mut poll)
         .MacOs => t.mac[0].unwatch(mut poll)
@@ -166,20 +199,36 @@ pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { Native } {
     }
 }
 
-/// Sets everything in `c` and brings the interface up. Safe to repeat: what an earlier call set and this one does
-/// not name is removed.
-pub fn Tap.configure(mut t: Tap, c: LinkConfig) needs { Native } fails { TapError } {
-    match std.os.target() {
-        .Linux => t.linux[0].configure(c)?
-        .MacOs => t.mac[0].configure(c)?
-        .Windows => t.windows[0].configure(c)?
-        .Wasm => ()
-    }
-}
+/// Whether the machine's own network changed since the last call, so that [[TapSetup.follow]] has something to do.
+/// Only macOS tells us; elsewhere the node looks from time to time.
+pub fn Tap.moved(mut t: Tap) -> bool { if std.os.target() is .MacOs { t.mac[0].moved() } else { false } }
 
-pub fn Tap.close(move t: Tap) needs { Native } {
+/// Closes this end. Do it before [[TapSetup.close]]: on Windows an open adapter cannot be removed.
+pub fn Tap.close(move t: Tap) needs { Fitting } {
     let Tap { linux, mac, windows } = move t
     Vec.drain_with(move linux) { move x => LinuxTap.close(move x) }
     Vec.drain_with(move mac) { move x => MacTap.close(move x) }
     Vec.drain_with(move windows) { move x => WindowsTap.close(move x) }
+}
+
+/// Sets everything in `c` and brings the interface up. Safe to repeat: what an earlier call set and this one does
+/// not name is removed.
+pub fn TapSetup.configure(mut s: TapSetup, c: LinkConfig) needs { Fitting } fails { TapError } {
+    match std.os.target() {
+        .Linux => s.linux[0].configure(c)?
+        .MacOs => s.mac[0].configure(c)?
+        .Windows => s.windows[0].configure(c)?
+        .Wasm => ()
+    }
+}
+
+/// Puts the way around the tunnel right after the machine's own network changed.
+pub fn TapSetup.follow(mut s: TapSetup) needs { Fitting } { if std.os.target() is .MacOs { s.mac[0].follow() } }
+
+/// Removes the interface, and everything that was set for it.
+pub fn TapSetup.close(move s: TapSetup) needs { Fitting } {
+    let TapSetup { linux, mac, windows } = move s
+    Vec.drain_with(move linux) { move x => LinuxSetup.close(move x) }
+    Vec.drain_with(move mac) { move x => MacSetup.close(move x) }
+    Vec.drain_with(move windows) { move x => WindowsSetup.close(move x) }
 }

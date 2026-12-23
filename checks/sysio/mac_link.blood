@@ -50,10 +50,10 @@ priv fn config_of(line: str) -> veind.LinkConfig fails { Bad } {
     c
 }
 
-priv fn serve(mut t: veind.Tap) needs { veind.Native } fails { std.sys.IoError } {
+priv fn serve(mut t: veind.TapEnds) needs { veind.Native } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
     defer { let _ = try std.sys.Poll.close(mut poll) }
-    t.watch(mut poll, std.sys.Token { raw: 1 })?
+    t.tap.watch(mut poll, std.sys.Token { raw: 1 })?
     std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
     let events: Vec<std.sys.PollEvent> = []
     let frame: [u8; 9216] = [0; 9216]
@@ -62,9 +62,10 @@ priv fn serve(mut t: veind.Tap) needs { veind.Native } fails { std.sys.IoError }
         let _ = std.sys.Poll.wait(mut poll, mut events, .None)?
         for e in events {
             if e.token.raw == 1 {
-                while t.read(mut frame) is .Some(_) {}
+                while t.tap.read(mut frame) is .Some(_) {}
+                if t.tap.moved() { t.setup.follow() }
                 if e.error || e.hangup { std.sys.Stdio.eprintln("$e") }
-                if (e.error || e.hangup) && !t.alive() { std.sys.Stdio.eprintln("gone"); return }
+                if (e.error || e.hangup) && !t.tap.alive() { std.sys.Stdio.eprintln("gone"); return }
                 continue
             }
             if std.sys.Stdio.read_in(mut input)? == 0 { return }
@@ -73,8 +74,8 @@ priv fn serve(mut t: veind.Tap) needs { veind.Native } fails { std.sys.IoError }
             for line in text.lines() {
                 if line == "quit" { return }
                 try {
-                    t.configure(config_of(line)?)?
-                    std.sys.Stdio.eprintln("configured ${t.name()}")
+                    t.setup.configure(config_of(line)?)?
+                    std.sys.Stdio.eprintln("configured ${t.tap.name()}")
                 } catch {
                     Bad { what } => std.sys.Stdio.eprintln("bad line: $what")
                     e => std.sys.Stdio.eprintln("error: ${e.message()}")
@@ -90,9 +91,9 @@ pub fn main() -> u8 {
         let args = std.os.args()
         veind.Tap.sweep()
         try {
-            let t = veind.Tap.open(if args.len() > 0 { args[0] } else { "vein0" })?
-            defer veind.Tap.close(move t)
-            std.sys.Stdio.eprintln("open ${t.name()}")
+            let t = veind.open_tap(if args.len() > 0 { args[0] } else { "vein0" }, MAC)?
+            defer veind.TapEnds.close(move t)
+            std.sys.Stdio.eprintln("open ${t.tap.name()}")
             serve(mut t)?
             0
         } catch {

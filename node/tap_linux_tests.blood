@@ -28,11 +28,11 @@ test "TapError messages say what to do" {
     assert "${TapError.Unsupported}" == "this system has no Ethernet interface we can use"
 }
 
-test "Tap.open refuses names it cannot use" {
+test "open_tap refuses names it cannot use" {
     provide { Native } {
         let opened: Option<TapError> = try {
-            let t = Tap.open("bad name")?
-            Tap.close(move t)
+            let t = open_tap("bad name", vein.Mac { b: [2, 0, 0, 0, 0, 1] })?
+            TapEnds.close(move t)
             .None
         } catch { e => .Some(e) }
         if std.os.target() is .Linux { assert opened is .Some(.BadName { .. }) } else { assert opened is .Some(_) }
