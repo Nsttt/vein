@@ -71,7 +71,8 @@ A web page with a login, for the networks this node controls
 Options
   --dir DIR    where the node keeps its identity and networks (default $$VEIN_DIR or the system's place)
   --console-dir DIR
-               where the console keeps its settings and users (default: the system's place)
+               where the console keeps its settings and users (default $$VEIN_CONSOLE_DIR or the
+               system's place)
   --port N     UDP port, and TCP port of the local API (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
   --json       for scripts: id, status, peers, networks, arteries, net list and net members
@@ -185,7 +186,8 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     if console_dir is .Some(_) && words[0] != "console" { fail Usage { message: "--console-dir only goes with vein console" } }
     try {
         if words[0] == "console" {
-            let own = console_dir ?? default_console_dir()
+            let named = std.sys.Env.var("VEIN_CONSOLE_DIR") ?? ""
+            let own = console_dir ?? (if named.is_empty() { default_console_dir() } else { named })
             if words.len() == 1 { return run_console(own, dir) }
             std.sys.Stdio.write_out(run_console_user(own, words)?)?
             return 0

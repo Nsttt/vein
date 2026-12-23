@@ -6,7 +6,7 @@ import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync, statSync, existsSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
-import { X509Certificate } from "node:crypto";
+import { X509Certificate, createHmac, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -31,8 +31,9 @@ async function until(what, f, ms = 8000) {
   }
 }
 
-function start(...args) {
-  const child = spawn(VEIN, args, { stdio: ["ignore", "ignore", "pipe"] });
+function start(...args) { return startWith({}, ...args); }
+function startWith(env, ...args) {
+  const child = spawn(VEIN, args, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...env } });
   child.log = "";
   child.stderr.on("data", d => { child.log += d; });
   children.push(child);
@@ -90,6 +91,27 @@ class Browser {
   post(path, body, more) { return this.ask("POST", path, body, more); }
   login(user, password) { return this.post("/console/login", { user, password }); }
 }
+
+/** A program that has the port of the node. It keeps everything it hears, and `say` makes an answer from that. */
+async function squat(port, say) {
+  const heard = [], open = new Set();
+  const server = createServer(s => {
+    let got = "";
+    open.add(s);
+    s.on("error", () => {}).on("close", () => open.delete(s)).on("data", async d => {
+      heard.push(d.toString("latin1"));
+      got += d.toString("latin1");
+      if (!got.includes("\r\n\r\n")) return;
+      const answer = await say(got);
+      if (answer !== undefined) s.end(answer);
+    });
+  });
+  await new Promise((good, bad) => server.once("error", bad).listen(port, "127.0.0.1", good));
+  return { heard, text: () => heard.join(""), close: () => new Promise(r => { server.close(r); for (const s of open) s.destroy(); }) };
+}
+const http = (status, body) => `HTTP/1.1 ${status} X\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`;
+const nonceOf = request => /^x-vein-nonce: (.*)\r$/im.exec(request)?.[1] ?? "";
+const proof = (token, port, nonce) => createHmac("sha256", token).update(`vein api v1 ${port} ${nonce}`).digest("hex");
 
 let count = 0;
 async function check(name, f) {
@@ -262,6 +284,143 @@ async function main() {
     assert.equal((await admin.get("/api/status")).status, 200);
   });
 
+  await check("the node proves that it knows both tokens, and says neither", async () => {
+    const [full, less] = ["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(nodeDir, f), "utf8").trim());
+    const nonce = randomBytes(32).toString("hex");
+    const get = (path, more = `X-Vein-Nonce: ${nonce}\r\n`, host = "127.0.0.1") => raw(nodePort, `GET ${path} HTTP/1.1\r\nHost: ${host}\r\n${more}\r\n`).then(parse);
+    const r = await get("/proof");
+    assert.deepEqual(r.json, { port: nodePort, proofs: [proof(less, nodePort, nonce), proof(full, nodePort, nonce)] });
+    assert(!JSON.stringify([r.headers, r.text]).includes(full) && !JSON.stringify([r.headers, r.text]).includes(less));
+    for (const bad of ["", "X-Vein-Nonce: \r\n", "X-Vein-Nonce: abc\r\n", `X-Vein-Nonce: ${nonce}0\r\n`, `X-Vein-Nonce: ${nonce.slice(1)} \r\n`]) assert.equal((await get("/proof", bad)).status, 400, bad);
+    assert.equal((await get("/proof", undefined, "evil.example")).status, 403);
+    assert.equal((await get("/proof", `Origin: http://evil.example\r\nX-Vein-Nonce: ${nonce}\r\n`)).status, 403);
+    assert.equal((await get("/status")).status, 401);
+  });
+
+  await check("whoever takes the port of a node that is off does not get the token", async () => {
+    const secrets = ["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(nodeDir, f), "utf8").trim());
+    const clean = t => { assert(t.heard.length > 0); for (const s of secrets) assert(!t.text().includes(s), "a token got out"); };
+    // One console has the small token, and one the full one.
+    const fullPort = await freePort(), fullDir = consoleDir("console-full", { listen: [`127.0.0.1:${fullPort}`] });
+    writeFileSync(join(fullDir, "token"), secrets[0]);
+    users(fullDir, "ann password\n", "add", "ann");
+    const other = await startConsole(fullDir), ann = new Browser(fullPort);
+    assert.equal((await ann.login("ann", "ann password")).json.node, true);
+    assert.equal((await ann.get("/api/status")).json.access, "full");
+    assert.equal((await admin.get("/api/status")).json.access, "controller");
+    await stop(node);
+    // A proof is good for a second, and that is the most a thief who hurries could use.
+    await sleep(1100);
+
+    for (const [name, say, words] of [
+      ["one that makes something up", q => http(200, JSON.stringify({ port: nodePort, proofs: [proof("x", nodePort, nonceOf(q)), "0".repeat(64)] })), "does not know the token of the console"],
+      ["one that says what it was asked", q => http(200, JSON.stringify({ port: nodePort, proofs: [nonceOf(q), nonceOf(q)] })), "does not know the token of the console"],
+      ["a node from before proofs", () => http(401, '{"error":"send the token from authtoken.secret"}'), "older than this console"],
+      ["one that says yes to everything", () => http(200, "{}"), "does not know the token of the console"],
+      ["one that speaks no HTTP", () => "hello\r\n\r\n", "cannot prove that it is the node"],
+      ["one that hangs up", () => "", "the node does not answer"],
+      ["one that never stops", () => http(200, "x".repeat(2_000_000)), "cannot prove that it is the node"],
+      ["one that complains", () => http(503, '{"error":"busy\\u001b[2J <b>"}'), "It said 503: busy?[2J <b>"],
+    ]) {
+      const thief = await squat(nodePort, say);
+      for (const who of [admin, ann]) {
+        const r = await who.get("/api/status");
+        assert(r.status === (words.includes("does not answer") ? 503 : 502) && r.json.error.includes(words), `${name}: ${r.status} ${r.text}`);
+        assert.equal((await who.post("/api/controller/network", { name: "secret name", subnet: "10.9.0.0/24" })).status, r.status);
+        assert.equal((await who.get("/console/session")).json.node, false);
+      }
+      clean(thief);
+      assert(!thief.text().includes("secret name"), "the question got out");
+      await thief.close();
+    }
+
+    // One that passes the question on to the node, which runs at another port now.
+    const elsewhere = await freePort();
+    node = start("--dir", nodeDir, "up", "--port", String(elsewhere));
+    await until("the node runs elsewhere", () => node.log.includes("address"));
+    for (const [change, words] of [[a => a, `says that its port is ${elsewhere}`], [a => a.toString("latin1").replace(`"port":${elsewhere}`, `"port":${nodePort}`).replace(/Content-Length: \d+/, m => `Content-Length: ${Number(m.slice(16)) + String(nodePort).length - String(elsewhere).length}`), "does not know the token of the console"]]) {
+      const relay = await squat(nodePort, async q => change(await raw(elsewhere, Buffer.from(q, "latin1"))));
+      for (const who of [admin, ann]) { const r = await who.get("/api/status"); assert(r.status === 502 && r.json.error.includes(words), r.text); }
+      clean(relay);
+      await relay.close();
+    }
+    await stop(node);
+    node = await startNode();
+    for (const who of [admin, ann]) assert.equal((await who.get("/api/status")).status, 200);
+    await stop(other);
+    // The log says it once for each change, and not at every try.
+    assert.equal(other.log.split("older than this console").length - 1, 2, other.log);
+    assert(other.log.includes("does not know the token of the console") && other.log.split("\n").length < 20, other.log);
+  });
+
+  await check("one proof is enough for a second, and none is for long", async () => {
+    const fakePort = await freePort(), myPort = await freePort(), token = randomBytes(24).toString("hex");
+    let honest = true;
+    const fake = await squat(fakePort, q => q.startsWith("GET /proof ") ? http(200, JSON.stringify({ port: fakePort, proofs: [proof(honest ? token : "x", fakePort, nonceOf(q))] })) : http(200, "{}"));
+    const myDir = consoleDir("console-fake", { listen: [`127.0.0.1:${myPort}`], node: `127.0.0.1:${fakePort}` });
+    writeFileSync(join(myDir, "token"), token);
+    users(myDir, "ann password\n", "add", "ann");
+    const c = await startConsole(myDir), ann = new Browser(myPort);
+    await ann.login("ann", "ann password");
+    await sleep(1100);
+    fake.heard.length = 0;
+    const from = Date.now();
+    for (let i = 0; i < 10; i++) assert.equal((await ann.get("/api/status")).status, 200);
+    assert(Date.now() - from > 900 || fake.heard.filter(h => h.startsWith("GET /proof ")).length === 1);
+    const nonces = fake.text().match(/^x-vein-nonce: .*$/gim);
+    assert.equal(new Set(nonces).size, nonces.length);
+    assert(fake.text().includes(`Host: 127.0.0.1:${fakePort}\r\n`) && fake.heard.filter(h => h.startsWith("GET /proof ")).every(h => !h.includes(token)));
+    // From now on it is somebody else.
+    honest = false;
+    await sleep(1100);
+    fake.heard.length = 0;
+    assert.equal((await ann.get("/api/status")).status, 502);
+    assert(!fake.text().includes(token));
+    await stop(c);
+    await fake.close();
+  });
+
+  await check("the node may be behind its second listener, or have a name", async () => {
+    const gatePort = await freePort(), myPort = await freePort();
+    await stop(node);
+    writeFileSync(join(nodeDir, "vein.conf"), JSON.stringify({ apiListen: `127.0.0.1:${gatePort}`, allowManagementFrom: ["127.0.0.1"] }));
+    node = await startNode();
+    await until("the gate is open", () => node.log.includes("other machines can use the API"));
+    const names = [`127.0.0.1:${gatePort}`, `localhost:${nodePort}`];
+    // Not every system knows such a name.
+    if (spawnSync(VEIN, ["resolve", "vein.localhost"], { encoding: "utf8", timeout: 10000 }).stdout.includes("127.0.0.1\n")) names.push(`vein.localhost:${nodePort}`, `Vein.LocalHost:${gatePort}`);
+    else console.log("    vein.localhost has no address here, so names are left out");
+    for (const [i, at] of names.entries()) {
+      const d = consoleDir(`console-at-${i}`, { listen: [`127.0.0.1:${myPort}`], node: at });
+      users(d, "ann password\n", "add", "ann");
+      // The directory of the console comes from the environment this time.
+      const c = startWith({ VEIN_CONSOLE_DIR: d }, "--dir", nodeDir, "console");
+      await until("the console listens", () => c.log.includes("listening on"));
+      const ann = new Browser(myPort);
+      assert.equal((await ann.login("ann", "ann password")).json.node, true, at);
+      assert.equal((await ann.get("/api/status")).json.access, "controller");
+      await stop(node);
+      assert.equal((await ann.get("/api/status")).status, 503);
+      node = await startNode();
+      await until("the node is found again", async () => (await ann.get("/api/status")).status === 200);
+      await stop(c);
+    }
+    // One that nobody knows costs no other guest anything.
+    const d = consoleDir("console-nowhere", { listen: [`127.0.0.1:${myPort}`], node: "no-such-node.invalid:9797" });
+    users(d, "ann password\n", "add", "ann");
+    const c = await startConsole(d), ann = new Browser(myPort);
+    const login = ann.login("ann", "ann password"), from = Date.now();
+    assert.equal((await new Browser(myPort).get("/console/")).status, 200);
+    assert(Date.now() - from < 1000);
+    assert.equal((await login).json.node, false);
+    assert.equal((await ann.get("/api/status")).status, 503);
+    await until("the log names it", () => c.log.includes("cannot find no-such-node.invalid"), 12000);
+    await stop(c);
+    rmSync(join(nodeDir, "vein.conf"));
+    await stop(node);
+    node = await startNode();
+  });
+
   await check("the console comes back too, and its users with it", async () => {
     await stop(console1);
     console1 = await startConsole(dir);
@@ -385,7 +544,7 @@ async function main() {
 
   await check("the log names people and no secrets", async () => {
     await sleep(1100);
-    const secrets = [made, "viewer password", admin.cookie.split("=")[1], readFileSync(join(nodeDir, "authtoken.secret"), "utf8").trim()];
+    const secrets = [made, "viewer password", admin.cookie.split("=")[1], ...["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(nodeDir, f), "utf8").trim())];
     for (const s of secrets) assert(!console1.log.includes(s));
     assert(console1.log.includes("admin logged in from 127.0.0.1") && console1.log.includes("using the token in "));
     await stop(console1);
