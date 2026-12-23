@@ -8,7 +8,7 @@ Package {
     ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2", "fchown",
         // Windows. The last three are ours, called back by it.
         "CM_*", "Cancel*", "Change*", "Close*", "Control*", "Convert*", "Create*", "Delete*", "DeviceIoControl", "Di*", "Format*", "Free*", "Get*", "Initialize*",
-        "LocalFree", "Open*", "QueryServiceStatus", "ReadFile", "Reg*", "RtlCopyMemory", "RtlMoveMemory", "Set*", "Sleep", "StartService*", "Virtual*",
+        "LocalFree", "Lookup*", "Open*", "QueryServiceStatus", "ReadFile", "Reg*", "RtlCopyMemory", "RtlMoveMemory", "Set*", "Sleep", "StartService*", "Virtual*",
         "WSA*", "WaitFor*", "WriteFile", "getpeername", "getsockname", "recv", "recvfrom", "send", "sendto", "vein_service_control", "vein_service_main", "vein_tap_ready"],
         windows: Link { libs: ["advapi32", "cfgmgr32", "iphlpapi", "newdev", "setupapi", "ws2_32"] } }
 }

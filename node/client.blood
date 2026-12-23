@@ -58,7 +58,11 @@ pub fn admin_command(words: str) -> str { if std.os.target() is .Windows { "$wor
 pub fn find_node(dir: str) -> NodeDoor needs { std.sys.Fs, std.os.Libc } fails { AskError } {
     let off = "no node is running in $dir (start one with vein up, or vein service install)"
     try {
-        let .Some(port) = running_port(dir)? else { fail AskError { message: off, why: .Off } }
+        let .Some(port) = running_port(dir)? else {
+            // Windows says that a file is not there, also to somebody who may not look.
+            if find_ticket(dir) is .None && (try std.sys.Fs.list(dir)) is .Err(e) && !(e.kind is .NotFound) { fail StateError { message: "no permission to look into $dir" } }
+            fail AskError { message: off, why: .Off }
+        }
         NodeDoor { port, token: load_token(dir)?, sure: true }
     } catch {
         AskError { message, why } => fail AskError { message, why }

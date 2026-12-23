@@ -23,7 +23,8 @@ had=$(ps -axo uid=,comm= | awk -v app="$app" '{ who = $1; sub(/^ *[0-9]+ +/, "")
 person=$(stat -f %Su /dev/console)
 case $person in "" | root | _mbsetupuser | loginwindow) person= ;; esac
 if [ -n "$person" ]; then
-  /Library/Vein/vein app allow "$person" || echo "$person cannot use the app yet. This allows it: sudo vein app allow $person"
+  # Only the first time. Later an administrator may have decided otherwise.
+  [ -d "/Library/Application Support/Vein App" ] || /Library/Vein/vein app allow "$person" || echo "$person cannot use the app yet. This allows it: sudo vein app allow $person"
   number=$(id -u "$person")
 fi
 for who in $had; do [ "$who" = "${number:-}" ] || open_app "$who" --args --at-login; done

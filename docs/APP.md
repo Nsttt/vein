@@ -4,6 +4,15 @@ On a desktop you use Vein from an icon in the menu bar or the tray. It shows whe
 leaves networks. It does not manage networks: that is what [the container](CONSOLE.md) is for. On a server without a desktop, the
 `vein` commands do the same.
 
+| | how to get it | where it is |
+|---|---|---|
+| macOS | it comes with the package | in the menu bar, and in *Applications* |
+| Windows | it comes with `install.ps1` | in the tray. Windows hides new icons: click the arrow in the taskbar and drag it out. Also in the Start menu |
+| Debian, Ubuntu | `sudo apt install ./vein_*.deb ./vein-app_*.deb` | in the tray, on [most desktops](#linux-desktops-with-and-without-a-tray). Always in the menu of applications |
+| Other Linux | `sudo ./install.sh`, then `sudo ./install.sh app` | the same |
+
+It starts when you log in. If you have quit it, or cannot see the icon, open *Vein* like any other program: a window comes up.
+
 ## Join a network
 
 1. Get an invite. It is one line that starts with `vein1/`. Whoever runs the network copies it from the page of the container,
@@ -28,19 +37,36 @@ leaves networks. It does not manage networks: that is what [the container](CONSO
   These count for the whole machine, so for everybody who uses it.
 - **Join a network…**
 - **Copy the address of this machine.**
-- **Open the page of your networks.** The first time, it asks where your container is, such as `http://localhost:9798`.
+- **Open the page of your networks.** The first time, it asks where your container is, such as `http://localhost:9798`. After that there
+  is one more entry to change it.
 - **Quit.** The icon goes away. The machine stays on its networks, since the node is a service of its own.
+
+## Linux: desktops with and without a tray
+
+Not every desktop shows icons of programs. Where it does not, open *Vein* from the menu of applications: its window shows the same as
+the menu of the icon, and does the same.
+
+| desktop | the icon |
+|---|---|
+| KDE Plasma, MATE | shows |
+| Xfce, LXQt | shows, if the panel has the *Status Tray* or *Status Notifier* plugin, which is usual |
+| Ubuntu | shows: Ubuntu brings the GNOME extension that it takes |
+| **GNOME elsewhere,** such as Fedora Workstation and Debian | **does not show** until you install the extension: `sudo dnf install gnome-shell-extension-appindicator`, or `sudo apt install` with the same name. Then log out and in, and turn it on in *Extensions* |
+| Sway or Hyprland with Waybar | shows, with the `tray` module |
+| Cinnamon, Budgie, COSMIC | should show. Nobody has tried it |
+| **i3** with its own bar | **does not show** |
 
 ## Who can use it
 
-Only people whom an administrator has allowed. The installer allows whoever installs Vein. For somebody else:
+Only people whom an administrator has allowed. The first installation allows one: on macOS and Windows whoever is at the screen, and on
+Linux whoever typed `sudo`. If it cannot tell who that is, it says so. An update allows nobody new. For somebody else:
 
 ```sh
 sudo vein app allow USER
 ```
 
-On Windows, leave out `sudo` and use a prompt that you opened with "Run as administrator". `vein app list` shows who is allowed, and
-`vein app forbid USER` takes it back.
+On Windows, leave out `sudo` and use a prompt that you opened with "Run as administrator". A name with a space needs quotes:
+`vein app allow "COMPUTER\User Name"`. `vein app list` shows who is allowed, and `vein app forbid USER` takes it back.
 
 Think about this on a machine that several people share. A network can change where the traffic of the machine goes, so whoever may
 join one can do that to all the others. The same is true for every program that runs as that person. What the app can not do is

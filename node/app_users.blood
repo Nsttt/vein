@@ -4,7 +4,7 @@
 /// only joins and leaves networks, and `vein app allow USER` puts a copy of it where that one user can read it:
 ///
 ///     APP/port        the port of the running node, for everybody to read
-///     APP/WHO.json    the token, for one user to read
+///     APP/WHO.json    the token, for one user to read. WHO is their number, or on Windows the SID of their account
 ///
 /// APP is "Vein App" beside the state directory of the system, and DIR-app for a node with `--dir DIR`. Only administrators
 /// can write there.
@@ -57,10 +57,20 @@ pub fn refresh_user_token(mut d: Desk, now: u64) needs { std.sys.Fs } {
 /// Tells users where the node in `dir` listens, if there are any users. It matters to nobody else, so it is no reason to stop.
 pub fn tell_app_port(dir: str, port: u16) needs { std.sys.Fs, std.sys.Process, std.os.Libc, WinSys } {
     let app = app_dir(dir)
-    if std.sys.Fs.exists(app) ?? false { let _ = try write_app_port(app, port) }
+    if is_app_dir(app) { let _ = try write_app_port(app, port) }
 }
 
-pub fn withdraw_app_port(dir: str) needs { std.sys.Fs } { let _ = try remove_file(std.path.join(app_dir(dir), "port")) }
+pub fn withdraw_app_port(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } {
+    let app = app_dir(dir)
+    if is_app_dir(app) { let _ = try remove_file(std.path.join(app, "port")) }
+}
+
+/// Whether `app` is there and only administrators can write in it. Every user of Windows may make directories where it would be, and
+/// the node would then write and delete files wherever that leads, with all its rights.
+priv fn is_app_dir(app: str) -> bool needs { std.sys.Fs, std.os.Libc, WinSys } {
+    if std.os.target() is .Windows { return windows_look(app) is .Some(g) && !g.link && sddl_outsider(g.sddl, CHANGE, true) is .None }
+    (std.sys.Fs.exists(app) ?? false) && (try guarded_path(app, false)).is_ok()
+}
 
 priv fn write_app_port(app: str, port: u16) needs { std.sys.Process, std.os.Libc, WinSys } fails { StateError } {
     let path = std.path.join(app, "port")
@@ -111,6 +121,16 @@ priv fn read_ticket(path: str) -> TicketFile needs { std.sys.Fs } fails { StateE
 
 // ---- vein app ----
 
+/// Somebody with an account on this machine.
+priv struct Account {
+    /// Windows has no numbers, and this is 0.
+    number: u32
+    /// How the name of their file starts.
+    file: str
+    /// On Windows with the domain, as Windows writes it.
+    name: str
+}
+
 /// Runs `vein app allow`, `forbid` or `list` for the node in `dir`, and answers what to print. [[check_words]] has passed `words`.
 pub fn run_app(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError } {
     try {
@@ -118,16 +138,17 @@ pub fn run_app(dir: str, words: Vec<str>) -> str needs { Native } fails { Comman
         if words[1] == "list" { return app_users_text(app)? }
         let name = if words.len() > 2 { words[2].clone() } else { person_here()? }
         check_account(name)?
-        // Says it if this is no administrator, before anything changes.
-        open_dir(dir)?
-        let who = account_id(name)?
-        let file = std.path.join(app, "${ticket_name(who, name)}.json")
         if words[1] == "allow" {
+            let who = find_account(name)?
+            // Says it if this is no administrator, before anything changes.
+            open_dir(dir)?
             open_app_dir(app)?
-            write_ticket(file, who, name, make_user_token(dir)?)?
+            write_ticket(app, who, make_user_token(dir)?)?
             if running_port(dir)? is .Some(port) { write_app_port(app, port)? }
-            return "$name can use the Vein app and join networks now, also with vein join and without administrator rights\n"
+            return "${who.name} can use the Vein app and join networks now, also with vein join and without administrator rights\n"
         }
+        open_dir(dir)?
+        let file = ticket_path(app, leaving_file(app, name)?)
         if !(std.sys.Fs.exists(file) ?? false) { fail CommandError { message: "$name was not allowed to use the app" } }
         remove_file(file)?
         renew_tokens(dir, app)?
@@ -138,33 +159,45 @@ pub fn run_app(dir: str, words: Vec<str>) -> str needs { Native } fails { Comman
     }
 }
 
+priv fn ticket_path(app: str, file: str) -> str { std.path.join(app, "$file.json") }
+
+/// The start of the file of who is to be put out. Their account may be gone, and then `vein app list` has shown this in its place.
+priv fn leaving_file(app: str, name: str) -> str needs { Native } fails { CommandError } {
+    let plain = true
+    for i in 0..name.len() { let c = small_letter(name.byte(i)); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-') { plain = false } }
+    if plain && (std.sys.Fs.exists(ticket_path(app, name)) ?? false) { return name.clone() }
+    find_account(name)?.file
+}
+
 /// Makes a new token, and gives it to everybody who is still allowed.
-priv fn renew_tokens(dir: str, app: str) needs { Native } fails { StateError, CommandError } {
+priv fn renew_tokens(dir: str, app: str) needs { Native } fails { StateError } {
     remove_file(std.path.join(dir, USER_TOKEN))?
     let token = make_user_token(dir)?
     for path in files_in(app, ".json")? {
-        if ticket_owner(path) is .Some(u) { write_ticket(path, u.0, u.1, token)? } else { remove_file(path)? }
+        if ticket_owner(path) is .Some(who) { write_ticket(app, who, token)? } else { remove_file(path)? }
     }
 }
 
-/// The number and the name of the user for whom the file at `path` is, or `.None` if there is no such user any more. A file
-/// belongs to its user, who can write anything into it. So only its name counts, except on Windows, where they cannot.
-priv fn ticket_owner(path: str) -> Option<(u32, str)> needs { std.sys.Fs, std.sys.Process } {
-    if std.os.target() is .Windows { return .Some((0, (try read_ticket(path)).ok()?.user.clone())) }
-    let file = std.path.file_name(path) ?? ""
-    let who = (try std.num.parse_u64(file.replace(".json", ""))).ok()?
-    let cmd = std.sys.command("/usr/bin/id")
-    for a in ["-un", "$who"] { std.sys.arg(mut cmd, a) }
-    std.sys.timeout(mut cmd, 10 * vein.SECOND)
-    let out = (try std.sys.Process.run_status(cmd)).ok()?
-    let name = out.stdout.trim()
-    if out.status != std.sys.Exit.Code(0) || name.is_empty() || who > 0xffff_fffe { return .None }
-    .Some((who.to_u32(), name))
+/// The start of the name of a file.
+priv fn file_stem(path: str) -> str { (std.path.file_name(path) ?? "").replace(".json", "") }
+
+/// For whom the file at `path` is, or `.None` if there is no such account any more. On other systems than Windows a file belongs to
+/// its user, who can write anything into it. So there only its name counts.
+priv fn ticket_owner(path: str) -> Option<Account> needs { std.sys.Fs, std.sys.Process, WinSys } {
+    if std.os.target() is .Windows {
+        let who = (try find_account((try read_ticket(path)).ok()?.user)).ok()?
+        return if who.file == file_stem(path) { .Some(who) } else { .None }
+    }
+    let number = (try std.num.parse_u64(file_stem(path))).ok()?
+    let (good, name) = ask_id(["-un", "$number"])
+    if !good || name.is_empty() || number > 0xffff_fffe { return .None }
+    .Some(Account { number: number.to_u32(), file: "$number", name })
 }
 
-priv fn app_users_text(app: str) -> str needs { std.sys.Fs, std.sys.Process } fails { StateError } {
+priv fn app_users_text(app: str) -> str needs { std.sys.Fs, std.sys.Process, WinSys } fails { StateError } {
     let names: Vec<str> = []
-    for path in files_in(app, ".json")? { if ticket_owner(path) is .Some(u) { names.push(shown(u.1)) } }
+    // On Windows only administrators can read what is in the file of somebody else.
+    for path in files_in(app, ".json")? { names.push(if ticket_owner(path) is .Some(who) { shown(who.name) } else { file_stem(path) }) }
     if names.is_empty() { return "nobody but administrators\n" }
     std.text.join(["$n\n" for n in names], "")
 }
@@ -183,60 +216,98 @@ priv fn check_account(name: str) fails { CommandError } {
     if !good { fail CommandError { message: "\"${shown(name)}\" is not the name of a user" } }
 }
 
-/// The number of user `name`. Windows has none that we need, and answers 0.
-priv fn account_id(name: str) -> u32 needs { std.sys.Process } fails { CommandError } {
-    if std.os.target() is .Windows { return 0 }
+/// Runs `id`, and answers whether it was content and what it said.
+priv fn ask_id(words: Vec<str>) -> (bool, str) needs { std.sys.Process } {
     let cmd = std.sys.command("/usr/bin/id")
-    std.sys.arg(mut cmd, "-u")
-    std.sys.arg(mut cmd, name)
+    for w in words { std.sys.arg(mut cmd, w) }
     std.sys.timeout(mut cmd, 10 * vein.SECOND)
-    let out = std.sys.Process.run_status(cmd) catch { e => fail CommandError { message: "cannot run /usr/bin/id: ${e.kind.message()}" } }
-    let number = std.num.parse_u64(out.stdout.trim()) ?? std.u64.MAX
-    if out.status != std.sys.Exit.Code(0) || number > 0xffff_fffe { fail CommandError { message: "there is no user \"${shown(name)}\" on this machine" } }
-    number.to_u32()
+    let out = try std.sys.Process.run_status(cmd)
+    if out is .Ok(o) { (o.status == std.sys.Exit.Code(0), o.stdout.trim()) } else { (false, "") }
 }
 
-/// The name of the file for a user. On Windows two spellings of one name have to give the same.
-priv fn ticket_name(who: u32, name: str) -> str {
-    if !(std.os.target() is .Windows) { return "$who" }
-    let small: Vec<u8> = []
-    let bytes: [u8] = name
-    for c in bytes { small.push(small_letter(c)) }
-    std.enc.hex_str(std.crypto.sha256(small))[0..24].clone()
+/// The account called `name`.
+priv fn find_account(name: str) -> Account needs { std.sys.Process, WinSys } fails { CommandError } {
+    let nobody = CommandError { message: "there is no user \"${shown(name)}\" on this machine" }
+    if std.os.target() is .Windows { return windows_account(name)? }
+    let (good, said) = ask_id(["-u", name.clone()])
+    let number = std.num.parse_u64(said) ?? std.u64.MAX
+    if !good || number > 0xffff_fffe { fail move nobody }
+    Account { number: number.to_u32(), file: "$number", name: name.clone() }
+}
+
+/// [[find_account]] for Windows, where one account has many spellings: with and without the domain, in any case. Its SID is always the
+/// same. A group is refused, since each person has to be allowed by name.
+priv fn windows_account(name: str) -> Account needs { WinSys } fails { CommandError } {
+    if std.os.target() is .Windows {
+        // 68 bytes are the longest SID, and 256 characters more than any name.
+        let sid: [u8; 68] = [0; 68]
+        let sid_room: u32 = 68
+        let domain: [u16; 256] = [0; 256]
+        let domain_room: u32 = 256
+        let kind: u32 = 0
+        if WinSys.find_account(.None, wide(name), mut sid, mut sid_room, mut domain, mut domain_room, mut kind) == 0 {
+            fail CommandError { message: "there is no user \"${shown(name)}\" on this machine" }
+        }
+        // SidTypeUser.
+        if kind != 1 { fail CommandError { message: "\"${shown(name)}\" is not one user: allow each person by name" } }
+        let own: [u16; 256] = [0; 256]
+        let own_room: u32 = 256
+        domain_room = 256
+        let text: u64 = 0
+        if WinSys.name_account(.None, sid, mut own, mut own_room, mut domain, mut domain_room, mut kind) == 0 || WinSys.write_sid(sid, mut text) == 0 || text == 0 {
+            fail CommandError { message: "cannot look up \"${shown(name)}\": ${windows_message(WinSys.last_error())}" }
+        }
+        // S-1-, and digits and dashes.
+        let raw: [u8; 400] = [0; 400]
+        let file: str = ""
+        let i: u64 = 0
+        while i < 192 {
+            let two: [u8; 2] = [0; 2]
+            WinSys.copy_out(mut two, win_at(text + 2 * i), 2)
+            if two[0] == 0 && two[1] == 0 { break }
+            raw[i] = two[0]
+            i += 1
+        }
+        file = std.bytes.to_str(raw[..i]) ?? ""
+        let _ = WinSys.free_local(win_at(text))
+        let place = std.sys.utf16_slice_to_utf8(domain[0..std.num.min(domain_room.to_u64(), 255)]) ?? ""
+        let called = std.sys.utf16_slice_to_utf8(own[0..std.num.min(own_room.to_u64(), 255)]) ?? ""
+        if !file.starts_with("S-1-") || called.is_empty() { fail CommandError { message: "cannot look up \"${shown(name)}\"" } }
+        return Account { number: 0, file, name: if place.is_empty() { called } else { "$place\\$called" } }
+    }
+    fail CommandError { message: "this is for Windows" }
 }
 
 /// Creates the directory `app`, or refuses one that others could write in.
 priv fn open_app_dir(app: str) needs { Native } fails { StateError } {
     if std.os.target() is .Windows {
-        if windows_make_dir(app, APP_SDDL) { return }
-        let .Some(g) = windows_look(app) else { fail StateError { message: "$app: cannot make it: use an elevated prompt (Run as administrator)" } }
-        if g.link || sddl_outsider(g.sddl, CHANGE, true) is .Some(_) { fail StateError { message: "$app: another user made it or can write in it: remove it" } }
-        return
+        if windows_make_dir(app, APP_SDDL) || is_app_dir(app) { return }
+        fail StateError { message: "$app: it cannot be made, or another user made it or can write in it: use an elevated prompt (Run as administrator), and remove it if it is there" }
     }
     try { std.os.mkdir(app, 0o755)? } catch {
         std.os.Errno { code } if code == std.os.EEXIST => {}
         std.os.Errno { code } => fail os_message(code, app)
     }
-    // The umask may have taken something away.
     let _ = guarded_path(app, false)?
+    // The umask may have taken something away.
     set_mode(app, 0o755)?
 }
 
-/// Writes the copy of `token` for user `name` with the number `who`. Nobody else can read it at any moment: it comes into being
-/// closed, and is given away then.
-priv fn write_ticket(path: str, who: u32, name: str, token: str) needs { Native } fails { StateError } {
-    write_file(path, std.json.encode(TicketFile { user: name.clone(), token: token.clone() }))?
+/// Writes the copy of `token` for `who`. Nobody else can read it at any moment: it comes into being closed, and is given away then.
+priv fn write_ticket(app: str, who: Account, token: str) needs { Native } fails { StateError } {
+    let path = ticket_path(app, who.file)
+    write_file(path, std.json.encode(TicketFile { user: who.name.clone(), token: token.clone() }))?
     if std.os.target() is .Windows {
-        if tool("icacls.exe", [path.clone(), "/grant", "$name:R"]) { return }
+        if tool("icacls.exe", [path.clone(), "/grant", "*${who.file}:R"]) { return }
         let _ = try remove_file(path)
-        fail StateError { message: "Windows knows no user \"${shown(name)}\"" }
+        fail StateError { message: "$path: cannot let ${shown(who.name)} read it" }
     }
     if std.os.target() is .Linux | .MacOs {
         try {
             let fd = std.os.open(path, std.os.O_RDONLY, 0)?
             defer std.os.close_quiet(move fd)
             let raw = std.os.Fd.borrow(fd).raw_fd()
-            if std.os.current_euid() != .Some(who) { let _ = OwnerSys.fchown(raw, who, std.u32.MAX)? }
+            if std.os.current_euid() != .Some(who.number) { let _ = OwnerSys.fchown(raw, who.number, std.u32.MAX)? }
             std.os.fchmod(raw, 0o400)?
         } catch { std.os.Errno { code } => {
             let _ = try remove_file(path)

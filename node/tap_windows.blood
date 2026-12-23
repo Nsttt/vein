@@ -156,6 +156,14 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn node_status(mut status: u32, mut problem: u32, node: u32, flags: u32) -> u32 = "CM_Get_DevNode_Status";
 
+    // Accounts.
+    @target(os: "windows")
+    fn find_account(system: Option<WinAt>, @ptr name: [u16], @ptr mut sid: [u8], mut sid_room: u32, @ptr mut domain: [u16], mut domain_room: u32, mut kind: u32) -> i32 = "LookupAccountNameW";
+    @target(os: "windows")
+    fn name_account(system: Option<WinAt>, @ptr sid: [u8], @ptr mut name: [u16], mut name_room: u32, @ptr mut domain: [u16], mut domain_room: u32, mut kind: u32) -> i32 = "LookupAccountSidW";
+    @target(os: "windows")
+    fn write_sid(@ptr sid: [u8], mut text: u64) -> i32 = "ConvertSidToStringSidW";
+
     // Registry.
     @target(os: "windows")
     fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";

@@ -18,13 +18,17 @@ comes back after a restart.
 
 | | install | remove, and keep the machine's identity | remove everything |
 |---|---|---|---|
-| Debian 12, Ubuntu 24.04 or later | `sudo apt install ./vein_0.1.0_amd64.deb` | `sudo apt remove vein` | `sudo apt purge vein` |
-| Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
+| Debian 12, Ubuntu 24.04 or later | `sudo apt install ./vein_0.1.0_amd64.deb`, on a desktop with `./vein-app_0.1.0_all.deb` too | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
+| Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, on a desktop also `sudo ./install.sh app` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
 | macOS 15 or later, Apple silicon | `sudo installer -pkg vein-0.1.0.pkg -target /` | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
 | Windows 10 or 11, x86-64 | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
 
 On Windows use a PowerShell that you opened with "Run as administrator". `uninstall.ps1` is in `C:\Program Files\Vein`. The
 macOS package is not signed, so the Finder refuses to open it. The command above works.
+
+On a Mac, a Windows PC and a Linux desktop this brings [an app in the tray](docs/APP.md), with which you join and leave networks. On
+Linux it is a package of its own, so that servers do without it. Not every Linux desktop shows such icons:
+[docs/APP.md](docs/APP.md#linux-desktops-with-and-without-a-tray) says which, and what to do there.
 
 There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, which most have had since 2013.
 
@@ -167,8 +171,8 @@ says at its top what else it needs.
 ```sh
 blood pkg fetch
 packaging/linux/build.sh        # on Linux, or anywhere with Docker
-packaging/macos/build.sh        # on a Mac
-packaging/windows/build.sh      # anywhere, with the libraries of the Windows SDK
+packaging/macos/build.sh        # on a Mac, with the command line tools of Xcode
+packaging/windows/build.sh      # anywhere with Docker and Python, and with the libraries of the Windows SDK
 ```
 
 The packages land in `out/`. For the program alone, `blood build veind.main -o vein`. `vein up` runs it in the foreground.
@@ -227,6 +231,10 @@ system needs in files of its own.
   network, restarts everything, and looks at what the console may do.
 - `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges the Linux packages, node and console, in a container
   that runs systemd, and looks for what is left behind.
+- `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use the apps in the tray as a person does. The first one runs on a
+  Mac, the second in Wine, and the third on Debian, Ubuntu and Fedora in containers. The apps for macOS and Linux and the one for
+  Windows have joined real nodes there, but nobody has used the Windows one on a real Windows yet.
+- `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a

@@ -86,8 +86,13 @@ priv fn watch_ask(dir: str, path: str) -> str needs { Native } fails { AskError 
     text
 }
 
+/// The name of who runs this, as a command takes it.
 priv fn own_name() -> str needs { std.sys.Env } {
-    for v in ["USER", "USERNAME"] { let name = std.sys.Env.var(v) ?? ""; if !name.is_empty() { return shown(name) } }
+    if std.os.target() is .Windows {
+        // Names with spaces are common there, and one without the domain can mean somebody else.
+        return "\"${shown(std.sys.Env.var("USERDOMAIN") ?? ".")}\\${shown(std.sys.Env.var("USERNAME") ?? "USER")}\""
+    }
+    for v in ["USER", "LOGNAME"] { let name = std.sys.Env.var(v) ?? ""; if !name.is_empty() { return shown(name) } }
     "USER"
 }
 
