@@ -349,7 +349,7 @@ test "a machine is let in before it asks" {
         let who = identity(2).public
         let member = "/controller/network/${net.id}/member/${who.addr()}"
         b.out.clear()
-        for bad in ["{\"authorized\":true,\"ignored\":true}", "{\"authorized\":true,\"ipAssignments\":[\"10.78.0.1\"]}", "{\"authorized\":true,\"ipAssignments\":[\"0.0.0.0\"]}", "{\"authorized\":true,\"name\":\"\"}",
+        for bad in ["{\"authorized\":true,\"ignored\":true}", "{\"authorized\":true,\"ipAssignments\":[\"10.78.0.1\"]}", "{\"authorized\":true,\"ipAssignments\":[\"0.0.0.0\"]}", "{\"authorized\":true,\"name\":\" \"}",
             "{\"authorized\":true,\"description\":\"\\u0007\"}"] { assert status(mut b, "POST $member", bad) == 400 }
         assert b.n.hosted[0].expected.is_empty()
         let m = view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":true,\"description\":\"attic\"}")?
@@ -443,5 +443,210 @@ test "members show when and where they were heard last" {
         b.n.tick(NOW, mut b.out)
         let me = view<MemberView>(mut b, "GET /controller/network/$net/member/${b.n.address()}", "")?
         assert me.online && me.last_seen == ms && me.physical_address == ""
+    }
+}
+
+test "joining and leaving change nothing when they cannot be saved" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+        let (settings, folder) = (t.join("local.json")?, t.join("networks")?)
+        // The network cannot be written: the settings that came with it must not wait for the next try.
+        std.sys.write_text(folder, "")?
+        let b = bench(t.path())
+        assert status(mut b, "POST /network/$id", "{\"allowDefault\":true}") == 500
+        assert b.d.permits.is_empty() && b.d.links.is_empty() && b.n.network_infos().is_empty() && b.out.events.is_empty() && load_permits(t.path())?.is_empty()
+        std.sys.Fs.remove(folder)?
+        // The settings cannot be written.
+        std.sys.Fs.make_dir_all(std.path.join(settings, "x"))?
+        assert status(mut b, "POST /network/$id", "{\"allowDefault\":true}") == 500
+        assert b.d.permits.is_empty() && b.d.links.is_empty() && b.n.network_infos().is_empty() && std.sys.Fs.list(folder)?.is_empty()
+        std.sys.Fs.remove_tree(settings)?
+        assert !view<NetworkView>(mut b, "POST /network/$id", "{}")?.allow_default
+        assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowDefault\":true}")?.allow_default
+        // The file of the network cannot be removed.
+        let file = std.path.join(folder, "$id.json")
+        std.sys.Fs.remove(file)?
+        std.sys.Fs.make_dir_all(std.path.join(file, "x"))?
+        assert status(mut b, "DELETE /network/$id", "") == 500
+        assert permit_of(b.d.permits, id).default && permit_of(load_permits(t.path())?, id).default && b.d.links.len() == 1 && b.n.network_infos().len() == 1
+        std.sys.Fs.remove_tree(file)?
+        assert status(mut b, "DELETE /network/$id", "") == 200 && load_permits(t.path())?.is_empty() && b.d.permits.is_empty()
+    }
+}
+
+test "a graft that cannot be left stays, and one that has no room is not written down" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let id = identity(5).public.addr()
+        assert status(mut b, "POST /artery/$id", "{\"seed\":\"$id\"}") == 200
+        // Nobody can remove its file.
+        std.sys.Fs.make_dir_all(t.join("arteries.d/$id.artery/x")?)?
+        assert status(mut b, "DELETE /artery/$id", "") == 500 && b.d.grafts.len() == 1 && b.n.vessel_infos().len() == 1
+        assert std.sys.Fs.read_text(t.join("grafts.json")?)?.contains(id.text())
+        std.sys.Fs.remove_tree(t.join("arteries.d/$id.artery")?)?
+        let count: u64 = 1
+        while count < 100 {
+            let other = identity((count + 100).to_u8()).public.addr()
+            if status(mut b, "POST /artery/$other", "{\"seed\":\"$other\"}") == 409 { break }
+            count += 1
+        }
+        assert count > 1 && count < 100 && b.d.grafts.len() == count && b.n.vessel_infos().len() == count
+        assert load_vessels(t.path(), mut b.n, NOW)?.len() == count
+        // One that is here already can still change where it comes from.
+        assert view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"${identity(6).public.addr()}\"}")?.seed == .Some(identity(6).public.addr().text())
+    }
+}
+
+test "deleting a hosted network takes it down here too, and for good" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false,\"routes\":[{\"target\":\"192.168.200.0/24\",\"via\":\"10.77.0.9\"}]}")?.id
+        let id = vein.NetId.parse(net)?
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        assert view<NetworkView>(mut b, "GET /network/$net", "")?.routes.len() == 1
+        save_joined(t.path(), b.n, id, "vein0")?
+        b.out.clear()
+        // The token of the controller is enough for it.
+        assert serve_request("DELETE", "/controller/network/$net", "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 200
+        let v = view<NetworkView>(mut b, "GET /network/$net", "")?
+        assert v.status == "REQUESTING_CONFIGURATION" && v.routes.is_empty() && v.assigned_addresses.is_empty() && b.out.events == [vein.Event.NetworkDown(id)]
+        // An older version left the file of the member as it was.
+        let again = node(1)
+        let out = vein.Outbox.new()
+        assert load_networks(t.path(), mut again, NOW, mut out)?.len() == 1 && again.hosted.is_empty()
+        again.tick(NOW, mut out)
+        assert !again.network_infos()[0].up && again.network_infos()[0].state == .Unknown && out.events.is_empty()
+    }
+}
+
+test "a controller that forgot itself can be let in again" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let member = "/controller/network/$net/member/${b.n.address()}"
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        // With and without a tick in between: then it is expected for a moment.
+        for waits in [true, false, true] {
+            assert view<MemberView>(mut b, "POST $member", "{\"authorized\":true}")?.authorized
+            b.n.tick(NOW, mut b.out)
+            let m = view<MemberView>(mut b, "GET $member", "")?
+            assert m.authorized && !m.expected && b.n.network_infos()[0].state == .Ok
+            assert status(mut b, "DELETE $member", "") == 200 && status(mut b, "GET $member", "") == 404 && !b.n.network_infos()[0].up
+            if waits { b.n.tick(NOW, mut b.out); assert !view<MemberView>(mut b, "GET $member", "")?.authorized }
+        }
+    }
+}
+
+test "forms that send every field can clear a name and the name servers" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"dns\":null}")?
+        let path = "/controller/network/${net.id}"
+        let on = "{\"dns\":{\"domain\":\"lab.example\",\"servers\":[\"10.77.0.1\"]}}"
+        for off in ["{\"dns\":null}", "{\"dns\":{}}", "{\"dns\":{\"domain\":\"\"}}", "{\"dns\":{\"domain\":\"\",\"servers\":[]}}", "{\"dns\":{\"domain\":\"\",\"servers\":[\"10.77.0.1\",\"\"]}}", "{\"name\":\"x\", \"dns\" : null }"] {
+            assert view<HostedView>(mut b, "POST $path", on)?.dns.domain == "lab.example"
+            assert view<HostedView>(mut b, "POST $path", "{\"name\":\"lab\"}")?.dns.domain == "lab.example"
+            assert view<HostedView>(mut b, "POST $path", off)?.dns == DnsView {}
+        }
+        for bad in ["{\"dns\":{\"domain\":\"lab\"}}", "{\"dns\":{\"servers\":[\"10.77.0.1\"],\"x\":1}}", "{\"dns\":[]}", "{\"dns\":\"\"}"] { assert status(mut b, "POST $path", bad) == 400 }
+        // Our own commands say nothing about what they leave alone.
+        let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .Some(true) }
+        assert !std.json.encode(empty).contains("dns") && status(mut b, "POST $path", on) == 200
+        assert view<HostedView>(mut b, "POST $path", std.json.encode(empty))?.dns.domain == "lab.example"
+
+        let who = identity(2).public
+        let member = "$path/member/${who.addr()}"
+        assert view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"name\":\"nas\"}")?.name == "nas"
+        assert view<MemberView>(mut b, "POST $member", "{\"name\":\"\"}")?.name == ""
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok
+        assert view<MemberView>(mut b, "POST $member", "{\"name\":\"nas\"}")?.name == "nas"
+        let m = view<MemberView>(mut b, "POST $member", "{\"name\":\"\",\"description\":\"\",\"authorized\":true,\"activeBridge\":false,\"ipAssignments\":[]}")?
+        assert m.name == "" && m.authorized && status(mut b, "POST $member", "{\"name\":\" \"}") == 400
+        // A network needs one.
+        assert status(mut b, "POST $path", "{\"name\":\"\"}") == 400
+    }
+}
+
+test "every change is counted, also one that is not signed" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let path = "/controller/network/${net.id}"
+        let who = identity(2).public
+        let early = "$path/member/${identity(3).public.addr()}"
+        let member = "$path/member/${who.addr()}"
+        assert net.changes > 0
+        let last = net.changes
+        for (line, body) in [("POST $path", "{\"name\":\"office\"}"), ("POST $path", "{\"description\":\"x\"}"), ("POST $path", "{\"private\":true}"), ("POST $early", "{\"authorized\":true}"), ("POST $early", "{\"name\":\"nas\"}"),
+            ("DELETE $early", ""), ("ask", ""), ("POST $member", "{\"description\":\"x\"}"), ("POST $member", "{\"ignored\":true}"), ("POST $member", "{\"ignored\":false}"), ("DELETE $member", "")] {
+            if line == "ask" {
+                // As if it had come over the network.
+                let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
+                b.n.hosted[0].touch(NOW.wall)
+            } else { assert status(mut b, line, body) == 200 }
+            let now = view<HostedView>(mut b, "GET $path", "")?.changes
+            assert now > last && view<HostedView>(mut b, "GET $path", "")?.changes == now
+            last = now
+        }
+        // One that failed is none, and the count is still there after a restart.
+        assert status(mut b, "POST $path", "{\"mtu\":1}") == 400 && view<HostedView>(mut b, "GET $path", "")?.changes == last
+        save_hosted(t.path(), b.n.hosted[0])?
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].changes == last
+    }
+}
+
+test "the API says why a route or an address is refused" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        // As UIs made for ZeroTier send it.
+        let own = "[{\"target\":\"10.77.0.0/24\",\"via\":null}]"
+        assert say(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"routes\":$own}").body.contains("that is always there") && b.n.hosted.is_empty()
+        let path = "/controller/network/${view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id}"
+        assert status(mut b, "POST $path", "{\"routes\":$own}") == 400
+        assert status(mut b, "POST $path", "{\"routes\":[{\"target\":\"10.77.0.0/25\",\"via\":null},{\"target\":\"10.77.0.128/25\",\"via\":null}]}") == 200
+        let r = say(mut b, "POST $path/member/${identity(2).public.addr()}", "{\"authorized\":true}")
+        assert r.status == 409 && r.body.contains("no IPv4 address of the subnet is free")
+    }
+}
+
+test "one that is expected and cannot get in is among the problems" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let id = vein.NetId.parse(net.id)?
+        let who = identity(2).public
+        let hint = "${who.addr()} asked to join network $id, where it is expected, and cannot get in"
+        // An older version took both.
+        let away = vein.IpRoute { target: vein.Cidr { ip: id.v6(who.addr()), prefix: 128 }, via: .Some(id.v6(identity(3).public.addr())) }
+        b.n.hosted[0].set_routes([away], b.n.identity, NOW.wall)?
+        b.n.hosted[0].expected.push(vein.Expected { addr: who.addr(), name: "", v4: 0x0a4d_0009, bridge: false, description: "" })
+        save_hosted(t.path(), b.n.hosted[0])?
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].expected.len() == 1
+        for _ in 0..2u64 { note_unwelcome(mut b.d, b.n, id, who.addr()) }
+        assert b.d.unwelcome.len() == 1 && view<StatusView>(mut b, "GET /status", "")?.problems.any({ p => p.starts_with(hint) })
+        assert status(mut b, "POST /controller/network/$id", "{\"routes\":[]}") == 200 && b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok
+        assert !view<StatusView>(mut b, "GET /status", "")?.problems.any({ p => p.starts_with(hint) })
     }
 }

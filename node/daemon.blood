@@ -28,8 +28,6 @@ priv const TICK_NS: u64 = 100_000_000
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
 priv const FRAME_ROOM: u64 = 9216
-/// Clients of the local API at one time.
-priv const MAX_CLIENTS: u64 = 32
 /// How long a client may take to send its request, to read its answer, and to hang up after it was cut short.
 priv const ASK_TIME: u64 = 5 * vein.SECOND
 priv const ANSWER_TIME: u64 = 30 * vein.SECOND
@@ -80,6 +78,8 @@ pub struct Desk {
     priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
+    /// Who was let in before they asked, has come, and could not get in all the same.
+    priv unwelcome: Vec<(vein.NetId, vein.Addr)>
     priv next_mend: u64
     priv second: u64
     priv lines: u64
@@ -89,7 +89,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -324,6 +324,7 @@ priv fn attend(
                 act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
                 answer_client(raw, mut clients, mut poll)
+                if guest_too_many(chairs_of(clients)) is .Some(i) { drop_at(i, mut clients, mut poll) }
                 continue
             } else if e.token.raw >= TOKEN_TAP && e.token.raw < TOKEN_CLIENT {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
@@ -395,6 +396,7 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .HostedChanged(_) => {}
+            .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .VesselChanged(kind, id) => {
                 log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
                 if (try store_vessel(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }
@@ -402,6 +404,14 @@ priv fn act(
         }
     }
     out.clear()
+}
+
+/// Remembers that `who` cannot get into network `id`, and says so once. It asks every few seconds.
+priv fn note_unwelcome(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr) needs { std.sys.Stdio, std.sys.Clock } {
+    d.unwelcome.retain({ u => still_expected(n, u.0, u.1) })
+    if d.unwelcome.any({ u => u.0 == id && u.1 == who }) { return }
+    d.unwelcome.push((id, who))
+    log(unwelcome_text(id, who))
 }
 
 priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
@@ -700,16 +710,12 @@ priv fn drop_at(i: u64, mut clients: Vec<Client>, mut poll: std.sys.Poller) need
     if move gone is .Some(c) { drop_client(move c, mut poll) }
 }
 
-/// The client that loses its place when there are too many: the one that has kept us waiting longest. One that
-/// showed the token and waits for its answer stays, so programs without the token cannot lock out the others.
-priv fn least_wanted(clients: Vec<Client>) -> Option<u64> {
-    let worst: Option<u64> = .None
+priv fn chairs_of(clients: Vec<Client>) -> Vec<Chair> {
+    let list: Vec<Chair> = []
     for i in 0..clients.len_linear() {
-        if clients[i].trusted { continue }
-        if worst is .Some(w) && clients[w].until <= clients[i].until { continue }
-        worst = .Some(i)
+        list.push(Chair { remote: clients[i].remote, trusted: clients[i].trusted, access: clients[i].access, until: clients[i].until })
     }
-    worst
+    list
 }
 
 /// Takes one waiting client. False when the system would not hand it over: the client still waits, and asking again
@@ -726,7 +732,7 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
 priv fn seat_client(move fd: std.os.Fd, remote: bool, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc, UdpSys } {
     let raw = std.os.Fd.borrow(fd).raw_fd()
     let port = if near_end(fd) is .Some(e) { e.port } else { 0u16 }
-    if clients.len_linear() >= MAX_CLIENTS { if least_wanted(clients) is .Some(i) { drop_at(i, mut clients, mut poll) } }
+    if clients.len_linear() >= MAX_CLIENTS { if who_makes_room(chairs_of(clients), remote) is .Some(i) { drop_at(i, mut clients, mut poll) } }
     if clients.len_linear() >= MAX_CLIENTS {
         let busy = std.bytes.Bytes.new()
         put_answer(mut busy, 503, std.json.encode(ErrorView { error: "the node is busy with other programs: try again" }))

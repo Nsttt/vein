@@ -70,6 +70,7 @@ priv struct HostedFile {
     signed: str
     description: str = ""
     created_at: u64 = 0
+    changes: u64 = 0
     expected: Vec<ExpectedFile> = []
 }
 
@@ -384,7 +385,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
-        description: h.description.clone(), created_at: h.created_at, expected,
+        description: h.description.clone(), created_at: h.created_at, changes: h.changes, expected,
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -439,8 +440,12 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         }
         h.description = f.description.clone()
         h.created_at = f.created_at
+        h.changes = f.changes
         for e in f.expected {
-            h.expect(vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone() })?
+            let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone() }
+            let taken = try h.expect(x.clone())
+            // Older versions took routes that lead away from an IPv6 address we keep. That must not stop the start.
+            if taken is .Err(.BadRoute) { h.expected.push(move x) } else if taken is .Err(why) { fail why }
         }
         move h
     } catch {

@@ -59,6 +59,8 @@ pub struct Hosted {
     pub description: str = ""
     /// Unix seconds, or 0 for a network that was made before this was kept.
     pub created_at: u64 = 0
+    /// Rises with every change, also with those that are not in the signed config. See [[Hosted.touch]].
+    pub changes: u64 = 0
     pub revision: u64
     pub signed: Vec<u8>
     pub hash: [u8; 32]
@@ -71,7 +73,10 @@ pub struct Hosted {
 pub enum HostError {
     NoNetwork
     NoMember
+    /// As many members as a config can hold.
     Full
+    /// Members, and routes inside the subnet, have every address.
+    NoAddress
     /// Outside the subnet, reserved, or already held by someone else.
     BadAddress
     BadSettings
@@ -80,6 +85,8 @@ pub enum HostError {
     Clash
     /// A route or its gateway that no member could use, or that takes over a member's address.
     BadRoute
+    /// A route to the subnet of the network itself, which is always there.
+    OwnSubnet
     /// Not a domain name, or not 1 to 4 servers that can exist.
     BadDns
 }
@@ -146,26 +153,47 @@ priv fn routed_away(h: Hosted, ip: u32) -> bool {
     h.routes.any({ r => diverts(subnet, r, host) })
 }
 
-/// Whether the network counts on `ip` as a gateway or a name server. Whoever gets that address gets the traffic, so
-/// only the operator may give it out.
-priv fn has_duty(h: Hosted, ip: u32) -> bool {
-    let host = mapped_v4(ip)
-    if h.dns is .Some(d) && d.servers.contains(host) { return true }
-    h.routes.any({ r => r.via == .Some(host) })
+/// Whether a route in `routes` sends the fixed IPv6 address of `who` to someone else.
+priv fn v6_routed_away(id: NetId, routes: Vec<IpRoute>, who: Addr) -> bool {
+    let subnet = v6_subnet(id)
+    let host = id.v6(who)
+    routes.any({ r => diverts(subnet, r, host) })
 }
 
 /// The lowest free address. Addresses stay with a member that is deauthorized, so letting it back
-/// in does not renumber it.
+/// in does not renumber it. Nor does this give out a gateway or a name server: whoever gets that address gets the
+/// traffic, so only the operator may.
 priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
-    let mask = mask_of(h.v4_prefix)
-    let last = h.v4_net | ~mask
-    let ip = h.v4_net + 1
-    while ip < last {
-        if !v4_taken(h, ip) && !routed_away(h, ip) && !has_duty(h, ip) { return ip }
-        ip += 1
+    // First and last address of all that is taken. A subnet can have millions of addresses, and a stranger can make
+    // us look, so this walks what is taken and not the subnet.
+    let taken: Vec<(u64, u64)> = []
+    for a in h.applicants { taken.push((a.v4.to_u64(), a.v4.to_u64())) }
+    for e in h.expected { taken.push((e.v4.to_u64(), e.v4.to_u64())) }
+    let subnet = v4_subnet(h.v4_net, h.v4_prefix)
+    let hosts: Vec<[u8; 16]> = if h.dns is .Some(d) { d.servers.clone() } else { [] }
+    for r in h.routes {
+        if r.via is .Some(via) { hosts.push(via) }
+        if !subnet.covers(r.target) { continue }
+        let start = std.bytes.load_u32_be(r.target.ip, 12).to_u64()
+        taken.push((start, start + host_bits(r.target.prefix - 96).to_u64()))
     }
-    fail .Full
+    for ip in hosts {
+        if !is_mapped(ip) { continue }
+        let at = std.bytes.load_u32_be(ip, 12).to_u64()
+        taken.push((at, at))
+    }
+    taken.sort()
+    let ip = h.v4_net.to_u64() + 1
+    for t in taken {
+        if t.0 > ip { break }
+        ip = std.num.max(ip, t.1 + 1)
+    }
+    if ip >= h.v4_net.to_u64() + host_bits(h.v4_prefix).to_u64() { fail .NoAddress }
+    ip.to_u32()
 }
+
+/// Notes that something changed. It follows the clock like a revision, so it does not fall when an old file is put back.
+pub fn Hosted.touch(mut h: Hosted, wall: u64) { h.changes = std.num.max(h.changes + 1, wall / MILLI) }
 
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
@@ -221,7 +249,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
         h.applicants[i].v4 = old_v4
         h.applicants[i].authorized = was
         h.applicants[i].ignored = was_ignored
-        fail .Clash
+        fail if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
     } }
 }
 
@@ -236,6 +264,8 @@ pub fn Hosted.expect(mut h: Hosted, move e: Expected) fails { HostError } {
         let mac = h.id.mac(e.addr)
         if h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) || h.expected.any({ x => h.id.mac(x.addr) == mac }) { fail .Clash }
     }
+    // Its IPv6 address is fixed. The config would refuse it only when it comes, and then nobody is looking.
+    if v6_routed_away(h.id, h.routes, e.addr) { fail .BadRoute }
     let had = if at is .Some(i) { h.expected[i].v4 } else { 0 }
     if e.v4 == 0 { e.v4 = if had == 0 { next_v4(h)? } else { had } } else if e.v4 != had { check_v4(h, e.v4)? }
     if at is .Some(i) { h.expected[i] = move e } else { h.expected.push(move e) }
@@ -293,9 +323,11 @@ pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall
 pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError } {
     // A config may carry a route that every member ignores. Tell the operator instead.
     if routes.any({ r => !is_routable(r.target) }) { fail .BadRoute }
-    // Nor may one take the address we keep for somebody.
     let subnet = v4_subnet(h.v4_net, h.v4_prefix)
-    if h.expected.any({ e => routes.any({ r => diverts(subnet, r, mapped_v4(e.v4)) }) }) { fail .BadRoute }
+    // With this in a config, nobody could have an address. A wider one is fine: the subnet is narrower and wins.
+    if routes.any({ r => r.target == subnet || r.target == v6_subnet(h.id) }) { fail .OwnSubnet }
+    // Nor may one take the addresses we keep for somebody.
+    if h.expected.any({ e => routes.any({ r => diverts(subnet, r, mapped_v4(e.v4)) }) || v6_routed_away(h.id, routes, e.addr) }) { fail .BadRoute }
     let old = std.mem.replace(mut h.routes, move routes)
     h.publish(by, wall) catch { _ => { h.routes = move old; fail .BadRoute } }
 }

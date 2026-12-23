@@ -18,9 +18,18 @@ pub fn shown(text: str) -> str {
     out
 }
 
-/// C0, DEL, C1, and the marks that reorder text.
+/// C0, DEL, C1, the marks that reorder text, and characters of no width or with nothing in them.
 priv fn is_unseen(c: u32) -> bool {
-    c < 32 || (c >= 127 && c < 160) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029
+    c < 32 || (c >= 127 && c < 160) || c == 0x61c || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x2069)
+        || c == 0x3164 || c == 0xfeff
+}
+
+/// The spaces, and what else leaves no mark on the screen: the soft hyphen, the combining joiner, the other Hangul
+/// fillers, separators and variation selectors of old scripts, the empty Braille cell, and tags. Fine inside a name.
+priv fn is_blank(c: u32) -> bool {
+    is_unseen(c) || c == ' ' || c == 0xa0 || c == 0xad || c == 0x34f || c == 0x115f || c == 0x1160 || c == 0x1680 || (c >= 0x17b4 && c <= 0x17b5)
+        || (c >= 0x180b && c <= 0x180f) || (c >= 0x2000 && c <= 0x200a) || c == 0x202f || c == 0x205f || c == 0x2800 || c == 0x3000
+        || (c >= 0xfe00 && c <= 0xfe0f) || c == 0xffa0 || (c >= 0xe0000 && c <= 0xe0fff)
 }
 
 pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
@@ -92,9 +101,11 @@ pub fn parse_network(text: str) -> vein.NetId fails { BadText } {
     vein.NetId.parse(text) catch { _ => fail BadText { message: "\"${shown(text)}\" is not a network id (20 characters)" } }
 }
 
-/// Refuses a name for a network or a member that others could not show.
+/// Refuses a name for a network or a member that others could not show, or not see.
 pub fn check_label(name: str) fails { BadText } {
     if name.is_empty() || name.len() > 63 || shown(name) != name { fail BadText { message: "a name has 1 to 63 bytes and no control characters" } }
+    for c in name.chars() { if !is_blank(c) { return } }
+    fail BadText { message: "a name needs something that can be seen" }
 }
 
 /// The longest description, in bytes.
@@ -149,9 +160,9 @@ pub fn dns_view(d: Option<vein.Dns>) -> DnsView {
     if d is .Some(x) { DnsView { domain: x.domain.clone(), servers: [ip_text(s) for s in x.servers] } } else { DnsView { domain: "", servers: [] } }
 }
 
-/// The inverse of [[dns_view]].
+/// The inverse of [[dns_view]]. Without a domain there is none, whatever the form still has as servers.
 pub fn dns_from(d: DnsView) -> Option<vein.Dns> fails { BadText } {
-    if d.domain.is_empty() && d.servers.is_empty() { return .None }
+    if d.domain.is_empty() { return .None }
     check_domain(d.domain)?
     if d.servers.is_empty() || d.servers.len() > MAX_DNS_SERVERS { fail BadText { message: "name 1 to $MAX_DNS_SERVERS name servers" } }
     let servers: Vec<[u8; 16]> = []

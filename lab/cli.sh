@@ -87,6 +87,7 @@ check "the tokens are private" same "$(mode "$STATE/ctl/authtoken.secret") $(mod
 expect "a bad subnet" 1 "write the subnet as" ctl net new n 10.1.0.0/33
 expect "an unusable subnet" 1 "not in a range" ctl net new n 0.0.0.0/8
 expect "a name with control characters" 1 "no control characters" ctl net new "$(printf 'a\033[31m')" 10.1.0.0/24
+expect "a name nobody can see" 1 "something that can be seen" ctl net new "$(printf '\302\240 ')" 10.1.0.0/24
 NET=$(vein_in ctl net new lab 10.77.0.0/24); NET2=$(vein_in ctl net new open 10.78.0.0/24 open)
 expect "net list" 0 "10.77.0.0/24" ctl net list
 expect "net rules of an unknown network" 1 "does not host" ctl net rules nope
@@ -161,11 +162,26 @@ check "and she is in" wait_for 15 eval '[ "$(ip4 alice vein2)" = 10.79.0.2 ]'
 before=$(of_early revision)
 expect "write down what it is for" 0 ok ctl net about early "for the lab"
 check "that is for the controller only" same "$(of_early description) $(of_early revision)" "for the lab $before"
-vein_in alice leave "$EARLY" >/dev/null; vein_in bob leave "$EARLY" >/dev/null
-check "delete it" says ' 200' api ctl DELETE "/controller/network/$EARLY"
+expect "the controller joins it too" 0 "joined $EARLY" ctl join "$EARLY"
+CTL=$(address_of ctl)
+check "it has to wait like the others" wait_for 5 says "waiting for authorization" vein_in ctl networks
+expect "let it in" 0 ok ctl net allow early "$CTL"
+check "it has an address" wait_for 10 has_ip ctl vein0
+check "forget it" says ' 200' api ctl DELETE "/controller/network/$EARLY/member/$CTL"
+check "it is out" wait_for 5 no in_ns ctl ip link show vein0
+check "and is let in again" says ' 200' api ctl POST "/controller/network/$EARLY/member/$CTL" -d '{"authorized":true,"name":""}'
+check "without a restart" wait_for 10 has_ip ctl vein0
+expect "a route for all of them" 0 ok ctl net route early add 192.168.200.0/24 via 10.79.0.9
+routed() { in_ns "$1" ip route show 192.168.200.0/24 | grep -q "dev $2"; }
+check "all have it" wait_for 10 eval 'routed ctl vein0 && routed alice vein2 && routed bob vein2'
+check "delete the network while they are on it" says ' 200' api ctl DELETE "/controller/network/$EARLY"
+check "it goes down everywhere at once, with its routes" wait_for 5 eval '! has_ip ctl vein0 && ! has_ip alice vein2 && ! has_ip bob vein2 && ! routed ctl vein0'
+stop ctl; node ctl --heart "$HEART"; wait_for 5 vein_in ctl status; sleep 1
+check "a restart of the controller does not bring it back" no in_ns ctl ip link show vein0
+for m in ctl alice bob; do vein_in $m leave "$EARLY" >/dev/null; done
 AGAIN=$(vein_in ctl net new early 10.79.0.0/24)
 check "the next network has another ID" no [ "$AGAIN" = "$EARLY" ]
-check "delete that one too" says ' 200' api ctl DELETE "/controller/network/$AGAIN"
+check "delete the next one too" says ' 200' api ctl DELETE "/controller/network/$AGAIN"
 
 echo "--- Many changes"
 BOB=$(address_of bob); cp "$STATE/ctl/hosted/$NET.json" "$STATE/old.json"
@@ -239,11 +255,21 @@ expect "a network made with curl" 0 "10.9.0.0/24" ctl net list
 expect "with its rules" 0 "drop tcp dport 23" ctl net rules api
 expect "a route more" 0 ok ctl net route api add 10.7.0.0/16
 expect "a route less" 0 ok ctl net route api del 10.8.0.0/24
+expect "the subnet is no route" 1 "that is always there" ctl net route api add 10.9.0.0/24
 expect "a route that is not there" 1 "no route to 10.6.0.0/16" ctl net route api del 10.6.0.0/16
 check "what is left" same "$(json ctl "[n['routes'] for n in j if n['name'] == 'api'][0]" net list)" "[{'target': '10.7.0.0/16', 'via': None}]"
 expect "no name servers" 0 ok ctl net dns api off
 expect "a route for the lab" 0 ok ctl net route lab add 192.168.50.0/24 via 10.77.0.2
 expect "name servers for it" 0 ok ctl net dns lab lab.example 10.77.0.2
+check "no name servers, as a form sends it" says '"dns":{"domain":"","servers":[]}' api ctl POST "/controller/network/$NET" -d '{"dns":{"domain":"","servers":["10.77.0.2"]}}'
+expect "and back again" 0 ok ctl net dns lab lab.example 10.77.0.2
+changes() { json ctl "[n['changes'] for n in j if n['name'] == 'lab'][0]" net list; }
+before=$(changes); expect "a note" 0 ok ctl net about lab changed
+check "is counted as a change" [ "$(changes)" -gt "$before" ]
+python3 -c 'import json; print(json.dumps(dict(name="vast", subnet="10.0.0.0/8", routes=[dict(target=f"10.255.{n}.0/24", via="10.200.0.1") for n in range(127)] + [dict(target="10.0.0.0/9", via="10.200.0.1")])))' >"$STATE/vast"
+VAST=$(api ctl POST /controller/network -d "@$STATE/vast" | grep -o '"nwid":"[^"]*"' | cut -d'"' -f4)
+check "an address in a vast subnet is found at once" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" net expect vast "$(address_of heart)"
+check "delete the vast one" says ' 200' api ctl DELETE "/controller/network/$VAST"
 heard() { [ "$(json alice "[(n['routes'], n['dns']) for n in j if n['name'] == 'lab'][0]" networks)" = "$1" ]; }
 check "alice hears of both" wait_for 5 heard "([{'target': '192.168.50.0/24', 'via': '10.77.0.2'}], {'domain': 'lab.example', 'servers': ['10.77.0.2']})"
 vein_in ctl net route lab del 192.168.50.0/24 >/dev/null; vein_in ctl net dns lab off >/dev/null
@@ -362,6 +388,18 @@ SLOW=$!; sleep 0.5
 check "a client that does not read holds up nobody" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
 wait $SLOW
 check "and still gets its whole answer" same "$(cat "$STATE/len")" 2002
+in_ns ctl timeout 20 python3 - "$NET" "$(controller_token ctl)" <<'P' &
+import socket, sys, time
+held = []
+for i in range(60):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096); s.settimeout(5); held.append(s)
+    try: s.connect(("127.0.0.1", 9797)); s.sendall(f"GET /controller/network/{sys.argv[1]}/member HTTP/1.1\r\nHost: localhost\r\nX-Vein-Auth: {sys.argv[2]}\r\n\r\n".encode())
+    except OSError: pass
+time.sleep(5)
+P
+GUESTS=$!; sleep 3
+check "nor do sixty that show the token of the controller and do not read" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
+wait $GUESTS
 prlimit --pid "$PID_ctl" --nofile=8:8
 in_ns ctl timeout 5 python3 -c "
 import socket, time

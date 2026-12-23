@@ -1,0 +1,33 @@
+namespace veind
+
+priv fn chair(remote: bool, trusted: bool, access: Access, until: u64) -> Chair { Chair { remote, trusted, access, until } }
+
+test "whoever has no token makes room first, and the longest wait goes before the others" {
+    let list: Vec<Chair> = [chair(false, true, .Full, 1), chair(true, true, .Full, 2), chair(false, true, .Controller, 3), chair(false, false, .Controller, 9), chair(true, false, .Controller, 8)]
+    assert who_makes_room(list, false) == .Some(4) && who_makes_room(list, true) == .Some(4)
+    list.truncate(3)
+    // A guest makes room for one that may be the owner, and not for another guest.
+    assert who_makes_room(list, false) == .Some(1) && who_makes_room(list, true) is .None
+    list[1].until = 4
+    assert who_makes_room(list, false) == .Some(2)
+    // The owner's own programs keep their places.
+    list.truncate(1)
+    assert who_makes_room(list, false) is .None && who_makes_room([], false) is .None
+}
+
+test "guests leave eight places to the owner" {
+    let list: Vec<Chair> = []
+    for i in 0..24u64 { list.push(chair(i % 2 == 0, true, if i % 2 == 0 { .Full } else { .Controller }, 100 + i)) }
+    for i in 0..8u64 { list.push(chair(false, i % 2 == 0, .Full, i)) }
+    assert list.len() == MAX_CLIENTS && guest_too_many(list) is .None
+    list[31] = chair(false, true, .Controller, 500)
+    assert guest_too_many(list) == .Some(0)
+    // It counts who is a guest, whatever comes in: here one controller token after the other, all of them unread.
+    let crowd: Vec<Chair> = []
+    for i in 0..200u64 {
+        if crowd.len() == MAX_CLIENTS { let .Some(k) = who_makes_room(crowd, i % 2 == 0) else { assert false; return }; let _ = crowd.try_remove(k) }
+        crowd.push(chair(i % 2 == 0, true, .Controller, i))
+        if guest_too_many(crowd) is .Some(k) { let _ = crowd.try_remove(k) }
+        assert crowd.len() <= 24 && crowd[crowd.len() - 1].until == i
+    }
+}
