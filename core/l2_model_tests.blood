@@ -1,4 +1,4 @@
-namespace plexus.l2
+namespace vein.l2
 
 /// Every order in which one broadcast can cross a mesh, with the real `Switch` making each
 /// decision. The model only carries frames: a node's `Flood` puts one copy in flight to every
@@ -26,7 +26,7 @@ priv enum Law {
 }
 
 priv struct Mesh {
-    config: plexus.NetConfig
+    config: vein.NetConfig
     switches: Vec<Switch>
     /// Node 0 is a bridge.
     bridged: bool

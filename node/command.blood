@@ -1,5 +1,5 @@
 /// The commands a running node takes over its control socket.
-namespace plexusd
+namespace veind
 
 /// What a command answers: text for a person or a script, and an exit status: 0 done, 1 failed, 2 wrong usage.
 @derive(std.Json)
@@ -50,14 +50,14 @@ priv fn form_of(name: str) -> Option<Form> {
 
 /// Checks a command before anything acts on it. The client calls it first, and the node again.
 pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
-    if words.is_empty() { fail Usage { message: "no command: try plexus help" } }
-    if words[0] == "net" && words.len() == 1 { fail Usage { message: "usage: plexus net new|list|members|allow|deny|name|bridge|rules" } }
+    if words.is_empty() { fail Usage { message: "no command: try vein help" } }
+    if words[0] == "net" && words.len() == 1 { fail Usage { message: "usage: vein net new|list|members|allow|deny|name|bridge|rules" } }
     let name = if words[0] == "net" { "net ${words[1]}" } else { words[0].clone() }
-    let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try plexus help" } }
+    let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = (name == "net new" && words.len() == 5 && words[4] != "open")
         || (name == "net bridge" && words.len() == 5 && words[4] != "on" && words[4] != "off")
-    if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: plexus ${f.usage}" } }
-    if json && !f.json { fail Usage { message: "plexus $name has no --json" } }
+    if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: vein ${f.usage}" } }
+    if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
 /// `text` fit for a terminal and a log line. Names come from other machines, and may hold escape codes.
@@ -135,7 +135,7 @@ pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
 
 priv fn v6_text(ip: [u8; 16]) -> str { std.sys.Ipv6Addr.from_octets(ip).text() }
 
-pub fn endpoint_text(e: plexus.Endpoint) -> str {
+pub fn endpoint_text(e: vein.Endpoint) -> str {
     if e.is_v4() { return "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}" }
     "[${v6_text(e.ip)}]:${e.port}"
 }
@@ -152,16 +152,16 @@ priv fn parse_v4(text: str) -> u32 fails { CommandError } {
     }
 }
 
-priv fn parse_member(text: str) -> plexus.Addr fails { CommandError } {
-    try { plexus.Addr.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a node address (16 characters)" } }
+priv fn parse_member(text: str) -> vein.Addr fails { CommandError } {
+    try { vein.Addr.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a node address (16 characters)" } }
 }
 
-priv fn parse_network(text: str) -> plexus.NetId fails { CommandError } {
-    try { plexus.NetId.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a network id (20 characters)" } }
+priv fn parse_network(text: str) -> vein.NetId fails { CommandError } {
+    try { vein.NetId.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a network id (20 characters)" } }
 }
 
 /// Accepts a full network id, or the name of a network this node hosts.
-priv fn hosted_index(n: plexus.Node, text: str) -> u64 fails { CommandError } {
+priv fn hosted_index(n: vein.Node, text: str) -> u64 fails { CommandError } {
     let found: Option<u64> = .None
     for i in 0..n.hosted.len() {
         if n.hosted[i].id.text() == text { return i }
@@ -174,7 +174,7 @@ priv fn hosted_index(n: plexus.Node, text: str) -> u64 fails { CommandError } {
     i
 }
 
-priv fn host_message(e: plexus.HostError) -> CommandError {
+priv fn host_message(e: vein.HostError) -> CommandError {
     CommandError { message: match e {
         .NoNetwork => "no such network"
         .NoMember => "no such member: it has to ask to join first"
@@ -211,7 +211,7 @@ priv fn push_row(mut out: str, row: Vec<str>, widths: Vec<u64>) {
     out.push("\n")
 }
 
-priv fn path_text(p: Option<plexus.Route>) -> str {
+priv fn path_text(p: Option<vein.Route>) -> str {
     match p {
         .None => "-"
         .Some(.Direct(e)) => "direct ${endpoint_text(e)}"
@@ -221,7 +221,7 @@ priv fn path_text(p: Option<plexus.Route>) -> str {
 
 priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 
-priv fn state_text(s: plexus.NetState) -> str {
+priv fn state_text(s: vein.NetState) -> str {
     match s {
         .Ok => "ok"
         .Pending => "waiting for authorization"
@@ -230,7 +230,7 @@ priv fn state_text(s: plexus.NetState) -> str {
     }
 }
 
-priv fn show_peers(n: plexus.Node, now: plexus.Now, json: bool) -> str {
+priv fn show_peers(n: vein.Node, now: vein.Now, json: bool) -> str {
     let rows: Vec<PeerRow> = []
     for p in n.peer_infos(now) {
         rows.push(PeerRow {
@@ -246,14 +246,14 @@ priv fn show_peers(n: plexus.Node, now: plexus.Now, json: bool) -> str {
     ])
 }
 
-priv fn show_status(n: plexus.Node, d: Desk, now: plexus.Now, json: bool) -> str {
+priv fn show_status(n: vein.Node, d: Desk, now: vein.Now, json: bool) -> str {
     let peers = n.peer_infos(now)
     let row = StatusRow {
         address: n.address().text()
         roots_up: peers.filter({ p => p.root && p.up }).len()
         roots: d.roots
-        direct: peers.filter({ p => p.shared && p.up && p.path is .Some(plexus.Route.Direct(_)) }).len()
-        relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(plexus.Route.Relay { .. }) }).len()
+        direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len()
+        relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len()
         networks: n.network_infos().len()
         refused: n.refused
     }
@@ -261,7 +261,7 @@ priv fn show_status(n: plexus.Node, d: Desk, now: plexus.Now, json: bool) -> str
     "address   ${row.address}\nroots up  ${row.roots_up} of ${row.roots}\npeers     ${row.direct} direct, ${row.relayed} relayed\nnetworks  ${row.networks}\nrefused   ${row.refused} packets\n"
 }
 
-priv fn show_networks(n: plexus.Node, links: Vec<Link>, json: bool) -> str {
+priv fn show_networks(n: vein.Node, links: Vec<Link>, json: bool) -> str {
     let rows: Vec<NetworkRow> = []
     for w in n.network_infos() {
         let row = NetworkRow {
@@ -286,7 +286,7 @@ priv fn show_networks(n: plexus.Node, links: Vec<Link>, json: bool) -> str {
     ])
 }
 
-priv fn show_members(h: plexus.Hosted, json: bool) -> str {
+priv fn show_members(h: vein.Hosted, json: bool) -> str {
     let rows = [MemberRow {
         address: a.addr.text(), name: a.name.clone(), ip: if a.v4 == 0 { "-" } else { v4_text(a.v4) },
         authorized: a.authorized, bridge: a.bridge,
@@ -297,7 +297,7 @@ priv fn show_members(h: plexus.Hosted, json: bool) -> str {
     ])
 }
 
-priv fn show_hosted(n: plexus.Node, json: bool) -> str {
+priv fn show_hosted(n: vein.Node, json: bool) -> str {
     let rows = [HostedRow {
         id: h.id.text(), name: h.name.clone(), subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         members: h.applicants.filter({ a => a.authorized }).len(), open: h.open, revision: h.revision,
@@ -309,19 +309,19 @@ priv fn show_hosted(n: plexus.Node, json: bool) -> str {
 }
 
 /// Runs one command. `words` leaves out the program name and the options the client handled.
-pub fn execute(words: Vec<str>, json: bool, mut d: Desk, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> Answer
+pub fn execute(words: Vec<str>, json: bool, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Answer
     needs { std.sys.Fs, std.os.Libc } {
     try {
         check_words(words, json)?
         Answer { code: 0, text: run_command(words, json, mut d, mut n, now, mut out)? }
     } catch {
-        Usage { message } => Answer { code: 2, text: "plexus: $message\n" }
-        CommandError { message } => Answer { code: 1, text: "plexus: $message\n" }
-        StateError { message } => Answer { code: 1, text: "plexus: $message\n" }
+        Usage { message } => Answer { code: 2, text: "vein: $message\n" }
+        CommandError { message } => Answer { code: 1, text: "vein: $message\n" }
+        StateError { message } => Answer { code: 1, text: "vein: $message\n" }
     }
 }
 
-priv fn run_command(words: Vec<str>, json: bool, mut d: Desk, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> str
+priv fn run_command(words: Vec<str>, json: bool, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     needs { std.sys.Fs, std.os.Libc } fails { CommandError, StateError } {
     match words[0] {
         "status" => show_status(n, d, now, json)
@@ -342,7 +342,7 @@ priv fn run_command(words: Vec<str>, json: bool, mut d: Desk, mut n: plexus.Node
             forget(d.dir, "networks", id)?
             n.leave(id, now)
             let _ = try d.links.remove(l)
-            out.events.push(plexus.Event.NetworkDown(id))
+            out.events.push(vein.Event.NetworkDown(id))
             "left $id\n"
         }
         "net" => run_net(words, json, d.dir, mut n, now, mut out)?
@@ -367,7 +367,7 @@ priv fn check_label(name: str) fails { CommandError } {
     if name.is_empty() || name.len() > 63 || shown(name) != name { fail CommandError { message: "a name has 1 to 63 bytes and no control characters" } }
 }
 
-priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> str
+priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     needs { std.sys.Fs, std.os.Libc } fails { CommandError, StateError } {
     if words[1] == "new" {
         check_label(words[2])?
@@ -380,7 +380,7 @@ priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: 
     if words[1] == "list" { return show_hosted(n, json) }
     let h = hosted_index(n, words[2])?
     if words[1] == "members" { return show_members(n.hosted[h], json) }
-    if words[1] == "rules" && words.len() == 3 { return std.text.join(["${plexus.l2.rule_text(r)}\n" for r in n.hosted[h].rules], "") }
+    if words[1] == "rules" && words.len() == 3 { return std.text.join(["${vein.l2.rule_text(r)}\n" for r in n.hosted[h].rules], "") }
     // Members hear of a change only once it is on the disk. Otherwise a crash could take back a revision they
     // hold, and they would ignore the next one.
     let before = n.hosted[h].clone()
@@ -396,10 +396,10 @@ priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: plexus.Node, now: 
 }
 
 /// Applies one of the commands that change a hosted network.
-priv fn change_net(words: Vec<str>, mut h: plexus.Hosted, me: plexus.Identity, wall: u64) fails { CommandError } {
+priv fn change_net(words: Vec<str>, mut h: vein.Hosted, me: vein.Identity, wall: u64) fails { CommandError } {
     if words[1] == "rules" {
-        let rules = try { plexus.l2.parse_rules(words[3])? } catch {
-            plexus.l2.RuleError { line, message } => fail CommandError { message: "line $line: $message" }
+        let rules = try { vein.l2.parse_rules(words[3])? } catch {
+            vein.l2.RuleError { line, message } => fail CommandError { message: "line $line: $message" }
         }
         try { h.set_rules(move rules, me, wall)? } catch { e => fail host_message(e) }
         return
@@ -421,6 +421,6 @@ priv fn change_net(words: Vec<str>, mut h: plexus.Hosted, me: plexus.Identity, w
             check_label(words[4])?
             try { h.set_member(who, h.applicants[a].bridge, words[4], me, wall)? } catch { e => fail host_message(e) }
         }
-        _ => fail CommandError { message: "unknown command \"net ${shown(words[1])}\": try plexus help" }
+        _ => fail CommandError { message: "unknown command \"net ${shown(words[1])}\": try vein help" }
     }
 }

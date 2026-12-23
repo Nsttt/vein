@@ -1,5 +1,5 @@
 /// Random bytes for the core, which has no operating system to ask. The caller supplies the seed.
-namespace plexus
+namespace vein
 
 priv const DRBG_BUFFER: u64 = 512
 priv const DRBG_NONCE: [u8; 12] = [0; 12]

@@ -1,10 +1,10 @@
 /// Which interface each joined network has.
-namespace plexusd
+namespace veind
 
 /// One joined network and its interface.
 pub struct Link {
-    pub net: plexus.NetId
-    /// `plx` and a number. It stays the same for as long as the network is joined.
+    pub net: vein.NetId
+    /// `vein` and a number. It stays the same for as long as the network is joined.
     pub name: str
     /// Why the interface is missing, or empty.
     pub problem: str
@@ -12,7 +12,7 @@ pub struct Link {
 
 /// Whether `name` is one this program gives out.
 priv fn is_link_name(name: str) -> bool {
-    if name.len() < 4 || name.len() > 8 || !name.starts_with("plx") || (name.len() > 4 && name.byte(3) == '0') { return false }
+    if name.len() < 4 || name.len() > 8 || !name.starts_with("vein") || (name.len() > 4 && name.byte(3) == '0') { return false }
     for i in 3..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
     true
 }
@@ -20,8 +20,8 @@ priv fn is_link_name(name: str) -> bool {
 /// The lowest name no link has.
 pub fn free_name(links: Vec<Link>) -> str {
     let i: u64 = 0
-    while links.any({ l => l.name == "plx$i" }) { i += 1 }
-    "plx$i"
+    while links.any({ l => l.name == "vein$i" }) { i += 1 }
+    "vein$i"
 }
 
 /// Gives a name to every link that has none, or one it should not have.
@@ -35,4 +35,4 @@ pub fn settle_names(mut links: Vec<Link>) {
 }
 
 /// The position of network `id` in `links`.
-pub fn link_at(links: Vec<Link>, id: plexus.NetId) -> Option<u64> { links.find_index({ l => l.net == id }) }
+pub fn link_at(links: Vec<Link>, id: vein.NetId) -> Option<u64> { links.find_index({ l => l.net == id }) }

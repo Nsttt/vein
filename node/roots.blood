@@ -2,16 +2,16 @@
 ///
 /// The system resolver blocks, for half a minute when no server answers, and frames must not wait for it. So a
 /// second copy of this program asks, and the node reads its answer when it comes.
-namespace plexusd
+namespace veind
 
 /// How soon to ask again: after a failure, and for a root that was found but does not answer.
-priv const ASK_AGAIN: u64 = 10 * plexus.SECOND
+priv const ASK_AGAIN: u64 = 10 * vein.SECOND
 
 priv struct Seat {
     line: RootLine
     /// Written as an address, so there is nothing to look up.
     fixed: bool
-    at: Option<plexus.Endpoint>
+    at: Option<vein.Endpoint>
     next: u64
     /// Which address to take from the next answer. It moves on when the one before did not work.
     turn: u64
@@ -28,13 +28,13 @@ pub linear struct Finder {
 }
 
 /// The endpoint `text` spells, if it is an address and not a name.
-pub fn endpoint_of(text: str, port: u16) -> Option<plexus.Endpoint> {
+pub fn endpoint_of(text: str, port: u16) -> Option<vein.Endpoint> {
     let ip = try std.sys.IpAddr.parse_bytes(text)
     if ip is .Ok(.V4(a)) {
         let o = a.octets()
-        return .Some(plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port))
+        return .Some(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port))
     }
-    if ip is .Ok(.V6(a)) { return .Some(plexus.Endpoint { ip: a.octets(), port }) }
+    if ip is .Ok(.V6(a)) { return .Some(vein.Endpoint { ip: a.octets(), port }) }
     .None
 }
 
@@ -46,15 +46,15 @@ pub fn print_addresses(host: str) -> u8 needs { std.sys.Dns, std.sys.Stdio } {
 }
 
 /// The endpoints in what [[print_addresses]] printed.
-priv fn read_addresses(text: [u8], port: u16) -> Vec<plexus.Endpoint> {
-    let list: Vec<plexus.Endpoint> = []
+priv fn read_addresses(text: [u8], port: u16) -> Vec<vein.Endpoint> {
+    let list: Vec<vein.Endpoint> = []
     let whole = std.bytes.to_str(text) ?? ""
     for line in whole.lines() { if endpoint_of(line.trim(), port) is .Some(e) { list.push(e) } }
     list
 }
 
 /// Starts with `lines`, giving `n` the roots whose address is known already. A key named twice keeps its first line.
-pub fn Finder.new(move lines: Vec<RootLine>, mut n: plexus.Node) -> Finder needs { std.sys.Stdio } {
+pub fn Finder.new(move lines: Vec<RootLine>, mut n: vein.Node) -> Finder needs { std.sys.Stdio } {
     let f = Finder { seats: [], asking: Vec.new_linear<std.sys.IoChild>(), seat: 0, answer: std.bytes.Bytes.new() }
     for line in move lines {
         if f.seats.any({ s => s.line.key == line.key }) { continue }
@@ -70,7 +70,7 @@ pub fn Finder.new(move lines: Vec<RootLine>, mut n: plexus.Node) -> Finder needs
 pub fn Finder.count(f: Finder) -> u64 { f.seats.len() }
 
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
-pub fn Finder.tick(mut f: Finder, mut n: plexus.Node, now: plexus.Now) needs { std.sys.Process, std.sys.Stdio, std.os.Libc } {
+pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.os.Libc } {
     if f.asking.len_linear() > 0 {
         let got = try f.asking[0].read_stdout_within(mut f.answer, 0)
         if got is .Err(e) && e.kind is .TimedOut { return }
@@ -101,14 +101,14 @@ priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails {
     let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
     std.sys.arg(mut cmd, "resolve")
     std.sys.arg(mut cmd, f.seats[f.seat].line.host)
-    std.sys.timeout(mut cmd, 60 * plexus.SECOND)
+    std.sys.timeout(mut cmd, 60 * vein.SECOND)
     f.asking.push_linear(std.sys.spawn_io(cmd, std.sys.SpawnOptions {
         stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true,
     })?)
 }
 
 /// Uses the answer that came for seat `f.seat`.
-priv fn settle(mut f: Finder, mut n: plexus.Node, now: plexus.Now) needs { std.sys.Stdio } {
+priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Stdio } {
     let i = f.seat
     f.seats[i].next = now.mono + ASK_AGAIN
     let host = shown(f.seats[i].line.host)

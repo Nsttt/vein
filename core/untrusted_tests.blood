@@ -1,6 +1,6 @@
 /// Attacks on the decoders. Where the module tests ask whether a decoded value encodes back to its
 /// input, these compare each verdict with a separate model that works on the raw bytes.
-namespace plexus
+namespace vein
 
 priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
 
@@ -220,7 +220,7 @@ test "x25519 keys at or above p are refused in configs and cards" {
         c.members = [Member { key, v4: 0, bridge: false, name: "" }]
         assert judged(c) == ok
         let card: Vec<u8> = key.octets().to_vec()
-        for b in peer.sign(b"plexus card v1", key.octets()) { card.push(b) }
+        for b in peer.sign(b"vein card v1", key.octets()) { card.push(b) }
         assert (try read_card(card)).is_ok() == ok
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Throughput and latency between two namespaces on one machine: plexus against the kernel's WireGuard, and
+# Throughput and latency between two namespaces on one machine: vein against the kernel's WireGuard, and
 # against no tunnel. All three share the CPUs, so compare them with each other and not with other machines.
 LAB=${LAB:-speed}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 SECS=${SECS:-3}
@@ -23,10 +23,10 @@ measure() { # NAME ADDRESS
 # Interleaved, so that a busy moment hits all of them.
 for _round in 1 2 3 4; do
   measure wireguard 10.88.0.2
-  measure plexus 10.77.0.2
+  measure vein 10.77.0.2
 done
 measure bare 198.51.100.4
-for w in bare wireguard plexus; do
+for w in bare wireguard vein; do
   awk -v w="$w" '$1 == w {printf "%s %s\n", $2, $3}' "$STATE/results" | sort -n | awk -v w="$w" '
     {t[NR] = $1; r[NR] = $2} END {printf "%-10s %6d Mbit/s median (%d to %d)   ping %s ms\n", w, t[int((NR + 1) / 2)], t[1], t[NR], r[int((NR + 1) / 2)]}'
 done

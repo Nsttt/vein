@@ -1,26 +1,26 @@
-# Plexus: protocol and module contract
+# Vein: protocol and module contract
 
-Plexus is a virtual Ethernet switch that spans the internet, in the spirit of ZeroTier. Machines join a
+Vein is a virtual Ethernet switch that spans the internet, in the spirit of ZeroTier. Machines join a
 network by id and behave as if they were plugged into the same switch. Every frame is end-to-end encrypted.
 
 - **VL1** (peer to peer): identities, sessions, relaying through roots, NAT hole punching.
 - **VL2** (Ethernet): networks, a controller that signs membership, a switch, ARP/ND proxying, flow rules.
 
-The core (`core/`, package `plexus`) does no I/O and has no capabilities. The caller passes in datagrams,
+The core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,
 frames and the time, and gets back datagrams and frames to send. The same code runs in tests, in the
-simulator, in a browser and in the daemon (`node/`, package `plexusd`).
+simulator, in a browser and in the daemon (`node/`, package `veind`).
 
 ## 1. Identity
 
 - Secret: 64 bytes, an X25519 secret then an Ed25519 seed. `Public { x, ed }` is the pair of public keys.
-- **Address** (80 bits): the first 10 bytes of `BLAKE2s-256("plexus addr v1" || x || ed)`. Text form is 16
+- **Address** (80 bits): the first 10 bytes of `BLAKE2s-256("vein addr v1" || x || ed)`. Text form is 16
   characters of lower-case Crockford base32.
-- **Card** (128 bytes): `x || ed || Ed25519(ed, "plexus card v1" || x || ed)`. It proves the holder of `ed`
+- **Card** (128 bytes): `x || ed || Ed25519(ed, "vein card v1" || x || ed)`. It proves the holder of `ed`
   vouches for `x`. A reader checks the signature.
 - **Network id** (96 bits): controller address, then a big-endian u16. Text form is 20 characters.
-- **Member MAC**: the first 6 bytes of `BLAKE2s-256("plexus mac v1" || netid(12) || addr(10))` with bit 0 of
+- **Member MAC**: the first 6 bytes of `BLAKE2s-256("vein mac v1" || netid(12) || addr(10))` with bit 0 of
   byte 0 cleared and bit 1 set (unicast, locally administered).
-- **Member IPv6**: byte 0 is `0xfd`, bytes 1..6 are the first 5 bytes of `BLAKE2s-256("plexus v6 v1" || netid)`,
+- **Member IPv6**: byte 0 is `0xfd`, bytes 1..6 are the first 5 bytes of `BLAKE2s-256("vein v6 v1" || netid)`,
   bytes 6..16 are the node address. The prefix length on the interface is 48.
 
 ## 2. Sessions
@@ -70,7 +70,7 @@ An empty plaintext is a WireGuard keepalive.
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
 NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
-The frame tag is the first 4 bytes of `BLAKE2s-256("plexus tag v1" || netid)`.
+The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
 
 A decoder must accept arbitrary bytes. It returns `.None` or fails. **It never traps**: a trap kills the
 daemon, so any reachable trap on untrusted input is a remote denial of service.
@@ -120,7 +120,7 @@ comes back or a stranger tries to open a session, who may be a member it has not
 the last few revisions it was serving, so a fetch can finish while the network changes. Each node decides by itself who may send it frames, from that list. Neither roots nor
 other members can add anyone.
 
-    signed config = body || Ed25519 signature over ("plexus net v1" || body)
+    signed config = body || Ed25519 signature over ("vein net v1" || body)
     body = version u8 (1) | netid[12] | revision u64be | issued_at u64be (Unix seconds) | mtu u16be
          | v4_net u32be | v4_prefix u8 | name_len u8 | name | rule_count u16be | rules
          | member_count u16be | members
@@ -185,7 +185,7 @@ The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IP
 Every signature here is public and must keep its name, order and types. Add private helpers freely. One file per
 module, with tests beside it in `*_tests.blood`.
 
-### core/drbg.blood, `namespace plexus`
+### core/drbg.blood, `namespace vein`
 
     pub struct Drbg                                     // ChaCha20 keystream generator that rekeys itself
     pub fn Drbg.new(mut seed: [u8; 32]) -> Drbg         // wipes seed
@@ -193,7 +193,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Drbg.u32(mut d: Drbg) -> u32
     pub fn Drbg.u64(mut d: Drbg) -> u64
 
-### core/noise.blood, `namespace plexus.noise`
+### core/noise.blood, `namespace vein.noise`
 
     pub const INITIATION_LEN: u64 = 148; RESPONSE_LEN = 92; COOKIE_LEN = 64
     @derive(Copy, Eq, Show) pub enum Error { Length, Type, Mac, Decrypt, LowOrder }
@@ -211,23 +211,23 @@ module, with tests beside it in `*_tests.blood`.
     pub fn read_initiation(local: Keypair, message: [u8]) -> Initiation fails { Error }
     // Responder. Writes a complete type 2 message. out.len == RESPONSE_LEN.
     pub fn respond(mut h: Handshake, psk: [u8; 32], move ephemeral: Keypair, index: u32,
-                   mut out: [u8]) -> plexus.TransportKeys fails { Error }
+                   mut out: [u8]) -> vein.TransportKeys fails { Error }
     // Initiator. On failure `h` stays usable, so a forged response cannot kill a handshake.
     pub fn read_response(h: Handshake, local: Keypair, psk: [u8; 32], message: [u8])
-        -> plexus.TransportKeys fails { Error }
+        -> vein.TransportKeys fails { Error }
     pub fn tai64n(wall_ns: u64) -> [u8; 12]
     // Cookies (WireGuard section 5.4.7). `CookieGate` is the loaded responder, `CookieJar` the sender's side.
-    pub struct CookieGate; pub fn CookieGate.new(local_public: [u8; 32], mut d: plexus.Drbg, now: u64) -> CookieGate
+    pub struct CookieGate; pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> CookieGate
     pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool
-    pub fn CookieGate.mac2_ok(mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg) -> bool
-    pub fn CookieGate.reply(mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64,
-                            mut d: plexus.Drbg, mut out: [u8]) fails { Error }     // out.len == COOKIE_LEN
+    pub fn CookieGate.mac2_ok(mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64, mut d: vein.Drbg) -> bool
+    pub fn CookieGate.reply(mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64,
+                            mut d: vein.Drbg, mut out: [u8]) fails { Error }     // out.len == COOKIE_LEN
     pub struct CookieJar;  pub fn CookieJar.new(peer: [u8; 32]) -> CookieJar
     // Sets mac2 on an outgoing handshake message when a cookie younger than 120 s is held; remembers its mac1.
     pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64)
     pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error }
 
-### core/session.blood, `namespace plexus.session`
+### core/session.blood, `namespace vein.session`
 
     pub const OVERHEAD: u64 = 32                        // 16-byte header, 16-byte tag
     @derive(Copy, Eq, Show) pub enum Error { Length, Type, Decrypt, Replay, Expired }
@@ -235,9 +235,9 @@ module, with tests beside it in `*_tests.blood`.
     pub fn ReplayWindow.new() -> ReplayWindow
     pub fn ReplayWindow.fresh(w: ReplayWindow, counter: u64) -> bool        // would it be accepted?
     pub fn ReplayWindow.accept(mut w: ReplayWindow, counter: u64) -> bool   // marks it seen
-    pub struct Session { pub keys: plexus.TransportKeys, pub initiator: bool, pub born: u64,
+    pub struct Session { pub keys: vein.TransportKeys, pub initiator: bool, pub born: u64,
                          pub sent: u64, pub window: ReplayWindow, pub confirmed: bool }
-    pub fn Session.new(move keys: plexus.TransportKeys, initiator: bool, now: u64) -> Session
+    pub fn Session.new(move keys: vein.TransportKeys, initiator: bool, now: u64) -> Session
     // Appends a type 4 packet. `plain` is already padded. Fails Expired past 180 s or 2^64 - 2^13 packets.
     pub fn Session.seal(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error }
     // Appends the plaintext. Marks the counter only after the tag checks out.
@@ -247,9 +247,9 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Session.wipe(mut s: Session)
     pub fn receiver_index(packet: [u8]) -> Option<u32>          // of a type 2, 3 or 4 message
 
-### core/identity.blood and core/wire.blood, `namespace plexus`
+### core/identity.blood and core/wire.blood, `namespace vein`
 
-    pub struct Identity { pub noise: plexus.noise.Keypair, priv seed: [u8; 32], pub public: Public }  // not Copy
+    pub struct Identity { pub noise: vein.noise.Keypair, priv seed: [u8; 32], pub public: Public }  // not Copy
     pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity    // wipes the argument
     pub fn Identity.card(i: Identity) -> [u8; 128]
     pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64]   // signs context || message
@@ -280,7 +280,7 @@ module, with tests beside it in `*_tests.blood`.
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
 
-### core/netconf.blood, `namespace plexus`
+### core/netconf.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Cidr { pub ip: [u8; 16], pub prefix: u8 }     // IPv4-mapped, prefix 0..=128
     @derive(Copy, Eq) pub struct Rule { pub accept: bool, pub syn: bool, pub ethertype: Option<u16>,
@@ -293,35 +293,35 @@ module, with tests beside it in `*_tests.blood`.
     pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
         // checks the signature, that controller.addr() == id.controller, and every limit
 
-### core/rules.blood and core/l2.blood, `namespace plexus.l2`
+### core/rules.blood and core/l2.blood, `namespace vein.l2`
 
     pub struct RuleError { pub line: u64, pub message: str }
-    pub fn parse_rules(text: str) -> Vec<plexus.Rule> fails { RuleError }
-    pub fn rule_text(r: plexus.Rule) -> str                          // parses back to the same rule
-    pub fn allowed(rules: Vec<plexus.Rule>, frame: [u8]) -> bool
+    pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
+    pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
+    pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember }
     @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
     pub struct Switch
-    pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch
-    pub fn Switch.configure(mut s: Switch, c: plexus.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
+    pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch
+    pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
     // A frame from the TAP. On `Answer`, `reply` holds the ARP or ND answer for the TAP.
-    pub fn Switch.outbound(mut s: Switch, c: plexus.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
+    pub fn Switch.outbound(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
     // A frame from member `from`. `.None` means deliver it to the TAP.
-    pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
-    pub fn Switch.learned(s: Switch) -> Vec<(plexus.Mac, u32)>
+    pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
+    pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
 
-### node/tap.blood, node/udp.blood, `namespace plexusd`
+### node/tap.blood, node/udp.blood, `namespace veind`
 
     pub linear struct Tap;  Tap.open(name: str) -> Tap; Tap.read(t, mut buf: [u8]) -> Option<u64>  // .None: nothing ready
     Tap.write(t, frame: [u8]) -> bool; Tap.fd(t) -> i32; Tap.close(move t)
-    pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])   // and accept_ra off
+    pub fn configure_link(name: str, mac: vein.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])   // and accept_ra off
     pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
     // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
-    Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> plexus.Endpoint
-    Udp.queue(mut u, to: plexus.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
+    Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> vein.Endpoint
+    Udp.queue(mut u, to: vein.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
     Udp.local_port(u) -> u16; Udp.fd(u) -> i32; Udp.close(move u)
 
-### The rest of node/, `namespace plexusd`
+### The rest of node/, `namespace veind`
 
 - `main.blood` reads the command line. The exit status is 0 for done, 1 for failed and 2 for wrong usage.
 - `command.blood` runs the commands. It checks the words of a request again, since any process of the same user can

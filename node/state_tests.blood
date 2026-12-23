@@ -1,12 +1,12 @@
-namespace plexusd
+namespace veind
 
-priv fn identity(b: u8) -> plexus.Identity {
+priv fn identity(b: u8) -> vein.Identity {
     let secret: [u8; 64] = [b; 64]
-    plexus.Identity.from_secret(mut secret)
+    vein.Identity.from_secret(mut secret)
 }
 
-priv fn node(b: u8) -> plexus.Node {
-    plexus.Node.new(identity(b), plexus.Drbg.new(mut [b; 32]), false, plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 })
+priv fn node(b: u8) -> vein.Node {
+    vein.Node.new(identity(b), vein.Drbg.new(mut [b; 32]), false, vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 })
 }
 
 priv fn mode_of(path: str) -> u32 needs { std.os.Libc } fails { std.os.Errno } {
@@ -30,7 +30,7 @@ test "RootLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest"
 
 test "open_dir makes the directory private and leaves a shared one alone" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         // 0700 is 448, 0755 is 493.
         let new = t.join("a/b/state")?
@@ -50,7 +50,7 @@ test "open_dir makes the directory private and leaves a shared one alone" {
 
 test "lock_dir lets one holder in at a time" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let first = lock_dir(t.path())?
         let second: Option<str> = try {
@@ -67,7 +67,7 @@ test "lock_dir lets one holder in at a time" {
 
 test "load_identity makes one secret, keeps it, and refuses a damaged file" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let first = load_identity(t.path())?
         assert load_identity(t.path())?.public == first.public
@@ -87,7 +87,7 @@ test "load_identity makes one secret, keeps it, and refuses a damaged file" {
 
 test "load_roots skips comments and names the bad line" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         assert load_roots(t.path())?.is_empty()
         let key = identity(1).public.text()
@@ -102,23 +102,23 @@ test "load_roots skips comments and names the bad line" {
 
 test "networks come back as they were saved" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let now = plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
         let n = node(1)
         let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
-        n.hosted[0].rules = plexus.l2.parse_rules("drop tcp dport 23\naccept arp")?
+        n.hosted[0].rules = vein.l2.parse_rules("drop tcp dport 23\naccept arp")?
         assert n.hosted[0].admit(identity(2).public, n.identity, now.wall) == .Pending
         n.hosted[0].authorize(identity(2).public.addr(), 0x0a4d_0005, n.identity, now.wall)?
         n.hosted[0].set_member(identity(2).public.addr(), true, "é \"b\"", n.identity, now.wall)?
         assert n.hosted[0].admit(identity(3).public, n.identity, now.wall) == .Pending
         save_hosted(t.path(), n.hosted[0])?
-        let elsewhere = plexus.NetId { controller: identity(9).public.addr(), number: 7 }
-        save_joined(t.path(), n, id, "plx4")?
-        save_joined(t.path(), n, elsewhere, "plx0")?
+        let elsewhere = vein.NetId { controller: identity(9).public.addr(), number: 7 }
+        save_joined(t.path(), n, id, "vein4")?
+        save_joined(t.path(), n, elsewhere, "vein0")?
 
         let back = node(1)
-        let out = plexus.Outbox.new()
+        let out = vein.Outbox.new()
         let links = load_networks(t.path(), mut back, now, mut out)?
         assert back.hosted.len() == 1 && links.len() == 2
         let h = back.hosted[0]
@@ -128,7 +128,7 @@ test "networks come back as they were saved" {
         assert h.applicants[0].key == identity(2).public && h.applicants[0].v4 == 0x0a4d_0005
         assert h.applicants[0].bridge && h.applicants[0].authorized && h.applicants[0].name == "é \"b\""
         assert h.applicants[1].key == identity(3).public && !h.applicants[1].authorized
-        assert links[link_at(links, id) ?? 9].name == "plx4" && links[link_at(links, elsewhere) ?? 9].name == "plx0"
+        assert links[link_at(links, id) ?? 9].name == "vein4" && links[link_at(links, elsewhere) ?? 9].name == "vein0"
         assert mode_of(t.join("hosted")?)? == 448 && mode_of(t.join("hosted/$id.json")?)? == 384
 
         forget(t.path(), "networks", elsewhere)?
@@ -143,14 +143,14 @@ test "networks come back as they were saved" {
 
 test "a damaged joined network is skipped, a damaged hosted one stops the start" {
     provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("plexus")?
+        let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let now = plexus.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
         let n = node(1)
         let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
-        save_joined(t.path(), n, id, "plx0")?
+        save_joined(t.path(), n, id, "vein0")?
         save_hosted(t.path(), n.hosted[0])?
-        let out = plexus.Outbox.new()
+        let out = vein.Outbox.new()
         std.sys.write_text(t.join("networks/$id.json")?, "{\"id\":\"")?
         let a = node(1)
         assert load_networks(t.path(), mut a, now, mut out)?.is_empty() && a.hosted.len() == 1
@@ -168,17 +168,17 @@ test "a damaged joined network is skipped, a damaged hosted one stops the start"
 
 test "a revision never falls, whatever the clock does" {
     let me = identity(1)
-    let h = plexus.Hosted.new(plexus.NetId { controller: me.public.addr(), number: 1 }, "lab", 0x0a4d_0000, 24, false)?
+    let h = vein.Hosted.new(vein.NetId { controller: me.public.addr(), number: 1 }, "lab", 0x0a4d_0000, 24, false)?
     let last: u64 = 0
     // Forward, the same moment twice, back to 1970, and forward again, in nanoseconds.
     for wall in [1_800_000_000_000_000_000u64, 1_800_000_000_000_000_000, 0, 1_800_000_001_000_000_000] {
         h.publish(me, wall)?
         assert h.revision > last
-        assert plexus.open_config(h.signed, me.public)?.revision == h.revision
+        assert vein.open_config(h.signed, me.public)?.revision == h.revision
         last = h.revision
     }
     // Restored from a copy made before those changes, one change passes them all.
-    let old = plexus.Hosted.new(h.id, "lab", 0x0a4d_0000, 24, false)?
+    let old = vein.Hosted.new(h.id, "lab", 0x0a4d_0000, 24, false)?
     old.revision = 3
     old.publish(me, 1_800_000_002_000_000_000)?
     assert old.revision > last

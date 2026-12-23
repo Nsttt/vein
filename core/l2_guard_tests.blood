@@ -1,5 +1,5 @@
 /// The address guard: what a member may say about the IP addresses of the others.
-namespace plexus.l2
+namespace vein.l2
 
 /// `frame` sent by member `n` instead: the same bytes behind another source MAC.
 priv fn sent_by(n: u64, frame: [u8]) -> std.bytes.Bytes {
@@ -162,7 +162,7 @@ test "the guard allocates nothing" {
     let dropped: u64 = 0
     for round in 0..1000u64 {
         for i in 0..frames.len() {
-            if s.inbound(c, if i < 2 { 1 } else { 2 }, frames[i], T0 + round * plexus.SECOND) is .Some(_) { dropped += 1 }
+            if s.inbound(c, if i < 2 { 1 } else { 2 }, frames[i], T0 + round * vein.SECOND) is .Some(_) { dropped += 1 }
         }
     }
     let spent = std.perf.heap_allocs() - before

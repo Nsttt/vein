@@ -1,9 +1,9 @@
-namespace plexus.sim
+namespace vein.sim
 
 /// A root, a controller, and members behind the given gateways, all joined and authorized.
 struct Lab {
     w: World
-    net: plexus.NetId
+    net: vein.NetId
     /// Host index of each member.
     members: Vec<u32>
 }
@@ -13,27 +13,27 @@ priv const CONTROLLER: u32 = 1
 
 fn lab(seed: u64, kinds: [Nat]) -> Lab {
     let w = World.new(seed)
-    w.skip(1_000_000 * plexus.SECOND)
-    let _ = w.add_host(.None, true, 10 * plexus.MILLI)
-    let _ = w.add_host(.None, false, 15 * plexus.MILLI)
+    w.skip(1_000_000 * vein.SECOND)
+    let _ = w.add_host(.None, true, 10 * vein.MILLI)
+    let _ = w.add_host(.None, false, 15 * vein.MILLI)
     let members: Vec<u32> = []
     for k in kinds {
         let gateway: Option<u32> = if k is .Open { .None } else { .Some(w.add_gateway(k)) }
-        members.push(w.add_host(gateway, false, 20 * plexus.MILLI))
+        members.push(w.add_host(gateway, false, 20 * vein.MILLI))
     }
     w.use_root(ROOT)
     let now = w.clock()
-    let net = w.hosts[CONTROLLER.to_u64()].node.host("lab", 0x0a4d_0000, 24, true, now) ?? plexus.NetId { controller: plexus.Addr { b: [0; 10] }, number: 0 }
+    let net = w.hosts[CONTROLLER.to_u64()].node.host("lab", 0x0a4d_0000, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
     for m in members { let _ = w.hosts[m.to_u64()].node.join(net) }
     Lab { w: move w, net, members: move members }
 }
 
-fn addr_of(l: Lab, m: u64) -> plexus.Addr { l.w.hosts[l.members[m].to_u64()].node.address() }
+fn addr_of(l: Lab, m: u64) -> vein.Addr { l.w.hosts[l.members[m].to_u64()].node.address() }
 
-fn mac_of(l: Lab, m: u64) -> plexus.Mac { l.net.mac(addr_of(l, m)) }
+fn mac_of(l: Lab, m: u64) -> vein.Mac { l.net.mac(addr_of(l, m)) }
 
 /// An Ethernet frame with a made-up type, so nothing but the MACs matters.
-fn frame_to(l: Lab, from: u64, to: plexus.Mac, mark: u8) -> Vec<u8> {
+fn frame_to(l: Lab, from: u64, to: vein.Mac, mark: u8) -> Vec<u8> {
     let f = std.bytes.Bytes.new()
     f.push_bytes(to.b)
     f.push_bytes(mac_of(l, from).b)
@@ -60,18 +60,18 @@ fn got(l: Lab, m: u64, mark: u8) -> u64 {
 fn path_is_direct(l: Lab, from: u64, to: u64) -> bool {
     let who = addr_of(l, to)
     for p in l.w.hosts[l.members[from].to_u64()].node.peer_infos(l.w.clock()) {
-        if p.addr == .Some(who) && p.path is .Some(plexus.Route.Direct(_)) { return true }
+        if p.addr == .Some(who) && p.path is .Some(vein.Route.Direct(_)) { return true }
     }
     false
 }
 
 test "two members behind NATs join, and frames cross" {
     let l = lab(1, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     assert members_up(l) == 2
     let f = frame_to(l, 0, mac_of(l, 1), 1)
     l.w.send_frame(l.members[0], 0, f)
-    l.w.run(plexus.SECOND)
+    l.w.run(vein.SECOND)
     assert got(l, 1, 1) == 1
 }
 
@@ -82,7 +82,7 @@ fn chatter(mut l: Lab, a: u64, b: u64, rounds: u64, mark: u8) {
         let back = frame_to(l, b, mac_of(l, a), mark)
         l.w.send_frame(l.members[a], 0, there)
         l.w.send_frame(l.members[b], 0, back)
-        l.w.run(200 * plexus.MILLI)
+        l.w.run(200 * vein.MILLI)
     }
 }
 
@@ -91,7 +91,7 @@ fn check_nat_row(a: Nat) needs { std.test.Asserts } {
     let kinds: [Nat; 5] = [.Open, .FullCone, .AddressRestricted, .PortRestricted, .Symmetric]
     for b in kinds {
         let l = lab(7, [a, b])
-        l.w.run(5 * plexus.SECOND)
+        l.w.run(5 * vein.SECOND)
         chatter(mut l, 0, 1, 40, 9)
         let hard = (a is .Symmetric && (b is .Symmetric | .PortRestricted)) || (b is .Symmetric && a is .PortRestricted)
         let direct = path_is_direct(l, 0, 1)
@@ -106,8 +106,8 @@ fn check_claimable(other: Nat) needs { std.test.Asserts } {
         for turn in 0..2u64 {
             let kinds: [Nat; 2] = if turn == 0 { [.Claimable, other] } else { [other, .Claimable] }
             let l = lab(seed, kinds)
-            l.w.jitter = 20 * plexus.MILLI
-            l.w.run(5 * plexus.SECOND + seed * 37 * plexus.MILLI)
+            l.w.jitter = 20 * vein.MILLI
+            l.w.run(5 * vein.SECOND + seed * 37 * vein.MILLI)
             // Only one side starts, which is the usual case.
             let first = frame_to(l, 0, mac_of(l, 1), 8)
             l.w.send_frame(l.members[0], 0, first)
@@ -132,25 +132,25 @@ test "two hosts on one LAN talk without leaving it" {
     let l = lab(3, [])
     let g = l.w.add_gateway(.Symmetric)
     for _i in 0..2u64 {
-        let h = l.w.add_host(.Some(g), false, 20 * plexus.MILLI)
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
         l.w.introduce(h, ROOT)
         let _ = l.w.hosts[h.to_u64()].node.join(l.net)
         l.members.push(h)
     }
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 2)
     assert path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
     let direct = l.w.hosts[l.members[0].to_u64()].node.peer_infos(l.w.clock()).filter({ p => p.addr == .Some(addr_of(l, 1)) })
-    assert direct[0].rtt_ns < plexus.MILLI
+    assert direct[0].rtt_ns < vein.MILLI
 }
 
 test "a network forms and carries frames at 20% loss with reordering and duplicates" {
     let l = lab(11, [.PortRestricted, .FullCone, .Symmetric])
     l.w.loss = 200
     l.w.duplicate = 50
-    l.w.jitter = 30 * plexus.MILLI
+    l.w.jitter = 30 * vein.MILLI
     // Usually about 25 s. The slowest of 60 seeds took 70.
-    l.w.run(90 * plexus.SECOND)
+    l.w.run(90 * vein.SECOND)
     assert members_up(l) == 3
     chatter(mut l, 0, 1, 200, 3)
     // A relayed frame crosses two lossy links, a direct one crosses one, and nothing arrives twice.
@@ -160,7 +160,7 @@ test "a network forms and carries frames at 20% loss with reordering and duplica
 
 test "a removed member loses the network, and the others stop hearing it" {
     let l = lab(5, [.PortRestricted, .FullCone, .Open])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 5, 4)
     assert got(l, 1, 4) == 5
     let gone = addr_of(l, 0)
@@ -169,18 +169,18 @@ test "a removed member loses the network, and the others stop hearing it" {
         let _ = try n.hosted[0].deauthorize(gone, n.identity, wall)
         n.announce(0, now, mut out)
     }
-    l.w.run(2 * plexus.SECOND)
+    l.w.run(2 * vein.SECOND)
     assert l.w.hosts[l.members[0].to_u64()].node.config(0) is .None
     assert members_up(l) == 2
     let f = frame_to(l, 0, mac_of(l, 1), 5)
     l.w.send_frame(l.members[0], 0, f)
-    l.w.run(2 * plexus.SECOND)
+    l.w.run(2 * vein.SECOND)
     assert got(l, 1, 5) == 0
 }
 
 test "a removed member that keeps its old config is still ignored" {
     let l = lab(5, [.Open, .Open])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 5, 4)
     // The controller cannot reach it, so it never learns.
     let gone = addr_of(l, 0)
@@ -190,18 +190,18 @@ test "a removed member that keeps its old config is still ignored" {
         let _ = try n.hosted[0].deauthorize(gone, n.identity, wall)
         n.announce(0, now, mut out)
     }
-    l.w.run(3 * plexus.SECOND)
+    l.w.run(3 * vein.SECOND)
     l.w.hosts[l.members[0].to_u64()].online = true
     assert l.w.hosts[l.members[0].to_u64()].node.config(0) is .Some(_)
     let f = frame_to(l, 0, mac_of(l, 1), 6)
     l.w.send_frame(l.members[0], 0, f)
-    l.w.run(500 * plexus.MILLI)
+    l.w.run(500 * vein.MILLI)
     assert got(l, 1, 6) == 0
 }
 
 test "members keep talking while the root and the controller are both away" {
     let l = lab(13, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 30, 7)
     assert path_is_direct(l, 0, 1)
     l.w.hosts[ROOT.to_u64()].online = false
@@ -213,7 +213,7 @@ test "members keep talking while the root and the controller are both away" {
 
 test "a member that changes networks is reachable again within twenty seconds" {
     let l = lab(17, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 30, 1)
     let elsewhere = l.w.add_gateway(.PortRestricted)
     let mover = l.members[0]
@@ -226,12 +226,12 @@ test "a member that changes networks is reachable again within twenty seconds" {
 
 test "a pair that opened sessions to each other at once falls silent afterwards" (seed: u64) {
     let l = lab(seed, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     // Both sides speak first, so their handshakes cross and each may settle on the session the other opened.
     chatter(mut l, 0, 1, 10, 1)
-    l.w.run(10 * plexus.SECOND)
+    l.w.run(10 * vein.SECOND)
     let before = l.w.delivered
-    l.w.run(20 * plexus.SECOND)
+    l.w.run(20 * vein.SECOND)
     // Two probes with their answers every 5 s between the pair, one every 20 s from each host to the root,
     // a question or two to the controller, and keepalives. A HELLO that answers a HELLO would add hundreds.
     let packets = l.w.delivered - before
@@ -242,12 +242,12 @@ test "a pair that opened sessions to each other at once falls silent afterwards"
 /// shifts the move against the timers, and `skew` sets the two members' timers that many ms apart.
 fn rounds_until_direct_after_move(phase: u64, skew: u64) -> u64 {
     let l = lab(17, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 1)
     // A host that is asleep when its timer should fire fires it on waking.
     let sleeper = l.members[1].to_u64()
     l.w.hosts[sleeper].online = false
-    l.w.run(skew * plexus.MILLI)
+    l.w.run(skew * vein.MILLI)
     l.w.hosts[sleeper].online = true
     chatter(mut l, 0, 1, 30 + phase, 1)
     let elsewhere = l.w.add_gateway(.PortRestricted)
@@ -275,9 +275,9 @@ test "a member that changes networks is direct again soon after its old path die
 
 test "a second root takes over when the first one fails" {
     let l = lab(19, [.Symmetric, .Symmetric])
-    let second = l.w.add_host(.None, true, 30 * plexus.MILLI)
+    let second = l.w.add_host(.None, true, 30 * vein.MILLI)
     l.w.use_root(second)
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 1)
     assert got(l, 1, 1) == 20
     l.w.hosts[ROOT.to_u64()].online = false
@@ -288,7 +288,7 @@ test "a second root takes over when the first one fails" {
 
 test "a restarted node finds its way back" {
     let l = lab(23, [.PortRestricted, .FullCone])
-    l.w.run(5 * plexus.SECOND)
+    l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 1)
     l.w.restart(l.members[1])
     let at = l.members[1].to_u64()
@@ -302,7 +302,7 @@ test "a restarted node finds its way back" {
 test "random and mutated datagrams never crash a node" (seed: u64) {
     let l = lab(seed + 100, [.Open, .Open])
     l.w.log_wire = true
-    l.w.run(4 * plexus.SECOND)
+    l.w.run(4 * vein.SECOND)
     chatter(mut l, 0, 1, 5, 1)
     let wire = std.mem.take(mut l.w.wire)
     l.w.log_wire = false
@@ -317,7 +317,7 @@ test "random and mutated datagrams never crash a node" (seed: u64) {
             if packet.len() > 0 { packet[r.below(packet.len())] = (r.next() & 255).to_u8() }
         }
         if packet.len() > 0 && r.below(5) == 0 { packet.truncate(r.below(packet.len())) }
-        let from = plexus.Endpoint.v4(10, 0, 0, (r.below(250) + 1).to_u8(), 1000)
+        let from = vein.Endpoint.v4(10, 0, 0, (r.below(250) + 1).to_u8(), 1000)
         for h in 0..l.w.hosts.len() {
             l.w.with_node(h.to_u32()) { mut n, now, mut out => n.on_datagram(from, packet, now, mut out) }
         }
@@ -329,19 +329,19 @@ test "random and mutated datagrams never crash a node" (seed: u64) {
 // ---- The simulated internet itself: a wrong gateway would make every test above mean less ----
 
 /// Whether a gateway of `kind` lets in a packet from `from`, after its host spoke to 192.0.2.1:1.
-fn lets_in(kind: Nat, from: plexus.Endpoint, after: u64) -> bool {
+fn lets_in(kind: Nat, from: vein.Endpoint, after: u64) -> bool {
     let w = World.new(1)
     let g = w.add_gateway(kind).to_u64()
-    let inside = plexus.Endpoint.v4(192, 168, 0, 10, PORT)
-    let outside = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1))
+    let inside = vein.Endpoint.v4(192, 168, 0, 10, PORT)
+    let outside = map_out(mut w, g, inside, vein.Endpoint.v4(192, 0, 2, 1, 1))
     w.now += after
     map_in(w, g, outside.port, from) == .Some(inside)
 }
 
 test "gateways filter as RFC 4787 names them" {
-    let same = plexus.Endpoint.v4(192, 0, 2, 1, 1)
-    let port = plexus.Endpoint.v4(192, 0, 2, 1, 2)
-    let other = plexus.Endpoint.v4(192, 0, 2, 2, 1)
+    let same = vein.Endpoint.v4(192, 0, 2, 1, 1)
+    let port = vein.Endpoint.v4(192, 0, 2, 1, 2)
+    let other = vein.Endpoint.v4(192, 0, 2, 2, 1)
     let kinds: [Nat; 4] = [.FullCone, .AddressRestricted, .PortRestricted, .Symmetric]
     assert [lets_in(k, same, 0) for k in kinds] == [true, true, true, true]
     assert [lets_in(k, port, 0) for k in kinds] == [true, true, false, false]
@@ -349,10 +349,10 @@ test "gateways filter as RFC 4787 names them" {
 }
 
 test "a gateway forgets a mapping after 60 idle seconds" {
-    let peer = plexus.Endpoint.v4(192, 0, 2, 1, 1)
+    let peer = vein.Endpoint.v4(192, 0, 2, 1, 1)
     for k in [Nat.FullCone, Nat.Symmetric] {
-        assert lets_in(k, peer, 60 * plexus.SECOND - 1)
-        assert !lets_in(k, peer, 60 * plexus.SECOND)
+        assert lets_in(k, peer, 60 * vein.SECOND - 1)
+        assert !lets_in(k, peer, 60 * vein.SECOND)
     }
 }
 
@@ -360,24 +360,24 @@ test "only a symmetric gateway opens a new port for each destination" {
     for k in [Nat.FullCone, Nat.AddressRestricted, Nat.PortRestricted, Nat.Symmetric] {
         let w = World.new(1)
         let g = w.add_gateway(k).to_u64()
-        let inside = plexus.Endpoint.v4(192, 168, 0, 10, PORT)
-        let a = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1))
-        let b = map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 2, 1))
+        let inside = vein.Endpoint.v4(192, 168, 0, 10, PORT)
+        let a = map_out(mut w, g, inside, vein.Endpoint.v4(192, 0, 2, 1, 1))
+        let b = map_out(mut w, g, inside, vein.Endpoint.v4(192, 0, 2, 2, 1))
         assert (a != b) == (k is .Symmetric)
-        assert map_out(mut w, g, inside, plexus.Endpoint.v4(192, 0, 2, 1, 1)) == a
+        assert map_out(mut w, g, inside, vein.Endpoint.v4(192, 0, 2, 1, 1)) == a
     }
 }
 
 /// How many of 1000 datagrams between two hosts arrive.
 fn arriving(loss: u64, duplicate: u64) -> u64 {
     let w = World.new(5)
-    let a = w.add_host(.None, false, plexus.MILLI)
-    let b = w.add_host(.None, false, plexus.MILLI)
+    let a = w.add_host(.None, false, vein.MILLI)
+    let b = w.add_host(.None, false, vein.MILLI)
     w.loss = loss
     w.duplicate = duplicate
     let to = w.hosts[b.to_u64()].endpoint
     for _k in 0..1000u64 { transmit(mut w, a, to, false, "none") }
-    w.run(plexus.SECOND)
+    w.run(vein.SECOND)
     w.delivered
 }
 
@@ -393,17 +393,17 @@ test "loss and duplication happen as often as asked" {
 test "on a Linux gateway without a firewall, whoever comes first holds the port for thirty seconds" {
     let w = World.new(9)
     let g = w.add_gateway(.Claimable)
-    let inside = w.add_host(.Some(g), false, plexus.MILLI)
-    let early = w.add_host(.None, false, plexus.MILLI)
-    let late = w.add_host(.None, false, plexus.MILLI)
+    let inside = w.add_host(.Some(g), false, vein.MILLI)
+    let early = w.add_host(.None, false, vein.MILLI)
+    let late = w.add_host(.None, false, vein.MILLI)
     let own = w.hosts[inside.to_u64()].endpoint
     let to_early = w.hosts[early.to_u64()].endpoint
     let to_late = w.hosts[late.to_u64()].endpoint
-    transmit(mut w, early, plexus.Endpoint { ip: w.gateways[0].outside.ip, port: own.port }, false, "knock")
-    w.run(plexus.SECOND)
+    transmit(mut w, early, vein.Endpoint { ip: w.gateways[0].outside.ip, port: own.port }, false, "knock")
+    w.run(vein.SECOND)
     assert map_out(mut w, 0, own, to_early).port != own.port
     assert map_out(mut w, 0, own, to_late).port == own.port
     // Both the claim and the mapping are gone after a silent minute.
-    w.run(61 * plexus.SECOND)
+    w.run(61 * vein.SECOND)
     assert map_out(mut w, 0, own, to_early).port == own.port
 }

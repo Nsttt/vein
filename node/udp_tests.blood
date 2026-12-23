@@ -1,4 +1,4 @@
-namespace plexusd
+namespace veind
 
 priv const LOOP6: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
 
@@ -23,18 +23,18 @@ test "Udp carries exact bytes over IPv4 and IPv6, and IPv4 senders appear as map
         let b = Udp.open(0)?
         defer Udp.close(move b)
         assert a.local_port() != 0 && a.local_port() != b.local_port()
-        let v4 = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let v4 = vein.Endpoint.v4(127, 0, 0, 1, b.local_port())
         a.queue(v4, b"over four")
         assert b.receive() == 0
         a.flush()
         assert receive_some(mut b, 1) == 1
         assert b.datagram(0) == b"over four"
-        assert b.source(0) == plexus.Endpoint.v4(127, 0, 0, 1, a.local_port())
-        a.queue(plexus.Endpoint { ip: LOOP6, port: b.local_port() }, b"over six")
+        assert b.source(0) == vein.Endpoint.v4(127, 0, 0, 1, a.local_port())
+        a.queue(vein.Endpoint { ip: LOOP6, port: b.local_port() }, b"over six")
         a.flush()
         assert receive_some(mut b, 1) == 1
         assert b.datagram(0) == b"over six"
-        assert b.source(0) == plexus.Endpoint { ip: LOOP6, port: a.local_port() }
+        assert b.source(0) == vein.Endpoint { ip: LOOP6, port: a.local_port() }
         assert b.receive() == 0
         assert a.dropped() == 0
     }
@@ -50,7 +50,7 @@ test "Udp speaks plain IPv4 with a socket that knows nothing of IPv6" {
         let _ = std.sys.Net.send_to(peer, std.sys.SocketAddr.localhost(u.local_port()), b"ping")?
         assert receive_some(mut u, 1) == 1
         assert u.datagram(0) == b"ping"
-        assert u.source(0) == plexus.Endpoint.v4(127, 0, 0, 1, peer_port)
+        assert u.source(0) == vein.Endpoint.v4(127, 0, 0, 1, peer_port)
         u.queue(u.source(0), b"pong")
         u.flush()
         let got = std.bytes.Bytes.new()
@@ -66,7 +66,7 @@ test "Udp keeps order and content across batches larger than 64" {
         defer Udp.close(move a)
         let b = Udp.open(0)?
         defer Udp.close(move b)
-        let to = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let to = vein.Endpoint.v4(127, 0, 0, 1, b.local_port())
         // Lengths 0 to 2048, so empty and full slots are both covered.
         let packet: [u8; 2048] = [0; 2048]
         for n in 0..129u64 {
@@ -97,15 +97,15 @@ test "Udp drops what it cannot send, counts it, and still sends the rest" {
         defer Udp.close(move a)
         let b = Udp.open(0)?
         defer Udp.close(move b)
-        let good = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let good = vein.Endpoint.v4(127, 0, 0, 1, b.local_port())
         let long: [u8; 2049] = [1; 2049]
         a.queue(good, long)
         assert a.dropped() == 1 && a.last_errno() == std.os.EMSGSIZE
         a.queue(good, b"one")
         // Broadcast without SO_BROADCAST is refused on every system.
-        a.queue(plexus.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
+        a.queue(vein.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
         a.queue(good, b"two")
-        a.queue(plexus.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
+        a.queue(vein.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
         a.flush()
         assert a.dropped() == 3
         let texts: Vec<str> = []
@@ -125,11 +125,11 @@ test "Udp survives a peer that is not listening" {
         let port = gone.local_port()
         Udp.close(move gone)
         for _i in 0..5 {
-            a.queue(plexus.Endpoint.v4(127, 0, 0, 1, port), b"anyone")
+            a.queue(vein.Endpoint.v4(127, 0, 0, 1, port), b"anyone")
             a.flush()
             assert a.receive() == 0
         }
-        a.queue(plexus.Endpoint.v4(127, 0, 0, 1, a.local_port()), b"self")
+        a.queue(vein.Endpoint.v4(127, 0, 0, 1, a.local_port()), b"self")
         a.flush()
         assert receive_some(mut a, 1) == 1
         assert a.datagram(0) == b"self"
@@ -160,7 +160,7 @@ test "Udp allocates nothing per packet once open" {
         defer Udp.close(move a)
         let b = Udp.open(0)?
         defer Udp.close(move b)
-        let to = plexus.Endpoint.v4(127, 0, 0, 1, b.local_port())
+        let to = vein.Endpoint.v4(127, 0, 0, 1, b.local_port())
         let packet: [u8; 1400] = [7; 1400]
         let allocs = std.perf.heap_allocs()
         let bytes: u64 = 0
@@ -201,8 +201,8 @@ test "a short datagram reaches this machine, and the next one has its usual hop 
         defer Udp.close(move a)
         let b = Udp.open(0)?
         defer Udp.close(move b)
-        a.send_short(plexus.Endpoint.v4(127, 0, 0, 1, b.local_port()), "short", 4)
-        a.queue(plexus.Endpoint.v4(127, 0, 0, 1, b.local_port()), "usual")
+        a.send_short(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), "short", 4)
+        a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), "usual")
         a.flush()
         let seen: Vec<str> = []
         for _i in 0..200u64 {

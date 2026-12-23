@@ -1,4 +1,4 @@
-namespace plexus
+namespace vein
 
 /// The config behind `VEC_CONFIG`.
 priv fn vector_config() -> NetConfig {
@@ -55,7 +55,7 @@ priv fn judged(c: NetConfig) -> bool {
 /// Signs any body as the vectors' controller.
 priv fn signed_body(body: [u8]) -> Vec<u8> {
     let out: Vec<u8> = body.to_vec()
-    for b in vector_identity().sign(b"plexus net v1", body) { out.push(b) }
+    for b in vector_identity().sign(b"vein net v1", body) { out.push(b) }
     out
 }
 
@@ -240,7 +240,7 @@ test "a config signature cannot come from another context" {
     let id = vector_identity()
     let good = unhex(VEC_CONFIG)
     let forged: Vec<u8> = good[..good.len() - 64].to_vec()
-    for b in id.sign(b"plexus card v1", good[..good.len() - 64]) { forged.push(b) }
+    for b in id.sign(b"vein card v1", good[..good.len() - 64]) { forged.push(b) }
     assert (try open_config(forged, id.public)) is .Err(.Value)
 }
 

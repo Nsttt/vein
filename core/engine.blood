@@ -2,7 +2,7 @@
 ///
 /// It does no I/O. Datagrams, frames and the time go in, and an [[Outbox]] of datagrams, frames and
 /// events comes out. docs/SPEC.md describes the protocol.
-namespace plexus
+namespace vein
 
 /// Bytes the caller leaves free before a TAP frame, so the inner header is written in place.
 pub const HEADROOM: u64 = 8
@@ -173,8 +173,8 @@ priv struct Probe {
 priv struct Slot {
     index: u32
     peer: u32
-    handshake: Vec<plexus.noise.Handshake>
-    session: Vec<plexus.session.Session>
+    handshake: Vec<vein.noise.Handshake>
+    session: Vec<vein.session.Session>
 }
 
 /// A peer's X25519 key as a table key. Strangers choose these, so the tables hash them with a secret.
@@ -216,7 +216,7 @@ priv struct Peer {
     controller: bool = false
     /// Configured endpoint, for roots.
     home: Option<Endpoint> = .None
-    jar: plexus.noise.CookieJar
+    jar: vein.noise.CookieJar
     last_tai: [u8; 12] = [0; 12]
     last_initiation: u64 = 0
     // Slots.
@@ -307,7 +307,7 @@ priv struct Network {
     config: Vec<NetConfig>
     signed: Vec<u8>
     me: u32
-    switch: plexus.l2.Switch
+    switch: vein.l2.Switch
     /// Peer slot of each member, by member index.
     peers: Vec<u32>
     /// Member index of each peer slot.
@@ -319,7 +319,7 @@ priv struct Network {
     dropped: u64
 }
 
-/// A plexus node.
+/// A vein node.
 pub struct Node {
     pub identity: Identity
     /// Our card. Signing it for every HELLO would let peers spend our time.
@@ -327,7 +327,7 @@ pub struct Node {
     priv addr: Addr
     priv is_root: bool
     priv drbg: Drbg
-    priv gate: plexus.noise.CookieGate
+    priv gate: vein.noise.CookieGate
     priv slots: Vec<Slot>
     priv free_slots: Vec<u32>
     priv peers: Vec<Peer>
@@ -367,7 +367,7 @@ priv fn sip_key(mut d: Drbg) -> std.crypto.SipKey {
 /// Builds a node. `drbg` must be seeded from the operating system: every key comes from it.
 pub fn Node.new(move identity: Identity, move drbg: Drbg, is_root: bool, now: Now) -> Node {
     let addr = identity.public.addr()
-    let gate = plexus.noise.CookieGate.new(identity.public.x, mut drbg, now.mono)
+    let gate = vein.noise.CookieGate.new(identity.public.x, mut drbg, now.mono)
     let k1 = sip_key(mut drbg)
     let k2 = sip_key(mut drbg)
     let k3 = sip_key(mut drbg)
@@ -392,7 +392,7 @@ pub fn Node.address(n: Node) -> Addr { n.addr }
 priv fn peer_for(mut n: Node, x: [u8; 32]) -> Option<u32> {
     if n.by_x.get_cloned(PeerKey { x }) is .Some(i) { return .Some(i) }
     if n.peers.len() - n.free_peers.len() >= MAX_PEERS && !evict_stranger(mut n) { return .None }
-    let peer = Peer { live: true, x, jar: plexus.noise.CookieJar.new(x), candidates: [], card: [], waiting: [] }
+    let peer = Peer { live: true, x, jar: vein.noise.CookieJar.new(x), candidates: [], card: [], waiting: [] }
     let spare = (try n.free_peers.pop()).ok()
     let i = if spare is .Some(at) {
         n.peers[at.to_u64()] = move peer
@@ -682,10 +682,10 @@ priv fn send_message(mut n: Node, i: u32, route: Option<Route>, now: Now, mut ou
 
 // ---- Handshakes ----
 
-priv fn fresh_ephemeral(mut n: Node) -> plexus.noise.Keypair {
+priv fn fresh_ephemeral(mut n: Node) -> vein.noise.Keypair {
     let secret: [u8; 32] = [0; 32]
     n.drbg.fill(mut secret)
-    plexus.noise.Keypair.from_secret(mut secret)
+    vein.noise.Keypair.from_secret(mut secret)
 }
 
 /// How long to wait for an answer after `tries` handshakes. The first few come quickly, since a lost packet
@@ -708,8 +708,8 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let packet: [u8; 148] = [0; 148]
     let index = n.slots[slot.to_u64()].index
     try {
-        let h = plexus.noise.initiate(
-            n.identity.noise, n.peers[at].x, move ephemeral, index, plexus.noise.tai64n(now.wall), mut packet,
+        let h = vein.noise.initiate(
+            n.identity.noise, n.peers[at].x, move ephemeral, index, vein.noise.tai64n(now.wall), mut packet,
         )?
         n.slots[slot.to_u64()].handshake.push(move h)
     } catch {
@@ -777,8 +777,8 @@ priv fn passes_gate(mut n: Node, packet: [u8], route: Route, now: Now, mut out: 
 }
 
 priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out: Outbox) {
-    if packet.len != plexus.noise.INITIATION_LEN || !passes_gate(mut n, packet, route, now, mut out) { return }
-    let read = try plexus.noise.read_initiation(n.identity.noise, packet)
+    if packet.len != vein.noise.INITIATION_LEN || !passes_gate(mut n, packet, route, now, mut out) { return }
+    let read = try vein.noise.read_initiation(n.identity.noise, packet)
     let .Ok(init) = move read else { n.refused += 1; return }
     let known = n.by_x.get_cloned(PeerKey { x: init.peer })
     if known is .None && !n.is_root && n.hosted.is_empty() {
@@ -812,8 +812,8 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     let index = n.slots[slot.to_u64()].index
     let psk: [u8; 32] = [0; 32]
     try {
-        let keys = plexus.noise.respond(mut init.handshake, psk, move ephemeral, index, mut answer)?
-        n.slots[slot.to_u64()].session.push(plexus.session.Session.new(move keys, false, now.mono))
+        let keys = vein.noise.respond(mut init.handshake, psk, move ephemeral, index, mut answer)?
+        n.slots[slot.to_u64()].session.push(vein.session.Session.new(move keys, false, now.mono))
     } catch {
         _ => { free_slot(mut n, slot); init.handshake.wipe(); return }
     }
@@ -843,20 +843,20 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
 }
 
 priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: Outbox) {
-    if packet.len != plexus.noise.RESPONSE_LEN { return }
+    if packet.len != vein.noise.RESPONSE_LEN { return }
     if !n.gate.mac1_ok(packet) { n.refused += 1; return }
-    let .Some(index) = plexus.session.receiver_index(packet) else { return }
+    let .Some(index) = vein.session.receiver_index(packet) else { return }
     let .Some(slot) = slot_of(n, index) else { return }
     let s = slot.to_u64()
     if n.slots[s].handshake.len() != 1 { return }
     let i = n.slots[s].peer
     let at = i.to_u64()
     let psk: [u8; 32] = [0; 32]
-    let read = try plexus.noise.read_response(n.slots[s].handshake[0], n.identity.noise, psk, packet)
+    let read = try vein.noise.read_response(n.slots[s].handshake[0], n.identity.noise, psk, packet)
     let .Ok(keys) = move read else { n.refused += 1; return }
     n.slots[s].handshake[0].wipe()
     n.slots[s].handshake.clear()
-    let session = plexus.session.Session.new(move keys, true, now.mono)
+    let session = vein.session.Session.new(move keys, true, now.mono)
     session.confirmed = true
     n.slots[s].session.push(move session)
     let returned = is_away(n, i, now.mono)
@@ -933,8 +933,8 @@ priv fn dispatch(mut n: Node, route: Route, packet: [u8], now: Now, mut out: Out
 }
 
 priv fn on_cookie(mut n: Node, packet: [u8], now: Now) {
-    if packet.len != plexus.noise.COOKIE_LEN { return }
-    let .Some(index) = plexus.session.receiver_index(packet) else { return }
+    if packet.len != vein.noise.COOKIE_LEN { return }
+    let .Some(index) = vein.session.receiver_index(packet) else { return }
     let .Some(slot) = slot_of(n, index) else { return }
     let at = n.slots[slot.to_u64()].peer.to_u64()
     if (try n.peers[at].jar.accept(packet, now.mono)) is .Ok {
@@ -944,7 +944,7 @@ priv fn on_cookie(mut n: Node, packet: [u8], now: Now) {
 }
 
 priv fn on_data(mut n: Node, route: Route, packet: [u8], now: Now, mut out: Outbox) {
-    let .Some(index) = plexus.session.receiver_index(packet) else { return }
+    let .Some(index) = vein.session.receiver_index(packet) else { return }
     let .Some(slot) = slot_of(n, index) else { return }
     let s = slot.to_u64()
     if n.slots[s].session.len() != 1 { return }
@@ -1255,7 +1255,7 @@ pub fn Node.join(mut n: Node, id: NetId) -> u32 {
     if network_at(n, id) is .Some(k) { return k.to_u32() }
     n.networks.push(Network {
         id, tag: id.tag(), state: .Unknown, settled: false, config: [], signed: [], me: NONE,
-        switch: plexus.l2.Switch.new(id, n.addr), peers: [], seats: [], fetch: [], asked: 0, answered: 0, dropped: 0,
+        switch: vein.l2.Switch.new(id, n.addr), peers: [], seats: [], fetch: [], asked: 0, answered: 0, dropped: 0,
     })
     if id.controller != n.addr && !n.wanted.any({ w => w.0 == id.controller }) { n.wanted.push((id.controller, 0)) }
     (n.networks.len() - 1).to_u32()

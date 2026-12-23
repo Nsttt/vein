@@ -1,4 +1,4 @@
-namespace plexus
+namespace vein
 
 test "base32 round-trips and has one spelling" {
     verify.property(seed: 1, trials: 300) { mut t =>

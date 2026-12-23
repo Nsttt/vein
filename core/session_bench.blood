@@ -1,10 +1,10 @@
-namespace plexus.session
+namespace vein.session
 
 /// The largest payload of a 1440-byte UDP datagram.
 priv const BENCH_LEN: u64 = 1408
 
 priv fn bench_session(initiator: bool) -> Session {
-    let keys = plexus.TransportKeys { send: [7; 32], recv: [7; 32], local_index: 1, peer_index: 1 }
+    let keys = vein.TransportKeys { send: [7; 32], recv: [7; 32], local_index: 1, peer_index: 1 }
     Session.new(move keys, initiator, 0)
 }
 

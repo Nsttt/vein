@@ -1,13 +1,13 @@
 /// Transport sessions: the data packets that follow a handshake, and the window that refuses replays.
-namespace plexus.session
+namespace vein.session
 
 /// What `seal` adds to a plaintext: a 16-byte header and a 16-byte tag.
 pub const OVERHEAD: u64 = 32
 
 /// The age at which the initiator starts a new handshake.
-priv const REKEY_AFTER: u64 = 120 * plexus.SECOND
+priv const REKEY_AFTER: u64 = 120 * vein.SECOND
 /// The age at which a session refuses every packet.
-priv const REJECT_AFTER: u64 = 180 * plexus.SECOND
+priv const REJECT_AFTER: u64 = 180 * vein.SECOND
 /// The packet count that asks for a new handshake.
 priv const REKEY_PACKETS: u64 = 1u64 << 60
 /// The first counter that is never used: 2^64 - 2^13.
@@ -80,7 +80,7 @@ pub fn ReplayWindow.accept(mut w: ReplayWindow, counter: u64) -> bool {
 
 /// One pair of transport keys and what has passed under them.
 pub struct Session {
-    pub keys: plexus.TransportKeys
+    pub keys: vein.TransportKeys
     pub initiator: bool
     pub born: u64
     /// Packets sent, which is also the next counter.
@@ -91,7 +91,7 @@ pub struct Session {
 }
 
 /// A session born at `now`.
-pub fn Session.new(move keys: plexus.TransportKeys, initiator: bool, now: u64) -> Session {
+pub fn Session.new(move keys: vein.TransportKeys, initiator: bool, now: u64) -> Session {
     Session { keys, initiator, born: now, sent: 0, window: ReplayWindow.new(), confirmed: initiator }
 }
 

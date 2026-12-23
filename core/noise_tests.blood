@@ -1,4 +1,4 @@
-namespace plexus.noise
+namespace vein.noise
 
 // The fixed inputs of lab/vectors/noise_vectors.py.
 priv const INDEX_I: u32 = 0x11223344
@@ -20,9 +20,9 @@ priv fn bob() -> Keypair { pair(65) }
 priv fn alice_ephemeral() -> Keypair { pair(129) }
 priv fn bob_ephemeral() -> Keypair { pair(193) }
 
-priv fn rng() -> plexus.Drbg {
+priv fn rng() -> vein.Drbg {
     let s = run_of(0)
-    plexus.Drbg.new(mut s)
+    vein.Drbg.new(mut s)
 }
 
 priv fn stamp() -> [u8; 12] { tai64n(1_700_000_000_123_456_789) }
@@ -31,7 +31,7 @@ priv fn start(mut m: [u8; 148]) -> Handshake fails { Error } {
     initiate(alice(), bob().public, alice_ephemeral(), INDEX_I, stamp(), mut m)?
 }
 
-priv fn answer(init: [u8; 148], psk: [u8; 32], mut m: [u8; 92]) -> plexus.TransportKeys fails { Error } {
+priv fn answer(init: [u8; 148], psk: [u8; 32], mut m: [u8; 92]) -> vein.TransportKeys fails { Error } {
     let got = read_initiation(bob(), init)?
     respond(mut got.handshake, psk, bob_ephemeral(), INDEX_R, mut m)?
 }
@@ -56,9 +56,9 @@ test "the kdf outputs match the Python model" {
     let second: [u8; 32] = [0; 32]
     let other: [u8; 32] = [0; 32]
     let third: [u8; 32] = [0; 32]
-    kdf1(mut a, b"plexus")
-    kdf2(mut b, b"plexus", mut other)
-    kdf3(mut c, b"plexus", mut second, mut third)
+    kdf1(mut a, b"vein")
+    kdf2(mut b, b"vein", mut other)
+    kdf3(mut c, b"vein", mut second, mut third)
     assert a == b && b == c && second == other
     assert std.enc.hex_32(a) == V_KDF_1
     assert std.enc.hex_32(second) == V_KDF_2
@@ -312,7 +312,7 @@ priv fn draw_message(mut t: std.Tape) -> std.bytes.Bytes {
 test "arbitrary bytes are refused and never trap" {
     let init: [u8; 148] = [0; 148]
     let h = start(mut init)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     verify.property(seed: 11, trials: 400) { mut t =>
         let m = draw_message(mut t)
         let d = rng()
@@ -336,7 +336,7 @@ test "arbitrary bytes are refused and never trap" {
 test "a cookie round trip matches the Python model" {
     let init: [u8; 148] = [0; 148]
     let _ = start(mut init)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     let d = rng()
     let g = CookieGate.new(bob().public, mut d, 0)
     let j = CookieJar.new(bob().public)
@@ -363,7 +363,7 @@ test "a cookie round trip matches the Python model" {
 test "a cookie is only good from the address it was sent to" {
     let init: [u8; 148] = [0; 148]
     let _ = start(mut init)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     let d = rng()
     let g = CookieGate.new(bob().public, mut d, 0)
     let j = CookieJar.new(bob().public)
@@ -373,16 +373,16 @@ test "a cookie is only good from the address it was sent to" {
     j.accept(reply, 0)?
     j.stamp(mut init, 0)
     assert g.mac2_ok(init, from, 0, mut d)
-    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 8, 51820), 0, mut d)
-    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 7, 51821), 0, mut d)
-    assert !g.mac2_ok(init, plexus.Endpoint.v4(192, 0, 2, 7, 27850), 0, mut d)
+    assert !g.mac2_ok(init, vein.Endpoint.v4(192, 0, 2, 8, 51820), 0, mut d)
+    assert !g.mac2_ok(init, vein.Endpoint.v4(192, 0, 2, 7, 51821), 0, mut d)
+    assert !g.mac2_ok(init, vein.Endpoint.v4(192, 0, 2, 7, 27850), 0, mut d)
 }
 
 test "cookies expire on both sides after 120 seconds" {
     let init: [u8; 148] = [0; 148]
     let _ = start(mut init)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
-    let life = 120 * plexus.SECOND
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
+    let life = 120 * vein.SECOND
     let d = rng()
     let g = CookieGate.new(bob().public, mut d, 0)
     let j = CookieJar.new(bob().public)
@@ -400,7 +400,7 @@ test "cookies expire on both sides after 120 seconds" {
 test "a cookie reply must answer the last message, and only once" {
     let init: [u8; 148] = [0; 148]
     let _ = start(mut init)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     let d = rng()
     let g = CookieGate.new(bob().public, mut d, 0)
     let j = CookieJar.new(bob().public)
@@ -429,7 +429,7 @@ test "the gate answers only messages with a valid mac1" {
     let resp: [u8; 92] = [0; 92]
     let _ = start(mut init)?
     let _ = answer(init, [0; 32], mut resp)?
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     let d = rng()
     let bobs = CookieGate.new(bob().public, mut d, 0)
     let alices = CookieGate.new(alice().public, mut d, 0)
@@ -448,7 +448,7 @@ priv fn handshake_without_heap() -> bool fails { Error } {
     let init: [u8; 148] = [0; 148]
     let resp: [u8; 92] = [0; 92]
     let reply: [u8; 64] = [0; 64]
-    let from = plexus.Endpoint.v4(192, 0, 2, 7, 51820)
+    let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
     let d = rng()
     let g = CookieGate.new(bob().public, mut d, 0)
     let j = CookieJar.new(bob().public)

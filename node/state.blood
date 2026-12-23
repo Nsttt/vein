@@ -8,7 +8,7 @@
 ///
 /// DIR has mode 0700, and a running node holds a lock on it. Every file is written beside its name, flushed to
 /// the disk and renamed, so a crash leaves the old file or the new one.
-namespace plexusd
+namespace veind
 
 /// A file that is missing something, or holds something it should not.
 pub struct StateError {
@@ -52,7 +52,7 @@ priv struct HostedFile {
 
 /// A root server to use.
 pub struct RootLine {
-    pub key: plexus.Public
+    pub key: vein.Public
     pub host: str
     pub port: u16
 }
@@ -120,7 +120,7 @@ pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
     let colon = text.len()
     for i in at..text.len() { if text.byte(i) == ':' { colon = i } }
     if at == text.len() || colon == text.len() || colon <= at + 1 { fail move bad }
-    let key = try { plexus.Public.parse(text[0..at])? } catch { _ => fail move bad }
+    let key = try { vein.Public.parse(text[0..at])? } catch { _ => fail move bad }
     let port = try { std.num.parse_u64(text[colon + 1..])? } catch { _ => fail move bad }
     if port == 0 || port > 65535 { fail move bad }
     // [v6]:port
@@ -130,7 +130,7 @@ pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
     RootLine { key, host: host.to_owned(), port: port.to_u16() }
 }
 
-/// Writes a new secret to `path`, unless another process gets there first: `plexus id` and `plexus up` may both
+/// Writes a new secret to `path`, unless another process gets there first: `vein id` and `vein up` may both
 /// find no identity, and must end up with the same one.
 priv fn make_identity(dir: str, path: str) needs { std.sys.Fs, std.sys.Random, std.os.Libc }
     fails { StateError, std.sys.IoError, std.os.Errno } {
@@ -153,7 +153,7 @@ priv fn make_identity(dir: str, path: str) needs { std.sys.Fs, std.sys.Random, s
 }
 
 /// Loads the identity in `dir`, making one first if there is none.
-pub fn load_identity(dir: str) -> plexus.Identity
+pub fn load_identity(dir: str) -> vein.Identity
     needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "identity")
     try {
@@ -163,7 +163,7 @@ pub fn load_identity(dir: str) -> plexus.Identity
         let good = read_secret(text, mut secret)
         std.mem.volatile_zero_slice(mut text)
         if !good { fail StateError { message: "$path: expected 128 hex digits" } }
-        plexus.Identity.from_secret(mut secret)
+        vein.Identity.from_secret(mut secret)
     } catch {
         StateError { message } => fail StateError { message }
         std.sys.IoError { kind, path } => fail io_message(kind, path)
@@ -201,7 +201,7 @@ pub fn load_roots(dir: str) -> Vec<RootLine> needs { std.sys.Fs } fails { StateE
     list
 }
 
-priv fn save(dir: str, kind: str, id: plexus.NetId, text: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+priv fn save(dir: str, kind: str, id: vein.NetId, text: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let folder = std.path.join(dir, kind)
     make_private(folder)?
     let path = std.path.join(folder, "${id.text()}.json")
@@ -209,7 +209,7 @@ priv fn save(dir: str, kind: str, id: plexus.NetId, text: str) needs { std.sys.F
 }
 
 /// Forgets a saved network. `kind` is "networks" or "hosted".
-pub fn forget(dir: str, kind: str, id: plexus.NetId) needs { std.sys.Fs } fails { StateError } {
+pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { StateError } {
     try {
         let folder = std.path.join(dir, kind)
         let path = std.path.join(folder, "${id.text()}.json")
@@ -220,20 +220,20 @@ pub fn forget(dir: str, kind: str, id: plexus.NetId) needs { std.sys.Fs } fails 
 }
 
 /// Saves a joined network and the name of its interface.
-pub fn save_joined(dir: str, n: plexus.Node, id: plexus.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let controller = if n.controller_key(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
     save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed }))?
 }
 
 /// Saves a network this node controls.
-pub fn save_hosted(dir: str, h: plexus.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let applicants = [ApplicantFile {
         key: a.key.text(), name: a.name.clone(), v4: a.v4, bridge: a.bridge, authorized: a.authorized, asked_at: a.asked_at,
     } for a in h.applicants]
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
-        rules: [plexus.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
+        rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -257,26 +257,26 @@ priv fn read_file(path: str) -> str needs { std.sys.Fs } fails { StateError } {
 }
 
 /// Reads a hosted network, and refuses one that `me` did not sign: members would refuse it too.
-priv fn read_hosted(path: str, me: plexus.Public) -> plexus.Hosted needs { std.sys.Fs } fails { StateError } {
+priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.Fs } fails { StateError } {
     let text = read_file(path)?
     try {
         let f = std.json.decode<HostedFile>(text)?
-        let id = plexus.NetId.parse(f.id)?
+        let id = vein.NetId.parse(f.id)?
         if id.controller != me.addr() { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
-        let h = plexus.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
+        let h = vein.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
         h.revision = f.revision
         h.signed = std.enc.hex_decode_vec(f.signed)?
-        h.hash = plexus.config_hash(h.signed)
+        h.hash = vein.config_hash(h.signed)
         // A network whose settings broke a limit has no signed config until the next change mends it.
         if !h.signed.is_empty() {
-            let c = plexus.open_config(h.signed, me)?
+            let c = vein.open_config(h.signed, me)?
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
         }
-        h.rules = plexus.l2.parse_rules(std.text.join(f.rules, "\n"))?
+        h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
         for a in f.applicants {
-            let key = plexus.Public.parse(a.key)?
-            h.applicants.push(plexus.Applicant {
+            let key = vein.Public.parse(a.key)?
+            h.applicants.push(vein.Applicant {
                 key, addr: key.addr(), name: a.name.clone(), v4: a.v4, bridge: a.bridge,
                 authorized: a.authorized, asked_at: a.asked_at,
             })
@@ -291,7 +291,7 @@ priv fn read_hosted(path: str, me: plexus.Public) -> plexus.Hosted needs { std.s
 /// Puts saved networks back into a new node, and answers which interface each joined one had. A damaged joined
 /// network is reported and skipped, since its controller will send it again. A damaged hosted one is an error,
 /// because nobody else has it.
-pub fn load_networks(dir: str, mut n: plexus.Node, now: plexus.Now, mut out: plexus.Outbox) -> Vec<Link>
+pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
     for path in json_files(dir, "hosted")? { n.hosted.push(read_hosted(path, n.identity.public)?) }
     let links: Vec<Link> = []
@@ -299,13 +299,13 @@ pub fn load_networks(dir: str, mut n: plexus.Node, now: plexus.Now, mut out: ple
         let text = read_file(path)?
         try {
             let f = std.json.decode<JoinedFile>(text)?
-            let id = plexus.NetId.parse(f.id)?
+            let id = vein.NetId.parse(f.id)?
             let _ = n.join(id)
             links.push(Link { net: id, name: f.interface, problem: "" })
             if !f.signed.is_empty() && !f.controller.is_empty() {
-                let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, plexus.Public.parse(f.controller)?, now, mut out)
+                let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)
             }
-        } catch { _ => std.sys.Stdio.eprintln("plexus: $path is damaged: join the network again if it is missing") }
+        } catch { _ => std.sys.Stdio.eprintln("vein: $path is damaged: join the network again if it is missing") }
     }
     settle_names(mut links)
     links

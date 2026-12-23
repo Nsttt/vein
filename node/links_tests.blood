@@ -1,13 +1,13 @@
-namespace plexusd
+namespace veind
 
 priv fn link(number: u16, name: str) -> Link {
-    Link { net: plexus.NetId { controller: plexus.Addr { b: [1; 10] }, number }, name: name.clone(), problem: "" }
+    Link { net: vein.NetId { controller: vein.Addr { b: [1; 10] }, number }, name: name.clone(), problem: "" }
 }
 
 test "settle_names keeps good names and replaces the rest" {
-    let links: Vec<Link> = [link(1, "plx3"), link(2, ""), link(3, "eth0"), link(4, "plx3"), link(5, "plx0"), link(6, "plx01"), link(7, "plx../x")]
+    let links: Vec<Link> = [link(1, "vein3"), link(2, ""), link(3, "eth0"), link(4, "vein3"), link(5, "vein0"), link(6, "vein01"), link(7, "vein../x")]
     settle_names(mut links)
-    assert [l.name.clone() for l in links] == ["plx3", "plx1", "plx2", "plx4", "plx0", "plx5", "plx6"]
-    assert free_name(links) == "plx7" && free_name([]) == "plx0"
+    assert [l.name.clone() for l in links] == ["vein3", "vein1", "vein2", "vein4", "vein0", "vein5", "vein6"]
+    assert free_name(links) == "vein7" && free_name([]) == "vein0"
     assert link_at(links, links[4].net) == .Some(4)
 }

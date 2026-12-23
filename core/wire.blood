@@ -3,7 +3,7 @@
 ///     type u8 | zero u8 | len u16be | body[len] | zero padding to a multiple of 16
 ///
 /// `read_message` takes bytes from any peer, so it must never trap. Each value has one encoding.
-namespace plexus
+namespace vein
 
 /// Bytes before the body.
 pub const MESSAGE_HEADER: u64 = 4

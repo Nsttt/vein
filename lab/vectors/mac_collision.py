@@ -14,8 +14,8 @@ SLOTS = 1 << 25
 
 def mac(i):
     key = i.to_bytes(32, "little")
-    addr = hashlib.blake2s(b"plexus addr v1" + key + key).digest()[:10]
-    h = hashlib.blake2s(b"plexus mac v1" + NET + addr).digest()
+    addr = hashlib.blake2s(b"vein addr v1" + key + key).digest()[:10]
+    h = hashlib.blake2s(b"vein mac v1" + NET + addr).digest()
     return (h[0] & 0xFC) << 40 | int.from_bytes(h[1:6], "big")
 
 

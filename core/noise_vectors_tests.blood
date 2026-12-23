@@ -1,11 +1,11 @@
 // Written by lab/vectors/noise_vectors.py. Do not edit.
-namespace plexus
+namespace vein
 
 priv const V_DRBG_HASH: str = "f60e7ad7ac34dcabf250df55a6dc7791db73f511882b2462f4de52c2eeeb40f6"
 priv const V_DRBG_HEAD: str = "2b23cce7a26023ab3f0eef693ac87f64258235eab1f7a32dc22762a0485b410c"
 priv const V_DRBG_ACROSS: str = "01def102acf0175b4fe41f026a6d9cf22d41a59c90e41a8e7a4dccaa1c460699"
 
-namespace plexus.noise
+namespace vein.noise
 
 priv const V_HMAC_EMPTY: str = "e2641d24dfa8dd89e8cb77f1cdc77d8c006e5bebdfc4d6a3a3a6f8d5b7586fb0"
 priv const V_HMAC_SHORT: str = "82623be5bc0a391b24dce53e67d028eff92d586de0485ac37822e597d049c74f"

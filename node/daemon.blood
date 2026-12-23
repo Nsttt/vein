@@ -1,5 +1,5 @@
-/// The running node: one thread, one readiness queue, and [[plexus.Node]] in the middle.
-namespace plexusd
+/// The running node: one thread, one readiness queue, and [[vein.Node]] in the middle.
+namespace veind
 
 pub struct Options {
     pub dir: str
@@ -7,7 +7,7 @@ pub struct Options {
     pub roots: Vec<RootLine>
     pub is_root: bool
     /// Public addresses the operator says reach this node.
-    pub advertise: Vec<plexus.Endpoint>
+    pub advertise: Vec<vein.Endpoint>
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -22,9 +22,9 @@ priv const FRAME_ROOM: u64 = 9216
 /// Clients of the control socket at one time, and what one may send and how long it may dawdle.
 priv const MAX_CLIENTS: u64 = 16
 priv const MAX_REQUEST: u64 = 262_144
-priv const CLIENT_PATIENCE: u64 = 5 * plexus.SECOND
+priv const CLIENT_PATIENCE: u64 = 5 * vein.SECOND
 /// How often to try again to make a missing interface, or to save what could not be saved.
-priv const MEND_EVERY: u64 = 5 * plexus.SECOND
+priv const MEND_EVERY: u64 = 5 * vein.SECOND
 /// Log lines per second about peers. Strangers can cause those, and must not fill the disk.
 priv const LOG_LINES: u64 = 20
 
@@ -38,21 +38,21 @@ priv struct LinkSetup {
 
 priv linear struct Port {
     net: u32
-    id: plexus.NetId
+    id: vein.NetId
     tap: Tap
     setup: LinkSetup
     /// `setup` is in force.
     ready: bool
 }
 
-/// What the running node keeps beside [[plexus.Node]].
+/// What the running node keeps beside [[vein.Node]].
 pub struct Desk {
     pub dir: str
     pub links: Vec<Link>
     /// How many roots are configured.
     pub roots: u64
     /// Hosted networks whose last change is not on the disk yet.
-    priv unsaved: Vec<plexus.NetId>
+    priv unsaved: Vec<vein.NetId>
     priv next_mend: u64
     priv second: u64
     priv lines: u64
@@ -63,15 +63,15 @@ pub fn Desk.new(dir: str, move links: Vec<Link>, roots: u64) -> Desk {
     Desk { dir: dir.clone(), links: move links, roots, unsaved: [], next_mend: 0, second: 0, lines: 0 }
 }
 
-priv fn read_clock() -> plexus.Now needs { std.sys.Clock } {
-    plexus.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
+priv fn read_clock() -> vein.Now needs { std.sys.Clock } {
+    vein.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
 }
 
-pub fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("plexus: $text") }
+pub fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("vein: $text") }
 
 /// Whether one more line about peers may be logged this second. Says so when it starts to hold them back.
 priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio } {
-    if now / plexus.SECOND != d.second { d.second = now / plexus.SECOND; d.lines = 0 }
+    if now / vein.SECOND != d.second { d.second = now / vein.SECOND; d.lines = 0 }
     d.lines += 1
     if d.lines == LOG_LINES + 1 { log("too much news of peers: leaving out the rest of this second") }
     d.lines <= LOG_LINES
@@ -79,7 +79,7 @@ priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio } {
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
 /// must not run through itself.
-priv fn local_endpoints(n: plexus.Node, port: u16, advertise: Vec<plexus.Endpoint>) -> Vec<plexus.Endpoint> needs { std.sys.Net } {
+priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     let ours: Vec<u32> = []
     for w in n.network_infos() {
         if n.config(w.number) is .Some(c) { for m in c.members { if m.key == n.identity.public { ours.push(m.v4) } } }
@@ -88,7 +88,7 @@ priv fn local_endpoints(n: plexus.Node, port: u16, advertise: Vec<plexus.Endpoin
     let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
     for a in found {
         let o = a.octets()
-        if o[0] != 127 && !ours.contains(a.addr) && list.len() < 8 { list.push(plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
+        if o[0] != 127 && !ours.contains(a.addr) && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
     }
     list
 }
@@ -115,8 +115,8 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
     std.mem.volatile_zero_slice(mut entropy)
-    let n = plexus.Node.new(move identity, plexus.Drbg.new(mut seed), o.is_root, read_clock())
-    let out = plexus.Outbox.new()
+    let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_root, read_clock())
+    let out = vein.Outbox.new()
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
     if o.roots.is_empty() && !o.is_root { log("no root is configured: this node can only use networks it hosts itself. Add --root, or a line in ${o.dir}/roots") }
 
@@ -152,7 +152,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     log("address ${n.address()}, UDP port ${udp.local_port()}${if o.is_root { ", serving as a root" } else { "" }}")
     act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
 
-    let buffer = std.bytes.Bytes.zeroed(FRAME_ROOM + plexus.HEADROOM + plexus.TAILROOM)
+    let buffer = std.bytes.Bytes.zeroed(FRAME_ROOM + vein.HEADROOM + vein.TAILROOM)
     let events: Vec<std.sys.PollEvent> = []
     let next_tick: u64 = 0
     let next_local: u64 = 0
@@ -163,7 +163,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
         if now.mono >= next_tick {
             next_tick = now.mono + TICK_NS
             if now.mono >= next_local {
-                next_local = now.mono + 30 * plexus.SECOND
+                next_local = now.mono + 30 * vein.SECOND
                 n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
             }
             if deaf_until != 0 && now.mono >= deaf_until {
@@ -183,7 +183,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
             if e.token.raw == TOKEN_CONTROL && !accept_client(control, mut clients, mut poll) {
                 // Left registered it would wake us at once, for ever.
                 let _ = try std.sys.Poll.deregister(mut poll, control_fd)
-                deaf_until = now.mono + plexus.SECOND
+                deaf_until = now.mono + vein.SECOND
             }
             if e.token.raw == TOKEN_UDP {
                 let now = read_clock()
@@ -207,13 +207,13 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     }
 }
 
-priv fn pump_tap(net: u32, ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: plexus.Node, mut out: plexus.Outbox)
+priv fn pump_tap(net: u32, ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.os.Libc, std.sys.Clock } {
     let now = read_clock()
     for p in ports {
         if p.net != net { continue }
         for _i in 0..TAP_BURST {
-            let room = buffer.slice_mut(plexus.HEADROOM, plexus.HEADROOM + FRAME_ROOM)
+            let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
             let .Some(len) = p.tap.read(mut room) else { return }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
@@ -223,12 +223,12 @@ priv fn pump_tap(net: u32, ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n:
 
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
-    mut d: Desk, mut n: plexus.Node, mut udp: Udp, mut ports: Vec<Port>, mut poll: std.sys.Poller, mut out: plexus.Outbox,
+    mut d: Desk, mut n: vein.Node, mut udp: Udp, mut ports: Vec<Port>, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
     // First, so that no member hears of a revision a crash could take back.
     for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
     for p in out.datagrams {
-        if p.short { udp.send_short(p.to, out.datagram(p), plexus.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
+        if p.short { udp.send_short(p.to, out.datagram(p), vein.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
     }
     udp.flush()
     for f in out.deliveries {
@@ -255,13 +255,13 @@ priv fn act(
     out.clear()
 }
 
-priv fn store_joined(d: Desk, n: plexus.Node, id: plexus.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     let .Some(l) = link_at(d.links, id) else { return }
     if (try save_joined(d.dir, n, id, d.links[l].name)) is .Err(e) { log("cannot save: ${e.message}") }
 }
 
 /// Saves hosted network `id`, or remembers to try again.
-priv fn store_hosted(mut d: Desk, n: plexus.Node, id: plexus.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     for h in n.hosted {
         if h.id != id { continue }
         let waiting = d.unsaved.find_index({ u => u == id })
@@ -276,7 +276,7 @@ priv fn store_hosted(mut d: Desk, n: plexus.Node, id: plexus.NetId) needs { std.
 }
 
 /// Tries again what failed before: interfaces that are missing or half set up, and saves.
-priv fn mend(mut d: Desk, n: plexus.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
+priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
     needs { std.sys.Host, std.os.Libc, TapSys } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
@@ -297,13 +297,13 @@ priv fn check_tap(net: u32, mut d: Desk, mut ports: Vec<Port>, mut poll: std.sys
         let id = ports[i].id
         lower(id, mut ports, mut poll)
         note_problem(mut d, id, "it was deleted")
-        d.next_mend = now + plexus.SECOND
+        d.next_mend = now + vein.SECOND
         return
     }
 }
 
 /// Remembers what is wrong with the interface of `id`, and logs it when it is news.
-priv fn note_problem(mut d: Desk, id: plexus.NetId, problem: str) needs { std.sys.Stdio } {
+priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.Stdio } {
     let .Some(l) = link_at(d.links, id) else { return }
     if d.links[l].problem == problem { return }
     if !problem.is_empty() { log("no ${d.links[l].name}: $problem") }
@@ -311,7 +311,7 @@ priv fn note_problem(mut d: Desk, id: plexus.NetId, problem: str) needs { std.sy
 }
 
 /// Creates or updates the interface of network `id`.
-priv fn raise(mut d: Desk, n: plexus.Node, id: plexus.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller)
+priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller)
     needs { std.sys.Host, std.os.Libc, TapSys } {
     let .Some(l) = link_at(d.links, id) else { return }
     let name = d.links[l].name.clone()
@@ -348,7 +348,7 @@ priv fn raise(mut d: Desk, n: plexus.Node, id: plexus.NetId, mut ports: Vec<Port
     }
 }
 
-priv fn lower(id: plexus.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { std.sys.Host } {
+priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { std.sys.Host } {
     for i in 0..ports.len_linear() {
         if ports[i].id != id { continue }
         let _ = try std.sys.Poll.deregister(mut poll, ports[i].tap.fd())
@@ -405,7 +405,7 @@ priv fn drop_client(move c: Client, mut poll: std.sys.Poller) needs { std.sys.Ne
 /// Closes a client that cannot be served, and tells it why if that takes no waiting.
 priv fn turn_away(move fd: std.os.Fd, why: str) needs { std.sys.Net } {
     if (try std.sys.Net.set_nonblocking(fd, true)) is .Ok {
-        let _ = try std.sys.Net.send(fd, std.json.encode(Answer { code: 1, text: "plexus: $why\n" }))
+        let _ = try std.sys.Net.send(fd, std.json.encode(Answer { code: 1, text: "vein: $why\n" }))
     }
     std.sys.Net.close_quiet(move fd)
 }
@@ -437,7 +437,7 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
 }
 
 /// Reads from the client with descriptor `raw`, and runs its command once the line is whole.
-priv fn hear_client(raw: i32, mut clients: Vec<Client>, mut d: Desk, mut n: plexus.Node, mut out: plexus.Outbox)
+priv fn hear_client(raw: i32, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     for i in 0..clients.len_linear() {
         if raw_of(clients[i]) != raw || !clients[i].outbox.is_empty() { continue }
@@ -450,10 +450,10 @@ priv fn hear_client(raw: i32, mut clients: Vec<Client>, mut d: Desk, mut n: plex
             let answer = try {
                 let r = std.json.decode<Request>(inbox.to_str()?)?
                 execute(r.words, r.json, mut d, mut n, read_clock(), mut out)
-            } catch { _ => Answer { code: 2, text: "plexus: malformed request\n" } }
+            } catch { _ => Answer { code: 2, text: "vein: malformed request\n" } }
             clients[i].outbox.push_str(std.json.encode(answer))
         } else if len >= MAX_REQUEST {
-            clients[i].outbox.push_str(std.json.encode(Answer { code: 1, text: "plexus: the command is too long\n" }))
+            clients[i].outbox.push_str(std.json.encode(Answer { code: 1, text: "vein: the command is too long\n" }))
         } else if got is .Ok(count) && count > 0 {
             clients[i].inbox = move inbox
             return
@@ -509,8 +509,8 @@ priv fn close_clients(move clients: Vec<Client>) needs { std.sys.Net } {
 /// Why no node could be asked, for the person at the other end.
 priv fn unreachable(dir: str, e: std.sys.IoError) -> str {
     match e.kind {
-        .NotFound => "no node is running in $dir (start one with plexus up)"
-        .Other { code } if code == std.os.ECONNREFUSED => "no node is running in $dir (start one with plexus up)"
+        .NotFound => "no node is running in $dir (start one with vein up)"
+        .Other { code } if code == std.os.ECONNREFUSED => "no node is running in $dir (start one with vein up)"
         .Denied => "no permission to talk to the node in $dir: use root, or the user that runs it"
         _ => "cannot reach the node in $dir: ${e.kind}"
     }
@@ -524,15 +524,15 @@ pub fn ask(dir: str, r: Request) -> Answer needs { std.sys.Unix, std.sys.Net, st
         defer std.sys.Net.close_quiet(move fd)
         // A node that turns us away may close before it has read this. It has said why by then.
         let _ = try std.sys.Net.send(fd, "${std.json.encode(r)}\n")
-        let end = std.sys.Clock.now() + 30 * plexus.SECOND
+        let end = std.sys.Clock.now() + 30 * vein.SECOND
         while std.sys.Clock.now() < end {
             let got = try std.sys.read_fd_within(std.os.Fd.borrow(fd).raw_fd(), "", mut reply, end.saturating_sub(std.sys.Clock.now()), false)
             if got is .Err(_) || got == .Ok(0) { break }
         }
         if reply.is_empty() { "the node in $dir did not answer" } else { "" }
     } catch { e => unreachable(dir, e) }
-    if !failed.is_empty() { return Answer { code: 1, text: "plexus: $failed\n" } }
+    if !failed.is_empty() { return Answer { code: 1, text: "vein: $failed\n" } }
     try { std.json.decode<Answer>(reply.to_str()?)? } catch {
-        _ => Answer { code: 1, text: "plexus: the node in $dir gave half an answer\n" }
+        _ => Answer { code: 1, text: "vein: the node in $dir gave half an answer\n" }
     }
 }

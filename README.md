@@ -1,6 +1,6 @@
-# Plexus
+# Vein
 
-Plexus joins machines on different networks into one virtual Ethernet switch. Each machine gets an interface, and
+Vein joins machines on different networks into one virtual Ethernet switch. Each machine gets an interface, and
 the machines see each other as if they were plugged into the same switch, also from behind home routers. Traffic is
 encrypted from end to end. It works like ZeroTier, and it is written in [Blood](https://github.com/anomalyco/blood).
 
@@ -14,7 +14,7 @@ You need Linux (arm64, or x86-64 with AVX2), Clang 16 or later, iproute2, and Bl
 
 ```sh
 blood pkg fetch
-blood build plexusd.main -o plexus
+blood build veind.main -o vein
 ```
 
 The program also builds on macOS. There it can be a root or a controller, but it has no interface to carry traffic.
@@ -22,7 +22,7 @@ The program also builds on macOS. There it can be a root or a controller, but it
 ## Five minutes with it
 
 This runs three machines inside one Linux machine, as network namespaces. Run it as root, in the directory with the
-`plexus` you built. On real machines the `plexus` commands are the same, without the first two blocks.
+`vein` you built. On real machines the `vein` commands are the same, without the first two blocks.
 
 Make the machines `root`, `alice` and `bob`, on one bridge:
 
@@ -41,50 +41,50 @@ for m in root alice bob; do
 done
 ```
 
-A shorthand to run plexus on one of them:
+A shorthand to run vein on one of them:
 
 ```sh
-plexus() { ip netns exec $1 ./plexus --dir /tmp/demo/$1 "${@:2}"; }
+vein() { ip netns exec $1 ./vein --dir /tmp/demo/$1 "${@:2}"; }
 ```
 
 Start a root. The others meet through it, so it needs an address they can all reach. They know it by its key.
 
 ```sh
-plexus root up --serve-root &
+vein root up --serve-root &
 sleep 1
-KEY=$(plexus root id | awk '/^key/ {print $2}')
-plexus alice up --root $KEY@198.51.100.1:9797 &
-plexus bob up --root $KEY@198.51.100.1:9797 &
+KEY=$(vein root id | awk '/^key/ {print $2}')
+vein alice up --root $KEY@198.51.100.1:9797 &
+vein bob up --root $KEY@198.51.100.1:9797 &
 sleep 2
 ```
 
 Alice makes a network. That makes her its controller: she decides who is in it. Then both ask to join.
 
 ```sh
-NET=$(plexus alice net new lan 10.77.0.0/24)
-plexus alice join $NET
-plexus bob join $NET
+NET=$(vein alice net new lan 10.77.0.0/24)
+vein alice join $NET
+vein bob join $NET
 sleep 4
-plexus alice net members lan
+vein alice net members lan
 ```
 
 Nobody is authorized yet. Let both in, and give Bob a name:
 
 ```sh
-ALICE=$(plexus alice id | awk '/^address/ {print $2}')
-BOB=$(plexus bob id | awk '/^address/ {print $2}')
-plexus alice net allow lan $ALICE
-plexus alice net allow lan $BOB 10.77.0.50
-plexus alice net name lan $BOB bob
+ALICE=$(vein alice id | awk '/^address/ {print $2}')
+BOB=$(vein bob id | awk '/^address/ {print $2}')
+vein alice net allow lan $ALICE
+vein alice net allow lan $BOB 10.77.0.50
+vein alice net name lan $BOB bob
 sleep 3
-plexus bob networks
+vein bob networks
 ```
 
 Now they share a switch:
 
 ```sh
 ip netns exec alice ping -c 3 10.77.0.50
-plexus alice peers
+vein alice peers
 ```
 
 `peers` says `direct` when packets go straight to the other machine, and `relayed` when they go through the root.
@@ -93,8 +93,8 @@ Block a port for everyone, and look at the rules:
 
 ```sh
 echo 'drop tcp dport 23' > rules.txt
-plexus alice net rules lan rules.txt
-plexus alice net rules lan
+vein alice net rules lan rules.txt
+vein alice net rules lan
 ```
 
 Clean up:
@@ -111,8 +111,8 @@ rm -r /tmp/demo rules.txt
 If a node has a port forward, or sits behind the same router as its root, tell the others where to reach it with
 `--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside.
 
-`plexus help` lists every command. `--json` gives output for scripts. A node runs in the foreground and keeps its
-key and networks in `/var/lib/plexus`, or in `--dir`. Keep a copy of the controller's directory: without it nobody
+`vein help` lists every command. `--json` gives output for scripts. A node runs in the foreground and keeps its
+key and networks in `/var/lib/vein`, or in `--dir`. Keep a copy of the controller's directory: without it nobody
 can change the network any more.
 
 ## How it works
@@ -186,7 +186,7 @@ What ZeroTier has and this does not:
 
 - Windows, macOS, phones, and packages for any of them.
 - Years of use by many people.
-- A fallback to TCP. Where UDP is blocked, Plexus does not work.
+- A fallback to TCP. Where UDP is blocked, Vein does not work.
 - Opening ports with UPnP or NAT-PMP, and using more than one path at once.
 - Routes and DNS settings pushed to members, tags and capabilities in rules, a web interface, single sign-on.
 - Multicast only to those who want it. Here the sender sends a copy to every member.

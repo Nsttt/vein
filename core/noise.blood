@@ -1,6 +1,6 @@
 /// The WireGuard handshake: Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s with its MACs and cookies.
 /// Section numbers refer to the WireGuard paper. Nothing here allocates.
-namespace plexus.noise
+namespace vein.noise
 
 /// Bytes in a type 1 message.
 pub const INITIATION_LEN: u64 = 148
@@ -16,7 +16,7 @@ priv const LABEL_COOKIE: [u8; 8] = b"cookie--"
 // Every handshake key seals one message, so the nonce is always zero.
 priv const ZERO_NONCE: [u8; 12] = [0; 12]
 // Both the cookie secret and a received cookie live this long.
-priv const COOKIE_LIFE: u64 = 120 * plexus.SECOND
+priv const COOKIE_LIFE: u64 = 120 * vein.SECOND
 
 /// Why a handshake message was refused.
 @derive(Copy, Eq, Show)
@@ -308,7 +308,7 @@ priv fn decrypt_initiation(
 /// `RESPONSE_LEN` bytes. The handshake is wiped either way.
 pub fn respond(
     mut h: Handshake, psk: [u8; 32], move ephemeral: Keypair, index: u32, mut out: [u8],
-) -> plexus.TransportKeys fails { Error } {
+) -> vein.TransportKeys fails { Error } {
     defer h.wipe()
     defer ephemeral.wipe()
     if out.len != RESPONSE_LEN { fail .Length }
@@ -329,7 +329,7 @@ pub fn respond(
     let _ = std.slice.copy_bytes(mut out[12..44], ephemeral.public)
     seal(key, ZERO_NONCE, h.hash, b"", mut out[44..60])?
     put_mac1(mut out, h.peer)
-    let keys = plexus.TransportKeys { send: [0; 32], recv: h.chain, local_index: index, peer_index: h.remote }
+    let keys = vein.TransportKeys { send: [0; 32], recv: h.chain, local_index: index, peer_index: h.remote }
     // The first output is the initiator's sending key.
     kdf2(mut keys.recv, b"", mut keys.send)
     keys
@@ -355,7 +355,7 @@ priv fn mix_response(
 /// response would give the same keys again, and a second session on them would reuse nonces.
 pub fn read_response(
     h: Handshake, local: Keypair, psk: [u8; 32], message: [u8],
-) -> plexus.TransportKeys fails { Error } {
+) -> vein.TransportKeys fails { Error } {
     check_shape(message, 2, RESPONSE_LEN)?
     if !mac1_matches(message, hash2(LABEL_MAC1, local.public)) { fail .Mac }
     if h.stage != .AwaitResponse || std.bytes.load_u32_le(message, 8) != h.local { fail .Decrypt }
@@ -375,7 +375,7 @@ pub fn read_response(
     mix_response(mut chain, mut hash, peer_ephemeral, ee, se, psk, mut key)
     let empty: [u8; 0] = []
     open(key, ZERO_NONCE, hash, message[44..60], mut empty)?
-    let keys = plexus.TransportKeys {
+    let keys = vein.TransportKeys {
         send: chain, recv: [0; 32], local_index: h.local, peer_index: std.bytes.load_u32_le(message, 4),
     }
     kdf2(mut keys.send, b"", mut keys.recv)
@@ -385,8 +385,8 @@ pub fn read_response(
 /// `wall_ns` (Unix time) as a TAI64N label, with the 10 s offset WireGuard uses.
 pub fn tai64n(wall_ns: u64) -> [u8; 12] {
     let out: [u8; 12] = [0; 12]
-    std.bytes.store_u64_be_slice(mut out, 0, 0x4000_0000_0000_000a + wall_ns / plexus.SECOND)
-    std.bytes.store_u32_be_slice(mut out, 8, (wall_ns % plexus.SECOND).to_u32())
+    std.bytes.store_u64_be_slice(mut out, 0, 0x4000_0000_0000_000a + wall_ns / vein.SECOND)
+    std.bytes.store_u32_be_slice(mut out, 8, (wall_ns % vein.SECOND).to_u32())
     out
 }
 
@@ -399,7 +399,7 @@ pub struct CookieGate {
 }
 
 /// A gate for messages addressed to `local_public`.
-pub fn CookieGate.new(local_public: [u8; 32], mut d: plexus.Drbg, now: u64) -> CookieGate {
+pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> CookieGate {
     let g = CookieGate {
         mac1_key: hash2(LABEL_MAC1, local_public), cookie_key: hash2(LABEL_COOKIE, local_public),
         secret: [0; 32], born: now,
@@ -416,7 +416,7 @@ pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool {
 priv fn young(born: u64, now: u64) -> bool { now >= born && now - born < COOKIE_LIFE }
 
 // The cookie `from` must hold: a MAC of its address under a secret that changes every 2 minutes.
-priv fn cookie_for(mut g: CookieGate, from: plexus.Endpoint, now: u64, mut d: plexus.Drbg) -> [u8; 16] {
+priv fn cookie_for(mut g: CookieGate, from: vein.Endpoint, now: u64, mut d: vein.Drbg) -> [u8; 16] {
     if !young(g.born, now) {
         d.fill(mut g.secret)
         g.born = now
@@ -427,7 +427,7 @@ priv fn cookie_for(mut g: CookieGate, from: plexus.Endpoint, now: u64, mut d: pl
 
 /// Whether `message` carries the current cookie of `from` in mac2.
 pub fn CookieGate.mac2_ok(
-    mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg,
+    mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64, mut d: vein.Drbg,
 ) -> bool {
     if (try check_handshake(message)) is .Err(_) { return false }
     let cookie = cookie_for(mut g, from, now, mut d)
@@ -438,7 +438,7 @@ pub fn CookieGate.mac2_ok(
 /// Writes the type 3 message that gives `from` its cookie. `out` holds `COOKIE_LEN` bytes.
 /// Fails `.Mac` unless mac1 is valid, so strangers get no answer.
 pub fn CookieGate.reply(
-    mut g: CookieGate, message: [u8], from: plexus.Endpoint, now: u64, mut d: plexus.Drbg, mut out: [u8],
+    mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64, mut d: vein.Drbg, mut out: [u8],
 ) fails { Error } {
     if out.len != COOKIE_LEN { fail .Length }
     check_handshake(message)?

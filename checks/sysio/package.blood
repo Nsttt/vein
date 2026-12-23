@@ -1,6 +1,6 @@
 Package {
     name: "sysio_checks"
     version: "0.1.0"
-    deps: [Dep { name: "plexus" }, Dep { name: "plexusd", allow_ffi: true }]
+    deps: [Dep { name: "vein" }, Dep { name: "veind", allow_ffi: true }]
     ffi: Ffi {}
 }

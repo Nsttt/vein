@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bob bridges an office LAN into the network. Machines there know nothing about plexus, and get their
+# Bob bridges an office LAN into the network. Machines there know nothing about vein, and get their
 # addresses from a DHCP server at alice's, on the other side of the internet.
 LAB=${LAB:-bridg}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 backbone
@@ -16,19 +16,19 @@ for m in pc printer bob; do
   wire $m $port office "to-$m"
   in_ns office ip link set "to-$m" master sw
 done
-# The bridge takes over plx0's address and MAC, as it would on any machine with a bridged port.
-MAC=$(in_ns bob cat /sys/class/net/plx0/address)
-V6=$(in_ns bob ip -6 -o addr show dev plx0 scope global | awk '{print $4}')
+# The bridge takes over vein0's address and MAC, as it would on any machine with a bridged port.
+MAC=$(in_ns bob cat /sys/class/net/vein0/address)
+V6=$(in_ns bob ip -6 -o addr show dev vein0 scope global | awk '{print $4}')
 in_ns bob ip link add br0 address "$MAC" type bridge
 in_ns bob ip link set eth1 master br0
-in_ns bob ip link set plx0 master br0
-in_ns bob ip addr flush dev plx0
+in_ns bob ip link set vein0 master br0
+in_ns bob ip addr flush dev vein0
 in_ns bob ip addr add 10.77.0.2/24 dev br0
 in_ns bob ip addr add "$V6" dev br0 nodad
 in_ns bob ip link set br0 up
 
 background dnsmasq alice dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= --user=root --log-facility=- --log-dhcp \
-  --port=0 --interface=plx0 --bind-interfaces --dhcp-range=10.77.0.100,10.77.0.150,255.255.255.0,1h \
+  --port=0 --interface=vein0 --bind-interfaces --dhcp-range=10.77.0.100,10.77.0.150,255.255.255.0,1h \
   --dhcp-option=26,1320 --dhcp-leasefile="$STATE/leases"
 
 # dhclient, with a script that only sets the address: the usual one would rewrite this machine's resolv.conf.
@@ -53,7 +53,7 @@ lease pc 4
 sleep 4
 refute "before bob may bridge, the office gets no lease" has_ip pc
 check "bob's node refused its frames" [ "$(network_says bob dropped)" -gt "$D" ]
-check "the controller lets bob bridge" plexus_in ctl net bridge "$NET" "$(address_of bob)" on
+check "the controller lets bob bridge" vein_in ctl net bridge "$NET" "$(address_of bob)" on
 lease pc 55; lease printer 55
 START=$(seconds)
 check "the pc gets a lease" wait_for 15 has_ip pc
@@ -73,7 +73,7 @@ background iperf alice iperf3 -s
 wait_for 5 listening alice 5201
 check "TCP from the pc to alice" in_ns pc iperf3 -c 10.77.0.1 -t 2 -f m
 grep receiver "$STATE/last"
-check "the controller takes bridging away" plexus_in ctl net bridge "$NET" "$(address_of bob)" off
+check "the controller takes bridging away" vein_in ctl net bridge "$NET" "$(address_of bob)" off
 sleep 0.5
 refute "the office is cut off" pings pc 10.77.0.1
 check "bob is not" pings bob 10.77.0.1

@@ -1,4 +1,4 @@
-namespace plexus.session
+namespace vein.session
 
 // Packet bytes come from OpenSSL 3.5 (node's crypto module, "chacha20-poly1305"): key 40 41 .. 5f,
 // receiver index a1b2c3d4, plaintext byte i is 7 * i mod 256.
@@ -21,8 +21,8 @@ priv fn pattern(n: u64) -> std.bytes.Bytes {
     b
 }
 
-priv fn keys_of(send_first: u8, recv_first: u8, local_index: u32, peer_index: u32) -> plexus.TransportKeys {
-    let k = plexus.TransportKeys { send: [0; 32], recv: [0; 32], local_index, peer_index }
+priv fn keys_of(send_first: u8, recv_first: u8, local_index: u32, peer_index: u32) -> vein.TransportKeys {
+    let k = vein.TransportKeys { send: [0; 32], recv: [0; 32], local_index, peer_index }
     for i in 0..32u64 {
         k.send[i] = send_first + i.to_u8()
         k.recv[i] = recv_first + i.to_u8()

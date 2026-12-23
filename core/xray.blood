@@ -2,7 +2,7 @@
 ///
 /// Nothing on a real network can do this. The simulator can because it holds every machine, and so
 /// every machine's keys. It only reads: no node's state changes.
-namespace plexus.sim
+namespace vein.sim
 
 /// What a datagram turned out to hold.
 @derive(Copy, Eq)
@@ -34,7 +34,7 @@ pub struct Sample {
 
 /// Opens a type 4 packet with `key` and appends the plaintext to `out`.
 priv fn open_with(key: [u8; 32], packet: [u8], mut out: std.bytes.Bytes) -> bool {
-    if packet.len < plexus.session.OVERHEAD { return false }
+    if packet.len < vein.session.OVERHEAD { return false }
     let nonce: [u8; 12] = [0; 12]
     for i in 0..8u64 { nonce[4 + i] = packet[8 + i] }
     let start = out.len()
@@ -45,14 +45,14 @@ priv fn open_with(key: [u8; 32], packet: [u8], mut out: std.bytes.Bytes) -> bool
 }
 
 /// Opens a packet addressed to `n`, as `n` will when it arrives.
-priv fn open_as(n: plexus.Node, packet: [u8], mut out: std.bytes.Bytes) -> bool {
-    let .Some(index) = plexus.session.receiver_index(packet) else { return false }
+priv fn open_as(n: vein.Node, packet: [u8], mut out: std.bytes.Bytes) -> bool {
+    let .Some(index) = vein.session.receiver_index(packet) else { return false }
     let at = (index & 0x3fff).to_u64()
     at < n.slots.len() && n.slots[at].index == index && n.slots[at].session.len() == 1
         && open_with(n.slots[at].session[0].keys.recv, packet, mut out)
 }
 
-priv fn host_named(w: World, a: plexus.Addr) -> Option<u32> {
+priv fn host_named(w: World, a: vein.Addr) -> Option<u32> {
     for i in 0..w.hosts.len() { if w.hosts[i].node.address() == a { return .Some(i.to_u32()) } }
     .None
 }
@@ -70,14 +70,14 @@ priv fn look_inside(mut w: World, from: u32, to: u32, bytes: [u8]) -> Cargo {
     let outer = std.bytes.Bytes.new()
     let kind = kind_of(w, to, bytes, mut outer)
     if kind & HANDSHAKE != 0 { return Cargo { relayed: false, kind } }
-    let .Some(m) = plexus.read_message(outer) else { return Cargo { relayed: false, kind } }
+    let .Some(m) = vein.read_message(outer) else { return Cargo { relayed: false, kind } }
     let inner = std.bytes.Bytes.new()
     match m {
         .Relayed { src: _, packet } => Cargo { relayed: true, kind: kind_of(w, to, packet, mut inner) }
         .Relay { dst, packet } => {
             let .Some(end) = host_named(w, dst) else { return Cargo { relayed: true, kind: UNREADABLE } }
             let k = kind_of(w, end, packet, mut inner)
-            if plexus.read_message(inner) is .Some(plexus.Message.Frame { tag: _, frame }) {
+            if vein.read_message(inner) is .Some(vein.Message.Frame { tag: _, frame }) {
                 let tried: u32 = 0
                 let opened: u32 = 0
                 let scratch = std.bytes.Bytes.new()

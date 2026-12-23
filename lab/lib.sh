@@ -8,8 +8,8 @@
 #   behind NAME GW H    a machine at 192.168.N.H behind gateway GW
 set -u
 : "${LAB:=lab$$}"
-: "${PLEXUS:=/root/plexus-bin}"
-[ -x "$PLEXUS" ] || { echo "no program at $PLEXUS: run lab/build.sh first"; exit 1; }
+: "${VEIN:=/root/vein-bin}"
+[ -x "$VEIN" ] || { echo "no program at $VEIN: run lab/build.sh first"; exit 1; }
 STATE=$(mktemp -d "/tmp/$LAB.XXXX")
 PIDS=()
 FAILED=0
@@ -85,11 +85,11 @@ move() { # NAME GW H
 strand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -I FORWARD -s $h -j DROP; in_ns "$1" iptables -I FORWARD -d $h -j DROP; done; }
 unstrand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -D FORWARD -s $h -j DROP; in_ns "$1" iptables -D FORWARD -d $h -j DROP; done; }
 
-plexus_in() { local n=$1; shift; in_ns "$n" "$PLEXUS" --dir "$STATE/$n" "$@"; }
+vein_in() { local n=$1; shift; in_ns "$n" "$VEIN" --dir "$STATE/$n" "$@"; }
 
-node() { # NAME [options for plexus up]
+node() { # NAME [options for vein up]
   local n=$1; shift
-  ip netns exec "$(ns "$n")" "$PLEXUS" --dir "$STATE/$n" up "$@" >>"$STATE/$n.log" 2>&1 &
+  ip netns exec "$(ns "$n")" "$VEIN" --dir "$STATE/$n" up "$@" >>"$STATE/$n.log" 2>&1 &
   PIDS+=($!)
   eval "PID_$n=$!"
 }
@@ -112,8 +112,8 @@ check() { # DESCRIPTION COMMAND...
 fails() { ! "$@"; }
 refute() { local what=$1; shift; check "$what" fails "$@"; }
 
-address_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
-key_of() { "$PLEXUS" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
+address_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
+key_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
 
 # A root and a controller on public addresses, and the network called "lab".
 backbone() {
@@ -121,26 +121,26 @@ backbone() {
   ROOT="$(key_of root)@198.51.100.1:9797"
   node root --serve-root
   node ctl --root "$ROOT"
-  wait_for 5 plexus_in ctl status
-  NET=$(plexus_in ctl net new lab "${1:-10.77.0.0/24}")
+  wait_for 5 vein_in ctl status
+  NET=$(vein_in ctl net new lab "${1:-10.77.0.0/24}")
 }
 
 # Joins NAME to the network at address 10.77.0.LAST and waits for its interface.
 member() { # NAME LAST [root string]
   node "$1" --root "${3:-$ROOT}"
-  wait_for 5 plexus_in "$1" status
-  plexus_in "$1" join "$NET" >/dev/null
+  wait_for 5 vein_in "$1" status
+  vein_in "$1" join "$NET" >/dev/null
   wait_for 10 has_asked "$1"
-  plexus_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null
-  plexus_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
+  vein_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null
+  vein_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
   wait_for 10 has_addresses "$1" "$2"
 }
-has_addresses() { in_ns "$1" ip -4 addr show dev plx0 to "10.77.0.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
-v6_of() { in_ns "$1" ip -6 -o addr show dev plx0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
-has_asked() { plexus_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
+has_addresses() { in_ns "$1" ip -4 addr show dev vein0 to "10.77.0.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
+v6_of() { in_ns "$1" ip -6 -o addr show dev vein0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
+has_asked() { vein_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
 
 path_is() { # FROM TO direct|relayed
-  plexus_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
+  vein_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
 }
 
 # Pings until the pair's path is what it should be: a pair that says nothing looks for none.
@@ -184,7 +184,7 @@ seconds() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(seconds)" 'BEGIN { printf "%.1f", b - a }'; }
 
 # One number from what a node says about its network: revision, dropped, members.
-network_says() { plexus_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut -d: -f2; } # NAME FIELD
+network_says() { vein_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut -d: -f2; } # NAME FIELD
 
 # Passes when every ping of COMMAND had an answer. Shows the summary line.
 lossless() { "$@" >"$STATE/lossless"; grep 'packet loss' "$STATE/lossless"; grep -q ' 0% packet loss' "$STATE/lossless"; }

@@ -2,9 +2,9 @@
 # Our noise and session code against the Linux kernel's WireGuard, over a wire between two machines:
 # the kernel's end is 10.9.0.1 on wg0, and checks/wireguard's wg_peer is 10.9.0.2 on tun0.
 #   blood build wireguard_check.main -o /root/wg-peer
-#   PLEXUS=/root/wg-peer lab/wireguard.sh          about 130 s, because it waits for real rekeys
-#   PLEXUS=/root/wg-peer lab/wireguard.sh speed    about 75 s: userspace peer against kernel to kernel
-LAB=${LAB:-wg}; PLEXUS=${PLEXUS:-/root/wg-peer}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
+#   VEIN=/root/wg-peer lab/wireguard.sh          about 130 s, because it waits for real rekeys
+#   VEIN=/root/wg-peer lab/wireguard.sh speed    about 75 s: userspace peer against kernel to kernel
+LAB=${LAB:-wg}; VEIN=${VEIN:-/root/wg-peer}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -34,7 +34,7 @@ kernel_end() { # NAME [wg options]
 our_end() { # NAME [wg_peer options]
   local n=$1 psk=(); shift
   [ -f "$STATE/$n.psk" ] && psk=(--psk "$(cat "$STATE/$n.psk")")
-  ip netns exec "$(ns "u$n")" "$PLEXUS" --name tun0 --address 10.9.0.2/24 --key "$(cat "$STATE/u$n.key")" \
+  ip netns exec "$(ns "u$n")" "$VEIN" --name tun0 --address 10.9.0.2/24 --key "$(cat "$STATE/u$n.key")" \
     --peer "$(cat "$STATE/k$n.pub")" "${psk[@]}" "$@" >"$STATE/u$n.log" 2>&1 &
   PIDS+=($!)
   wait_for 5 grep -q ready "$STATE/u$n.log"

@@ -1,6 +1,6 @@
 /// What the page reads: the demo's state, and what happened since the last call, as JSON.
 /// Times are microseconds since the simulation started.
-namespace plexusweb
+namespace veinweb
 
 priv const MICRO: u64 = 1000
 
@@ -31,7 +31,7 @@ priv fn put_comma(mut o: std.bytes.Bytes, first: bool) { if !first { o.push_byte
 
 pub fn v4_text(ip: u32) -> str { "${ip >> 24}.${(ip >> 16) & 255}.${(ip >> 8) & 255}.${ip & 255}" }
 
-priv fn endpoint_text(e: plexus.Endpoint) -> str {
+priv fn endpoint_text(e: vein.Endpoint) -> str {
     "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}"
 }
 
@@ -45,7 +45,7 @@ priv fn put_hex(mut o: std.bytes.Bytes, data: [u8], most: u64) {
     o.push_byte('"')
 }
 
-priv fn nat_name(n: plexus.sim.Nat) -> str {
+priv fn nat_name(n: vein.sim.Nat) -> str {
     match n {
         .Open => "open"
         .FullCone => "full"
@@ -56,7 +56,7 @@ priv fn nat_name(n: plexus.sim.Nat) -> str {
     }
 }
 
-priv fn host_of(d: Demo, a: plexus.Addr) -> Option<u32> {
+priv fn host_of(d: Demo, a: vein.Addr) -> Option<u32> {
     for i in 0..d.w.hosts.len() { if d.w.hosts[i].node.address() == a { return .Some(i.to_u32()) } }
     .None
 }
@@ -70,7 +70,7 @@ pub fn Demo.state(d: Demo, mut o: std.bytes.Bytes) {
     put_number(mut o, "rev", d.w.hosts[c].node.hosted[0].revision)
     put_flag(mut o, "open", d.w.hosts[c].node.hosted[0].open)
     put_number(mut o, "loss", d.w.loss)
-    put_number(mut o, "extra", d.extra / plexus.MILLI)
+    put_number(mut o, "extra", d.extra / vein.MILLI)
     put_number(mut o, "delivered", d.w.delivered)
     put_number(mut o, "dropped", d.w.lost)
     o.push_str(",\"hosts\":[")
@@ -99,7 +99,7 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
     // Where the root last heard it from, which is what the rest of the internet can reach.
     let who = d.w.hosts[i].node.address()
     for p in d.w.hosts[ROOT.to_u64()].node.peer_infos(now) {
-        if p.addr == .Some(who) && p.path is .Some(plexus.Route.Direct(e)) { put_field(mut o, "seen", endpoint_text(e)) }
+        if p.addr == .Some(who) && p.path is .Some(vein.Route.Direct(e)) { put_field(mut o, "seen", endpoint_text(e)) }
     }
     if h > CONTROLLER {
         let seat = applicant(d, h)
@@ -124,10 +124,10 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
         o.push_u64(other.to_u64())
         put_flag(mut o, "up", p.up)
         put_flag(mut o, "shared", p.shared)
-        if p.path is .Some(plexus.Route.Direct(e)) {
+        if p.path is .Some(vein.Route.Direct(e)) {
             put_field(mut o, "path", "direct")
             put_field(mut o, "at", endpoint_text(e))
-        } else if p.path is .Some(plexus.Route.Relay { root: _, addr: _ }) { put_field(mut o, "path", "relay") }
+        } else if p.path is .Some(vein.Route.Relay { root: _, addr: _ }) { put_field(mut o, "path", "relay") }
         if p.rtt_ns > 0 { put_number(mut o, "rtt", p.rtt_ns / MICRO) }
         if d.trips.find_index({ t => t.0 == h && t.1 == other }) is .Some(k) { put_number(mut o, "ping", d.trips[k].2 / MICRO) }
         put_number(mut o, "rx", p.rx_bytes)
@@ -137,8 +137,8 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
     o.push_str("]}")
 }
 
-priv fn put_event(d: Demo, e: plexus.Event, mut o: std.bytes.Bytes) {
-    let peer: Option<plexus.Addr> = .None
+priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
+    let peer: Option<vein.Addr> = .None
     let kind = match e {
         .PeerUp(a) => { peer = .Some(a); "up" }
         .PathDirect(a, _) => { peer = .Some(a); "direct" }

@@ -1,4 +1,4 @@
-namespace plexus
+namespace vein
 
 /// One of each message, from lab/vectors.
 priv fn wire_vectors() -> Vec<Vec<u8>> {

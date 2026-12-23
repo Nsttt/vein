@@ -22,15 +22,15 @@ sniff internet net br0
 sniff atroot root eth0
 sniff athome alice eth0
 member alice 1; member bob 2; member carol 3; member dave 4
-sniff alice alice plx0
-sniff carol carol plx0
+sniff alice alice vein0
+sniff carol carol vein0
 check "alice and bob are direct" wait_for 10 pings_to alice 10.77.0.2 direct bob
 check "carol and dave are relayed" wait_for 10 pings_to carol 10.77.0.4 relayed dave
 in_ns alice ping -c1 -W2 "$(v6_of bob)" >/dev/null
 in_ns carol ping -c1 -W2 "$(v6_of dave)" >/dev/null
 
 MARK="the-marker-$RANDOM$RANDOM$RANDOM"
-mac() { echo "mac:$(in_ns "$1" cat /sys/class/net/plx0/address)"; }
+mac() { echo "mac:$(in_ns "$1" cat /sys/class/net/vein0/address)"; }
 A=("text:$MARK" "ip:10.77.0.1,10.77.0.2" "ip:10.77.0.2,10.77.0.1" "ip6:$(v6_of alice)" "ip6:$(v6_of bob)" "$(mac alice)" "$(mac bob)")
 C=("text:$MARK" "ip:10.77.0.3,10.77.0.4" "ip:10.77.0.4,10.77.0.3" "ip6:$(v6_of carol)" "ip6:$(v6_of dave)" "$(mac carol)" "$(mac dave)")
 NAMES=("text:alice" "text:carol" "text:10.77.0.")
@@ -80,7 +80,7 @@ public mallory 66
 behind eve gw1 66
 background direct alice ping -D -i0.05 10.77.0.2; P1=$LAST_PID
 background relayed carol ping -D -i0.05 10.77.0.4; P2=$LAST_PID
-refused() { plexus_in "$1" status | awk '/^refused/ {print $2}'; }
+refused() { vein_in "$1" status | awk '/^refused/ {print $2}'; }
 pester() { # STRANGER ADDRESS RECORDING VICTIM TARGET...
   local who=$1 at=$2 tape=$3 victim=$4 before; shift 4
   before=$(refused "$victim")

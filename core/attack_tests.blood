@@ -1,6 +1,6 @@
 /// Attacks on a running node. Each test is a stranger, a member, a removed member, a root or someone on the
 /// wire doing what the honest code never does, and says what the others must not suffer.
-namespace plexus
+namespace vein
 
 /// A few nodes on public addresses, joined by a wire that delivers at once. Node 0 is a root.
 struct Rig {
@@ -263,28 +263,28 @@ priv fn stranger(n: u64) -> Identity {
 }
 
 /// A handshake from `who` to node `i`, with the cookie in `jar` if there is one.
-priv fn knock(r: Rig, i: u64, who: Identity, mut jar: plexus.noise.CookieJar, index: u32)
-    -> (plexus.noise.Handshake, [u8; 148]) fails { plexus.noise.Error } {
+priv fn knock(r: Rig, i: u64, who: Identity, mut jar: vein.noise.CookieJar, index: u32)
+    -> (vein.noise.Handshake, [u8; 148]) fails { vein.noise.Error } {
     let secret: [u8; 32] = [9; 32]
     std.bytes.store_u32_le_slice(mut secret, 0, index)
-    let ephemeral = plexus.noise.Keypair.from_secret(mut secret)
+    let ephemeral = vein.noise.Keypair.from_secret(mut secret)
     let packet: [u8; 148] = [0; 148]
-    let h = plexus.noise.initiate(
-        who.noise, r.nodes[i].identity.public.x, move ephemeral, index, plexus.noise.tai64n(r.now.wall), mut packet,
+    let h = vein.noise.initiate(
+        who.noise, r.nodes[i].identity.public.x, move ephemeral, index, vein.noise.tai64n(r.now.wall), mut packet,
     )?
     jar.stamp(mut packet, r.now.mono)
     (move h, packet)
 }
 
 /// Opens a whole session from `who` at `from` with node `i`, and names itself. `.None` when the node does not answer.
-priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<plexus.session.Session> {
+priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vein.session.Session> {
     try {
-        let jar = plexus.noise.CookieJar.new(r.nodes[i].identity.public.x)
+        let jar = vein.noise.CookieJar.new(r.nodes[i].identity.public.x)
         let (h, packet) = knock(r, i, who, mut jar, 77)?
         let psk: [u8; 32] = [0; 32]
         for p in poke(mut r, i, from, packet) {
             if p.bytes[0] != 2 { continue }
-            let s = plexus.session.Session.new(plexus.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
+            let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
             let m = std.bytes.Bytes.new()
             put_hello(mut m, false, who.card())
             let _ = whisper(mut r, i, mut s, from, m)
@@ -295,7 +295,7 @@ priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<ple
 }
 
 /// Sends `plain` to node `i` over `s` as if from `from`, and returns the answers.
-priv fn whisper(mut r: Rig, i: u64, mut s: plexus.session.Session, from: Endpoint, plain: [u8]) -> Vec<Parcel> {
+priv fn whisper(mut r: Rig, i: u64, mut s: vein.session.Session, from: Endpoint, plain: [u8]) -> Vec<Parcel> {
     let packet = std.bytes.Bytes.new()
     let _ = try s.seal(plain, r.now.mono, mut packet)
     poke(mut r, i, from, packet)
@@ -351,7 +351,7 @@ test "one address cannot buy unlimited handshakes with a cookie" {
     let r = rig(1)
     let who = stranger(5)
     let from = bystander(4)
-    let jar = plexus.noise.CookieJar.new(r.nodes[0].identity.public.x)
+    let jar = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
     // Make the node ask for cookies, and take one.
     for k in 0..CALM_HANDSHAKES + 1 {
         let (_, packet) = knock(r, 0, stranger(100 + k), mut jar, k.to_u32())?
@@ -364,7 +364,7 @@ test "one address cannot buy unlimited handshakes with a cookie" {
     }
     assert answered > 0 && answered <= 20
     // Another address with a cookie of its own is still served.
-    let other = plexus.noise.CookieJar.new(r.nodes[0].identity.public.x)
+    let other = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
     let (_, first) = knock(r, 0, who, mut other, 1)?
     for p in poke(mut r, 0, bystander(5), first) { other.accept(p.bytes, r.now.mono)? }
     let (_, second) = knock(r, 0, who, mut other, 2)?
