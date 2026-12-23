@@ -1670,10 +1670,13 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         name_peer(mut n, i, key, true)
         let up = usable(n, n.peers[i.to_u64()].current, now.mono)
         if !up && (!wake || sent >= NOTICE_REPEATS_AWAY || !n.peers[i.to_u64()].waiting.is_empty()) { continue }
-        put_status(mut n, h, if n.hosted[h].is_member(key) { NetState.Ok } else { NetState.Pending })
+        put_status(mut n, h, n.hosted[h].standing(key))
         send_message(mut n, i, .None, now, mut out)
     }
 }
+
+/// Where a packet came from, unless a heart passed it on.
+priv fn place_of(route: Route) -> Option<Endpoint> { if route is .Direct(e) { .Some(e) } else { .None } }
 
 priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, now: Now, mut out: Outbox) {
     // Not under a name some config made up: the true one could then never apply.
@@ -1689,6 +1692,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, n
     let before = n.hosted[h].applicants.len()
     let revision = n.hosted[h].revision
     let state = n.hosted[h].admit(who, n.identity, now.wall)
+    n.hosted[h].note_seen(who, place_of(route), now.wall)
     n.peers[i.to_u64()].member = state is .Ok
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
     put_status(mut n, h, state)
@@ -1701,6 +1705,7 @@ priv fn on_net_get(mut n: Node, i: u32, route: Route, net: NetId, revision: u64,
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     let .Some(h) = hosted_at(n, net) else { return }
     if !n.hosted[h].is_member(who) || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+    n.hosted[h].note_seen(who, place_of(route), now.wall)
     if n.hosted[h].revision == revision { noticed(mut n, net, who) }
     n.message.clear()
     if !n.hosted[h].put_chunk(revision, chunk, now.mono, mut n.message) { put_status(mut n, h, .Ok) }
@@ -1714,9 +1719,9 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     n.notices.retain({ w => w.net != net || w.wake })
     for a in 0..n.hosted[h].applicants.len() {
         let key = n.hosted[h].applicants[a].key
-        let authorized = n.hosted[h].applicants[a].authorized
+        let state = standing_at(n.hosted[h], a)
         if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && usable(n, n.peers[i.to_u64()].current, now.mono) {
-            put_status(mut n, h, if authorized { NetState.Ok } else { NetState.Pending })
+            put_status(mut n, h, state)
             send_message(mut n, i, .None, now, mut out)
             n.notices.push(Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
         }
@@ -1728,22 +1733,22 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 /// A controller that is also a member takes its config straight from itself.
 priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let .Some(k) = network_at(n, n.hosted[h].id) else { return }
-    if !n.hosted[h].is_member(n.identity.public) { take_down(mut n, k, .Pending, now, mut out); return }
+    if !n.hosted[h].is_member(n.identity.public) { take_down(mut n, k, n.hosted[h].standing(n.identity.public), now, mut out); return }
     let signed = n.hosted[h].signed.clone()
     let read = try open_config(signed, n.identity.public)
     let .Ok(c) = move read else { return }
     let _ = install(mut n, k, move c, signed, now, mut out)
 }
 
-/// Creates a network controlled by this node.
+/// Creates a network controlled by this node. Its number is drawn, so that the id of a network that is gone is not soon
+/// another one's.
 pub fn Node.host(mut n: Node, name: str, v4_net: u32, v4_prefix: u8, open: bool, now: Now) -> NetId fails { HostError } {
-    let number: u16 = 1
-    while hosted_at(n, NetId { controller: n.addr, number }) is .Some(_) {
-        if number == 65535 { fail .Full }
-        number += 1
-    }
+    if n.hosted.len() >= 65535 { fail .Full }
+    let number = (n.drbg.u64() % 65535).to_u16() + 1
+    while hosted_at(n, NetId { controller: n.addr, number }) is .Some(_) { number = if number == 65535 { 1 } else { number + 1 } }
     let id = NetId { controller: n.addr, number }
     let h = Hosted.new(id, name, v4_net, v4_prefix, open)?
+    h.created_at = now.wall / SECOND
     h.publish(n.identity, now.wall)?
     n.hosted.push(move h)
     id

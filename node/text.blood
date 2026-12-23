@@ -13,12 +13,14 @@ pub fn shown(text: str) -> str {
     for c in text.chars() {
         if count == 80 { out.push("..."); break }
         count += 1
-        // C0, DEL, C1, and the marks that reorder text.
-        if c < 32 || (c >= 127 && c < 160) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029 {
-            out.push("?")
-        } else { std.text.push_scalar(mut out, c) }
+        if is_unseen(c) { out.push("?") } else { std.text.push_scalar(mut out, c) }
     }
     out
+}
+
+/// C0, DEL, C1, and the marks that reorder text.
+priv fn is_unseen(c: u32) -> bool {
+    c < 32 || (c >= 127 && c < 160) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029
 }
 
 pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
@@ -93,6 +95,16 @@ pub fn parse_network(text: str) -> vein.NetId fails { BadText } {
 /// Refuses a name for a network or a member that others could not show.
 pub fn check_label(name: str) fails { BadText } {
     if name.is_empty() || name.len() > 63 || shown(name) != name { fail BadText { message: "a name has 1 to 63 bytes and no control characters" } }
+}
+
+/// The longest description, in bytes.
+priv const MAX_NOTE: u64 = 500
+
+/// Refuses a description that is too long or could upset a terminal. It may have several lines, or none.
+pub fn check_note(text: str) fails { BadText } {
+    let odd = false
+    for c in text.chars() { if is_unseen(c) && c != '\n' && c != '\t' { odd = true } }
+    if odd || text.len() > MAX_NOTE { fail BadText { message: "a description has at most $MAX_NOTE bytes and no control characters" } }
 }
 
 /// Refuses what is not a DNS domain such as `lab.example`.

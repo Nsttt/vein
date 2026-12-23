@@ -36,6 +36,21 @@ mutant('C06', 'controller', 'keep any number of applicants',
 mutant('C07', 'controller', 'publish a change under the same revision',
        'let next = std.num.max(h.revision + 1, wall / MILLI)',
        'let next = std.num.max(h.revision, wall / MILLI)')
+mutant('C08', 'controller', 'give away the address kept for someone who is expected',
+       ' || h.expected.any({ e => e.v4 == ip })',
+       '')
+mutant('C09', 'controller', 'let in a MAC that belongs to someone who is expected',
+       '    if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }\n',
+       '')
+mutant('C10', 'controller', 'let newcomers push out one that is ignored',
+       ' && !a.ignored && a.description',
+       ' && a.description')
+mutant('C11', 'controller', 'expect more than a network can hold',
+       '    let count = h.expected.len()\n',
+       '    let count: u64 = 0\n')
+mutant('C12', 'controller', 'forget whom we expect when the config cannot be signed',
+       '        h.expected.push(move x)\n',
+       '')
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
@@ -158,8 +173,8 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        ' || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
        '')
 mutant('E40', 'engine', 'answer config requests without limit',
-       ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    if n.hosted[h].revision == revision',
-       ' { return }\n    if n.hosted[h].revision == revision')
+       ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
+       ' { return }\n    n.hosted[h].note_seen(who')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
        'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
        'if !follows(')
@@ -469,8 +484,8 @@ mutant('A02', 'node/http', 'answer a page of another origin',
        ' && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {',
        ' && o.is_empty() {')
 mutant('A03', 'node/http', 'let in everybody when there is no token',
-       '!token.is_empty() && std.crypto.ct_eq(t, token)',
-       'std.crypto.ct_eq(t, token)')
+       '!tokens.full.is_empty() && std.crypto.ct_eq(said, tokens.full)',
+       'std.crypto.ct_eq(said, tokens.full)')
 mutant('A04', 'node/http', 'take the last of two headers with one name',
        '    if slot is .Some(_) { fail refusal(400, "a header appears twice") }\n',
        '')
@@ -546,8 +561,23 @@ mutant('A08', 'node/page', 'prove nothing about the port in the proof of the tok
        '"vein page v1 $port $nonce"',
        '"vein page v1 $nonce"')
 mutant('A09', 'node/http', 'let any host name ask for the page',
-       '    admit_local(h, port)?\n    let good',
-       '    let good')
+       '    admit_local(h, port)?\n    access_of(h, tokens)?',
+       '    access_of(h, tokens)?')
+mutant('A10', 'node/http', 'let web pages ask at the listener for other machines',
+       '    if h.origin is .Some(_) { fail refusal(403, "web pages may not use this") }\n',
+       '')
+mutant('A11', 'node/http', 'take one of two tokens that differ',
+       '    if h.token is .Some(t) && !std.crypto.ct_eq(t, bearer) { fail refusal(400, "the two headers have different tokens") }\n',
+       '')
+mutant('A12', 'node/api', 'let the controller token change this machine',
+       'if access is .Controller && !controller_may(parts[0]) {',
+       'if access is .Controller && parts[0].is_empty() {')
+mutant('A13', 'node/gate', 'answer every machine that connects',
+       'if far_end(fd) is .Some(e) && g.allows(e.ip) {',
+       'if far_end(fd) is .Some(_) {')
+mutant('A14', 'node/api', 'forget to save that a member was deleted',
+       '        if !out.events.contains(vein.Event.HostedChanged(id)) { out.events.push(vein.Event.HostedChanged(id)) }\n',
+       '')
 mutant('Q01', 'node/fair_queue', 'drop from the first lane instead of the fattest',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = i }',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = 0 }')

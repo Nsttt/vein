@@ -45,6 +45,9 @@ on Windows and macOS.
 The run after that added 16: K01 to K11 for TCP, A08 and A09 for the control page, and Q01 to Q03 for the queue behind the
 Windows driver. Q02 survived at first, so there is a new test that keeps the pieces of one packet together.
 
+The API for other UIs added 10: C08 to C12 for people who are expected or ignored, and A10 to A14 for the two tokens and the second
+listener. Only these, and the three whose text had changed (E40, A03, A09), were run then. All are caught.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
@@ -235,3 +238,13 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | Q01 | fair_queue.blood | drop from the first lane instead of the fattest | - | caught | a warm queue allocates nothing (+1) |
 | Q02 | fair_queue.blood | put fragments in lanes by bytes that are not ports | - | caught | the pieces of one packet stay together, whatever they carry where ports would be |
 | Q03 | fair_queue.blood | forget the lane of the ports | - | caught | a few small frames do not wait behind many large ones of another conversation (+5) |
+| C08 | controller.blood | give away the address kept for someone who is expected | - | caught | someone who was let in before asking is a member at once (+1) |
+| C09 | controller.blood | let in a MAC that belongs to someone who is expected | - | caught | nobody gets in under the MAC of someone we expect |
+| C10 | controller.blood | let newcomers push out one that is ignored | - | caught | one that is ignored is turned away, keeps its place and does not wait |
+| C11 | controller.blood | expect more than a network can hold | - | caught | whom we expect has limits, and one that breaks them changes nothing |
+| C12 | controller.blood | forget whom we expect when the config cannot be signed | - | caught | nobody gets in under the MAC of someone we expect |
+| A10 | http.blood | let web pages ask at the listener for other machines | - | caught | other machines may use any name, and no web page may ask there |
+| A11 | http.blood | take one of two tokens that differ | - | caught | a token comes in either header, and two that differ are refused |
+| A12 | api.blood | let the controller token change this machine | - | caught | PUT is POST, and the versions and rights are said |
+| A13 | gate.blood | answer every machine that connects | - | caught | the gate waits for its address, and answers no one it does not know |
+| A14 | api.blood | forget to save that a member was deleted | - | caught | a machine nobody wants to hear of does not wait, and letting it in clears that |

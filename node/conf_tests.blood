@@ -21,6 +21,31 @@ test "a mistake is named" {
     for bad in ["", "x", "[]", "{", "{\"port\": 1,}", "{\"port\": 1, \"port\": 2}", "{} {}"] { assert !problem_of(bad).is_empty() }
 }
 
+test "the listener for other machines needs to know who may ask" {
+    let c = read_conf("{\"apiListen\": \"192.168.1.5:9798\", \"allowManagementFrom\": [\"192.168.1.20\", \"172.17.0.9/16\", \"fd00::/8\"]}")?
+    assert c.api_listen == .Some(vein.Endpoint.v4(192, 168, 1, 5, 9798)) && c.allow_from.len() == 3
+    let g = Gate.new(c, [9797])
+    for (a, b, x, y, yes) in [(192u8, 168u8, 1u8, 20u8, true), (192, 168, 1, 21, false), (172, 17, 255, 1, true), (172, 18, 0, 1, false), (127, 0, 0, 1, false)] {
+        assert g.allows(vein.Endpoint.v4(a, b, x, y, 0).ip) == yes
+    }
+    let (near, far): ([u8; 16], [u8; 16]) = ([0xfd; 16], [0xfe; 16])
+    assert g.allows(near) && !g.allows(far) && g.problem() == ""
+    provide { std.sys.Host } { Gate.close(move g) }
+    let taken = Gate.new(c, [443, 9798])
+    assert taken.problem().contains("9798")
+    provide { std.sys.Host } { Gate.close(move taken) }
+    assert read_conf("{}")?.api_listen is .None && read_conf("{}")?.allow_from.is_empty()
+    assert problem_of("{\"apiListen\": \"192.168.1.5:9798\"}").contains("allowManagementFrom") && problem_of("{\"apiListen\": \"192.168.1.5:9798\", \"allowManagementFrom\": []}").contains("allowManagementFrom")
+    assert problem_of("{\"allowManagementFrom\": [\"192.168.1.20\"]}").contains("apiListen")
+    for bad in ["192.168.1.5", "0.0.0.0:9798", "[::]:9798", "192.168.1.5:0", "224.0.0.1:9798", "255.255.255.255:1", "[ff02::1]:1", "host:9798", ""] {
+        assert problem_of("{\"apiListen\": \"$bad\", \"allowManagementFrom\": [\"192.168.1.20\"]}").contains("apiListen")
+    }
+    for good in ["127.0.0.1:9798", "[fd00::1]:9798", "[fe80::1]:9798"] { assert problem_of("{\"apiListen\": \"$good\", \"allowManagementFrom\": [\"192.168.1.20\"]}") == "" }
+    for bad in ["", "lan", "192.168.1.0/33", "192.168.1.0/", "192.168.1.20:80", "*"] {
+        assert problem_of("{\"apiListen\": \"192.168.1.5:9798\", \"allowManagementFrom\": [\"$bad\"]}").contains("allowManagementFrom")
+    }
+}
+
 test "a broken file leaves the defaults in force and says so" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

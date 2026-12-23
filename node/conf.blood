@@ -6,7 +6,9 @@
 ///       "tcpPorts": [443],                    where a heart listens for nodes without UDP, beside its own port
 ///       "tcpFallback": true,                  use TCP where UDP is blocked, and serve it as a heart
 ///       "portMapping": true,                  ask the router to forward the port: PCP, NAT-PMP or UPnP
-///       "interfacePrefixBlacklist": ["docker"]    never reach peers through interfaces with these names
+///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
+///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
+///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
 ///     }
 ///
 /// Every key may be left out. A mistake must not take a machine off the network, so then all defaults apply and
@@ -25,6 +27,8 @@ priv struct ConfFile {
     tcp_fallback: bool = true
     port_mapping: bool = true
     interface_prefix_blacklist: Vec<str> = []
+    api_listen: Option<str> = .None
+    allow_management_from: Vec<str> = []
 }
 
 /// The settings of this machine.
@@ -36,6 +40,9 @@ pub struct Conf {
     pub tcp_fallback: bool = true
     pub port_mapping: bool = true
     pub ignored: Vec<str>
+    /// Where the local API listens for other machines, and which ones get an answer. Both are set or neither.
+    pub api_listen: Option<vein.Endpoint> = .None
+    pub allow_from: Vec<vein.Cidr> = []
     /// What is wrong with the file, or empty.
     pub problem: str = ""
 }
@@ -62,7 +69,7 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())
     }
-    for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len()] {
+    for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
     }
     for a in f.advertise {
@@ -78,5 +85,23 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if i.is_empty() || shown(i) != i { fail BadText { message: "interfacePrefixBlacklist: \"${shown(i)}\" is not the start of a name" } }
         c.ignored.push(i.clone())
     }
+    if f.api_listen is .Some(text) {
+        let .Some(at) = parse_endpoint(text) else { fail BadText { message: "apiListen: \"${shown(text)}\" is not IP:PORT" } }
+        if at.port == 0 || is_no_place(at.ip) { fail BadText { message: "apiListen: \"${shown(text)}\" is not one address of this machine with a port" } }
+        if f.allow_management_from.is_empty() { fail BadText { message: "apiListen needs allowManagementFrom, which says who gets an answer there" } }
+        c.api_listen = .Some(at)
+    } else if !f.allow_management_from.is_empty() { fail BadText { message: "allowManagementFrom needs apiListen, which says where to listen" } }
+    for text in f.allow_management_from { c.allow_from.push(parse_place(text) catch { e => fail BadText { message: "allowManagementFrom: ${e.message}" } }) }
     c
+}
+
+/// Whether `ip` stands for every address, or for a group.
+priv fn is_no_place(ip: [u8; 16]) -> bool {
+    let first = if (vein.Endpoint { ip, port: 0 }).is_v4() { ip[12] } else { ip[0] }
+    ip == [0; 16] || ip == vein.Endpoint.v4(0, 0, 0, 0, 0).ip || first == 255 || (first >= 224 && ip[0] == 0)
+}
+
+/// Reads an address, or a range such as 172.17.0.0/16.
+priv fn parse_place(text: str) -> vein.Cidr fails { BadText } {
+    if text.contains("/") { parse_cidr(text)? } else { vein.Cidr { ip: parse_ip(text)?, prefix: 128 } }
 }

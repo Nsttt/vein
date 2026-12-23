@@ -19,6 +19,7 @@ priv const TOKEN_UDP: u64 = 1
 priv const TOKEN_API: u64 = 2
 priv const TOKEN_SIGNAL: u64 = 3
 priv const TOKEN_FITTER: u64 = 4
+priv const TOKEN_GATE: u64 = 5
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
 /// Above those of [[Streams]].
@@ -159,7 +160,7 @@ priv fn serve(o: Options) needs { Native }
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
     let identity = load_identity(o.dir)?
-    let token = make_token(o.dir)?
+    let tokens = Tokens { full: make_token(o.dir)?, controller: make_controller_token(o.dir)? }
     let permits = load_permits(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
@@ -199,6 +200,10 @@ priv fn serve(o: Options) needs { Native }
     defer Streams.close(move streams)
     let mapper = Mapper.new(o.conf.port_mapping, udp.local_port(), map_nonce)
     defer Mapper.close(move mapper)
+    let own_ports: Vec<u16> = [udp.local_port()]
+    own_ports.append_cloned(o.conf.tcp_ports)
+    let gate = Gate.new(o.conf, own_ports)
+    defer Gate.close(move gate)
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
     d.grafts = move grafts
@@ -217,7 +222,7 @@ priv fn serve(o: Options) needs { Native }
     let ended = scope {
         let fitter = fork { fit_loop(jobs, done, bell) }
         let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0 }
-        let ended = try { attend(o, token, done, signals, api, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
+        let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()
@@ -231,7 +236,7 @@ priv fn serve(o: Options) needs { Native }
 
 /// Does everything there is to do, until something asks the node to stop.
 priv fn attend(
-    o: Options, token: str, done: std.sync.Channel<Done>, signals: std.sys.SignalWatcher, api: std.os.Fd, mut d: Desk, mut n: vein.Node,
+    o: Options, tokens: Tokens, done: std.sync.Channel<Done>, signals: std.sys.SignalWatcher, api: std.os.Fd, mut gate: Gate, mut d: Desk, mut n: vein.Node,
     mut udp: Udp, mut streams: Streams, mut mapper: Mapper, mut ports: Ports, mut clients: Vec<Client>, mut finder: Finder, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } fails { std.sys.IoError } {
     act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
@@ -267,6 +272,7 @@ priv fn attend(
                 deaf_until = 0
                 let _ = try std.sys.Poll.register(mut poll, api_fd, std.sys.Token { raw: TOKEN_API }, readable)
             }
+            gate.tick(mut poll, TOKEN_GATE, now.mono)
             drop_stalled(mut clients, mut poll, now.mono)
             finder.follow(d.grafts)
             finder.tick(mut n, now)
@@ -277,7 +283,7 @@ priv fn attend(
             n.tick(now, mut out)
             streams.tick(mut n, mut poll, now)
             d.problems = []
-            for p in [o.conf.problem.clone(), streams.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
+            for p in [o.conf.problem.clone(), streams.problem(), gate.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
             act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()
@@ -291,6 +297,10 @@ priv fn attend(
                 // Left registered it would wake us at once, for ever.
                 let _ = try std.sys.Poll.deregister(mut poll, api_fd)
                 deaf_until = now.mono + vein.SECOND
+            }
+            if e.token.raw == TOKEN_GATE {
+                let guest = gate.knock(mut poll, now.mono)
+                if move guest is .Some(fd) { seat_client(move fd, true, mut clients, mut poll) }
             }
             if e.token.raw == TOKEN_FITTER {
                 hear_fitter(done, mut d, n, mut ports, mut poll, now.mono)
@@ -309,7 +319,7 @@ priv fn attend(
                 let raw = (e.token.raw - TOKEN_CLIENT).to_i32()
                 let before = ports.asked
                 d.pipes = streams.places()
-                hear_client(raw, token, mut clients, mut d, mut n, mut out)
+                hear_client(raw, tokens, mut clients, mut d, mut n, mut out)
                 // The answer goes out last, so a script finds the interface gone when `leave` returns.
                 act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
@@ -649,15 +659,18 @@ priv enum Stage {
     Leaving
 }
 
-/// One program on this machine that has connected.
+/// One program that has connected.
 priv linear struct Client {
     fd: std.os.Fd
+    /// It came in through the [[Gate]] and may be on another machine.
+    remote: bool
     stage: Stage
     /// What has arrived, and how much of it was searched for the end of the head.
     inbox: std.bytes.Bytes
     searched: u64
     /// Once the head is here and was let in.
     head: Option<RequestHead>
+    access: Access
     outbox: std.bytes.Bytes
     sent: u64
     /// It showed the token.
@@ -703,38 +716,41 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let taken = try std.sys.Net.accept_nonblocking(listener)
     let hopeless = taken is .Err(e) && !(e.kind is .WouldBlock)
-    if move taken is .Ok(fd) {
-        let raw = std.os.Fd.borrow(fd).raw_fd()
-        if clients.len_linear() >= MAX_CLIENTS { if least_wanted(clients) is .Some(i) { drop_at(i, mut clients, mut poll) } }
-        if clients.len_linear() >= MAX_CLIENTS {
-            let busy = std.bytes.Bytes.new()
-            put_answer(mut busy, 503, std.json.encode(ErrorView { error: "the node is busy with other programs: try again" }))
-            let _ = try std.sys.Net.send_from(fd, busy, 0)
-            std.sys.Net.close_quiet(move fd)
-        } else if (try std.sys.Poll.register(
-            mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Readable),
-        )) is .Ok {
-            clients.push_linear(Client {
-                fd: move fd, stage: .Asking, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
-                outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, held: .None, until: std.sys.Clock.now() + ASK_TIME,
-            })
-        } else { std.sys.Net.close_quiet(move fd) }
-    }
+    if move taken is .Ok(fd) { seat_client(move fd, false, mut clients, mut poll) }
     !hopeless
+}
+
+/// Keeps a new client, if there is room for it.
+priv fn seat_client(move fd: std.os.Fd, remote: bool, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let raw = std.os.Fd.borrow(fd).raw_fd()
+    if clients.len_linear() >= MAX_CLIENTS { if least_wanted(clients) is .Some(i) { drop_at(i, mut clients, mut poll) } }
+    if clients.len_linear() >= MAX_CLIENTS {
+        let busy = std.bytes.Bytes.new()
+        put_answer(mut busy, 503, std.json.encode(ErrorView { error: "the node is busy with other programs: try again" }))
+        let _ = try std.sys.Net.send_from(fd, busy, 0)
+        std.sys.Net.close_quiet(move fd)
+    } else if (try std.sys.Poll.register(
+        mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Readable),
+    )) is .Ok {
+        clients.push_linear(Client {
+            fd: move fd, remote, stage: .Asking, inbox: std.bytes.Bytes.new(), searched: 0, head: .None, access: .Controller,
+            outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, held: .None, until: std.sys.Clock.now() + ASK_TIME,
+        })
+    } else { std.sys.Net.close_quiet(move fd) }
 }
 
 /// Whether the request in the inbox of `c` is whole. Checks the head once, as soon as it is there: who may not ask
 /// need not send a body.
-priv fn is_whole(mut c: Client, token: str, port: u16) -> bool fails { Refusal } {
+priv fn is_whole(mut c: Client, tokens: Tokens, port: u16) -> bool fails { Refusal } {
     if c.head is .None {
         let end = head_end(c.inbox, c.searched)
         if (end ?? c.inbox.len()) > HEAD_MAX { fail Refusal { status: 431, message: "the head of the request is too long" } }
         let .Some(e) = end else { c.searched = c.inbox.len().saturating_sub(3); return false }
         let h = read_head(c.inbox.view_range(0, e))?
-        if page_file(h.method, h.path) is .Some(_) {
+        if c.remote { c.access = admit_remote(h, tokens)? } else if page_file(h.method, h.path) is .Some(_) {
             admit_local(h, port)?
             if h.body_len > 0 { fail Refusal { status: 400, message: "this takes no body" } }
-        } else { admit(h, token, port)? }
+        } else { c.access = admit(h, tokens, port)? }
         c.head = .Some(move h)
     }
     let .Some(h) = c.head else { return false }
@@ -742,7 +758,7 @@ priv fn is_whole(mut c: Client, token: str, port: u16) -> bool fails { Refusal }
 }
 
 /// Reads from the client with descriptor `raw`, and runs its request once that is whole.
-priv fn hear_client(raw: i32, token: str, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
+priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     for i in 0..clients.len_linear() {
         if raw_of(clients[i]) != raw || clients[i].stage is .Answering { continue }
@@ -756,10 +772,12 @@ priv fn hear_client(raw: i32, token: str, mut clients: Vec<Client>, mut d: Desk,
         clients[i].inbox = move inbox
         let outbox = std.bytes.Bytes.new()
         try {
-            if !is_whole(mut clients[i], token, d.port)? { return }
+            if !is_whole(mut clients[i], tokens, d.port)? { return }
             let .Some(h) = clients[i].head else { return }
-            if page_file(h.method, h.path) is .Some(f) { put_page(mut outbox, f, page_proof(token, d.port, h.nonce ?? "")) } else {
-                let r = serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), mut d, mut n, read_clock(), mut out)
+            // The page is for a browser on this machine only.
+            let page: Option<PageFile> = if clients[i].remote { .None } else { page_file(h.method, h.path) }
+            if page is .Some(f) { put_page(mut outbox, f, page_proof(tokens.full, d.port, h.nonce ?? "")) } else {
+                let r = serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), clients[i].access, mut d, mut n, read_clock(), mut out)
                 put_answer(mut outbox, r.status, r.body)
                 clients[i].trusted = true
             }

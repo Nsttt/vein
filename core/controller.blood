@@ -10,7 +10,25 @@ pub struct Applicant {
     pub v4: u32
     pub bridge: bool
     pub authorized: bool
+    /// Unix seconds.
     pub asked_at: u64
+    /// The operator's own note. Nobody else gets it.
+    pub description: str = ""
+    /// The operator does not want to hear of it. It is told that it may not join.
+    pub ignored: bool = false
+    /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
+    pub last_seen: u64 = 0
+    pub seen_at: Option<Endpoint> = .None
+}
+
+/// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
+pub struct Expected {
+    pub addr: Addr
+    pub name: str
+    /// Kept free for them. 0 when they have none yet.
+    pub v4: u32
+    pub bridge: bool
+    pub description: str
 }
 
 /// A revision that has been replaced, kept for members that are halfway through fetching it.
@@ -35,6 +53,12 @@ pub struct Hosted {
     /// Whether members may send Ethernet broadcasts other than ARP.
     pub broadcast: bool = true
     pub applicants: Vec<Applicant>
+    /// Nobody is here and among the applicants at once.
+    pub expected: Vec<Expected> = []
+    /// The operator's own note. It is not in the signed config.
+    pub description: str = ""
+    /// Unix seconds, or 0 for a network that was made before this was kept.
+    pub created_at: u64 = 0
     pub revision: u64
     pub signed: Vec<u8>
     pub hash: [u8; 32]
@@ -99,7 +123,20 @@ fn Hosted.find(h: Hosted, who: Addr) -> Option<u64> {
 }
 
 priv fn v4_taken(h: Hosted, ip: u32) -> bool {
-    h.applicants.any({ a => a.v4 == ip })
+    h.applicants.any({ a => a.v4 == ip }) || h.expected.any({ e => e.v4 == ip })
+}
+
+/// Refuses an address that a newcomer to it cannot have.
+priv fn check_v4(h: Hosted, v4: u32) fails { HostError } {
+    if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
+    if routed_away(h, v4) { fail .BadAddress }
+}
+
+/// How many are in, or let in and still to come.
+priv fn seats_taken(h: Hosted) -> u64 {
+    let count = h.expected.len()
+    for a in h.applicants { if a.authorized { count += 1 } }
+    count
 }
 
 /// Whether a route inside the subnet sends `ip` to someone else.
@@ -165,25 +202,56 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
 /// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
 pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
-    let count: u64 = 0
-    for a in h.applicants { if a.authorized { count += 1 } }
-    if !h.applicants[i].authorized && count >= MAX_MEMBERS { fail .Full }
+    if !h.applicants[i].authorized && seats_taken(h) >= MAX_MEMBERS { fail .Full }
+    // It would keep out the one we expect. The check of a config does not see those.
+    if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }
     let old_v4 = h.applicants[i].v4
     let was = h.applicants[i].authorized
+    let was_ignored = h.applicants[i].ignored
     if v4 != 0 && v4 != h.applicants[i].v4 {
-        if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
-        if routed_away(h, v4) { fail .BadAddress }
+        check_v4(h, v4)?
         h.applicants[i].v4 = v4
     } else if h.applicants[i].v4 == 0 {
         h.applicants[i].v4 = next_v4(h)?
     }
     h.applicants[i].authorized = true
+    h.applicants[i].ignored = false
     // Its keys are the only thing here that nobody has checked against the others.
     h.publish(by, wall) catch { _ => {
         h.applicants[i].v4 = old_v4
         h.applicants[i].authorized = was
+        h.applicants[i].ignored = was_ignored
         fail .Clash
     } }
+}
+
+/// Lets in someone who has not asked yet, or changes what is written down for them. They are a member as soon as a key
+/// with that address asks. Without `v4` they get the next free address. Nothing is signed.
+pub fn Hosted.expect(mut h: Hosted, move e: Expected) fails { HostError } {
+    if h.find(e.addr) is .Some(_) { fail .Clash }
+    if e.name.len() > MAX_NAME { fail .BadSettings }
+    let at = h.expected.find_index({ x => x.addr == e.addr })
+    if at is .None {
+        if seats_taken(h) >= MAX_MEMBERS { fail .Full }
+        let mac = h.id.mac(e.addr)
+        if h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) || h.expected.any({ x => h.id.mac(x.addr) == mac }) { fail .Clash }
+    }
+    let had = if at is .Some(i) { h.expected[i].v4 } else { 0 }
+    if e.v4 == 0 { e.v4 = if had == 0 { next_v4(h)? } else { had } } else if e.v4 != had { check_v4(h, e.v4)? }
+    if at is .Some(i) { h.expected[i] = move e } else { h.expected.push(move e) }
+}
+
+/// Takes [[Hosted.expect]] back. False if nobody with that address was expected.
+pub fn Hosted.unexpect(mut h: Hosted, who: Addr) -> bool {
+    let .Some(i) = h.expected.find_index({ e => e.addr == who }) else { return false }
+    h.expected.try_remove(i).is_some()
+}
+
+/// Turns someone away for good, or lets them wait for a decision again. A member is put out.
+pub fn Hosted.set_ignored(mut h: Hosted, who: Addr, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    if on && h.applicants[i].authorized { h.deauthorize(who, by, wall)? }
+    h.applicants[i].ignored = on
 }
 
 pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
@@ -225,6 +293,9 @@ pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall
 pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError } {
     // A config may carry a route that every member ignores. Tell the operator instead.
     if routes.any({ r => !is_routable(r.target) }) { fail .BadRoute }
+    // Nor may one take the address we keep for somebody.
+    let subnet = v4_subnet(h.v4_net, h.v4_prefix)
+    if h.expected.any({ e => routes.any({ r => diverts(subnet, r, mapped_v4(e.v4)) }) }) { fail .BadRoute }
     let old = std.mem.replace(mut h.routes, move routes)
     h.publish(by, wall) catch { _ => { h.routes = move old; fail .BadRoute } }
 }
@@ -262,7 +333,9 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
 }
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
-priv fn untouched(a: Applicant) -> bool { !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge }
+priv fn untouched(a: Applicant) -> bool {
+    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty()
+}
 
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
 /// will ask again.
@@ -281,7 +354,7 @@ priv fn forget_oldest(mut h: Hosted) -> bool {
 pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetState {
     let seat = seat_of(h, who)
     if seat is .Some(i) {
-        return if h.applicants[i].authorized { .Ok } else { .Pending }
+        return standing_at(h, i)
     }
     // Two keys with one short address cannot both be managed by address, so the first one keeps it.
     if h.find(who.addr()) is .Some(_) { return .Denied }
@@ -289,9 +362,38 @@ pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetS
     // list a key twice.
     if h.applicants.any({ a => a.key.x == who.x || a.key.ed == who.ed }) { return .Denied }
     if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }
+    if h.expected.find_index({ e => e.addr == who.addr() }) is .Some(e) { return h.welcome(who, e, by, wall) }
     h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
     if !h.open { return .Pending }
     try { h.authorize(who.addr(), 0, by, wall)?; NetState.Ok } catch { _ => NetState.Denied }
+}
+
+/// Makes `who` a member as it was written down in `h.expected[e]`.
+priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u64) -> NetState {
+    let .Some(x) = h.expected.try_remove(e) else { return .Denied }
+    h.applicants.push(Applicant {
+        key: who, addr: x.addr, name: x.name.clone(), v4: x.v4, bridge: x.bridge, authorized: true, asked_at: wall / SECOND,
+        description: x.description.clone(),
+    })
+    try { h.publish(by, wall)?; NetState.Ok } catch { _ => {
+        let _ = try h.applicants.pop()
+        h.expected.push(move x)
+        NetState.Denied
+    } }
+}
+
+priv fn standing_at(h: Hosted, i: u64) -> NetState {
+    if h.applicants[i].authorized { .Ok } else if h.applicants[i].ignored { .Denied } else { .Pending }
+}
+
+/// What to tell `who` about itself. Someone we forgot may ask again.
+pub fn Hosted.standing(h: Hosted, who: Public) -> NetState { if seat_of(h, who) is .Some(i) { standing_at(h, i) } else { .Pending } }
+
+/// Remembers that `who` asked us something just now, from `at` if that was not through a heart.
+pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: u64) {
+    let .Some(i) = seat_of(h, who) else { return }
+    h.applicants[i].last_seen = wall / MILLI
+    h.applicants[i].seen_at = at
 }
 
 /// Whether `who` may read this network's config.

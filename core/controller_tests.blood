@@ -228,3 +228,114 @@ test "opening a network lets in those who wait, but not those put out" {
     h.set_open(false)
     assert h.is_member(applicant(3)) && h.admit(applicant(4), by, WALL) == .Pending
 }
+
+priv fn expected(n: u64, v4: u32, name: str) -> Expected { Expected { addr: applicant(n).addr(), name: name.clone(), v4, bridge: false, description: "" } }
+
+test "someone who was let in before asking is a member at once" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    h.publish(by, WALL)?
+    let revision = h.revision
+    h.expect(Expected { bridge: true, description: "in the attic", ..expected(1, 0x0a4d_0007, "nas") })?
+    h.expect(expected(2, 0, ""))?
+    // A config lists keys, so there is nothing to sign yet.
+    assert h.revision == revision && signed_members(h)?.is_empty() && h.applicants.is_empty()
+    assert h.expected[1].v4 == 0x0a4d_0001
+    // Their addresses are kept: nobody can take one, and nobody is given one.
+    assert h.admit(applicant(3), by, WALL) == .Pending
+    assert (try h.authorize(applicant(3).addr(), 0x0a4d_0007, by, WALL)) is .Err(.BadAddress)
+    h.authorize(applicant(3).addr(), 0, by, WALL)?
+    assert signed_members(h)? == [(applicant(3).addr(), 0x0a4d_0002)]
+    assert h.admit(applicant(1), by, WALL) == .Ok && h.is_member(applicant(1)) && h.expected.len() == 1
+    let a = h.applicants[1]
+    assert a.key == applicant(1) && a.name == "nas" && a.bridge && a.v4 == 0x0a4d_0007 && a.description == "in the attic" && a.asked_at == WALL / SECOND
+    let c = open_config(h.signed, by.public)?
+    assert c.revision == h.revision && c.members[1].name == "nas" && c.members[1].bridge && c.members[1].v4 == 0x0a4d_0007
+    // Asking again changes nothing.
+    let after = h.revision
+    assert h.admit(applicant(1), by, WALL) == .Ok && h.revision == after
+    assert h.unexpect(applicant(2).addr()) && !h.unexpect(applicant(2).addr()) && !h.unexpect(applicant(1).addr())
+    assert h.admit(applicant(2), by, WALL) == .Pending
+}
+
+test "whom we expect has limits, and one that breaks them changes nothing" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.set_routes([route("10.77.0.8/30", "10.77.0.1")], by, WALL)?
+    assert h.admit(applicant(1), by, WALL) == .Ok
+    h.expect(expected(2, 0x0a4d_0005, "two"))?
+    let long: str = ""
+    for _ in 0..64u64 { long.push("n") }
+    // Outside, the ends of the subnet, a member's, another one's, and one behind a gateway.
+    for ip in [0x0a4e_0005u32, 0x0a4d_0000, 0x0a4d_00ff, 0x0a4d_0002, 0x0a4d_0005, 0x0a4d_0009] {
+        assert (try h.expect(expected(3, ip, ""))) is .Err(.BadAddress)
+    }
+    assert (try h.expect(expected(3, 0, long))) is .Err(.BadSettings)
+    // A member is changed as a member.
+    assert (try h.expect(expected(1, 0, ""))) is .Err(.Clash)
+    // A route may not take over an address that is kept.
+    assert (try h.set_routes([route("10.77.0.4/30", "10.77.0.1")], by, WALL)) is .Err(.BadRoute)
+    assert h.expected.len() == 1 && h.routes.len() == 1
+    // The same one again is a change. It keeps its address unless it gets another.
+    h.expect(expected(2, 0, "zwei"))?
+    assert h.expected.len() == 1 && h.expected[0].v4 == 0x0a4d_0005 && h.expected[0].name == "zwei"
+    h.expect(expected(2, 0x0a4d_0005, "zwei"))?
+    h.expect(expected(2, 0x0a4d_0006, "zwei"))?
+    assert h.expected[0].v4 == 0x0a4d_0006
+    let wide = Hosted.new(vector_net(), "wide", 0x0a00_0000, 16, false)?
+    assert wide.admit(applicant(5000), by, WALL) == .Pending
+    for n in 0..MAX_MEMBERS { wide.expect(expected(n + 1, 0, ""))? }
+    assert (try wide.expect(expected(4000, 0, ""))) is .Err(.Full)
+    // It counts for those who asked too, or there would be no room for the others.
+    assert (try wide.authorize(applicant(5000).addr(), 0, by, WALL)) is .Err(.Full)
+    wide.expect(expected(7, 0, "still"))?
+    assert wide.admit(applicant(7), by, WALL) == .Ok && wide.applicants.len() == 2
+}
+
+test "nobody gets in under the MAC of someone we expect" {
+    let by = vector_identity()
+    // Two addresses with one MAC in this network: see attack_tests.
+    let (one, twin) = (7536961u64, 7661482u64)
+    let h = hosted(true)?
+    h.expect(expected(one, 0, ""))?
+    assert (try h.expect(expected(twin, 0, ""))) is .Err(.Clash)
+    // The network is open, and still the one we wait for comes first.
+    assert h.admit(applicant(twin), by, WALL) == .Denied && !h.is_member(applicant(twin))
+    assert h.admit(applicant(one), by, WALL) == .Ok && signed_members(h)?.len() == 1
+    let g = hosted(true)?
+    assert g.admit(applicant(twin), by, WALL) == .Ok && (try g.expect(expected(one, 0, ""))) is .Err(.Clash)
+    // One who cannot be signed for after all is still expected, and gets no further.
+    g.expected.push(expected(one, 0x0a4d_0009, "one"))
+    assert g.admit(applicant(one), by, WALL) == .Denied && g.expected.len() == 1 && g.applicants.len() == 1 && signed_members(g)?.len() == 1
+}
+
+test "one that is ignored is turned away, keeps its place and does not wait" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    h.publish(by, WALL)?
+    let who = applicant(1)
+    assert h.admit(who, by, WALL) == .Pending && h.standing(who) == .Pending
+    let revision = h.revision
+    h.set_ignored(who.addr(), true, by, WALL)?
+    assert h.revision == revision && h.admit(who, by, WALL) == .Denied && h.standing(who) == .Denied
+    // Not even an open network lets it in.
+    h.set_open(true)
+    assert h.applicants.len() == 1 && h.admit(who, by, WALL) == .Denied && h.admit(applicant(2), by, WALL) == .Ok
+    h.set_open(false)
+    // Newcomers push out the ones that wait, and not this one, though it is the oldest.
+    for n in 10..10 + MAX_APPLICANTS + 5 { assert h.admit(applicant(n), by, WALL + n * SECOND) == .Pending }
+    assert h.applicants.len() == MAX_APPLICANTS && h.standing(who) == .Denied && h.find(applicant(10).addr()) is .None
+    h.authorize(who.addr(), 0, by, WALL)?
+    assert h.is_member(who) && !h.applicants[0].ignored && h.admit(who, by, WALL) == .Ok
+    // A member is put out, and keeps its address.
+    let before = h.revision
+    h.set_ignored(who.addr(), true, by, WALL)?
+    assert h.revision > before && !h.is_member(who) && h.standing(who) == .Denied && h.applicants[0].v4 != 0
+    h.set_ignored(who.addr(), false, by, WALL)?
+    assert h.standing(who) == .Pending
+    assert (try h.set_ignored(applicant(9000).addr(), true, by, WALL)) is .Err(.NoMember) && h.standing(applicant(9000)) == .Pending
+    // When it cannot be signed, it stays what it was.
+    h.set_ignored(who.addr(), true, by, WALL)?
+    h.mtu = 1
+    assert (try h.authorize(who.addr(), 0, by, WALL)) is .Err(_) && h.standing(who) == .Denied
+}

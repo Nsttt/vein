@@ -13,7 +13,7 @@ priv fn bench(dir: str) -> Bench { Bench { n: node(1), d: Desk.new(dir, 9797, []
 /// Sends METHOD PATH and a body.
 priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     let words = line.split(" ")
-    serve_request(words[0], words[1], body, mut b.d, mut b.n, NOW, mut b.out)
+    serve_request(words[0], words[1], body, .Full, mut b.d, mut b.n, NOW, mut b.out)
 }
 
 /// The same, when only the status matters.
@@ -30,12 +30,12 @@ test "paths and methods that mean nothing are refused" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let who = identity(2).public.addr().text()
-        for bad in ["GET /", "GET //", "GET /frob", "GET /status/", "GET /status/x", "GET /status?a", "GET /artery/", "GET /controller", "GET /controller/net",
+        for bad in ["GET /", "GET //", "GET /frob", "GET /status/", "GET /status/x", "GET /status?a", "GET /artery/", "GET /controller/", "GET /controller/net", "GET /peer/x", "GET /peer/$who",
             "GET /network/../status", "GET /%2e", "DELETE /artery/$who", "GET /artery/$who"] {
             let s = status(mut b, bad, "")
             assert s == 404 || s == 400
         }
-        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /artery", "DELETE /controller/network", "PUT /status",
+        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /artery", "DELETE /controller/network", "PUT /status", "PUT /controller", "POST /controller", "DELETE /peer/$who",
             "OPTIONS /network", "HEAD /status"] { assert status(mut b, bad, "") == 405 }
         for bad in ["GET /network/xyz", "POST /network/xyz", "DELETE /network/xyz", "POST /artery/xyz", "POST /controller/network/xyz"] { assert status(mut b, bad, "{}") == 400 }
         assert say(mut b, "GET /frob", "").body == "{\"error\":\"no such path\"}"
@@ -58,7 +58,7 @@ test "no body traps, and a setting nobody knows is not ignored" {
             for bad in ["[]", "null", "1", "\"x\"", "{", "{\"name\":", "{\"frob\":1}", "{}{}", "{\"name\":1,\"authorized\":1,\"seed\":1,\"allowDNS\":1}", deep.clone(), "{\"rules\":$deep"] {
                 assert status(mut b, "POST $path", bad) == 400
             }
-            assert serve_request("POST", path, [0xff, 0xfe, 0], mut b.d, mut b.n, NOW, mut b.out).status == 400
+            assert serve_request("POST", path, [0xff, 0xfe, 0], .Full, mut b.d, mut b.n, NOW, mut b.out).status == 400
         }
         assert b.d.links.is_empty() && b.d.grafts.is_empty() && b.n.hosted.len() == 1 && b.n.hosted[0].name == "lab"
     }
@@ -187,7 +187,9 @@ test "hosted networks and their members change through the API" {
 
         let who = identity(2).public
         let member = "$path/member/${who.addr()}"
-        assert say(mut b, "POST $member", "{\"authorized\":true}").body == "{\"error\":\"no such member: it has to ask to join first\"}"
+        for body in ["{\"name\":\"bob\"}", "{\"authorized\":false}", "{\"ignored\":true}", ""] {
+            assert say(mut b, "POST $member", body).body == "{\"error\":\"no such member: it has to ask to join first\"}"
+        }
         assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
         assert status(mut b, "POST $member", "{\"ipAssignments\":[\"10.77.0.7\"]}") == 400
         for bad in ["10.78.0.1", "10.77.0.0", "10.77.0.255", "0.0.0.0", "x", "::1"] {
@@ -241,5 +243,205 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         assert status(mut b, "DELETE /artery/$id", "") == 404
         let gone = node(1)
         assert load_vessels(t.path(), mut gone, NOW)?.is_empty() && gone.vessel_infos().is_empty()
+    }
+}
+
+test "PUT is POST, and the versions and rights are said" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let h = view<HostedView>(mut b, "PUT /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"mtu\":1400,\"description\":\"mine\"}")?
+        assert h.mtu == 1400 && h.description == "mine" && h.creation_time == 1_800_000_000_000
+        assert view<HostedView>(mut b, "PUT /controller/network/${h.id}", "{\"name\":\"office\"}")?.name == "office"
+        let s = view<StatusView>(mut b, "GET /status", "")?
+        assert s.api_version == 1 && s.access == "full"
+        let c = serve_request("GET", "/status", "", .Controller, mut b.d, mut b.n, NOW, mut b.out)
+        assert c.status == 200 && c.body.contains("\"apiVersion\":1") && c.body.contains("\"access\":\"controller\"")
+        // It cannot touch this machine, whatever the path is called later.
+        for line in ["GET /network", "POST /network/${h.id}", "DELETE /network/${h.id}", "PUT /network/${h.id}", "GET /artery", "POST /artery/${b.n.address()}", "GET /", "GET /new", "GET /Controller", "GET /controller%2f..%2fnetwork"] {
+            let words = line.split(" ")
+            assert serve_request(words[0], words[1], "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 403
+        }
+        for line in ["GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/${h.id}", "GET /controller/network/${h.id}/member", "DELETE /controller/network/${h.id}"] {
+            let words = line.split(" ")
+            assert serve_request(words[0], words[1], "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 200
+        }
+        assert b.d.links.is_empty() && b.d.grafts.is_empty()
+    }
+}
+
+test "the controller says how a new machine finds it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let me = b.n.address()
+        assert say(mut b, "GET /controller", "").body == "{\"controller\":true,\"apiVersion\":1,\"address\":\"$me\",\"clock\":1800000000000,\"arteries\":[]}"
+        // One that is still to come helps nobody.
+        let other = identity(5).public
+        assert status(mut b, "POST /artery/${other.addr()}", "{\"seed\":\"${other.addr()}\"}") == 200
+        assert view<ControllerView>(mut b, "GET /controller", "")?.arteries.is_empty()
+        assert b.n.add_vessel(signed_artery(other, 7)?, NOW) && b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW)
+        let list = view<ControllerView>(mut b, "GET /controller", "")?.arteries
+        // Also the one this node is a heart of.
+        assert list.len() == 2 && list.any({ a => a.id == me.text() }) && list.any({ a => a.id == other.addr().text() && a.seeds == ["${other.text()}@192.0.2.1:9797"] })
+        for a in list { for s in a.seeds { assert HeartLine.parse(s)?.key.addr().text() == a.id } }
+        let p = view<PeerView>(mut b, "GET /peer/${other.addr()}", "")?
+        assert p.role == "ARTERY" && p.address == other.addr().text() && status(mut b, "GET /peer/${identity(8).public.addr()}", "") == 404
+    }
+}
+
+test "a description and an MTU are checked, and only what is signed is a new revision" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let h = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let path = "/controller/network/${h.id}"
+        assert h.description == "" && h.mtu == 1320
+        b.out.clear()
+        let noted = view<HostedView>(mut b, "POST $path", "{\"description\":\"for the office\\nsecond line\"}")?
+        assert noted.description == "for the office\nsecond line" && noted.revision == h.revision && b.out.events.is_empty()
+        let secret = std.bytes.of_str("for the office")
+        for i in 0..b.n.hosted[0].signed.len() - secret.len() { assert !b.n.hosted[0].signed.view_of()[i..i + secret.len()].eq(secret) }
+        let long: str = ""
+        for _i in 0..501u64 { long.push("x") }
+        for bad in ["{\"description\":\"$long\"}", "{\"description\":\"a\\u001b[2J\"}", "{\"description\":\"\\u202e\"}", "{\"description\":1}"] { assert status(mut b, "POST $path", bad) == 400 }
+        assert status(mut b, "POST $path", "{\"description\":\"${long[1..]}\"}") == 200
+        for bad in ["0", "1279", "1901", "9001", "65536", "18446744073709551615", "-1", "1400.5", "\"1400\""] { assert status(mut b, "POST $path", "{\"mtu\":$bad}") == 400 }
+        assert say(mut b, "POST $path", "{\"mtu\":100}").body == "{\"error\":\"the MTU has to be 1280 to 1900\"}"
+        let wide = view<HostedView>(mut b, "POST $path", "{\"mtu\":1900}")?
+        assert wide.mtu == 1900 && wide.revision > noted.revision && b.out.events == [vein.Event.HostedChanged(vein.NetId.parse(h.id)?)]
+        // A network that cannot be made leaves nothing.
+        assert status(mut b, "POST /controller/network", "{\"name\":\"x\",\"subnet\":\"10.78.0.0/24\",\"mtu\":1}") == 400 && b.n.hosted.len() == 1
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].description.len() == 500 && again.hosted[0].mtu == 1900 && again.hosted[0].created_at == 1_800_000_000
+    }
+}
+
+test "the largest frame of the highest MTU fits a packet, also through a heart" {
+    // The two are behind gateways that no hole gets through, so all goes through the heart.
+    let l = vein.sim.lab(5, [.Symmetric, .Symmetric])
+    l.w.with_node(1) { mut n, now, mut out => let _ = try n.hosted[0].set_mtu(MTU_MOST.to_u16(), n.identity, now.wall); n.announce(0, now, mut out) }
+    l.w.run(10 * vein.SECOND)
+    // 14 bytes of Ethernet, 4 of a VLAN tag.
+    let frame = vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), 1)
+    l.w.send_frame(l.members[0], 0, frame)
+    l.w.run(5 * vein.SECOND)
+    let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + MTU_MOST + 18 + vein.TAILROOM, 0u8)
+    for i in 0..frame.len() { buffer[vein.HEADROOM + i] = frame[i] }
+    let longest: u64 = 0
+    l.w.with_node(l.members[0]) { mut n, now, mut out =>
+        n.on_frame(0, mut buffer, MTU_MOST + 14, now, mut out)
+        for d in out.datagrams { longest = std.num.max(longest, out.datagram(d).len()) }
+    }
+    assert longest > MTU_MOST && longest <= UDP_PACKET_MAX
+}
+
+test "a machine is let in before it asks" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let who = identity(2).public
+        let member = "/controller/network/${net.id}/member/${who.addr()}"
+        b.out.clear()
+        for bad in ["{\"authorized\":true,\"ignored\":true}", "{\"authorized\":true,\"ipAssignments\":[\"10.78.0.1\"]}", "{\"authorized\":true,\"ipAssignments\":[\"0.0.0.0\"]}", "{\"authorized\":true,\"name\":\"\"}",
+            "{\"authorized\":true,\"description\":\"\\u0007\"}"] { assert status(mut b, "POST $member", bad) == 400 }
+        assert b.n.hosted[0].expected.is_empty()
+        let m = view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":true,\"description\":\"attic\"}")?
+        assert m.expected && m.authorized && m.identity == "" && m.name == "nas" && m.active_bridge && m.ip_assignments == ["10.77.0.1"] && m.description == "attic"
+        assert m.creation_time == 0 && m.last_seen == 0 && !m.online && m.physical_address == "" && m.ipv6 == ip_text(vein.NetId.parse(net.id)?.v6(who.addr()))
+        assert view<MemberView>(mut b, "POST $member", "{\"ipAssignments\":[\"10.77.0.7\"]}")?.name == "nas"
+        assert view<MemberView>(mut b, "GET $member", "")?.ip_assignments == ["10.77.0.7"] && status(mut b, "POST $member", "{\"ignored\":true}") == 400
+        // Nothing to sign, and nobody to tell.
+        let h = view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?
+        assert h.revision == net.revision && b.out.events.is_empty() && h.total_members == 1 && h.waiting_members == 0 && h.authorized_members == 1
+        // It is there after a restart, and then the machine comes.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].expected.len() == 1 && again.hosted[0].admit(who, again.identity, NOW.wall) == .Ok
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok
+        let now = view<Vec<MemberView>>(mut b, "GET /controller/network/${net.id}/member", "")?
+        assert now.len() == 1 && !now[0].expected && now[0].authorized && now[0].identity == who.text() && now[0].name == "nas" && now[0].active_bridge
+            && now[0].ip_assignments == ["10.77.0.7"] && now[0].description == "attic" && now[0].creation_time == 1_800_000_000_000
+        // It can be taken back in two ways.
+        for (method, body) in [("DELETE", ""), ("POST", "{\"authorized\":false}")] {
+            let other = "/controller/network/${net.id}/member/${identity(3).public.addr()}"
+            assert status(mut b, "POST $other", "{\"authorized\":true}") == 200 && status(mut b, "$method $other", body) == 200
+            assert status(mut b, "GET $other", "") == 404 && b.n.hosted[0].expected.is_empty()
+            let after = node(1)
+            let _ = load_networks(t.path(), mut after, NOW, mut b.out)?
+            assert after.hosted[0].expected.is_empty()
+        }
+        // One that cannot be saved is not expected.
+        b.d.dir = t.join("blocked")?
+        std.sys.write_text(b.d.dir, "")?
+        assert status(mut b, "POST /controller/network/${net.id}/member/${identity(4).public.addr()}", "{\"authorized\":true}") == 500 && b.n.hosted[0].expected.is_empty()
+    }
+}
+
+test "a machine nobody wants to hear of does not wait, and letting it in clears that" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let path = "/controller/network/${net.id}"
+        let who = identity(2).public
+        let member = "$path/member/${who.addr()}"
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending && view<HostedView>(mut b, "GET $path", "")?.waiting_members == 1
+        b.out.clear()
+        let m = view<MemberView>(mut b, "POST $member", "{\"ignored\":true}")?
+        assert m.ignored && !m.authorized && view<HostedView>(mut b, "GET $path", "")?.waiting_members == 0
+        // It is told now and not when it asks next.
+        assert b.out.events.len() == 1 && b.n.hosted[0].standing(who) == .Denied
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].applicants[0].ignored
+        let in = view<MemberView>(mut b, "POST $member", "{\"authorized\":true}")?
+        assert !in.ignored && in.authorized
+        // One that is in goes out.
+        let out = view<MemberView>(mut b, "POST $member", "{\"ignored\":true,\"description\":\"noisy\"}")?
+        assert out.ignored && !out.authorized && out.description == "noisy" && out.ip_assignments == in.ip_assignments && !b.n.hosted[0].is_member(who)
+        assert !view<MemberView>(mut b, "POST $member", "{\"ignored\":false}")?.ignored && b.n.hosted[0].standing(who) == .Pending
+        // It stays gone after a restart, though nothing was signed for that.
+        b.out.clear()
+        assert status(mut b, "DELETE $member", "") == 200 && b.out.events == [vein.Event.HostedChanged(vein.NetId.parse(net.id)?)]
+    }
+}
+
+test "members show when and where they were heard last" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        let who = identity(2).public
+        let member = "/controller/network/$net/member/${who.addr()}"
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok
+        let m = view<MemberView>(mut b, "GET $member", "")?
+        assert m.last_seen == 0 && !m.online && m.physical_address == ""
+        let ms = NOW.wall / vein.MILLI
+        // Now, not quite three minutes ago, three minutes ago, and from before the clock was set back an hour.
+        for (seen, online) in [(ms, true), (ms - 179_999, true), (ms - 180_000, false), (ms + 3_600_000, false), (1u64, false)] {
+            b.n.hosted[0].note_seen(who, .Some(vein.Endpoint.v4(192, 0, 2, 7, 1234)), seen * vein.MILLI)
+            let m = view<MemberView>(mut b, "GET $member", "")?
+            assert m.last_seen == seen && m.online == online && m.physical_address == "192.0.2.7:1234"
+        }
+        // Over TCP the endpoint is made up, so it is the other end of the connection, while there is one.
+        let made_up = vein.stream_endpoint(vein.Endpoint.v4(192, 0, 2, 7, 1), 3)
+        b.n.hosted[0].note_seen(who, .Some(made_up), NOW.wall)
+        assert view<MemberView>(mut b, "GET $member", "")?.physical_address == ""
+        b.d.pipes = [(made_up, vein.Endpoint.v4(192, 0, 2, 7, 5555))]
+        assert view<MemberView>(mut b, "GET $member", "")?.physical_address == "192.0.2.7:5555"
+        // This node is always there for itself, once it has joined.
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let me = view<MemberView>(mut b, "GET /controller/network/$net/member/${b.n.address()}", "")?
+        assert me.online && me.last_seen == ms && me.physical_address == ""
     }
 }

@@ -92,19 +92,23 @@ with host routes for every heart and direct peer through the old gateway. `dns`:
 
 ## 3. The local API
 
-HTTP/1.1 on 127.0.0.1, TCP, the same port number as UDP. Every request needs the header `X-Vein-Auth: TOKEN`, where the
-token is in `authtoken.secret` (mode 0600). Compared in constant time. Requests with a `Host` that is not 127.0.0.1 or
-localhost, or with an `Origin` that is not our own, are refused, which stops web pages from reaching it. It replaces
-the Unix socket on every system.
+[API.md](API.md) describes it for people who write a UI. This is the short version.
+
+HTTP/1.1 on 127.0.0.1, TCP, the same port number as UDP. Every request needs the header `X-Vein-Auth: TOKEN` or
+`Authorization: Bearer TOKEN`. If it has both, they have to be equal. The token is in `authtoken.secret` (mode 0600), or in
+`controllertoken.secret`, which is good for `/status`, `/peer` and `/controller` only and gets 403 for the rest. Compared
+in constant time. Requests with a `Host` that is not 127.0.0.1 or localhost, or with an `Origin` that is not our own, are
+refused, which stops web pages from reaching it. It replaces the Unix socket on every system. `PUT` is the same as `POST`.
 
 | | |
 |---|---|
-| GET /status | address, public key, version, online, hearts, port, and `problems` in words |
-| GET /peer | peers, with their names and addresses in our networks |
+| GET /status | address, public key, version, `apiVersion`, `access` (`full` or `controller`), online, hearts, port, and `problems` in words |
+| GET /peer, GET /peer/ADDRESS | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
+| GET /controller | `address`, `clock`, and `arteries` with the seeds a new machine can graft to |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
-| GET /controller/network/ID/member, GET/POST/DELETE /controller/network/ID/member/ADDRESS | their members |
+| GET /controller/network/ID/member, GET/POST/DELETE /controller/network/ID/member/ADDRESS | their members. POST `{"authorized": true}` for one that never asked lets it in before it does |
 
 `GET /`, `/page.css`, `/page.js` and `/icon.svg` are the control page. They need no token, hold no secrets and check Host and
 Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC-SHA256 with the token over
@@ -126,13 +130,14 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
-    vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
+    vein net ...                       as before, and: net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+                                       net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status
     vein up                            runs in the foreground
 
-Files in the state directory: `identity`, `authtoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`, `hearts`, `networks/`, `hosted/`,
-`local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
+`hearts`, `networks/`, `hosted/`, `local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 
@@ -146,6 +151,11 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `tcpPorts` | `[]` | where a heart listens on TCP beside its own port. Give it 443 if nothing else there needs it |
 | `portMapping` | `true` | ask the router to send the port to us |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
+| `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
+| `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
+
+The last two go together, and one without the other is a mistake. There any `Host` will do, a request with an `Origin` is
+refused, and the control page is not served. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
 starts, with all defaults, and `vein status` shows the problem.

@@ -16,15 +16,18 @@ priv fn done() -> str { std.json.encode(DoneView { result: true }) }
 /// The answer to a request that failed.
 pub fn error_reply(r: Refusal) -> Reply { Reply { status: r.status, body: std.json.encode(ErrorView { error: r.message.clone() }) } }
 
-/// Runs one request that [[admit]] let in.
-pub fn serve_request(method: str, path: str, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Reply
+/// Runs one request that [[admit]] let in with `access`.
+pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Reply
     needs { std.sys.Fs, std.os.Libc } {
     try {
-        if method != "GET" && method != "POST" && method != "DELETE" { fail Refusal { status: 405, message: "use GET, POST or DELETE" } }
+        // Both change what they name and leave the rest.
+        let method: str = if method == "PUT" { "POST" } else { method.clone() }
+        if method != "GET" && method != "POST" && method != "DELETE" { fail Refusal { status: 405, message: "use GET, POST, PUT or DELETE" } }
         // The path starts with a slash, so the first part is empty.
         let parts = path.split("/")
         let _ = try parts.remove(0)
-        Reply { status: 200, body: route(method, parts, body, mut d, mut n, now, mut out)? }
+        if access is .Controller && !controller_may(parts[0]) { fail Refusal { status: 403, message: "the token from controllertoken.secret is not for this: it takes the one from authtoken.secret" } }
+        Reply { status: 200, body: route(method, parts, body, access, mut d, mut n, now, mut out)? }
     } catch {
         Refusal { status, message } => error_reply(Refusal { status, message })
         BadText { message } => error_reply(Refusal { status: 400, message })
@@ -33,14 +36,23 @@ pub fn serve_request(method: str, path: str, body: [u8], mut d: Desk, mut n: vei
     }
 }
 
-priv fn route(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+/// What the controller token opens. Everything that is new stays closed to it until it is listed here.
+priv fn controller_may(first: str) -> bool { first == "status" || first == "peer" || first == "controller" }
+
+priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
     let get = method == "GET"
     let post = method == "POST"
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     match parts[0] {
-        "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(status_view(n, d, now)) }
+        "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(StatusView { access: if access is .Full { "full" } else { "controller" }, ..status_view(n, d, now) }) }
         "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, d, now)) }
+        "peer" if parts.len() == 2 => {
+            if !get { fail move wrong }
+            let who = parse_address(parts[1])?.text()
+            for v in peer_views(n, d, now) { if v.address == who { return std.json.encode(v) } }
+            fail Refusal { status: 404, message: "this node does not talk to $who" }
+        }
         "network" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(network_views(n, d)) }
         "network" if parts.len() == 2 => {
             let id = parse_network(parts[1])?
@@ -57,6 +69,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein
             for v in artery_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has no graft to $id" }
         }
+        "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
@@ -99,14 +112,19 @@ priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
     list
 }
 
+/// Where `e` really is. The endpoint of a TCP connection is made up, and means nothing once that is closed.
+priv fn true_place(d: Desk, e: vein.Endpoint) -> Option<vein.Endpoint> {
+    if !e.is_stream() { return .Some(e) }
+    let .Some(k) = d.pipes.find_index({ x => x.0 == e }) else { return .None }
+    .Some(d.pipes[k].1)
+}
+
 priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
     let rows: Vec<PeerView> = []
     for p in n.peer_infos(now) {
         let paths: Vec<PathView> = []
         if p.path is .Some(.Direct(e)) {
-            // The endpoint of a connection is made up. People want the true one.
-            let at = if d.pipes.find_index({ x => x.0 == e }) is .Some(k) { d.pipes[k].1 } else { e }
-            paths.push(PathView { address: endpoint_text(at), active: true, preferred: true, tcp: e.is_stream() })
+            paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
         }
         rows.push(PeerView {
             address: if p.addr is .Some(a) { a.text() } else { "" },
@@ -288,20 +306,65 @@ priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now
 
 // ---- Hosted networks ----
 
+priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
+    let arteries: Vec<SeedView> = []
+    for w in n.vessel_infos() {
+        // Nobody can use one that has not come yet.
+        if !(w.kind is .Artery) || w.waiting { continue }
+        let seeds: Vec<str> = []
+        for r in w.hearts { for e in r.endpoints { seeds.push("${r.key.text()}@${endpoint_text(e)}") } }
+        arteries.push(SeedView { id: w.id.text(), seeds })
+    }
+    ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries }
+}
+
 priv fn hosted_view(h: vein.Hosted) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), dns: dns_view(h.dns),
         enable_broadcast: h.broadcast,
-        authorized_members: h.applicants.filter({ a => a.authorized }).len(), waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 }).len(), total_members: h.applicants.len(),
+        authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
+        waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
+        description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000),
     }
 }
 
-priv fn member_view(id: vein.NetId, a: vein.Applicant) -> MemberView {
+/// How long ago a member may have asked us something and still count as online. It asks every minute.
+priv const ONLINE_MS: u64 = 180_000
+
+priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, now: vein.Now) -> MemberView {
+    let ms = now.wall / vein.MILLI
+    // This node does not ask itself.
+    let seen = if a.key == n.identity.public && n.network_infos().any({ w => w.id == id && w.up }) { ms } else { a.last_seen }
+    let place: Option<vein.Endpoint> = if a.seen_at is .Some(e) { true_place(d, e) } else { .None }
     MemberView {
         id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
         active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
+        description: a.description.clone(), ignored: a.ignored, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
+        // The clock may have been set back since.
+        online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
+        physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
     }
+}
+
+/// One who was let in before asking.
+priv fn expected_view(id: vein.NetId, e: vein.Expected) -> MemberView {
+    MemberView {
+        id: e.addr.text(), address: e.addr.text(), nwid: id.text(), identity: "", name: e.name.clone(), authorized: true, active_bridge: e.bridge,
+        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)),
+    }
+}
+
+priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
+    let rows = [member_view(h.id, a, d, n, now) for a in h.applicants]
+    for e in h.expected { rows.push(expected_view(h.id, e)) }
+    rows
+}
+
+priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
+    for a in h.applicants { if a.addr == who { return .Some(member_view(h.id, a, d, n, now)) } }
+    for e in h.expected { if e.addr == who { return .Some(expected_view(h.id, e)) } }
+    .None
 }
 
 priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
@@ -332,21 +395,25 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
         if !get { fail move wrong }
-        return std.json.encode([member_view(id, a) for a in n.hosted[h].applicants])
+        return std.json.encode(member_views(n.hosted[h], d, n, now))
     }
     let who = parse_address(parts[4])?
-    if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .None { fail host_refusal(.NoMember) }
+    let before = find_member(n.hosted[h], who, d, n, now)
     if post {
         change_hosted(h, .Member { who, body: read_body<MemberBody>(body)? }, d.dir, mut n, now, mut out)?
+        if find_member(n.hosted[h], who, d, n, now) is .Some(v) { return std.json.encode(v) }
+        // One we no longer expect is forgotten, and this is the last of it.
+        if before is .Some(v) { return std.json.encode(MemberView { authorized: false, expected: false, ip_assignments: [], ..v.clone() }) }
     }
+    let .Some(found) = before else { fail host_refusal(.NoMember) }
     if !get && !post {
         change_hosted(h, .Dismiss { who }, d.dir, mut n, now, mut out)?
         // It has been told by now, so it can go from the list. HostedChanged saves that.
         if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].applicants.try_remove(a) }
+        if !out.events.contains(vein.Event.HostedChanged(id)) { out.events.push(vein.Event.HostedChanged(id)) }
         return done()
     }
-    for a in n.hosted[h].applicants { if a.addr == who { return std.json.encode(member_view(id, a)) } }
-    fail host_refusal(.NoMember)
+    std.json.encode(found)
 }
 
 priv fn host_refusal(e: vein.HostError) -> Refusal {
@@ -373,10 +440,7 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
     let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
     let last = n.hosted.len() - 1
     try {
-        if b.rules is .Some(_) || b.routes is .Some(_) || b.dns is .Some(_) || b.enable_broadcast is .Some(_) {
-            let rest = HostBody { subnet: .None, ..b.clone() }
-            change_settings(mut n.hosted[last], rest, n.identity, now.wall)?
-        }
+        change_settings(mut n.hosted[last], HostBody { subnet: .None, name: .None, private: .None, ..b.clone() }, n.identity, now.wall)?
         save_hosted(d.dir, n.hosted[last])?
     } catch { e => { n.hosted.truncate(last); fail e } }
     last
@@ -394,6 +458,8 @@ priv enum Change {
 priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
     let before = n.hosted[h].clone()
+    // One that is ignored hears of it now, though the config is the same.
+    let news = change is .Member { body, .. } && body.ignored is .Some(_)
     try {
         match change {
             .Settings { body } => change_settings(mut n.hosted[h], body, n.identity, now.wall)?
@@ -402,6 +468,7 @@ priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: v
                 if n.hosted[h].applicants.any({ a => a.addr == who && a.authorized }) {
                     n.hosted[h].deauthorize(who, n.identity, now.wall) catch { e => fail host_refusal(e) }
                 }
+                let _ = n.hosted[h].unexpect(who)
             }
         }
         if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
@@ -409,14 +476,23 @@ priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: v
     } catch {
         e => { n.hosted[h] = move before; fail e }
     }
-    n.announce(h, now, mut out)
+    if news || n.hosted[h].revision != before.revision { n.announce(h, now, mut out) }
 }
+
+/// The highest MTU a network may get here. A config could say 9000, but a frame has to fit one packet of
+/// [[UDP_PACKET_MAX]] bytes, also when a heart passes it on, and longer ones would be lost without a word.
+priv const MTU_MOST: u64 = 1900
 
 /// Applies POST /controller/network/ID.
 priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
     if b.subnet is .Some(_) { fail Refusal { status: 400, message: "the subnet of a network cannot be changed" } }
     if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
     if b.private is .Some(p) { h.set_open(!p) }
+    if b.description is .Some(text) { check_note(text)?; h.description = text.clone() }
+    if b.mtu is .Some(mtu) {
+        if mtu < vein.MIN_MTU.to_u64() || mtu > MTU_MOST { fail Refusal { status: 400, message: "the MTU has to be ${vein.MIN_MTU} to $MTU_MOST" } }
+        h.set_mtu(mtu.to_u16(), me, wall) catch { e => fail host_refusal(e) }
+    }
     if b.rules is .Some(lines) {
         let rules = vein.l2.parse_rules(std.text.join(lines, "\n")) catch {
             vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
@@ -436,18 +512,47 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
 
 /// Applies POST /controller/network/ID/member/ADDRESS.
 priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
-    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { fail host_refusal(.NoMember) }
-    let ip: u32 = 0
-    if b.ip_assignments is .Some(list) {
-        if list.len() > 1 { fail Refusal { status: 400, message: "a member has one IPv4 address" } }
-        if !list.is_empty() { ip = parse_v4(list[0])?; if ip == 0 { fail host_refusal(.BadAddress) } }
-    }
-    let wanted = b.authorized ?? h.applicants[a].authorized
+    let ignores = b.ignored == .Some(true)
+    if ignores && b.authorized == .Some(true) { fail Refusal { status: 400, message: "a member that is ignored cannot be authorized" } }
+    if b.name is .Some(name) { check_label(name)? }
+    if b.description is .Some(text) { check_note(text)? }
+    let ip = wanted_ip(b)?
+    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip)? }
+    let wanted = (b.authorized ?? h.applicants[a].authorized) && !ignores
     if ip != 0 && !wanted { fail Refusal { status: 400, message: "only an authorized member has an address" } }
     if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
+    if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
+    if b.description is .Some(text) { h.applicants[a].description = text.clone() }
     if b.name is .None && b.active_bridge is .None { return }
-    if b.name is .Some(name) { check_label(name)? }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
+}
+
+/// The one address in `b`, or 0.
+priv fn wanted_ip(b: MemberBody) -> u32 fails { Refusal, BadText } {
+    let .Some(list) = b.ip_assignments else { return 0 }
+    if list.len() > 1 { fail Refusal { status: 400, message: "a member has one IPv4 address" } }
+    if list.is_empty() { return 0 }
+    let ip = parse_v4(list[0])?
+    if ip == 0 { fail host_refusal(.BadAddress) }
+    ip
+}
+
+/// The same as [[change_member]] for someone who has never asked. `"authorized": true` lets them in once they do.
+priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u32) fails { Refusal } {
+    let at = h.expected.find_index({ e => e.addr == who })
+    if at is .None && b.authorized != .Some(true) { fail host_refusal(.NoMember) }
+    if b.ignored == .Some(true) { fail Refusal { status: 400, message: "it has not asked to join, so there is nothing to ignore: delete it, and it is not expected any more" } }
+    if b.authorized == .Some(false) {
+        if ip != 0 { fail Refusal { status: 400, message: "only an authorized member has an address" } }
+        let _ = h.unexpect(who)
+        return
+    }
+    let e = if at is .Some(i) { h.expected[i].clone() } else { vein.Expected { addr: who, name: "", v4: 0, bridge: false, description: "" } }
+    if ip != 0 { e.v4 = ip }
+    if b.name is .Some(name) { e.name = name.clone() }
+    if b.active_bridge is .Some(on) { e.bridge = on }
+    if b.description is .Some(text) { e.description = text.clone() }
+    h.expect(move e) catch { e => fail host_refusal(e) }
 }
