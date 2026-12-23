@@ -128,3 +128,41 @@ test "the link to the page keeps the token behind the #" {
 test "root does not run the browser" {
     assert as_user(["open", "x"], "") == ["open", "x"] && as_user(["open", "x"], "0") == ["open", "x"] && as_user(["open", "x"], "; rm") == ["open", "x"]
 }
+
+test "a token comes in either header, and two that differ are refused" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    for (lines, want) in [("X-Vein-Auth: right", 200u16), ("Authorization: Bearer right", 200), ("authorization:   bearer   right ", 200), ("X-Vein-Auth: right\r\nAuthorization: Bearer right", 200),
+        ("X-Vein-Auth: right\r\nAuthorization: Bearer less", 400), ("X-Vein-Auth: wrong\r\nAuthorization: Bearer right", 400), ("X-Vein-Auth:\r\nAuthorization: Bearer right", 400),
+        ("Authorization: Bearer wrong", 401), ("Authorization: right", 401), ("Authorization: Basic right", 401), ("Authorization: Bearerright", 401), ("Authorization: Bearer", 401), ("Authorization:", 401),
+        ("Authorization: Bearer right right", 401), ("Authorization: é", 401), ("X-Vein-Auth: right\r\nAuthorization: Basic x", 401), ("X: y", 401)] {
+        let h = read_head("GET /status HTTP/1.1\r\nHost: localhost\r\n$lines\r\n\r\n")?
+        let got: u16 = try { let _ = admit(h, tokens, 9797)?; 200 } catch { r => r.status }
+        assert got == want
+        // The other listener takes the same ones.
+        let far: u16 = try { let _ = admit_remote(h, tokens)?; 200 } catch { r => r.status }
+        assert far == want
+    }
+    assert status_of("GET / HTTP/1.1\r\nAuthorization: Bearer a\r\nAuthorization: Bearer a\r\n\r\n") == 400
+}
+
+test "each token opens what it is for, and an empty one opens nothing" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some("less"), head_len: 0, body_len: 0 }
+    assert admit(h, tokens, 1)? == .Controller && admit_remote(h, tokens)? == .Controller
+    h.token = .Some("right")
+    assert admit(h, tokens, 1)? == .Full
+    h.token = .Some("")
+    for t in [Tokens { full: "", controller: "" }, Tokens { full: "right", controller: "" }, Tokens { full: "", controller: "less" }] {
+        assert (try admit(h, t, 1)).is_err() && (try admit_remote(h, t)).is_err()
+    }
+}
+
+test "other machines may use any name, and no web page may ask there" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    let h = RequestHead { method: "GET", path: "/status", host: .Some("vein.lan:9798"), origin: .None, token: .Some("less"), head_len: 0, body_len: 0 }
+    assert admit_remote(h, tokens)? == .Controller && (try admit(h, tokens, 9798)).is_err()
+    for page in ["null", "", "http://127.0.0.1:9798", "http://vein.lan:9798"] {
+        h.origin = .Some(page.clone())
+        assert (try admit_remote(h, tokens)) is .Err(r) && r.status == 403
+    }
+}

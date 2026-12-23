@@ -1,0 +1,56 @@
+namespace veind
+
+priv const HERE: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127, 0, 0, 1]
+
+/// What a program that connects to `port` hears without asking, and whether the gate let it in.
+priv fn knock_at(mut g: Gate, mut poll: std.sys.Poller, port: u16) -> (str, bool) needs { Native } fails { std.sys.IoError } {
+    let fd = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer std.sys.Net.close_quiet(move fd)
+    let events: Vec<std.sys.PollEvent> = []
+    let _ = std.sys.Poll.wait(mut poll, mut events, .Some(vein.SECOND))?
+    let guest = g.knock(mut poll, 1)
+    if move guest is .Some(it) { std.sys.Net.close_quiet(move it); return ("", true) }
+    let said = std.bytes.Bytes.new()
+    let _ = std.sys.Net.recv_upto(fd, mut said, 65_536)?
+    (said.to_str() ?? "", false)
+}
+
+test "the gate waits for its address, and answers no one it does not know" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        // Somebody has the port, as when the address is not there yet.
+        let first = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        let at = near_end(first) ?? vein.Endpoint { ip: HERE, port: 1 }
+        let g = Gate.new(Conf { api_listen: .Some(at), allow_from: [vein.Cidr { ip: vein.Endpoint.v4(192, 0, 2, 0, 0).ip, prefix: 120 }], ..default_conf() }, [])
+        g.tick(mut poll, 5, 1)
+        let before = g.problem()
+        std.sys.Net.close_quiet(move first)
+        // Not again at once.
+        g.tick(mut poll, 5, 2)
+        let soon = g.problem()
+        g.tick(mut poll, 5, 6 * vein.SECOND)
+        let after = g.problem()
+        let stranger = try knock_at(mut g, mut poll, at.port)
+        g.from.push(vein.Cidr { ip: HERE, prefix: 128 })
+        let known = try knock_at(mut g, mut poll, at.port)
+        let nobody = g.knock(mut poll, 1)
+        let quiet = if move nobody is .Some(fd) { std.sys.Net.close_quiet(move fd); false } else { true }
+        Gate.close(move g)
+        assert before.contains("cannot listen on 127.0.0.1:${at.port}") && soon == before && after == "" && quiet
+        assert stranger is .Ok(s) && !s.1 && s.0.starts_with("HTTP/1.1 403 ") && s.0.contains("allowManagementFrom")
+        assert known is .Ok(k) && k.1
+    }
+}
+
+test "nobody asked for a gate" {
+    provide { Native } {
+        let poll = std.sys.Poll.open()?
+        let g = Gate.new(default_conf(), [9797])
+        g.tick(mut poll, 5, 1)
+        let nobody = g.knock(mut poll, 1)
+        let none = if move nobody is .Some(fd) { std.sys.Net.close_quiet(move fd); false } else { true }
+        let problem = g.problem()
+        Gate.close(move g)
+        assert none && problem == ""
+    }
+}

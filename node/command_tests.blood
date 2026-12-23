@@ -3,14 +3,14 @@ namespace veind
 test "check_words knows every command, its length and its choices" {
     for good in ["up", "id", "status", "info", "peers", "listpeers", "networks", "listnetworks", "arteries", "listmoons", "orbit I", "deorbit I", "join N", "leave N",
         "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
-        "artery sign artery.json", "ui", "ui link", "net broadcast N on", "net broadcast N off", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net deny N M",
+        "artery sign artery.json", "ui", "ui link", "net broadcast N on", "net broadcast N off", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
         "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status"] {
         assert (try check_words(good.split(" "), false)).is_ok()
     }
     for bad in ["", "frob", "up now", "status x", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
         "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne",
-        "net list x", "net members", "net allow N", "net deny N M x", "net name N M", "net bridge N M", "net bridge N M yes", "net rules", "net rules N a b",
+        "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N", "net dns N D",
         "net dns N D 1 2 3 4 5", "ui x", "ui link x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "service", "service frob", "service install x", "resolve x", "help"] {
         assert (try check_words(bad.split(" "), false)).is_err()
@@ -32,4 +32,13 @@ test "people get one line of status, and see what is wrong with a network" {
         port_device_name: "vein0", port_error: "it was deleted", allow_managed: true, allow_global: false, allow_default: false, allow_dns: false,
         assigned_addresses: ["10.0.0.1/24", "fd00::1/48"], routes: [], dns: dns_view(.None), members: 1, dropped: 0 }
     assert networks_text([n]).ends_with("n        a?[2Jb  02:00:00:00:00:01  vein0      10.0.0.1/24,fd00::1/48  no interface: it was deleted\n")
+}
+
+test "the list of members says who is in and when they were heard" {
+    let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: ["10.0.0.1"], creation_time: 0 }
+    let ms: u64 = 1_800_000_000_000
+    let text = members_text([MemberView { online: true, last_seen: ms - 5, ..m.clone() }, MemberView { expected: true, ..m.clone() }, MemberView { authorized: false, ignored: true, last_seen: ms - 7_200_000, ..m.clone() },
+        MemberView { authorized: false, last_seen: 1, ..m.clone() }], ms)
+    assert text == "ADDRESS  NAME  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   10.0.0.1  yes         no      now\na        nas   10.0.0.1  expected    no      never\na        nas   10.0.0.1  ignored     no      2 hours ago\na        nas   10.0.0.1  no          no      20833 days ago\n"
+    assert since_text(ms - 119 * 60_000, ms) == "119 min ago" && since_text(ms - 47 * 3_600_000, ms) == "47 hours ago" && since_text(ms + 5, ms) == "0 min ago" && since_text(18446744073709551615, ms) == "0 min ago"
 }
