@@ -23,11 +23,18 @@ priv const HANGUP_TIME: u64 = 2 * vein.SECOND
 priv const HASH_TIME: u64 = 60 * vein.SECOND
 /// How long a guest may take to read an answer: this, and a second for each 16 KiB.
 priv const READ_TIME: u64 = 20 * vein.SECOND
-/// How long the node may take, and how long when the question is only whether it is there.
+/// How long the node may take, how long when the question is only whether it is there, and how long to connect and prove
+/// that it is the node.
 priv const NODE_TIME: u64 = 35 * vein.SECOND
 priv const PROBE_TIME: u64 = 3 * vein.SECOND
-/// The longest answer of the node.
+priv const PROVE_TIME: u64 = 5 * vein.SECOND
+/// The longest answer of the node, and of what may not be the node.
 priv const NODE_ANSWER_MOST: u64 = 16_777_216
+priv const PROOF_ANSWER_MOST: u64 = 65_536
+/// Places to try for one question.
+priv const PLACE_TRIES: u64 = 2 * PLACES_MOST
+/// How often to look whether a lookup is done, while one runs.
+priv const LOOKUP_PEEK: u64 = vein.SECOND / 50
 /// How often to try to listen on an address that this machine does not have yet.
 priv const LISTEN_AGAIN: u64 = 5 * vein.SECOND
 /// How often to look whether the certificate is a new one, or has to be.
@@ -70,6 +77,40 @@ priv linear struct Call {
     request: std.bytes.Bytes
     sent: u64
     answer: std.bytes.Bytes
+    /// The longest answer to read.
+    most: u64
+}
+
+@derive(Copy, Eq)
+priv enum Step {
+    /// The name of the node is being looked up.
+    Finding
+    /// What answers has to prove that it knows the token.
+    Proving
+    /// It has the request.
+    Asking
+}
+
+/// What a guest wants from the node, and how far that is.
+priv struct Question {
+    request: std.bytes.Bytes
+    token: str
+    step: Step
+    /// When the step has to be over.
+    until: u64
+    /// Where it was sent to last, and what for a proof was asked with, and when.
+    at: vein.Endpoint
+    nonce: str
+    since: u64
+    tries: u64
+    /// It waited for a lookup already.
+    looked: bool
+    /// Why what answered was not the node.
+    why: str
+}
+
+priv fn new_question(move request: std.bytes.Bytes, token: str) -> Question {
+    Question { request: move request, token: token.clone(), step: .Finding, until: 0, at: vein.Endpoint.v4(0, 0, 0, 0, 0), nonce: "", since: 0, tries: 0, looked: false, why: "" }
 }
 
 /// One browser, or whatever else has connected.
@@ -98,6 +139,8 @@ priv linear struct Guest {
     /// It may still be sending.
     cut_short: bool
     errand: Errand
+    /// For the node, while the stage is `.Calling`.
+    question: Question
     /// One or none.
     call: Vec<Call>
     until: u64
@@ -122,6 +165,7 @@ priv linear struct Hall {
     jobs: std.sync.Sink<HashJob>
     /// Jobs that have no answer yet.
     hashing: u64
+    link: NodeLink
     last_id: u64
     room: u64
 }
@@ -154,7 +198,7 @@ priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateErr
         let one = fork { hash_loop(jobs, done, bell) }
         let two = fork { hash_loop(jobs, done, bell) }
         let hall = Hall {
-            guests: Vec.new_linear<Guest>(), tls: Vec.new_linear<tls.TlsServer>(), listeners: Vec.new_linear<Listener>(), jobs: jobs.sink(), hashing: 0, last_id: 0,
+            guests: Vec.new_linear<Guest>(), tls: Vec.new_linear<tls.TlsServer>(), listeners: Vec.new_linear<Listener>(), jobs: jobs.sink(), hashing: 0, link: NodeLink.new(f.conf.node), last_id: 0,
             room: std.num.clamp(std.os.nofile_soft_limit().saturating_sub(GUEST_SPARE_FDS), 8, GUESTS_MOST),
         }
         let ended = try { receive_all(mut f, mut hall, done, signals, mut poll)? }
@@ -209,6 +253,8 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
     for at in f.conf.listen { hall.listeners.push_linear(Listener { at, fd: Vec.new_linear<std.os.Fd>(), trouble: "", deaf_until: 0 }) }
     open_listeners(mut hall, mut poll, scheme_of(f.conf.https), true)?
     if !f.has_users() { log("there are no users yet, so nobody can log in: run vein console user add NAME") }
+    // So that the first one who logs in need not wait for it.
+    let _ = hall.link.look(std.sys.Clock.now())
     let events: Vec<std.sys.PollEvent> = []
     // The poller of Windows cannot wait for a signal.
     let tick: u64 = if std.os.target() is .Windows { vein.SECOND / 4 } else { vein.SECOND }
@@ -231,7 +277,9 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
             tell_news(mut f)
         }
         events.clear()
-        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now))) catch { std.sys.IoError { kind, .. } => fail StateError { message: "cannot wait for connections: $kind" } }
+        let rest = next_tick.saturating_sub(now)
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(if hall.link.looking() { std.num.min(rest, LOOKUP_PEEK) } else { rest })) catch { std.sys.IoError { kind, .. } => fail StateError { message: "cannot wait for connections: $kind" } }
+        if hall.link.hear(std.sys.Clock.now()) { go_on(mut f, mut hall, mut poll, std.sys.Clock.now()) }
         for e in events {
             let now = std.sys.Clock.now()
             let number = e.token.raw >> 2
@@ -338,7 +386,7 @@ priv fn seat(mut hall: Hall, move fd: std.os.Fd, mut poll: std.sys.Poller, now: 
     let g = Guest {
         id: hall.last_id, fd: move fd, home: home_of(far.ip), from: ip_text(far.ip), stage: .Asking, watch: .Nothing, shake: move shake, session: Vec.new_linear<tls.Session>(),
         wire_in: std.bytes.Bytes.new(), wire_out: std.bytes.Bytes.new(), wire_sent: 0, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
-        outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, errand: .Api, call: Vec.new_linear<Call>(), until: now + HEAD_TIME,
+        outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, errand: .Api, question: new_question(std.bytes.Bytes.new(), ""), call: Vec.new_linear<Call>(), until: now + HEAD_TIME,
     }
     hall.guests.push_linear(move g)
     let i = hall.guests.len_linear() - 1
@@ -401,9 +449,10 @@ priv fn free_guest(move g: Guest) needs { std.sys.Net } {
     std.sys.Net.close_quiet(move fd)
 }
 
-priv fn close_hall(move hall: Hall) needs { std.sys.Net } {
-    let Hall { guests, tls: secrets, listeners, jobs, .. } = move hall
+priv fn close_hall(move hall: Hall) needs { std.sys.Net, std.sys.Process } {
+    let Hall { guests, tls: secrets, listeners, jobs, link, .. } = move hall
     close_tls(move secrets)
+    NodeLink.close(move link)
     Vec.drain_with(move guests) { move g => free_guest(move g) }
     Vec.drain_with(move listeners) { move l => let Listener { fd, .. } = move l; Vec.drain_with(move fd) { move d => std.sys.Net.close_quiet(move d) } }
     std.sync.Sink.release(move jobs)
@@ -420,8 +469,14 @@ priv fn drop_late(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u
     // From the end, since each may take itself off the list.
     while i > 0 {
         i -= 1
-        if i >= hall.guests.len_linear() || hall.guests[i].until > now { continue }
-        if hall.guests[i].stage is .Calling { finish_call(mut f, mut hall, i, .None, mut poll, now) } else { drop_guest(mut hall, i, mut poll) }
+        if i >= hall.guests.len_linear() { continue }
+        let over = hall.guests[i].until <= now
+        if !(hall.guests[i].stage is .Calling) { if over { drop_guest(mut hall, i, mut poll) }; continue }
+        if !over && hall.guests[i].question.until > now { continue }
+        // Nobody at all was there, or somebody who had no proof.
+        let absent = hall.guests[i].question.step is .Proving || is_connecting(hall.guests[i])
+        let more = absent && hall.link.failed(hall.guests[i].question.at)
+        if more && !over { ask_node(mut f, mut hall, i, mut poll, now) } else { excuse(mut f, mut hall, i, mut poll, now) }
     }
 }
 
@@ -536,13 +591,14 @@ priv fn follow(mut f: Front, mut hall: Hall, i: u64, move v: Verdict, mut poll: 
             hall.guests[i].until = now + HASH_TIME
             if hall.jobs.send(move job) is .Ok(_) { hall.hashing += 1 } else { drop_guest(mut hall, i, mut poll) }
         }
-        .Ask { request, errand } => {
+        .Ask { request, token, errand } => {
             if calls_open(hall) >= NODE_CALLS { answer(mut hall, i, sorry(503, "the console is busy: try again in a moment"), false, mut poll, now); return }
             let _ = watch(mut hall.guests[i], .Nothing, mut poll)
             hall.guests[i].stage = .Calling
             hall.guests[i].until = now + if errand is .Whoami { .. } { PROBE_TIME } else { NODE_TIME }
             hall.guests[i].errand = move errand
-            if !call_node(mut hall, i, f.conf.node, move request, mut poll) { finish_call(mut f, mut hall, i, .None, mut poll, now) }
+            hall.guests[i].question = new_question(move request, token)
+            ask_node(mut f, mut hall, i, mut poll, now)
         }
     }
 }
@@ -634,27 +690,82 @@ priv fn hear_hashers(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDo
 
 priv fn calls_open(hall: Hall) -> u64 {
     let calls: u64 = 0
-    for k in 0..hall.guests.len_linear() { calls += hall.guests[k].call.len_linear() }
+    for k in 0..hall.guests.len_linear() { if hall.guests[k].stage is .Calling { calls += 1 } }
     calls
 }
 
-/// Starts to send `request` to the node at `at` for guest `i`.
-priv fn call_node(mut hall: Hall, i: u64, at: vein.Endpoint, move request: std.bytes.Bytes, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+/// Takes the question of guest `i` to the next place where the node could be. What is there has to prove that it is the
+/// node, unless it did so a moment ago.
+priv fn ask_node(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    while true {
+        end_call(mut hall.guests[i], mut poll)
+        let place = hall.link.place()
+        let .Some(at) = place else {
+            if hall.guests[i].question.looked || !hall.link.look(now) { excuse(mut f, mut hall, i, mut poll, now); return }
+            hall.guests[i].question.step = .Finding
+            hall.guests[i].question.until = now + LOOKUP_TIME + vein.SECOND
+            return
+        }
+        hall.guests[i].question.at = at
+        if hall.link.is_known(at, hall.guests[i].question.token, now) { if send_question(mut hall, i, mut poll) { return } } else {
+            let draw = std.sys.Random.bytes(32) catch { _ => { excuse(mut f, mut hall, i, mut poll, now); return } }
+            hall.guests[i].question.nonce = std.enc.hex_str(draw)
+            hall.guests[i].question.since = now
+            hall.guests[i].question.step = .Proving
+            hall.guests[i].question.until = now + PROVE_TIME
+            let hello = proof_request(at.port, hall.guests[i].question.nonce)
+            if call_node(mut hall, i, at, move hello, PROOF_ANSWER_MOST, mut poll) { return }
+        }
+        if !next_place(mut hall, i) { excuse(mut f, mut hall, i, mut poll, now); return }
+    }
+}
+
+/// Sends the question of guest `i`, with the token in it, to where the proof came from.
+priv fn send_question(mut hall: Hall, i: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+    hall.guests[i].question.step = .Asking
+    hall.guests[i].question.until = hall.guests[i].until
+    let at = hall.guests[i].question.at
+    let request = hall.guests[i].question.request.clone()
+    call_node(mut hall, i, at, move request, NODE_ANSWER_MOST, mut poll)
+}
+
+/// Notes that the node was not where guest `i` looked. False when there is nowhere else to look.
+priv fn next_place(mut hall: Hall, i: u64) -> bool {
+    hall.guests[i].question.tries += 1
+    hall.link.failed(hall.guests[i].question.at) && hall.guests[i].question.tries < PLACE_TRIES
+}
+
+priv fn is_connecting(g: Guest) -> bool { g.call.len_linear() > 0 && g.call[0].connecting }
+
+/// The lookup is over: goes on with everyone who waited for it.
+priv fn go_on(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let i = hall.guests.len_linear()
+    // From the end, since each may take itself off the list.
+    while i > 0 {
+        i -= 1
+        if i >= hall.guests.len_linear() || !(hall.guests[i].stage is .Calling) || !(hall.guests[i].question.step is .Finding) { continue }
+        hall.guests[i].question.looked = true
+        ask_node(mut f, mut hall, i, mut poll, now)
+    }
+}
+
+/// Starts to send `request` to `at` for guest `i`.
+priv fn call_node(mut hall: Hall, i: u64, at: vein.Endpoint, move request: std.bytes.Bytes, most: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
     let begun = try std.sys.Net.connect_start(socket_addr(at))
     match move begun {
-        .Ok(.Connected { fd }) => keep_call(mut hall.guests[i], move fd, false, move request, mut poll)
-        .Ok(.InProgress { fd }) => keep_call(mut hall.guests[i], move fd, true, move request, mut poll)
+        .Ok(.Connected { fd }) => keep_call(mut hall.guests[i], move fd, false, move request, most, mut poll)
+        .Ok(.InProgress { fd }) => keep_call(mut hall.guests[i], move fd, true, move request, most, mut poll)
         .Err(_) => false
     }
 }
 
-priv fn keep_call(mut g: Guest, move fd: std.os.Fd, connecting: bool, move request: std.bytes.Bytes, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+priv fn keep_call(mut g: Guest, move fd: std.os.Fd, connecting: bool, move request: std.bytes.Bytes, most: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
     let raw = std.os.Fd.borrow(fd).raw_fd()
     if (try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: g.id << 2 | TOKEN_CALL }, std.sys.Interest.of(.Writable))).is_err() {
         std.sys.Net.close_quiet(move fd)
         return false
     }
-    g.call.push_linear(Call { fd: move fd, connecting, request: move request, sent: 0, answer: std.bytes.Bytes.new() })
+    g.call.push_linear(Call { fd: move fd, connecting, request: move request, sent: 0, answer: std.bytes.Bytes.new(), most })
     true
 }
 
@@ -664,8 +775,35 @@ priv fn hear_node(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Polle
     if hall.guests[i].call.len_linear() == 0 { return }
     let more = move_call(mut hall.guests[i].call[0], id, mut poll)
     if more is .Waits { return }
+    // Nobody was there, so nothing was sent.
+    let absent = is_connecting(hall.guests[i])
     let said: Option<(u16, str)> = if more is .Done { read_answer(hall.guests[i].call[0].answer) } else { .None }
-    finish_call(mut f, mut hall, i, said, mut poll, now)
+    let silent = hall.guests[i].call[0].answer.is_empty()
+    if !absent && hall.guests[i].question.step is .Asking {
+        if said is .None { hall.link.forget() }
+        finish_call(mut f, mut hall, i, said, mut poll, now)
+        return
+    }
+    if !absent && !silent {
+        let trouble = proof_trouble(said, f.conf.node, hall.guests[i].question.token, hall.guests[i].question.nonce)
+        if trouble is .None {
+            hall.link.meet(hall.guests[i].question.at, hall.guests[i].question.token, hall.guests[i].question.since)
+            end_call(mut hall.guests[i], mut poll)
+            if send_question(mut hall, i, mut poll) { return }
+        }
+        hall.guests[i].question.why = trouble ?? ""
+    }
+    // One with a name may have another address by now, and somebody else the one it had.
+    if next_place(mut hall, i) { ask_node(mut f, mut hall, i, mut poll, now) } else { excuse(mut f, mut hall, i, mut poll, now) }
+}
+
+/// Tells guest `i` that the node could not be asked.
+priv fn excuse(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let why = std.mem.take(mut hall.guests[i].question.why)
+    if why.is_empty() { finish_call(mut f, mut hall, i, .None, mut poll, now); return }
+    end_call(mut hall.guests[i], mut poll)
+    let errand = std.mem.replace(mut hall.guests[i].errand, .Api)
+    answer(mut hall, i, f.unproven(errand, why), false, mut poll, now)
 }
 
 /// Sends and reads what goes through without waiting. `.Done` when the node has hung up.
@@ -688,7 +826,7 @@ priv fn move_call(mut c: Call, id: u64, mut poll: std.sys.Poller) -> Said needs 
     for _n in 0..16u64 {
         let got = try std.sys.Net.recv_upto(c.fd, mut c.answer, 65_536)
         if got is .Ok(count) && count > 0 {
-            if c.answer.len() > NODE_ANSWER_MOST { return .Gone }
+            if c.answer.len() > c.most { return .Gone }
             continue
         }
         // Hung up, politely or not. Whether that was all shows when somebody reads it.

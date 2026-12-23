@@ -1,0 +1,71 @@
+namespace veind
+
+priv fn place(host: str) -> NodePlace { NodePlace { host: host.clone(), port: 9797 } }
+
+priv fn v4_at(last: u8) -> vein.Endpoint { vein.Endpoint.v4(192, 0, 2, last, 9797) }
+
+test "a node with an address is where it is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let l = NodeLink.new(place("192.0.2.1"))
+        defer NodeLink.close(move l)
+        assert l.place() == .Some(v4_at(1)) && !l.failed(v4_at(1)) && l.place() == .Some(v4_at(1))
+        assert !l.look(1) && !l.looking() && !l.hear(1)
+    }
+}
+
+test "a node with a name is at the first of its addresses that works, IPv4 first" {
+    provide { std.sys.Host } {
+        let l = NodeLink.new(place("node.example"))
+        defer NodeLink.close(move l)
+        assert l.place() is .None
+        l.answer.push_str("2001:db8::1\n192.0.2.1\n192.0.2.2\nnonsense\n")
+        take_places(mut l, 1)
+        assert l.place() == .Some(v4_at(1)) && !l.told
+        // Two found out about the same one.
+        assert l.failed(v4_at(1)) && l.failed(v4_at(1)) && l.place() == .Some(v4_at(2))
+        assert l.failed(v4_at(2))
+        let last = l.place() ?? v4_at(2)
+        assert !last.is_v4() && l.failed(last) && l.place() is .None
+        l.answer.clear()
+        take_places(mut l, 2)
+        assert l.place() is .None && l.told
+        for i in 0..200u64 { l.answer.push_str("192.0.2.$i\n") }
+        take_places(mut l, 3)
+        assert l.places.len() == PLACES_MOST && !l.told
+    }
+}
+
+test "a proof counts for one second, one place and one token" {
+    let l = NodeLink.new(place("node.example"))
+    l.places = [v4_at(1), v4_at(2)]
+    assert !l.is_known(v4_at(1), "tok", 5)
+    l.meet(v4_at(1), "tok", 5)
+    assert l.is_known(v4_at(1), "tok", 5) && l.is_known(v4_at(1), "tok", 4 + PROOF_GOOD) && !l.is_known(v4_at(1), "tok", 5 + PROOF_GOOD)
+    assert !l.is_known(v4_at(2), "tok", 5) && !l.is_known(v4_at(1), "tik", 5)
+    l.forget()
+    assert !l.is_known(v4_at(1), "tok", 5)
+    l.meet(v4_at(1), "tok", 5)
+    let _ = l.failed(v4_at(1))
+    assert !l.is_known(v4_at(1), "tok", 5)
+    provide { std.sys.Host } { NodeLink.close(move l) }
+}
+
+test "proof_trouble says why somebody is not the node" {
+    let nonce: str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+    let tokens = Tokens { full: "right", controller: "less" }
+    let good = proof_text(tokens, 9797, .Some(nonce.clone()))?
+    let here = place("node.example")
+    assert proof_trouble(.Some((200, good.clone())), here, "less", nonce) is .None && proof_trouble(.Some((200, good.clone())), here, "right", nonce) is .None
+    let other = proof_text(tokens, 7000, .Some(nonce.clone()))?
+    for (answer, word) in [(Option<(u16, str)>.None, "older than this console"), (.Some((401, "{\"error\":\"x\"}")), "older than this console"), (.Some((404, "")), "older than this console"), (.Some((200, "{}")), "another program"),
+        (.Some((201, good.clone())), "It said 201"), (.Some((200, other.clone())), "its port is 7000"), (.Some((403, "{\"error\":\"not \\u001b you\"}")), "It said 403: not ? you"), (.Some((503, "{")), "It said 503")] {
+        let why = proof_trouble(answer, here, "less", nonce) ?? ""
+        assert why.contains(word) && why.contains("node.example:9797") && !why.contains("less")
+    }
+    assert proof_trouble(.Some((200, good.clone())), here, "wrong", nonce) is .Some(why) && why.contains("does not know the token")
+    // It asks as a node takes it, wherever it is, and says no token.
+    let sent = proof_request(9797, nonce)
+    let h = read_head(sent)?
+    admit_proof(h, false, 9797)?
+    assert asks_proof(h) && h.nonce == .Some(nonce.clone()) && h.token is .None && h.authorization is .None
+}

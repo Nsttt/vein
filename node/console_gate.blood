@@ -150,10 +150,12 @@ pub fn is_node_path(path: str) -> bool {
     path.byte(path.len() - 1) != '/'
 }
 
-/// A request to the node at `at`. Nothing in it but the body comes from the browser as it was.
-pub fn node_request(method: str, path: str, at: vein.Endpoint, token: str, body: [u8]) -> std.bytes.Bytes {
+/// A request to the node that listens on `port`. Nothing in it but the body comes from the browser as it was. The Host
+/// is the one that a node takes at 127.0.0.1, since a container runtime may pass the connection on to there. Where other
+/// machines can ask, the node takes any.
+pub fn node_request(method: str, path: str, port: u16, token: str, body: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
-    out.push_str("$method $path HTTP/1.1\r\nHost: ${endpoint_text(at)}\r\nX-Vein-Auth: $token\r\nContent-Length: ${body.len()}\r\n\r\n")
+    out.push_str("$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Auth: $token\r\nContent-Length: ${body.len()}\r\n\r\n")
     out.push_bytes(body)
     out
 }

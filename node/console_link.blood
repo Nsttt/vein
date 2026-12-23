@@ -1,0 +1,143 @@
+/// The way from the console to its node: where the node is, and whether what answers there has proved to be it. See
+/// proof.blood for that.
+///
+/// The node may have a name, as between containers, and get another address each time it starts. The system resolver
+/// blocks, so a second copy of this program asks it, as for hearts.
+namespace veind
+
+/// How long a lookup may take, and how soon after its end the next one may start.
+priv const LOOKUP_TIME: u64 = 8 * vein.SECOND
+priv const LOOKUP_EVERY: u64 = vein.SECOND
+/// How long a proof is good.
+priv const PROOF_GOOD: u64 = vein.SECOND
+/// Addresses of one name that are worth a try.
+priv const PLACES_MOST: u64 = 8
+
+/// Somebody who knew `token` answered at `at`, to a question we sent at `since`.
+priv struct Known {
+    at: vein.Endpoint
+    token: str
+    since: u64
+}
+
+pub linear struct NodeLink {
+    priv node: NodePlace
+    /// `node` is an address, so there is nothing to look up.
+    priv fixed: bool
+    /// Addresses that nothing speaks against, the one in use first.
+    priv places: Vec<vein.Endpoint>
+    /// One lookup or none, what it said, when it has to be done, and when the next one may start.
+    priv asking: Vec<std.sys.IoChild>
+    priv answer: std.bytes.Bytes
+    priv until: u64
+    priv next: u64
+    /// The last lookup failed, and the log has it.
+    priv told: bool
+    priv known: Option<Known>
+}
+
+pub fn NodeLink.new(node: NodePlace) -> NodeLink {
+    let at = endpoint_of(node.host, node.port)
+    NodeLink {
+        node: node.clone(), fixed: at is .Some(_), places: if at is .Some(e) { [e] } else { [] }, asking: Vec.new_linear<std.sys.IoChild>(),
+        answer: std.bytes.Bytes.new(), until: 0, next: 0, told: false, known: .None,
+    }
+}
+
+/// Where to ask the node, or `.None` when its name has to be looked up first.
+pub fn NodeLink.place(l: NodeLink) -> Option<vein.Endpoint> { if l.places.is_empty() { .None } else { .Some(l.places[0]) } }
+
+/// The node was not at `at`. False when there is no other place to try.
+pub fn NodeLink.failed(mut l: NodeLink, at: vein.Endpoint) -> bool {
+    l.known = .None
+    if l.fixed { return false }
+    // Somebody else may have found that out before.
+    l.places.retain({ e => e != at })
+    true
+}
+
+/// Whether what answers at `at` has shown a moment ago that it knows `token`.
+pub fn NodeLink.is_known(l: NodeLink, at: vein.Endpoint, token: str, now: u64) -> bool {
+    l.known is .Some(k) && k.at == at && k.token == token && now < k.since + PROOF_GOOD
+}
+
+pub fn NodeLink.meet(mut l: NodeLink, at: vein.Endpoint, token: str, since: u64) { l.known = .Some(Known { at, token: token.clone(), since }) }
+
+pub fn NodeLink.forget(mut l: NodeLink) { l.known = .None }
+
+/// Whether a lookup is running.
+pub fn NodeLink.looking(l: NodeLink) -> bool { l.asking.len_linear() > 0 }
+
+/// Has the name looked up. False when that would be no use now.
+pub fn NodeLink.look(mut l: NodeLink, now: u64) -> bool needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+    if l.fixed { return false }
+    if l.looking() { return true }
+    if now < l.next { return false }
+    l.answer.clear()
+    let child: Option<std.sys.IoChild> = try start_lookup(l.node.host)
+    if move child is .Some(c) {
+        l.asking.push_linear(move c)
+        l.until = now + LOOKUP_TIME
+        return true
+    }
+    take_places(mut l, now)
+    false
+}
+
+/// Reads what the lookup has said. True when it is over, one way or another. Never waits.
+pub fn NodeLink.hear(mut l: NodeLink, now: u64) -> bool needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    if !l.looking() { return false }
+    let got = try l.asking[0].read_stdout_within(mut l.answer, 0)
+    if now < l.until {
+        if got is .Err(e) && e.kind is .TimedOut { return false }
+        if got is .Ok(count) && count > 0 && l.answer.len() < 4096 { return false }
+    }
+    let gone = l.asking.try_remove(0)
+    if move gone is .Some(c) { std.sys.IoChild.abort(move c) }
+    take_places(mut l, now)
+    true
+}
+
+/// Uses the answer of a lookup that is over.
+priv fn take_places(mut l: NodeLink, now: u64) needs { std.sys.Stdio, std.sys.Clock } {
+    l.next = now + LOOKUP_EVERY
+    let found = read_addresses(l.answer, l.node.port)
+    // A node listens on IPv6 only when somebody told it to.
+    l.places = found.filter({ e => e.is_v4() })
+    l.places.append_move(found.filter({ e => !e.is_v4() }))
+    l.places.truncate(PLACES_MOST)
+    if l.places.is_empty() && !l.told { log("cannot find ${l.node.host}, which console.conf names as the node: still trying") }
+    if !l.places.is_empty() && l.told { log("${l.node.host} is at ${endpoint_text(l.places[0])}") }
+    l.told = l.places.is_empty()
+}
+
+pub fn NodeLink.close(move l: NodeLink) needs { std.sys.Process } {
+    let NodeLink { asking, .. } = move l
+    Vec.drain_with(move asking) { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// What to ask with before anything else.
+pub fn proof_request(port: u16, nonce: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("GET /proof HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Nonce: $nonce\r\n\r\n")
+    out
+}
+
+/// Why whoever gave `answer` to [[proof_request]] does not get the token, or `.None` if it is the node. `answer` is `.None`
+/// for one that makes no sense.
+pub fn proof_trouble(answer: Option<(u16, str)>, node: NodePlace, token: str, nonce: str) -> Option<str> {
+    let who = "what answers at ${node.text()}"
+    let old = "$who cannot prove that it is the node, so it did not get the token. It is a node older than this console, which needs an update, or another program"
+    let .Some(a) = answer else { return .Some(old) }
+    if a.0 == 200 {
+        return match check_proof(a.1, token, node.port, nonce) {
+            .Yes => .None
+            .Elsewhere { port } => .Some("the node at ${node.text()} says that its port is $port. The console has to reach it at the same number: otherwise it cannot tell the node from a program that passes everything on")
+            .No => .Some("$who does not know the token of the console, so it did not get it. It is another program, or the token is one of another node")
+        }
+    }
+    // A node from before proofs wants a token for any path.
+    if a.0 == 401 || a.0 == 404 { return .Some(old) }
+    let said = try std.json.decode<ErrorView>(a.1)
+    .Some("$who did not prove that it is the node, so it did not get the token. It said ${a.0}${if said is .Ok(e) { ": ${shown(e.error)}" } else { "" }}")
+}

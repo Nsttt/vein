@@ -21,6 +21,8 @@ pub struct Front {
     priv users_read: bool
     pub sessions: Sessions
     pub throttle: Throttle
+    /// Why the node did not get the token last time, as it was logged.
+    priv stranger: str
     /// Lines for the log. Strangers can cause some, so there is a limit.
     pub news: Vec<str>
 }
@@ -77,7 +79,8 @@ pub bundle Serving = { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, O
 pub enum Verdict {
     Say { reply: ConsoleReply }
     Hash { job: HashJob, errand: Errand }
-    Ask { request: std.bytes.Bytes, errand: Errand }
+    /// `token` is in `request` too. The node has to prove that it knows it before it gets that.
+    Ask { request: std.bytes.Bytes, token: str, errand: Errand }
 }
 
 @derive(std.Json)
@@ -117,7 +120,7 @@ pub fn Front.open(dir: str, node_dir: str, credentials: str) -> Front needs { st
     let names = site_names(conf)
     let f = Front {
         dir: dir.clone(), conf: move conf, names: move names, token_places: move places, token_from: "", users: [], users_file: .None, users_read: false,
-        sessions: Sessions.new(), throttle: Throttle.new(key), news: [],
+        sessions: Sessions.new(), throttle: Throttle.new(key), stranger: "", news: [],
     }
     f.read_users_again()?
     f
@@ -223,7 +226,8 @@ priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> V
     if h.method != "GET" && !(who.role is .Admin) { fail sorry(403, "you may look here, but not change anything: ask an admin") }
     let path: str = h.path[4..].clone()
     if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
-    .Ask { request: node_request(h.method, path, f.conf.node, f.token()?, body), errand: .Api }
+    let token = f.token()?
+    .Ask { request: node_request(h.method, path, f.conf.node.port, token, body), token, errand: .Api }
 }
 
 /// The token for the node. Read every time: the node may have made a new one, and nobody has to tell us.
@@ -269,7 +273,7 @@ priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict n
 pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
     let token = try f.token()
     let .Ok(t) = token else { return .Say { reply: who_reply(user, role, more, false) } }
-    .Ask { request: node_request("GET", "/status", f.conf.node, t, b""), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
+    .Ask { request: node_request("GET", "/status", f.conf.node.port, t, b""), token: t.clone(), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
 }
 
 priv fn who_reply(user: str, role: UserRole, more: str, node: bool) -> ConsoleReply {
@@ -450,8 +454,16 @@ priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, o
     .Say { reply: f.user_reply(user) }
 }
 
+/// Goes on with `errand` when what answers in the place of the node has not proved to be the node. `why` is for people.
+pub fn Front.unproven(mut f: Front, errand: Errand, why: str) -> ConsoleReply {
+    if f.stranger != why { f.note(why); f.stranger = why.clone() }
+    if errand is .Whoami { user, role, more } { return who_reply(user, role, more, false) }
+    sorry(502, why)
+}
+
 /// Goes on with `errand` after the node answered with a status and a body, or did not: `.None`.
 pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> ConsoleReply {
+    if answer is .Some(_) { f.stranger = "" }
     if errand is .Whoami { user, role, more } { return who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
     let .Some(a) = answer else { return sorry(503, "the node does not answer") }
     if a.0 == 401 {

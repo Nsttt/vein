@@ -5,7 +5,7 @@
 ///       "hosts": ["vein.example.com"],    names people type to get here
 ///       "https": "off",                   "off", "proxy", "self-signed", or {"certificate": FILE, "key": FILE}
 ///       "plainHttp": false,               allow "off" where other machines can reach it
-///       "node": "127.0.0.1:9797",         the API of the node
+///       "node": "127.0.0.1:9797",         the API of the node, also with a name
 ///       "token": "/etc/vein/token",       a file with the token for it
 ///       "ui": "/srv/vein-ui"              a directory with a page of your own
 ///     }
@@ -41,11 +41,20 @@ pub struct SiteName {
     pub port: Option<u16>
 }
 
+/// A machine by name or address, and a port of it.
+@derive(Eq)
+pub struct NodePlace {
+    pub host: str
+    pub port: u16
+}
+
+pub fn NodePlace.text(p: NodePlace) -> str { if p.host.contains(":") { "[${p.host}]:${p.port}" } else { "${p.host}:${p.port}" } }
+
 pub struct ConsoleConf {
     pub listen: Vec<vein.Endpoint>
     pub hosts: Vec<SiteName>
     pub https: Https
-    pub node: vein.Endpoint
+    pub node: NodePlace
     /// `.None` to look in the usual places.
     pub token: Option<str>
     pub ui: Option<str>
@@ -53,7 +62,7 @@ pub struct ConsoleConf {
 
 /// What the console does without the file.
 pub fn default_console_conf() -> ConsoleConf {
-    ConsoleConf { listen: [vein.Endpoint.v4(127, 0, 0, 1, CONSOLE_PORT)], hosts: [], https: .Off, node: vein.Endpoint.v4(127, 0, 0, 1, 9797), token: .None, ui: .None }
+    ConsoleConf { listen: [vein.Endpoint.v4(127, 0, 0, 1, CONSOLE_PORT)], hosts: [], https: .Off, node: NodePlace { host: "127.0.0.1", port: 9797 }, token: .None, ui: .None }
 }
 
 /// Where the console keeps its files if nobody says otherwise.
@@ -121,10 +130,9 @@ priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
                 plain = on
             }
             "node" => {
-                let at = parse_endpoint(conf_text(values[i], key)?.replace("localhost:", "127.0.0.1:"))
-                let .Some(e) = at else { fail bad_key(key, "expected IP:PORT, such as 127.0.0.1:9797") }
-                if e.port == 0 { fail bad_key(key, "0 is not a port") }
-                c.node = e
+                let text = conf_text(values[i], key)?
+                let .Some(p) = read_node_place(text) else { fail bad_key(key, "\"${shown(text)}\" is not HOST:PORT, such as 127.0.0.1:9797 or nas.lan:9797") }
+                c.node = p
             }
             "token" => c.token = .Some(conf_text(values[i], key)?)
             "ui" => c.ui = .Some(conf_text(values[i], key)?)
@@ -139,6 +147,32 @@ priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
         }
     }
     c
+}
+
+/// Reads HOST:PORT, where HOST is a name or an address, IPv6 in brackets.
+priv fn read_node_place(text: str) -> Option<NodePlace> {
+    if parse_endpoint(text) is .Some(e) { return if e.port == 0 { .None } else { .Some(NodePlace { host: ip_text(e.ip), port: e.port }) } }
+    if text.byte(0) == '[' { return .None }
+    let .Some(site) = read_site(text) else { return .None }
+    let port = site.port?
+    // `localhost` may also be ::1, where no node listens.
+    if site.name == "localhost" { return .Some(NodePlace { host: "127.0.0.1", port }) }
+    if !is_host_name(site.name) { return .None }
+    .Some(NodePlace { host: site.name.clone(), port })
+}
+
+/// Whether the resolver should see `name`. It takes 300.1.1.1 and 10.1 for something else than people mean, and one that
+/// starts with a dash would be an option of the program that asks.
+priv fn is_host_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 253 { return false }
+    let digits = true
+    for part in name.split(".") {
+        if part.is_empty() || part.len() > 63 || part.starts_with("-") { return false }
+        digits = true
+        for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { digits = false } }
+    }
+    // The last part.
+    !digits
 }
 
 priv fn read_listen(texts: Vec<str>) -> Vec<vein.Endpoint> fails { BadText } {
