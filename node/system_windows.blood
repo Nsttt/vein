@@ -235,11 +235,15 @@ priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
 priv fn windows_lan() -> vein.Underlay needs { WinSys } {
     let u = vein.Underlay { hosts: [], links: [] }
     if !(std.os.target() is .Windows) { return u }
-    for a in all_addresses() {
-        let ip = octets(a.at)
-        if !is_ours(a.luid) { add_link(mut u, ip, a.prefix.saturating_add(if a.at.family == V4 { 96 } else { 0 })) }
+    let own = [octets(a.at) for a in all_addresses().filter({ a => !is_ours(a.luid) })]
+    let routes = all_routes().filter({ r => !is_ours(r.luid) })
+    for r in routes {
+        // Without a gateway, the next hop is all zeros. This also lists the subnet of every address.
+        if octets(r.via) == octets(WinInet { family: r.via.family, ..NOWHERE }) {
+            add_link(mut u, own, vein.Cidr { ip: octets(r.target), prefix: r.prefix.saturating_add(if r.target.family == V4 { 96 } else { 0 }) })
+        }
     }
-    for r in all_routes() { if !is_ours(r.luid) { add_gateway(mut u, octets(r.via)) } }
+    for r in routes { add_gateway(mut u, octets(r.via)) }
     // MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE. The answer is a list with pointers into itself.
     let room: u32 = 65_536
     let memory = WinSys.allocate(.None, room.to_u64(), 0x3000, 4)

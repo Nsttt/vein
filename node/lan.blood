@@ -16,11 +16,12 @@ priv fn is_plain(ip: [u8; 16]) -> bool {
     ip[0] & 0xe0 == 0x20 || ip[0] & 0xfe == 0xfc
 }
 
-/// Notes the subnet of address `ip`. One without a subnet is a machine of its own.
-priv fn add_link(mut u: vein.Underlay, ip: [u8; 16], prefix: u8) {
-    if !is_plain(ip) || prefix <= (if is_mapped(ip) { 96u8 } else { 0u8 }) || prefix > 128 { return }
-    let link = vein.Cidr { ip: network_of(ip, prefix), prefix }
-    if !u.links.contains(link) { u.links.push(link) }
+/// Notes range `c`, which the system reaches without a gateway, if this machine is in it with one of `own`. An
+/// address alone does not tell: DHCPv6 gives out single ones, and the subnet is only in the routes.
+priv fn add_link(mut u: vein.Underlay, own: Vec<[u8; 16]>, c: vein.Cidr) {
+    if c.prefix > 128 || c.prefix <= (if is_mapped(c.ip) { 96u8 } else { 0u8 }) { return }
+    let link = vein.Cidr { ip: network_of(c.ip, c.prefix), prefix: c.prefix }
+    if !u.links.contains(link) && own.any({ ip => is_plain(ip) && link.contains(ip) }) { u.links.push(link) }
 }
 
 /// Notes a gateway, unless it is in a subnet we have.
@@ -89,8 +90,15 @@ priv fn table_ip(text: str) -> Option<[u8; 16]> {
     .Some(ip)
 }
 
-/// Reads /proc/net/route, /proc/net/ipv6_route and /proc/net/if_inet6. The first of them does not say which routes
-/// are subnets: those are the ones without a gateway that have an address in them that this machine has, one of `own`.
+/// A number in hex, at most 8 digits.
+priv fn table_number(text: str) -> Option<u32> {
+    if text.is_empty() || text.len() > 8 { return .None }
+    let n: u32 = 0
+    for i in 0..text.len() { n = n << 4 | (std.enc.hex_nibble(text.byte(i))?).to_u32() }
+    .Some(n)
+}
+
+/// Reads /proc/net/route, /proc/net/ipv6_route and /proc/net/if_inet6. `own` are the IPv4 addresses of this machine.
 priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein.Underlay {
     let u = vein.Underlay { hosts: [], links: [] }
     let gateways: Vec<[u8; 16]> = []
@@ -99,31 +107,33 @@ priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein
     for line in four.lines() {
         // Interface, target, gateway, flags, three counters, mask. Flag 1 is up, 2 a gateway and 0x200 a refusal.
         let w = words_of(line)
-        if w.len() < 8 || w[3].len() != 4 { continue }
-        let (.Some(to), .Some(via), .Some(mask)) = (table_ip(w[1]), table_ip(w[2]), table_ip(w[7])) else { continue }
-        let flags: Vec<u8> = std.enc.hex_decode_vec(w[3]) ?? []
-        if flags.len() != 2 || flags[1] & 1 == 0 || flags[0] & 2 != 0 { continue }
-        if flags[1] & 2 != 0 { if !is_link_name(w[0]) { gateways.push(via) }; continue }
-        let prefix: u8 = 96
-        for i in 12..16u64 { prefix += mask[i].popcount() }
-        if is_link_name(w[0]) { inner.push(vein.Cidr { ip: to, prefix }) } else { near.push(vein.Cidr { ip: to, prefix }) }
+        if w.len() < 8 { continue }
+        let (.Some(to), .Some(via), .Some(mask), .Some(flags)) = (table_ip(w[1]), table_ip(w[2]), table_ip(w[7]), table_number(w[3])) else { continue }
+        if flags & 1 == 0 || flags & 0x200 != 0 || !is_mapped(to) || !is_mapped(via) || !is_mapped(mask) { continue }
+        if flags & 2 != 0 { if !is_link_name(w[0]) { gateways.push(via) }; continue }
+        let c = vein.Cidr { ip: to, prefix: 96 }
+        for i in 12..16u64 { c.prefix += mask[i].popcount() }
+        if is_link_name(w[0]) { inner.push(c) } else { near.push(c) }
     }
     // An address that one of our networks gave us says nothing about the others.
     let outer = own.filter({ ip => !inner.any({ c => c.contains(ip) }) })
-    for c in near { if outer.any({ ip => c.contains(ip) }) { add_link(mut u, c.ip, c.prefix) } }
     for line in six_own.lines() {
         // Address, interface number, prefix, scope, flags, name.
         let w = words_of(line)
         if w.len() < 6 || is_link_name(w[5]) { continue }
-        let prefix: Vec<u8> = std.enc.hex_decode_vec(w[2]) ?? []
-        if table_ip(w[0]) is .Some(ip) && prefix.len() == 1 { add_link(mut u, ip, prefix[0]) }
+        let (.Some(ip), .Some(prefix)) = (table_ip(w[0]), table_number(w[2])) else { continue }
+        outer.push(ip)
+        near.push(vein.Cidr { ip, prefix: std.num.min(prefix, 255).to_u8() })
     }
     for line in six.lines() {
         // Target, prefix, source, prefix, gateway, metric, two counters, flags, interface.
         let w = words_of(line)
         if w.len() < 10 || is_link_name(w[9]) { continue }
-        if table_ip(w[4]) is .Some(via) { gateways.push(via) }
+        let (.Some(to), .Some(prefix), .Some(via), .Some(flags)) = (table_ip(w[0]), table_number(w[1]), table_ip(w[4]), table_number(w[8])) else { continue }
+        if flags & 1 == 0 || flags & 0x200 != 0 { continue }
+        if flags & 2 != 0 { gateways.push(via) } else { near.push(vein.Cidr { ip: to, prefix: std.num.min(prefix, 255).to_u8() }) }
     }
+    for c in near { add_link(mut u, outer, c) }
     for via in gateways { add_gateway(mut u, via) }
     u
 }
@@ -139,7 +149,10 @@ priv fn mac_lan(all: MacLinks, routes: Vec<MacRoute>) -> vein.Underlay {
     let u = vein.Underlay { hosts: [], links: [] }
     let ours: Vec<u16> = []
     for l in all.links { if pair_of(l.name) is .Some(_) { ours.push(l.index) } }
-    for a in all.addresses { if !ours.contains(a.link) { add_link(mut u, a.ip, a.prefix) } }
+    let own: Vec<[u8; 16]> = []
+    for a in all.addresses { if !ours.contains(a.link) { own.push(a.ip) } }
+    for a in all.addresses { if !ours.contains(a.link) { add_link(mut u, own, vein.Cidr { ip: a.ip, prefix: a.prefix }) } }
+    for r in routes { if r.via is .None && !r.reject && !ours.contains(r.link) { add_link(mut u, own, vein.Cidr { ip: r.ip, prefix: r.prefix }) } }
     for r in routes { if r.via is .Some(via) && !ours.contains(r.link) { add_gateway(mut u, via) } }
     u
 }

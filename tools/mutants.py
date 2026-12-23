@@ -7,7 +7,7 @@ MUTANTS = []
 
 
 def mutant(id, file, what, old, new, equivalent=None):
-    m = {"id": id, "file": f"core/{file}.blood", "what": what, "old": old, "new": new}
+    m = {"id": id, "file": f"{file}.blood" if "/" in file else f"core/{file}.blood", "what": what, "old": old, "new": new}
     if equivalent:
         m["equivalent"] = equivalent
     MUTANTS.append(m)
