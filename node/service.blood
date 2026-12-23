@@ -65,3 +65,18 @@ pub fn service_state() -> ServiceState needs { Native } fails { ServiceError } {
         .Wasm => fail .Unsupported
     }
 }
+
+/// Refuses a program that a user without full rights could replace: at the next start it would run with all of ours.
+/// `better` is where to put it instead. Answers its path without links.
+priv fn service_program(exe: str, better: str) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { ServiceError } {
+    guarded_path(exe, true) catch {
+        e => fail ServiceError.Failed { step: "install the service", reason: "${e.message}, and with it what runs with full rights: put the program in $better first" }
+    }
+}
+
+/// Makes state directory `dir` ready for a service, and refuses one that others could swap for another.
+priv fn service_state_dir(dir: str) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { ServiceError } {
+    try { open_dir(dir)?; guarded_path(dir, false)? } catch {
+        e => fail ServiceError.Failed { step: "prepare $dir", reason: e.message.clone() }
+    }
+}

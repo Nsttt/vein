@@ -92,10 +92,7 @@ pub fn default_dir() -> str {
 pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
     try {
         if std.os.target() is .Windows {
-            if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
-            if !is_state_dir(dir)? { fail StateError { message: "$dir: it holds other files: use an empty directory" } }
-            // An access list does there what the mode does elsewhere. What is made inside inherits it.
-            if !windows_private(dir) { fail StateError { message: "$dir: cannot keep other users out: use an elevated prompt (Run as administrator)" } }
+            windows_open_dir(dir)?
             return
         }
         let parent = std.path.parent(dir) ?? ""
@@ -103,10 +100,20 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { Stat
         make_private(dir)?
         let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
         defer std.os.close_quiet(move fd)
-        let mode = std.sys.stat_mode(fd.fstat()?)
+        let st = fd.fstat()?
+        // Its owner can open it to others again at any time, and put another identity in it.
+        if std.os.current_euid() is .Some(me) && std.sys.stat_uid(st) != me {
+            fail StateError { message: "$dir: it belongs to another user, who could read the keys in it: use an empty directory, or chown it" }
+        }
+        let mode = std.sys.stat_mode(st)
         if mode & 63 == 0 { return }
-        if !is_state_dir(dir)? { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
+        // 022: others could write in it, so not even an identity there has to be ours.
+        let shared = mode & 18 != 0
+        if (shared && !std.sys.Fs.list(dir)?.is_empty()) || !is_state_dir(dir)? {
+            fail StateError { message: "$dir: other users can ${if shared { "write" } else { "read" }} in it and it is not empty: use an empty directory, or look at what is in it and chmod 700 it" }
+        }
         std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 448)?
+        if shared && !std.sys.Fs.list(dir)?.is_empty() { fail StateError { message: "$dir: another user is writing in it: use another directory" } }
     } catch {
         StateError { message } => fail StateError { message }
         std.sys.IoError { kind, path } => fail io_message(kind, path)
