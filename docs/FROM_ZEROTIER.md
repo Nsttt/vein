@@ -16,10 +16,10 @@ Node, network, member, peer and controller mean the same in both.
 
 ## Before you start
 
-- **You need a heart of your own.** ZeroTier's company runs the planet, and nobody runs hearts for Vein. The README shows how
-  to make an artery on a server with a public address.
-- **You need a controller of your own.** ZeroTier Central has no counterpart here. Any node can be one, with `vein net` or the
-  control page. If you run your own ZeroTier controller already, this is the same idea.
+- **You need a heart of your own.** ZeroTier's company runs the planet, and nobody runs hearts for Vein. A container or a
+  server with a public address can be one: see the README.
+- **You need a controller of your own.** ZeroTier Central has no counterpart here. [One container](CONSOLE.md) is a controller
+  with a page in the browser, and any node can be one with `vein net`. If you run your own ZeroTier controller already, this is the same idea.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
   it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
   and `vein net allow NETWORK MEMBER IP` gives each machine its old address.
@@ -32,7 +32,7 @@ Node, network, member, peer and controller mean the same in both.
 | `zerotier-cli info` | `vein status`, or `vein info` |
 | `zerotier-cli listpeers` | `vein peers`, or `vein listpeers` |
 | `zerotier-cli listnetworks` | `vein networks`, or `vein listnetworks` |
-| `zerotier-cli join ID` | `vein join ID` |
+| `zerotier-cli join ID` | `vein join INVITE`, or `vein join ID` once a heart is known |
 | `zerotier-cli leave ID` | `vein leave ID` |
 | `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. |
 | `zerotier-cli get ID allowDNS` | `vein get ID allowDNS` |
@@ -42,7 +42,8 @@ Node, network, member, peer and controller mean the same in both.
 | `zerotier-idtool initmoon identity.public` | `vein artery init HOST:PORT` |
 | `zerotier-idtool genmoon moon.json` | `vein artery sign artery.json` |
 | `-j` | `--json` |
-| my.zerotier.com | `vein ui` on the controller, or `vein net ...` |
+| my.zerotier.com, ztncui | [the container](CONSOLE.md), or `vein net ...` on the controller |
+| ZeroTier in the menu bar or the tray | [the app](APP.md) |
 
 ## Files
 
@@ -54,7 +55,7 @@ Node, network, member, peer and controller mean the same in both.
 | `identity.secret`, `identity.public` | `identity` |
 | `local.conf` | `vein.conf`, with fewer settings |
 | `moons.d/`, `planet` | `arteries.d/`, `aorta` |
-| `authtoken.secret` | the same name |
+| `authtoken.secret` | the same name. For people who are no administrators there is `vein app allow USER` |
 | `controller.d/` | `hosted/` |
 
 ## Settings of a network

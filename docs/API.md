@@ -1,6 +1,6 @@
 # The API, for your own UI
 
-Everything `vein` and the control page can do goes through one HTTP API. A UI of your own can use the same one. There are
+Everything that `vein` and the page of [the container](CONSOLE.md) can do goes through one HTTP API. A UI of your own can use the same one. There are
 two ways:
 
 - **A program that talks to the node.** It has a token and calls the API, as ZeroTier's web UIs do. This file is for you.
@@ -52,7 +52,7 @@ curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://1
 ```
 
 It is HTTP/1.1, with one request per connection, and bodies need a `Content-Length`. The `Host` has to be `127.0.0.1` or
-`localhost`, and a browser on another site is refused: there is no CORS. So a browser cannot call it directly from your
+`localhost`, and a request with an `Origin` is refused: there is no CORS. So a browser cannot call it directly from your
 page. Put your program or the console in between, and keep the token there.
 
 ### From another machine or a container

@@ -96,13 +96,14 @@ with host routes for every heart and direct peer through the old gateway. `dns`:
 
 HTTP/1.1 on 127.0.0.1, TCP, the same port number as UDP. Every request needs the header `X-Vein-Auth: TOKEN` or
 `Authorization: Bearer TOKEN`. If it has both, they have to be equal. The token is in `authtoken.secret` (mode 0600), or in
-`controllertoken.secret`, which is good for `/status`, `/peer` and `/controller` only and gets 403 for the rest. Compared
-in constant time. Requests with a `Host` that is not 127.0.0.1 or localhost, or with an `Origin` that is not our own, are
+`controllertoken.secret`, which is good for `/status`, `/peer` and `/controller` only and gets 403 for the rest, or in
+`usertoken.secret`, which is good for `/status`, `/network` and `/artery` without DELETE, on 127.0.0.1 only. Compared
+in constant time. Requests with a `Host` that is not 127.0.0.1 or localhost, or with an `Origin`, are
 refused, which stops web pages from reaching it. It replaces the Unix socket on every system. `PUT` is the same as `POST`.
 
 | | |
 |---|---|
-| GET /status | address, public key, version, `apiVersion`, `access` (`full` or `controller`), online, hearts, port, and `problems` in words |
+| GET /status | address, public key, version, `apiVersion`, `access` (`full`, `controller` or `user`), online, hearts, port, and `problems` in words |
 | GET /peer, GET /peer/ADDRESS | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
@@ -110,14 +111,10 @@ refused, which stops web pages from reaching it. It replaces the Unix socket on 
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
 | GET /controller/network/ID/member, GET/POST/DELETE /controller/network/ID/member/ADDRESS | their members. POST `{"authorized": true}` for one that never asked lets it in before it does |
 
-`GET /`, `/page.css`, `/page.js` and `/icon.svg` are the control page. They need no token, hold no secrets and check Host and
-Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC-SHA256 with the token over
-`vein page v1 PORT N`, in hex. The page checks that before it sends the token, since any program can take the port of a node
-that stopped.
-
-`GET /proof` does the same for other programs, on both listeners and for both tokens. It needs no token, and `X-Vein-Nonce`
-has to be 64 hex digits. The answer is `{"port": PORT, "proofs": [CONTROLLER, FULL]}`: HMAC-SHA256 with each token over
-`vein api v1 PORT N`, in hex, where PORT is the TCP port that was asked. The console wants this before it sends its token.
+`GET /proof` shows that the node knows a token before anybody sends it, since any program can take the port of a node that
+stopped. It works on both listeners and for all tokens. It needs no token, and `X-Vein-Nonce` has to be 64 hex digits. The answer
+is `{"port": PORT, "proofs": [CONTROLLER, FULL, USER]}`: HMAC-SHA256 with each token over `vein api v1 PORT N`, in hex, where PORT is
+the TCP port that was asked. The console wants this before it sends its token, and so does `vein` for a user.
 
 Most field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `latency`,
 `paths`, `allowManaged`, `authorized`, `activeBridge`, ...). An artery has `hearts` where a moon has `roots`, and the
@@ -125,10 +122,13 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
 ## 4. The command line
 
-    vein ui [link]                opens the control page in the browser, or prints its address
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
-    vein join NETWORK | leave NETWORK
+    vein join INVITE | NETWORK         an invite also grafts to the artery it names
+    vein leave NETWORK
+    vein watch                         a line of JSON with how the machine is, and one whenever that changes
+    vein app allow [USER] | forbid USER | list
+                                       who may use the app in the tray, and the commands above without administrator rights
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
@@ -138,11 +138,10 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status
-    vein console [install | uninstall | user ...]
-                                       a web page with a login: see CONSOLE.md
+    vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
     vein up                            runs in the foreground
 
-Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
+Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
 `hearts`, `networks/`, `hosted/`, `local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
@@ -161,7 +160,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
 
 The last two go together, and one without the other is a mistake. There any `Host` will do, a request with an `Origin` is
-refused, and the control page is not served. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
+refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
 starts, with all defaults, and `vein status` shows the problem.

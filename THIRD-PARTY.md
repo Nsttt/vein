@@ -38,7 +38,7 @@ SOFTWARE.
 - How it is used: `packaging/windows/build.sh` puts it in the package as it was released, together with its license and its
   source. `install.ps1` adds it to Windows. Vein opens the device it makes and is not linked with it.
 
-## Fonts of the control page
+## Fonts of the page
 
 - What: OpenMono (regular, bold and condensed) in `node/page/*.woff2`, cut down to Latin letters and signs. The word VEIN in
   `node/page/mark.svg` is drawn after Anton.
