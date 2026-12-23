@@ -2,7 +2,8 @@
 # build.sh [OUT.zip]: makes the Windows package on a Mac or a Linux machine.
 #   WINDOWS_SDK  the directory `xwin splat` made, with crt/ and sdk/ in it
 # `blood` must be on the PATH, and lld-link too unless rustup has one.
-# With VEIN_EXE the package gets that program and nothing is built.
+# With VEIN_EXE the package gets that program and does not build it. The same with VEIN_APP_EXE for the app in the tray, which
+# otherwise takes Docker and Python: see app/windows/build.sh.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -21,6 +22,8 @@ if [ -n "$VEIN_EXE" ]; then cp "$VEIN_EXE" "$pack/vein.exe"; else
   (cd "$root" && blood build veind.main --target x86_64-pc-windows-msvc -o "$pack/vein.exe")
 fi
 
+if [ -n "$VEIN_APP_EXE" ]; then cp "$VEIN_APP_EXE" "$pack/vein-app.exe"; else "$root/app/windows/build.sh" "$pack"; fi
+
 # The driver as OpenVPN released it, signed by Microsoft, and its source, which its license wants to go with it.
 tap=https://github.com/OpenVPN/tap-windows6
 fetch() { # URL SHA256 FILE
@@ -33,6 +36,6 @@ unzip -q -j "$work/driver.zip" 'dist.win10/amd64/OemVista.inf' 'dist.win10/amd64
 tar -xzf "$pack/driver/tap-windows6-9.27.0-source.tar.gz" -C "$pack/driver" --strip-components 1 tap-windows6-9.27.0/COPYING tap-windows6-9.27.0/COPYRIGHT.GPL
 
 cp "$here/install.ps1" "$here/uninstall.ps1" "$here/README.txt" "$pack/"
-mkdir "$pack/doc"; cp "$root/THIRD-PARTY.md" "$root/docs/CONSOLE.md" "$root/docs/API.md" "$pack/doc/"
+mkdir "$pack/doc"; cp "$root/THIRD-PARTY.md" "$root/docs/CONSOLE.md" "$root/docs/API.md" "$root/docs/APP.md" "$pack/doc/"
 rm -f "$out"; (cd "$work" && zip -q -X -r "$out" vein)
 echo "$out"
