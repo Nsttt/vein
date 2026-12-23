@@ -83,13 +83,14 @@ h3 { font-size: 1rem; }
 /* What somebody typed stays as they typed it. */
 .name { text-transform: none; letter-spacing: 0.01em; }
 strong { font-weight: 700; }
-p { max-width: 68ch; text-wrap: pretty; }
+p { max-width: 68ch; text-wrap: pretty; overflow-wrap: anywhere; }
 ul { list-style: none; }
 fieldset { border: 0; min-width: 0; }
 a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { color: var(--accent-deep); text-decoration-thickness: 2px; }
 code, .mono { font-family: var(--mono); font-size: 1em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .soft { color: var(--soft); }
+.lines { white-space: pre-line; }
 .skip { position: absolute; left: 1rem; top: -4rem; z-index: 3; background: var(--ground); padding: 0.5rem 0.75rem; }
 .skip:focus { top: 0.5rem; }
 .defs { position: absolute; }
@@ -116,10 +117,10 @@ nav a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--red); 
 .count.new, .state.bad { background: var(--red); color: var(--on-red); font-family: var(--caps); text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.4375rem; position: relative; z-index: 0; }
 /* The ink runs at the edges, and leaves the letters alone. */
 .count.new::before, .state.bad::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: var(--red); filter: url(#stamp); }
-main { padding: 2.25rem 0 7rem; min-width: 0; display: grid; gap: 2.5rem; align-content: start; }
+main { padding: 2.25rem 0 7rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; align-content: start; }
 main:focus { outline: none; }
-.head { display: grid; gap: 0.375rem; }
-section { display: grid; gap: 0.875rem; }
+.head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
+section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
 section + section, .items > li + li { border-top: 1px solid var(--line); padding-top: 2.25rem; }
 /* Settings have their title beside them where there is room. */
 @media (min-width: 60rem) {
@@ -130,7 +131,7 @@ section + section, .items > li + li { border-top: 1px solid var(--line); padding
 }
 .items { display: grid; gap: 1.75rem; }
 .items > li { display: grid; gap: 0.875rem; }
-.stack { display: grid; gap: 0.25rem; min-width: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
 .apart { justify-content: space-between; }
 .apart > :first-child { flex: 1 1 14rem; min-width: 0; }
@@ -174,8 +175,9 @@ button.danger:hover { background: var(--red); border-color: var(--red); color: v
 button.small { min-height: 1.75rem; padding: 0 0.5rem; font-size: 0.875rem; border-color: transparent; color: var(--soft); }
 button.small:hover, button.small[aria-expanded="true"] { background: var(--tint); color: var(--ink); }
 button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.ask { background: var(--wash); padding: 0.75rem 1rem; flex: 1 1 100%; }
-form { display: grid; gap: 0.875rem; justify-items: start; }
+.ask { background: var(--wash); padding: 0.75rem 1rem; }
+.side .ask { grid-column: 1 / -1; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; justify-items: start; }
 .fields { display: flex; flex-wrap: wrap; gap: 0.875rem; align-items: start; width: 100%; }
 .field { display: grid; gap: 0.25rem; flex: 0 1 16rem; min-width: 0; }
 .field.wide { flex-basis: 28rem; }
@@ -194,6 +196,8 @@ input::placeholder, textarea::placeholder { color: var(--soft); opacity: 1; }
 .tick { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); gap: 0 0.625rem; align-items: start; }
 .tick input { width: 1.125rem; height: 1.125rem; margin: 0.1875rem 0 0; }
 .tick .hint { grid-column: 2; }
+.meanwhile pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ground); }
+.field textarea { display: block; resize: vertical; }
 .ticks { display: grid; gap: 0.75rem; }
 legend { padding-bottom: 0.625rem; }
 summary { cursor: pointer; width: fit-content; color: var(--accent); }
@@ -223,6 +227,8 @@ tbody > tr:last-child > td { border-bottom: 0; }
 td.act { text-align: right; white-space: nowrap; }
 td.act .row { justify-content: flex-end; }
 td.act .hint { margin-left: auto; white-space: normal; }
+tr.shown > td { border-bottom: 0; }
+tr.below td { padding-top: 0; }
 tr.edit td { padding: 1.25rem; background: var(--side); text-align: left; }
 tr.edit td > * + * { margin-top: 1rem; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -268,7 +274,6 @@ tr.edit td > * + * { margin-top: 1rem; }
 .people th:nth-child(5) { width: 13rem; }
 .people th:nth-child(6) { width: 4rem; }
 .people tr:not(.edit):hover { background: var(--side); }
-.people tr.shown > td { border-bottom: 0; }
 .people tr.edit td { padding: 1rem; line-height: 1.5; }
 .people .m-how .soft { white-space: nowrap; }
 .people .m-how p { margin-top: -0.25rem; padding-bottom: 0.25rem; }
@@ -343,7 +348,8 @@ pre { margin: 0; padding: 0.75rem 1rem; background: var(--side); overflow-x: aut
   .nets td[data-label] { grid-template-columns: 5.5rem minmax(0, 1fr); }
   .nets .row { gap: 0.375rem; }
   .people .m-ip input { width: 9.5rem; }
-  .people tr.shown { border-bottom: 0; }
+  tr.shown { border-bottom: 0; }
+  tr.below { padding-top: 0; }
   .command { flex-wrap: wrap; }
   .command code { flex-basis: 100%; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -432,11 +438,14 @@ function once(key, from, make) {
   return v;
 }
 
-/** Text from another machine, fit to be shown. */
-function clean(text, most = 300) {
-  const t = String(text).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "\ufffd");
+const ODD = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb\u{e0000}-\u{e0fff}]/gu;
+/** Text from another machine, fit to be shown. A text of several `lines` keeps them. */
+function clean(text, most = 300, lines = false) {
+  const t = String(text).replace(ODD, c => lines && (c === "\n" || c === "\t") ? c : "\ufffd");
   return t.length > most ? t.slice(0, most) + "…" : t;
 }
+/** The name, or nothing if it has no letter that anybody could see. */
+const seen = name => name && name.replace(/[\s\p{Cc}\p{Cf}\p{DI}\u2800]/gu, "") ? name : "";
 const sentence = t => t && t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".");
 const named = text => h("bdi", {}, clean(text));
 const code = text => h("code", {}, clean(text));
@@ -450,10 +459,17 @@ let peersAt = -Infinity, peerAt = new Map(); // address -> peer
 let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
 const members = new Map();            // network id -> { mark, at, list }
 const drafts = new Map();             // field id -> what was typed
+const began = new Map();              // field id -> the saved text that the draft began from
+const labels = new Map();             // field id -> what it is called
+const turned = new Map();             // boxes that somebody has just ticked, and the node has not heard of yet
 const errors = new Map();             // form id -> { text, line }
 const busy = new Set(), open = new Set();
 const cells = new Set();              // values that are a field now, see `inPlace`
+const leaving = new Map();            // the same -> how to save it when somebody goes away
 let asking = "";                      // the button that waits for a yes
+const opened = new Map();             // network id -> who was in it when this page opened it to everybody
+const cameIn = new Map();             // network id -> who had come in when it was closed again
+let demoted = null;                   // what an admin was typing when they became a viewer: [{ what, text }]
 
 const store = {
   get() { try { return sessionStorage.getItem("token") || ""; } catch { return ""; } },
@@ -595,6 +611,11 @@ async function refresh() {
     status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
     if (!keepPeers) { peersAt = performance.now(); peerAt = new Map(peers.map(p => [p.address, p])); }
     if (list) members.set(id, list);
+    if (list && net.private && opened.has(id)) {
+      const before = opened.get(id), came = list.list.filter(m => m.authorized && !before.has(m.address)).map(m => m.address);
+      opened.delete(id);
+      if (came.length) cameIn.set(id, came);
+    }
     if (found) { ways = found; waysAt = performance.now(); }
     // Before the API said it, the arteries of the node did.
     if (!(s.apiVersion >= 1)) ways = all ? arteries.map(a => ({ id: a.id, seeds: a.hearts.flatMap(r => r.stableEndpoints.map(e => `${r.identity}@${e}`)) })) : null;
@@ -629,11 +650,14 @@ async function run(form, work, done, fields = [], focus = "") {
   try {
     const said = await work();
     fields.forEach((f, i) => { if (drafts.get(f) === sent[i]) drafts.delete(f); });
-    asking = "";
+    // Another question may be open by now.
+    if (asking === form) asking = "";
     for (const m of members.values()) m.mark = "";
     usersAt = -Infinity;
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
+    // What was typed since then began from what was just saved.
+    for (const f of fields) began.delete(f);
     if (focus && stayed()) focusNext = focus;
   } catch (e) {
     if (e instanceof Lost || e instanceof Stranger) {
@@ -648,6 +672,9 @@ async function run(form, work, done, fields = [], focus = "") {
   }
   busy.delete(form);
   draw();
+  // Who has gone on to another view does not see the field.
+  const e = errors.get(form);
+  if (e && !problem && !document.getElementById(`${form}-error`)) say(`Not done: ${clean(e.text)}`);
 }
 
 /** An error the page finds by itself, at the field that has it. */
@@ -662,21 +689,59 @@ function say(text) {
 // ---- Parts ----
 
 const typed = (id, saved = "") => drafts.has(id) ? drafts.get(id) : saved;
-const keep = (id, saved) => e => { if (e.target.value === saved) drafts.delete(id); else drafts.set(id, e.target.value); draw(); };
+const keep = (id, saved) => e => {
+  if (!drafts.has(id) || !began.has(id)) began.set(id, saved);
+  if (e.target.value === saved) drafts.delete(id); else drafts.set(id, e.target.value);
+  draw();
+};
+
+/** What nobody would miss: searches, choices, and passwords, which are not kept anywhere. */
+const LOOSE = /^(find-|login-|token-|sure-|own-|pass-|user-password$|user-role$|new-self$)/;
+const unsaved = () => [...drafts.keys()].filter(id => !LOOSE.test(id));
+const losing = () => unsaved().length > 0 || (demoted !== null && demoted.length > 0);
+
+/** Those of `fields` that somebody else has changed since a draft of them was begun. `x` is what the node has now, and
+ * `of` takes the text of the field out of it. */
+const overtaken = (x, fields) => fields.filter(f => drafts.has(f.id) && began.has(f.id) && ![drafts.get(f.id), began.get(f.id)].includes(f.of(x)));
+
+/** Saves a form, unless that would replace what somebody else has saved meanwhile. `get` asks the node for what it has at
+ * this moment, `learn` takes that into the page, and `work` sends the change. */
+async function sendOver(form, get, learn, fields, work) {
+  const now = await get();
+  learn(now);
+  if (overtaken(now, fields).length) throw wrong("This is not saved yet. Choose which of the two stays.", `${form}-take`);
+  return work(now);
+}
+
+/** Shows what somebody else has saved while a draft was open, and asks which one stays. */
+function meanwhile(form, x, fields, send) {
+  const list = overtaken(x, fields);
+  if (!list.length) return null;
+  const take = () => { for (const f of list) drafts.delete(f.id); errors.delete(form); focusNext = list[0].id; draw(); };
+  const mine = () => { for (const f of list) began.set(f.id, f.of(x)); send(); };
+  return h("div", { key: "meanwhile", class: "notice meanwhile", role: "group", "aria-label": "Changed by somebody else" },
+    h("p", { role: "status" }, h("strong", {}, "Somebody else has changed this while you were typing. "), "Yours is above, and not saved. The node has this now:"),
+    list.map(f => h("div", { key: f.id, class: "stack" }, fields.length > 1 && h("p", { class: "soft" }, f.label), f.of(x) ? h("pre", { tabindex: "0", "aria-label": `${f.label}, as the node has it now` }, clean(f.of(x), 1e5, true)) : h("p", {}, "Nothing"))),
+    h("div", { class: "row" }, button("Take the new one", take, { id: `${form}-take` }), button("Replace it with mine", mine, { id: `${form}-mine`, class: "danger", busy: busy.has(form) })));
+}
+
+const learnNetwork = n => { hosted = hosted.map(o => o.id === n.id ? n : o); };
+const learnMember = net => m => { const all = members.get(net); if (all) all.list = all.list.map(o => o.address === m.address ? m : o); };
 
 function errorLine(form) {
   const e = errors.get(form);
-  return e && h("p", { key: "error", class: "error", id: `${form}-error`, role: "alert" }, e.line ? `Line ${e.line}: ` : "", clean(e.text));
+  return e && h("p", { key: `${form}-error`, class: "error", id: `${form}-error`, role: "alert" }, e.line ? `Line ${e.line}: ` : "", clean(e.text));
 }
 
 function field(form, id, label, o = {}) {
   const saved = o.saved || "", e = errors.get(form);
   const about = [o.hint && `${id}-hint`, e && `${form}-error`].filter(Boolean).join(" ");
+  labels.set(id, label);
+  const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved) };
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
-    h("input", {
-      id, type: o.secret ? "password" : "text", class: o.mono && "mono", value: typed(id, saved), placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
-      "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved),
+    o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").length, 2), 8)) }) : h("input", {
+      ...both, type: o.secret ? "password" : "text", class: o.mono && "mono", placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
     }),
     o.hint && h("p", { class: "hint", id: `${id}-hint` }, o.hint));
 }
@@ -688,30 +753,39 @@ const button = (label, press, o = {}) => h("button", {
 const submit = (form, label, while_, ready = true) => h("button", { key: "submit", type: "submit", class: ready ? "main" : undefined, "aria-disabled": busy.has(form) ? "true" : undefined }, busy.has(form) ? while_ : label);
 const form = (id, send, ...kids) => h("form", { key: id, id: `${id}-form`, novalidate: true, onsubmit: e => { e.preventDefault(); send(); } }, kids, errorLine(id));
 
-/** A button that asks once more. `why` says what will happen. */
-function careful(id, label, why, yes, doing, act, about) {
-  if (asking !== id) return [
-    button(label, () => { asking = id; errors.delete(id); focusNext = `${id}-no`; draw(); }, { id, about }), errorLine(id)];
-  const stop = () => { asking = ""; focusNext = id; draw(); };
+/** A button that asks once more, and its question, which goes below the row of the button. So nothing in that row moves. */
+function careful(id, label, why, yes, doing, act, about, o = {}) {
+  const on = asking === id;
+  return [button(label, () => { if (on) asking = ""; else { asking = id; focusNext = `${id}-no`; } errors.delete(id); draw(); }, { ...o, id, about, expanded: on }),
+    on ? question(id, label, why, yes, doing, act) : errorLine(id)];
+}
+
+/** `why` says what will happen. */
+function question(id, label, why, yes, doing, act) {
+  const stop = () => { asking = ""; errors.delete(id); focusNext = id; draw(); };
   return h("div", { key: `${id}-ask`, class: "ask stack", role: "group", "aria-label": label, onkeydown: e => { if (e.key === "Escape") stop(); } },
     h("p", {}, why),
     h("div", { class: "row" }, button(busy.has(id) ? doing : yes, act, { id: `${id}-yes`, class: "danger", busy: busy.has(id) }), button("Cancel", stop, { id: `${id}-no` })),
     errorLine(id));
 }
 
-/** A box that saves itself. */
-function tick(id, label, hint, on, save, done, kind = "checkbox", group) {
-  // Of a group only one is on, also while the node has not heard of it yet.
-  const slot = group || id, now = drafts.has(slot) ? drafts.get(slot) === (group ? id : true) : on;
+/** The question or error of a row in a table, in a row of its own below it. */
+const belowRow = (id, columns, ...parts) => parts.some(Boolean) && h("tr", { key: `${id}-below`, class: "below", role: "row" }, h("td", { colspan: String(columns), role: "cell" }, parts));
+
+/** A box that saves itself. Of a `group` only one is on, and `ask` stops for a question before anything is saved. */
+function tick(id, label, hint, on, save, done, o = {}) {
+  const slot = o.group || id, now = turned.has(slot) ? turned.get(slot) === (o.group ? id : true) : on;
   return h("div", { key: id, class: "tick" },
-    h("input", { type: kind, id, name: group, checked: now, "aria-describedby": hint ? `${id}-hint` : undefined, onchange: e => {
+    h("input", { type: o.group ? "radio" : "checkbox", id, name: o.group, checked: now, "aria-describedby": hint ? `${id}-hint` : undefined, onchange: e => {
+      if (o.ask) { asking = id; errors.delete(id); focusNext = `${id}-no`; draw(); return; }
       const want = e.target.checked;
-      drafts.set(slot, group ? id : want);
-      run(id, () => save(want), () => done(want)).then(() => { drafts.delete(slot); draw(); });
+      if (o.group) asking = "";
+      turned.set(slot, o.group ? id : want);
+      run(id, () => save(want), () => done(want)).then(() => { turned.delete(slot); draw(); });
     } }),
     h("label", { for: id }, label),
     hint && h("p", { class: "hint", id: `${id}-hint` }, hint),
-    errors.has(id) && h("div", { class: "hint" }, errorLine(id)));
+    asking !== id && errors.has(id) && h("div", { class: "hint" }, errorLine(id)));
 }
 
 function copy(text, what, id = `copy-${what.replace(/\W/g, "-")}-${text.slice(0, 24)}`) {
@@ -737,6 +811,8 @@ const copied = (text, what) => h("span", { key: text, class: "row" }, code(text)
 
 const BRAND = () => h("p", { class: "brand" }, h("img", { src: "mark.svg", alt: "Vein" }));
 const state = (kind, word) => h("span", { class: `state ${kind}` }, word);
+/** One that holds only as long as somebody answers. */
+const live = (kind, word) => problem ? state("off", "Not known now") : state(kind, word);
 const fact = (name, ...value) => [h("dt", { key: `${name}-name` }, name), h("dd", { key: name }, value)];
 
 function since(ms) {
@@ -764,9 +840,9 @@ function amount(bytes) {
 const delay = p => p.latency < 0 ? "–" : `${p.latency < 10 ? p.latency.toFixed(1) : Math.round(p.latency)} ms`;
 
 function pathOf(p, more) {
-  if (!p.online) return state("off", "Not reachable now");
-  if (p.paths.length) return h("div", { class: "stack" }, h("span", {}, state("good", p.paths[0].tcp ? "Direct, over TCP" : "Direct"), more), h("code", { class: "soft" }, p.paths[0].address));
-  return p.relayed ? h("span", {}, state("wait", "Through a heart"), more) : state("off", "No path yet");
+  if (!p.online) return live("off", "Not reachable now");
+  if (p.paths.length) return h("div", { class: "stack" }, h("span", {}, live("good", p.paths[0].tcp ? "Direct, over TCP" : "Direct"), more), h("code", { class: "soft" }, p.paths[0].address));
+  return p.relayed ? h("span", {}, live("wait", "Through a heart"), more) : live("off", "No path yet");
 }
 
 const table = (label, head, rows, kind) => h("table", { role: "table", "aria-label": label, class: kind },
@@ -788,18 +864,18 @@ function networkId(text, at) {
   throw wrong("This is not a network ID. They have digits and small letters, but no i, l, o or u.", at);
 }
 
-const labelOf = n => n.name ? named(n.name) : "Network without a name yet";
-const nameOf = n => n.name ? clean(n.name) : n.id;
+const labelOf = n => seen(n.name) ? named(n.name) : n.name ? n.id : "Network without a name yet";
+const nameOf = n => seen(n.name) ? clean(n.name) : n.id;
 
 function networkState(n) {
   switch (n.status) {
-    case "OK": return n.portError ? state("wait", "Connected, with a problem") : state("good", "Connected");
-    case "AUTHORIZATION_PENDING": return state("wait", "Waiting for approval");
-    case "ACCESS_DENIED": return state("bad", "Refused");
-    case "REQUESTING_CONFIGURATION": return state("wait", "Looking for the network");
-    case "PORT_STARTING": return state("wait", "Setting up the interface");
-    case "PORT_ERROR": return state("bad", "No interface");
-    default: return state("off", clean(n.status));
+    case "OK": return n.portError ? live("wait", "Connected, with a problem") : live("good", "Connected");
+    case "AUTHORIZATION_PENDING": return live("wait", "Waiting for approval");
+    case "ACCESS_DENIED": return live("bad", "Refused");
+    case "REQUESTING_CONFIGURATION": return live("wait", "Looking for the network");
+    case "PORT_STARTING": return live("wait", "Setting up the interface");
+    case "PORT_ERROR": return live("bad", "No interface");
+    default: return live("off", clean(n.status));
   }
 }
 
@@ -834,7 +910,8 @@ function permissions(n) {
 }
 
 function joinedItem(n) {
-  const leave = `leave-${n.id}`;
+  const leave = `leave-${n.id}`, [press, asks] = careful(leave, "Leave", `This machine loses its connection to ${nameOf(n)}. To come back you need the network ID.`, "Leave the network", "Leaving…",
+    () => run(leave, () => ask("DELETE", `/network/${n.id}`), `Left ${nameOf(n)}.`, [], "join-id"), nameOf(n));
   return h("li", { key: n.id },
     h("div", { class: "row apart" }, h("div", { class: "stack" }, h("h2", { class: "name" }, labelOf(n)), networkState(n))),
     networkHelp(n),
@@ -845,8 +922,7 @@ function joinedItem(n) {
       n.members > 0 && fact("Members", String(n.members)),
       n.routes.length > 0 && fact("Routes used", h("div", { class: "stack" }, n.routes.map(r => h("span", {}, code(r.target), r.via ? [" through ", code(r.via)] : " on the network"))))),
     mayChange() && permissions(n),
-    mayChange() && h("div", { class: "row" }, careful(leave, "Leave", `This machine loses its connection to ${nameOf(n)}. To come back you need the network ID.`, "Leave the network", "Leaving…",
-      () => run(leave, () => ask("DELETE", `/network/${n.id}`), `Left ${nameOf(n)}.`, [], "join-id"), nameOf(n))));
+    mayChange() && [h("div", { class: "row" }, press), asks]);
 }
 
 function networksView() {
@@ -917,7 +993,7 @@ function createForm() {
     h("div", { class: "fields" },
       field("new", "new-name", "Name", { example: "home", hint: "Members see it." }),
       field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." }),
-      modern() && field("new", "new-about", "Description", { hint: "Only you see it. You can leave it empty." })),
+      modern() && field("new", "new-about", "Description", { lines: true, hint: "Only you see it. You can leave it empty." })),
     clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
     full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, CONSOLE ? "Put the controller on it too" : "Put this machine on it too")),
     submit("new", "Make the network", "Making it…"));
@@ -931,7 +1007,7 @@ function hostedView() {
       h("p", { class: "soft" }, CONSOLE ? "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out." : "This machine decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
     hosted.length > 10 && h("div", { class: "fields" }, field("find", "find-net", "Find a network", { hint: `${list.length} of ${hosted.length} match.` })),
     list.length > 0 && h("div", { key: "nets", class: "sized" }, table(hostedName(), ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
-      cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500)))),
+      cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500, true)))),
       cell("Network ID", copied(n.id, "network ID")), cell("Range", code(n.subnet), sharing(n.subnet, n.id).length > 0 && h("p", { class: "clash" }, "Overlaps with another")),
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
       cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
@@ -944,7 +1020,7 @@ function hostedView() {
 // ---- The members of a network ----
 
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-const whoIs = m => m.name ? clean(m.name) : m.address;
+const whoIs = m => seen(m.name) ? clean(m.name) : m.address;
 const isWaiting = m => !m.authorized && !m.ignored && !m.ipAssignments.length;
 const isAway = m => !m.authorized && !isWaiting(m);
 
@@ -952,6 +1028,7 @@ const isAway = m => !m.authorized && !isWaiting(m);
 function howIs(m) {
   const p = peerAt.get(m.address), up = p && p.online, last = Math.max(m.lastSeen || 0, (p && p.lastReceive) || 0);
   const at = (up && p.paths.length && p.paths[0].address) || m.physicalAddress || "";
+  if (problem) return { kind: "off", word: m.expected ? "Not here yet" : "Not known now", more: "", at, rank: m.address === status.address ? 3e15 : up || m.online ? 2e15 : last };
   if (m.address === status.address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
   if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
@@ -960,8 +1037,9 @@ function howIs(m) {
   return { kind: "off", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
 }
 
-/** A value that becomes a field where it stands. Enter saves it, and so does leaving the field. Escape puts it back. */
-function inPlace(id, what, saved, shown, o, save) {
+/** A value that becomes a field where it stands. Enter saves it, and so does leaving the field. Escape puts it back. `now`
+ * asks the node for the value of this moment. */
+function inPlace(id, what, saved, shown, o, now, save) {
   const e = errors.get(id);
   if (!cells.has(id)) return h("button", {
     key: "show", id: `${id}-show`, type: "button", class: o.mono ? "place mono" : "place", "aria-label": `${shown || o.none}, change ${what}`,
@@ -973,27 +1051,36 @@ function inPlace(id, what, saved, shown, o, save) {
     if (busy.has(id)) return;
     if (want === saved) { end(byKey); return; }
     // Who left the field is somewhere else by now, and stays there.
-    run(id, async () => { await save(want); cells.delete(id); }, "Saved.", [id], byKey ? `${id}-show` : null);
+    run(id, async () => {
+      const at = await now();
+      if (began.has(id) && ![began.get(id), want].includes(at)) throw wrong(`Somebody else has changed it to “${clean(at) || "nothing"}”. Yours is not saved.`, `${id}-take`);
+      if (at !== want) await save(want);
+      cells.delete(id);
+    }, "Saved.", [id], byKey ? `${id}-show` : null);
   };
-  return h("div", { key: "field", class: "stack" },
-    h("label", { for: id, class: "unseen" }, sentence(what).slice(0, -1)),
+  leaving.set(id, () => send(false)); labels.set(id, sentence(what).slice(0, -1));
+  const newer = overtaken(saved, [{ id, of: x => x }]).length > 0;
+  return h("div", { key: "field", class: "stack", id: `${id}-place` },
+    h("label", { for: id, class: "unseen" }, labels.get(id)),
     h("input", {
       id, type: "text", class: o.mono ? "place mono" : "place", value: typed(id, saved), autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-busy": busy.has(id) ? "true" : undefined,
       "aria-describedby": e && `${id}-error`, "aria-invalid": e ? "true" : undefined, oninput: keep(id, saved),
       onkeydown: k => { if (k.key === "Enter" && !k.isComposing) { k.preventDefault(); send(true); } else if (k.key === "Escape") { k.preventDefault(); end(true); } },
       // Another window or our own drawing can take the focus too.
-      onblur: () => { if (!drawing && document.hasFocus() && cells.has(id)) send(false); },
-    }), errorLine(id));
+      onblur: k => { if (!drawing && document.hasFocus() && cells.has(id) && !document.getElementById(`${id}-place`)?.contains(k.relatedTarget)) send(false); },
+    }), newer && !e && h("p", { class: "hint", role: "status" }, "Somebody else has changed it to “", h("bdi", {}, clean(saved) || "nothing"), "”. Yours is not saved."), errorLine(id),
+    newer && h("div", { class: "row" }, button("Take the new one", () => end(true), { id: `${id}-take`, class: "small" }), button("Replace it", () => { began.set(id, saved); send(true); }, { id: `${id}-mine`, class: "small" })));
 }
 
 function waitingPart(n, list) {
-  const wait = list.filter(isWaiting).sort((a, b) => b.creationTime - a.creationTime);
+  // Who asks last comes last, or anybody who knows the ID could move the rows under a pointer.
+  const wait = list.filter(isWaiting).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)), whole = `waiting-all-${n.id}`, shown = open.has(whole) ? wait : wait.slice(0, 100);
   if (!wait.length) return n.private && h("section", { key: "wait" }, h("h2", { id: "waiting", tabindex: "-1" }, "Nobody is waiting"),
     h("p", { class: "soft" }, mayChange() ? "When a machine joins with the ID above, it appears here until you let it in." : "When a machine joins with the ID above, it appears here until an admin lets it in."));
   const row = m => {
     const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
     return h("tr", { key: m.address, role: "row" },
-      cell("", h("span", { class: "stack" }, m.name && named(m.name), code(m.address), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
+      cell("", h("span", { class: "stack" }, seen(m.name) && named(m.name), code(m.address), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
         button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => ask("POST", path, { authorized: true }),
           x => `Let ${m.address} in as ${x.ipAssignments[0]}. You can name it below.`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
@@ -1004,14 +1091,19 @@ function waitingPart(n, list) {
   return h("section", { key: "wait" },
     h("div", { class: "head" }, h("h2", { id: "waiting", tabindex: "-1" }, wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`),
       h("p", { class: "soft" }, "Anyone who has the ID can ask. Compare the address with the one that the machine itself shows.")),
-    table("Machines that wait for approval", ["Address", "Asked", ...mayChange() ? [""] : []], wait.slice(0, 100).map(row)),
-    wait.length > 100 && h("p", { class: "soft" }, `These are the last 100 of ${wait.length} to ask.`));
+    table("Machines that wait for approval", ["Address", "Asked", ...mayChange() ? [""] : []], shown.map(row)),
+    wait.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first 100 of ${wait.length} to ask.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })));
 }
 
 /** What is known of a member and what can be done with it, in a row of its own below it. */
 function moreRow(n, m, how) {
   const id = `more-${m.address}`, note = `note-${m.address}`, noteForm = `notes-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`, who = whoIs(m), path = memberPath(n.id, m.address);
-  const p = peerAt.get(m.address);
+  const p = peerAt.get(m.address), fields = [{ id: note, label: "Private note", of: x => x.description }];
+  const saveNote = () => run(noteForm, () => sendOver(noteForm, () => ask("GET", path), learnMember(n.id), fields, () => ask("POST", path, { description: typed(note, m.description).trim() })), "The note is saved.", [note]);
+  const [outButton, outAsks] = m.expected ? [] : careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
+    () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who);
+  const [forgetButton, forgetAsks] = careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
+    () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who);
   return h("tr", { key: id, class: "edit", role: "row" }, h("td", { colspan: "6", role: "cell" },
     h("dl", { class: "facts" },
       fact("Address", copied(m.address, "address")),
@@ -1022,30 +1114,26 @@ function moreRow(n, m, how) {
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
-      !mayChange() && m.description && fact("Note", clean(m.description, 500))),
+      !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
     mayChange() && [
-      "description" in m && form(noteForm, () => run(noteForm, () => ask("POST", path, { description: typed(note, m.description).trim() }), "The note is saved.", [note]),
-        h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, wide: true, hint: "Only people who control the network see it." })), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
+      "description" in m && form(noteForm, saveNote,
+        h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, lines: true, wide: true, hint: "Only people who control the network see it." })), meanwhile(noteForm, m, fields, saveNote), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
-      h("div", { class: "row" },
-        !m.expected && careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
-          () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who),
-        careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
-          () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who))]));
+      h("div", { class: "row" }, outButton, forgetButton), outAsks, forgetAsks]));
 }
 
 function memberRows(n, m) {
   const more = `more-${m.address}`, name = `name-${m.address}`, ip = `ip-${m.address}`, how = howIs(m), who = whoIs(m), edits = mayChange(), shown = open.has(more);
   const make = () => {
     const toggle = () => { if (open.has(more)) open.delete(more); else open.add(more); asking = ""; draw(); };
-    const save = change => ask("POST", memberPath(n.id, m.address), change), v4 = m.ipAssignments[0] || "";
+    const path = memberPath(n.id, m.address), save = change => ask("POST", path, change), now = of => async () => { const x = await ask("GET", path); learnMember(n.id)(x); return of(x); }, v4 = m.ipAssignments[0] || "";
     return h("tr", { key: m.address, role: "row", class: shown ? "shown" : undefined },
       h("td", { role: "cell", class: "m-name" },
-        edits ? inPlace(name, m.name ? "the name" : `the name of ${m.address}`, m.name, m.name && clean(m.name), { none: "No name" }, x => save({ name: x }))
-          : m.name ? named(m.name) : h("span", { class: "soft" }, "No name"),
-        m.description && h("p", { class: "note soft" }, clean(m.description, 500))),
+        edits ? inPlace(name, seen(m.name) ? "the name" : `the name of ${m.address}`, m.name, seen(m.name) && clean(m.name), { none: "No name" }, now(x => x.name), x => save({ name: x }))
+          : seen(m.name) ? named(m.name) : h("span", { class: "soft" }, "No name"),
+        m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
       h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address)),
-      h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
+      h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
       h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
       h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
       h("td", { role: "cell", class: "act" }, h("button", { key: "more", id: more, type: "button", class: "small", "aria-expanded": shown ? "true" : "false", "aria-label": `More about ${who}`, onclick: toggle }, shown ? "Less" : "More")));
@@ -1111,17 +1199,17 @@ function awayPart(n, list) {
   if (!away.length) return null;
   const row = m => {
     const back = `back-${m.address}`, forget = `forget-${m.address}`, path = memberPath(n.id, m.address), who = whoIs(m);
-    return h("tr", { key: m.address, role: "row" }, cell("", h("div", { class: "stack" }, m.name && named(m.name), h("code", { class: m.name ? "soft" : undefined }, m.address), m.description && h("p", { class: "note soft" }, clean(m.description, 500)))),
+    const [press, asks] = careful(forget, "Forget", `${who} loses its name and address here. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
+      () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who), below = mayChange() && belowRow(m.address, 4, asks, errorLine(back));
+    return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address), m.description && h("p", { class: "note soft" }, clean(m.description, 500, true)))),
       cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
         button(m.ignored ? "Let in" : "Let back in", () => run(back, () => ask("POST", path, { authorized: true, ...m.ignored && { ignored: false } }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
-        m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who }),
-        careful(forget, "Forget", `${who} loses its name and address here. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
-          () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who)), errorLine(back)));
+        m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who }), press))), below];
   };
   return h("section", { key: "away" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },
     h("summary", {}, `Put out and ignored (${away.length})`),
-    open.has(id) && table("Put out and ignored", ["Machine", "State", "Last seen", ...mayChange() ? [""] : []], away.slice(0, SOME).map(row)),
+    open.has(id) && table("Put out and ignored", ["Machine", "State", "Last seen", ...mayChange() ? [""] : []], away.slice(0, SOME).flatMap(row).filter(Boolean)),
     open.has(id) && away.length > SOME && h("p", { class: "soft" }, `These are the first ${SOME} of ${away.length}.`)));
 }
 
@@ -1143,8 +1231,22 @@ function graftStep(sudo) {
   if (ways === null) return h("p", {}, modern() ? "Asking the node how…" : "The node is too old to say how. Graft the new machine to the same artery as this controller.");
   const good = ways.filter(w => ADDRESS.test(w.id)).map(w => ({ id: w.id, seed: w.seeds.find(isSeed) })).filter(w => w.seed);
   if (!good.length) return h("div", { class: "notice" }, h("p", {}, h("strong", {}, "This controller is on no artery, so there is nothing to give the new machine here. "),
-    "It has to know a heart that the controller knows too. Without one the two never find each other. To make an artery, run ", h("code", {}, "vein artery init"), " on a machine with a public address, and graft the controller to it."));
+    "It has to know a heart that the controller knows too. Without one the two never find each other."), arterySteps());
   return good.map((w, i) => h("div", { key: w.id, class: "stack" }, i > 0 && h("p", { class: "soft" }, "Or this one. One of them is enough."), command(`copy-graft-${w.id}`, `${sudo}vein graft ${w.id} ${w.seed}`)));
+}
+
+/** How to make an artery. It is done on the command line, because its key belongs into a safe place and not into a browser. */
+function arterySteps() {
+  const step = (text, line, hint, id) => h("li", {}, h("p", {}, text), id ? command(id, line) : h("pre", { tabindex: "0", "aria-label": "Command" }, line), hint && h("p", { class: "hint" }, hint));
+  return h("details", { key: "artery", class: "stack", open: open.has("artery"), ontoggle: e => { if (e.target.open) open.add("artery"); else open.delete("artery"); } }, h("summary", {}, "How to make an artery"),
+    h("p", {}, `Do this on a Linux server with a public address and Vein on it, with port ${status.port} open for UDP and TCP. ${CONSOLE ? "The controller" : "This machine"} can be that server.`),
+    h("ol", { class: "steps" },
+      step("Make the artery. Put the public address of the server here.", `sudo vein artery init PUBLIC-ADDRESS:${status.port}`, ["It writes ", h("code", {}, "artery.json"), ", the only key that can change the artery. Copy that file to a safe place and delete it here when you are done."]),
+      step("Sign it. This prints the ID of the artery, and the command for all other machines.", "sudo vein artery sign artery.json", null, "copy-artery-sign"),
+      step("Put the signed file where the server looks for it.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move"),
+      step("Let the server use it, with the ID that you got.", "sudo vein graft ID"),
+      step(`If ${CONSOLE ? "the controller" : "this machine"} is not that server, graft it too, with the command that signing printed.`, `sudo vein graft ID KEY@PUBLIC-ADDRESS:${status.port}`, "This page goes on by itself after that.")),
+    h("p", { class: "hint" }, "If Vein runs in a container there, first open a shell in it with ", h("code", {}, "docker compose exec -w /var/lib/vein node bash"), ", and leave out sudo. Then artery.json is on the volume, until you have copied it."));
 }
 
 const greeted = new Set();
@@ -1182,25 +1284,39 @@ function addButton(n) {
 
 function aboutPart(n) {
   const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
-  const who = (value, label, hint) => tick(`${value ? "ask" : "free"}-${n.id}`, label, hint, n.private === value, () => ask("POST", path, { private: value }), () => value ? "New machines now wait for approval." : "Anyone with the ID now gets in.", "radio", `access-${n.id}`);
+  const free = `free-${n.id}`, wait = n.waitingMembers, came = cameIn.get(n.id);
+  const who = (value, label, hint) => tick(value ? `ask-${n.id}` : free, label, hint, (n.private && asking !== free) === value, () => n.private || ask("POST", path, { private: true }),
+    () => n.private ? "Nothing has changed." : opened.has(n.id) || cameIn.has(n.id) ? "New machines now wait for approval." : "New machines now wait for approval. Who came in before stays a member.", { group: `access-${n.id}`, ask: !value });
+  const openUp = () => run(free, async () => {
+    const before = await ask("GET", `${path}/member`);
+    await ask("POST", path, { private: false });
+    opened.set(n.id, new Set(before.filter(m => m.authorized).map(m => m.address))); cameIn.delete(n.id);
+  }, "Anyone with the ID now gets in.", [], free);
   if (!mayChange()) return h("section", { key: "access", class: "rail" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
     fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
+  const fields = [{ id: title, label: "Name of the network", of: x => x.name }, { id: about, label: "Description", of: x => x.description || "" }, { id: mtu, label: "MTU", of: x => String(x.mtu) }];
+  const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
+    const name = typed(title, now.name).trim(), change = {}, size = typed(mtu, String(now.mtu)).trim(), text = typed(about, now.description || "").trim();
+    if (!name) throw wrong("Give the network a name.", title);
+    if (name !== now.name) change.name = name;
+    if ("description" in now && text !== now.description) change.description = text;
+    if (size !== String(now.mtu)) { if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu); change.mtu = Number(size); }
+    if (Object.keys(change).length) await ask("POST", path, change);
+  }), "Saved.", [title, about, mtu]);
   return h("section", { key: "access", class: "rail" }, h("h2", {}, "Access and name"),
-    form(id, () => run(id, async () => {
-      const name = typed(title, n.name).trim(), change = {}, size = typed(mtu, String(n.mtu)).trim(), text = typed(about, n.description || "").trim();
-      if (!name) throw wrong("Give the network a name.", title);
-      if (name !== n.name) change.name = name;
-      if ("description" in n && text !== n.description) change.description = text;
-      if (size !== String(n.mtu)) { if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu); change.mtu = Number(size); }
-      if (Object.keys(change).length) await ask("POST", path, change);
-    }, "Saved.", [title, about, mtu]),
+    form(id, save,
       h("div", { class: "fields" }, field(id, title, "Name of the network", { saved: n.name, hint: "Members see it." }),
-        modern() && field(id, about, "Description", { saved: n.description, wide: true, hint: "Only people who control the network see it." }),
+        modern() && field(id, about, "Description", { saved: n.description, lines: true, wide: true, hint: "Only people who control the network see it." }),
         modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "In bytes." })),
+      meanwhile(id, n, fields, save),
       submit(id, "Save", "Saving…", drafts.has(title) || drafts.has(about) || drafts.has(mtu))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
-      who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out.")),
+      who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out."),
+      asking === free && question(free, "Anyone with the network ID", `${wait ? `${plural(wait, "machine waits", "machines wait")} for approval now, and ${wait === 1 ? "gets" : "get"} in at once, like` : "Nobody waits for approval now. At once this lets in"} every machine that has the ID. Whoever came in stays a member when you switch back.`, "Open the network", "Opening it…", openUp),
+      came && h("div", { key: "came", class: "notice", role: "status" }, h("p", {}, h("strong", {}, `${plural(came.length, "machine", "machines")} became ${came.length === 1 ? "a member" : "members"} while the network was open: `),
+        came.slice(0, 20).map((a, i) => { const m = members.get(n.id)?.list.find(x => x.address === a); return [i > 0 && ", ", m && seen(m.name) ? [named(m.name), " ", code(a)] : code(a)]; }), came.length > 20 && ` and ${came.length - 20} more`, ". Each stays in until you put it out."),
+        h("div", { class: "row" }, button("Close", () => { cameIn.delete(n.id); focusNext = `ask-${n.id}`; draw(); }, { id: `came-${n.id}`, about: "this notice" })))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Broadcasts"),
       tick(`broadcast-${n.id}`, "Pass broadcasts to all members", "Some programs find each other with them, such as games and printers. Without them there is less traffic. Finding addresses with ARP always works.",
         n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")));
@@ -1209,33 +1325,38 @@ function aboutPart(n) {
 function routesPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `route-${n.id}`, to = `to-${n.id}`, via = `via-${n.id}`;
   if (!mayChange() && !n.routes.length) return null;
+  // The list as it is at this moment, because somebody else may have added a route too.
+  const change = f => ask("GET", path).then(now => ask("POST", path, { routes: f(now.routes) }));
   return h("section", { key: "routes", class: "rail" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
       h("p", { class: "soft" }, "A route tells members which one of them leads to other addresses, such as the LAN of an office. Each member decides what it takes: public ranges and 0.0.0.0/0 only where its user allows them.")),
     n.routes.length > 0 && table("Routes", ["To", "Through", ...mayChange() ? [""] : []], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? [code(r.via), memberAt(list, r.via)] : "The network itself"),
-      mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => ask("POST", path, { routes: n.routes.filter(x => x !== r) }), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
+      mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => change(list => list.filter(x => x.target !== r.target)), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
     mayChange() && form(id, () => run(id, async () => {
       const target = typed(to).trim(), through = typed(via).trim();
       if (!target) throw wrong("Type the range that the route leads to, such as 192.168.50.0/24.", to);
-      await ask("POST", path, { routes: [...n.routes, { target, via: through || null }] });
+      await change(list => [...list, { target, via: through || null }]);
     }, "Members get the new route now.", [to, via], to),
       h("div", { class: "fields" }, field(id, to, "To", { mono: true, example: "192.168.50.0/24", hint: "A range of addresses." }),
         field(id, via, "Through", { mono: true, list: `ips-${n.id}`, hint: "The IPv4 address of the member that leads there." })),
       h("datalist", { id: `ips-${n.id}` }, list.filter(m => m.authorized && m.ipAssignments.length).slice(0, 200).map(m => h("option", { value: m.ipAssignments[0] }, clean(m.name)))),
       submit(id, "Add route", "Adding…", drafts.has(to))));
 }
-const memberAt = (list, ip) => { const m = list.find(x => x.ipAssignments[0] === ip); return m && m.name ? h("span", { class: "soft" }, " ", named(m.name)) : null; };
+const memberAt = (list, ip) => { const m = list.find(x => x.ipAssignments[0] === ip); return m && seen(m.name) ? h("span", { class: "soft" }, " ", named(m.name)) : null; };
 
 function dnsPart(n) {
   const path = `/controller/network/${n.id}`, id = `dns-${n.id}`, domain = `domain-${n.id}`, servers = `servers-${n.id}`, off = `dnsoff-${n.id}`;
   if (!mayChange()) return n.dns.domain && h("section", { key: "dns", class: "rail" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", code(n.dns.servers.join(", ")))));
+  const fields = [{ id: domain, label: "Domain", of: x => x.dns.domain }, { id: servers, label: "Name servers", of: x => x.dns.servers.join(", ") }];
+  const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
+    const d = typed(domain, now.dns.domain).trim(), s = typed(servers, now.dns.servers.join(", ")).split(/[\s,]+/).filter(Boolean);
+    if (!d) throw wrong("Type the domain, such as lab.example.", domain);
+    if (!s.length) throw wrong("Type the address of a name server, such as that of a member that runs one.", servers);
+    await ask("POST", path, { dns: { domain: d, servers: s } });
+  }), "Members use these name servers now, where it is allowed.", [domain, servers]);
   return h("section", { key: "dns", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "Members that allow it ask these name servers for everything under the domain, and nothing else.")),
-    form(id, () => run(id, async () => {
-      const d = typed(domain, n.dns.domain).trim(), s = typed(servers, n.dns.servers.join(", ")).split(/[\s,]+/).filter(Boolean);
-      if (!d) throw wrong("Type the domain, such as lab.example.", domain);
-      if (!s.length) throw wrong("Type the address of a name server, such as that of a member that runs one.", servers);
-      await ask("POST", path, { dns: { domain: d, servers: s } });
-    }, "Members use these name servers now, where it is allowed.", [domain, servers]),
+    form(id, save,
       h("div", { class: "fields" }, field(id, domain, "Domain", { mono: true, saved: n.dns.domain, example: "lab.example" }), field(id, servers, "Name servers", { mono: true, saved: n.dns.servers.join(", "), hint: "1 to 4 IP addresses, with commas between them." })),
+      meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save names", "Saving…", drafts.has(domain) || drafts.has(servers)),
         n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no name servers now.", [domain, servers]), { id: off, about: "names" }))));
 }
@@ -1253,7 +1374,9 @@ function rulesPart(n) {
   const path = `/controller/network/${n.id}`, id = `rules-${n.id}`, box = `text-${n.id}`, saved = n.rules.join("\n"), text = typed(box, saved);
   const count = text.split("\n").length, bad = errors.get(id), line = bad && bad.line && bad.line <= count ? bad.line : 0;
   if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules", class: "rail" }, h("h2", {}, "Rules"), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
-  const save = () => run(id, () => ask("POST", path, { rules: text.split("\n") }), r => r.rules.length ? `${plural(r.rules.length, "rule is", "rules are")} in force.` : "No rules: everything passes.", [box]).then(() => {
+  const fields = [{ id: box, label: "Rules", of: x => x.rules.join("\n") }];
+  labels.set(box, "Rules");
+  const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, now => ask("POST", path, { rules: typed(box, now.rules.join("\n")).split("\n") })), r => r.rules.length ? `${plural(r.rules.length, "rule is", "rules are")} in force.` : "No rules: everything passes.", [box]).then(() => {
     const e = errors.get(id), area = document.getElementById(box);
     if (!e || !e.line || !area) return;
     const lines = area.value.split("\n"), from = lines.slice(0, e.line - 1).join("\n").length + (e.line > 1 ? 1 : 0);
@@ -1268,6 +1391,7 @@ function rulesPart(n) {
         h("div", { class: "paper" }, line > 0 && h("div", { key: "stripe", class: "stripe", "data-line": String(line) }),
           h("textarea", { key: "text", id: box, rows: String(Math.max(count, 5)), wrap: "off", spellcheck: "false", autocapitalize: "off", autocomplete: "off", value: text, placeholder: "drop tcp dport 23",
             "aria-invalid": bad ? "true" : undefined, "aria-describedby": bad ? `${id}-error` : undefined, oninput: e => { errors.delete(id); keep(box, saved)(e); } }))),
+      meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save rules", "Saving…", drafts.has(box)), drafts.has(box) && button("Undo changes", () => { drafts.delete(box); errors.delete(id); focusNext = box; draw(); }), h("span", { class: "hint" }, "Comments are not kept."))),
     h("details", { open: open.has("grammar"), ontoggle: e => { if (e.target.open) open.add("grammar"); else open.delete("grammar"); } }, h("summary", {}, "How to write rules"),
       h("div", { class: "stack" }, h("pre", { tabindex: "0", "aria-label": "An example" }, RULES), h("p", {}, "All words that a rule may have, in this order. ", h("code", {}, "syn"), " fits the first packet of a TCP connection."), h("pre", { tabindex: "0", "aria-label": "The grammar" }, GRAMMAR))));
@@ -1275,18 +1399,19 @@ function rulesPart(n) {
 
 /** Deleting is for good, so it takes the name of the network and not only a second click. */
 function deletePart(n) {
-  const id = `delete-${n.id}`, sure = `sure-${n.id}`, stop = () => { asking = ""; drafts.delete(sure); errors.delete(id); focusNext = id; draw(); };
+  // A name that nobody can see is not one to type.
+  const id = `delete-${n.id}`, sure = `sure-${n.id}`, byName = Boolean(seen(n.name)), stop = () => { asking = ""; drafts.delete(sure); errors.delete(id); focusNext = id; draw(); };
   return h("section", { key: "end", class: "rail" }, h("h2", {}, "Delete the network"),
     asking !== id ? h("div", { class: "row" }, button("Delete this network", () => { asking = id; errors.delete(id); focusNext = sure; draw(); }, { id }))
       : h("div", { class: "ask", role: "group", "aria-label": "Delete this network", onkeydown: e => { if (e.key === "Escape") stop(); } },
         form(id, () => run(id, async () => {
           const said = typed(sure).trim();
-          if (said !== n.name.trim() && said !== clean(n.name).trim()) throw wrong(said ? "That is not the name of this network." : "Type the name of this network first.", sure);
+          if (byName ? said !== n.name.trim() && said !== clean(n.name).trim() : tidy(said) !== n.id) throw wrong(`${said ? "That is not" : "Type"} the ${byName ? "name" : "ID"} of this network${said ? "" : " first"}.`, sure);
           await ask("DELETE", `/controller/network/${n.id}`);
           await go("#hosted");
         }, `${nameOf(n)} is deleted.`, [sure], "title"),
           h("p", {}, "Nobody can be let into it or put out of it any more, and it does not come back. Members keep the last settings they got until they leave."),
-          h("div", { class: "fields" }, field(id, sure, "Name of the network to delete", { hint: ["Type ", h("strong", {}, named(n.name)), " to go on."] })),
+          h("div", { class: "fields" }, field(id, sure, `${byName ? "Name" : "ID"} of the network to delete`, { hint: ["Type ", h("strong", {}, labelOf(n)), " to go on."] })),
           h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Deleting…" : "Delete it for good"), button("Cancel", stop, { id: `${id}-no` })))));
 }
 
@@ -1299,9 +1424,9 @@ function networkView(id) {
   // Before the button that says whether it is open.
   const adding = addPart(n, list);
   return [
-    h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft" }, clean(n.description, 500))),
+    h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft lines" }, clean(n.description, 500, true))),
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
-      glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list ? `, ${on} online` : ""}`))),
+      glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`))),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
     adding,
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, "Asking for the members…"),
@@ -1317,7 +1442,7 @@ function peersView() {
   const hearts = peers.filter(p => p.role !== "NODE"), others = peers.filter(p => p.member || p.role === "NODE").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
   // A machine can be both, and is then in both lists.
   const rows = (list, asHeart) => list.slice(0, 300).map((p, i) => h("tr", { key: p.address || `new-${i}`, role: "row" },
-    cell("", h("div", { class: "stack" }, p.name && named(p.name), asHeart || !p.member ? h("span", {}, ROLES[p.role]) : !p.name && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
+    cell("", h("div", { class: "stack" }, seen(p.name) && named(p.name), asHeart || !p.member ? h("span", {}, ROLES[p.role]) : !seen(p.name) && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
     cell("IPv4 address", p.ipAssignments.length ? p.ipAssignments.map(a => h("div", {}, code(a))) : "–"), cell("Path", pathOf(p)), cell("Round trip", h("span", { class: "num" }, p.online ? delay(p) : "–")),
     cell("Traffic", h("span", { class: "num" }, `${amount(p.rxBytes)} in, ${amount(p.txBytes)} out`))));
   const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
@@ -1347,16 +1472,16 @@ function arteriesView() {
         field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its hearts, as KEY@HOST:PORT. If this machine has a heart already, the address of the artery's heart is enough. Leave it empty if you put the file into arteries.d." })),
       submit("graft", "Graft", "Asking…")),
     arteries.length ? h("section", {}, h("h2", { class: "unseen" }, "Arteries of this machine"), h("ul", { class: "items" }, arteries.map(m => {
-      const id = `sever-${m.id}`;
-      return h("li", { key: m.id }, h("div", { class: "stack" }, h("h2", {}, "Artery ", code(m.id)), m.waiting ? state("wait", "Has not arrived yet") : state("good", "In use")),
+      const id = `sever-${m.id}`, [press, asks] = careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`);
+      return h("li", { key: m.id }, h("div", { class: "stack" }, h("h2", {}, "Artery ", code(m.id)), m.waiting ? live("wait", "Has not arrived yet") : live("good", "In use")),
         m.waiting && h("p", { class: "notice" }, m.seed ? ["Asking ", code(m.seed), " for it. Check that this machine is on, that UDP reaches it, and that it is grafted to the artery itself."] : "Nobody has been named to get it from. Name one of its hearts above."),
         m.hearts.length > 0 && table(`Hearts of artery ${m.id}`, ["Heart", "Where", "Answers"], m.hearts.map(r => {
           const p = peers.find(x => x.address === r.address);
           return h("tr", { key: r.address, role: "row" }, cell("", code(r.address)), cell("Where", r.stableEndpoints.map(e => h("div", {}, code(e)))),
-            cell("Answers", r.address === status.address ? HERE : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
+            cell("Answers", problem ? "Not known now" : r.address === status.address ? HERE : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
         })),
-        mayChange() && h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`)));
-    }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs hearts for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
+        mayChange() && [h("div", { class: "row" }, press), asks]);
+    }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs hearts for you, they give you an ID and a place to get the artery from. You can also make one of your own."), arterySteps()),
   ];
 }
 
@@ -1376,7 +1501,7 @@ function machineView() {
       fact("Version", status.version)),
   ];
 }
-const online = () => status.online ? state("good", status.isHeart ? "Online, serves as a heart" : "Online") : status.hearts ? state("bad", "Offline: no heart answers") : state("wait", "Has no heart");
+const online = () => problem ? state("off", "No answer") : status.online ? state("good", status.isHeart ? "Online, serves as a heart" : "Online") : status.hearts ? state("bad", "Offline: no heart answers") : state("wait", "Has no heart");
 
 // ---- Who may use the console ----
 
@@ -1384,6 +1509,12 @@ const online = () => status.online ? state("good", status.isHeart ? "Online, ser
 function enter(s) {
   // Somebody else does not get to see what the one before was typing.
   if (session && session.user !== s.user) forgetAll();
+  else if (session && session.role === "admin" && s.role !== "admin") {
+    const lost = unsaved();
+    demoted = lost.map(id => ({ what: fullLabel(id), text: drafts.get(id) }));
+    for (const id of lost) drafts.delete(id);
+    cells.clear(); asking = "";
+  } else if (s.role === "admin" && demoted && !demoted.length) demoted = null;
   session = s; sessionAt = performance.now(); loginSays = "";
   if (problem === "login") problem = "";
   if (!onLoginPath()) return;
@@ -1391,9 +1522,17 @@ function enter(s) {
   if (to) location.replace(to); else history.replaceState(null, "", `./${location.hash}`);
 }
 
+/** What a field is called, and whose it is. */
+function fullLabel(id) {
+  const label = labels.get(id) || "Text", n = hosted.find(x => id.endsWith(x.id));
+  if (n) return `${label}, ${nameOf(n)}`;
+  const m = [...members.values()].flatMap(x => x.list).find(x => id.endsWith(x.address));
+  return m && !label.includes(whoIs(m)) ? `${label}, ${whoIs(m)}` : label;
+}
+
 function forgetAll() {
-  status = null; users = null; networks = []; peers = []; arteries = []; hosted = []; peerAt = new Map(); ways = null; asking = "";
-  for (const x of [members, drafts, errors, open, cells, made, greeted]) x.clear();
+  status = null; users = null; networks = []; peers = []; arteries = []; hosted = []; peerAt = new Map(); ways = null; asking = ""; demoted = null;
+  for (const x of [members, drafts, began, labels, turned, leaving, opened, cameIn, errors, open, cells, made, greeted]) x.clear();
   peersAt = waysAt = usersAt = -Infinity;
 }
 
@@ -1402,10 +1541,12 @@ const onLoginPath = () => /\/login$/.test(location.pathname);
 /** Where the login was asked for, if that is a place on this site. Anybody can put anything into a link. */
 function wayBack() {
   const to = new URLSearchParams(location.search).get("to");
-  // The console sends people here from its front, which is a page of their own or leads back to this one.
+  // Somebody opened the login itself.
   if (to === null) return location.hash ? "" : new URL("../", location.href).href;
   if (!/^\/(?![/\\])[\x21-\x7e]*$/.test(to)) return "";
   const at = new URL(to, location.origin);
+  // The browser keeps what follows the # to itself when it is sent here.
+  if (!at.hash) at.hash = location.hash;
   // As a whole address, because a path may start with two slashes once its dots are worked out.
   return at.origin === location.origin && !/\/login$/.test(at.pathname) ? at.href : "";
 }
@@ -1479,6 +1620,7 @@ function loginView() {
 }
 
 async function signOut() {
+  asking = "";
   try { await askConsole("POST", "logout"); } catch (e) { if (!(e instanceof Stranger)) { say("The console did not answer, so you are still signed in."); return; } }
   epoch++;
   forgetAll();
@@ -1510,16 +1652,21 @@ function newPassword(form, id, label, hint) {
 
 function userRow(u, last) {
   const id = `user-${u.name}`, pass = `pass-${u.name}`, gone = `gone-${u.name}`, me = u.name === session.user, shown = clean(u.name);
-  const role = u.role === "admin" ? "viewer" : "admin", set = body => askConsole("POST", userPath(u.name), body);
-  const row = h("tr", { key: u.name, role: "row" }, cell("", h("span", { class: "row" }, named(u.name), me && h("span", { class: "soft" }, "You"))), cell("Role", ROLE[u.role] || clean(u.role)),
+  const role = u.role === "admin" ? "viewer" : "admin", set = body => askConsole("POST", userPath(u.name), body), turn = `role-${u.name}`;
+  const change = () => run(turn, () => set({ role }), `${shown} is ${role === "admin" ? "an admin" : "a viewer"} now.`, [], turn);
+  const [turnButton, turnAsks] = last ? [] : role === "admin" ? careful(turn, "Make admin", `${shown} can then change every network, and add and remove users, also you.`, "Make an admin", "Changing it…", change, `of ${shown}`)
+    : me ? careful(turn, "Make viewer", "This is you. You can change nothing after that, and only another admin can undo it.", "Make me a viewer", "Changing it…", change, `of ${shown}`)
+      : [button("Make viewer", change, { id: turn, about: `of ${shown}`, busy: busy.has(turn) }), errorLine(turn)];
+  const [goneButton, goneAsks] = last ? [] : careful(gone, "Remove", me ? "This is you. You are signed out at once, and only another admin can let you back." : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`, "Remove the user", "Removing…",
+    () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"), shown);
+  const below = belowRow(u.name, 3, turnAsks, goneAsks);
+  const row = h("tr", { key: u.name, role: "row", class: below || open.has(id) ? "shown" : undefined }, cell("", h("span", { class: "row" }, named(u.name), me && h("span", { class: "soft" }, "You"))), cell("Role", ROLE[u.role] || clean(u.role)),
     h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
       me ? h("a", { href: "#account" }, "Change your password") : button("New password", () => { if (open.has(id)) open.delete(id); else { open.add(id); focusNext = pass; } draw(); }, { id, about: `for ${shown}`, expanded: open.has(id) }),
-      !last && button(role === "admin" ? "Make admin" : "Make viewer", () => run(id, () => set({ role }), `${shown} is ${role === "admin" ? "an admin" : "a viewer"} now.`), { id: `role-${u.name}`, about: `of ${shown}`, busy: busy.has(id) }),
-      !last && careful(gone, "Remove", me ? "This is you. You are signed out at once, and only another admin can let you back." : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`, "Remove the user", "Removing…",
-        () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"), shown)),
-      last && h("p", { class: "hint" }, "The only admin. Make another one before you remove this one or make it a viewer."), !open.has(id) && errorLine(id)));
-  if (!open.has(id)) return [row];
-  return [row, h("tr", { key: `${id}-edit`, class: "edit", role: "row" }, h("td", { colspan: "3", role: "cell" }, form(id, () => run(id, async () => {
+      turnButton, goneButton),
+      last && h("p", { class: "hint" }, "The only admin. Make another one before you remove this one or make it a viewer.")));
+  if (!open.has(id)) return [row, below];
+  return [row, below, h("tr", { key: `${id}-edit`, class: "edit", role: "row" }, h("td", { colspan: "3", role: "cell" }, form(id, () => run(id, async () => {
     if (!typed(pass)) throw wrong("Type a new password.", pass);
     await set({ password: typed(pass) });
     open.delete(id); open.delete(`${pass}-seen`);
@@ -1533,7 +1680,7 @@ function usersView() {
   const pick = (value, hint) => h("div", { class: "tick" }, h("input", { type: "radio", name: "user-role", id: `user-role-${value}`, checked: role === value, "aria-describedby": `user-role-${value}-hint`, onchange: () => { drafts.set("user-role", value); draw(); } }),
     h("label", { for: `user-role-${value}` }, ROLE[value]), h("p", { class: "hint", id: `user-role-${value}-hint` }, hint));
   return [head,
-    h("section", {}, h("h2", { id: "users", tabindex: "-1", class: "unseen" }, "Who there is"), table("Users", ["Name", "Role", ""], [...users].sort((a, b) => names.compare(a.name, b.name)).map(u => userRow(u, u.role === "admin" && admins === 1)).flat(), "accounts")),
+    h("section", {}, h("h2", { id: "users", tabindex: "-1", class: "unseen" }, "Who there is"), table("Users", ["Name", "Role", ""], [...users].sort((a, b) => names.compare(a.name, b.name)).flatMap(u => userRow(u, u.role === "admin" && admins === 1)).filter(Boolean), "accounts")),
     h("section", {}, h("h2", {}, "Add a user"), form("user", () => run("user", async () => {
       const name = typed("user-name").trim(), password = typed("user-password");
       if (!name) throw wrong("Give the user a name.", "user-name");
@@ -1602,20 +1749,30 @@ const viewName = () => location.hash.slice(1).split("/")[0];
 
 function troubles() {
   if (problem === "gone") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The console does not answer. "), "What you see is from before. The page goes on by itself when it is back."));
+  // It may name the address where it looked for the node.
+  const says = /does not answer/.test(lostSays) ? sentence(clean(lostSays)) : "The node does not answer.";
   if (problem === "lost" && lostSays && !/does not answer/.test(lostSays)) return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "Nothing comes from the node. "), sentence(clean(lostSays))));
-  if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), status ? "What you see is from before. " : "", CONSOLE ? "On the controller, start it with " : "Start it with ", h("code", {}, !CONSOLE && WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back."));
+  if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, says, " "), status ? "What you see is from before. " : "", CONSOLE ? "On the controller, start it with " : "Start it with ", h("code", {}, !CONSOLE && WINDOWS ? "vein service start" : "sudo vein service start"), CONSOLE ? [". If it runs already, ", h("code", {}, "node"), " in console.conf has to name its address and port"] : "", ". The page goes on by itself when it is back."));
   return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }
 
+/** For somebody who is no admin any more: that it is so, and what they were typing. */
+const demotion = () => demoted && h("div", { key: "demoted", class: "notice", role: "group", "aria-label": "You are a viewer now" },
+  h("p", { role: "status" }, h("strong", {}, "You are a viewer now. "), "An admin has changed your role, so you cannot save anything here.", demoted.length > 0 && " This is what you were typing. It is not saved, so copy what you need:"),
+  demoted.map((d, i) => h("div", { key: `${i}`, class: "stack" }, h("div", { class: "row" }, h("p", { class: "soft" }, d.what), copy(d.text, `text of ${d.what}`, `copy-demoted-${i}`)), h("pre", { tabindex: "0", "aria-label": d.what }, d.text))),
+  h("div", { class: "row" }, button("Close", () => { demoted = null; focusNext = "title"; draw(); }, { id: "demoted-close", about: "this notice" })));
+
 function frame() {
   const all = places(), at = all.find(p => p.id === viewName()) || all[0];
+  // Without a draft there is nothing to ask about.
+  const [out, outAsks] = !CONSOLE ? [] : losing() ? careful("sign-out", "Sign out", ["You have typed something that is not saved. It is gone when you sign out: ", [...new Set([...unsaved().map(fullLabel), ...(demoted || []).map(d => d.what)])].join("; "), "."], "Sign out anyway", "Signing out…", signOut, undefined, { class: "small" }) : [button("Sign out", signOut, { id: "sign-out", class: "small" })];
   return h("div", { class: "frame" },
     h("header", { class: "side" }, h("div", {},
       h("div", { class: "me" }, BRAND(), status ? online() : state("off", "No answer yet"),
         status && h("span", { class: "own" }, h("span", { class: "unseen" }, `Address of ${CONSOLE ? "the controller" : "this machine"} `), h("code", { class: "soft" }, status.address))),
       h("nav", { "aria-label": "Parts of this page" }, h("ul", {}, all.map(p => h("li", { key: p.id }, h("a", { href: `#${p.id}`, "aria-current": p === at ? "page" : undefined }, p.label, p.count))))),
-      CONSOLE && h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), button("Sign out", signOut, { id: "sign-out", class: "small" })))),
-    h("main", { id: "content", tabindex: "-1" }, troubles(),
+      CONSOLE && h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), out), outAsks)),
+    h("main", { id: "content", tabindex: "-1" }, troubles(), demotion(),
       status || at.alone ? at.view() : [h("h1", { id: "title", tabindex: "-1" }, at.label), h("p", { class: "soft" }, problem ? "There is nothing to show until it answers." : "Asking the node…")]));
 }
 
@@ -1627,9 +1784,10 @@ function page() {
     h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : CONSOLE ? "Asking the console…" : "Asking the node…"));
 }
 
+const stay = e => e.preventDefault();
 let drawing = false;
 function draw() {
-  const had = document.activeElement;
+  const had = document.activeElement, top = scrollY;
   drawing = true;
   patch(app, [page()]);
   const veins = document.querySelector("canvas");
@@ -1646,14 +1804,58 @@ function draw() {
     if (target) { target.focus(); if (cells.has(target.id) || target.type === "password") target.select(); }
   }
   drawing = false;
+  // The browser asks before it leaves the page with text that is not saved. Without any, it may keep the page for later.
+  if (losing()) addEventListener("beforeunload", stay); else removeEventListener("beforeunload", stay);
+  if (scrollY !== top) jumpedAt = performance.now();
 }
+
+// ---- Clicks that were meant for something else ----
+
+// The page changes by itself, and then another button may lie under the pointer than the one that somebody aims at. So a
+// click counts only on a control that has been at that point for a while. This holds for all of them, now and later ones.
+
+const SETTLED = 500;
+const CONTROL = "button, a, summary, label, input[type=checkbox], input[type=radio]";
+const spots = new WeakMap(); // control -> what it is, where it is, since when, and the part it has covered for longer
+let jumpedAt = -Infinity;    // when the page itself last scrolled
+
+const within = (box, x, y) => box !== null && x >= box.left && x < box.right && y >= box.top && y < box.bottom;
+const shared = (a, b) => a && b && { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+
+/** Notes where each control is after the page has changed. */
+function survey() {
+  const now = performance.now(), dx = scrollX, dy = scrollY;
+  for (const e of app.querySelectorAll(CONTROL)) {
+    const r = e.getBoundingClientRect(), box = { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy };
+    const what = e.localName === "a" ? e.getAttribute("href") : e.getAttribute("aria-label") || e.textContent, old = spots.get(e);
+    if (!old || old.what !== what) spots.set(e, { what, box, since: now, sure: null });
+    else if (["left", "top", "right", "bottom"].some(k => Math.abs(old.box[k] - box[k]) > 0.5)) spots.set(e, { what, box, since: now, sure: now - old.since < SETTLED ? shared(old.sure, old.box) : old.box });
+  }
+}
+new MutationObserver(survey).observe(app, { subtree: true, childList: true, characterData: true, attributes: true });
+
+addEventListener("click", e => {
+  const control = e.target instanceof Element && app.contains(e.target) ? e.target.closest(CONTROL) : null;
+  // A key makes a click without a count. A label passes its click on to its box, with the point where the label is.
+  if (!control || e.detail === 0 || !within(control.getBoundingClientRect(), e.clientX, e.clientY)) return;
+  const spot = spots.get(control), at = e.timeStamp, again = e.detail > 1;
+  const settled = at - jumpedAt >= SETTLED && (!spot || at - spot.since >= SETTLED || within(spot.sure, e.pageX, e.pageY));
+  if (settled && !again) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  // The second click of a double click is no news to anybody.
+  if (!again) say("The page changed there just before your click, so nothing was done.");
+}, true);
 
 addEventListener("hashchange", () => {
   if (!CONSOLE && location.hash.startsWith("#token=")) { takeToken(); problem = ""; status = null; provenAt = -Infinity; }
-  asking = ""; errors.clear(); cells.clear(); made.clear(); focusNext = "title"; note.textContent = "";
+  asking = ""; errors.clear(); made.clear(); focusNext = "title"; note.textContent = "";
+  // Who goes by a link leaves the field first, which saves it. The Back button does not.
+  for (const id of [...cells]) if (!drafts.has(id)) cells.delete(id);
   draw();
+  for (const id of [...cells]) leaving.get(id)?.();
   // On a phone the list of places is wider than the screen.
   document.querySelector("nav [aria-current]")?.scrollIntoView({ inline: "nearest" });
+  if (scrollY) jumpedAt = performance.now();
   scrollTo(0, 0);
   poll();
 });

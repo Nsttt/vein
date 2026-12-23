@@ -60,13 +60,14 @@ h3 { font-size: 1rem; }
 /* What somebody typed stays as they typed it. */
 .name { text-transform: none; letter-spacing: 0.01em; }
 strong { font-weight: 700; }
-p { max-width: 68ch; text-wrap: pretty; }
+p { max-width: 68ch; text-wrap: pretty; overflow-wrap: anywhere; }
 ul { list-style: none; }
 fieldset { border: 0; min-width: 0; }
 a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { color: var(--accent-deep); text-decoration-thickness: 2px; }
 code, .mono { font-family: var(--mono); font-size: 1em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .soft { color: var(--soft); }
+.lines { white-space: pre-line; }
 .skip { position: absolute; left: 1rem; top: -4rem; z-index: 3; background: var(--ground); padding: 0.5rem 0.75rem; }
 .skip:focus { top: 0.5rem; }
 .defs { position: absolute; }
@@ -93,10 +94,10 @@ nav a[aria-current] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--red); 
 .count.new, .state.bad { background: var(--red); color: var(--on-red); font-family: var(--caps); text-transform: uppercase; letter-spacing: 0.04em; padding: 0 0.4375rem; position: relative; z-index: 0; }
 /* The ink runs at the edges, and leaves the letters alone. */
 .count.new::before, .state.bad::before { content: ""; position: absolute; inset: -1px; z-index: -1; background: var(--red); filter: url(#stamp); }
-main { padding: 2.25rem 0 7rem; min-width: 0; display: grid; gap: 2.5rem; align-content: start; }
+main { padding: 2.25rem 0 7rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; align-content: start; }
 main:focus { outline: none; }
-.head { display: grid; gap: 0.375rem; }
-section { display: grid; gap: 0.875rem; }
+.head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
+section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
 section + section, .items > li + li { border-top: 1px solid var(--line); padding-top: 2.25rem; }
 /* Settings have their title beside them where there is room. */
 @media (min-width: 60rem) {
@@ -107,7 +108,7 @@ section + section, .items > li + li { border-top: 1px solid var(--line); padding
 }
 .items { display: grid; gap: 1.75rem; }
 .items > li { display: grid; gap: 0.875rem; }
-.stack { display: grid; gap: 0.25rem; min-width: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; min-width: 0; }
 .row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
 .apart { justify-content: space-between; }
 .apart > :first-child { flex: 1 1 14rem; min-width: 0; }
@@ -151,8 +152,9 @@ button.danger:hover { background: var(--red); border-color: var(--red); color: v
 button.small { min-height: 1.75rem; padding: 0 0.5rem; font-size: 0.875rem; border-color: transparent; color: var(--soft); }
 button.small:hover, button.small[aria-expanded="true"] { background: var(--tint); color: var(--ink); }
 button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.ask { background: var(--wash); padding: 0.75rem 1rem; flex: 1 1 100%; }
-form { display: grid; gap: 0.875rem; justify-items: start; }
+.ask { background: var(--wash); padding: 0.75rem 1rem; }
+.side .ask { grid-column: 1 / -1; }
+form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; justify-items: start; }
 .fields { display: flex; flex-wrap: wrap; gap: 0.875rem; align-items: start; width: 100%; }
 .field { display: grid; gap: 0.25rem; flex: 0 1 16rem; min-width: 0; }
 .field.wide { flex-basis: 28rem; }
@@ -171,6 +173,8 @@ input::placeholder, textarea::placeholder { color: var(--soft); opacity: 1; }
 .tick { display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); gap: 0 0.625rem; align-items: start; }
 .tick input { width: 1.125rem; height: 1.125rem; margin: 0.1875rem 0 0; }
 .tick .hint { grid-column: 2; }
+.meanwhile pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ground); }
+.field textarea { display: block; resize: vertical; }
 .ticks { display: grid; gap: 0.75rem; }
 legend { padding-bottom: 0.625rem; }
 summary { cursor: pointer; width: fit-content; color: var(--accent); }
@@ -200,6 +204,8 @@ tbody > tr:last-child > td { border-bottom: 0; }
 td.act { text-align: right; white-space: nowrap; }
 td.act .row { justify-content: flex-end; }
 td.act .hint { margin-left: auto; white-space: normal; }
+tr.shown > td { border-bottom: 0; }
+tr.below td { padding-top: 0; }
 tr.edit td { padding: 1.25rem; background: var(--side); text-align: left; }
 tr.edit td > * + * { margin-top: 1rem; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -245,7 +251,6 @@ tr.edit td > * + * { margin-top: 1rem; }
 .people th:nth-child(5) { width: 13rem; }
 .people th:nth-child(6) { width: 4rem; }
 .people tr:not(.edit):hover { background: var(--side); }
-.people tr.shown > td { border-bottom: 0; }
 .people tr.edit td { padding: 1rem; line-height: 1.5; }
 .people .m-how .soft { white-space: nowrap; }
 .people .m-how p { margin-top: -0.25rem; padding-bottom: 0.25rem; }
@@ -320,7 +325,8 @@ pre { margin: 0; padding: 0.75rem 1rem; background: var(--side); overflow-x: aut
   .nets td[data-label] { grid-template-columns: 5.5rem minmax(0, 1fr); }
   .nets .row { gap: 0.375rem; }
   .people .m-ip input { width: 9.5rem; }
-  .people tr.shown { border-bottom: 0; }
+  tr.shown { border-bottom: 0; }
+  tr.below { padding-top: 0; }
   .command { flex-wrap: wrap; }
   .command code { flex-basis: 100%; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }

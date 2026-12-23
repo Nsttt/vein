@@ -8,8 +8,8 @@ const app = document.getElementById("app"), message = document.getElementById("m
 async function api(method, path, body) {
   const answer = await fetch(`/api${path}`, { method, body: body && JSON.stringify(body) });
   if (answer.status === 401) {
-    // The login is over. The console asks again and comes back here.
-    location.href = "/console/login?to=/";
+    // The login is over. The console asks again and comes back to the same place.
+    location.href = `/console/login?to=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
     await new Promise(() => {});
   }
   const data = await answer.json();
@@ -27,9 +27,11 @@ function make(tag, props, ...children) {
 /** A button that changes something, and then shows what is there now. */
 function action(label, about, run) {
   const button = make("button", { type: "button", ariaLabel: `${label} ${about}` }, label);
-  button.onclick = async () => {
+  button.onclick = async event => {
+    // The list has changed after the first click, so the second click of a double click would hit another button.
+    if (event.detail > 1) return;
     button.disabled = true;
-    message.textContent = "";
+    message.textContent = ""; failed = false;
     try { await run(); } catch (error) { message.textContent = error.message; }
     button.disabled = false;
     await show();
@@ -68,17 +70,19 @@ async function listMembers(id) {
   ];
 }
 
-let shown = "";
+let shown = "", failed = false;
 /** Draws what the address asks for: `#ID` is one network, and nothing is all of them. */
 async function show() {
   const id = location.hash.slice(1);
   try {
     const parts = await (id ? listMembers(id) : listNetworks());
     if (id !== location.hash.slice(1)) return;
+    // Only the message from here goes away. That of a button stays until the next one.
+    if (failed) { message.textContent = ""; failed = false; }
     // Drawing takes the focus out of the list, so do it only when something is new.
     const text = parts.map(part => part.outerHTML).join();
     if (text !== shown) { app.replaceChildren(...parts); shown = text; }
-  } catch (error) { message.textContent = error.message; }
+  } catch (error) { message.textContent = error.message; failed = true; }
 }
 
 addEventListener("hashchange", () => { message.textContent = ""; show(); });

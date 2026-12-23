@@ -120,10 +120,11 @@ pub fn is_local_path(path: str) -> bool {
     true
 }
 
-/// Where somebody has to log in before they may see `target`.
+/// Where somebody has to log in before they may see `target`. It says so also for `/`: a browser keeps what follows a `#`
+/// to itself, and only with `to` does the login page know that this belongs to `target` and not to the console.
 pub fn login_place(target: str) -> str {
     let out = "/console/login"
-    if !is_local_path(target) || target == "/" { return out }
+    if !is_local_path(target) { return out }
     out.push("?to=")
     std.enc.push_percent(mut out, target, .Component)
     out

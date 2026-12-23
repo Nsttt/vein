@@ -1,6 +1,8 @@
 // What tools/page_test.mjs checks of the page as `vein console` serves it. The console is played by mock_console.mjs, so
 // this is about the page alone. The console itself has tests of its own.
 import { join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { startMock } from "./mock_console.mjs";
 
@@ -41,7 +43,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
   });
 
   await test("console: after a login it goes back only to a place on this site", async () => {
-    const places = { "/": "/console/", "/console/#users": "/console/#users", "//example.com/": "/console/", "/\\example.com": "/console/", "https://example.com/": "/console/", "/%09/example.com": "/console/", "/a/..//example.com/": "", "javascript:alert(1)": "/console/", "/\t/example.com": "/console/" };
+    const places = { "/": "/console/", "/console/#users": "/console/#users", "//example.com/": "/console/", "/\\example.com": "/console/", "https://example.com/": "/console/", "/%09/example.com": "/console/", "/a/..//example.com/": "", "javascript:alert(1)": "/console/", "/\t/example.com": "/console/", "/console/?x=1#account": "/console/?x=1#account" };
     for (const [to, there] of Object.entries(places)) {
       const v = await visit(mock, `/console/login?to=${encodeURIComponent(to)}`);
       await v.sees("Sign in to the console");
@@ -257,10 +259,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.key(...ENTER);
     await until("they are saved", () => n.mtu === 1380 && n.description === "Ask Grace" && n.name === "office");
     await t.click("Pass broadcasts to all members");
-    await t.click("Anyone with the network ID");
-    await until("they are saved", () => !n.enableBroadcast && !n.private);
-    await t.click("Machines you approve");
-    await until("it is private", () => n.private);
+    await until("they are saved", () => !n.enableBroadcast);
     await t.type("To", "192.168.50.0/24");
     await t.type("Through", "10.77.0.2");
     await t.click("Add route");
@@ -365,7 +364,10 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await until("it is changed", () => state.users.get("admin").password === "new and longer");
     await t.sees("You are signed in as admin");
     await until("the fields are empty", async () => await t.eval(`${field("own-now")}.value + ${field("own-next")}.value`) === "");
+    // From long ago, in another view.
     await t.click("Sign out");
+    await t.sees("It is gone when you sign out: Description, office.");
+    await t.click("Sign out anyway");
     await t.sees("You are signed out.");
     assert.equal(state.sessions.size > 0 && [...state.sessions.values()].includes("admin"), false);
   });
@@ -399,16 +401,25 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     state.users.get("viewer").role = "viewer";
     await t.click("Networks");
     await t.click("cameras");
-    await t.click("Anyone with the network ID");
-    await t.click("Machines you approve");
-    await t.sees("A viewer changes nothing.");
+    await t.click("Pass broadcasts to all members");
+    await t.sees("You are a viewer now.");
     await t.lacks("Delete this network");
   });
 
   await test("console: when the node is off, and when the console is", async () => {
+    await t.click("Networks");
+    await t.click("office");
+    await t.sees("More");
     state.down = true;
     await t.sees("The node does not answer.");
+    // What was so a moment ago is not said to be so now.
+    await t.sees("in console.conf has to name its address");
+    await t.sees("Not known now");
+    assert(!/online|direct|through a heart/i.test(await t.eval("document.querySelector('.side').innerText + document.querySelector('.people').innerText + document.querySelector('.glance').innerText")));
     await look(t, "console-node-off");
+    await t.click("Peers");
+    await t.sees("Not known now");
+    assert.equal(await t.eval("document.querySelectorAll('.state.good, .state.wait').length"), 0);
     await t.click("Your account");
     await t.sees("Change your password");
     const fresh = await visit(mock, "/console/");
@@ -482,11 +493,296 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await big.close();
   });
 
+  await test("console: a click does one thing, and only to what it was aimed at", async () => {
+    const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
+    const waits = () => n.members.filter(x => !x.authorized && !x.ignored && !x.ip).sort((a, b) => a.creationTime - b.creationTime);
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("2 machines wait for approval");
+    const order = () => v.eval("[...document.querySelectorAll('[id^=allow-]')].map(e => e.id.slice(6))");
+    // Who asks last comes last, so nobody can move a row under a pointer by asking.
+    const late = m.addMember(n, { on: true });
+    n.revision++;
+    await v.sees("3 machines wait for approval");
+    assert.deepEqual(await order(), waits().map(x => x.address));
+    assert.equal((await order()).at(-1), late.address);
+    // The node answers before the second click, and the next row is there.
+    const [first, second, third] = waits();
+    await v.twice(`Allow ${first.address}`);
+    await v.sees("2 machines wait for approval");
+    assert.deepEqual([first.authorized, second.authorized, third.authorized], [true, false, false]);
+    // Another admin lets one in just before the click.
+    const at = await v.spot(`Allow ${second.address}`);
+    await sleep(600);
+    second.authorized = true; second.ip = n.range.at + 700; n.revision++;
+    await v.eval(`new Promise(r => { const look = () => ${field(`allow-${second.address}`)} ? requestAnimationFrame(look) : r(); look(); })`);
+    await v.press(at);
+    await v.eval("1");
+    assert.match(await v.eval("document.getElementById('note').innerText"), /The page changed there just before your click/);
+    assert.equal(third.authorized, false);
+    // A key means what has the focus, and has to wait for nothing.
+    await v.eval(`${field(`allow-${third.address}`)}.focus()`);
+    await v.key(...ENTER);
+    await until("it is in", () => third.authorized);
+    // One question open, and a double click on the button for the other.
+    const nas = n.members[0];
+    await v.click("More about nas");
+    await v.click("Put out nas");
+    await v.twice("Forget nas");
+    await v.sees("nas loses the network, its name and its address.");
+    assert(n.members.includes(nas));
+    await look(v, "console-question");
+    await v.click("Forget it");
+    await until("it is gone", () => !n.members.includes(nas));
+    // The users: nothing beside a question may take its second click.
+    m.state.users.set("grace", { password: PASSWORD, role: "viewer" });
+    await v.click("Users");
+    await v.sees("Make admin");
+    const place = () => v.eval(`(r => [r.left + scrollX, r.top + scrollY].map(Math.round).join())(${field("role-grace")}.getBoundingClientRect())`);
+    for (const width of [1200, 1000, 800, 500, 375]) {
+      await v.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      const before = await place();
+      await v.twice("Remove grace");
+      await v.sees("grace is signed out at once");
+      assert.equal(m.state.users.get("grace")?.role, "viewer", `${width} wide`);
+      assert.equal(await v.eval("document.querySelector('.ask').getAttribute('aria-label')"), "Remove");
+      if (width > 640) assert.equal(await place(), before, "the other buttons stay where they are");
+      await v.click("Cancel");
+    }
+    await v.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    await v.click("Make admin of grace");
+    await v.sees("grace can then change every network");
+    await look(v, "console-make-admin");
+    assert.equal(m.state.users.get("grace").role, "viewer");
+    await v.click("Make an admin");
+    await until("grace is an admin", () => m.state.users.get("grace").role === "admin");
+    await m.close();
+  });
+
+  await test("console: opening a network to everybody asks first, and says who came in", async () => {
+    const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.click("Anyone with the network ID");
+    await v.sees("2 machines wait for approval now, and get in at once");
+    await look(v, "console-open");
+    assert.equal(n.private, true);
+    await v.key(...ESCAPE);
+    await v.lacks("Whoever came in stays");
+    assert.deepEqual(await v.eval(`[${field(`ask-${n.id}`)}.checked, ${field(`free-${n.id}`)}.checked]`), [true, false]);
+    await v.click("Anyone with the network ID");
+    await v.click("Open the network");
+    await until("it is open", () => !n.private);
+    // What the node does with who waits.
+    const came = n.members.filter(x => !x.authorized && !x.ignored && !x.ip);
+    came.forEach((x, i) => { x.authorized = true; x.ip = n.range.at + 800 + i; });
+    n.revision++;
+    await v.click("Machines you approve");
+    await until("it is private", () => n.private);
+    await v.sees("2 machines became members while the network was open");
+    for (const x of came) assert((await v.eval("document.querySelector('.ticks .notice').innerText")).includes(x.address));
+    await look(v, "console-came-in");
+    await v.click("Close this notice");
+    await v.lacks("became members while");
+    await m.close();
+  });
+
+  await test("console: what somebody else saves meanwhile is shown, and not replaced without a question", async () => {
+    const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/"), change = f => { f(); n.revision++; };
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.type("Rules, one on each line", "accept tcp dport 443");
+    change(() => { n.rules = ["drop tcp dport 22", "drop udp dport 53"]; });
+    await v.sees("Somebody else has changed this while you were typing.");
+    await v.sees("drop udp dport 53");
+    await look(v, "console-meanwhile");
+    await v.click("Save rules");
+    await v.sees("This is not saved yet.");
+    assert.deepEqual(n.rules, ["drop tcp dport 22", "drop udp dport 53"]);
+    await v.click("Take the new one");
+    await v.lacks("Somebody else has changed this");
+    assert.equal(await v.eval(`${field(`text-${n.id}`)}.value`), "drop tcp dport 22\ndrop udp dport 53");
+    // Right before the save, when the page cannot know of it yet.
+    await v.type("Rules, one on each line", "accept tcp dport 443");
+    n.rules = ["drop tcp dport 25"];
+    await v.click("Save rules");
+    await v.sees("This is not saved yet.");
+    assert.deepEqual(n.rules, ["drop tcp dport 25"]);
+    await v.click("Replace it with mine");
+    await until("the rules", () => n.rules[0] === "accept tcp dport 443");
+    await v.lacks("Somebody else has changed this");
+    // The same for the other forms. What is not changed in a form is not sent.
+    await v.type("Description", "mine");
+    change(() => { n.description = "theirs"; n.mtu = 1400; });
+    await v.sees("theirs");
+    await v.click("Replace it with mine");
+    await until("the description", () => n.description === "mine");
+    assert.equal(n.mtu, 1400);
+    await v.type("Domain", "mine.example");
+    await v.type("Name servers", "10.77.0.2");
+    change(() => { n.dns = { domain: "theirs.example", servers: ["10.77.0.3"] }; });
+    await v.sees("theirs.example");
+    await v.click("Take the new one");
+    assert.equal(await v.eval(`${field(`domain-${n.id}`)}.value`), "theirs.example");
+    // A route is added to those that are there now.
+    await v.type("To", "192.168.60.0/24");
+    n.routes = [{ target: "192.168.50.0/24", via: "10.77.0.2" }];
+    await v.key(...ENTER);
+    await until("both routes", () => n.routes.map(r => r.target).join() === "192.168.50.0/24,192.168.60.0/24");
+    n.routes.push({ target: "192.168.70.0/24", via: null });
+    await v.click("Remove the route to 192.168.50.0/24");
+    await until("only that one is gone", () => n.routes.map(r => r.target).join() === "192.168.60.0/24,192.168.70.0/24");
+    // A name where it stands, and a note.
+    await v.click("nas, change the name");
+    await v.send("Input.insertText", { text: "mine" });
+    change(() => { nas.name = "theirs"; });
+    await v.sees("Somebody else has changed it to “theirs”.");
+    await look(v, "console-meanwhile-name");
+    await v.key(...ENTER);
+    await v.sees("Yours is not saved.");
+    assert.equal(nas.name, "theirs");
+    await v.click("Replace it");
+    await until("the name", () => nas.name === "mine");
+    await v.click("mine, change the name");
+    await v.send("Input.insertText", { text: "other" });
+    nas.name = "third";
+    await v.key(...ENTER);
+    await v.click("Take the new one");
+    await v.sees("third");
+    assert.equal(nas.name, "third");
+    await v.click("More about third");
+    await v.type("Private note", "mine");
+    nas.description = "theirs";
+    await v.click("Save note");
+    await v.sees("This is not saved yet.");
+    await v.click("Take the new one");
+    assert.equal(nas.description, "theirs");
+    await v.click("Name");
+    await m.close();
+  });
+
+  await test("console: what was typed is not lost without a word", async () => {
+    const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.type("Rules, one on each line", "drop tcp dport 23");
+    v.stay = true;
+    await v.eval("location.reload()");
+    await until("the browser asks", () => v.asked === 1);
+    assert.equal(await v.eval(`${field(`text-${n.id}`)}.value`), "drop tcp dport 23");
+    v.stay = false;
+    await v.click("Sign out");
+    await v.sees("You have typed something that is not saved.");
+    await look(v, "console-sign-out");
+    await v.click("Cancel");
+    assert.equal(m.state.sessions.size, 1);
+    // The Back button leaves a field without a word.
+    await v.click("nas, change the name");
+    await v.send("Input.insertText", { text: "storage" });
+    await v.eval("history.back()");
+    await v.sees("The networks of this controller");
+    await until("the name is saved", () => nas.name === "storage");
+    await v.click("office");
+    await v.click("storage, change the name");
+    await v.send("Input.insertText", { text: "x".repeat(64) });
+    await v.eval("history.back()");
+    await v.sees("The networks of this controller");
+    await until("it says that it is not", async () => /^Not done: A name has 1 to 63 bytes/.test(await v.eval("document.getElementById('note').innerText")));
+    await v.click("office");
+    await v.sees("A name has 1 to 63 bytes");
+    assert.equal(await v.eval(`${field(`name-${nas.address}`)}.value.length`), 64, "it is still there, with what is wrong");
+    await v.type("The name", "in the attic");
+    // Somebody makes a viewer of this admin, who then clicks.
+    m.state.users.get("admin").role = "viewer";
+    await v.click("Save rules");
+    await v.sees("You are a viewer now.");
+    await v.sees("drop tcp dport 23");
+    await v.sees("Rules, office");
+    await v.lacks("Save rules");
+    assert.deepEqual(n.rules, []);
+    await look(v, "console-demoted");
+    await v.eval("navigator.clipboard.writeText = async text => { window.copied = text; }");
+    await v.click("Copy the text of Rules, office");
+    assert.equal(await v.eval("window.copied"), "drop tcp dport 23");
+    await v.click("Close this notice");
+    await v.lacks("You are a viewer now.");
+    const asked = v.asked;
+    await v.eval("location.reload()");
+    await v.sees("Signed in as admin");
+    assert.equal(v.asked, asked, "nothing is unsaved, so the browser asks nothing");
+    await v.click("Sign out");
+    await v.sees("You are signed out.");
+    await m.close();
+  });
+
+  await test("console: long words, several lines, and names that nobody can see", async () => {
+    const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
+    const long = `https://example.com/${"a".repeat(480)}`;
+    n.description = long;
+    Object.assign(n.members[0], { name: "W".repeat(63), description: long });
+    Object.assign(n.members[1], { name: "\u3164" });
+    Object.assign(n.members.find(x => x.name === "stolen laptop"), { name: "M".repeat(63), description: long });
+    const blank = m.addNetwork("\u200b \u3164", "10.91.0.0/24");
+    await signIn(v, "admin");
+    await v.click(blank.id);
+    await until("its page, with the ID for a name", async () => await v.eval("document.querySelector('h1').innerText") === blank.id);
+    await v.click("Delete this network");
+    await v.type("ID of the network to delete", "");
+    await v.click("Delete it for good");
+    await v.sees("Type the ID of this network first.");
+    await v.type("ID of the network to delete", blank.id);
+    await v.click("Delete it for good");
+    await until("it is deleted", () => !m.state.networks.includes(blank));
+    await v.click("office");
+    await v.click(`More about ${"W".repeat(63)}`);
+    await v.click("Put out and ignored (2)");
+    await v.click(`Forget ${"M".repeat(63)}`);
+    assert(await v.eval(`${field(`more-${n.members[1].address}`)}.getAttribute("aria-label") === "More about ${n.members[1].address}"`));
+    await v.type("Rules, one on each line", "accept tcp");
+    n.rules = [`drop ${"tcp ".repeat(200).trim()}`]; n.revision++;
+    await v.sees("Somebody else has changed this");
+    for (const width of [1200, 1000, 700, 375, 320]) {
+      await v.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      await sleep(100);
+      assert.deepEqual(await v.eval(AUDIT), [], `${width} wide`);
+    }
+    await look(v, "console-long");
+    await v.click("Take the new one");
+    // Lines stay lines: in what is shown, in the field, and in what is saved.
+    await v.type("Description", "first line\nsecond line");
+    await v.click("Save");
+    await until("two lines", () => n.description === "first line\nsecond line");
+    await until("they are shown", async () => (await v.eval("document.querySelector('.head .lines').innerText")) === "first line\nsecond line");
+    assert.equal(await v.eval(`${field(`about-${n.id}`)}.value`), "first line\nsecond line");
+    await v.click("All networks");
+    await v.sees("Make a network");
+    assert(!(await v.text()).includes("\ufffd"));
+    await m.close();
+  });
+
+  await test("the page of one's own in CONSOLE.md works when it is copied as it is", async () => {
+    const text = readFileSync(join(import.meta.dirname, "../docs/CONSOLE.md"), "utf8"), part = text.slice(text.indexOf("## Your own page"));
+    const block = kind => new RegExp("```" + kind + "\n([^]*?)```").exec(part)[1], dir = mkdtempSync(join(tmpdir(), "vein-own-"));
+    try {
+      writeFileSync(join(dir, "index.html"), block("html"));
+      writeFileSync(join(dir, "app.js"), block("js"));
+      const own = await startMock({ ui: dir });
+      for (const path of ["/", "/some/place"]) {
+        const u = await visit(own, path);
+        await u.sees("Sign in to the console");
+        await signIn(u, "viewer");
+        await until("the networks", async () => (await u.eval("document.body.innerText")).includes("office: 12 in, 2 waiting"));
+        assert.equal(await u.path(), path);
+      }
+      await own.close();
+    } finally { rmSync(dir, { recursive: true }); }
+  });
+
   await test("the example of a UI of one's own", async () => {
     const own = await startMock({ ui: join(import.meta.dirname, "../examples/ui") }), n = own.state.networks[0];
     const u = await visit(own, "/");
     await u.sees("Sign in to the console");
-    assert.equal(await u.path(), "/console/login");
+    assert.equal(await u.path(), "/console/login?to=%2F");
     await signIn(u, "admin");
     const text = what => until(what, async () => (await u.eval("document.body.innerText")).includes(what));
     await text("office");
@@ -501,13 +797,31 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await until("it is out", () => !n.members.find(m => m.name === "laptop of Ada").authorized);
     await text("<img src=x onerror=alert(1)>");
     assert.equal(await u.eval("document.images.length"), 0);
+    // One click for each, also when it was meant as two. The next row has moved up by then.
+    n.members.push({ ...wait, address: own.state.word(16), authorized: false, ip: 0, name: "one" }, { ...wait, address: own.state.word(16), authorized: false, ip: 0, name: "two" });
+    await text("two");
+    await u.twice("Allow one");
+    await until("it is in", () => n.members.find(m => m.name === "one").authorized);
+    assert.equal(n.members.find(m => m.name === "two").authorized, false);
+    // Its message goes when what it says is over.
+    own.state.down = true;
+    await text("the node does not answer");
+    own.state.down = false;
+    await until("the message goes", async () => await u.eval("document.getElementById('message').textContent") === "");
     own.state.sessions.clear();
     await u.sees("Sign in to the console", 15000);
-    assert.equal(await u.path(), "/console/login?to=/");
+    assert.equal(await u.path(), `/console/login?to=${encodeURIComponent(`/#${n.id}`)}`);
     await signIn(u, "viewer");
-    await u.click("office");
+    await until("it is back at the same network", async () => await u.path() === `/#${n.id}`);
     await u.click("Put out nas");
     await text("a viewer changes nothing");
+    // A link to a place in it, for somebody who has to log in first.
+    for (const place of [`/#${n.id}`, "/networks/x?tab=members#y"]) {
+      const v = await visit(own, place);
+      await v.sees("Sign in to the console");
+      await signIn(v, "viewer");
+      await until(`back at ${place}`, async () => await v.path() === place);
+    }
     await own.close();
   });
 
