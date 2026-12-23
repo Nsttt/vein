@@ -1,0 +1,149 @@
+/// Who is logged in to the console, and how long those wait who guess passwords. All of it is in memory only, so a
+/// restart of the console ends every session.
+namespace veind
+
+/// How long a session lives without a request, and in all.
+priv const SESSION_IDLE: u64 = 12 * 3600 * vein.SECOND
+pub const SESSION_MOST: u64 = 7 * 24 * 3600 * vein.SECOND
+/// Sessions of one user. A new one ends the one that was quiet longest.
+priv const SESSIONS_EACH: u64 = 16
+
+/// One browser that logged in.
+pub struct Session {
+    /// SHA-256 of what the cookie holds. The cookie itself is only in the browser.
+    priv mark: [u8; 32]
+    pub user: str
+    /// The password hash the user had. Another one there means a new password, which ends this.
+    pub stamp: str
+    priv made: u64
+    priv seen: u64
+}
+
+pub struct Sessions {
+    priv list: Vec<Session>
+}
+
+pub fn Sessions.new() -> Sessions { Sessions { list: [] } }
+
+pub fn Sessions.count(s: Sessions) -> u64 { s.list.len() }
+
+/// What the cookie `id` is kept as.
+priv fn mark_of(id: str) -> [u8; 32] { std.crypto.sha256(id) }
+
+/// Starts a session of `user` for the browser that gets the cookie `id`, which nobody can guess.
+pub fn Sessions.start(mut s: Sessions, id: str, user: str, stamp: str, now: u64) {
+    let same: u64 = 0
+    let quiet: Option<u64> = .None
+    for i in 0..s.list.len() {
+        if s.list[i].user != user { continue }
+        same += 1
+        if quiet is .Some(q) && s.list[q].seen <= s.list[i].seen { continue }
+        quiet = .Some(i)
+    }
+    if same >= SESSIONS_EACH && quiet is .Some(q) { let _ = s.list.try_remove(q) }
+    s.list.push(Session { mark: mark_of(id), user: user.clone(), stamp: stamp.clone(), made: now, seen: now })
+}
+
+/// The live session whose cookie is one of `ids`. A page on another port of this machine can set cookies too, so there
+/// may be several.
+pub fn Sessions.find(s: Sessions, ids: Vec<str>, now: u64) -> Option<u64> {
+    for id in ids {
+        let mark = mark_of(id)
+        for i in 0..s.list.len() { if std.crypto.ct_eq(s.list[i].mark, mark) && is_live(s.list[i], now) { return .Some(i) } }
+    }
+    .None
+}
+
+priv fn is_live(s: Session, now: u64) -> bool { now < s.seen + SESSION_IDLE && now < s.made + SESSION_MOST }
+
+/// The session at `i`, as [[Sessions.find]] answered it.
+pub fn Sessions.at(s: Sessions, i: u64) -> Option<Session> { s.list.get_cloned(i) }
+
+/// Notes that the session at `i` was used.
+pub fn Sessions.touch(mut s: Sessions, i: u64, now: u64) { if i < s.list.len() { s.list[i].seen = now } }
+
+/// Keeps the session at `i` alive though its user has a new password.
+pub fn Sessions.renew(mut s: Sessions, i: u64, stamp: str) { if i < s.list.len() { s.list[i].stamp = stamp.clone() } }
+
+/// Ends the sessions with one of the cookies `ids`.
+pub fn Sessions.end(mut s: Sessions, ids: Vec<str>) {
+    for id in ids { let mark = mark_of(id); s.list.retain({ o => !std.crypto.ct_eq(o.mark, mark) }) }
+}
+
+/// Forgets those whose time is over, and those whose user and stamp are not in `users`.
+pub fn Sessions.sweep(mut s: Sessions, now: u64, users: Vec<(str, str)>) { s.list.retain({ o => is_live(o, now) && users.any({ u => u.0 == o.user && u.1 == o.stamp }) }) }
+
+// ---- Guessing ----
+
+/// Names share this many counters. A name keeps its counter whether there is such a user or not, so nobody learns from
+/// the wait which names exist, and made-up names cost no memory.
+priv const GUESS_SLOTS: u64 = 256
+/// Wrong passwords that cost no wait, for one name and for all together.
+priv const FREE_EACH: u64 = 5
+priv const FREE_ALL: u64 = 30
+/// The longest wait. Someone who guesses all day gets 1440 tries at one name.
+priv const WAIT_EACH: u64 = 60 * vein.SECOND
+priv const WAIT_ALL: u64 = 4 * vein.SECOND
+/// After this long without a try, half of the wrong ones are forgotten.
+priv const FORGET_EACH: u64 = 300 * vein.SECOND
+priv const FORGET_ALL: u64 = 30 * vein.SECOND
+
+/// Wrong passwords so far.
+@derive(Copy)
+priv struct Guesses {
+    count: u64
+    last: u64
+    until: u64
+}
+
+/// Makes people wait who get passwords wrong.
+pub struct Throttle {
+    /// Which names share a counter is nobody's business.
+    priv key: [u8; 32]
+    priv slots: Vec<Guesses>
+    priv all: Guesses
+}
+
+pub fn Throttle.new(key: [u8; 32]) -> Throttle {
+    let none = Guesses { count: 0, last: 0, until: 0 }
+    Throttle { key, slots: Vec.filled(GUESS_SLOTS, none), all: none }
+}
+
+priv fn Throttle.slot(t: Throttle, name: str) -> u64 { std.crypto.hmac_sha256(t.key, name)[0].to_u64() }
+
+/// `g` without what is long enough ago.
+priv fn faded(g: Guesses, half: u64, now: u64) -> Guesses {
+    let steps = now.saturating_sub(g.last) / half
+    Guesses { count: if steps > 63 { 0 } else { g.count >> steps.to_u32() }, last: if steps > 0 { now } else { g.last }, until: g.until }
+}
+
+/// How long to wait after wrong password number `count`.
+priv fn wait_after(count: u64, free: u64, most: u64) -> u64 {
+    if count < free { return 0 }
+    std.num.min(most, vein.SECOND << std.num.min(count - free, 20).to_u32())
+}
+
+/// Asks for a try at the password of `name`. `.None` lets it through and counts it as wrong, so that many at once are
+/// no way around this: [[Throttle.right]] takes that back. Otherwise answers how many seconds to wait.
+pub fn Throttle.enter(mut t: Throttle, name: str, now: u64) -> Option<u64> {
+    let i = t.slot(name)
+    let g = t.slots[i]
+    let until = std.num.max(g.until, t.all.until)
+    if until > now { return .Some((until - now + vein.SECOND - 1) / vein.SECOND) }
+    g = faded(g, FORGET_EACH, now)
+    g.count += 1
+    t.slots[i] = Guesses { count: g.count, last: now, until: now + wait_after(g.count, FREE_EACH, WAIT_EACH) }
+    let a = faded(t.all, FORGET_ALL, now)
+    a.count += 1
+    t.all = Guesses { count: a.count, last: now, until: now + wait_after(a.count, FREE_ALL, WAIT_ALL) }
+    .None
+}
+
+/// The try at the password of `name` was a good one.
+pub fn Throttle.right(mut t: Throttle, name: str) {
+    let i = t.slot(name)
+    t.slots[i] = Guesses { count: 0, last: 0, until: 0 }
+    t.all.count = t.all.count.saturating_sub(1)
+    // Its own wait is lifted too. Others may have earned the rest.
+    if t.all.count < FREE_ALL { t.all.until = 0 }
+}

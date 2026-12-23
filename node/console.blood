@@ -1,0 +1,592 @@
+/// `vein console`: a web server of its own, with a login, in front of the API of a node. It needs no rights, and it
+/// talks to browsers so that the node does not have to.
+///
+/// One thread serves everybody and never waits for one of them. Each connection is a [[Guest]] with one request and a
+/// deadline that nothing it sends can move. Two more threads hash passwords. What a request means is in
+/// console_desk.blood.
+namespace veind
+
+/// Connections at one time, if the system gives us that many descriptors.
+priv const GUESTS_MOST: u64 = 256
+/// Descriptors for everything else, with those of [[NODE_CALLS]].
+priv const GUEST_SPARE_FDS: u64 = 48
+/// Questions to the node at one time. It takes 32, and others ask it too.
+priv const NODE_CALLS: u64 = 16
+/// Passwords that wait to be hashed, and threads that do it. Each takes 19 MiB.
+priv const HASHES_MOST: u64 = 8
+priv const HASHERS: u64 = 2
+/// How long a guest may take for the head of a request, for the body once we know who it is, to hang up after it was cut
+/// short, and to have a password hashed.
+priv const HEAD_TIME: u64 = 10 * vein.SECOND
+priv const BODY_TIME: u64 = 20 * vein.SECOND
+priv const HANGUP_TIME: u64 = 2 * vein.SECOND
+priv const HASH_TIME: u64 = 60 * vein.SECOND
+/// How long a guest may take to read an answer: this, and a second for each 16 KiB.
+priv const READ_TIME: u64 = 20 * vein.SECOND
+/// How long the node may take, and how long when the question is only whether it is there.
+priv const NODE_TIME: u64 = 35 * vein.SECOND
+priv const PROBE_TIME: u64 = 3 * vein.SECOND
+/// The longest answer of the node.
+priv const NODE_ANSWER_MOST: u64 = 16_777_216
+/// How often to try to listen on an address that this machine does not have yet.
+priv const LISTEN_AGAIN: u64 = 5 * vein.SECOND
+/// Connections taken from one listener before anything else gets a turn.
+priv const ARRIVALS: u64 = 32
+
+/// What the poller calls things: a number, and in the last two bits what it is a number of.
+priv const TOKEN_GUEST: u64 = 0
+priv const TOKEN_CALL: u64 = 1
+priv const TOKEN_LISTEN: u64 = 2
+priv const TOKEN_HASHED: u64 = 3
+priv const TOKEN_STOP: u64 = 7
+
+@derive(Copy, Eq)
+priv enum GuestStage {
+    /// Its request is not whole.
+    Asking
+    /// Its password is being hashed.
+    Hashing
+    /// The node was asked.
+    Calling
+    /// It has an answer to read.
+    Reading
+    /// It was refused before it had sent everything. What still comes is thrown away for a moment, because closing now
+    /// could take back the answer.
+    Leaving
+}
+
+/// What the poller looks for on a descriptor.
+@derive(Copy, Eq)
+priv enum Watch { Nothing, In, Out }
+
+/// A connection to the node, for one guest.
+priv linear struct Call {
+    fd: std.os.Fd
+    connecting: bool
+    request: std.bytes.Bytes
+    sent: u64
+    answer: std.bytes.Bytes
+}
+
+/// One browser, or whatever else has connected.
+priv linear struct Guest {
+    /// Never given to another guest, unlike a descriptor.
+    id: u64
+    fd: std.os.Fd
+    /// Who it counts for: its IPv4 address, or its IPv6 /64.
+    home: [u8; 16]
+    from: str
+    stage: GuestStage
+    watch: Watch
+    inbox: std.bytes.Bytes
+    searched: u64
+    head: Option<RequestHead>
+    outbox: std.bytes.Bytes
+    sent: u64
+    /// It has a session.
+    trusted: bool
+    /// It may still be sending.
+    cut_short: bool
+    errand: Errand
+    /// One or none.
+    call: Vec<Call>
+    until: u64
+}
+
+/// An address to listen on. The descriptor is there once the machine has that address.
+priv linear struct Listener {
+    at: vein.Endpoint
+    fd: Vec<std.os.Fd>
+    /// Why it does not listen, as it was last logged.
+    trouble: str
+    /// The system had no descriptor left, so it is not watched until then.
+    deaf_until: u64
+}
+
+/// All connections.
+priv linear struct Hall {
+    guests: Vec<Guest>
+    listeners: Vec<Listener>
+    jobs: std.sync.Sink<HashJob>
+    /// Jobs that have no answer yet.
+    hashing: u64
+    last_id: u64
+    room: u64
+}
+
+/// Runs the console that keeps its files in `dir` until something asks it to stop. `node_dir` is where the node keeps
+/// its own.
+pub fn run_console(dir: str, node_dir: str) -> u8 needs { Native } {
+    try { serve_console(dir, node_dir)?; 0 } catch {
+        StateError { message } => { log(message); 1 }
+        std.sys.IoError { kind, path } => { log("$path: $kind"); 1 }
+        std.os.Errno { code } => { log((std.os.Errno { code }).message()); 1 }
+    }
+}
+
+priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateError, std.sys.IoError, std.os.Errno } {
+    open_console_dir(dir)?
+    let f = Front.open(dir, node_dir, std.sys.Env.var("CREDENTIALS_DIRECTORY") ?? "")?
+    if f.conf.https is .SelfSigned | .Files { .. } { fail StateError { message: "${std.path.join(dir, "console.conf")}: https: this console has no HTTPS of its own: put a web server in front and use \"proxy\"" } }
+    let pipes = std.sys.ignore_sigpipe_scoped()?
+    defer std.sys.SigpipeGuard.restore(move pipes)
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer close_signals(move signals)
+    let poll = std.sys.Poll.open()?
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register(mut poll, fd.raw_fd(), std.sys.Token { raw: TOKEN_STOP }, std.sys.Interest.of(.Readable))? }
+    if std.tasks.Tasks.carrier_limit() < 1 + HASHERS { fail StateError { message: "the system does not let this program start more threads" } }
+    let bell = poll.waker(std.sys.Token { raw: TOKEN_HASHED })?
+    defer std.sys.Waker.release(move bell)
+    let jobs = std.sync.Channel.unbounded<HashJob>()
+    let done = std.sync.Channel.unbounded<HashDone>()
+    let ended = scope {
+        let one = fork { hash_loop(jobs, done, bell) }
+        let two = fork { hash_loop(jobs, done, bell) }
+        let hall = Hall {
+            guests: Vec.new_linear<Guest>(), listeners: Vec.new_linear<Listener>(), jobs: jobs.sink(), hashing: 0, last_id: 0,
+            room: std.num.clamp(std.os.nofile_soft_limit().saturating_sub(GUEST_SPARE_FDS), 8, GUESTS_MOST),
+        }
+        let ended = try { receive_all(mut f, mut hall, done, signals, mut poll)? }
+        close_hall(move hall)
+        jobs.close()
+        std.tasks.Task.join_ok(move one)
+        std.tasks.Task.join_ok(move two)
+        ended
+    }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move done)
+    tell_news(mut f)
+    if ended is .Err(e) { fail e }
+}
+
+/// Hashes passwords until `jobs` is closed and empty.
+priv fn hash_loop(jobs: std.sync.Channel<HashJob>, done: std.sync.Channel<HashDone>, bell: std.sys.Waker) {
+    while true {
+        let next = try jobs.recv()
+        if move next is .Ok(job) {
+            let _ = done.send(do_hash(job))
+            bell.wake()
+            if move job.check is .Some(c) { let (word, _) = move c; std.mem.volatile_zero_slice(mut word) }
+            if move job.make is .Some(m) { let (word, _) = move m; std.mem.volatile_zero_slice(mut word) }
+        } else { return }
+    }
+}
+
+priv fn tell_news(mut f: Front) needs { std.sys.Stdio, std.sys.Clock } {
+    for line in f.news { log(line) }
+    f.news.clear()
+}
+
+/// Does everything there is to do, until something asks the console to stop.
+priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDone>, signals: std.sys.SignalWatcher, mut poll: std.sys.Poller)
+    needs { Native } fails { StateError } {
+    for at in f.conf.listen { hall.listeners.push_linear(Listener { at, fd: Vec.new_linear<std.os.Fd>(), trouble: "", deaf_until: 0 }) }
+    open_listeners(mut hall, mut poll, scheme_of(f.conf.https), true)?
+    if !f.has_users() { log("there are no users yet, so nobody can log in: run vein console user add NAME") }
+    let events: Vec<std.sys.PollEvent> = []
+    // The poller of Windows cannot wait for a signal.
+    let tick: u64 = if std.os.target() is .Windows { vein.SECOND / 4 } else { vein.SECOND }
+    let next_tick: u64 = 0
+    let next_listen = std.sys.Clock.now() + LISTEN_AGAIN
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= next_tick {
+            next_tick = now + tick
+            if std.os.target() is .Windows && (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) { log("stopping"); return }
+            if now >= next_listen { next_listen = now + LISTEN_AGAIN; open_listeners(mut hall, mut poll, scheme_of(f.conf.https), false)? }
+            listen_again(mut hall, mut poll, now)
+            drop_late(mut f, mut hall, mut poll, now)
+            f.tick(now)
+            tell_news(mut f)
+        }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now))) catch { std.sys.IoError { kind, .. } => fail StateError { message: "cannot wait for connections: $kind" } }
+        for e in events {
+            let now = std.sys.Clock.now()
+            let number = e.token.raw >> 2
+            if e.token.raw == TOKEN_STOP { log("stopping"); return }
+            match e.token.raw & 3 {
+                0 => meet(mut f, mut hall, number, mut poll, now)
+                1 => hear_node(mut f, mut hall, number, mut poll, now)
+                2 => let_in(mut hall, number, mut poll, now)
+                _ => hear_hashers(mut f, mut hall, done, mut poll, now)
+            }
+        }
+    }
+}
+
+priv fn scheme_of(https: Https) -> str { if https is .SelfSigned | .Files { .. } { "https" } else { "http" } }
+
+// ---- Coming and going ----
+
+/// Listens on every address that has no listener yet. One that this machine does not have may still come: the interface
+/// of a Vein network appears after the node starts. Anything else that is wrong at the `first` try stops the console.
+priv fn open_listeners(mut hall: Hall, mut poll: std.sys.Poller, scheme: str, first: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Clock } fails { StateError } {
+    for i in 0..hall.listeners.len_linear() {
+        if hall.listeners[i].fd.len_linear() > 0 { continue }
+        let at = hall.listeners[i].at
+        let opened = try {
+            let fd = std.sys.Net.listen(socket_addr(at), std.sys.ListenOptions { backlog: 128 })?
+            errdefer std.sys.Net.close_quiet(move fd)
+            std.sys.Net.set_nonblocking(fd, true)?
+            std.sys.Poll.register(mut poll, std.os.Fd.borrow(fd).raw_fd(), std.sys.Token { raw: i << 2 | TOKEN_LISTEN }, std.sys.Interest.of(.Readable))?
+            fd
+        }
+        let missing = opened is .Err(e) && is_code(e.kind, std.os.EADDRNOTAVAIL)
+        let why: str = if opened is .Err(e) { if missing { "this machine does not have that address yet" } else { "${e.kind}" } } else { "" }
+        if move opened is .Ok(fd) {
+            hall.listeners[i].fd.push_linear(move fd)
+            log("listening on $scheme://${endpoint_text(at)}")
+        } else if first && !missing {
+            fail StateError { message: "listen: cannot listen on ${endpoint_text(at)}: $why" }
+        } else if hall.listeners[i].trouble != why { log("not listening on ${endpoint_text(at)}: $why. Trying again") }
+        hall.listeners[i].trouble = why
+    }
+}
+
+/// Watches listeners again that had to be left alone for a while.
+priv fn listen_again(mut hall: Hall, mut poll: std.sys.Poller, now: u64) needs { std.sys.Poll } {
+    for i in 0..hall.listeners.len_linear() {
+        if hall.listeners[i].deaf_until == 0 || hall.listeners[i].deaf_until > now { continue }
+        hall.listeners[i].deaf_until = 0
+        for k in 0..hall.listeners[i].fd.len_linear() {
+            let _ = try std.sys.Poll.register(mut poll, std.os.Fd.borrow(hall.listeners[i].fd[k]).raw_fd(), std.sys.Token { raw: i << 2 | TOKEN_LISTEN }, std.sys.Interest.of(.Readable))
+        }
+    }
+}
+
+/// Takes the connections that wait at listener `i`.
+priv fn let_in(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    if i >= hall.listeners.len_linear() || hall.listeners[i].fd.len_linear() == 0 { return }
+    for _n in 0..ARRIVALS {
+        let taken = try std.sys.Net.accept_nonblocking(hall.listeners[i].fd[0])
+        let none = taken is .Err(e) && e.kind is .WouldBlock
+        let hopeless = taken is .Err(e) && !none && !is_code(e.kind, std.os.ECONNABORTED)
+        if move taken is .Ok(fd) { seat(mut hall, move fd, mut poll, now) }
+        if none { return }
+        if hopeless {
+            // Out of descriptors, most likely. Watched it would wake us at once, for ever.
+            let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(hall.listeners[i].fd[0]).raw_fd())
+            hall.listeners[i].deaf_until = now + vein.SECOND
+            return
+        }
+    }
+}
+
+/// Which guests count as one crowd: those from one IPv4 address or one IPv6 /64.
+priv fn home_of(ip: [u8; 16]) -> [u8; 16] {
+    if (vein.Endpoint { ip, port: 0 }).is_v4() { return ip }
+    let home = ip
+    for i in 8..16u64 { home[i] = 0 }
+    home
+}
+
+/// Keeps a new connection. When all places are taken, somebody has to go for it.
+priv fn seat(mut hall: Hall, move fd: std.os.Fd, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let .Some(far) = far_end(fd) else { std.sys.Net.close_quiet(move fd); return }
+    if hall.guests.len_linear() >= hall.room {
+        let .Some(v) = least_welcome(hall.guests) else {
+            let busy = std.bytes.Bytes.new()
+            put_reply(mut busy, sorry(503, "the console is busy: try again"))
+            let _ = try std.sys.Net.send_from(fd, busy, 0)
+            std.sys.Net.close_quiet(move fd)
+            return
+        }
+        drop_guest(mut hall, v, mut poll)
+    }
+    hall.last_id += 1
+    let g = Guest {
+        id: hall.last_id, fd: move fd, home: home_of(far.ip), from: ip_text(far.ip), stage: .Asking, watch: .Nothing, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
+        outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, errand: .Api, call: Vec.new_linear<Call>(), until: now + HEAD_TIME,
+    }
+    hall.guests.push_linear(move g)
+    let i = hall.guests.len_linear() - 1
+    if !watch(mut hall.guests[i], .In, mut poll) { drop_guest(mut hall, i, mut poll) }
+}
+
+/// The guest that loses its place when there are too many: of the largest crowd, the one whose time is up first. Those
+/// who are logged in stay, and so do those who wait for us.
+priv fn least_welcome(guests: Vec<Guest>) -> Option<u64> {
+    let crowds: Vec<([u8; 16], u64, u64)> = []
+    for i in 0..guests.len_linear() {
+        if guests[i].trusted || guests[i].stage is .Hashing | .Calling { continue }
+        let home = guests[i].home
+        let .Some(k) = crowds.find_index({ c => c.0 == home }) else { crowds.push((home, 1, i)); continue }
+        let first = if guests[i].until < guests[crowds[k].2].until { i } else { crowds[k].2 }
+        crowds[k] = (home, crowds[k].1 + 1, first)
+    }
+    let worst: Option<u64> = .None
+    let most: u64 = 0
+    for c in crowds { if c.1 > most { most = c.1; worst = .Some(c.2) } }
+    worst
+}
+
+/// Has the poller look for `want` on the connection of `g`, and for nothing else.
+priv fn watch(mut g: Guest, want: Watch, mut poll: std.sys.Poller) -> bool needs { std.sys.Poll } {
+    if g.watch == want { return true }
+    let raw = std.os.Fd.borrow(g.fd).raw_fd()
+    let token = std.sys.Token { raw: g.id << 2 | TOKEN_GUEST }
+    let interest = std.sys.Interest.of(if want is .Out { .Writable } else { .Readable })
+    let was = g.watch
+    g.watch = want
+    if want is .Nothing { return (try std.sys.Poll.deregister(mut poll, raw)).is_ok() }
+    if was is .Nothing { return (try std.sys.Poll.register(mut poll, raw, token, interest)).is_ok() }
+    (try std.sys.Poll.modify(mut poll, raw, token, interest)).is_ok()
+}
+
+priv fn end_call(mut g: Guest, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let calls = std.mem.replace(mut g.call, Vec.new_linear<Call>())
+    Vec.drain_with(move calls) { move c =>
+        let Call { fd, .. } = move c
+        let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(fd).raw_fd())
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// Hangs up on guest `i`.
+priv fn drop_guest(mut hall: Hall, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    if i >= hall.guests.len_linear() { return }
+    end_call(mut hall.guests[i], mut poll)
+    let _ = watch(mut hall.guests[i], .Nothing, mut poll)
+    let gone = hall.guests.try_remove(i)
+    if move gone is .Some(g) { free_guest(move g) }
+}
+
+priv fn free_guest(move g: Guest) needs { std.sys.Net } {
+    let Guest { fd, call, .. } = move g
+    Vec.drain_with(move call) { move c => let Call { fd, .. } = move c; std.sys.Net.close_quiet(move fd) }
+    std.sys.Net.close_quiet(move fd)
+}
+
+priv fn close_hall(move hall: Hall) needs { std.sys.Net } {
+    let Hall { guests, listeners, jobs, .. } = move hall
+    Vec.drain_with(move guests) { move g => free_guest(move g) }
+    Vec.drain_with(move listeners) { move l => let Listener { fd, .. } = move l; Vec.drain_with(move fd) { move d => std.sys.Net.close_quiet(move d) } }
+    std.sync.Sink.release(move jobs)
+}
+
+priv fn guest_at(hall: Hall, id: u64) -> Option<u64> {
+    for i in 0..hall.guests.len_linear() { if hall.guests[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Hangs up on guests whose time is over. One who waits for the node hears why.
+priv fn drop_late(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let i = hall.guests.len_linear()
+    // From the end, since each may take itself off the list.
+    while i > 0 {
+        i -= 1
+        if i >= hall.guests.len_linear() || hall.guests[i].until > now { continue }
+        if hall.guests[i].stage is .Calling { finish_call(mut f, mut hall, i, .None, mut poll, now) } else { drop_guest(mut hall, i, mut poll) }
+    }
+}
+
+// ---- One guest ----
+
+/// The connection of guest `id` is ready for more.
+priv fn meet(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let .Some(i) = guest_at(hall, id) else { return }
+    match hall.guests[i].stage {
+        .Asking => hear_guest(mut f, mut hall, i, mut poll, now)
+        .Leaving => {
+            let waste = std.bytes.Bytes.new()
+            if !hear(mut hall.guests[i], mut waste) { drop_guest(mut hall, i, mut poll) }
+        }
+        .Reading => show_answer(mut hall, i, mut poll, now)
+        .Hashing | .Calling => {}
+    }
+}
+
+/// Appends what has arrived from `g` to `into`. False when it hung up, or as good as.
+priv fn hear(mut g: Guest, mut into: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    let got = try std.sys.Net.recv_upto(g.fd, mut into, 65_536)
+    match got { .Ok(count) => count > 0, .Err(e) => e.kind is .WouldBlock }
+}
+
+/// Reads from guest `i`, and sees to its request once that is whole.
+priv fn hear_guest(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let inbox = std.mem.take(mut hall.guests[i].inbox)
+    let there = hear(mut hall.guests[i], mut inbox)
+    hall.guests[i].inbox = move inbox
+    if !there { drop_guest(mut hall, i, mut poll); return }
+    if hall.guests[i].head is .None {
+        let refused = try { read_guest_head(mut f, mut hall.guests[i], now)? } catch { r => { answer(mut hall, i, r, true, mut poll, now); return } }
+        if !refused { return }
+    }
+    let .Some(h) = hall.guests[i].head else { return }
+    let whole = h.head_len + h.body_len
+    if hall.guests[i].inbox.len() < whole { return }
+    if hall.guests[i].inbox.len() > whole { hall.guests[i].cut_short = true }
+    let v = f.serve(h, hall.guests[i].inbox.view_range(h.head_len, whole), hall.guests[i].id, now)
+    // It may hold a password.
+    hall.guests[i].inbox.zeroize()
+    hall.guests[i].inbox = std.bytes.Bytes.new()
+    follow(mut f, mut hall, i, move v, mut poll, now)
+}
+
+/// Reads the head of the request of `g` if it is there. Whoever may not ask need not send a body.
+priv fn read_guest_head(mut f: Front, mut g: Guest, now: u64) -> bool needs { std.sys.Fs } fails { ConsoleReply } {
+    let end = head_end(g.inbox, g.searched)
+    if (end ?? g.inbox.len()) > HEAD_MAX { fail sorry(431, "the head of the request is too long") }
+    let .Some(e) = end else { g.searched = g.inbox.len().saturating_sub(3); return false }
+    let h = read_head(g.inbox.view_range(0, e)) catch { Refusal { status, message } => fail sorry(status, if status == 505 { "use HTTP/1.1. For nginx that is: proxy_http_version 1.1" } else { message }) }
+    if f.greet(h, now) is .Some(r) { fail r }
+    g.trusted = f.is_known(h, now)
+    if g.trusted { g.until = now + BODY_TIME }
+    g.head = .Some(move h)
+    true
+}
+
+/// Does what `v` says for guest `i`.
+priv fn follow(mut f: Front, mut hall: Hall, i: u64, move v: Verdict, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    match move v {
+        .Say { reply } => answer(mut hall, i, reply, false, mut poll, now)
+        .Hash { job, errand } => {
+            if hall.hashing >= HASHES_MOST { answer(mut hall, i, wait_reply(2, "many people are logging in: try again in a moment"), false, mut poll, now); return }
+            let _ = watch(mut hall.guests[i], .Nothing, mut poll)
+            hall.guests[i].stage = .Hashing
+            hall.guests[i].errand = move errand
+            hall.guests[i].until = now + HASH_TIME
+            if hall.jobs.send(move job) is .Ok(_) { hall.hashing += 1 } else { drop_guest(mut hall, i, mut poll) }
+        }
+        .Ask { request, errand } => {
+            if calls_open(hall) >= NODE_CALLS { answer(mut hall, i, sorry(503, "the console is busy: try again in a moment"), false, mut poll, now); return }
+            let _ = watch(mut hall.guests[i], .Nothing, mut poll)
+            hall.guests[i].stage = .Calling
+            hall.guests[i].until = now + if errand is .Whoami { .. } { PROBE_TIME } else { NODE_TIME }
+            hall.guests[i].errand = move errand
+            if !call_node(mut hall, i, f.conf.node, move request, mut poll) { finish_call(mut f, mut hall, i, .None, mut poll, now) }
+        }
+    }
+}
+
+/// Gives guest `i` an answer to read. `cut_short` says that it may still be sending.
+priv fn answer(mut hall: Hall, i: u64, r: ConsoleReply, cut_short: bool, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll } {
+    let out = std.bytes.Bytes.with_capacity(r.body.len() + 1024)
+    put_reply(mut out, r)
+    hall.guests[i].until = now + READ_TIME + out.len() / 16_384 * vein.SECOND
+    hall.guests[i].outbox = move out
+    hall.guests[i].sent = 0
+    if cut_short { hall.guests[i].cut_short = true }
+    hall.guests[i].stage = .Reading
+    show_answer(mut hall, i, mut poll, now)
+}
+
+/// Sends guest `i` what it still has to get.
+priv fn show_answer(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll } {
+    match send_rest(mut hall.guests[i]) {
+        .Waits => { if !watch(mut hall.guests[i], .Out, mut poll) { drop_guest(mut hall, i, mut poll) } }
+        .Gone => drop_guest(mut hall, i, mut poll)
+        .Done => {
+            let stays = hall.guests[i].cut_short && (try std.sys.Net.shutdown_write(hall.guests[i].fd)).is_ok() && watch(mut hall.guests[i], .In, mut poll)
+            if !stays { drop_guest(mut hall, i, mut poll); return }
+            hall.guests[i].stage = .Leaving
+            hall.guests[i].outbox = std.bytes.Bytes.new()
+            hall.guests[i].until = now + HANGUP_TIME
+        }
+    }
+}
+
+/// How far an answer is.
+@derive(Copy, Eq)
+priv enum Said { Done, Waits, Gone }
+
+priv fn send_rest(mut g: Guest) -> Said needs { std.sys.Net } {
+    while g.sent < g.outbox.len() {
+        let gone = try std.sys.Net.send_from(g.fd, g.outbox, g.sent)
+        if gone is .Ok(count) && count > 0 { g.sent += count; continue }
+        return if gone is .Err(e) && e.kind is .WouldBlock { .Waits } else { .Gone }
+    }
+    .Done
+}
+
+/// Takes the hashes that are ready.
+priv fn hear_hashers(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDone>, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    while true {
+        let next = done.try_recv()
+        if move next is .Ok(d) {
+            hall.hashing = hall.hashing.saturating_sub(1)
+            // The guest may have given up.
+            let .Some(i) = guest_at(hall, d.ticket) else { continue }
+            if !(hall.guests[i].stage is .Hashing) { continue }
+            let errand = std.mem.replace(mut hall.guests[i].errand, .Api)
+            let v = f.hashed(errand, d, hall.guests[i].from, now)
+            follow(mut f, mut hall, i, move v, mut poll, now)
+        } else { return }
+    }
+}
+
+// ---- The node ----
+
+priv fn calls_open(hall: Hall) -> u64 {
+    let calls: u64 = 0
+    for k in 0..hall.guests.len_linear() { calls += hall.guests[k].call.len_linear() }
+    calls
+}
+
+/// Starts to send `request` to the node at `at` for guest `i`.
+priv fn call_node(mut hall: Hall, i: u64, at: vein.Endpoint, move request: std.bytes.Bytes, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let begun = try std.sys.Net.connect_start(socket_addr(at))
+    match move begun {
+        .Ok(.Connected { fd }) => keep_call(mut hall.guests[i], move fd, false, move request, mut poll)
+        .Ok(.InProgress { fd }) => keep_call(mut hall.guests[i], move fd, true, move request, mut poll)
+        .Err(_) => false
+    }
+}
+
+priv fn keep_call(mut g: Guest, move fd: std.os.Fd, connecting: bool, move request: std.bytes.Bytes, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let raw = std.os.Fd.borrow(fd).raw_fd()
+    if (try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: g.id << 2 | TOKEN_CALL }, std.sys.Interest.of(.Writable))).is_err() {
+        std.sys.Net.close_quiet(move fd)
+        return false
+    }
+    g.call.push_linear(Call { fd: move fd, connecting, request: move request, sent: 0, answer: std.bytes.Bytes.new() })
+    true
+}
+
+/// The connection to the node for guest `id` is ready for more.
+priv fn hear_node(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    let .Some(i) = guest_at(hall, id) else { return }
+    if hall.guests[i].call.len_linear() == 0 { return }
+    let more = move_call(mut hall.guests[i].call[0], id, mut poll)
+    if more is .Waits { return }
+    let said: Option<(u16, str)> = if more is .Done { read_answer(hall.guests[i].call[0].answer) } else { .None }
+    finish_call(mut f, mut hall, i, said, mut poll, now)
+}
+
+/// Sends and reads what goes through without waiting. `.Done` when the node has hung up.
+priv fn move_call(mut c: Call, id: u64, mut poll: std.sys.Poller) -> Said needs { std.sys.Net, std.sys.Poll } {
+    if c.connecting {
+        if (try std.sys.Net.connect_finish(c.fd)).is_err() { return .Gone }
+        c.connecting = false
+    }
+    if c.sent < c.request.len() {
+        while c.sent < c.request.len() {
+            let gone = try std.sys.Net.send_from(c.fd, c.request, c.sent)
+            if gone is .Ok(count) && count > 0 { c.sent += count; continue }
+            if gone is .Err(e) && e.kind is .WouldBlock { return .Waits }
+            // It may have refused before it had everything. Then it has said why.
+            c.sent = c.request.len()
+        }
+        let token = std.sys.Token { raw: id << 2 | TOKEN_CALL }
+        return if (try std.sys.Poll.modify(mut poll, std.os.Fd.borrow(c.fd).raw_fd(), token, std.sys.Interest.of(.Readable))).is_ok() { .Waits } else { .Gone }
+    }
+    for _n in 0..16u64 {
+        let got = try std.sys.Net.recv_upto(c.fd, mut c.answer, 65_536)
+        if got is .Ok(count) && count > 0 {
+            if c.answer.len() > NODE_ANSWER_MOST { return .Gone }
+            continue
+        }
+        if got is .Err(e) && e.kind is .WouldBlock { return .Waits }
+        // Hung up, politely or not. Whether that was all shows when somebody reads it.
+        return .Done
+    }
+    .Waits
+}
+
+/// The question to the node for guest `i` is over: with this answer, or without one.
+priv fn finish_call(mut f: Front, mut hall: Hall, i: u64, said: Option<(u16, str)>, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    end_call(mut hall.guests[i], mut poll)
+    let errand = std.mem.replace(mut hall.guests[i].errand, .Api)
+    answer(mut hall, i, f.told(errand, said), false, mut poll, now)
+}

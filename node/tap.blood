@@ -3,7 +3,7 @@
 namespace veind
 
 /// Everything a node needs from the system it runs on.
-pub bundle Native = { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, TapSys, UdpSys, MacSys, WinSys }
+pub bundle Native = { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, TapSys, UdpSys, MacSys, WinSys, OwnerSys }
 
 /// What setting up an interface needs: a part of [[Native]] that is safe on a second thread. Reading the environment is
 /// not.

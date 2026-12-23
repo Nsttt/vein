@@ -1,0 +1,159 @@
+/// What the console looks at before it does anything a browser asks for, and what its answers look like.
+///
+/// A page of another site can make a browser send us requests. Three things stop it: the name it has to use for us is
+/// not on our list, the cookie does not go along, and it cannot say that it comes from us.
+namespace veind
+
+/// One answer of the console.
+pub struct ConsoleReply {
+    pub status: u16
+    pub kind: str = "application/json"
+    /// Whole header lines, each with its CRLF.
+    pub more: str = ""
+    pub body: Vec<u8>
+}
+
+/// Headers of an answer that is data.
+priv const DATA_GUARD: str = "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nCache-Control: no-store\r\n"
+
+/// An answer in JSON.
+pub fn json_reply(status: u16, text: str) -> ConsoleReply { ConsoleReply { status, more: DATA_GUARD, body: std.bytes.of_str(text) } }
+
+/// A refusal in JSON, for pages.
+pub fn sorry(status: u16, message: str) -> ConsoleReply { json_reply(status, std.json.encode(ErrorView { error: message.clone() })) }
+
+/// A refusal as text, for the person who typed the address.
+pub fn sorry_text(status: u16, message: str) -> ConsoleReply {
+    ConsoleReply { status, kind: "text/plain; charset=utf-8", more: DATA_GUARD, body: std.bytes.of_str("$message\n") }
+}
+
+/// Tells somebody to come back in `seconds`.
+pub fn wait_reply(seconds: u64, message: str) -> ConsoleReply {
+    let r = sorry(429, message)
+    r.more.push("Retry-After: $seconds\r\n")
+    r
+}
+
+/// Sends a browser to `place`, which is a local path of ours.
+pub fn go_to(place: str) -> ConsoleReply { ConsoleReply { status: 302, kind: "text/plain; charset=utf-8", more: "Location: $place\r\n$DATA_GUARD", body: [] } }
+
+/// Appends a whole answer.
+pub fn put_reply(mut out: std.bytes.Bytes, r: ConsoleReply) {
+    out.push_str("HTTP/1.1 ${r.status} ${reason(r.status)}\r\n")
+    // It has no body, and a length would be that of the file.
+    if r.status != 304 { out.push_str("Content-Type: ${r.kind}\r\nContent-Length: ${r.body.len()}\r\n") }
+    out.push_str(r.more)
+    out.push_str("Connection: close\r\n\r\n")
+    out.push_bytes(r.body)
+}
+
+// ---- Who asks ----
+
+/// Lets in requests to a name from the list `names`. A name that somebody else made to point here is not on it.
+pub fn admit_site(h: RequestHead, names: Vec<str>) fails { Refusal } {
+    let .Some(host) = h.host else { fail refusal(400, "the request has no Host header") }
+    let site = read_site(host)
+    if site is .Some(s) && names.contains(s.name) { return }
+    let name: str = if site is .Some(s) { s.name.clone() } else { shown(host) }
+    fail refusal(403, "The console does not know the name \"$name\". If it is one of this machine, add it to \"hosts\" in console.conf and restart the console: { \"hosts\": [\"$name\"] }")
+}
+
+/// Whether the browser says that a page of ours made the request. A page cannot change either header.
+pub fn is_from_us(h: RequestHead, c: ConsoleConf) -> bool {
+    if h.fetch_site is .Some(site) { return site == "same-origin" }
+    // Older browsers, and all of them on plain HTTP.
+    let .Some(origin) = h.origin else { return false }
+    let secure = origin.starts_with("https://")
+    if !secure && !origin.starts_with("http://") { return false }
+    let .Some(from) = read_site(origin[if secure { 8u64 } else { 7u64 }..]) else { return false }
+    let near = from.name == "localhost" || from.name == "127.0.0.1" || from.name == "[::1]"
+    // A web server in front does HTTPS, and people may still come to us directly from this machine.
+    let fits = match c.https { .Off => !secure, .Proxy => secure || near, .SelfSigned | .Files { .. } => secure }
+    if !fits { return false }
+    let usual: u16 = if secure { 443 } else { 80 }
+    let port = from.port ?? usual
+    if h.host is .Some(text) && read_site(text) is .Some(to) && to.name == from.name && (to.port ?? usual) == port { return true }
+    // The web server in front may have put its own name for us into Host.
+    c.https is .Proxy && c.hosts.any({ s => s.name == from.name && (s.port ?? port) == port })
+}
+
+// ---- Cookies ----
+
+/// The name of the cookie. With `__Host-` a browser takes it only over HTTPS, and from nobody but us.
+priv fn cookie_name(https: Https) -> str { if https is .Off { "vein-console" } else { "__Host-vein-console" } }
+
+/// The header line that gives a browser the session `id` for `seconds`. With 0 it takes it away.
+pub fn cookie_line(https: Https, id: str, seconds: u64) -> str {
+    "Set-Cookie: ${cookie_name(https)}=$id; Path=/; Max-Age=$seconds; HttpOnly; SameSite=Strict${if https is .Off { "" } else { "; Secure" }}\r\n"
+}
+
+/// Session IDs in the Cookie header of `h`: 64 hex digits. No more than a few are worth a look.
+pub fn cookie_ids(h: RequestHead, https: Https) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(all) = h.cookie else { return out }
+    let start = "${cookie_name(https)}="
+    for part in all.split(";") {
+        let p = part.trim()
+        if !p.starts_with(start) || p.len() != start.len() + 64 || out.len() >= 4 { continue }
+        out.push(p[start.len()..].clone())
+    }
+    out
+}
+
+/// A session ID nobody can guess, for [[cookie_line]].
+pub fn new_session_id() -> str needs { std.sys.Random } fails { std.os.Errno } { std.enc.hex_str(std.sys.Random.bytes(32)?) }
+
+// ---- Paths ----
+
+/// The path of a request and what follows its first `?`.
+pub fn split_query(target: str) -> (str, str) {
+    let at = target.find("?") ?? target.len()
+    (target[0..at].clone(), if at < target.len() { target[at + 1..].clone() } else { "" })
+}
+
+/// Whether a browser that is sent to `path` stays here. `//x` and `/\x` lead to machine x.
+pub fn is_local_path(path: str) -> bool {
+    if path.is_empty() || path.byte(0) != '/' || path.len() > 2048 { return false }
+    if path.len() > 1 && (path.byte(1) == '/' || path.byte(1) == '\\') { return false }
+    // Browsers drop tabs and line ends from an address, and then `/\t/x` is `//x`.
+    for i in 0..path.len() { if path.byte(i) <= 32 || path.byte(i) == 127 || path.byte(i) == '\\' { return false } }
+    true
+}
+
+/// Where somebody has to log in before they may see `target`.
+pub fn login_place(target: str) -> str {
+    let out = "/console/login"
+    if !is_local_path(target) || target == "/" { return out }
+    out.push("?to=")
+    std.enc.push_percent(mut out, target, .Component)
+    out
+}
+
+/// The value of `to` in the query of the login page, or `.None` if there is none. It may lead anywhere.
+pub fn login_target(query: str) -> Option<str> {
+    for part in query.split("&") {
+        if !part.starts_with("to=") { continue }
+        let out: str = ""
+        return if (try std.enc.push_percent_decode_form(mut out, part[3..])).is_ok() { .Some(out) } else { .Some("") }
+    }
+    .None
+}
+
+/// Whether `path` is one that the node could have. Nothing else is worth passing on.
+pub fn is_node_path(path: str) -> bool {
+    if path.len() < 2 || path.len() > 256 || path.byte(0) != '/' { return false }
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        let good = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '/'
+        if !good || (c == '/' && i > 0 && path.byte(i - 1) == '/') { return false }
+    }
+    path.byte(path.len() - 1) != '/'
+}
+
+/// A request to the node at `at`. Nothing in it but the body comes from the browser as it was.
+pub fn node_request(method: str, path: str, at: vein.Endpoint, token: str, body: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("$method $path HTTP/1.1\r\nHost: ${endpoint_text(at)}\r\nX-Vein-Auth: $token\r\nContent-Length: ${body.len()}\r\n\r\n")
+    out.push_bytes(body)
+    out
+}

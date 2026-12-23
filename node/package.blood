@@ -4,7 +4,7 @@ Package {
     entry: "veind.main"
     deps: [Dep { name: "vein" }]
     test_deps: [Dep { name: "verify", source: .Blood }]
-    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2",
+    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2", "fchown",
         // Windows. The last three are ours, called back by it.
         "CM_*", "Cancel*", "Change*", "Close*", "Control*", "Convert*", "Create*", "Delete*", "DeviceIoControl", "Di*", "Format*", "Free*", "Get*", "Initialize*",
         "LocalFree", "Open*", "QueryServiceStatus", "ReadFile", "Reg*", "RtlCopyMemory", "RtlMoveMemory", "Set*", "Sleep", "StartService*", "Virtual*",

@@ -26,6 +26,7 @@ priv const MANY: u64 = 64
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
         "net" | "artery" | "service" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "console" => if words.len() > 2 { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
         "listpeers" => "peers"
         "listnetworks" => "networks"
@@ -66,6 +67,12 @@ priv fn form_of(name: str) -> Option<Form> {
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
+        "console" => (1, 1, false, "console [--console-dir DIR]")
+        "console user" => (3, 3, false, "console user add|password|remove|list")
+        "console user add" => (4, 5, false, "console user add NAME [viewer]")
+        "console user password" => (4, 4, false, "console user password NAME")
+        "console user remove" => (4, 4, false, "console user remove NAME")
+        "console user list" => (3, 3, false, "console user list")
         "service" => (2, 2, false, "service install|uninstall|start|stop|status")
         "service install" | "service uninstall" | "service start" | "service stop" | "service status" => (2, 2, false, name.clone())
         _ => return .None
@@ -80,6 +87,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
         "ui" => words.len() == 2 && words[1] != "link"
+        "console user add" => words.len() == 5 && words[4] != "viewer"
         "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"

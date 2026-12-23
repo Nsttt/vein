@@ -1,0 +1,219 @@
+/// DIR/console.conf: what the owner of this machine sets for `vein console`.
+///
+///     {
+///       "listen": ["127.0.0.1:9798"],     where to listen, up to 8
+///       "hosts": ["vein.example.com"],    names people type to get here
+///       "https": "off",                   "off", "proxy", "self-signed", or {"certificate": FILE, "key": FILE}
+///       "plainHttp": false,               allow "off" where other machines can reach it
+///       "node": "127.0.0.1:9797",         the API of the node
+///       "token": "/etc/vein/token",       a file with the token for it
+///       "ui": "/srv/vein-ui"              a directory with a page of your own
+///     }
+///
+/// Every key may be left out. A mistake stops the console: a login page that listens where nobody meant it to is worse
+/// than none.
+namespace veind
+
+/// The port of the console, unless `listen` says otherwise.
+priv const CONSOLE_PORT: u16 = 9798
+/// Most entries of `listen`, and of `hosts`.
+priv const MAX_LISTEN: u64 = 8
+priv const MAX_HOSTS: u64 = 32
+
+/// Who does the encryption.
+@derive(Eq)
+pub enum Https {
+    /// Nobody.
+    Off
+    /// A web server in front of us.
+    Proxy
+    /// We do, with a certificate that we made.
+    SelfSigned
+    /// We do, with what is in these two files.
+    Files { certificate: str, key: str }
+}
+
+/// A name or an address with the port that people type after it, if they do.
+@derive(Eq)
+pub struct SiteName {
+    /// In small letters, and an IPv6 address in brackets, as browsers write it.
+    pub name: str
+    pub port: Option<u16>
+}
+
+pub struct ConsoleConf {
+    pub listen: Vec<vein.Endpoint>
+    pub hosts: Vec<SiteName>
+    pub https: Https
+    pub node: vein.Endpoint
+    /// `.None` to look in the usual places.
+    pub token: Option<str>
+    pub ui: Option<str>
+}
+
+/// What the console does without the file.
+pub fn default_console_conf() -> ConsoleConf {
+    ConsoleConf { listen: [vein.Endpoint.v4(127, 0, 0, 1, CONSOLE_PORT)], hosts: [], https: .Off, node: vein.Endpoint.v4(127, 0, 0, 1, 9797), token: .None, ui: .None }
+}
+
+/// Where the console keeps its files if nobody says otherwise.
+pub fn default_console_dir() -> str {
+    match std.os.target() {
+        .MacOs => "/Library/Application Support/Vein Console"
+        .Windows => "C:\\ProgramData\\Vein Console"
+        _ => "/var/lib/vein-console"
+    }
+}
+
+/// Reads DIR/console.conf. Files that it names without a full path are in DIR.
+pub fn load_console_conf(dir: str) -> ConsoleConf needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "console.conf")
+    let .Some(text) = read_if_there(path)? else { return default_console_conf() }
+    let c = read_console_conf(text) catch { BadText { message } => fail StateError { message: "$path: $message" } }
+    if c.token is .Some(t) { c.token = .Some(beside(dir, t)) }
+    if c.ui is .Some(u) { c.ui = .Some(beside(dir, u)) }
+    if c.https is .Files { certificate, key } { c.https = .Files { certificate: beside(dir, certificate), key: beside(dir, key) } }
+    c
+}
+
+/// `path`, from `dir` on if it does not start at the root.
+priv fn beside(dir: str, path: str) -> str { std.path.join_in(std.path.host_flavor(), dir, path) }
+
+priv fn bad_key(key: str, what: str) -> BadText { BadText { message: "$key: $what" } }
+
+/// The text under `key`, which may not be empty.
+priv fn conf_text(v: std.json.Value, key: str) -> str fails { BadText } {
+    let .Some(text) = v.as_str() else { fail bad_key(key, "expected text in quotes") }
+    if text.is_empty() { fail bad_key(key, "it is empty: leave it out instead") }
+    if shown(text) != text { fail bad_key(key, "it is too long, or has control characters") }
+    text
+}
+
+/// The texts under `key`.
+priv fn conf_list(v: std.json.Value, key: str, most: u64) -> Vec<str> fails { BadText } {
+    if !v.is_array() { fail bad_key(key, "expected a list, such as [\"...\"]") }
+    if v.len() > most { fail bad_key(key, "at most $most entries") }
+    let out: Vec<str> = []
+    for i in 0..v.len() { if v.at_view(i) is .Some(e) { out.push(conf_text(e, key)?) } }
+    out
+}
+
+priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
+    let file = std.json.Value.parse(text) catch { b => fail BadText { message: b.format_in(text) } }
+    let .Object { keys, values } = file else { fail BadText { message: "expected {\"KEY\": VALUE, ...}" } }
+    let c = default_console_conf()
+    let plain = false
+    let seen: Vec<str> = []
+    for i in 0..keys.len() {
+        let key = keys[i].clone()
+        if seen.contains(key) { fail bad_key(shown(key), "it is there twice") }
+        seen.push(key.clone())
+        match key {
+            "listen" => c.listen = read_listen(conf_list(values[i], key, MAX_LISTEN)?)?
+            "hosts" => for h in conf_list(values[i], key, MAX_HOSTS)? {
+                let .Some(site) = read_site(h) else { fail bad_key(key, "\"$h\" is not a name or an address, such as vein.example.com: leave out http:// and paths") }
+                c.hosts.push(site)
+            }
+            "https" => c.https = read_https(values[i])?
+            "plainHttp" => {
+                let .Some(on) = values[i].as_bool() else { fail bad_key(key, "expected true or false") }
+                plain = on
+            }
+            "node" => {
+                let at = parse_endpoint(conf_text(values[i], key)?.replace("localhost:", "127.0.0.1:"))
+                let .Some(e) = at else { fail bad_key(key, "expected IP:PORT, such as 127.0.0.1:9797") }
+                if e.port == 0 { fail bad_key(key, "0 is not a port") }
+                c.node = e
+            }
+            "token" => c.token = .Some(conf_text(values[i], key)?)
+            "ui" => c.ui = .Some(conf_text(values[i], key)?)
+            _ => fail BadText { message: "\"${shown(key)}\" is not a setting: there are listen, hosts, https, plainHttp, node, token and ui" }
+        }
+    }
+    if c.https is .Off && !plain {
+        for e in c.listen {
+            if !is_loopback(e.ip) {
+                fail bad_key("listen", "passwords would cross the network in the clear to ${endpoint_text(e)}: set https, or \"plainHttp\": true if that network is encrypted already")
+            }
+        }
+    }
+    c
+}
+
+priv fn read_listen(texts: Vec<str>) -> Vec<vein.Endpoint> fails { BadText } {
+    let out: Vec<vein.Endpoint> = []
+    for t in texts {
+        let .Some(e) = parse_endpoint(t.replace("localhost:", "127.0.0.1:")) else { fail bad_key("listen", "\"$t\" is not IP:PORT, such as 127.0.0.1:9798") }
+        if e.port == 0 { fail bad_key("listen", "0 is not a port") }
+        if out.contains(e) { fail bad_key("listen", "\"$t\" is there twice") }
+        out.push(e)
+    }
+    if out.is_empty() { fail bad_key("listen", "it names no address: leave it out instead") }
+    out
+}
+
+priv fn read_https(v: std.json.Value) -> Https fails { BadText } {
+    let what = "expected \"off\", \"proxy\", \"self-signed\", or {\"certificate\": FILE, \"key\": FILE}"
+    if v.as_str() is .Some(word) {
+        return match word { "off" => .Off, "proxy" => .Proxy, "self-signed" => .SelfSigned, _ => fail bad_key("https", what) }
+    }
+    if !v.is_object() || v.len() != 2 { fail bad_key("https", what) }
+    let .Some(certificate) = v.get_view("certificate") else { fail bad_key("https", what) }
+    let .Some(key) = v.get_view("key") else { fail bad_key("https", what) }
+    .Files { certificate: conf_text(certificate, "https: certificate")?, key: conf_text(key, "https: key")? }
+}
+
+/// Whether only this machine can reach `ip`.
+pub fn is_loopback(ip: [u8; 16]) -> bool {
+    if (vein.Endpoint { ip, port: 0 }).is_v4() { return ip[12] == 127 }
+    for i in 0..15u64 { if ip[i] != 0 { return false } }
+    ip[15] == 1
+}
+
+/// `ip` as it stands in the address bar.
+priv fn ip_site(ip: [u8; 16]) -> str { if (vein.Endpoint { ip, port: 0 }).is_v4() { ip_text(ip) } else { "[${ip_text(ip)}]" } }
+
+/// Reads NAME or NAME:PORT, as it is in a Host header and in `hosts`. NAME may be an address, IPv6 with or without
+/// brackets.
+pub fn read_site(text: str) -> Option<SiteName> {
+    if text.is_empty() || text.len() > 262 { return .None }
+    // An IPv6 address without brackets, where a port could not follow.
+    if text.byte(0) != '[' && (text.find_from(":", (text.find(":") ?? text.len() - 1) + 1) ?? text.len()) < text.len() {
+        let ip = (try parse_ip(text)).ok()?
+        return .Some(SiteName { name: ip_site(ip), port: .None })
+    }
+    let end = if text.byte(0) == '[' { (text.find("]") ?? text.len()) + 1 } else { text.find(":") ?? text.len() }
+    if end > text.len() || end == 0 { return .None }
+    let port: Option<u16> = .None
+    if end < text.len() {
+        if text.byte(end) != ':' || text.len() - end > 6 || end + 1 == text.len() { return .None }
+        for i in end + 1..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { return .None } }
+        let number = std.num.parse_u64(text[end + 1..]) ?? 0
+        if number == 0 || number > 65535 { return .None }
+        port = .Some(number.to_u16())
+    }
+    if text.byte(0) == '[' {
+        let ip = (try parse_ip(text[1..end - 1])).ok()?
+        return .Some(SiteName { name: ip_site(ip), port })
+    }
+    let name: str = ""
+    for i in 0..end {
+        let c = small_letter(text.byte(i))
+        let good = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
+        if !good { return .None }
+        std.text.push_scalar(mut name, c.to_u32())
+    }
+    .Some(SiteName { name, port })
+}
+
+/// The names under which people may reach a console with settings `c`, without ports.
+pub fn site_names(c: ConsoleConf) -> Vec<str> {
+    let out: Vec<str> = ["localhost", "127.0.0.1", "[::1]"]
+    for e in c.listen {
+        let any = e.ip == [0; 16] || e.ip == (vein.Endpoint.v4(0, 0, 0, 0, 0)).ip
+        let name = ip_site(e.ip)
+        if !any && !out.contains(name) { out.push(name) }
+    }
+    for h in c.hosts { if !out.contains(h.name) { out.push(h.name.clone()) } }
+    out
+}

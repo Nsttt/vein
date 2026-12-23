@@ -1,0 +1,291 @@
+/// Who may use the console: DIR/users.json.
+///
+/// `vein console user` changes the file while the console runs, often as root, and the console changes it too. So
+/// everybody locks the directory, reads the file, writes a new one and renames it. A file that root writes gets the
+/// owner of the directory, who has to read it. Only [[load_users]] knows what is in it.
+namespace veind
+
+/// What a user may do.
+@derive(Copy, Eq, Show)
+pub enum UserRole {
+    /// Everything.
+    Admin
+    /// Look, and change their own password.
+    Viewer
+}
+
+pub fn UserRole.text(r: UserRole) -> str { match r { .Admin => "admin", .Viewer => "viewer" } }
+
+pub fn UserRole.parse(text: str) -> Option<UserRole> { match text { "admin" => .Some(.Admin), "viewer" => .Some(.Viewer), _ => .None } }
+
+/// A password as Argon2id leaves it, and how it was used.
+@derive(Eq)
+pub struct PasswordHash {
+    /// KiB, rounds and lanes.
+    pub memory: u32
+    pub passes: u32
+    pub lanes: u32
+    /// In hex.
+    pub salt: str
+    pub hash: str
+}
+
+pub struct ConsoleUser {
+    pub name: str
+    pub role: UserRole
+    pub password: PasswordHash
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ConsoleUserRow {
+    name: str
+    role: str
+    memory: u64
+    passes: u64
+    lanes: u64
+    salt: str
+    hash: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct ConsoleUserFile {
+    users: Vec<ConsoleUserRow>
+}
+
+pub const MAX_CONSOLE_USERS: u64 = 64
+/// More than 64 users take.
+priv const MAX_USERS_FILE: u64 = 262_144
+priv const PASSWORD_LEAST: u64 = 8
+priv const PASSWORD_MOST: u64 = 256
+/// What a new password costs: 19 MiB and two rounds, as OWASP advises.
+priv const HASH_MEMORY: u32 = 19_456
+priv const HASH_PASSES: u32 = 2
+priv const HASH_LANES: u32 = 1
+/// The most that a hash in the file may ask for. It decides how much memory one login takes.
+priv const HASH_MEMORY_MOST: u64 = 262_144
+priv const HASH_PASSES_MOST: u64 = 16
+priv const HASH_LANES_MOST: u64 = 4
+
+/// The one C call this needs beyond `std.os.Libc`.
+@target(os: "linux", os: "macos", os: "windows")
+pub shareable extern service OwnerSys {
+    @target(os: "linux", os: "macos")
+    fn fchown(fd: i32, uid: u32, gid: u32) -> i32 fails { std.os.Errno } = "fchown";
+}
+
+/// Refuses a name that is not 1 to 32 of a-z, 0-9, `.`, `_` and `-`.
+pub fn check_user_name(name: str) fails { BadText } {
+    let good = !name.is_empty() && name.len() <= 32
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') { good = false }
+    }
+    if !good { fail BadText { message: "a user name has 1 to 32 characters from a-z, 0-9, dot, dash and underscore" } }
+}
+
+/// Refuses a password that is short, or that somebody could not type again.
+pub fn check_new_password(password: str) fails { BadText } {
+    if password.len() < PASSWORD_LEAST || password.len() > PASSWORD_MOST {
+        fail BadText { message: "a password has $PASSWORD_LEAST to $PASSWORD_MOST characters" }
+    }
+    for i in 0..password.len() { if password.byte(i) < 32 || password.byte(i) == 127 { fail BadText { message: "a password has no control characters" } } }
+}
+
+/// Hashes a new password with 16 random bytes `salt`. Takes tens of milliseconds and 19 MiB.
+pub fn hash_password(password: [u8], salt: [u8]) -> PasswordHash fails { std.crypto.Argon2Error } {
+    let out = std.crypto.argon2id(password, salt, HASH_MEMORY, HASH_PASSES, HASH_LANES, 32)?
+    PasswordHash { memory: HASH_MEMORY, passes: HASH_PASSES, lanes: HASH_LANES, salt: std.enc.hex_str(salt), hash: std.enc.hex_str(out) }
+}
+
+/// Whether `password` is the one that `h` was made from.
+pub fn is_password(password: [u8], h: PasswordHash) -> bool {
+    let salt = std.enc.hex_decode_vec(h.salt) ?? []
+    let want = std.enc.hex_decode_vec(h.hash) ?? []
+    if want.len() < 16 || password.len() > PASSWORD_MOST { return false }
+    let got = try std.crypto.argon2id(password, salt, h.memory, h.passes, h.lanes, want.len())
+    got is .Ok(g) && std.crypto.ct_eq(g, want)
+}
+
+/// A hash that no password has, for names that nobody has: finding that out takes as long as a wrong password.
+pub fn nobody_hash() -> PasswordHash {
+    PasswordHash { memory: HASH_MEMORY, passes: HASH_PASSES, lanes: HASH_LANES, salt: "00000000000000000000000000000000", hash: "0000000000000000000000000000000000000000000000000000000000000000" }
+}
+
+/// A password for somebody who wants none of their own: 100 random bits, in letters that are hard to confuse.
+pub fn made_password() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let letters = "0123456789abcdefghjkmnpqrstvwxyz"
+    let draw = std.sys.Random.bytes(20)?
+    let out: str = ""
+    for i in 0..20u64 {
+        if i > 0 && i % 5 == 0 { out.push("-") }
+        std.text.push_scalar(mut out, letters.byte((draw[i] & 31).to_u64()).to_u32())
+    }
+    out
+}
+
+// ---- The list ----
+
+pub fn user_at(users: Vec<ConsoleUser>, name: str) -> Option<u64> { users.find_index({ u => u.name == name }) }
+
+priv fn admins(users: Vec<ConsoleUser>) -> u64 {
+    let n: u64 = 0
+    for u in users { if u.role is .Admin { n += 1 } }
+    n
+}
+
+/// Adds the user `name`, or changes one. What is `.None` stays. A new user without a role is a viewer.
+pub fn put_user(mut users: Vec<ConsoleUser>, name: str, role: Option<UserRole>, password: Option<PasswordHash>) fails { BadText } {
+    check_user_name(name)?
+    let .Some(i) = user_at(users, name) else {
+        let .Some(p) = password else { fail BadText { message: "a new user needs a password" } }
+        if users.len() >= MAX_CONSOLE_USERS { fail BadText { message: "at most $MAX_CONSOLE_USERS users" } }
+        users.push(ConsoleUser { name: name.clone(), role: role ?? .Viewer, password: p.clone() })
+        return
+    }
+    if role is .Some(r) {
+        if users[i].role is .Admin && r is .Viewer && admins(users) == 1 { fail last_admin(name) }
+        users[i].role = r
+    }
+    if password is .Some(p) { users[i].password = p.clone() }
+}
+
+/// Takes the user `name` off the list.
+pub fn drop_user(mut users: Vec<ConsoleUser>, name: str) fails { BadText } {
+    let .Some(i) = user_at(users, name) else { fail no_user(name) }
+    if users[i].role is .Admin && admins(users) == 1 { fail last_admin(name) }
+    let _ = users.try_remove(i)
+}
+
+priv fn no_user(name: str) -> BadText { BadText { message: "there is no user \"${shown(name)}\"" } }
+
+priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin: make another one first" } }
+
+// ---- The file ----
+
+priv fn users_path(dir: str) -> str { std.path.join(dir, "users.json") }
+
+/// Reads DIR/users.json. A missing file means that there are no users.
+pub fn load_users(dir: str) -> Vec<ConsoleUser> needs { std.sys.Fs } fails { StateError } {
+    let path = users_path(dir)
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_USERS_FILE) catch {
+        std.sys.IoError { kind: .NotFound, .. } => return []
+        std.sys.IoError { kind, .. } => fail io_message(kind, path)
+    }
+    let text = bytes.to_str() catch { _ => fail StateError { message: "$path: not UTF-8" } }
+    read_users(text) catch { BadText { message } => fail StateError { message: "$path: $message" } }
+}
+
+priv fn read_users(text: str) -> Vec<ConsoleUser> fails { BadText } {
+    let file = std.json.decode<ConsoleUserFile>(text) catch { b => fail BadText { message: b.format() } }
+    if file.users.len() > MAX_CONSOLE_USERS { fail BadText { message: "at most $MAX_CONSOLE_USERS users" } }
+    let out: Vec<ConsoleUser> = []
+    for r in file.users {
+        check_user_name(r.name)?
+        if user_at(out, r.name) is .Some(_) { fail BadText { message: "${r.name} is there twice" } }
+        let .Some(role) = UserRole.parse(r.role) else { fail BadText { message: "${r.name}: a role is admin or viewer" } }
+        let salt = std.enc.hex_decode_vec(r.salt) ?? []
+        let hash = std.enc.hex_decode_vec(r.hash) ?? []
+        let sizes = salt.len() >= 8 && salt.len() <= 64 && hash.len() >= 16 && hash.len() <= 64
+        let costs = r.lanes >= 1 && r.lanes <= HASH_LANES_MOST && r.passes >= 1 && r.passes <= HASH_PASSES_MOST && r.memory >= 8 * r.lanes && r.memory <= HASH_MEMORY_MOST
+        if !sizes || !costs { fail BadText { message: "${r.name}: this is no password hash of ours: set the password again with vein console user password ${r.name}" } }
+        out.push(ConsoleUser { name: r.name.clone(), role, password: PasswordHash {
+            memory: r.memory.to_u32(), passes: r.passes.to_u32(), lanes: r.lanes.to_u32(), salt: r.salt.clone(), hash: r.hash.clone(),
+        } })
+    }
+    out
+}
+
+priv fn users_text(users: Vec<ConsoleUser>) -> str {
+    std.json.encode(ConsoleUserFile { users: [ConsoleUserRow {
+        name: u.name.clone(), role: u.role.text(), memory: u.password.memory.to_u64(), passes: u.password.passes.to_u64(), lanes: u.password.lanes.to_u64(),
+        salt: u.password.salt.clone(), hash: u.password.hash.clone(),
+    } for u in users] })
+}
+
+/// Keeps every other process that wants to change the users out, until the answer closes. Waits a second for one that
+/// is at it.
+pub fn lock_users(dir: str) -> std.os.Fd needs { std.sys.Clock, std.os.Libc } fails { StateError } {
+    let tries: u64 = 0
+    loop {
+        let got: Result<std.os.Fd, std.os.Errno> = try {
+            // A lock file that root made would keep the console out, so where that works the directory is the lock.
+            if std.os.target() is .Windows { std.os.lock_file(std.path.join(dir, "users.lock"))? } else {
+                let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+                errdefer std.os.close_quiet(move fd)
+                std.os.flock(fd, .ExclusiveNonBlocking)?
+                fd
+            }
+        }
+        let code: i32 = if got is .Err(e) { e.code } else { 0 }
+        if move got is .Ok(fd) { return fd }
+        if code != std.os.EAGAIN || tries >= 50 { fail os_message(code, dir) }
+        tries += 1
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
+/// Replaces DIR/users.json. The caller holds the lock.
+pub fn save_users(dir: str, users: Vec<ConsoleUser>) needs { std.sys.Fs, std.os.Libc, OwnerSys } fails { StateError } {
+    write_owned(dir, users_path(dir), users_text(users))?
+}
+
+/// Replaces the file at `path` in `dir`, readable for the owner of `dir` only, whoever we are.
+priv fn write_owned(dir: str, path: str, bytes: [u8]) needs { std.sys.Fs, std.os.Libc, OwnerSys } fails { StateError } {
+    if std.os.target() is .Windows { write_file(path, bytes)?; return }
+    let draft = "$path.new"
+    try {
+        // One that a crash left behind.
+        let _ = try std.sys.Fs.remove(draft)
+        // Mode 0600.
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(draft), .CreateNew, 384)?
+        defer std.sys.Fs.close_quiet(move fd)
+        give_to_owner(fd, dir)?
+        std.sys.Fs.write_all(fd, bytes)?
+        std.sys.Fs.sync(fd, .Stable)?
+        std.sys.Fs.rename(draft, path)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail io_message(kind, path)
+        std.os.Errno { code } => fail os_message(code, path)
+    }
+    flush_dir(dir)
+}
+
+/// Gives a file that root made to whom `dir` belongs.
+priv fn give_to_owner(fd: std.os.Fd, dir: str) needs { std.os.Libc, OwnerSys } fails { std.os.Errno } {
+    if std.os.target() is .Linux | .MacOs {
+        if std.os.current_euid() != .Some(0) { return }
+        let at = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+        defer std.os.close_quiet(move at)
+        let st = at.fstat()?
+        if std.sys.stat_uid(st) != 0 { let _ = OwnerSys.fchown(std.os.Fd.borrow(fd).raw_fd(), std.sys.stat_uid(st), std.sys.stat_gid(st))? }
+    }
+}
+
+/// Creates the directory of the console, or refuses one in which others could put users of their own.
+pub fn open_console_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
+    if std.os.target() is .Windows {
+        try { windows_open_dir(dir)? } catch {
+            StateError { message } => fail StateError { message }
+            std.sys.IoError { kind, path } => fail io_message(kind, path)
+        }
+        return
+    }
+    try {
+        let parent = std.path.parent(dir) ?? ""
+        if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
+        make_private(dir)?
+        let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
+        defer std.os.close_quiet(move fd)
+        let st = fd.fstat()?
+        let me = std.os.current_euid() ?? 0
+        if me != 0 && std.sys.stat_uid(st) != me { fail StateError { message: "$dir: it belongs to another user: run this as root or as that user, or name another place with --console-dir" } }
+        // 022: others could write in it.
+        if std.sys.stat_mode(st) & 18 != 0 { fail StateError { message: "$dir: other users can write in it: look at what is in it, then chmod 700 it" } }
+    } catch {
+        StateError { message } => fail StateError { message }
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+        std.os.Errno { code } => fail os_message(code, dir)
+    }
+}
