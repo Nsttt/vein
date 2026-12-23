@@ -1,0 +1,87 @@
+// A small UI for the networks of a Vein controller: it lists them, and lets machines in or puts them out. It is here to be
+// copied and changed. docs/API.md has every field and path, docs/CONSOLE.md says how the console serves this.
+"use strict";
+
+const app = document.getElementById("app"), message = document.getElementById("message");
+
+/** Calls the API. The browser sends the cookie of the login along by itself. */
+async function api(method, path, body) {
+  const answer = await fetch(`/api${path}`, { method, body: body && JSON.stringify(body) });
+  if (answer.status === 401) {
+    // The login is over. The console asks again and comes back here.
+    location.href = "/console/login?to=/";
+    await new Promise(() => {});
+  }
+  const data = await answer.json();
+  if (!answer.ok) throw new Error(data.error);
+  return data;
+}
+
+/** Makes an element. Names come from other machines, so they go in as text and never as HTML. */
+function make(tag, props, ...children) {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+}
+
+/** A button that changes something, and then shows what is there now. */
+function action(label, about, run) {
+  const button = make("button", { type: "button", ariaLabel: `${label} ${about}` }, label);
+  button.onclick = async () => {
+    button.disabled = true;
+    message.textContent = "";
+    try { await run(); } catch (error) { message.textContent = error.message; }
+    button.disabled = false;
+    await show();
+  };
+  return button;
+}
+
+async function listNetworks() {
+  const networks = await api("GET", "/controller/network");
+  return [
+    make("h1", {}, "Networks"),
+    make("ul", {}, ...networks.map(net => make("li", {},
+      make("a", { href: `#${net.id}` }, net.name),
+      make("span", {}, `${net.authorizedMembers} in, ${net.waitingMembers} waiting`)))),
+  ];
+}
+
+async function listMembers(id) {
+  const path = `/controller/network/${id}`;
+  const [net, members] = await Promise.all([api("GET", path), api("GET", `${path}/member`)]);
+  const change = (member, body) => () => api("POST", `${path}/member/${member.address}`, body);
+  const row = member => {
+    const name = member.name || member.address;
+    return make("li", {},
+      make("span", {}, name, make("small", {}, member.name && member.address, " ", member.ipAssignments.join(), member.online ? " online" : "")),
+      member.authorized
+        ? action("Put out", name, change(member, { authorized: false }))
+        : action("Allow", name, change(member, { authorized: true })));
+  };
+  const list = (title, some) => some.length ? [make("h2", {}, title), make("ul", {}, ...some.map(row))] : [];
+  return [
+    make("h1", {}, net.name),
+    make("p", {}, "To join, run ", make("code", {}, `vein join ${net.id}`)),
+    ...list("Waiting or put out", members.filter(m => !m.authorized && !m.ignored)),
+    ...list("Members", members.filter(m => m.authorized)),
+  ];
+}
+
+let shown = "";
+/** Draws what the address asks for: `#ID` is one network, and nothing is all of them. */
+async function show() {
+  const id = location.hash.slice(1);
+  try {
+    const parts = await (id ? listMembers(id) : listNetworks());
+    if (id !== location.hash.slice(1)) return;
+    // Drawing takes the focus out of the list, so do it only when something is new.
+    const text = parts.map(part => part.outerHTML).join();
+    if (text !== shown) { app.replaceChildren(...parts); shown = text; }
+  } catch (error) { message.textContent = error.message; }
+}
+
+addEventListener("hashchange", () => { message.textContent = ""; show(); });
+setInterval(() => { if (!document.hidden) show(); }, 5000);
+show();
+fetch("/console/session").then(answer => answer.json()).then(me => { document.getElementById("who").textContent = me.user || ""; });

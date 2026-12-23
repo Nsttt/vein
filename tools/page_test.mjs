@@ -1,5 +1,6 @@
 // Clicks through the control page as a person would, with two real nodes on this machine and a headless Chromium:
 //   node tools/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
+// Then once more as `vein console` serves it, with tools/mock_console.mjs behind it. ONLY=console leaves out the nodes.
 // CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
 // and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
@@ -7,6 +8,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSy
 import { tmpdir, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { consoleTests } from "./page_console.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../out/vein"));
 const SHOTS = process.env.SHOTS;
@@ -91,6 +93,7 @@ async function tab(b, url) {
     return r.result.value;
   };
   t.go = url => send("Page.navigate", { url });
+  t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
   t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, async () => (await t.text()).includes(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
   t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await t.text()).includes(what));
@@ -123,7 +126,7 @@ async function tab(b, url) {
 const AUDIT = `(() => {
   const bad = [], ids = new Set();
   for (const e of document.querySelectorAll("[id]")) { if (ids.has(e.id)) bad.push("two elements are called " + e.id); ids.add(e.id); }
-  for (const e of document.querySelectorAll("input, textarea")) if (!e.labels.length) bad.push("no label: " + e.id);
+  for (const e of document.querySelectorAll("input, textarea, select")) if (!e.labels.length) bad.push("no label: " + e.id);
   for (const e of document.querySelectorAll("button, a")) if (!(e.getAttribute("aria-label") || e.innerText).trim()) bad.push("no name: " + e.outerHTML);
   for (const e of document.querySelectorAll("[aria-describedby]")) for (const i of e.getAttribute("aria-describedby").split(" ")) if (i && !document.getElementById(i)) bad.push("described by nothing: " + i);
   if (document.querySelectorAll("h1").length !== 1) bad.push("not one h1");
@@ -162,6 +165,13 @@ let count = 0;
 async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`); }
 
 async function main() {
+  const b = await browser();
+  if (process.env.ONLY !== "console") await nodeTests(b);
+  await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
+  console.log(`${count} passed`);
+}
+
+async function nodeTests(b) {
   const heart = start("ctl", "--port", "0", "--serve-heart");
   await running("ctl");
   const [address, key] = vein("ctl", "id").trim().split("\n").map(l => l.split(/\s+/)[1]);
@@ -169,7 +179,6 @@ async function main() {
   start("alice", "--port", "0");
   await running("alice");
   const alice = vein("alice", "id").split(/\s+/)[1];
-  const b = await browser();
   const link = dir => vein(dir, "ui", "link").trim();
   const token = readFileSync(join(work, "ctl", "authtoken.secret"), "utf8").trim();
 
@@ -286,18 +295,25 @@ async function main() {
   });
 
   await test("name a member and give it an address and a bridge", async () => {
-    await c.click(`Edit ${alice}`);
-    await c.type("Name", "alice \u202egnp.exe");
-    await c.click("Save");
+    await c.click(`No name, change the name of ${alice}`);
+    await c.type(`The name of ${alice}`, "alice \u202egnp.exe");
+    await c.key("Enter", 13);
     await c.sees("A name has 1 to 63 bytes and no control characters.");
-    await c.type("Name", "alice");
-    await c.type("IPv4 address", "10.99.0.1");
-    await c.click("Save");
+    await c.type(`The name of ${alice}`, "alice");
+    await c.key("Enter", 13);
+    await c.click("10.77.0.2, change the IPv4 address of alice");
+    await c.type("The IPv4 address of alice", "10.99.0.1");
+    await c.key("Enter", 13);
     await c.sees("That address is outside the subnet, reserved or taken.");
+    await c.click("More about alice");
+    await c.sees("It may bring in");
     await look(c, "member-edit");
-    await c.type("IPv4 address", "10.77.0.50");
+    await c.type("The IPv4 address of alice", "10.77.0.50");
+    await c.key("Enter", 13);
+    await c.sees("10.77.0.50");
     await c.click("Bridge");
-    await c.click("Save");
+    await until("it is a bridge", () => JSON.parse(vein("ctl", "net", "members", net.id, "--json")).some(m => m.activeBridge));
+    await c.click("More about alice");
     await c.lacks("It may bring in");
     const m = JSON.parse(vein("ctl", "net", "members", net.id, "--json")).find(m => m.address === alice);
     assert.deepEqual([m.name, m.ipAssignments, m.activeBridge, m.authorized], ["alice", ["10.77.0.50"], true, true]);
@@ -393,7 +409,7 @@ async function main() {
   });
 
   await test("put a member out, let it back, and leave", async () => {
-    await c.click("Edit alice in the attic");
+    await c.click("More about alice in the attic");
     await c.click("Put out alice in the attic");
     await c.sees("stays out, also from an open network");
     assert.equal(await c.eval("document.activeElement.innerText"), "Cancel");
@@ -401,6 +417,7 @@ async function main() {
     await c.lacks("stays out, also from an open network");
     await c.click("Put out alice in the attic");
     await c.click("Put it out");
+    await c.click("Put out and ignored (1)");
     await c.sees("Let back in");
     await a.sees("Waiting for approval");
     await c.click("Let back in alice in the attic");
@@ -413,7 +430,7 @@ async function main() {
   });
 
   await test("forget a member, which then has to ask again", async () => {
-    await c.click("Edit alice in the attic");
+    await c.click("More about alice in the attic");
     await c.click("Forget alice in the attic");
     await c.sees("it waits for approval again");
     await c.click("Forget it");
@@ -459,12 +476,15 @@ async function main() {
     start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-heart");
     await c.lacks("The node does not answer.");
     await c.click("Delete this network");
+    await c.type("Name of the network to delete", "hom");
+    await c.click("Delete it for good");
+    await c.sees("That is not the name of this network.");
+    await c.type("Name of the network to delete", "home");
     await c.click("Delete it for good");
     await c.sees("You run no network yet");
   });
 
   assert.deepEqual([...c.complaints, ...a.complaints], [], "the browser complains about nothing");
-  console.log(`${count} passed`);
 }
 
 let code = 0;

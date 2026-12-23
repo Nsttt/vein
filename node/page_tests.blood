@@ -1,0 +1,20 @@
+/// Tests of the files of the page, as far as they can be told from their text. tools/page_test.mjs has the rest.
+namespace veind
+
+test "the page works at any place, and says once how it is served" {
+    let .Some(html) = page_file("GET", "/") else { assert false; return }
+    // The console writes another word there.
+    assert html.text.split("data-mode=\"node\"").len() == 2 && html.text.split("data-mode").len() == 2
+    // `vein console` has it at /console/, so its files are named from there.
+    for name in ["icon.svg", "page.css", "page.js"] { assert html.text.contains("=\"$name\"") }
+    assert !html.text.contains("=\"/") && !html.text.contains("//")
+}
+
+test "the page has nothing that its policy forbids" {
+    let .Some(html) = page_file("GET", "/") else { assert false; return }
+    let .Some(css) = page_file("GET", "/page.css") else { assert false; return }
+    let .Some(js) = page_file("GET", "/page.js") else { assert false; return }
+    for word in ["<style", "style=", "onclick", "<script>", "javascript:"] { assert !html.text.contains(word) }
+    for word in ["@import", "url(", "http:", "https:"] { assert !css.text.contains(word) }
+    for word in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "https:"] { assert !js.text.contains(word) }
+}
