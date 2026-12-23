@@ -689,3 +689,120 @@ test "a peer that only listens keeps the session alive" {
     let still = l.w.hosts[LAB_A.to_u64()].node.peers[b].current.to_u64()
     assert l.w.hosts[LAB_A.to_u64()].node.slots[still].index == index
 }
+
+// ---- Networks that go away, and our own ----
+
+/// Where `host` stands in the network it joined as number `k`.
+priv fn standing_of(w: vein.sim.World, host: u32, k: u64) -> NetState { w.hosts[host.to_u64()].node.network_infos()[k].state }
+
+priv fn has_config(w: vein.sim.World, host: u32, k: u32) -> bool { w.hosts[host.to_u64()].node.config(k) is .Some(_) }
+
+test "a network that is deleted goes down everywhere at once, also on its controller" {
+    let l = settled_lab(45, 2)
+    let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
+    l.w.run(3 * SECOND)
+    for h in [LAB_CONTROLLER, LAB_A, LAB_B] { assert has_config(l.w, h, 0) }
+    // B hears nothing for a while. It was the only network here, so the controller must not forget B before it has.
+    l.w.cut(LAB_CONTROLLER, LAB_B, 1000)
+    l.w.cut(LAB_HEART, LAB_B, 1000)
+    let events: Vec<Event> = []
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => n.unhost(0, now, mut out); events = out.events.clone() }
+    assert events == [Event.NetworkDown(l.net)] && !has_config(l.w, LAB_CONTROLLER, 0) && standing_of(l.w, LAB_CONTROLLER, 0) == .Unknown
+    l.w.run(500 * MILLI)
+    assert !has_config(l.w, LAB_A, 0) && standing_of(l.w, LAB_A, 0) == .Unknown && has_config(l.w, LAB_B, 0)
+    l.w.run(5 * SECOND)
+    l.w.heal()
+    l.w.run(5 * SECOND)
+    assert !has_config(l.w, LAB_B, 0) && standing_of(l.w, LAB_B, 0) == .Unknown
+    // Whoever knows is not told again.
+    l.w.run(5 * SECOND)
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.notices.is_empty()
+}
+
+test "a member that was away hears that its network is gone when it asks again" {
+    let l = settled_lab(46, 2)
+    let other = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("other", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net
+    l.w.hosts[LAB_A.to_u64()].online = false
+    l.w.run(200 * SECOND)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => n.unhost(0, now, mut out) }
+    l.w.run(100 * SECOND)
+    assert has_config(l.w, LAB_A, 0) && !has_config(l.w, LAB_B, 0)
+    l.w.hosts[LAB_A.to_u64()].online = true
+    l.w.run(70 * SECOND)
+    assert !has_config(l.w, LAB_A, 0) && standing_of(l.w, LAB_A, 0) == .Unknown
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].id == other
+}
+
+test "our own network that is gone does not come back from its file" {
+    let me = vector_identity()
+    let now = Now { mono: 1, wall: WALL }
+    let out = Outbox.new()
+    let n = Node.new(me, Drbg.new(mut [7; 32]), false, now)
+    let id = n.host("lab", 0x0a4d_0000, 24, true, now)?
+    let _ = n.join(id)
+    n.tick(now, mut out)
+    let signed = n.config_blob(id) ?? []
+    let key = n.identity.public
+    let gone = n.hosted.pop()?
+    // However it went, the membership goes with it.
+    out.clear()
+    n.tick(Now { mono: 2 * SECOND, wall: WALL }, mut out)
+    assert n.config(0) is .None && n.network_infos()[0].state == .Unknown && out.events == [Event.NetworkDown(id)]
+    assert !n.restore(signed, key, now, mut out)
+    n.hosted.push(move gone)
+    assert n.restore(signed, key, now, mut out)
+}
+
+test "a controller that was taken off its own list can come back" {
+    let now = Now { mono: SECOND, wall: WALL }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
+    let me = n.address()
+    let _ = n.join(id)
+    n.tick(now, mut out)
+    assert n.network_infos()[0].state == .Pending && out.events == [Event.HostedChanged(id)]
+    let changes = n.hosted[0].changes
+    // Nothing is asked twice, and nothing is saved for it.
+    out.clear()
+    n.tick(Now { mono: 100 * SECOND, wall: WALL }, mut out)
+    assert out.events.is_empty() && n.hosted[0].changes == changes
+    for round in 1..=3u64 {
+        let at = Now { mono: (100 + round) * SECOND, wall: WALL }
+        // Let in while it is on the list, and before it is there again.
+        if round < 3 { n.hosted[0].authorize(me, 0, n.identity, WALL)?; n.announce(0, at, mut out) } else {
+            n.hosted[0].expect(Expected { addr: me, name: "me", v4: 0, bridge: false, description: "" })?
+            n.tick(at, mut out)
+        }
+        assert n.config(0) is .Some(_) && n.network_infos()[0].state == .Ok && n.hosted[0].expected.is_empty()
+        n.hosted[0].remove_applicant(me, n.identity, WALL)?
+        n.announce(0, at, mut out)
+        n.ask_again(id)
+        assert n.config(0) is .None && n.hosted[0].applicants.is_empty()
+        if round != 2 { n.tick(at, mut out); assert n.hosted[0].find(me) is .Some(_) }
+    }
+    // Opening a network drops those who wait. This node asks again like the others.
+    n.hosted[0].set_open(true)
+    assert n.hosted[0].applicants.is_empty()
+    n.tick(Now { mono: 200 * SECOND, wall: WALL }, mut out)
+    assert n.config(0) is .Some(_)
+}
+
+test "someone we expect and cannot let in is reported" {
+    let l = settled_lab(47, 1)
+    let closed = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("closed", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net
+    let who = address_of(l.w, LAB_A)
+    // As an older version may have left it: a route to somebody else has the address of A.
+    let away = IpRoute { target: Cidr { ip: closed.v6(who), prefix: 128 }, via: .Some(closed.v6(address_of(l.w, LAB_HEART))) }
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out =>
+        let _ = try n.hosted[1].set_routes([away], n.identity, now.wall)
+        n.hosted[1].expected.push(Expected { addr: who, name: "", v4: 0x0a4e_0009, bridge: false, description: "" })
+    }
+    let hello = std.bytes.Bytes.new()
+    put_net_hello(mut hello, closed, 0)
+    let out = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
+    assert out.events == [Event.Unwelcome(closed, who)] && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[1].expected.len() == 1
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out => let _ = try n.hosted[1].set_routes([], n.identity, now.wall) }
+    let after = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
+    assert after.events == [Event.HostedChanged(closed)] && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[1].is_member(l.w.hosts[LAB_A.to_u64()].node.identity.public)
+}

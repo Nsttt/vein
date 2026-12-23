@@ -81,6 +81,13 @@ priv fn read_body<T: std.Json>(body: [u8]) -> T fails { Refusal, std.json.Bad } 
     std.json.decode_bytes<T>(body) catch { b => fail Refusal { status: 400, message: "the body is not what this takes: ${b.format()}" } }
 }
 
+/// The same for the settings of a hosted network. `"dns": null` means none, and not that it stays.
+priv fn read_host_body(body: [u8]) -> HostBody fails { Refusal, std.json.Bad } {
+    let b = read_body<HostBody>(body)?
+    if b.dns is .None && !body.is_empty() && std.json.Cursor.new(body).get_field("dns")? is .Some(_) { b.dns = .Some(DnsView {}) }
+    b
+}
+
 // ---- This node ----
 
 priv fn serves_as_heart(r: vein.PeerRole) -> bool { r is .Aorta | .Artery | .Heart }
@@ -108,8 +115,16 @@ priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
         list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
     }
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
+    for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
+}
+
+/// Whether hosted network `id` still waits for `who`.
+priv fn still_expected(n: vein.Node, id: vein.NetId, who: vein.Addr) -> bool { n.hosted.any({ h => h.id == id && h.expected.any({ e => e.addr == who }) }) }
+
+priv fn unwelcome_text(id: vein.NetId, who: vein.Addr) -> str {
+    "$who asked to join network $id, where it is expected, and cannot get in: a route leads to its address, or another member has its key. Change that, or delete it there."
 }
 
 /// Where `e` really is. The endpoint of a TCP connection is made up, and means nothing once that is closed.
@@ -223,18 +238,20 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
         managed: b.allow_managed ?? was.managed, global: b.allow_global ?? was.global,
         default: b.allow_default ?? was.default, dns: b.allow_dns ?? was.dns,
     }
+    let joins = link_at(d.links, id) is .None
+    let name = free_name(d.links)
+    // First, because removing a file works when writing one does not.
+    if joins { save_joined(d.dir, n, id, name)? }
     if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns {
         let next = d.permits.clone()
         next.retain({ p => p.net != id })
         next.push(Permit { net: id, allow: move new })
-        save_permits(d.dir, next)?
+        save_permits(d.dir, next) catch { e => { if joins { let _ = try forget(d.dir, "networks", id) }; fail e } }
         d.permits = move next
         // Has the interface set up again, if there is one.
         if n.network_infos().any({ w => w.id == id && w.up }) { out.events.push(vein.Event.NetworkUp(id)) }
     }
-    if link_at(d.links, id) is .Some(_) { return }
-    let name = free_name(d.links)
-    save_joined(d.dir, n, id, name)?
+    if !joins { return }
     let _ = n.join(id)
     d.links.push(Link { net: id, name, problem: "" })
 }
@@ -242,14 +259,13 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
 priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
     let .Some(l) = link_at(d.links, id) else { fail Refusal { status: 404, message: "this node has not joined $id" } }
-    if d.permits.any({ p => p.net == id }) {
-        // Joined again, it starts with the safe settings.
-        let next = d.permits.clone()
-        next.retain({ p => p.net != id })
-        save_permits(d.dir, next)?
-        d.permits = move next
-    }
-    forget(d.dir, "networks", id)?
+    // Joined again, it starts with the safe settings.
+    let next = d.permits.clone()
+    next.retain({ p => p.net != id })
+    let had = next.len() < d.permits.len()
+    if had { save_permits(d.dir, next)? }
+    forget(d.dir, "networks", id) catch { e => { if had { let _ = try save_permits(d.dir, d.permits) }; fail e } }
+    d.permits = move next
     n.leave(id, now)
     let _ = try d.links.remove(l)
     out.events.push(vein.Event.NetworkDown(id))
@@ -279,6 +295,8 @@ priv fn graft_artery(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, no
     if from is .None && file is .None && !held {
         fail Refusal { status: 400, message: "there is no arteries.d/$id.artery: put it there, or name a node to get the artery from" }
     }
+    if from is .At { line } && endpoint_of(line.host, line.port) is .Some(e) && e.is_stream() { fail Refusal { status: 400, message: "no node can be at ${endpoint_text(e)}" } }
+    if !n.can_graft(id) { fail Refusal { status: 409, message: "this node has as many grafts as it can hold" } }
     let next = d.grafts.clone()
     next.retain({ o => o.id != id.text() })
     next.push(Graft { id: id.text(), seed: seed.clone() })
@@ -287,10 +305,6 @@ priv fn graft_artery(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, no
     // False when a version as new is in force already.
     if file is .Some(signed) { let _ = n.add_vessel(signed, now) }
     begin_graft(mut n, id, from, now)
-    if n.vessel_infos().any({ w => w.kind is .Artery && w.id == id }) { return }
-    d.grafts.retain({ o => o.id != id.text() })
-    save_grafts(d.dir, d.grafts)?
-    fail Refusal { status: 409, message: "this node has as many grafts as it can hold" }
 }
 
 priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
@@ -298,9 +312,9 @@ priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now
     let next = d.grafts.clone()
     next.retain({ o => o.id != id.text() })
     save_grafts(d.dir, next)?
-    d.grafts = move next
     // Or it would be back after the next start.
-    forget_artery(d.dir, id)?
+    forget_artery(d.dir, id) catch { e => { let _ = try save_grafts(d.dir, d.grafts); fail e } }
+    d.grafts = move next
     let _ = n.sever(id, now)
 }
 
@@ -325,7 +339,7 @@ priv fn hosted_view(h: vein.Hosted) -> HostedView {
         enable_broadcast: h.broadcast,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
-        description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000),
+        description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
     }
 }
 
@@ -375,18 +389,19 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     if parts.len() == 2 {
         if get { return std.json.encode([hosted_view(h) for h in n.hosted]) }
         if !post { fail move wrong }
-        let h = create_network(read_body<HostBody>(body)?, d, mut n, now)?
+        let h = create_network(read_host_body(body)?, d, mut n, now)?
         return std.json.encode(hosted_view(n.hosted[h]))
     }
     let id = parse_network(parts[2])?
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
     if parts.len() == 3 {
         if post {
-            change_hosted(h, .Settings { body: read_body<HostBody>(body)? }, d.dir, mut n, now, mut out)?
+            change_hosted(h, .Settings { body: read_host_body(body)? }, d.dir, mut n, now, mut out)?
         }
         if !get && !post {
             forget(d.dir, "hosted", id)?
-            let _ = try n.hosted.remove(h)
+            // Its members hear of it now, and so does this node, if it is one.
+            n.unhost(h, now, mut out)
             d.unsaved.retain({ u => u != id })
             return done()
         }
@@ -410,6 +425,8 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         change_hosted(h, .Dismiss { who }, d.dir, mut n, now, mut out)?
         // It has been told by now, so it can go from the list. HostedChanged saves that.
         if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].applicants.try_remove(a) }
+        // Others ask by themselves when they hear that they are out.
+        if who == n.address() { n.ask_again(id) }
         if !out.events.contains(vein.Event.HostedChanged(id)) { out.events.push(vein.Event.HostedChanged(id)) }
         return done()
     }
@@ -421,11 +438,13 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .NoNetwork => (404, "no such network")
         .NoMember => (404, "no such member: it has to ask to join first")
         .Full => (409, "the network is full")
+        .NoAddress => (409, "no IPv4 address of the subnet is free: members and routes inside it have them all")
         .BadAddress => (400, "that address is outside the subnet, reserved or taken")
         .BadSettings => (400, "the network would break a limit")
         .TooManyRules => (400, "at most ${vein.MAX_RULES} rules")
         .Clash => (409, "it has the same key or MAC address as another member")
         .BadRoute => (400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address")
+        .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
         .BadDns => (400, "name a domain, and 1 to 4 name servers that can exist")
     }
     Refusal { status, message }
@@ -472,6 +491,7 @@ priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: v
             }
         }
         if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
+        n.hosted[h].touch(now.wall)
         save_hosted(dir, n.hosted[h])?
     } catch {
         e => { n.hosted[h] = move before; fail e }
@@ -514,7 +534,8 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
 priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
     let ignores = b.ignored == .Some(true)
     if ignores && b.authorized == .Some(true) { fail Refusal { status: 400, message: "a member that is ignored cannot be authorized" } }
-    if b.name is .Some(name) { check_label(name)? }
+    // An empty one means that it has none.
+    if b.name is .Some(name) && !name.is_empty() { check_label(name)? }
     if b.description is .Some(text) { check_note(text)? }
     let ip = wanted_ip(b)?
     let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip)? }

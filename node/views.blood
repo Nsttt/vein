@@ -89,8 +89,8 @@ pub struct RouteView {
 @derive(std.Json, Eq)
 @std.Json(deny_unknown_fields)
 pub struct DnsView {
-    pub domain: str
-    pub servers: Vec<str>
+    pub domain: str = ""
+    pub servers: Vec<str> = []
 }
 
 /// One element of GET /network: a network this node has joined.
@@ -194,6 +194,8 @@ pub struct HostedView {
     /// Only the controller has these two. The time is Unix milliseconds, or 0.
     pub description: str = ""
     pub creation_time: u64 = 0
+    /// Rises with every change that is saved, also with those members do not see. 0 before the first one.
+    pub changes: u64 = 0
 }
 
 /// One element of GET /controller/network/ID/member.
@@ -253,6 +255,8 @@ pub struct HostBody {
     pub subnet: Option<str>
     pub rules: Option<Vec<str>>
     pub routes: Option<Vec<RouteView>>
+    /// `null` turns it off: see [[read_host_body]]. So one that says nothing about it leaves it out.
+    @std.Json(omit_empty)
     pub dns: Option<DnsView>
     @std.Json(rename: "enableBroadcast")
     pub enable_broadcast: Option<bool>

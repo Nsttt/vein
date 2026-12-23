@@ -128,6 +128,8 @@ pub enum Event {
     NetworkDown(NetId)
     /// A network we host changed: save it.
     HostedChanged(NetId)
+    /// Someone the operator let in before they asked has come, and no config with them in it can be signed.
+    Unwelcome(NetId, Addr)
     /// We have a new version of a vessel, or forgot an artery: save `Node.vessel_blob`, or delete it if there is none.
     VesselChanged(VesselType, Addr)
 }
@@ -1423,6 +1425,8 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
 pub fn Node.restore(mut n: Node, signed: [u8], controller: Public, now: Now, mut out: Outbox) -> bool {
     let read = try open_config(signed, controller)
     let .Ok(c) = move read else { return false }
+    // One of our own that is gone. Nobody could change it any more.
+    if c.id.controller == n.addr && hosted_at(n, c.id) is .None { return false }
     let .Some(k) = network_at(n, c.id) else { return false }
     install(mut n, k, move c, signed, now, mut out)
 }
@@ -1503,7 +1507,8 @@ priv fn settle_peers(mut n: Node, now: Now) {
     }
     for i in 0..marks.len() { n.peers[i].shared = marks[i] }
     for i in 0..was.len() {
-        if was[i] && n.peers[i].live && !is_needed(n.peers[i]) && !n.is_heart && n.hosted.is_empty() {
+        // One that has yet to hear that its network is gone can only hear it in the session we have.
+        if was[i] && n.peers[i].live && !is_needed(n.peers[i]) && !n.is_heart && n.hosted.is_empty() && !n.notices.any({ w => w.key.x == n.peers[i].x }) {
             drop_peer(mut n, i.to_u32())
         } else if was[i] && !n.peers[i].shared && !n.is_heart {
             n.peers[i].direct = .None
@@ -1633,6 +1638,12 @@ priv fn put_status(mut n: Node, h: u64, state: NetState) {
     put_net_status(mut n.message, n.hosted[h].id, state, revision, size, hash)
 }
 
+/// The same for a network we do not host.
+priv fn put_gone(mut n: Node, net: NetId) {
+    n.message.clear()
+    put_net_status(mut n.message, net, .Unknown, 0, 0, ZERO_HASH)
+}
+
 /// Drops the notice for `key`, which has shown that it knows.
 priv fn noticed(mut n: Node, net: NetId, key: Public) { n.notices.retain({ w => w.net != net || w.key != key }) }
 
@@ -1664,15 +1675,30 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
             n.notices[at].sent += 1
             at += 1
         }
-        let .Some(h) = hosted_at(n, net) else { continue }
         let known = if wake { peer_for(mut n, key.x) } else { n.by_x.get_cloned(PeerKey { x: key.x }) }
         let .Some(i) = known else { continue }
         name_peer(mut n, i, key, true)
         let up = usable(n, n.peers[i.to_u64()].current, now.mono)
         if !up && (!wake || sent >= NOTICE_REPEATS_AWAY || !n.peers[i.to_u64()].waiting.is_empty()) { continue }
-        put_status(mut n, h, n.hosted[h].standing(key))
+        if hosted_at(n, net) is .Some(h) { put_status(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
         send_message(mut n, i, .None, now, mut out)
     }
+}
+
+/// Counts a change to hosted network `h`, and has it saved.
+priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
+    n.hosted[h].touch(now.wall)
+    let e = Event.HostedChanged(n.hosted[h].id)
+    if !out.events.contains(e) { out.events.push(e) }
+}
+
+/// Lets `who` ask to join hosted network `h`, and says where it stands.
+priv fn ask_in(mut n: Node, h: u64, who: Public, now: Now, mut out: Outbox) -> NetState {
+    let before = n.hosted[h].applicants.len()
+    let state = n.hosted[h].admit(who, n.identity, now.wall)
+    if n.hosted[h].applicants.len() != before { note_change(mut n, h, now, mut out) }
+    if state is .Denied && n.hosted[h].expected.any({ e => e.addr == who.addr() }) { out.events.push(Event.Unwelcome(n.hosted[h].id, who.addr())) }
+    state
 }
 
 /// Where a packet came from, unless a heart passed it on.
@@ -1684,20 +1710,18 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, n
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     let .Some(h) = hosted_at(n, net) else {
         if net.controller != n.addr { return }
-        n.message.clear()
-        put_net_status(mut n.message, net, .Unknown, 0, 0, [0; 32])
+        noticed(mut n, net, who)
+        put_gone(mut n, net)
         send_message(mut n, i, .Some(route), now, mut out)
         return
     }
-    let before = n.hosted[h].applicants.len()
     let revision = n.hosted[h].revision
-    let state = n.hosted[h].admit(who, n.identity, now.wall)
+    let state = ask_in(mut n, h, who, now, mut out)
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     n.peers[i.to_u64()].member = state is .Ok
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
     put_status(mut n, h, state)
     send_message(mut n, i, .Some(route), now, mut out)
-    if n.hosted[h].applicants.len() != before { out.events.push(Event.HostedChanged(net)) }
     if n.hosted[h].revision != revision { n.announce(h, now, mut out) }
 }
 
@@ -1727,7 +1751,25 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         }
     }
     install_own(mut n, h, now, mut out)
-    out.events.push(Event.HostedChanged(n.hosted[h].id))
+    note_change(mut n, h, now, mut out)
+}
+
+/// Stops hosting network `h`. Everybody we have a session with hears that it is gone and takes it down, and so do we.
+/// Another member hears it when it asks again.
+pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
+    let .Some(gone) = n.hosted.try_remove(h) else { return }
+    // Those we are still trying to wake stay on the list, as in [[Node.announce]].
+    n.notices.retain({ w => w.net != gone.id || w.wake })
+    for a in gone.applicants {
+        let .Some(i) = n.by_x.get_cloned(PeerKey { x: a.key.x }) else { continue }
+        // If another network of ours has it, it is a member again when it asks for news of that.
+        n.peers[i.to_u64()].member = false
+        if !usable(n, n.peers[i.to_u64()].current, now.mono) { continue }
+        put_gone(mut n, gone.id)
+        send_message(mut n, i, .None, now, mut out)
+        n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })
+    }
+    if network_at(n, gone.id) is .Some(k) { take_down(mut n, k, .Unknown, now, mut out) }
 }
 
 /// A controller that is also a member takes its config straight from itself.
@@ -1740,6 +1782,27 @@ priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let _ = install(mut n, k, move c, signed, now, mut out)
 }
 
+/// Asks our own network `id` for a place again on the next tick, if we joined it. For when we were taken off its list.
+pub fn Node.ask_again(mut n: Node, id: NetId) {
+    if network_at(n, id) is .Some(k) { n.networks[k].asked = 0 }
+}
+
+/// A network of our own needs no messages: we ask ourselves and hear the answer at once. Like everybody, we ask again
+/// when we are not on the list any more.
+priv fn tick_own(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    let id = n.networks[k].id
+    let me = n.identity.public
+    let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, now, mut out); return }
+    let asked = n.networks[k].asked
+    if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }
+    n.networks[k].asked = now.mono
+    let revision = n.hosted[h].revision
+    let state = ask_in(mut n, h, me, now, mut out)
+    n.networks[k].state = state
+    if n.hosted[h].revision != revision { n.announce(h, now, mut out) }
+        else if state is .Ok { install_own(mut n, h, now, mut out) } else { take_down(mut n, k, state, now, mut out) }
+}
+
 /// Creates a network controlled by this node. Its number is drawn, so that the id of a network that is gone is not soon
 /// another one's.
 pub fn Node.host(mut n: Node, name: str, v4_net: u32, v4_prefix: u8, open: bool, now: Now) -> NetId fails { HostError } {
@@ -1750,6 +1813,7 @@ pub fn Node.host(mut n: Node, name: str, v4_net: u32, v4_prefix: u8, open: bool,
     let h = Hosted.new(id, name, v4_net, v4_prefix, open)?
     h.created_at = now.wall / SECOND
     h.publish(n.identity, now.wall)?
+    h.touch(now.wall)
     n.hosted.push(move h)
     id
 }
@@ -1855,6 +1919,9 @@ pub fn Node.add_vessel(mut n: Node, signed: [u8], now: Now) -> bool {
     put_vessel_in_force(mut n, k, move w, signed)
     true
 }
+
+/// Whether there is a place for artery `id`, or it has one.
+pub fn Node.can_graft(n: Node, id: Addr) -> bool { graft_of(n, .Artery, id) is .Some(_) || has_room(n) }
 
 /// Asks for artery `id`. Its first copy may come from `seed`, which the node looks up through its hearts, or from
 /// [[Node.add_vessel]]. The node keeps asking until it has the artery.
@@ -2256,19 +2323,7 @@ priv fn tick_wanted(mut n: Node, now: Now, mut out: Outbox) {
 
 priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
-    if id.controller == n.addr {
-        if n.networks[k].asked == 0 {
-            n.networks[k].asked = now.mono
-            if hosted_at(n, id) is .Some(h) {
-                let revision = n.hosted[h].revision
-                let state = n.hosted[h].admit(n.identity.public, n.identity, now.wall)
-                n.networks[k].state = state
-                out.events.push(Event.HostedChanged(id))
-                if n.hosted[h].revision != revision { n.announce(h, now, mut out) } else { install_own(mut n, h, now, mut out) }
-            }
-        }
-        return
-    }
+    if id.controller == n.addr { tick_own(mut n, k, now, mut out); return }
     pump_fetch(mut n, k, now, mut out)
     let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
     let up = usable(n, n.peers[c.to_u64()].current, now.mono)

@@ -339,3 +339,113 @@ test "one that is ignored is turned away, keeps its place and does not wait" {
     h.mtu = 1
     assert (try h.authorize(who.addr(), 0, by, WALL)) is .Err(_) && h.standing(who) == .Denied
 }
+
+// ---- Free addresses ----
+
+/// What [[next_v4]] has to answer, one address at a time. That was the code until a large subnet made it take seconds.
+priv fn next_v4_model(h: Hosted) -> Option<u32> {
+    let last = h.v4_net | ~mask_of(h.v4_prefix)
+    let ip = h.v4_net + 1
+    while ip < last {
+        let host = mapped_v4(ip)
+        let duty = h.routes.any({ r => r.via == .Some(host) }) || (h.dns is .Some(d) && d.servers.contains(host))
+        if !v4_taken(h, ip) && !routed_away(h, ip) && !duty { return .Some(ip) }
+        ip += 1
+    }
+    .None
+}
+
+/// An address in the subnet of `h` or a little outside.
+priv fn around(h: Hosted, mut dice: Drbg) -> u32 { h.v4_net - 2 + (dice.u64() % ((1u64 << (32 - h.v4_prefix.to_u64())) + 4)).to_u32() }
+
+test "the lowest free address is the one a search of the whole subnet finds" {
+    let dice = Drbg.new(mut [9; 32])
+    let full: u64 = 0
+    for round in 0..3000u64 {
+        let prefix = (24 + dice.u64() % 7).to_u8()
+        let net = 0x0a4d_0000u32 + ((dice.u64() % 4).to_u32() << 8)
+        let h = Hosted.new(vector_net(), "lab", net, prefix, true)?
+        let size = 1u64 << (32 - prefix.to_u64())
+        for n in 0..dice.u64() % (size + 2) {
+            h.applicants.push(Applicant { key: applicant(1), addr: applicant(1).addr(), name: "", v4: if n % 7 == 6 { 0 } else { around(h, mut dice) }, bridge: false, authorized: n % 2 == 0, asked_at: 0 })
+        }
+        for _ in 0..dice.u64() % 4 { h.expected.push(expected(2, around(h, mut dice), "")) }
+        for _ in 0..dice.u64() % 5 {
+            let length = 22 + dice.u64() % 11
+            let start = around(h, mut dice) & mask_of(length.to_u8())
+            let via: Option<[u8; 16]> = match dice.u64() % 3 { 0 => .None, 1 => .Some(mapped_v4(around(h, mut dice))), _ => .Some(h.id.v6(applicant(3).addr())) }
+            h.routes.push(IpRoute { target: Cidr { ip: mapped_v4(start), prefix: 96 + length.to_u8() }, via })
+        }
+        if round % 5 == 0 { h.routes.push(route("fd42::/32", "")); h.routes.push(route("0.0.0.0/0", "10.77.0.9")) }
+        if round % 3 == 0 { h.dns = .Some(Dns { domain: "lab", servers: [mapped_v4(around(h, mut dice)), h.id.v6(applicant(3).addr())] }) }
+        let want = next_v4_model(h)
+        assert (try next_v4(h)).ok() == want
+        if want is .None { full += 1 }
+    }
+    // Both answers have to be common, or this says little.
+    assert full > 100 && full < 2000
+}
+
+/// 10.0.0.0/8 with all the members and routes that fit, and the routes inside it.
+priv fn vast() -> Hosted fails { HostError } {
+    let h = Hosted.new(vector_net(), "vast", 0x0a00_0000, 8, true)?
+    h.routes.push(route("10.0.0.0/9", "10.200.0.1"))
+    for n in 0..127u32 { h.routes.push(IpRoute { target: Cidr { ip: mapped_v4(0x0aff_0000 + (n << 8)), prefix: 120 }, via: .Some(mapped_v4(0x0ac8_0001)) }) }
+    for n in 0..MAX_MEMBERS { h.expected.push(expected(1, 0x0a80_0000 + n.to_u32(), "")) }
+    h
+}
+
+/// One address at a time, this would be millions of steps for each member and route.
+@budget(max_steps: 3000000)
+priv fn next_of(h: Hosted) -> u32 fails { HostError } { next_v4(h)? }
+
+test "a large subnet with routes inside does not make the search long" {
+    let h = vast()?
+    assert next_of(h)? == 0x0a80_0000 + MAX_MEMBERS.to_u32()
+    h.routes.push(route("10.128.0.0/9", ""))
+    assert (try next_of(h)) is .Err(.NoAddress)
+}
+
+test "the subnet itself is no route, and a wider one keeps nobody out" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let before = h.clone()
+    let own = IpRoute { target: Cidr { ip: h.id.v6(Addr { b: [0; 10] }), prefix: 48 }, via: .None }
+    for bad in [route("10.77.0.0/24", ""), route("10.77.0.0/24", "10.77.0.1"), own] {
+        assert (try h.set_routes([route("192.168.7.0/24", ""), bad], by, WALL)) is .Err(.OwnSubnet) && same_state(h, before)
+    }
+    // A LAN behind a bridge is often wider than the part of it that members get.
+    h.set_routes([route("10.77.0.0/16", ""), route("0.0.0.0/0", "10.77.0.9"), route("fd00::/8", "")], by, WALL)?
+    assert h.admit(applicant(1), by, WALL) == .Ok && signed_members(h)? == [(applicant(1).addr(), 0x0a4d_0001)]
+    // Two halves are the subnet too. That leaves no address, and the network is not full of members.
+    let g = hosted(true)?
+    g.set_routes([route("10.77.0.0/25", ""), route("10.77.0.128/25", "")], by, WALL)?
+    assert g.admit(applicant(1), by, WALL) == .Denied && (try g.expect(expected(2, 0, ""))) is .Err(.NoAddress)
+}
+
+test "no route takes the IPv6 address of someone we expect" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    let who = applicant(1)
+    let taking = IpRoute { target: Cidr { ip: h.id.v6(who.addr()), prefix: 128 }, via: .Some(h.id.v6(applicant(2).addr())) }
+    h.expect(expected(1, 0, "one"))?
+    let before = h.clone()
+    assert (try h.set_routes([taking], by, WALL)) is .Err(.BadRoute) && same_state(h, before)
+    // Its own address through itself is no detour.
+    h.set_routes([IpRoute { via: .Some(taking.target.ip), ..taking }], by, WALL)?
+    assert h.admit(who, by, WALL) == .Ok
+    // The other way round.
+    let g = hosted(false)?
+    g.set_routes([taking], by, WALL)?
+    assert (try g.expect(expected(1, 0, ""))) is .Err(.BadRoute) && g.expected.is_empty()
+    assert g.admit(who, by, WALL) == .Pending && (try g.authorize(who.addr(), 0, by, WALL)) is .Err(.BadRoute)
+    g.expect(expected(2, 0, ""))?
+}
+
+test "the count of changes rises, whatever the clock does" {
+    let h = hosted(false)?
+    let last: u64 = 0
+    for wall in [WALL, WALL, 0u64, WALL + SECOND] { h.touch(wall); assert h.changes > last; last = h.changes }
+    assert last == (WALL + SECOND) / MILLI
+}
