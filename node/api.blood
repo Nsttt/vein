@@ -375,11 +375,11 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         h.set_rules(move rules, me, wall) catch { e => fail host_refusal(e) }
     }
     if b.routes is .Some(rows) {
-        let routes = read_routes(rows)?
+        let routes = routes_from(rows)?
         h.set_routes(move routes, me, wall) catch { e => fail host_refusal(e) }
     }
     if b.dns is .Some(row) {
-        let dns = read_dns(row)?
+        let dns = dns_from(row)?
         h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
     }
 }

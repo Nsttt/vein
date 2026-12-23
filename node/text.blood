@@ -121,7 +121,7 @@ pub fn route_views(routes: Vec<vein.IpRoute>) -> Vec<RouteView> {
 }
 
 /// The inverse of [[route_views]].
-pub fn read_routes(rows: Vec<RouteView>) -> Vec<vein.IpRoute> fails { BadText } {
+pub fn routes_from(rows: Vec<RouteView>) -> Vec<vein.IpRoute> fails { BadText } {
     if rows.len() > MAX_ROUTES { fail BadText { message: "at most $MAX_ROUTES routes" } }
     let list: Vec<vein.IpRoute> = []
     for r in rows {
@@ -138,7 +138,7 @@ pub fn dns_view(d: Option<vein.Dns>) -> DnsView {
 }
 
 /// The inverse of [[dns_view]].
-pub fn read_dns(d: DnsView) -> Option<vein.Dns> fails { BadText } {
+pub fn dns_from(d: DnsView) -> Option<vein.Dns> fails { BadText } {
     if d.domain.is_empty() && d.servers.is_empty() { return .None }
     check_domain(d.domain)?
     if d.servers.is_empty() || d.servers.len() > MAX_DNS_SERVERS { fail BadText { message: "name 1 to $MAX_DNS_SERVERS name servers" } }

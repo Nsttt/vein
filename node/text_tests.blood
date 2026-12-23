@@ -39,15 +39,15 @@ test "check_domain takes domains and nothing a tool could take for something els
 
 test "routes and name servers survive the trip through JSON" {
     let rows: Vec<RouteView> = [RouteView { target: "192.168.5.0/24", via: .Some("10.77.0.2") }, RouteView { target: "::/0", via: .None }]
-    let routes = read_routes(rows)?
+    let routes = routes_from(rows)?
     assert routes.len() == 2 && routes[0].target.prefix == 120 && routes[1].via is .None
     assert route_views(routes) == rows
     assert std.json.encode(rows) == "[{\"target\":\"192.168.5.0/24\",\"via\":\"10.77.0.2\"},{\"target\":\"::/0\",\"via\":null}]"
     // The same range twice, spelled in two ways.
-    assert (try read_routes([RouteView { target: "10.0.0.0/8", via: .None }, RouteView { target: "10.9.9.9/8", via: .None }])).is_err()
+    assert (try routes_from([RouteView { target: "10.0.0.0/8", via: .None }, RouteView { target: "10.9.9.9/8", via: .None }])).is_err()
     let d = DnsView { domain: "lab.example", servers: ["10.77.0.1", "fd00::1"] }
-    assert dns_view(read_dns(d)?) == d
-    assert read_dns(DnsView { domain: "", servers: [] })? is .None
+    assert dns_view(dns_from(d)?) == d
+    assert dns_from(DnsView { domain: "", servers: [] })? is .None
     for bad in [DnsView { domain: "lab", servers: [] }, DnsView { domain: "", servers: ["10.0.0.1"] }, DnsView { domain: "lab", servers: ["x"] },
-        DnsView { domain: "lab", servers: ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"] }] { assert (try read_dns(bad)).is_err() }
+        DnsView { domain: "lab", servers: ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"] }] { assert (try dns_from(bad)).is_err() }
 }

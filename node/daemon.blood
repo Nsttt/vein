@@ -271,10 +271,8 @@ priv fn act(
             }
             .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
-                raise(mut d, n, id, mut ports, mut poll)
+                raise_all(mut d, n, mut ports, mut poll)
                 store_joined(d, n, id)
-                // The networks joined after it may have to make room.
-                d.next_mend = 0
             }
             .NetworkDown(id) => {
                 log("network $id is down")
@@ -319,7 +317,7 @@ priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.
     needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
-    for l in d.links.clone() { raise(mut d, n, l.net, mut ports, mut poll) }
+    raise_all(mut d, n, mut ports, mut poll)
 }
 
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never
@@ -357,20 +355,24 @@ priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clo
     list
 }
 
+/// Gives every network that is up its interface, set up as it should be now. One network can depend on another, since
+/// two may want the same range.
+priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
+    let around: Vec<vein.Endpoint> = if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] }
+    for s in all_setups(d.links, d.permits, n, d.hosts, around) { raise(mut d, n, s.0, s.1, mut ports, mut poll) }
+}
+
 /// Creates or updates the interface of network `id`.
-priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller)
+priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports: Vec<Port>, mut poll: std.sys.Poller)
     needs { Native } {
     let .Some(l) = link_at(d.links, id) else { return }
     let name = d.links[l].name.clone()
+    let at: Option<u64> = .None
+    for i in 0..ports.len_linear() { if ports[i].id == id { at = .Some(i) } }
+    if at is .Some(i) && ports[i].ready && ports[i].setup == setup { return }
     for w in n.network_infos() {
         if w.id != id { continue }
-        let at: Option<u64> = .None
-        for i in 0..ports.len_linear() { if ports[i].id == id { at = .Some(i) } }
         let .Some(c) = n.config(w.number) else { return }
-        let setups = all_setups(d.links, d.permits, n, d.hosts, if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] })
-        let .Some(k) = setups.find_index({ s => s.0 == id }) else { return }
-        let setup = setups[k].1.clone()
-        if at is .Some(i) && ports[i].ready && ports[i].setup == setup { return }
         // A repeat that only refreshes host routes is no news.
         let news = if at is .Some(i) { !same_link(ports[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
         try {
@@ -394,7 +396,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
             })?
             note_problem(mut d, id, "")
             if news { log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}${if setup.withheld { ": $WITHHELD" } else { "" }}") }
-            if at is .Some(i) { ports[i].setup = move setup; ports[i].ready = true }
+            if at is .Some(i) { ports[i].setup = setup.clone(); ports[i].ready = true }
         } catch { e => note_problem(mut d, id, e.message()) }
         return
     }
