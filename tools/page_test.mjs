@@ -79,14 +79,17 @@ async function tab(b, url) {
   const { targetId } = await b.send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (m, p) => b.send(m, p, sessionId);
-  const t = { requests: [], complaints: [], send };
+  const t = { requests: [], complaints: [], asked: 0, stay: false, send };
   b.listen(v => {
     if (v.sessionId !== sessionId) return;
     if (v.method === "Network.requestWillBeSent") t.requests.push(v.params.request);
+    // The page asks before somebody leaves it with something unsaved. `stay` is the answer.
+    if (v.method === "Page.javascriptDialogOpening") { t.asked++; send("Page.handleJavaScriptDialog", { accept: !t.stay }); }
     if (v.method === "Runtime.exceptionThrown") t.complaints.push(v.params.exceptionDetails.exception?.description || v.params.exceptionDetails.text);
     if (v.method === "Log.entryAdded" && v.params.entry.source !== "network") t.complaints.push(v.params.entry.text);
   });
   for (const d of ["Page", "Runtime", "Network", "Log"]) await send(`${d}.enable`);
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "addEventListener('click', e => { window.lastClick ??= e; }, true)" });
   t.eval = async js => {
     const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -99,18 +102,27 @@ async function tab(b, url) {
   const has = async what => (await t.text()).toLowerCase().includes(what.toLowerCase());
   t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, () => has(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
   t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await has(what)));
-  /** Clicks the button, link or label with this name where a finger would. */
-  t.click = async name => {
-    const at = await until(`a control called "${name}"`, () => t.eval(`(() => {
+  /** Where a finger would press the button, link or label with this name. */
+  t.spot = name => until(`a control called "${name}"`, () => t.eval(`(() => {
       const name = ${JSON.stringify(name)};
       const e = [...document.querySelectorAll("button, a, label, summary")].find(e => [e.getAttribute("aria-label") || e.innerText, e.innerText.trim().split("\\n")[0]].some(x => x.trim().toLowerCase() === name.toLowerCase()));
       if (!e || e.getAttribute("aria-disabled")) return null;
       e.scrollIntoView({ block: "center" });
+      window.aimed = e;
       const r = e.getClientRects()[0], x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
       return top && (e.contains(top) || top.contains(e)) ? { x, y } : null;
     })()`));
-    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
-  };
+  t.press = async (at, clickCount = 1) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount }); };
+  /** Clicks it. The page takes no click on what has just moved or appeared, and it may move before the click is there. So
+   * this tries again, as a person would. After a click that leads to another page there is nothing to ask any more. */
+  t.click = name => until(`the page takes a click on "${name}"`, async () => {
+    const at = await t.spot(name);
+    await t.eval("window.lastClick = null");
+    await t.press(at);
+    return !(await t.eval("window.aimed !== undefined && (!window.lastClick || lastClick.defaultPrevented || !aimed.contains(lastClick.target))").catch(() => false));
+  });
+  /** A double click, with the time between the two that a person needs. */
+  t.twice = async name => { const at = await t.spot(name); await sleep(600); await t.press(at); await sleep(180); await t.press(at, 2); await sleep(300); };
   t.key = async (key, code, modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: code, text: type === "keyDown" && key === "Enter" ? "\r" : undefined, modifiers }); };
   /** Types into the field with this label, after what is there is selected. */
   t.type = async (label, text) => {
@@ -225,12 +237,16 @@ async function nodeTests(b) {
     await a.click("Go to arteries");
     await a.sees("No arteries");
     await look(a, "arteries-empty");
-    // The artery is made on the command line: it is the one thing that needs a file kept in a safe place.
-    execFileSync(VEIN, ["--dir", join(work, "ctl"), "artery", "init", `127.0.0.1:${port("ctl")}`], { cwd: work });
-    execFileSync(VEIN, ["--dir", join(work, "ctl"), "artery", "sign", "artery.json"], { cwd: work });
-    mkdirSync(join(work, "ctl", "arteries.d"), { recursive: true });
-    writeFileSync(join(work, "ctl", "arteries.d", `${address}.artery`), readFileSync(join(work, `${address}.artery`)));
-    vein("ctl", "graft", address);
+    // The artery is made on the command line, with the steps that the page gives, word for word.
+    await a.click("How to make an artery");
+    await a.sees("Sign it.");
+    await look(a, "arteries-how");
+    const steps = await a.eval("[...document.querySelectorAll('.steps pre, .steps .command code')].map(e => e.textContent)");
+    assert.equal(steps.length, 5);
+    const own = steps.slice(0, 4).join("\n").replaceAll("sudo vein", '"$VEIN" --dir "$DIR"').replaceAll("sudo ", "").replaceAll("/var/lib/vein/", '"$DIR"/').replace(/PUBLIC-ADDRESS:\d+/, `127.0.0.1:${port("ctl")}`).replace(/ID$/, address);
+    const said = execFileSync("/bin/sh", ["-ec", own], { cwd: work, encoding: "utf8", env: { ...process.env, VEIN, DIR: join(work, "ctl") } });
+    assert(said.includes(`vein graft ${address} ${at}`), "signing prints what the last step asks for");
+    assert.match(steps[4], /^sudo vein graft ID KEY@PUBLIC-ADDRESS:\d+$/);
     await a.type("Artery ID", "short");
     await a.click("Graft");
     await a.sees("The ID of an artery has 16 characters. This has 5.");
@@ -361,6 +377,8 @@ async function nodeTests(b) {
     await c.click("Save names");
     await c.click("Pass broadcasts to all members");
     await c.click("Anyone with the network ID");
+    await c.sees("Nobody waits for approval now, but");
+    await c.click("Open the network");
     const now = () => JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });
     await a.sees("What it may do to this machine: addresses");
@@ -474,6 +492,8 @@ async function nodeTests(b) {
     node.kill();
     await ended(node);
     await c.sees("The node does not answer.");
+    await c.sees("No answer");
+    for (const word of ["Online", "Direct", "Has no heart"]) await c.lacks(word);
     await look(c, "lost");
     start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-heart");
     await c.lacks("The node does not answer.");

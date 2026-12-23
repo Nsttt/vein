@@ -56,7 +56,7 @@ test "cookie_ids takes our cookie out of any others" {
 test "nobody is sent away from here after a login" {
     for good in ["/", "/a", "/a/b?c=d&e", "/a//b", "/%2f%2fevil.example"] { assert is_local_path(good) }
     for bad in ["", "a", "//evil.example", "/\\evil.example", "\\\\evil.example", "https://evil.example", "/\t/evil.example", "/a b", "/a\r\nSet-Cookie: x", "javascript:alert(1)", "/a\\b"] { assert !is_local_path(bad) }
-    assert login_place("/") == "/console/login" && login_place("//evil.example") == "/console/login"
+    assert login_place("/") == "/console/login?to=%2F" && login_place("//evil.example") == "/console/login"
     assert login_place("/a?b=c&d#") == "/console/login?to=%2Fa%3Fb%3Dc%26d%23"
     assert login_target("to=%2Fa%3Fb") == .Some("/a?b") && login_target("x=1&to=/a") == .Some("/a") && login_target("") is .None && login_target("tom=/a") is .None
     assert login_target("to=%2F%2Fevil.example") == .Some("//evil.example") && login_target("to=%zz") == .Some("") && login_target("to=%ff") == .Some("")

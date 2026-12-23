@@ -221,7 +221,7 @@ UI:
 <meta charset="utf-8">
 <title>My networks</title>
 <ul id="list"></ul>
-<script src="app.js"></script>
+<script type="module" src="/app.js"></script>
 ```
 
 ```js
@@ -236,11 +236,13 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
 [examples/ui](../examples/ui) has a longer one that approves members.
 
 - `/api/PATH` is what [API.md](API.md) has at `/PATH`. The console sends the token. The page never sees it.
-- An answer of 401 means the login is over: go to `/console/login?to=/`.
+- An answer of 401 means the login is over. Go to `/console/login?to=PLACE`, where `PLACE` is
+  `encodeURIComponent(location.pathname + location.search + location.hash)`. After the login people are back there.
 - `GET /console/session` says who is here: `{"user": "admin", "role": "admin", "node": true, "version": "0.1.0"}`. `node` is
   whether the node answers, and `version` that of the console. `POST /console/logout` ends the session.
 - An answer of 502 or 503 means that the console could not ask the node, and says why.
-- A path without a file and without a dot in its last part gets your `index.html`, so routers of single-page apps work.
+- A path without a file and without a dot in its last part gets your `index.html`, so routers of single-page apps work. Start the
+  addresses of your files with `/`, because on such a path `app.js` would be another file.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
 - A viewer gets 403 for every change.
