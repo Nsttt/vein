@@ -290,6 +290,79 @@ test "the member list goes to members only" {
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
 }
 
+/// What the controller of `l` has written down about the member on `host`.
+priv fn seat_at(l: vein.sim.Lab, host: u32) -> Applicant needs { std.test.Asserts } {
+    let who = address_of(l.w, host)
+    for a in l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants { if a.addr == who { return a.clone() } }
+    std.test.fail_msg("host $host is not on the list")
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants[0].clone()
+}
+
+test "a controller remembers when and where it last heard a member ask" {
+    let l = settled_lab(43, 1)
+    let first = seat_at(l, LAB_A)
+    assert first.last_seen > 0 && first.last_seen <= l.w.clock().wall / MILLI
+    l.w.run(130 * SECOND)
+    let later = seat_at(l, LAB_A)
+    // It asks every minute, and nothing of this is worth a new revision or a write.
+    assert later.last_seen > first.last_seen && later.last_seen + 61_000 >= l.w.clock().wall / MILLI
+    let revision = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
+    let hello = std.bytes.Bytes.new()
+    put_net_hello(mut hello, l.net, revision)
+    let out = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
+    assert out.events.is_empty() && seat_at(l, LAB_A).last_seen == l.w.clock().wall / MILLI
+    assert seat_at(l, LAB_A).seen_at == .Some(l.w.hosts[LAB_A.to_u64()].endpoint)
+    // The same for one that fetches.
+    l.w.run(SECOND)
+    let get = std.bytes.Bytes.new()
+    put_net_get(mut get, l.net, revision, 0)
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, get).datagrams.len() == 1 && seat_at(l, LAB_A).last_seen == l.w.clock().wall / MILLI
+    // What a heart passes on does not say where it is from.
+    let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
+    let route = Route.Relay { heart: slot_for(l.w, LAB_CONTROLLER, LAB_HEART), addr: address_of(l.w, LAB_A) }
+    let now = l.w.clock()
+    on_net_hello(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, route, l.net, revision, now, mut out)
+    assert seat_at(l, LAB_A).seen_at is .None
+}
+
+test "one that was let in before it asked joins a closed network by itself, and one that is ignored is told" {
+    let l = settled_lab(44, 2)
+    let closed = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("closed", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net
+    let (a, b) = (address_of(l.w, LAB_A), address_of(l.w, LAB_B))
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => let _ = try n.hosted[1].expect(Expected { addr: a, name: "early", v4: 0x0a4e_0009, bridge: false, description: "" }) }
+    let k = l.w.hosts[LAB_A.to_u64()].node.join(closed)
+    let _ = l.w.hosts[LAB_B.to_u64()].node.join(closed)
+    l.w.run(5 * SECOND)
+    let c = l.w.hosts[LAB_A.to_u64()].node.config(k)
+    assert c is .Some(x) && x.members.len() == 1 && x.members[0].name == "early" && x.members[0].v4 == 0x0a4e_0009
+    assert l.w.hosts[LAB_B.to_u64()].node.network_infos()[1].state == .Pending
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[1].set_ignored(b, true, n.identity, now.wall)
+        let _ = try n.hosted[1].set_ignored(a, true, n.identity, now.wall)
+        n.announce(1, now, mut out)
+    }
+    l.w.run(2 * SECOND)
+    for m in l.members { assert l.w.hosts[m.to_u64()].node.network_infos()[1].state == .Denied && l.w.hosts[m.to_u64()].node.config(k) is .None }
+    // It asks now and then, and stays out.
+    l.w.run(60 * SECOND)
+    assert l.w.hosts[LAB_A.to_u64()].node.network_infos()[1].state == .Denied
+}
+
+test "a new network gets a number at random that no other has" {
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, Now { mono: 1, wall: WALL })
+    let seen: Vec<u16> = []
+    for _k in 0..50u64 {
+        let id = n.host("lab", 0x0a4d_0000, 24, true, Now { mono: 1, wall: WALL })?
+        assert id.number != 0 && !seen.contains(id.number) && id.controller == n.address()
+        seen.push(id.number)
+    }
+    // With the lowest free one, all would be under 51.
+    assert seen.filter({ x => x > 1000 }).len() > 40 && n.hosted[0].created_at == WALL / SECOND
+    // One that is deleted does not come back with the next.
+    let gone = n.hosted.pop()?
+    assert n.host("lab", 0x0a4d_0000, 24, true, Now { mono: 1, wall: WALL })? != gone.id
+}
+
 // ---- Relaying ----
 
 test "only a heart can say a peer is unreachable" {
