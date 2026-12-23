@@ -8,7 +8,7 @@ case "${1:-}" in "" | --purge) ;; *) echo "usage: sudo vein-uninstall [--purge]"
 
 # This also removes interfaces, routes and name servers.
 /usr/local/bin/vein service uninstall || { echo "the service is still there: nothing was removed" >&2; exit 1; }
-rm -f /usr/local/bin/vein "$state/vein.log"
+rm -f /usr/local/bin/vein "$state/vein.log" "$state/vein.log.old"
 if [ -e "$state/made-usr-local-bin" ]; then made=yes; rm -f "$state/made-usr-local-bin"; fi
 if [ "${1:-}" = --purge ]; then rm -rf "$state"; else rmdir "$state" 2>/dev/null; fi
 pkgutil --pkgs=vein.pkg >/dev/null && pkgutil --forget vein.pkg >/dev/null

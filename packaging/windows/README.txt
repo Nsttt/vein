@@ -7,7 +7,8 @@ Then, in a new elevated prompt:
 Remove:
     powershell -ExecutionPolicy Bypass -File "C:\Program Files\Vein\uninstall.ps1"
 
-The service writes its log to C:\ProgramData\Vein\vein.log.
+The service writes its log to C:\ProgramData\Vein\vein.log, with times in UTC. At 4 MB it starts a new one and keeps the last
+as vein.log.old.
 
 What changes in Windows
   Each network gets an adapter named vein0, vein1 and so on. Windows is told that it is a private network, so what you

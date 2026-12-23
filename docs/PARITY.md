@@ -137,6 +137,6 @@ routes and DNS where that is more than a few lines.
 - **macOS 15+:** a pair of `feth` interfaces joined back to back. We read the far end with BPF and write to it with an
   `AF_NDRV` socket. No kernel extension. launchd daemon. Routes with `route`. DNS with `scutil`.
 - **Windows 10/11 x86-64:** the `tap-windows6` driver of the OpenVPN project (GPLv2, signed, installed as it is and not linked).
-  Overlapped reads on a thread that wakes the poller. A real Windows service. IP Helper API or `netsh`. DNS with NRPT.
+  Overlapped reads, a thread of Windows that wakes the poller, and a fair queue of our own behind the driver's. A real Windows service. IP Helper API or `netsh`. DNS with NRPT.
 
 Everything must be removed again on uninstall, and nothing of the user's may be changed that is not put back.

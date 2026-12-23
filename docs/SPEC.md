@@ -441,14 +441,17 @@ module, with tests beside it in `*_tests.blood`.
 
 ### node/tap.blood, node/udp.blood, `namespace veind`
 
-    pub linear struct Tap;  Tap.open(name: str) -> Tap; Tap.read(t, mut buf: [u8]) -> Option<u64>  // .None: nothing ready
-    Tap.write(t, frame: [u8]) -> bool; Tap.fd(t) -> i32; Tap.close(move t)
-    pub fn configure_link(name: str, mac: vein.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])   // and accept_ra off
+    pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds         // slow: { tap: Tap, setup: TapSetup }
+    pub linear struct Tap;  Tap.read(t, mut buf: [u8]) -> Option<u64>      // .None: nothing ready. Nothing in Tap waits
+    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.close(move t)
+    pub linear struct TapSetup;  TapSetup.configure(s, c: LinkConfig); TapSetup.follow(s); TapSetup.close(move s)   // slow
     pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
     // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
     Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> vein.Endpoint
     Udp.queue(mut u, to: vein.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
     Udp.local_port(u) -> u16; Udp.fd(u) -> i32; Udp.close(move u)
+    // macOS only: connected sockets for busy peers. The poller reports them with base + descriptor.
+    Udp.tend(mut u, mut poll, base: u64); Udp.receive_link(mut u, raw: i32) -> u64; Udp.renew_links(mut u)
 
 ### The rest of node/, `namespace veind`
 
@@ -462,10 +465,22 @@ module, with tests beside it in `*_tests.blood`.
 - `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. It counts the /24
   around each of the machine's own IPv4 addresses as its LAN, because no call tells the real size on every system.
-- `daemon.blood` is the event loop: one thread, and nothing in it waits for a client or a DNS
-  server. (It does wait for `ip`, and for the disk when a network changes.) The local API is in PARITY.md section 3. It
+- `daemon.blood` is the event loop: one thread, and nothing in it waits for a client, a DNS server or a program it
+  started. (It does wait for the disk when a network changes.) The local API is in PARITY.md section 3. It
   has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token
   makes room. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
+- `fitter.blood` is the second thread. It makes, sets up and removes interfaces, one job after the other, because that
+  runs programs and can take seconds. The daemon sends it a job and gets an answer through the poller. It remembers for
+  each network whether its interface is `Working`, `Ready`, `Failed` or `Leaving`, and never has two jobs for one
+  network under way, except a `.Lower` behind a `.Raise`. While the interface is made, `GET /network` says
+  `PORT_STARTING`. A command that changes a network returns when the change is done.
+- `fair_queue.blood` holds the frames that came from the Windows driver: FQ-CoDel, RFC 8290, 1024 frames, a target of
+  5 ms. The driver has a line of 4 MB of its own that never drops. Left in there, an upload delays the
+  acknowledgements of a download by 30 to 60 ms, which cuts the download to a tenth.
+- `udp_links.blood` gives up to 8 busy peers a socket of their own on macOS, bound to our port and connected to the peer,
+  since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
+  changes, after 10 idle seconds, and after a minute in any case.
+- `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `roots.blood` looks up roots, and seeds of moons, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed

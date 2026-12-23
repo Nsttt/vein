@@ -227,4 +227,4 @@ What ZeroTier has and this does not:
 - A root sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened. That traffic stays on the root.
 - Nodes on one LAN find each other over IPv4 only.
-- One thread does all the work of a node.
+- One thread moves all the packets of a node. A second one only sets up interfaces.
