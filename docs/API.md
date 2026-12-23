@@ -1,0 +1,173 @@
+# The API, for your own UI
+
+Everything `vein` and the control page can do goes through one HTTP API. A UI of your own can use the same one. There are
+two ways:
+
+- **A program that talks to the node.** It has a token and calls the API, as ZeroTier's web UIs do. This file is for you.
+- **A web page that the console serves.** The console does the login and passes calls on, so the page needs no server and
+  no token. See [CONSOLE.md](CONSOLE.md), then come back here for the calls.
+
+A UI made for ZeroTier does not work unchanged. Field names are the same where the meaning is, but IDs are longer, a
+network has one subnet that is set when it is made, a member has one IPv4 address, and rules are lines of text.
+
+## What stays the same
+
+`apiVersion` in `/status` and `/controller` is 1. Within one version, fields and paths may be added. None is removed or
+gets another type or meaning. So ignore fields you do not know.
+
+## Reaching it
+
+The node listens on `http://127.0.0.1:PORT`, where PORT is 9797 or what the file `port` in the state directory says. The
+state directory is `/var/lib/vein` on Linux, `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on
+Windows.
+
+Send a token with every request, as `X-Vein-Auth: TOKEN` or `Authorization: Bearer TOKEN`. There are two, both in the state
+directory:
+
+| file | what it may do |
+|---|---|
+| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls |
+| `authtoken.secret` | everything, also joining networks, which can change the routes of the machine |
+
+Give a UI the first one unless it needs more. `access` in `/status` is `controller` or `full`.
+
+```sh
+curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://127.0.0.1:9797/controller/network
+```
+
+It is HTTP/1.1, with one request per connection, and bodies need a `Content-Length`. The `Host` has to be `127.0.0.1` or
+`localhost`, and a browser on another site is refused: there is no CORS. So a browser cannot call it directly from your
+page. Put your program or the console in between, and keep the token there.
+
+### From another machine or a container
+
+This is off unless `vein.conf` has both of these:
+
+```json
+{
+  "apiListen": "192.168.1.5:9798",
+  "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]
+}
+```
+
+`apiListen` is one address of this machine with a port of its own. Only the addresses in `allowManagementFrom` get an answer, and
+they need a token too. It is plain HTTP, so use it over the Vein network, between containers, or on a network you trust. A
+request with an `Origin` is refused here.
+
+## Requests and answers
+
+`PUT` is the same as `POST`. A POST changes only the fields it names. A field it does not know is an error, so send what
+you change and not the whole object.
+
+Every answer is JSON. One that failed has a status of 400 or more and says why, in words for people:
+
+```json
+{ "error": "that address is outside the subnet, reserved or taken" }
+```
+
+| status | |
+|---|---|
+| 400 | the request makes no sense, or breaks a limit |
+| 401 | no token, or a wrong one |
+| 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
+| 404 | no such path, network or member |
+| 405 | the path does not take this method |
+| 409 | it clashes with something that is there |
+| 500 | it could not be saved, and nothing changed |
+
+Times are Unix milliseconds, and 0 means never or unknown. An address of a node has 16 characters and an ID of a network 20,
+from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the controller.
+
+## The controller
+
+| | |
+|---|---|
+| GET `/controller` | this controller |
+| GET `/controller/network` | a list of all networks |
+| POST `/controller/network` | makes one, and answers it |
+| GET, POST, DELETE `/controller/network/ID` | one network |
+| GET `/controller/network/ID/member` | a list of its members |
+| GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
+
+DELETE answers `{"result": true}`.
+
+### This controller
+
+| field | |
+|---|---|
+| `controller` | `true` |
+| `apiVersion` | 1 |
+| `address` | of this node |
+| `clock` | the time here |
+| `arteries` | how a new machine finds this network: a list of `{"id": ID, "seeds": ["KEY@HOST:PORT", ...]}`, one for each artery this node is grafted to. `vein graft ID SEED` uses it |
+
+### A network
+
+| field | type | POST | |
+|---|---|---|---|
+| `id`, `nwid` | text | | the same ID twice |
+| `name` | text | yes | 1 to 63 bytes. Every member sees it |
+| `description` | text | yes | up to 500 bytes. Only the controller sees it |
+| `subnet` | text | only new | `10.77.0.0/24`. Needed to make a network, and fixed from then on |
+| `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
+| `mtu` | number | yes | of every member's interface |
+| `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
+| `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is not in it |
+| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off |
+| `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
+| `creationTime` | time | | |
+| `revision` | number | | rises with every change |
+| `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | |
+
+The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
+`creationTime` together, or in `description`.
+
+### A member
+
+| field | type | POST | |
+|---|---|---|---|
+| `id`, `address` | text | | the address of the node, twice |
+| `nwid` | text | | |
+| `identity` | text | | its public key, or empty while it is only expected |
+| `name` | text | yes | up to 63 bytes. Every member sees it |
+| `description` | text | yes | up to 500 bytes. Only the controller sees it |
+| `authorized` | bool | yes | it is in |
+| `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
+| `expected` | bool | | you let it in before it ever asked |
+| `activeBridge` | bool | yes | may bring other machines behind it |
+| `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
+| `ipv6` | text | | its fixed IPv6 address |
+| `creationTime` | time | | when it first asked |
+| `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
+| `online` | bool | | heard from in the last three minutes |
+| `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart |
+
+A machine that asks to join a private network shows up with `authorized` false. To let it in:
+
+```sh
+curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://127.0.0.1:9797/controller/network/ID/member/ADDRESS
+```
+
+To let a machine in before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
+its keys, so nobody else can come in its place.
+
+`"authorized": false` puts a member out, and it keeps its name and address for when you let it back. DELETE forgets it. In a
+private network it can then ask again, and in one that is open it comes straight back.
+
+## Peers and status
+
+| | |
+|---|---|
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), and more |
+| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes` |
+
+A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.
+
+## With the full token
+
+| | |
+|---|---|
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
+| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
+
+[PARITY.md](PARITY.md) has these in detail.
