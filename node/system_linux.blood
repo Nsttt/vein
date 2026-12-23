@@ -254,9 +254,9 @@ priv fn linux_domain_ok(domain: str) -> bool {
 /// Has systemd-resolved ask the servers of `want` about its domain, and nothing else. `.None` takes that back.
 priv fn linux_set_dns(dev: str, want: Option<vein.Dns>) needs { std.sys.Process } fails { TapError } {
     let .Some(d) = want else { let _ = linux_run("resolvectl", "revert $dev")?; return }
-    if !linux_domain_ok(d.domain) { fail TapError.Link { command: "resolvectl domain", reason: "${shown(d.domain)} is not a domain" } }
-    let servers = std.text.join([linux_ip(s) for s in d.servers], " ")
-    let _ = linux_run("resolvectl", "dns $dev $servers")?
-    // The tilde: use these servers for this domain, but do not add it to short names.
+    if !linux_domain_ok(d.domain) { fail TapError.Link { command: "resolvectl domain", reason: "\"${shown(d.domain)}\" is not a domain that a network may answer for" } }
+    // The tilde: use the servers for this domain, but do not add it to short names. Before the servers, which would
+    // be asked about everything while they have no domain.
     let _ = linux_run("resolvectl", "domain $dev ~${d.domain}")?
+    let _ = linux_run("resolvectl", "dns $dev ${std.text.join([linux_ip(s) for s in d.servers], " ")}")?
 }

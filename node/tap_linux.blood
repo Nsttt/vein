@@ -222,8 +222,8 @@ priv fn linux_set_names(mut t: LinuxTap, want: Option<vein.Dns>) needs { std.sys
     if t.dns == want { return }
     let done = try linux_set_dns(t.name, want)
     if done is .Ok(_) { t.dns = want.clone(); t.told = false; return }
-    if done is .Err(e) && !t.told {
-        log("${t.name}: the network's name servers are not used, because systemd-resolved did not take them: ${e.message()}")
+    if done is .Err(e) && want is .Some(_) && !t.told {
+        log("${t.name}: going without the network's name servers, which need systemd-resolved: ${e.message()}")
         t.told = true
     }
 }
