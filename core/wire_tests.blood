@@ -95,7 +95,7 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
     assert read_message(v[5]) is .Some(.Relay { dst, packet }) && dst == peer && std.bytes.eq(packet, b"packet")
     assert read_message(v[7]) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 2 && endpoint_at(raw, 1) is .Some(e) && e.port == 443
-    assert read_message(v[10]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 455 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
+    assert read_message(v[10]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 571 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
     assert read_message(v[12]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
     assert read_message(v[13]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
 }

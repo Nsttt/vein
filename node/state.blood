@@ -272,6 +272,10 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         if !h.signed.is_empty() {
             let c = vein.open_config(h.signed, me)?
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
+            // The file does not list these again.
+            h.routes = c.routes.clone()
+            h.dns = c.dns.clone()
+            h.broadcast = c.broadcast
         }
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
         for a in f.applicants {

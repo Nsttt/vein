@@ -26,11 +26,26 @@ priv fn vector_config() -> NetConfig {
             Member { key: vector_identity().public, v4: 0x0a070001, bridge: false, name: "controller" },
             Member { key: vector_peer().public, v4: 0x0a0700fe, bridge: true, name: "café" },
         ]
+        routes: [
+            IpRoute { target: range("192.168.40.0/24"), via: .Some(range("10.7.0.254").ip) },
+            IpRoute { target: range("fd42::/32"), via: .None },
+        ]
+        dns: .Some(Dns { domain: "lab.example", servers: [range("10.7.0.1").ip, range("fd42::35").ip] })
+        broadcast: false
     }
 }
 
 priv fn bare_config() -> NetConfig {
-    NetConfig { rules: [], members: [], name: "", v4_net: 0, v4_prefix: 0, ..vector_config() }
+    NetConfig {
+        rules: [], members: [], name: "", v4_net: 0, v4_prefix: 0, routes: [], dns: .None, broadcast: true, ..vector_config()
+    }
+}
+
+/// An address range from its text. A single address gets the longest prefix.
+priv fn range(text: str) -> Cidr {
+    let rules = vein.l2.parse_rules("drop from $text") ?? []
+    assert rules.len() == 1
+    rules[0].from ?? Cidr { ip: [0; 16], prefix: 0 }
 }
 
 /// A member with made-up keys. `check` never uses the keys as curve points.
@@ -80,6 +95,7 @@ test "a config matches the Python and OpenSSL vector" {
     assert c.members.len() == 2
     assert c.members[0].key == vector_identity().public && !c.members[0].bridge && c.members[0].name == "controller"
     assert c.members[1].key == vector_peer().public && c.members[1].bridge && c.members[1].name == "café" && c.members[1].v4 == 0x0a0700fe
+    assert c.routes == want.routes && c.dns == want.dns && !c.broadcast
 }
 
 test "no truncation, extension or changed byte of a signed config opens" {
@@ -110,7 +126,7 @@ test "a signature does not save a truncated, extended or misread body" {
     assert (try open_config(signed_body(long), key)).is_err()
     // Offsets: 0 version, 36 name length, 37 name, 46 first rule (action, flags, ethertype, proto).
     // 234 starts the members: 2 bytes of count, 64 of keys, 4 of address, then flags.
-    for (at, value) in [(0u64, 0u8), (0, 2), (37, 0xff), (46, 2), (47, 32 | 20), (48, 1), (51, 1), (304, 2)] {
+    for (at, value) in [(0u64, 0u8), (0, 1), (0, 3), (37, 0xff), (46, 2), (47, 32 | 20), (48, 1), (51, 1), (304, 2)] {
         let bad = body.clone()
         assert bad[at] != value
         bad[at] = value
@@ -174,6 +190,7 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         name: draw_name(mut t)
         rules: t.vec<Rule>(6) { mut t => draw_rule(mut t) }
         members: []
+        broadcast: t.bool()
     }
     for i in 0..t.pick(6) {
         let v4 = if t.bool() { c.v4_net + 1 + i.to_u32() * 200 + t.pick(200).to_u32() } else { 0 }
@@ -181,6 +198,17 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         member.bridge = t.bool()
         member.name = draw_name(mut t)
         c.members.push(move member)
+    }
+    for i in 0..t.pick(6) {
+        // 172.i.n.0/24 is never inside the subnet, unless that starts with 172.
+        let target = Cidr { ip: mapped_v4(0xac00_0000 + (i.to_u32() << 16) + (t.pick(256).to_u32() << 8)), prefix: 120 }
+        if c.v4_net >> 24 == 172 { continue }
+        c.routes.push(IpRoute { target, via: if t.bool() { .Some(mapped_v4(c.v4_net + 1 + t.pick(1000).to_u32())) } else { .None } })
+    }
+    if t.bool() {
+        let servers: Vec<[u8; 16]> = []
+        for _ in 0..1 + t.pick(4) { servers.push(mapped_v4(0x0a00_0000 + t.pick(65536).to_u32())) }
+        c.dns = .Some(Dns { domain: "a${t.pick(1000)}.example", servers })
     }
     c
 }
@@ -218,6 +246,7 @@ priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
     if a.id != b.id || a.revision != b.revision || a.issued_at != b.issued_at || a.mtu != b.mtu { return false }
     if a.v4_net != b.v4_net || a.v4_prefix != b.v4_prefix || a.name != b.name || a.rules != b.rules { return false }
     if a.members.len() != b.members.len() { return false }
+    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast { return false }
     for i in 0..a.members.len() {
         let m = a.members[i].key == b.members[i].key && a.members[i].v4 == b.members[i].v4
         if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name { return false }
@@ -371,16 +400,148 @@ test "the largest config opens, and one more of anything does not" {
         m.name = name.clone()
         c.members.push(move m)
     }
+    for i in 0..128u32 {
+        c.routes.push(IpRoute { target: Cidr { ip: mapped_v4(0xac10_0000 + (i << 8)), prefix: 120 }, via: .Some(mapped_v4(0x0a000001)) })
+    }
+    let server = range("10.0.0.1").ip
+    c.dns = .Some(Dns { domain: longest_domain(), servers: [server, server, server, server] })
     let id = vector_identity()
     let signed = c.sign(id)
     assert signed.len() == MAX_CONFIG_LEN
-    assert MAX_CONFIG_LEN == 148_392
+    assert MAX_CONFIG_LEN == 153_066
     assert open_config(signed, id.public)?.members.len() == 1024
     c.members.push(numbered_member(5000, 0))
     assert !judged(c)
     let _ = c.members.pop()?
     c.rules.push(any)
     assert !judged(c)
+    let _ = c.rules.pop()?
+    assert judged(c)
+    c.routes.push(IpRoute { target: range("192.168.1.0/24"), via: .None })
+    assert !judged(c)
+}
+
+/// 253 bytes in labels of at most 63.
+priv fn longest_domain() -> str {
+    let label: str = ""
+    for _ in 0..63u64 { label.push("d") }
+    "$label.$label.$label.${label[0..61]}"
+}
+
+/// Whether a network 10.7.0.0/24 with members at .1 and .2 may list this route.
+priv fn route_ok(target: Cidr, via: Option<[u8; 16]>) -> bool {
+    let c = bare_config()
+    c.v4_net = 0x0a070000
+    c.v4_prefix = 24
+    c.members = [numbered_member(1, 0x0a070001), numbered_member(2, 0x0a070002), numbered_member(3, 0)]
+    c.routes = [IpRoute { target, via }]
+    judged(c)
+}
+
+test "a route's gateway must be on the network" {
+    let there = range("192.168.0.0/16")
+    let there6 = range("fd42::/32")
+    assert route_ok(there, .None) && route_ok(there6, .None)
+    // A member, and a machine behind a bridge.
+    for ip in ["10.7.0.1", "10.7.0.77", "10.7.0.254"] { assert route_ok(there, .Some(range(ip).ip)) }
+    for ip in ["10.7.0.0", "10.7.0.255", "10.7.1.1", "10.6.255.255", "0.0.0.0", "192.168.0.1", "127.0.0.1", "8.8.8.8"] {
+        assert !route_ok(there, .Some(range(ip).ip))
+    }
+    let member = vector_net().v6(numbered_member(3, 0).key.addr())
+    assert route_ok(there6, .Some(member))
+    for ip in ["fd42::1", "fe80::1", "::", "::1", "2001:4860::1"] { assert !route_ok(there6, .Some(range(ip).ip)) }
+    // Neither IP version can be the gateway of the other.
+    assert !route_ok(there6, .Some(range("10.7.0.1").ip))
+    assert !route_ok(there, .Some(member))
+    // Without a subnet there is no IPv4 gateway.
+    let c = bare_config()
+    c.routes = [IpRoute { target: there, via: .Some(range("10.7.0.1").ip) }]
+    assert !judged(c)
+}
+
+test "a route cannot take a member's address, except for that member" {
+    let one = range("10.7.0.1").ip
+    let two = range("10.7.0.2").ip
+    assert !route_ok(range("10.7.0.1/32"), .Some(two)) && !route_ok(range("10.7.0.1/32"), .None)
+    assert route_ok(range("10.7.0.1/32"), .Some(one))
+    // This one also holds member 2.
+    assert !route_ok(range("10.7.0.0/30"), .Some(one))
+    assert !route_ok(range("10.7.0.0/24"), .Some(one)) && !route_ok(range("10.7.0.0/24"), .None)
+    // Nobody has an address here.
+    assert route_ok(range("10.7.0.128/25"), .Some(two)) && route_ok(range("10.7.0.4/30"), .None)
+    // Wider than the subnet, so members keep their own traffic.
+    assert route_ok(range("10.7.0.0/23"), .Some(two)) && route_ok(range("10.0.0.0/8"), .Some(two)) && route_ok(range("0.0.0.0/0"), .Some(two))
+    let three = vector_net().v6(numbered_member(3, 0).key.addr())
+    let other = vector_net().v6(numbered_member(1, 0).key.addr())
+    assert !route_ok(Cidr { ip: three, prefix: 128 }, .Some(other)) && !route_ok(Cidr { ip: three, prefix: 128 }, .None)
+    assert route_ok(Cidr { ip: three, prefix: 128 }, .Some(three))
+    assert !route_ok(v6_subnet(vector_net()), .Some(three))
+    assert route_ok(range("fd00::/8"), .Some(three)) && route_ok(range("::/0"), .Some(three))
+}
+
+test "a route target has one spelling and appears once" {
+    let bad = range("192.168.0.0/16")
+    bad.ip[15] = 1
+    assert !route_ok(bad, .None)
+    assert !route_ok(Cidr { ip: [0; 16], prefix: 129 }, .None) && !route_ok(Cidr { ip: [0; 16], prefix: 255 }, .None)
+    // The IPv4-mapped range starts at bit 96. Anything wider would be half IPv4 and half IPv6.
+    for prefix in 0..96u8 { assert !route_ok(Cidr { ip: mapped_v4(0), prefix }, .None) }
+    assert route_ok(Cidr { ip: mapped_v4(0), prefix: 96 }, .None)
+    let c = bare_config()
+    c.routes = [IpRoute { target: range("192.168.0.0/16"), via: .None }, IpRoute { target: range("192.168.0.0/17"), via: .None }]
+    assert judged(c)
+    c.routes[1].target = range("192.168.0.0/16")
+    assert !judged(c)
+}
+
+/// Whether a config may name these servers for this domain.
+priv fn dns_stands(domain: str, move servers: Vec<[u8; 16]>) -> bool {
+    let c = bare_config()
+    c.dns = .Some(Dns { domain: domain.clone(), servers })
+    judged(c)
+}
+
+test "DNS settings are a plain domain and one to four servers" {
+    let server = range("10.7.0.1").ip
+    for good in ["lan", "lab.example", "x-1.Lab.EXAMPLE", "_tcp.lab", "1.2", longest_domain()] { assert dns_stands(good, [server]) }
+    let label: str = ""
+    for _ in 0..64u64 { label.push("d") }
+    for bad in [".", "lab.", ".lab", "a..b", "-lab", "lab-", "a.-b", "a-.b", "a b", "a;b", "a\nb", "a'b", "a\"b", "a/b", "$(id)", "é", "*.lab",
+        label, "${longest_domain()}d"] {
+        assert !dns_stands(bad, [server])
+    }
+    assert !dns_stands("lab", [])
+    assert dns_stands("lab", [server, server, server, server]) && !dns_stands("lab", [server, server, server, server, server])
+    for ip in ["0.0.0.0", "127.0.0.53", "169.254.169.254", "224.0.0.251", "255.255.255.255", "::", "::1", "fe80::1", "ff02::fb", "64:ff9b::1"] {
+        assert !dns_stands("lab", [server, range(ip).ip])
+    }
+    for ip in ["192.168.1.1", "1.1.1.1", "fd42::35", "2606:4700:4700::1111"] { assert dns_stands("lab", [range(ip).ip]) }
+}
+
+test "the end of a config has one spelling" {
+    let signed = vector_config().sign(vector_identity())
+    let body: Vec<u8> = signed[..signed.len() - 64].to_vec()
+    let n = body.len()
+    // From the end: flags, 2 servers, their count, the domain, its length, then two routes of 34 bytes.
+    let routes = n - 1 - 32 - 1 - 11 - 1 - 68
+    assert body[n - 1] == 1 && body[routes - 1] == 2 && body[routes + 17] == 1 && body[routes + 34 + 17] == 0
+    for (at, value) in [(n - 1, 2u8), (n - 1, 0x81), (routes - 1, 1), (routes - 1, 3), (routes + 17, 2), (routes + 34 + 33, 1), (routes + 68, 254)] {
+        let bad = body.clone()
+        bad[at] = value
+        assert read_config(bad).is_none()
+        assert (try open_config(signed_body(bad), vector_identity().public)) is .Err(.Value)
+    }
+    // Servers for no domain.
+    let bare = bare_config()
+    let plain = std.bytes.Bytes.new()
+    push_config(mut plain, bare)
+    let tail = plain.len() - 5
+    assert std.bytes.eq(plain.view_of()[tail..], [0, 0, 0, 0, 0])
+    let lone: Vec<u8> = plain.view_of()[..tail + 3].to_vec()
+    lone.push(1)
+    for b in range("10.7.0.1").ip { lone.push(b) }
+    lone.push(0)
+    assert read_config(lone).is_none()
 }
 
 test "sign writes nothing when a long member name could pose as other fields" {

@@ -100,8 +100,14 @@ def main():
         root.keys + struct.pack(">IB", 0x0A070001, 0) + name("controller"),
         peer.keys + struct.pack(">IB", 0x0A0700FE, 1) + name("caf\u00e9"),
     ]
-    body = (b"\x01" + net + rev + struct.pack(">QHIB", 1_700_000_000, 1320, 0x0A070000, 24) + name("lab net")
-            + struct.pack(">H", len(rules)) + b"".join(rules) + struct.pack(">H", len(members)) + b"".join(members))
+    routes = [
+        mapped + bytes([192, 168, 40, 0, 96 + 24, 1]) + mapped + bytes([10, 7, 0, 0xFE]),
+        bytes.fromhex("fd42") + bytes(14) + bytes([32]) + bytes(17),
+    ]
+    dns = name("lab.example") + b"\x02" + mapped + bytes([10, 7, 0, 1]) + bytes.fromhex("fd42") + bytes(13) + b"\x35"
+    body = (b"\x02" + net + rev + struct.pack(">QHIB", 1_700_000_000, 1320, 0x0A070000, 24) + name("lab net")
+            + struct.pack(">H", len(rules)) + b"".join(rules) + struct.pack(">H", len(members)) + b"".join(members)
+            + struct.pack(">H", len(routes)) + b"".join(routes) + dns + b"\x01")
     signed = body + ed_sign(root.seed, b"vein net v1" + body)
 
     vectors = [
