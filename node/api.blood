@@ -81,8 +81,22 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, problems: d.problems.clone(),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, problems: problems(n, d, online),
     }
+}
+
+/// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
+priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
+    let list = d.problems.clone()
+    let has_roots = d.roots_unfound > 0 || !d.root_places.is_empty() || !n.world_infos().is_empty()
+    if !n.is_root() && !has_roots {
+        list.push("This node knows no root, so it cannot find other machines. Orbit a moon, or put a line in the file roots and restart.")
+    } else if !n.is_root() && online == 0 {
+        list.push("No root answers. Check that this machine is on the internet and that a firewall lets it out.")
+    }
+    if d.roots_unfound > 0 { list.push("The name of ${if d.roots_unfound == 1 { "a root" } else { "${d.roots_unfound} roots" }} does not resolve yet. Check the name server of this machine.") }
+    for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
+    list
 }
 
 priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
@@ -97,14 +111,40 @@ priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
         rows.push(PeerView {
             address: if p.addr is .Some(a) { a.text() } else { "" },
             role: match p.role { .Planet => "PLANET", .Moon => "MOON", .Root => "ROOT", _ => "LEAF" },
-            member: p.shared, online: p.up,
+            member: p.shared, name: "", ip_assignments: [], online: p.up,
             latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
             relayed: p.path is .Some(.Relay { .. }), paths,
             last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
             rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
         })
     }
+    name_peers(n, mut rows)
     rows
+}
+
+/// Adds what our networks say about each peer. A network can have a thousand members and this runs on the thread that
+/// moves packets, so it looks each one up in a sorted list.
+priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
+    let order: Vec<(str, u64)> = []
+    for i in 0..rows.len() { if rows[i].member && !rows[i].address.is_empty() { order.push((rows[i].address.clone(), i)) } }
+    if order.is_empty() { return }
+    order.sort_by { a, b => a.0.cmp(b.0) }
+    for w in n.network_infos() {
+        let .Some(c) = n.config(w.number) else { continue }
+        for m in c.members {
+            let who = m.key.addr().text()
+            let low: u64 = 0
+            let high = order.len()
+            while low < high {
+                let middle = low + (high - low) / 2
+                if order[middle].0 < who { low = middle + 1 } else { high = middle }
+            }
+            if low == order.len() || order[low].0 != who { continue }
+            let i = order[low].1
+            if rows[i].name.is_empty() { rows[i].name = m.name.clone() }
+            if m.v4 != 0 { rows[i].ip_assignments.push(v4_text(m.v4)) }
+        }
+    }
 }
 
 // ---- Networks ----
@@ -125,7 +165,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
                 .Denied => "ACCESS_DENIED"
                 .Unknown => "REQUESTING_CONFIGURATION"
             },
-            mtu: 0, bridge: false, netconf_revision: 0, port_device_name: "", port_error: "",
+            mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.dropped,
         }
@@ -142,6 +182,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             v.netconf_revision = c.revision
             v.members = c.members.len()
             for m in c.members { if m.key == n.identity.public { v.bridge = m.bridge } }
+            v.broadcast_enabled = c.broadcast
             v.dns = dns_view(c.dns)
             // What the interface has, not all that the network would like to set.
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
@@ -251,7 +292,8 @@ priv fn hosted_view(h: vein.Hosted) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), dns: dns_view(h.dns),
-        authorized_members: h.applicants.filter({ a => a.authorized }).len(), total_members: h.applicants.len(),
+        enable_broadcast: h.broadcast,
+        authorized_members: h.applicants.filter({ a => a.authorized }).len(), waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 }).len(), total_members: h.applicants.len(),
     }
 }
 
@@ -331,7 +373,7 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
     let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
     let last = n.hosted.len() - 1
     try {
-        if b.rules is .Some(_) || b.routes is .Some(_) || b.dns is .Some(_) {
+        if b.rules is .Some(_) || b.routes is .Some(_) || b.dns is .Some(_) || b.enable_broadcast is .Some(_) {
             let rest = HostBody { subnet: .None, ..b.clone() }
             change_settings(mut n.hosted[last], rest, n.identity, now.wall)?
         }
@@ -389,6 +431,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         let dns = dns_from(row)?
         h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
     }
+    if b.enable_broadcast is .Some(on) { h.set_broadcast(on, me, wall) catch { e => fail host_refusal(e) } }
 }
 
 /// Applies POST /controller/network/ID/member/ADDRESS.

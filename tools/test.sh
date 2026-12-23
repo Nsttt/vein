@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs every test, in groups side by side, and prints failures and one total per group.
 cd "$(dirname "$0")/.." || exit 1
+tools/page.sh --check || exit 1
 blood check || exit 1
 out=$(mktemp -d)
 run() { # NAME FILES...

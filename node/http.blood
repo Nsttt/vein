@@ -16,6 +16,8 @@ pub struct RequestHead {
     pub host: Option<str>
     pub origin: Option<str>
     pub token: Option<str>
+    /// What our page asks us to prove that we know the token with.
+    pub nonce: Option<str> = .None
     /// Bytes up to and with the empty line, and bytes of body after them.
     pub head_len: u64
     pub body_len: u64
@@ -93,6 +95,7 @@ pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
         if same_name(name, "host") { put_once(mut out.host, value)? }
         if same_name(name, "origin") { put_once(mut out.origin, value)? }
         if same_name(name, "x-vein-auth") { put_once(mut out.token, value)? }
+        if same_name(name, "x-vein-nonce") { put_once(mut out.nonce, value)? }
         if same_name(name, "content-length") { put_once(mut length, value)? }
         if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }
     }
@@ -134,13 +137,18 @@ pub fn is_local_host(host: str) -> bool {
     name == "127.0.0.1" || same_name(bytes, "localhost")
 }
 
-/// Decides who may ask at all: programs on this machine that can read the token, and no web page of somebody else.
-pub fn admit(h: RequestHead, token: str, port: u16) fails { Refusal } {
+/// Lets in programs on this machine and our own page, and no web page of somebody else.
+pub fn admit_local(h: RequestHead, port: u16) fails { Refusal } {
     let local = if h.host is .Some(host) { is_local_host(host) } else { false }
     if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }
     if h.origin is .Some(o) && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {
         fail refusal(403, "web pages of other origins may not use this")
     }
+}
+
+/// Decides who may ask the node anything: whoever [[admit_local]] lets in and can read the token.
+pub fn admit(h: RequestHead, token: str, port: u16) fails { Refusal } {
+    admit_local(h, port)?
     let good = if h.token is .Some(t) { !token.is_empty() && std.crypto.ct_eq(t, token) } else { false }
     if !good { fail refusal(401, "send the token from authtoken.secret in the X-Vein-Auth header") }
 }

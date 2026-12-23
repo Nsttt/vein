@@ -38,6 +38,7 @@ priv fn form_of(name: str) -> Option<Form> {
     let (least, most, json, usage): (u64, u64, bool, str) = match name {
         "up" => (1, 1, false, "up [--root KEY@HOST:PORT]... [--port N] [--serve-root]")
         "id" => (1, 1, true, "id")
+        "ui" => (1, 2, false, "ui [link]")
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
@@ -49,9 +50,9 @@ priv fn form_of(name: str) -> Option<Form> {
         "orbit" => (2, 3, false, "orbit ID [SEED]")
         "deorbit" => (2, 2, false, "deorbit ID")
         "moon" => (2, 2, false, "moon init|sign")
-        "moon init" => (2, MANY, false, "moon init [HOST:PORT]...")
-        "moon sign" => (3, 3, false, "moon sign moon.json")
-        "net" => (2, 2, false, "net new|list|members|allow|deny|name|bridge|rules|route|dns")
+        "moon init" => (2, MANY, false, "moon init [--planet] [HOST:PORT]...")
+        "moon sign" => (3, 3, false, "moon sign moon.json|planet.json")
+        "net" => (2, 2, false, "net new|list|members|allow|deny|name|bridge|rules|route|dns|broadcast")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net members" => (3, 3, true, "net members NETWORK")
@@ -62,6 +63,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
+        "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "service" => (2, 2, false, "service install|uninstall|start|stop|status")
         "service install" | "service uninstall" | "service start" | "service stop" | "service status" => (2, 2, false, name.clone())
         _ => return .None
@@ -75,6 +77,8 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let name = name_of(words)
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
+        "ui" => words.len() == 2 && words[1] != "link"
+        "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
@@ -204,6 +208,7 @@ priv fn read_view<T: std.Json>(text: str) -> T fails { CommandError } {
 pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
     try {
         match name_of(words) {
+            "ui" => run_ui(dir, words.len() == 2)?
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
             "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
@@ -238,6 +243,15 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
         BadText { message } => fail CommandError { message }
         StateError { message } => fail CommandError { message }
     }
+}
+
+/// Opens the control page of the running node, or only answers where it is.
+priv fn run_ui(dir: str, only_link: bool) -> str needs { Native } fails { CommandError } {
+    let (port, token) = find_node(dir) catch { e => fail CommandError { message: e.message } }
+    let link = page_link(port, token)
+    if only_link { return "$link\n" }
+    open_browser(link) catch { e => fail CommandError { message: "${e.message}: open this yourself, and show it to nobody:\n$link" } }
+    "opened http://127.0.0.1:$port/ in the browser\n"
 }
 
 priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError, BadText } {
@@ -290,7 +304,7 @@ priv fn hosted_id(dir: str, text: str) -> str needs { Native } fails { CommandEr
 }
 
 priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
-    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None }
+    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None }
     if words[1] == "list" {
         let t = fetch(dir, "GET", "/controller/network", "")?
         return if json { "$t\n" } else { hosted_text(read_view<Vec<HostedView>>(t)?) }
@@ -313,6 +327,9 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
                 std.Malformed { .. } => fail CommandError { message: "${words[3]}: not UTF-8" }
             }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { rules: .Some(text.lines()), ..empty }))?
+        }
+        "broadcast" => {
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { enable_broadcast: .Some(words[3] == "on"), ..empty }))?
         }
         "route" => {
             let target = parse_cidr(words[4])?

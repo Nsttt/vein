@@ -44,6 +44,10 @@ is still there and works.
 - Moons are used beside the planet, never instead of it.
 - The key that signs the next version is part of the current one, so it can be changed.
 
+To make a planet of your own, run `vein moon init --planet HOST:PORT` and `vein moon sign planet.json`. That writes a file
+named `planet`, which goes into the state directory of every machine once. Later versions spread from its roots, as with
+a moon. `vein moon sign` refuses a version that nodes with the old one would not take.
+
 ## What is different
 
 | | ZeroTier | Vein |

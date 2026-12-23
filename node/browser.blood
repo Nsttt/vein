@@ -1,0 +1,66 @@
+/// Opening a page in the browser of the person at this machine.
+namespace veind
+
+/// Why no browser opened.
+pub struct BrowserError {
+    pub message: str
+}
+
+/// How long to wait for a program that opens pages to say that it cannot.
+priv const OPEN_WAIT: u64 = 3 * vein.SECOND
+
+/// Opens `link`. The node's files need root, but a browser must not run as root, so after `sudo` this opens it as the
+/// user who typed that.
+pub fn open_browser(link: str) needs { std.sys.Process, std.sys.Env, std.os.Libc } fails { BrowserError } {
+    let own = std.sys.Env.var("BROWSER") ?? ""
+    let words: Vec<str> = if !own.is_empty() { [own.clone(), link.clone()] } else {
+        match std.os.target() {
+            // It reads the link from us. Other users can see the arguments of a program.
+            .MacOs => ["/usr/bin/osascript", "-"]
+            .Windows => ["rundll32.exe", "url.dll,FileProtocolHandler", link.clone()]
+            _ => ["xdg-open", link.clone()]
+        }
+    }
+    if own.is_empty() && std.os.target() is .Linux && (std.sys.Env.var("DISPLAY") ?? "").is_empty() && (std.sys.Env.var("WAYLAND_DISPLAY") ?? "").is_empty() {
+        fail BrowserError { message: "there is no desktop here" }
+    }
+    let line = as_user(words, std.sys.Env.var("SUDO_UID") ?? "")
+    let cmd = std.sys.command(line[0])
+    for i in 1..line.len() { std.sys.arg(mut cmd, line[i]) }
+    let by_input = own.is_empty() && std.os.target() is .MacOs
+    try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: if by_input { .Pipe } else { .Null }, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true,
+        })?
+        if by_input { let _ = try child.write_all("open location \"$link\"\n") }
+        child.close_stdin()
+        let end = try child.wait_within(OPEN_WAIT)
+        // Some of them stay for as long as the browser runs.
+        match move std.sys.IoChild.detach(move child) {
+            .Ok(_) => {}
+            .Err(e) => {
+                let std.sys.IoDetachError { child, .. } = move e
+                std.sys.IoChild.abort(move child)
+            }
+        }
+        if end is .Ok(.Some(e)) && e != .Code(0) { fail BrowserError { message: "${line[0]} could not open the browser" } }
+    } catch {
+        BrowserError { message } => fail BrowserError { message }
+        std.sys.IoError { kind, path } => fail BrowserError { message: "cannot run $path: ${kind.message()}" }
+    }
+}
+
+/// `words` as a command that user `uid` runs, if there is one and we are root.
+priv fn as_user(words: Vec<str>, uid: str) -> Vec<str> {
+    let person = (try std.num.parse_u64(uid)).ok() ?? 0
+    if person == 0 || std.os.current_euid() != .Some(0) { return words.clone() }
+    let line: Vec<str> = ["sudo", "-u", "#$person"]
+    if std.os.target() is .Linux {
+        // How programs find the desktop of that user. `sudo` drops these.
+        line.push("XDG_RUNTIME_DIR=/run/user/$person")
+        line.push("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$person/bus")
+    }
+    line.push("--")
+    for w in words { line.push(w.clone()) }
+    line
+}

@@ -660,6 +660,8 @@ priv linear struct Client {
     head: Option<RequestHead>
     outbox: std.bytes.Bytes
     sent: u64
+    /// It showed the token.
+    trusted: bool
     /// It may still be sending.
     cut_short: bool
     /// Its request changed an interface, and it hears so when that is done: after this many answers of the fitter.
@@ -688,7 +690,7 @@ priv fn drop_at(i: u64, mut clients: Vec<Client>, mut poll: std.sys.Poller) need
 priv fn least_wanted(clients: Vec<Client>) -> Option<u64> {
     let worst: Option<u64> = .None
     for i in 0..clients.len_linear() {
-        if clients[i].stage is .Answering && !clients[i].cut_short { continue }
+        if clients[i].trusted { continue }
         if worst is .Some(w) && clients[w].until <= clients[i].until { continue }
         worst = .Some(i)
     }
@@ -714,7 +716,7 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
         )) is .Ok {
             clients.push_linear(Client {
                 fd: move fd, stage: .Asking, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
-                outbox: std.bytes.Bytes.new(), sent: 0, cut_short: false, held: .None, until: std.sys.Clock.now() + ASK_TIME,
+                outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, held: .None, until: std.sys.Clock.now() + ASK_TIME,
             })
         } else { std.sys.Net.close_quiet(move fd) }
     }
@@ -729,7 +731,10 @@ priv fn is_whole(mut c: Client, token: str, port: u16) -> bool fails { Refusal }
         if (end ?? c.inbox.len()) > HEAD_MAX { fail Refusal { status: 431, message: "the head of the request is too long" } }
         let .Some(e) = end else { c.searched = c.inbox.len().saturating_sub(3); return false }
         let h = read_head(c.inbox.view_range(0, e))?
-        admit(h, token, port)?
+        if page_file(h.method, h.path) is .Some(_) {
+            admit_local(h, port)?
+            if h.body_len > 0 { fail Refusal { status: 400, message: "this takes no body" } }
+        } else { admit(h, token, port)? }
         c.head = .Some(move h)
     }
     let .Some(h) = c.head else { return false }
@@ -749,15 +754,25 @@ priv fn hear_client(raw: i32, token: str, mut clients: Vec<Client>, mut d: Desk,
         if over { clients[i].until = 0; return }
         if leaving { return }
         clients[i].inbox = move inbox
-        let reply = try {
+        let outbox = std.bytes.Bytes.new()
+        try {
             if !is_whole(mut clients[i], token, d.port)? { return }
             let .Some(h) = clients[i].head else { return }
-            serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), mut d, mut n, read_clock(), mut out)
-        } catch { r => { clients[i].cut_short = true; error_reply(r) } }
-        put_answer(mut clients[i].outbox, reply.status, reply.body)
+            if page_file(h.method, h.path) is .Some(f) { put_page(mut outbox, f, page_proof(token, d.port, h.nonce ?? "")) } else {
+                let r = serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), mut d, mut n, read_clock(), mut out)
+                put_answer(mut outbox, r.status, r.body)
+                clients[i].trusted = true
+            }
+        } catch { r => {
+            clients[i].cut_short = true
+            let e = error_reply(r)
+            put_answer(mut outbox, e.status, e.body)
+        } }
+        clients[i].outbox = move outbox
         clients[i].inbox = std.bytes.Bytes.new()
         clients[i].stage = .Answering
-        clients[i].until = std.sys.Clock.now() + ANSWER_TIME
+        // Anybody can ask for the page, so asking for it earns no more time.
+        clients[i].until = std.sys.Clock.now() + if clients[i].trusted { ANSWER_TIME } else { ASK_TIME }
         return
     }
 }

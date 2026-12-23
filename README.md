@@ -131,6 +131,15 @@ controller's directory: without it nobody can change the network any more.
 What a network may do to your machine is up to you. It may set addresses and routes in private ranges, and nothing
 else until you allow it: `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`.
 
+### The control page
+
+`sudo vein ui` opens a page in your browser that does all of this without commands: join and leave networks, allow what
+they may do, make networks, let machines in, and set names, addresses, routes, name servers and rules. On Windows run
+`vein ui` in a prompt that you opened as administrator. The node serves the page itself, to this machine only, and the
+page loads nothing from anywhere else. For a machine without a desktop, forward its port with
+`ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints there. Show that link to nobody: it gives control of the
+node.
+
 ### Your own roots: a moon
 
 On a machine with a public address, `vein moon init HOST:9797` writes `moon.json` and `vein moon sign moon.json` makes
@@ -192,6 +201,8 @@ The code in `core/` does no I/O. Packets and the time go in, packets come out. `
   allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/all.sh` runs
   sixteen of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
+- `tools/page_test.mjs` clicks through the control page in a headless browser, with two real nodes behind it. It needs
+  Node.js 22 and Chromium.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - Once, by hand, it ran between a home network and a rented server somewhere else. It found a direct
@@ -221,7 +232,7 @@ What ZeroTier has and this does not:
 - Windows, macOS, phones, and packages for any of them.
 - Years of use by many people.
 - Using more than one path at once.
-- Routes and DNS settings pushed to members, tags and capabilities in rules, a web interface, single sign-on.
+- Tags and capabilities in rules, single sign-on.
 - Multicast only to those who want it. Here the sender sends a copy to every member.
 
 ## Limits

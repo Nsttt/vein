@@ -551,7 +551,13 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
   saved before members hear of it, and taken back if it cannot be saved.
-- `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon. `settings.blood`
+- `page.blood` serves the control page, which is written in `node/page/`. `tools/page.sh` puts those files into
+  `page_files.blood`, and `tools/test.sh` checks that they are the same. `vein ui` (`browser.blood`) opens the page with the
+  token behind the `#` of the address, where no request carries it. The page moves it to `sessionStorage`, takes it out of
+  the address, and sends it only to a node that has just proved that it knows it. Its policy lets it load and ask nothing but
+  this node. Names from the network become text nodes and nothing else. `tools/page_test.mjs` clicks through it with
+  two real nodes.
+- `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon or a planet. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.

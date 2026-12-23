@@ -98,18 +98,24 @@ the Unix socket on every system.
 
 | | |
 |---|---|
-| GET /status | address, public key, version, online, roots, port |
-| GET /peer | peers |
+| GET /status | address, public key, version, online, roots, port, and `problems` in words |
+| GET /peer | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
 | GET /moon, GET/POST/DELETE /moon/ID | moons. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` orbits |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
 | GET /controller/network/ID/member, GET/POST/DELETE /controller/network/ID/member/ADDRESS | their members |
+
+`GET /`, `/page.css`, `/page.js` and `/icon.svg` are the control page. They need no token, hold no secrets and check Host and
+Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC-SHA256 with the token over
+`vein page v1 PORT N`, in hex. The page checks that before it sends the token, since any program can take the port of a node
+that stopped.
 
 Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `role`, `latency`,
 `paths`, `allowManaged`, `authorized`, `activeBridge`, ...).
 
 ## 4. The command line
 
+    vein ui [link]                opens the control page in the browser, or prints its address
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | moons      (aliases listpeers, listnetworks, listmoons)
     vein join NETWORK | leave NETWORK
@@ -117,7 +123,9 @@ Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portD
     vein orbit ID [SEED] | deorbit ID
     vein moon init [HOST:PORT]...      makes moon.json with this node as the first root, and a new signing key
     vein moon sign moon.json           writes ID.moon
-    vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...
+    vein moon init --planet ...        makes planet.json, and vein moon sign planet.json writes planet
+    vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
+                                       net broadcast NET on|off
     vein service install | uninstall | start | stop | status
     vein up                            runs in the foreground
 

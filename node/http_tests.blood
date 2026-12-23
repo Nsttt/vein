@@ -87,3 +87,41 @@ test "an answer reads back, and half of one does not" {
     admit(h, "tok", 7)?
     assert h.method == "POST" && h.path == "/moon/x" && h.body_len == 2
 }
+
+test "the page needs no token, and only our own page may have it" {
+    let get = RequestHead { method: "GET", path: "/", host: .Some("127.0.0.1:9797"), origin: .None, token: .None, head_len: 0, body_len: 0 }
+    admit_local(get, 9797)?
+    get.host = .Some("evil.example:9797")
+    assert (try admit_local(get, 9797)) is .Err(r) && r.status == 403
+    get.host = .Some("localhost:9797")
+    get.origin = .Some("http://evil.example")
+    assert (try admit_local(get, 9797)).is_err()
+    for path in ["/", "/page.css", "/page.js", "/icon.svg"] {
+        assert page_file("GET", path) is .Some(f) && f.text.len() > 100
+        assert page_file("POST", path) is .None
+    }
+    for path in ["", "//", "/?a", "/index.html", "/page.js/", "/status", "/authtoken.secret"] { assert page_file("GET", path) is .None }
+}
+
+test "an answer with the page allows nothing from outside, and proves the token without saying it" {
+    let out = std.bytes.Bytes.new()
+    // The expected value is Python's hmac.new(b"tok", b"vein page v1 9797 abc", "sha256").hexdigest().
+    let proof = page_proof("tok", 9797, "abc")
+    assert proof == "c94c0f4026996c46e48934ab393cf623f19375275d94d44fba94c5173cefc4e5"
+    assert page_proof("tok", 9798, "abc") != proof && page_proof("tok", 9797, "") == ""
+    put_page(mut out, PageFile { kind: "text/html; charset=utf-8", text: "<p>é" }, proof)
+    let text = out.to_str()?
+    assert text.contains("\r\nContent-Length: 5\r\n") && text.contains("\r\nX-Vein-Proof: $proof\r\n") && text.ends_with("\r\n\r\n<p>é") && !text.contains("tok\r")
+    assert text.contains("Content-Security-Policy: default-src 'none'; script-src 'self';") && !text.contains("unsafe") && text.contains("frame-ancestors 'none'")
+    let h = read_head("GET / HTTP/1.1\r\nHost: localhost\r\nX-Vein-Nonce: abc\r\n\r\n")?
+    assert h.nonce == .Some("abc")
+}
+
+test "the link to the page keeps the token behind the #" {
+    assert page_link(9797, "00ffAZ") == "http://127.0.0.1:9797/#token=00ffAZ"
+    assert page_link(1, "a%#\"&=+/\\") == "http://127.0.0.1:1/#token=a%25%23%22%26%3d%2b%2f%5c"
+}
+
+test "root does not run the browser" {
+    assert as_user(["open", "x"], "") == ["open", "x"] && as_user(["open", "x"], "0") == ["open", "x"] && as_user(["open", "x"], "; rm") == ["open", "x"]
+}

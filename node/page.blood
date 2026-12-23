@@ -1,0 +1,54 @@
+/// The control page: three files that any program on this machine may fetch. They hold no secrets. The page asks the
+/// local API for everything it shows, with the token that `vein ui` gave it.
+///
+/// The files are written in node/page/. tools/page.sh puts them into page_files.blood, so the program stays one file.
+namespace veind
+
+/// One file of the page.
+pub struct PageFile {
+    pub kind: str
+    pub text: str
+}
+
+/// The file that a request without a token may have.
+pub fn page_file(method: str, path: str) -> Option<PageFile> {
+    if method != "GET" { return .None }
+    match path {
+        "/" => .Some(PageFile { kind: "text/html; charset=utf-8", text: PAGE_HTML })
+        "/page.css" => .Some(PageFile { kind: "text/css; charset=utf-8", text: PAGE_CSS })
+        "/page.js" => .Some(PageFile { kind: "text/javascript; charset=utf-8", text: PAGE_JS })
+        "/icon.svg" => .Some(PageFile { kind: "image/svg+xml", text: PAGE_ICON })
+        _ => .None
+    }
+}
+
+/// Shows the page that we know the token, without saying it. When a node stops, any program can take its port. The
+/// page asks for this before it sends the token, so that such a program learns nothing. The port is in it because the
+/// program could pass the question on to a node that has another one.
+pub fn page_proof(token: str, port: u16, nonce: str) -> str {
+    if nonce.is_empty() { "" } else { std.enc.hex_str(std.crypto.hmac_sha256(token, "vein page v1 $port $nonce")) }
+}
+
+/// Appends a whole answer with a file of the page. Nothing in it may load, run or be framed by anything else.
+pub fn put_page(mut out: std.bytes.Bytes, f: PageFile, proof: str) {
+    out.push_str("HTTP/1.1 200 OK\r\nContent-Type: ${f.kind}\r\nContent-Length: ${f.text.len()}\r\n")
+    out.push_str("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; ")
+    out.push_str("base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'\r\n")
+    out.push_str("X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\n")
+    out.push_str("Cross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-store\r\n")
+    if !proof.is_empty() { out.push_str("X-Vein-Proof: $proof\r\n") }
+    out.push_str("Connection: close\r\n\r\n")
+    out.push_str(f.text)
+}
+
+/// Where the page is, with the token after the `#`, which a browser never sends anywhere.
+pub fn page_link(port: u16, token: str) -> str {
+    let out = "http://127.0.0.1:$port/#token="
+    for i in 0..token.len() {
+        let c = token.byte(i)
+        if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { std.text.push_scalar(mut out, c.to_u32()) } else {
+            out.push("%${std.enc.hex_str([c])}")
+        }
+    }
+    out
+}
