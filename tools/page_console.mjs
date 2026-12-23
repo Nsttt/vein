@@ -265,7 +265,15 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.type("Through", "10.77.0.2");
     await t.click("Add route");
     await until("the route", () => n.routes.length === 1);
+    state.slow = 300;
+    await t.type("To", "192.168.60.0/24");
+    await t.type("Through", "10.77.0.2");
+    await t.click("Add route");
     await t.type("Domain", "office.example");
+    await until("the second route", async () => (await t.text()).includes("192.168.60.0/24"));
+    await sleep(100);
+    assert.equal(await t.eval("document.activeElement.id"), `domain-${n.id}`, "what was sent before does not take the focus from who has gone on");
+    state.slow = 0;
     await t.type("Name servers", "10.77.0.2");
     await t.key(...ENTER);
     await until("the names", () => n.dns.domain === "office.example");

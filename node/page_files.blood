@@ -608,16 +608,18 @@ async function poll() {
  * null that it stays where it is, also after an error. */
 async function run(form, work, done, fields = [], focus = "") {
   if (busy.has(form)) return;
+  // Somebody who has gone on meanwhile is not called back, and keeps what they have typed since.
+  const sent = fields.map(f => drafts.get(f)), from = document.activeElement, stayed = () => [from, document.body, null].includes(document.activeElement);
   busy.add(form); errors.delete(form); epoch++; draw();
   try {
     const said = await work();
-    for (const f of fields) drafts.delete(f);
+    fields.forEach((f, i) => { if (drafts.get(f) === sent[i]) drafts.delete(f); });
     asking = "";
     for (const m of members.values()) m.mark = "";
     usersAt = -Infinity;
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
-    if (focus) focusNext = focus;
+    if (focus && stayed()) focusNext = focus;
   } catch (e) {
     if (e instanceof Lost || e instanceof Stranger) {
       fail(e);
@@ -626,7 +628,7 @@ async function run(form, work, done, fields = [], focus = "") {
       const m = /^line (\d+): (.*)$/s.exec(e.message);
       const field = e.field || (fields.length === 1 ? fields[0] : "");
       errors.set(form, { text: m ? m[2] : sentence(e.message), line: m ? Number(m[1]) : 0, field });
-      if (focus !== null) focusNext = field;
+      if (focus !== null && stayed()) focusNext = field;
     }
   }
   busy.delete(form);
