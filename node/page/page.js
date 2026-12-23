@@ -370,7 +370,7 @@ function field(form, id, label, o = {}) {
   const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved) };
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
-    o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").length, 2), 8)) }) : h("input", {
+    o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0), 2), 8)) }) : h("input", {
       ...both, type: o.secret ? "password" : "text", class: o.mono && "mono", placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
     }),
     o.hint && h("p", { class: "hint", id: `${id}-hint` }, o.hint));

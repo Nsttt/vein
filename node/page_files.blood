@@ -212,8 +212,8 @@ details[open] > summary { margin-bottom: 0.75rem; }
 .systems { gap: 0.5rem 1.25rem; }
 .pick { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 1.75rem; }
 .pick input { width: 1.125rem; height: 1.125rem; margin: 0; }
-.how > * + * { margin-top: 0.75rem; }
 .steps { margin: 0; padding: 0 0 0 1.375rem; display: grid; gap: 0.875rem; }
+.how > * + * { margin-top: 0.75rem; }
 .steps li { padding-left: 0.25rem; }
 .steps li::marker { color: var(--accent); }
 .steps li > * + * { margin-top: 0.375rem; }
@@ -743,7 +743,7 @@ function field(form, id, label, o = {}) {
   const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved) };
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
-    o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").length, 2), 8)) }) : h("input", {
+    o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0), 2), 8)) }) : h("input", {
       ...both, type: o.secret ? "password" : "text", class: o.mono && "mono", placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
     }),
     o.hint && h("p", { class: "hint", id: `${id}-hint` }, o.hint));
