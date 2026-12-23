@@ -548,7 +548,8 @@ async function main() {
     going = false;
     await attack;
     // The log names the one who guesses, and not the web server.
-    assert(c.log.includes("wrong password for bob from 198.51.100.66") && !c.log.includes("from 127.0.0.1"));
+    await until("the log names the stranger", () => c.log.includes("wrong password for bob from 198.51.100.66"));
+    assert(!c.log.includes("from 127.0.0.1"));
   });
 
   await check("guessing gets slow, and tells nothing", async () => {
