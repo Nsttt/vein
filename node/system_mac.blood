@@ -1,0 +1,434 @@
+/// Interfaces, routes and name servers on macOS. `route` and `ifconfig` exit with 0 when they fail, so routes and
+/// addresses go through the kernel's own interface, which says what went wrong.
+namespace veind
+
+/// A length the kernel reads and writes back.
+@derive(Copy)
+@repr(C)
+pub struct MacSize { pub n: u64 }
+
+/// Room for the largest `ioctl` argument here, `struct in6_ifreq`. The kernel copies only what the request needs.
+@derive(Copy)
+@repr(C)
+pub struct MacArg { pub b: [u8; 288] }
+
+/// The C calls the macOS port needs beyond `std.os.Libc`.
+@target(os: "linux", os: "macos", os: "windows")
+pub shareable extern service MacSys {
+    @target(os: "macos")
+    fn ioctl(fd: i32, request: u64, ...mut value: MacArg) -> i32 fails { std.os.Errno } = "ioctl";
+    @target(os: "macos")
+    fn sysctl(@ptr name: [i32], count: u32, @ptr mut old: [u8], mut old_len: MacSize, new: u64, new_len: u64) -> i32
+        fails { std.os.Errno } = "sysctl";
+    @target(os: "macos")
+    fn sysctl_int(name: std.ffi.CStr, mut old: MacInt, mut old_len: MacSize, new: MacInt, new_len: u64) -> i32
+        fails { std.os.Errno } = "sysctlbyname";
+    @target(os: "macos")
+    fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
+    @target(os: "macos")
+    fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
+    @target(os: "macos")
+    fn pipe(@ptr mut ends: [i32]) -> i32 fails { std.os.Errno } = "pipe";
+}
+
+/// An `int` behind a pointer.
+@derive(Copy)
+@repr(C)
+pub struct MacInt { pub v: i32 }
+
+priv const AF_ROUTE: i32 = 17
+priv const AF_LINK: u8 = 18
+priv const AF_INET: u8 = 2
+priv const AF_INET6: u8 = 30
+priv const RTM_ADD: u8 = 1
+priv const RTM_DELETE: u8 = 2
+priv const RTM_NEWADDR: u8 = 12
+priv const RTM_DELADDR: u8 = 13
+priv const RTM_IFINFO: u8 = 14
+priv const RTF_UP: u32 = 0x1
+priv const RTF_GATEWAY: u32 = 0x2
+priv const RTF_HOST: u32 = 0x4
+priv const RTF_REJECT: u32 = 0x8
+priv const RTF_CLONING: u32 = 0x100
+priv const RTF_LLINFO: u32 = 0x400
+priv const RTF_STATIC: u32 = 0x800
+priv const RTF_WASCLONED: u32 = 0x20000
+/// The route counts only for sockets bound to its interface.
+priv const RTF_IFSCOPE: u32 = 0x1000000
+/// `sizeof(struct rt_msghdr)`, `if_msghdr` and `ifa_msghdr`.
+priv const ROUTE_HEADER: u64 = 92
+priv const LINK_HEADER: u64 = 112
+priv const ADDR_HEADER: u64 = 20
+
+/// One entry of the routing table. IPv4 is held as mapped IPv6, so its prefixes start at 96.
+@derive(Copy, Eq)
+priv struct MacRoute {
+    ip: [u8; 16]
+    prefix: u8
+    /// The gateway. A link-local one has its interface number inside, as the kernel wants it.
+    via: Option<[u8; 16]>
+    link: u16
+    /// Unreachable on purpose.
+    reject: bool
+}
+
+priv struct MacLink {
+    name: str
+    index: u16
+    mac: [u8; 6]
+}
+
+@derive(Copy, Eq)
+priv struct MacAddress {
+    link: u16
+    ip: [u8; 16]
+    prefix: u8
+}
+
+priv struct MacLinks {
+    links: Vec<MacLink>
+    addresses: Vec<MacAddress>
+}
+
+priv fn mapped(a: u8, b: u8, c: u8, d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d] }
+
+priv fn mapped_bits(v4: u32) -> [u8; 16] {
+    mapped((v4 >> 24).to_u8(), ((v4 >> 16) & 255).to_u8(), ((v4 >> 8) & 255).to_u8(), (v4 & 255).to_u8())
+}
+
+priv fn is_mapped(ip: [u8; 16]) -> bool {
+    for i in 0..10u64 { if ip[i] != 0 { return false } }
+    ip[10] == 255 && ip[11] == 255
+}
+
+priv fn is_link_local(ip: [u8; 16]) -> bool { ip[0] == 0xfe && ip[1] & 0xc0 == 0x80 }
+
+priv fn plain_ip(ip: [u8; 16]) -> str {
+    if is_mapped(ip) { return std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]).text() }
+    std.sys.Ipv6Addr.from_octets(ip).text()
+}
+
+/// Whether `ip` lies in `net`/`prefix`. IPv4 and IPv6 never cover one another.
+priv fn covers(net: [u8; 16], prefix: u8, ip: [u8; 16]) -> bool {
+    if is_mapped(net) != is_mapped(ip) { return false }
+    let left = prefix.to_u64()
+    for i in 0..16u64 {
+        if left == 0 { return true }
+        let mask: u8 = if left >= 8 { 255 } else { (0xff00u32 >> left.to_u32()).to_u8() }
+        if net[i] & mask != ip[i] & mask { return false }
+        left = left.saturating_sub(8)
+    }
+    true
+}
+
+/// `ip` with everything after `prefix` bits cleared.
+priv fn network_of(ip: [u8; 16], prefix: u8) -> [u8; 16] {
+    let net = ip
+    for i in 0..16u64 {
+        let used = prefix.to_u64().saturating_sub(i * 8)
+        if used < 8 { net[i] = net[i] & (0xff00u32 >> used.to_u32()).to_u8() }
+    }
+    net
+}
+
+// ---- Reading the kernel's tables ----
+
+priv fn u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[at].to_u16() | (b[at + 1].to_u16() << 8) } }
+
+priv fn u32_at(b: [u8], at: u64) -> u32 { u16_at(b, at).to_u32() | (u16_at(b, at + 2).to_u32() << 16) }
+
+/// Reads the routing table (`what` 1) or the interfaces and their addresses (`what` 3).
+priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let room: u64 = 131_072
+    while room <= 33_554_432 {
+        let table = Vec.zeroed_u8(room)
+        let len = MacSize { n: room }
+        // CTL_NET, PF_ROUTE, any protocol, any family, what, any interface.
+        let got = try MacSys.sysctl([4, AF_ROUTE, 0, 0, what, 0], 6, mut table, mut len, 0, 0)
+        if got is .Ok(_) {
+            table.truncate(std.num.min(len.n, room))
+            return table
+        }
+        if got is .Err(e) && e.code != std.os.ENOMEM { return [] }
+        room *= 2
+    }
+    []
+}
+
+/// How far the next socket address is.
+priv fn stride(b: [u8], at: u64) -> u64 {
+    if at >= b.len || b[at] == 0 { return 4 }
+    (b[at].to_u64() + 3) / 4 * 4
+}
+
+/// The address at `at`. Link-local ones keep the interface number the kernel puts inside.
+priv fn ip_at(b: [u8], at: u64) -> Option<[u8; 16]> {
+    if at + 8 > b.len { return .None }
+    if b[at + 1] == AF_INET { return .Some(mapped(b[at + 4], b[at + 5], b[at + 6], b[at + 7])) }
+    if b[at + 1] != AF_INET6 || at + 24 > b.len { return .None }
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = b[at + 8 + i] }
+    .Some(ip)
+}
+
+/// The prefix length of the mask at `at`. The kernel cuts trailing zeros off, and the length with them.
+priv fn prefix_at(b: [u8], at: u64, v4: bool) -> u8 {
+    let from: u64 = if v4 { 4 } else { 8 }
+    let room: u64 = if v4 { 4 } else { 16 }
+    let len = if at < b.len { b[at].to_u64() } else { 0 }
+    let bits: u8 = if v4 { 96 } else { 0 }
+    for i in from..from + room {
+        if i >= len || at + i >= b.len { break }
+        let byte = b[at + i]
+        while byte & 128 != 0 { bits += 1; byte = (byte & 127) << 1 }
+        if b[at + i] != 255 { break }
+    }
+    bits
+}
+
+/// The routes that decide where packets go: not the scoped ones, nor the entries the kernel makes per neighbour.
+priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
+    let found: Vec<MacRoute> = []
+    let at: u64 = 0
+    while at + ROUTE_HEADER <= table.len {
+        let len = u16_at(table, at).to_u64()
+        if len < ROUTE_HEADER || at + len > table.len { break }
+        let flags = u32_at(table, at + 8)
+        let addrs = u32_at(table, at + 12)
+        if flags & RTF_UP != 0 && flags & (RTF_IFSCOPE | RTF_WASCLONED | RTF_LLINFO) == 0 && addrs & 1 != 0 {
+            let m = table[at..at + len]
+            let dst = ROUTE_HEADER
+            if ip_at(m, dst) is .Some(ip) {
+                let next = dst + stride(m, dst)
+                let via: Option<[u8; 16]> = .None
+                if addrs & 2 != 0 {
+                    if flags & RTF_GATEWAY != 0 { via = ip_at(m, next) }
+                    next += stride(m, next)
+                }
+                let host = flags & RTF_HOST != 0 || addrs & 4 == 0
+                let prefix: u8 = if host { 128 } else { prefix_at(m, next, is_mapped(ip)) }
+                found.push(MacRoute { ip, prefix, via, link: u16_at(m, 4), reject: flags & RTF_REJECT != 0 })
+            }
+        }
+        at += len
+    }
+    found
+}
+
+/// Every interface, and every address that is not link-local.
+priv fn read_links(table: [u8]) -> MacLinks {
+    let all = MacLinks { links: [], addresses: [] }
+    let at: u64 = 0
+    while at + 4 <= table.len {
+        let len = u16_at(table, at).to_u64()
+        if len < 4 || at + len > table.len { break }
+        let m = table[at..at + len]
+        if m[3] == RTM_IFINFO && len >= LINK_HEADER + 8 && m[LINK_HEADER + 1] == AF_LINK {
+            let name_len = m[LINK_HEADER + 5].to_u64()
+            let mac_len = m[LINK_HEADER + 6].to_u64()
+            let start = LINK_HEADER + 8
+            if start + name_len + mac_len <= len {
+                let mac: [u8; 6] = [0; 6]
+                if mac_len == 6 { for i in 0..6u64 { mac[i] = m[start + name_len + i] } }
+                all.links.push(MacLink { name: std.bytes.to_str(m[start..start + name_len]) ?? "", index: u16_at(m, 12), mac })
+            }
+        }
+        if m[3] == RTM_NEWADDR && len >= ADDR_HEADER {
+            let addrs = u32_at(m, 4)
+            let next = ADDR_HEADER
+            let mask_at: Option<u64> = .None
+            let ip: Option<[u8; 16]> = .None
+            for bit in 0..8u32 {
+                if addrs & (1u32 << bit) == 0 { continue }
+                if bit == 2 { mask_at = .Some(next) }
+                if bit == 5 { ip = ip_at(m, next) }
+                next += stride(m, next)
+            }
+            if ip is .Some(a) && !is_link_local(a) {
+                let prefix: u8 = if mask_at is .Some(k) { prefix_at(m, k, is_mapped(a)) } else { 128 }
+                all.addresses.push(MacAddress { link: u16_at(m, 12), ip: a, prefix })
+            }
+        }
+        at += len
+    }
+    all
+}
+
+// ---- Changing routes ----
+
+priv fn push_ip(mut m: std.bytes.Bytes, ip: [u8; 16]) {
+    if is_mapped(ip) {
+        m.push_bytes([16, AF_INET, 0, 0])
+        m.push_bytes(ip[12..16])
+        m.push_u64_le(0)
+    } else {
+        m.push_bytes([28, AF_INET6, 0, 0, 0, 0, 0, 0])
+        m.push_bytes(ip)
+        m.push_u32_le(0)
+    }
+}
+
+/// `struct sockaddr_dl` with only the number of the interface.
+priv fn push_link(mut m: std.bytes.Bytes, link: u16) {
+    m.push_bytes([20, AF_LINK])
+    m.push_u16_le(link)
+    m.push_u64_le(0)
+    m.push_u64_le(0)
+}
+
+priv fn mask_ip(prefix: u8, v4: bool) -> [u8; 16] {
+    let all = network_of([255; 16], prefix)
+    if v4 { mapped(all[12], all[13], all[14], all[15]) } else { all }
+}
+
+/// The message that adds or deletes `r`: `struct rt_msghdr`, then the destination, the gateway and the mask.
+priv fn route_message(kind: u8, r: MacRoute) -> std.bytes.Bytes {
+    let v4 = is_mapped(r.ip)
+    // One address on the wire is a network of one: the kernel then asks for its MAC as for any neighbour.
+    let host = r.prefix == 128 && r.via is .Some(_)
+    let flags = RTF_UP | RTF_STATIC
+    if host { flags = flags | RTF_HOST }
+    if r.via is .Some(_) { flags = flags | RTF_GATEWAY } else { flags = flags | RTF_CLONING }
+    if r.reject { flags = flags | RTF_REJECT }
+    let m = std.bytes.Bytes.with_capacity(256)
+    // The length comes last. Version 5, RTM_VERSION.
+    m.push_bytes([0, 0, 5, kind])
+    m.push_u32_le(r.link.to_u32())
+    m.push_u32_le(flags)
+    // RTA_DST, RTA_GATEWAY, RTA_NETMASK, RTA_IFP.
+    m.push_u32_le(3 | (if host { 0 } else { 4 }) | (if r.link == 0 { 0 } else { 16 }))
+    while m.len() < ROUTE_HEADER { m.push_byte(0) }
+    push_ip(mut m, r.ip)
+    if r.via is .Some(gateway) { push_ip(mut m, gateway) } else { push_link(mut m, r.link) }
+    if !host { push_ip(mut m, mask_ip(r.prefix, v4)) }
+    // Or the kernel looks for the gateway itself, and may find it on the user's own LAN.
+    if r.link != 0 { push_link(mut m, r.link) }
+    let len = m.len()
+    let head = m.slice_mut(0, 2)
+    head[0] = (len & 255).to_u8()
+    head[1] = (len >> 8).to_u8()
+    m
+}
+
+/// Adds or deletes one route, and returns the error number, or 0.
+priv fn change_route(kind: u8, r: MacRoute) -> i32 needs { std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return std.os.ENOTSUP }
+    try {
+        let raw = std.os.Libc.socket(AF_ROUTE, 3, 0)?
+        defer std.os.close_quiet(std.os.from_raw(raw))
+        let _ = std.os.Libc.write(raw, route_message(kind, r))?
+        0
+    } catch { std.os.Errno { code } => code }
+}
+
+priv fn route_text(r: MacRoute) -> str {
+    let base: u8 = if is_mapped(r.ip) { 96 } else { 0 }
+    let to = "${plain_ip(r.ip)}/${r.prefix - std.num.min(base, r.prefix)}"
+    if r.via is .Some(v) { "$to via ${plain_ip(v)}" } else { to }
+}
+
+/// The routes an interface with number `link` needs for `c`. A default route becomes two halves, which win over the
+/// old one without replacing it. A route through this machine itself is left out: its target is on our own side.
+priv fn wanted_routes(c: LinkConfig, link: u16) -> Vec<MacRoute> {
+    let list: Vec<MacRoute> = []
+    let me: Option<[u8; 16]> = if c.v4 is .Some(a) { .Some(mapped_bits(a.0)) } else { .None }
+    for r in c.routes {
+        let v4 = is_mapped(r.target.ip)
+        if r.target.prefix > 128 || (v4 && (r.target.prefix < 96 || c.v4 is .None)) { continue }
+        if r.via is .Some(v) && (is_mapped(v) != v4 || v == c.v6 || me == Option.Some(v)) { continue }
+        let ip = network_of(r.target.ip, r.target.prefix)
+        let one = MacRoute { ip, prefix: r.target.prefix, via: r.via, link, reject: false }
+        let halves: Vec<MacRoute> = [one]
+        if one.prefix == (if v4 { 96u8 } else { 0u8 }) {
+            let upper = ip
+            let first: u64 = if v4 { 12 } else { 0 }
+            upper[first] = 128
+            halves = [MacRoute { prefix: one.prefix + 1, ..one }, MacRoute { ip: upper, prefix: one.prefix + 1, ..one }]
+        }
+        for h in halves { if !list.contains(h) { list.push(h) } }
+    }
+    list
+}
+
+/// The host routes that keep `endpoints` on the way they had before `ours` covered them. `table` is the routing table
+/// without what we put there, and `inner` are the interfaces of our networks. An endpoint that had no way at all gets
+/// a route that refuses: through the tunnel, a packet to a peer would need another packet to that peer, for ever.
+priv fn underlay_routes(table: [MacRoute], ours: [MacRoute], inner: Vec<u16>, endpoints: [vein.Endpoint]) -> Vec<MacRoute> {
+    let list: Vec<MacRoute> = []
+    for e in endpoints {
+        let new: Option<u8> = .None
+        for r in ours { if covers(r.ip, r.prefix, e.ip) && (new is .None || r.prefix > (new ?? 0)) { new = .Some(r.prefix) } }
+        let .Some(tunnel) = new else { continue }
+        let old: Option<MacRoute> = .None
+        for r in table {
+            if inner.contains(r.link) || !covers(r.ip, r.prefix, e.ip) { continue }
+            if old is .Some(o) && o.prefix >= r.prefix { continue }
+            old = .Some(r)
+        }
+        if old is .Some(o) && o.prefix > tunnel { continue }
+        let v4 = is_mapped(e.ip)
+        let loop_back = if v4 { mapped(127, 0, 0, 1) } else { std.sys.Ipv6Addr.LOCALHOST.octets() }
+        let one = if old is .Some(o) { MacRoute { ip: e.ip, prefix: 128, via: o.via, link: o.link, reject: o.reject } }
+            else { MacRoute { ip: e.ip, prefix: 128, via: .Some(loop_back), link: 0, reject: true } }
+        if !list.contains(one) { list.push(one) }
+    }
+    list
+}
+
+/// Whether two entries are the same route.
+priv fn same_route(a: MacRoute, b: MacRoute) -> bool {
+    a.ip == b.ip && a.prefix == b.prefix && a.via == b.via && a.reject == b.reject && (a.reject || a.link == b.link)
+}
+
+// ---- Name servers ----
+
+/// Where our name servers are in the system's store of network settings. It forgets them at a restart.
+priv fn dns_key(link: str) -> str { "State:/Network/Service/vein-$link/DNS" }
+
+/// Whether `domain` is only a domain. It comes from the network's controller and goes into a script that runs as root.
+priv fn is_domain(domain: str) -> bool {
+    if domain.is_empty() || domain.len() > 253 { return false }
+    for i in 0..domain.len() {
+        let c = domain.byte(i)
+        let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        if !word && !(i > 0 && (c == '-' || c == '.' || c == '_')) { return false }
+    }
+    true
+}
+
+/// What `scutil` is told to have questions about the domain, and no others, go to its servers.
+priv fn dns_script(link: str, d: vein.Dns) -> str {
+    let s = "d.init\nd.add ServerAddresses *"
+    for ip in d.servers { s.push(" ${plain_ip(ip)}") }
+    // Without the last one the domain would also be added to the user's search list.
+    s.push("\nd.add SupplementalMatchDomains * ${d.domain}\nd.add SupplementalMatchDomainsNoSearch # 1\nset ${dns_key(link)}\nshow ${dns_key(link)}\nquit\n")
+    s
+}
+
+/// Runs `script` in `scutil`, which reports nothing in its exit status, and returns what it printed.
+priv fn scutil(script: str) -> str needs { std.sys.Process } fails { TapError } {
+    try {
+        let cmd = std.sys.command("/usr/sbin/scutil")
+        std.sys.timeout(mut cmd, 10_000_000_000)
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true,
+        })?
+        // If it went away, its output says why.
+        let _ = try child.write_all(script)
+        child.close_stdin()
+        std.sys.IoChild.close(move child)?.stdout
+    } catch { e => fail TapError.Link { command: "scutil", reason: e.kind.message() } }
+}
+
+/// Sends questions about the network's domain to the network's servers.
+priv fn set_dns(link: str, d: vein.Dns) needs { std.sys.Process } fails { TapError } {
+    if d.servers.is_empty() { return }
+    if !is_domain(d.domain) { fail TapError.Link { command: "scutil", reason: "the network's DNS domain is not a domain" } }
+    let said = scutil(dns_script(link, d))?
+    if !said.contains("SupplementalMatchDomains") { fail TapError.Link { command: "scutil", reason: said.trim() } }
+}
+
+priv fn clear_dns(link: str) needs { std.sys.Process } {
+    let _ = try scutil("remove ${dns_key(link)}\nquit\n")
+}

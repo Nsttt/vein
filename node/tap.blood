@@ -101,6 +101,10 @@ pub fn Tap.open(name: str) -> Tap needs { Native } fails { TapError } {
     move t
 }
 
+/// Removes what a node that was killed left behind. Call it once at the start, before the first [[Tap.open]]. Only
+/// macOS needs it: the others remove an interface with the process that opened it.
+pub fn Tap.sweep() needs { Native } { if std.os.target() is .MacOs { MacTap.sweep() } }
+
 /// What the system calls the interface.
 pub fn Tap.name(t: Tap) -> str {
     match std.os.target() {

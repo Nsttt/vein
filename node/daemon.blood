@@ -107,6 +107,7 @@ priv fn serve(o: Options) needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
+    Tap.sweep()
     // A log reader that goes away must not take the network down with it.
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)

@@ -3,5 +3,5 @@ Package {
     version: "0.1.0"
     entry: "veind.main"
     deps: [Dep { name: "vein" }]
-    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "getppid", "GetLastError"] }
+    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "GetLastError"] }
 }

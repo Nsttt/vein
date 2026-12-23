@@ -1,33 +1,629 @@
-/// The macOS switch port.
+/// The macOS switch port: two `feth` interfaces joined back to back. The system uses the near one, `Tap.name`, like
+/// any Ethernet card. What it sends comes out of the far one, where we read it with BPF, and what we write to the far
+/// one with an `AF_NDRV` socket arrives at the near one. No kernel extension is needed.
 namespace veind
 
-/// The C calls this needs beyond `std.os.Libc`.
-@target(os: "linux", os: "macos", os: "windows")
-pub shareable extern service MacSys {
-    @target(os: "macos")
-    fn getppid() -> i32 = "getppid";
+/// Our pairs are feth20000 and feth20001, feth20002 and feth20003, and so on. ZeroTier takes numbers under 10000, and
+/// removes others it finds there.
+priv const FIRST_PAIR: u64 = 20000
+priv const LAST_PAIR: u64 = 29998
+
+/// The first 4 bytes of the MAC of a far interface, and of a near one that is not set up yet: "vein", which is a
+/// valid private unicast prefix. They tell our interfaces from anybody else's.
+priv const MARK: [u8; 4] = b"vein"
+
+/// A running node holds a lock on `vein-fethN` here for each pair it has, and notes there what it changed. The
+/// system empties this directory when it starts, and forgets the interfaces too.
+priv const CLAIMS: str = "/var/run"
+
+/// The largest MTU a feth takes, which is also the most a network may have.
+priv const FETH_MTU: i32 = 9000
+
+/// What the kernel may hand over in one read. It allows no more by default.
+priv const BPF_ROOM: u64 = 524_288
+
+/// What has to be undone if this process dies.
+@derive(std.Json)
+priv struct MacJournal {
+    /// The MAC of the near interface, or empty.
+    mac: str
+    hosts: Vec<MacNote>
+    dns: bool
 }
 
+@derive(std.Json)
+priv struct MacNote {
+    ip: str
+    /// The gateway, or empty.
+    via: str
+    link: u16
+    reject: bool
+}
+
+/// An open interface pair. Descriptors are -1 until they are open.
 pub linear struct MacTap {
-    priv name: str
+    priv number: u64
+    priv link: u16
+    /// Holds the lock.
+    priv claim: i32
+    priv bpf: i32
+    priv ndrv: i32
+    /// Has news of addresses and routes.
+    priv news: i32
+    /// A pipe with one byte in it while `inbox` has frames, so that the poller comes back for them.
+    priv bell_out: i32
+    priv bell_in: i32
+    priv rung: bool
+    /// Frames of the last BPF read: `at` is the next one, `filled` the end.
+    priv inbox: Vec<u8>
+    priv filled: u64
+    priv at: u64
+    priv mac: Option<[u8; 6]>
+    priv routes: Vec<MacRoute>
+    /// Host routes for `underlay`.
+    priv hosts: Vec<MacRoute>
+    priv underlay: Vec<vein.Endpoint>
+    priv dns: Option<vein.Dns>
 }
 
-pub fn MacTap.open(_name: str) -> MacTap fails { TapError } { fail .Unsupported }
+priv fn feth(number: u64) -> str { "feth$number" }
 
-pub fn MacTap.read(mut _t: MacTap, mut _buf: [u8]) -> Option<u64> { .None }
-
-pub fn MacTap.write(mut _t: MacTap, _frame: [u8]) -> bool { false }
-
-pub fn MacTap.alive(_t: MacTap) -> bool { false }
-
-pub fn MacTap.name(t: MacTap) -> str { t.name.clone() }
-
-pub fn MacTap.watch(mut _t: MacTap, mut _poll: std.sys.Poller, _token: std.sys.Token) fails { std.sys.IoError } {
-    fail std.sys.io_of(std.os.ENOTSUP, "")
+/// The near number of the pair that `name` belongs to, if it is in our range.
+priv fn pair_of(name: str) -> Option<u64> {
+    if !name.starts_with("feth") { return .None }
+    let n = std.num.parse_u64(name[4..]) ?? 0
+    if n < FIRST_PAIR || n > LAST_PAIR + 1 { .None } else { .Some(n / 2 * 2) }
 }
 
-pub fn MacTap.unwatch(mut _t: MacTap, mut _poll: std.sys.Poller) {}
+priv fn marked(mac: [u8; 6]) -> bool {
+    for i in 0..4u64 { if mac[i] != MARK[i] { return false } }
+    true
+}
 
-pub fn MacTap.configure(mut _t: MacTap, _c: LinkConfig) fails { TapError } { fail .Unsupported }
+priv fn parse_plain(text: str) -> Option<[u8; 16]> {
+    let read = try std.sys.IpAddr.parse(text)
+    match read {
+        .Ok(.V4(ip)) => .Some(mapped_bits(ip.bits()))
+        .Ok(.V6(ip)) => .Some(ip.octets())
+        .Err(_) => .None
+    }
+}
 
-pub fn MacTap.close(move t: MacTap) { let MacTap { .. } = move t }
+priv fn note_of(r: MacRoute) -> MacNote {
+    MacNote { ip: plain_ip(r.ip), via: if r.via is .Some(v) { plain_ip(v) } else { "" }, link: r.link, reject: r.reject }
+}
+
+priv fn route_of(n: MacNote) -> Option<MacRoute> {
+    let .Some(ip) = parse_plain(n.ip) else { return .None }
+    .Some(MacRoute { ip, prefix: 128, via: parse_plain(n.via), link: n.link, reject: n.reject })
+}
+
+// ---- Small kernel requests ----
+
+/// A request that starts with an interface name, with `rest` after it.
+priv fn arg_for(name: str, rest: [u8]) -> MacArg {
+    let a = MacArg { b: [0; 288] }
+    for i in 0..std.num.min(name.len(), 15) { a.b[i] = name.byte(i) }
+    for i in 0..std.num.min(rest.len, 272) { a.b[16 + i] = rest[i] }
+    a
+}
+
+/// Makes one request about an interface on a socket of its own. Returns the error number, or 0.
+priv fn ask_link(family: i32, request: u64, mut a: MacArg) -> i32 needs { std.os.Libc, MacSys } {
+    if std.os.target() is .MacOs {
+        return try {
+            let raw = std.os.Libc.socket(family, 2, 0)?
+            defer std.os.close_quiet(std.os.from_raw(raw))
+            let _ = MacSys.ioctl(raw, request, mut a)?
+            0
+        } catch { std.os.Errno { code } => code }
+    }
+    std.os.ENOTSUP
+}
+
+priv fn set_link(request: u64, name: str, rest: [u8]) -> i32 needs { std.os.Libc, MacSys } {
+    let a = arg_for(name, rest)
+    ask_link(AF_INET.to_i32(), request, mut a)
+}
+
+priv fn need(step: str, code: i32) fails { TapError } {
+    if code != 0 { fail TapError.Link { command: step.clone(), reason: (std.os.Errno { code }).message() } }
+}
+
+/// SIOCSIFLLADDR.
+priv fn set_mac(name: str, mac: [u8; 6]) -> i32 needs { std.os.Libc, MacSys } {
+    set_link(0x8020693c, name, [6, AF_LINK, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]])
+}
+
+priv fn set_mtu(name: str, mtu: i32) -> i32 needs { std.os.Libc, MacSys } {
+    // SIOCSIFMTU.
+    set_link(0x80206934, name, [(mtu & 255).to_u8(), (mtu >> 8).to_u8(), 0, 0])
+}
+
+priv fn bring_up(name: str) -> i32 needs { std.os.Libc, MacSys } {
+    let a = arg_for(name, [])
+    // SIOCGIFFLAGS, then SIOCSIFFLAGS with IFF_UP.
+    let code = ask_link(AF_INET.to_i32(), 0xc0206911, mut a)
+    if code != 0 || a.b[16] & 1 == 1 { return code }
+    a.b[16] = a.b[16] | 1
+    ask_link(AF_INET.to_i32(), 0x80206910, mut a)
+}
+
+/// Starts IPv6 on `name`. It does not look for duplicates of its addresses: they are derived from keys, and that would
+/// only delay the first packet. And it refuses router advertisements: by default one from any member would give this
+/// machine an address and a default route.
+priv fn start_ipv6(name: str) -> i32 needs { std.os.Libc, MacSys } {
+    // SIOCPROTOATTACH_IN6. It has IPv6 already when this is not the first time.
+    let a = arg_for(name, [])
+    let code = ask_link(AF_INET6.to_i32(), 0xc080696e, mut a)
+    if code != 0 && code != std.os.EEXIST { return code }
+    // SIOCGIFINFO_IN6, then SIOCSIFINFO_FLAGS without ND6_IFF_DAD, which is bit 9 of the word at 36.
+    a = arg_for(name, [])
+    code = ask_link(AF_INET6.to_i32(), 0xc030694c, mut a)
+    if code != 0 { return code }
+    a.b[37] = a.b[37] & 0xfd
+    code = ask_link(AF_INET6.to_i32(), 0xc0486957, mut a)
+    if code != 0 { return code }
+    // SIOCAUTOCONF_STOP. It is off until somebody turns it on.
+    a = arg_for(name, [])
+    code = ask_link(AF_INET6.to_i32(), 0xc1206985, mut a)
+    if code != 0 { return code }
+    // SIOCLL_START gives it a link-local address.
+    a = arg_for(name, [])
+    ask_link(AF_INET6.to_i32(), 0xc0806982, mut a)
+}
+
+/// Whether there is an interface called `name`.
+priv fn exists(name: str) -> bool needs { std.os.Libc, MacSys } {
+    let a = arg_for(name, [])
+    ask_link(AF_INET.to_i32(), 0xc0206911, mut a) == 0
+}
+
+/// Creates an interface and marks it as ours. SIOCIFCREATE fails if the name is taken.
+priv fn create(number: u64, half: u64) -> i32 needs { std.os.Libc, MacSys } {
+    let name = feth(number + half)
+    let code = set_link(0xc0206978, name, [])
+    if code != 0 { return code }
+    let marked = set_mac(name, [MARK[0], MARK[1], MARK[2], MARK[3], (number >> 8).to_u8(), ((number & 254) | half).to_u8()])
+    if marked != 0 { destroy(name) }
+    marked
+}
+
+/// SIOCIFDESTROY.
+priv fn destroy(name: str) needs { std.os.Libc, MacSys } { let _ = set_link(0x80206979, name, []) }
+
+/// Sets the largest MTU a new feth may have, and returns what it was. The kernel reads it when it makes one.
+priv fn max_mtu(value: i32) -> Option<i32> needs { MacSys } {
+    if std.os.target() is .MacOs {
+        let old = MacInt { v: 0 }
+        let len = MacSize { n: 4 }
+        let done = try MacSys.sysctl_int(c"net.link.fake.max_mtu", mut old, mut len, MacInt { v: value }, 4)
+        if done is .Ok(_) { return .Some(old.v) }
+    }
+    .None
+}
+
+priv fn add_address(name: str, ip: [u8; 16], prefix: u8) -> i32 needs { std.os.Libc, MacSys } {
+    let v4 = is_mapped(ip)
+    let rest = std.bytes.Bytes.with_capacity(128)
+    push_ip(mut rest, ip)
+    if v4 {
+        // `struct ifaliasreq`: address, broadcast address, mask.
+        let brd = mask_ip(prefix, true)
+        for i in 12..16u64 { brd[i] = ip[i] | ~brd[i] }
+        push_ip(mut rest, if prefix < 127 { brd } else { ip })
+        push_ip(mut rest, mask_ip(prefix, true))
+        let a = arg_for(name, rest)
+        // SIOCAIFADDR.
+        return ask_link(AF_INET.to_i32(), 0x8040691a, mut a)
+    }
+    // `struct in6_aliasreq`: address, no peer, mask, flags, two times, two lifetimes without end.
+    while rest.len() < 56 { rest.push_byte(0) }
+    push_ip(mut rest, mask_ip(prefix, false))
+    rest.push_u32_le(0)
+    rest.push_u64_le(0)
+    rest.push_u64_le(0)
+    rest.push_u64_le(std.u64.MAX)
+    let a = arg_for(name, rest)
+    // SIOCAIFADDR_IN6.
+    ask_link(AF_INET6.to_i32(), 0x8080691a, mut a)
+}
+
+priv fn remove_address(name: str, ip: [u8; 16]) -> i32 needs { std.os.Libc, MacSys } {
+    let rest = std.bytes.Bytes.with_capacity(32)
+    push_ip(mut rest, ip)
+    let a = arg_for(name, rest)
+    // SIOCDIFADDR, SIOCDIFADDR_IN6.
+    if is_mapped(ip) { ask_link(AF_INET.to_i32(), 0x80206919, mut a) } else { ask_link(AF_INET6.to_i32(), 0x81206919, mut a) }
+}
+
+priv fn close_raw(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
+
+// ---- Claims ----
+
+/// Locks pair `number` for this process. `.None` when another has it.
+priv fn claim_pair(number: u64) -> Option<i32> needs { std.os.Libc } {
+    if !(std.os.target() is .MacOs) { return .None }
+    try {
+        // O_NOFOLLOW is 0x100: others than root may write to this directory.
+        let fd = std.os.open("$CLAIMS/vein-${feth(number)}", std.os.O_RDWR | std.os.O_CREAT | 0x100, 384)?
+        if (try std.os.flock(fd, .ExclusiveNonBlocking)) is .Err(_) { std.os.close_quiet(move fd); return .None }
+        .Some(std.os.into_raw(move fd))
+    } catch { std.os.Errno { .. } => .None }
+}
+
+priv fn drop_claim(number: u64, claim: i32) needs { std.os.Libc } {
+    if claim < 0 { return }
+    let _ = try std.os.Libc.unlink("$CLAIMS/vein-${feth(number)}")
+    close_raw(claim)
+}
+
+priv fn read_journal(number: u64) -> MacJournal needs { std.sys.Fs } {
+    try { std.json.decode<MacJournal>(std.sys.Fs.read_text("$CLAIMS/vein-${feth(number)}")?)? } catch {
+        _ => MacJournal { mac: "", hosts: [], dns: false }
+    }
+}
+
+/// Notes what must be undone, before it is done.
+priv fn write_journal(t: MacTap, extra: [MacRoute], dns: bool) needs { std.os.Libc } fails { TapError } {
+    let j = MacJournal { mac: if t.mac is .Some(m) { (vein.Mac { b: m }).text() } else { "" }, hosts: [], dns }
+    for r in t.hosts { j.hosts.push(note_of(r)) }
+    for r in extra { j.hosts.push(note_of(r)) }
+    let fd = std.os.from_raw(t.claim)
+    let done = try {
+        std.os.ftruncate(mut fd, 0)?
+        let _ = fd.pwrite(std.json.encode(j), 0)?
+    }
+    let _ = std.os.into_raw(move fd)
+    if done is .Err(e) { need("note changes in $CLAIMS", e.code)? }
+}
+
+/// Undoes everything `j` says about pair `number`, whose lock we hold, and removes the interfaces if they are ours.
+priv fn clear_pair(number: u64, j: MacJournal) needs { std.sys.Process, std.os.Libc, MacSys } {
+    if j.dns { clear_dns(feth(number)) }
+    for l in read_links(kernel_table(3)).links {
+        if pair_of(l.name) != .Some(number) { continue }
+        if marked(l.mac) || (vein.Mac { b: l.mac }).text() == j.mac { destroy(l.name) }
+    }
+    if j.hosts.is_empty() { return }
+    let table = read_routes(kernel_table(1))
+    for n in j.hosts {
+        if route_of(n) is .Some(r) && table.any({ x => same_route(x, r) }) { let _ = change_route(RTM_DELETE, r) }
+    }
+}
+
+/// Removes what a node that was killed left behind: interfaces, host routes and name servers. Pairs of nodes that
+/// still run are locked, and stay.
+pub fn MacTap.sweep() needs { std.sys.Fs, std.sys.Process, std.os.Libc, MacSys } {
+    if !(std.os.target() is .MacOs) || std.os.current_euid() != .Some(0) { return }
+    let pairs: Vec<u64> = []
+    let files: Vec<std.sys.DirEntry> = std.sys.Fs.list(CLAIMS) ?? []
+    for f in files {
+        if f.name.starts_with("vein-") && pair_of(f.name[5..]) is .Some(n) { pairs.push(n) }
+    }
+    for l in read_links(kernel_table(3)).links {
+        if marked(l.mac) && pair_of(l.name) is .Some(n) && !pairs.contains(n) { pairs.push(n) }
+    }
+    for n in pairs {
+        let .Some(claim) = claim_pair(n) else { continue }
+        clear_pair(n, read_journal(n))
+        drop_claim(n, claim)
+    }
+}
+
+// ---- The port ----
+
+/// Creates a pair. `name` only decides which number is tried first, so that vein1 usually gets the same one.
+pub fn MacTap.open(name: str) -> MacTap needs { std.sys.Fs, std.sys.Process, std.os.Libc, MacSys } fails { TapError } {
+    if !(std.os.target() is .MacOs) { fail .Unsupported }
+    check_name(name)?
+    MacTap.sweep()
+    let digits = name.len()
+    while digits > 0 && name.byte(digits - 1) >= '0' && name.byte(digits - 1) <= '9' { digits -= 1 }
+    let first = (std.num.parse_u64(name[digits..]) ?? 0) % 1000
+    let t = MacTap {
+        number: 0, link: 0, claim: -1, bpf: -1, ndrv: -1, news: -1, bell_out: -1, bell_in: -1, rung: false,
+        inbox: Vec.zeroed_u8(BPF_ROOM), filled: 0, at: 0, mac: .None, routes: [], hosts: [], underlay: [], dns: .None,
+    }
+    let made = try { make_pair(mut t, FIRST_PAIR + first * 2)?; open_far(mut t)? }
+    if made is .Err(e) { MacTap.close(move t); fail e }
+    move t
+}
+
+priv fn make_pair(mut t: MacTap, first: u64) needs { std.sys.Process, std.os.Libc, MacSys } fails { TapError } {
+    let old = max_mtu(FETH_MTU)
+    defer { if old is .Some(m) { let _ = max_mtu(m) } }
+    let number = first
+    while number <= LAST_PAIR && t.claim < 0 {
+        if claim_pair(number) is .Some(claim) {
+            let code = create(number, 1)
+            if code == 0 {
+                code = create(number, 0)
+                if code != 0 { destroy(feth(number + 1)) }
+            }
+            if code == 0 { t.number = number; t.claim = claim; break }
+            drop_claim(number, claim)
+            if code != std.os.EEXIST { fail TapError.Attach { name: feth(number), code } }
+        } else if std.os.current_euid() != .Some(0) { fail TapError.Attach { name: feth(number), code: std.os.EPERM } }
+        number += 2
+    }
+    if t.claim < 0 { fail TapError.Attach { name: feth(first), code: std.os.EEXIST } }
+    // Only ifconfig knows how to join two of them: the request is not public.
+    let near = feth(t.number)
+    let far = feth(t.number + 1)
+    let cmd = std.sys.command("/sbin/ifconfig")
+    for a in [far.clone(), "peer", near.clone()] { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 10_000_000_000)
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        e => fail TapError.Link { command: "ifconfig $far peer $near", reason: e.kind.message() }
+    }
+    if out.status != std.sys.Exit.Code(0) { fail TapError.Link { command: "ifconfig $far peer $near", reason: out.stderr.trim() } }
+    // The far end takes whatever the near one may be set to. Its MTU stays out of the way.
+    if set_mtu(far, FETH_MTU) != 0 { need("set the MTU of $far", set_mtu(far, 2048))? }
+    need("bring $far up", bring_up(far))?
+    for l in read_links(kernel_table(3)).links { if l.name == near { t.link = l.index } }
+}
+
+/// Opens the reading and the writing end on the far interface.
+priv fn open_far(mut t: MacTap) needs { std.os.Libc, MacSys } fails { TapError } {
+    let far = feth(t.number + 1)
+    let failed = if std.os.target() is .MacOs {
+        try {
+            t.bpf = open_bpf()?
+            std.os.fcntl_nonblocking(t.bpf, true)?
+            let room = [(BPF_ROOM & 255).to_u8(), ((BPF_ROOM >> 8) & 255).to_u8(), (BPF_ROOM >> 16).to_u8(), 0]
+            // BIOCSBLEN. The kernel writes back what it grants, and wants exactly that much room in each read.
+            let size = MacArg { b: [0; 288] }
+            for i in 0..4u64 { size.b[i] = room[i] }
+            let _ = MacSys.ioctl(t.bpf, 0xc0044266, mut size)?
+            t.inbox.truncate(u32_at(size.b, 0).to_u64())
+            // BIOCSETIF.
+            let on = arg_for(far, [])
+            let _ = MacSys.ioctl(t.bpf, 0x8020426c, mut on)?
+            // BIOCIMMEDIATE on, BIOCSSEESENT off so that our own frames do not come back, BIOCPROMISC.
+            for r in [(0x80044270u64, 1u8), (0x80044277, 0), (0x20004269, 0)] {
+                let v = MacArg { b: [0; 288] }
+                v.b[0] = r.1
+                let _ = MacSys.ioctl(t.bpf, r.0, mut v)?
+            }
+            // `struct sockaddr_ndrv`.
+            let at: [u8; 18] = [0; 18]
+            at[0] = 18
+            at[1] = 27
+            for i in 0..far.len() { at[2 + i] = far.byte(i) }
+            t.ndrv = std.os.Libc.socket(27, 3, 0)?
+            let _ = MacSys.bind(t.ndrv, at, 18)?
+            let _ = MacSys.connect(t.ndrv, at, 18)?
+            // SO_SNDBUF: room for the largest frame, and for many of them.
+            let _ = std.os.Libc.setsockopt(t.ndrv, std.os.SOL_SOCKET, std.os.SO_SNDBUF, std.os.SockOpt { value: 262_144 }, 4)?
+            t.news = std.os.Libc.socket(AF_ROUTE, 3, 0)?
+            let ends: [i32; 2] = [-1, -1]
+            let _ = MacSys.pipe(mut ends)?
+            t.bell_out = ends[0]
+            t.bell_in = ends[1]
+            for fd in [t.ndrv, t.news, t.bell_out, t.bell_in] {
+                let _ = std.os.Libc.fcntl(fd, std.os.F_SETFD, std.os.FD_CLOEXEC)?
+                std.os.fcntl_nonblocking(fd, true)?
+            }
+            0
+        } catch { std.os.Errno { code } => code }
+    } else { std.os.ENOTSUP }
+    if failed != 0 { fail TapError.Attach { name: far, code: failed } }
+}
+
+/// Opens a BPF device nobody uses. Opening the last one makes the next.
+priv fn open_bpf() -> i32 needs { std.os.Libc } fails { std.os.Errno } {
+    for i in 0..1024u64 {
+        try { return std.os.into_raw(std.os.open("/dev/bpf$i", std.os.O_RDWR, 0)?) } catch {
+            std.os.Errno { code } => { if code != std.os.EBUSY { fail std.os.Errno { code } } }
+        }
+    }
+    fail std.os.Errno { code: std.os.EBUSY }
+}
+
+/// Takes the next frame out of `inbox`. `.None` when there is none left.
+priv fn next_frame(mut t: MacTap, mut buf: [u8]) -> Option<u64> {
+    while t.at + 18 <= t.filled {
+        // `struct bpf_hdr`: 8 bytes of time, then how much was captured, how much there was, and where it starts.
+        let caught = u32_at(t.inbox, t.at + 8).to_u64()
+        let whole = u32_at(t.inbox, t.at + 12).to_u64()
+        let start = t.at + u16_at(t.inbox, t.at + 16).to_u64()
+        t.at = (start + caught + 3) / 4 * 4
+        if start + caught > t.filled { break }
+        if caught < whole || caught == 0 { continue }
+        let len = std.num.min(caught, buf.len)
+        let _ = std.slice.copy_bytes(mut buf, t.inbox.view_of()[start..start + len])
+        return .Some(len)
+    }
+    t.at = 0
+    t.filled = 0
+    .None
+}
+
+/// Reads one frame into `buf`. The kernel hands over many at once: the rest waits here for the next calls.
+pub fn MacTap.read(mut t: MacTap, mut buf: [u8]) -> Option<u64> needs { std.os.Libc, MacSys } {
+    loop {
+        if next_frame(mut t, mut buf) is .Some(len) {
+            if !t.rung && t.at < t.filled {
+                t.rung = (try std.os.Libc.write(t.bell_in, "!")) is .Ok(_)
+            }
+            return .Some(len)
+        }
+        let failed: i32 = try {
+            t.filled = std.os.Libc.read(t.bpf, mut t.inbox)?.to_u64()
+            0
+        } catch { std.os.Errno { code } => code }
+        if failed == std.os.EINTR || t.filled > 0 { continue }
+        if t.rung {
+            let byte: [u8; 1] = [0]
+            let _ = try std.os.Libc.read(t.bell_out, mut byte)
+            t.rung = false
+        }
+        if heard_news(t) {
+            if t.alive() { keep_underlay(mut t) } else if t.bell_in >= 0 {
+                // BPF does not say when somebody deletes an interface. The end of the pipe has the poller report it.
+                close_raw(t.bell_in)
+                t.bell_in = -1
+            }
+        }
+        return .None
+    }
+}
+
+/// Hands one frame to the system. False when it refused: the interface is gone or its queue is full.
+pub fn MacTap.write(mut t: MacTap, frame: [u8]) -> bool needs { std.os.Libc } {
+    loop {
+        let failed: i32 = try {
+            return std.os.Libc.write(t.ndrv, frame)?.to_u64() == frame.len
+        } catch { std.os.Errno { code } => code }
+        if failed != std.os.EINTR { return false }
+    }
+}
+
+/// Whether both interfaces still exist.
+pub fn MacTap.alive(t: MacTap) -> bool needs { std.os.Libc, MacSys } {
+    exists(feth(t.number)) && exists(feth(t.number + 1))
+}
+
+/// The name of the near interface.
+pub fn MacTap.name(t: MacTap) -> str { feth(t.number) }
+
+/// Has `poll` report `token` when a frame is ready, or when routes changed.
+pub fn MacTap.watch(mut t: MacTap, mut poll: std.sys.Poller, token: std.sys.Token)
+    needs { std.sys.Poll } fails { std.sys.IoError } {
+    for fd in [t.bpf, t.bell_out, t.news] { std.sys.Poll.register(mut poll, fd, token, std.sys.Interest.of(.Readable))? }
+}
+
+/// Stops the reports of [[MacTap.watch]].
+pub fn MacTap.unwatch(mut t: MacTap, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    for fd in [t.bpf, t.bell_out, t.news] { let _ = try std.sys.Poll.deregister(mut poll, fd) }
+}
+
+/// Sets the MAC, MTU, addresses, routes and name servers, and brings the interface up. Goes on after a failure, so
+/// that a route somebody else has does not cost the user the whole network, and reports the first one.
+pub fn MacTap.configure(mut t: MacTap, c: LinkConfig) needs { std.sys.Process, std.os.Libc, MacSys } fails { TapError } {
+    if !(std.os.target() is .MacOs) { fail .Unsupported }
+    if c.mtu < 1280 || c.mtu.to_i32() > FETH_MTU { fail TapError.BadMtu { mtu: c.mtu } }
+    let name = t.name()
+    if t.mac != .Some(c.mac.b) {
+        let old = t.mac
+        t.mac = .Some(c.mac.b)
+        write_journal(t, [], t.dns is .Some(_))?
+        let code = set_mac(name, c.mac.b)
+        if code != 0 { t.mac = old }
+        need("set the MAC of $name", code)?
+    }
+    need("set MTU ${c.mtu} on $name", set_mtu(name, c.mtu.to_i32()))?
+    need("bring $name up", bring_up(name))?
+    need("start IPv6 on $name", start_ipv6(name))?
+    set_addresses(name, t.link, c)?
+    let first: Option<TapError> = .None
+    let routed = try set_routes(mut t, c)
+    if routed is .Err(e) { first = .Some(e) }
+    if t.dns != c.dns {
+        let done = try {
+            if c.dns is .Some(d) {
+                write_journal(t, [], true)?
+                set_dns(name, d)?
+            } else { clear_dns(name) }
+            t.dns = c.dns.clone()
+        }
+        if done is .Err(e) && first is .None { first = .Some(e) }
+    }
+    if first is .Some(e) { fail e }
+}
+
+/// Adds the missing addresses, and removes those that `c` does not name.
+priv fn set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
+    let wanted: Vec<MacAddress> = [MacAddress { link, ip: c.v6, prefix: 48 }]
+    if c.v4 is .Some(a) { wanted.push(MacAddress { link, ip: mapped_bits(a.0), prefix: 96 + std.num.min(a.1, 32) }) }
+    let have = read_links(kernel_table(3)).addresses
+    for a in have {
+        if a.link == link && !wanted.contains(a) { need("remove ${plain_ip(a.ip)} from $name", remove_address(name, a.ip))? }
+    }
+    for a in wanted {
+        if !have.contains(a) { need("add ${plain_ip(a.ip)} to $name", add_address(name, a.ip, a.prefix))? }
+    }
+}
+
+priv fn set_routes(mut t: MacTap, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
+    let wanted = wanted_routes(c, t.link)
+    let first: Option<TapError> = .None
+    let before = t.routes.clone()
+    for r in before { if !wanted.contains(r) { let _ = change_route(RTM_DELETE, r) } }
+    // Those that stay cover the endpoints already, and those that come must not do so before their host routes are there.
+    t.routes = wanted.clone()
+    t.underlay = c.underlay.clone()
+    keep_underlay(mut t)
+    let table = read_routes(kernel_table(1))
+    let kept: Vec<MacRoute> = []
+    for r in wanted {
+        if table.any({ x => x.link == r.link && x.ip == r.ip && x.prefix == r.prefix && !x.reject }) {
+            // The route to the network's own subnet comes from the kernel, and is not ours to delete.
+            if before.contains(r) { kept.push(r) }
+            continue
+        }
+        let code = change_route(RTM_ADD, r)
+        if code == 0 { kept.push(r); continue }
+        if first is .None { first = .Some(TapError.Link { command: "add route ${route_text(r)}", reason: (std.os.Errno { code }).message() }) }
+    }
+    t.routes = move kept
+    if first is .Some(e) { fail e }
+}
+
+/// Sets the host routes our routes make necessary, and removes the others we set. Another try comes with the next
+/// change of the network.
+priv fn keep_underlay(mut t: MacTap) needs { std.os.Libc, MacSys } {
+    if t.hosts.is_empty() && (t.routes.is_empty() || t.underlay.is_empty()) { return }
+    let table = read_routes(kernel_table(1))
+    let inner: Vec<u16> = []
+    for l in read_links(kernel_table(3)).links { if pair_of(l.name) is .Some(_) { inner.push(l.index) } }
+    // Without our own, or each would prove itself right.
+    let others = table.filter { r => !t.hosts.any({ h => same_route(h, r) }) }
+    let wanted = underlay_routes(others, t.routes, inner, t.underlay)
+    if (try write_journal(t, wanted, t.dns is .Some(_))) is .Err(_) { return }
+    for h in t.hosts {
+        if !wanted.any({ w => same_route(w, h) }) && table.any({ x => same_route(x, h) }) { let _ = change_route(RTM_DELETE, h) }
+    }
+    let kept: Vec<MacRoute> = []
+    for w in wanted {
+        if table.any({ x => same_route(x, w) }) { kept.push(w); continue }
+        // One that is there already is somebody else's, and does the same.
+        if change_route(RTM_ADD, w) == 0 { kept.push(w) }
+    }
+    t.hosts = move kept
+    let _ = try write_journal(t, [], t.dns is .Some(_))
+}
+
+/// Whether an interface, an address or a default route changed since the last call. Then the way to the peers may have too.
+priv fn heard_news(t: MacTap) -> bool needs { std.os.Libc } {
+    let news = false
+    let m: [u8; 512] = [0; 512]
+    for _i in 0..256u64 {
+        let len: u64 = try { std.os.Libc.read(t.news, mut m)?.to_u64() } catch { std.os.Errno { .. } => return news }
+        if len >= 4 && is_news(m[0..std.num.min(len, 512)]) { news = true }
+    }
+    news
+}
+
+/// A message about an address, the state of an interface, or a default route that counts for everybody.
+priv fn is_news(m: [u8]) -> bool {
+    if m[3] == RTM_NEWADDR || m[3] == RTM_DELADDR || m[3] == RTM_IFINFO { return true }
+    if (m[3] != RTM_ADD && m[3] != RTM_DELETE) || m.len < ROUTE_HEADER { return false }
+    let flags = u32_at(m, 8)
+    if flags & (RTF_IFSCOPE | RTF_HOST) != 0 || u32_at(m, 12) & 7 != 7 { return false }
+    let .Some(ip) = ip_at(m, ROUTE_HEADER) else { return false }
+    let gateway = ROUTE_HEADER + stride(m, ROUTE_HEADER)
+    prefix_at(m, gateway + stride(m, gateway), is_mapped(ip)) == (if is_mapped(ip) { 96u8 } else { 0u8 })
+}
+
+/// Removes the pair, and with it its addresses and routes, then the host routes and name servers.
+pub fn MacTap.close(move t: MacTap) needs { std.sys.Process, std.os.Libc, MacSys } {
+    let MacTap { number, claim, bpf, ndrv, news, bell_out, bell_in, mac, hosts, dns, .. } = move t
+    for fd in [bpf, ndrv, news, bell_out, bell_in] { close_raw(fd) }
+    if claim < 0 { return }
+    let j = MacJournal { mac: if mac is .Some(m) { (vein.Mac { b: m }).text() } else { "" }, hosts: [], dns: dns is .Some(_) }
+    for r in hosts { j.hosts.push(note_of(r)) }
+    clear_pair(number, j)
+    drop_claim(number, claim)
+}

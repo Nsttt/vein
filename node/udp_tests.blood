@@ -210,8 +210,7 @@ test "a short datagram reaches this machine, and the next one has its usual hop 
             if seen.contains("usual") { break }
             std.sys.Clock.sleep(std.time.millis(5))
         }
-        // macOS cannot limit the hops of an IPv4 packet from an IPv6 socket, so there it is not sent.
-        assert seen == (if std.os.target() is .Linux { ["short", "usual"] } else { ["usual"] })
+        assert seen == (if std.os.target() is .Linux | .MacOs { ["short", "usual"] } else { ["usual"] })
         assert a.dropped() == 0
     }
 }

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Remembers whether the package is the one that makes /usr/local/bin, so that vein-uninstall can take it away again.
+set -e
+state="/Library/Application Support/Vein"
+[ -d "$state" ] || mkdir -m 700 "$state"
+[ -d /usr/local/bin ] || touch "$state/made-usr-local-bin"

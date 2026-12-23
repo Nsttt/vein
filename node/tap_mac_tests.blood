@@ -1,0 +1,73 @@
+namespace veind
+
+/// A port with nothing open behind it.
+priv fn idle_tap(room: u64) -> MacTap {
+    MacTap {
+        number: FIRST_PAIR, link: 0, claim: -1, bpf: -1, ndrv: -1, news: -1, bell_out: -1, bell_in: -1, rung: false,
+        inbox: Vec.zeroed_u8(room), filled: 0, at: 0, mac: .None, routes: [], hosts: [], underlay: [], dns: .None,
+    }
+}
+
+/// One frame as BPF hands it over: an 18-byte header that is padded so that the packet's own header is aligned.
+priv fn push_frame(mut b: std.bytes.Bytes, frame: [u8], whole: u64) {
+    b.push_u64_le(0)
+    b.push_u32_le(frame.len.to_u32())
+    b.push_u32_le(whole.to_u32())
+    b.push_u16_le(22)
+    b.push_u32_le(0)
+    b.push_bytes(frame)
+    while b.len() % 4 != 0 { b.push_byte(0) }
+}
+
+test "one BPF read gives its frames one by one, without the ones that were cut" {
+    let b = std.bytes.Bytes.new()
+    push_frame(mut b, "first frame", 11)
+    push_frame(mut b, "cut", 1500)
+    push_frame(mut b, "second", 6)
+    push_frame(mut b, "too long for the buffer", 23)
+    let t = idle_tap(4096)
+    t.inbox.copy_from_slice(0, b, 0, b.len())
+    t.filled = b.len()
+    let buf: [u8; 12] = [0; 12]
+    let seen: Vec<str> = []
+    while next_frame(mut t, mut buf) is .Some(n) { seen.push(std.bytes.to_str(buf[0..n]) ?? "not text") }
+    assert seen == ["first frame", "second", "too long for"]
+    assert t.filled == 0 && t.at == 0
+    // Garbage ends the batch, and nothing else.
+    for i in 0..b.len() {
+        t.inbox.copy_from_slice(0, b, 0, b.len())
+        t.inbox[i] = 255
+        t.filled = b.len()
+        let count: u64 = 0
+        while next_frame(mut t, mut buf) is .Some(_) { count += 1 }
+        assert count <= 4
+    }
+    provide { Native } { MacTap.close(move t) }
+}
+
+test "only our own interfaces are recognized" {
+    assert pair_of("feth20001") == .Some(20000) && pair_of("feth20000") == .Some(20000) && pair_of("feth29999") == .Some(29998)
+    // ZeroTier's, Apple's and names that only look like ours.
+    for other in ["feth0", "feth5001", "feth9999", "feth19999", "feth30000", "en0", "feth", "feth2000x", "xfeth20000", "feth99999999999999999999"] {
+        assert pair_of(other) is .None
+    }
+    assert marked([0x76, 0x65, 0x69, 0x6e, 1, 2]) && !marked([0x66, 0x65, 0x74, 0x68, 1, 2])
+}
+
+test "what must be undone after a crash survives being written down" {
+    let hosts = [
+        MacRoute { ip: mapped(8, 8, 8, 8), prefix: 128, via: .Some(mapped(192, 168, 64, 1)), link: 6, reject: false },
+        MacRoute { ip: mapped(192, 168, 64, 7), prefix: 128, via: .None, link: 6, reject: false },
+        // A link-local gateway keeps the interface number inside.
+        MacRoute { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], prefix: 128,
+            via: .Some([0xfe, 0x80, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), link: 6, reject: false },
+    ]
+    for r in hosts { assert route_of(note_of(r)) == .Some(r) }
+    assert route_of(MacNote { ip: "nonsense", via: "", link: 0, reject: false }) is .None
+}
+
+test "the launchd file quotes what could end a string" {
+    let text = mac_plist("/usr/local/bin/vein", "/tmp/a&b<c>")
+    assert text.contains("<string>/usr/local/bin/vein</string>") && text.contains("<string>/tmp/a&amp;b&lt;c&gt;</string>")
+    assert text.contains("<string>/tmp/a&amp;b&lt;c&gt;/vein.log</string>") && !text.contains("a&b")
+}
