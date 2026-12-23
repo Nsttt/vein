@@ -55,8 +55,9 @@ function open(env, ...args) {
   };
   a.choose = (...path) => a.do("choose", { path });
   a.press = text => a.do("press", { text });
-  a.key = text => a.do("key", { text });
-  a.type = text => a.do("type", { text });
+  // A window that has just come may not have the keyboard yet. A person would wait for it too.
+  a.key = text => until(`the key ${text}`, () => a.do("key", { text }), 3000);
+  a.type = text => until(`a field for ${text}`, () => a.do("type", { text }), 3000);
   a.look = () => a.do("look");
   /** Waits until what it shows is as `f` wants it, and returns that. */
   a.shows = async (what, f, ms) => {
@@ -214,9 +215,11 @@ async function realNodes() {
     await a.shows("the question", l => l.modal);
     await a.shoot("ask-page");
     for (const bad of ["file:///etc/passwd", "localhost:9798", "javascript:alert(1)", "http://"]) {
+      const { number } = await a.look();
       await a.type(bad);
       await a.press("Open");
-      await a.shows("no", l => l.modal && says(l, "It has to start with http") && says(l, bad));
+      // It asks anew, in another window with the same words.
+      await a.shows("no", l => l.modal && l.number !== number && says(l, "It has to start with http") && says(l, bad));
     }
     await a.type("https://nets.example/page");
     await a.key("return");
