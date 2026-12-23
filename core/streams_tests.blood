@@ -219,6 +219,33 @@ test "nobody outside can name a connection" {
     assert l.w.hosts[i].node.refused == refused + 1
 }
 
+test "an interface the user wants left alone carries nothing either way" {
+    let l = lab(95, [])
+    let g = l.w.add_gateway(.Symmetric)
+    for _i in 0..2u64 {
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
+        l.w.introduce(h, ROOT)
+        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
+        l.members.push(h)
+    }
+    let lan = vein.Cidr { ip: vein.Endpoint.v4(192, 168, g.to_u8(), 0, 0).ip, prefix: 120 }
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([lan])
+    l.w.log_hops = true
+    l.w.run(5 * vein.SECOND)
+    let before = l.w.hosts[l.members[0].to_u64()].node.refused
+    assert heard_both(mut l, 1) >= 49 && !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
+    assert l.w.hops.any({ h => h.from == l.members[1] && h.lan }) && !l.w.hops.any({ h => h.from == l.members[0] && h.lan })
+    // Not even looked at.
+    let bad: Vec<u8> = Vec.filled(148, 0u8)
+    bad[0] = 1
+    let from = vein.Endpoint.v4(192, 168, g.to_u8(), 77, 1)
+    l.w.with_node(l.members[0]) { mut n, now, mut out => n.on_datagram(from, bad, now, mut out) }
+    assert l.w.hosts[l.members[0].to_u64()].node.refused == before
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([])
+    chatter(mut l, 0, 1, 1600, 2)
+    assert path_is_direct(l, 0, 1)
+}
+
 namespace vein
 
 test "a stream keeps the address that limits are counted by" {

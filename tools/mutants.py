@@ -128,7 +128,7 @@ mutant('E29', 'engine', 'leave a path for one that is no faster',
        'if rtt + rtt / 4 >= n.peers[at].rtt { return }',
        '{}')
 mutant('E30', 'engine', 'a root keeps the first address of a client',
-       '            if n.is_root && !n.peers[at].root {\n                n.peers[at].direct = .Some(from)',
+       '            if n.is_root && !n.peers[at].root && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
        '            if n.is_root && !n.peers[at].root {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
 mutant('E31', 'engine', 'never ask again for a lost config chunk',
        'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
@@ -194,7 +194,7 @@ mutant('E51', 'engine', 'never try the second endpoint of a root',
        '        let e = n.peers[at].homes[(k + step) % count]\n',
        '        let e = n.peers[at].homes[(k + step * count) % count]\n')
 mutant('E52', 'engine', 'forget which endpoint of a root answered',
-       '    if n.peers[at].root && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
+       '    if n.peers[at].root && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
        '')
 mutant('E53', 'engine', 'relay through the farthest root',
        'distance(n, r) < distance(n, best)',
@@ -399,3 +399,39 @@ mutant('W04', 'wire', 'accept a world of a type that does not exist',
 mutant('W03', 'wire', 'accept more than 16 endpoints',
        'if count > MAX_ENDPOINTS || ',
        'if ')
+
+# ---- streams ----
+
+mutant('T01', 'streams', 'follow a client to UDP as soon as it tries it',
+       'plain.len > 0 && plain[0] == PROBE && !from.is_stream()',
+       'false && plain[0] == PROBE && !from.is_stream()')
+mutant('T02', 'streams', 'tell peers nothing when UDP works again',
+       'n.peers[at].reoffer = true',
+       'n.peers[at].reoffer = false')
+mutant('T03', 'streams', 'keep a connection on which the root is silent',
+       'return late + STREAM_LATE > t',
+       'return true')
+mutant('T04', 'streams', 'stay on UDP when it fails again',
+       '        if n.peers[at].mute != 0 && n.peers[at].mute + FALL_AGAIN <= t { fall_back(mut n, i, t) }\n',
+       '')
+mutant('T05', 'streams', 'take an answer over TCP for one over UDP',
+       '    if from.is_stream() { return }\n',
+       '')
+mutant('T06', 'streams', 'connect although one root answers over UDP',
+       '    for p in n.peers { if is_lifeline(p) && !is_cut_off(p, now.mono) { return list } }\n',
+       '')
+mutant('T07', 'engine', 'let a datagram claim to come from a connection',
+       '    if from.is_stream() || n.is_ignored(from) { return }\n',
+       '    if n.is_ignored(from) { return }\n')
+mutant('T08', 'engine', 'probe a made-up endpoint a peer names',
+       'if e.port == 0 || e.is_stream() { return false }',
+       'if e.port == 0 { return false }')
+mutant('T09', 'engine', 'count all connections as one address',
+       'if route is .Direct(e) && !e.is_v4() && !e.is_stream() {',
+       'if route is .Direct(e) && !e.is_v4() {')
+mutant('T10', 'engine', 'send to an interface the user wants left alone',
+       '    if n.is_ignored(e) { return true }\n',
+       '')
+mutant('T11', 'engine', 'listen to an interface the user wants left alone',
+       '    if from.is_stream() || n.is_ignored(from) { return }\n',
+       '    if from.is_stream() { return }\n')

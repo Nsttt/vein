@@ -73,6 +73,7 @@ priv linear struct Pipe {
 }
 
 /// Attempts to connect to one root.
+@derive(Copy)
 priv struct Dialer {
     root: [u8; 32]
     /// Counts the places tried. It goes round.
@@ -402,8 +403,14 @@ pub fn Streams.ready(mut s: Streams, raw: i32, e: std.sys.PollEvent, mut n: vein
     let .Some(i) = pipe_at(s, raw) else { return }
     if s.pipes[i].connecting {
         let good = (try std.sys.Net.connect_finish(s.pipes[i].fd)) is .Ok(_)
-            && (try std.sys.Poll.modify(mut poll, raw, std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }, std.sys.Interest.of(.Readable))) is .Ok(_)
         if !good { drop_pipe(mut s, i, mut n, mut poll); return }
+        // The event may be about an older connection with this descriptor. This one is not through yet.
+        if far_end(s.pipes[i].fd) is .None {
+            if e.hangup || e.error { drop_pipe(mut s, i, mut n, mut poll) }
+            return
+        }
+        let token = std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }
+        if (try std.sys.Poll.modify(mut poll, raw, token, std.sys.Interest.of(.Readable))) is .Err(_) { drop_pipe(mut s, i, mut n, mut poll); return }
         s.pipes[i].connecting = false
         welcome(mut s, i + 1, mut n, mut poll, now)
         return
