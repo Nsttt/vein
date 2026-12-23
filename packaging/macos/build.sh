@@ -11,11 +11,14 @@ version=${1:-$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$repo/node/package.blood")}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/root/usr/local/bin" "$repo/out"
-if [ -n "${VEIN:-}" ]; then cp "$VEIN" "$work/root/usr/local/bin/vein"
-else (cd "$repo" && blood build veind.main -o "$work/root/usr/local/bin/vein"); fi
-cp "$here/uninstall.sh" "$work/root/usr/local/bin/vein-uninstall"
-chmod 755 "$work/root/usr/local/bin/"*
+# Not in /usr/local/bin, which often belongs to a user who has Homebrew: whoever may write there could replace a program
+# that runs as root. The postinstall script puts links there.
+place=$work/root/Library/Vein
+mkdir -p "$place" "$repo/out"
+if [ -n "${VEIN:-}" ]; then cp "$VEIN" "$place/vein"
+else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
+cp "$here/uninstall.sh" "$place/vein-uninstall"
+chmod 755 "$place" "$place/"*
 
 pkgbuild --quiet --root "$work/root" --scripts "$here/scripts" --identifier vein.pkg --version "$version" \
   --ownership recommended --install-location / "$work/vein.pkg"

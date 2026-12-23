@@ -9,12 +9,16 @@ state="/Library/Application Support/Vein"
 case "${1:-}" in "" | --purge) ;; *) echo "usage: sudo vein-uninstall [--purge]" >&2; exit 2 ;; esac
 
 # This also removes interfaces, routes and name servers.
-/usr/local/bin/vein service uninstall || { echo "the service is still there: nothing was removed" >&2; exit 1; }
-rm -f /usr/local/bin/vein "$state/vein.log" "$state/vein.log.old"
+/Library/Vein/vein service uninstall || { echo "the service is still there: nothing was removed" >&2; exit 1; }
+for name in vein vein-uninstall; do
+  [ "$(readlink "/usr/local/bin/$name")" != "/Library/Vein/$name" ] || rm -f "/usr/local/bin/$name"
+done
+rm -f /Library/Vein/vein "$state/vein.log" "$state/vein.log.old"
 if [ -e "$state/made-usr-local-bin" ]; then made=yes; rm -f "$state/made-usr-local-bin"; fi
 if [ "${1:-}" = --purge ]; then rm -rf "$state"; else rmdir "$state" 2>/dev/null; fi
 pkgutil --pkgs=vein.pkg >/dev/null && pkgutil --forget vein.pkg >/dev/null
-rm -f /usr/local/bin/vein-uninstall
+rm -f /Library/Vein/vein-uninstall
+rmdir /Library/Vein 2>/dev/null
 # Only if nobody else uses it by now.
 [ -n "${made:-}" ] && rmdir /usr/local/bin 2>/dev/null
 [ -d "$state" ] && echo "The identity and networks of this node are still in $state."

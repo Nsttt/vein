@@ -60,7 +60,7 @@ priv fn mac_service_install(program: str, state: str) needs { Native } fails { S
     if !program.starts_with("/") || !state.starts_with("/") {
         fail ServiceError.Failed { step: "install the service", reason: "launchd needs absolute paths" }
     }
-    let exe = service_program(program, "/usr/local/bin")?
+    let exe = service_program(program, "/Library/Vein")?
     // The log goes there before the node has made the directory.
     let dir = service_state_dir(state)?
     // An older one keeps running the old file until it is unloaded.

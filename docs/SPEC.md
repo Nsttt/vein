@@ -607,8 +607,8 @@ The node runs as root or as the system. So before it uses its state directory, i
 
 `vein service install` also refuses a program or a state directory that somebody without full rights could replace, now
 or by renaming a directory above it. On Windows nobody else may add files beside the program either, because Windows loads
-libraries from there. The packages use `/usr/bin`, `/usr/local/bin` and `C:\Program Files\Vein`. On a Mac where Homebrew
-for Intel gave `/usr/local/bin` to a user, the installation fails for this reason: give the directory back to root.
+libraries from there. The packages use `/usr/bin`, `/usr/local/bin` and `C:\Program Files\Vein`. On macOS it
+is `/Library/Vein` with links in `/usr/local/bin`, since Homebrew for Intel gives that directory to a user.
 
 Tools of the system are run from the system's directories only, whatever the `PATH` says.
 
