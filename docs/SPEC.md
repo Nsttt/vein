@@ -17,7 +17,8 @@ simulator, in a browser and in the daemon (`node/`, package `veind`).
   characters of lower-case Crockford base32.
 - **Card** (128 bytes): `x || ed || Ed25519(ed, "vein card v1" || x || ed)`. It proves the holder of `ed`
   vouches for `x`. A reader checks the signature.
-- **Network id** (96 bits): controller address, then a big-endian u16. Text form is 20 characters.
+- **Network id** (96 bits): controller address, then a big-endian u16, drawn at random from the free ones above 0. Text form is
+  20 characters.
 - **Member MAC**: the first 6 bytes of `BLAKE2s-256("vein mac v1" || netid(12) || addr(10))` with bit 0 of
   byte 0 cleared and bit 1 set (unicast, locally administered).
 - **Member IPv6**: byte 0 is `0xfd`, bytes 1..6 are the first 5 bytes of `BLAKE2s-256("vein v6 v1" || netid)`,
@@ -240,6 +241,15 @@ No two members may share a key, an address or a MAC. MACs are short enough to gr
 controller checks a config before it signs it, and a change that would break the config is refused and undone. It
 keeps at most 2048 applicants. After that a newcomer replaces the one that has waited longest.
 
+The operator can decide before an applicant asks. `expect` writes down an address with a name, an IPv4 address and rights.
+Nothing is signed then, because a config lists keys, but the IPv4 address and the MAC are kept from everybody else. The first key
+that hashes to that address is a member at once. People who are expected count toward the 1024 members. `set_ignored` is the
+opposite: that applicant is told ACCESS_DENIED, also by an open network, and no newcomer pushes it out of the list. Letting
+it in clears that.
+
+The controller notes when a member last sent NET_HELLO or NET_GET, and from which endpoint if that was not through a heart. This
+stays in memory until the network is saved for another reason.
+
 A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
 forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
 counts on is never given out by itself, or the next stranger would become the router.
@@ -349,6 +359,8 @@ ranges are 0-65535.
 
 The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
 40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
+
+A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
 The largest signed config is 153,066 bytes, in 150 chunks: 110 + 63 (network name) + 256 * 47 (rules)
 + 1024 * (70 + 63) (members) + 128 * 34 (routes) + 253 (domain) + 4 * 16 (name servers). An empty one is 110 bytes.
@@ -508,7 +520,12 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     Hosted.set_dns(mut h, move dns: Option<Dns>, by, wall); Hosted.set_broadcast(mut h, on: bool, by, wall)
     Hosted.set_name(mut h, name: str, by, wall); Hosted.set_mtu(mut h, mtu: u16, by, wall)
     Hosted.remove_applicant(mut h, who: Addr, by, wall)                     // no new revision for one who was not a member
+    Hosted.set_ignored(mut h, who: Addr, on: bool, by, wall)                // no new revision unless it was a member
     pub fn Hosted.set_open(mut h, open: bool)                               // members do not see it: no new revision
+    pub fn Hosted.expect(mut h, move e: Expected) fails { HostError }       // nor this. Adds one or changes it
+    pub fn Hosted.unexpect(mut h, who: Addr) -> bool
+    pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
+    pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
 
 ### core/rules.blood and core/l2.blood, `namespace vein.l2`
 
@@ -550,7 +567,10 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   node learns nothing.
 - `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
-  saved before members hear of it, and taken back if it cannot be saved.
+  saved before members hear of it, and taken back if it cannot be saved. There are two tokens. `api.blood` lists what the one for
+  the controller opens, and everything else is closed to it.
+- `gate.blood` is the second listener of the local API, for `apiListen` in `vein.conf`. It checks the address of the other side
+  before it reads anything, and tries again every 5 seconds while it cannot listen.
 - `page.blood` serves the control page, which is written in `node/page/`. `tools/page.sh` puts those files into
   `page_files.blood`, and `tools/test.sh` checks that they are the same. `vein ui` (`browser.blood`) opens the page with the
   token behind the `#` of the address, where no request carries it. The page moves it to `sessionStorage`, takes it out of
@@ -562,7 +582,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   finds the machine's own subnets, gateways and name servers, which no network gets.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client, a DNS server or a program it
-  started. (It does wait for the disk when a network changes.) The local API is in PARITY.md section 3. It
+  started. (It does wait for the disk when a network changes.) The local API is in API.md and PARITY.md section 3. It
   has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token
   makes room. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `fitter.blood` is the second thread. It makes, sets up and removes interfaces, one job after the other, because that

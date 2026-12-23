@@ -24,6 +24,7 @@ seen_revision() { json "$1" "[n['netconfRevision'] for n in j if n['nwid'] == '$
 up_to_date() { [ "$(revision)" = "$(seen_revision "$1")" ]; }
 mode() { stat -c %a "$1"; }
 token() { cat "$STATE/$1/authtoken.secret"; }
+controller_token() { cat "$STATE/$1/controllertoken.secret"; }
 # Ask the API of NAME, without and with its token. They print the body, a space and the status.
 plain() { local n=$1 p=$2; shift 2; in_ns "$n" curl -s -m 10 -w ' %{http_code}' "$@" "http://127.0.0.1:$(cat "$STATE/$n/port")$p"; } # NAME PATH [curl arguments]
 api() { local n=$1 m=$2 p=$3; shift 3; plain "$n" "$p" -X "$m" -H "X-Vein-Auth: $(token "$n")" "$@"; } # NAME METHOD PATH [curl arguments]
@@ -82,7 +83,7 @@ check "a port in use" same "$? $(grep -c 'UDP port 9797: cannot bind: Address al
 background squat heart python3 -c 'import socket, time; s = socket.create_server(("127.0.0.1", 9798)); time.sleep(60)'
 wait_for 3 listening heart 9798; ip netns exec "$(ns heart)" "$VEIN" --dir "$STATE/ctl2" up --port 9798 >"$STATE/out" 2>&1
 check "a TCP port in use" same "$? $(grep -c 'TCP port 9798 on 127.0.0.1: Address already in use' "$STATE/out")" "1 1"
-check "the token is private" same "$(mode "$STATE/ctl/authtoken.secret")" 600
+check "the tokens are private" same "$(mode "$STATE/ctl/authtoken.secret") $(mode "$STATE/ctl/controllertoken.secret")" "600 600"
 expect "a bad subnet" 1 "write the subnet as" ctl net new n 10.1.0.0/33
 expect "an unusable subnet" 1 "not in a range" ctl net new n 0.0.0.0/8
 expect "a name with control characters" 1 "no control characters" ctl net new "$(printf 'a\033[31m')" 10.1.0.0/24
@@ -141,6 +142,31 @@ expect "networks says so" 0 "waiting for authorization" alice networks
 vein_in ctl net allow lab "$(address_of alice)" >/dev/null
 check "and comes back with its address" wait_for 5 in_ns alice ip -4 addr show dev vein0 to 10.77.0.1 up
 
+echo "--- Let in before asking, and turned away"
+EARLY=$(vein_in ctl net new early 10.79.0.0/24)
+of_early() { json ctl "[n['$1'] for n in j if n['name'] == 'early'][0]" net list; } # FIELD
+expect "let bob in before he asks" 0 ok ctl net expect early "$(address_of bob)" bobby
+expect "he is expected" 0 expected ctl net members early
+vein_in bob join "$EARLY" >/dev/null
+check "he is in as soon as he asks" wait_for 10 eval '[ "$(ip4 bob vein2)" = 10.79.0.1 ]'
+check "with the name he got, and he was seen" sh -c "ip netns exec '$(ns ctl)' '$VEIN' --dir '$STATE/ctl' net members early | grep 'bobby .* yes .* now'"
+vein_in alice join "$EARLY" >/dev/null
+check "alice has to wait" wait_for 10 says "waiting for authorization" vein_in alice networks
+check "and is counted" same "$(of_early waitingMembers)" 1
+expect "ignore her" 0 ok ctl net ignore early "$(address_of alice)"
+check "she is told so" wait_for 5 says denied vein_in alice networks
+check "and is not counted any more" same "$(of_early waitingMembers)" 0
+expect "allow takes that back" 0 ok ctl net allow early "$(address_of alice)"
+check "and she is in" wait_for 15 eval '[ "$(ip4 alice vein2)" = 10.79.0.2 ]'
+before=$(of_early revision)
+expect "write down what it is for" 0 ok ctl net about early "for the lab"
+check "that is for the controller only" same "$(of_early description) $(of_early revision)" "for the lab $before"
+vein_in alice leave "$EARLY" >/dev/null; vein_in bob leave "$EARLY" >/dev/null
+check "delete it" says ' 200' api ctl DELETE "/controller/network/$EARLY"
+AGAIN=$(vein_in ctl net new early 10.79.0.0/24)
+check "the next network has another ID" no [ "$AGAIN" = "$EARLY" ]
+check "delete that one too" says ' 200' api ctl DELETE "/controller/network/$AGAIN"
+
 echo "--- Many changes"
 BOB=$(address_of bob); cp "$STATE/ctl/hosted/$NET.json" "$STATE/old.json"
 # A change per call, more than one a second.
@@ -192,6 +218,16 @@ check "a body that is not JSON" says ' 400' api ctl POST "/network/$NET" -d nons
 check "a setting nobody knows" says 'allowAll' api ctl POST "/network/$NET" -d '{"allowAll":true}'
 check "a path nobody knows" says ' 404' api ctl GET /nothing
 check "no token" says ' 401' plain ctl /status
+check "the token of the controller" says '"access":"controller"' plain ctl /status -H "X-Vein-Auth: $(controller_token ctl)"
+check "also as Bearer" says '"apiVersion":1' plain ctl /controller -H "Authorization: Bearer $(controller_token ctl)"
+check "it does not join networks" says ' 403' plain ctl "/network/$NET" -X POST -H "X-Vein-Auth: $(controller_token ctl)"
+check "nor sees arteries" says ' 403' plain ctl /artery -H "X-Vein-Auth: $(controller_token ctl)"
+check "two tokens that differ" says ' 400' api ctl GET /status -H "Authorization: Bearer $(controller_token ctl)"
+check "PUT is POST" says '"description":"by PUT"' api ctl PUT "/controller/network/$NET" -d '{"description":"by PUT"}'
+check "an MTU nobody can have" says 'the MTU has to be' api ctl POST "/controller/network/$NET" -d '{"mtu":1000}'
+check "a member was heard, and through a heart nobody sees from where" says '"online":true,"physicalAddress":""' api ctl GET "/controller/network/$NET/member/$(address_of alice)"
+check "one peer" says "\"address\":\"$(address_of alice)\"" api ctl GET "/peer/$(address_of alice)"
+check "a peer nobody knows" says ' 404' api ctl GET "/peer/0000000000000000"
 check "a web page elsewhere" says ' 403' api ctl GET /status -H 'Origin: http://evil.example'
 check "a name that was made to point here" says ' 403' api ctl GET /status -H 'Host: evil.example:9797'
 head -c 300000 /dev/zero | tr '\0' x >"$STATE/long"
@@ -362,9 +398,12 @@ stop bob; node bob --heart "$HEART"; wait_for 5 vein_in bob status
 check "and it stays gone" same "$(json bob "len(j)" arteries)" 0
 mkdir -p "$STATE/ctl/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/ctl/arteries.d/"; vein_in ctl graft "$ARTERY" >/dev/null
 check "the node the artery starts from is a heart now" same "$(json ctl "j['isHeart']" status)" True
+check "and says how to find it" says "\"arteries\":[{\"id\":\"$ARTERY\",\"seeds\":[\"$(key_of ctl)@198.51.100.2:9797\"]}]" api ctl GET /controller
 expect "ask it for the artery" 0 "grafted to $ARTERY" bob graft "$ARTERY" "$(key_of ctl)@198.51.100.2:9797"
 has_artery() { vein_in "$1" arteries | grep -q "$ARTERY  ok" && cmp "$STATE/$ARTERY.artery" "$STATE/$1/arteries.d/$ARTERY.artery"; }
 check "it comes, and is kept" wait_for 10 has_artery bob
+# The controller is a heart of his now, so he talks to it directly. He asks it for news every minute.
+check "the controller sees where he is" wait_for 75 says '"physicalAddress":"198.51.100.11:' api ctl GET "/controller/network/$NET/member/$BOB"
 stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 artery.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
 wait_for 5 vein_in solo status; vein_in solo graft "$ARTERY" "$(key_of ctl)@artery.lab:9797" >/dev/null
 check "a node without hearts gets it from a seed with a name" wait_for 10 has_artery solo

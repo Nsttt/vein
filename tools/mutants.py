@@ -174,7 +174,7 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        '')
 mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
-       ' { return }\n    if n.hosted[h].revision == revision')
+       ' { return }\n    n.hosted[h].note_seen(who')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
        'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
        'if !follows(')

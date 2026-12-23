@@ -99,7 +99,7 @@ DELETE answers `{"result": true}`.
 | `apiVersion` | 1 |
 | `address` | of this node |
 | `clock` | the time here |
-| `arteries` | how a new machine finds this network: a list of `{"id": ID, "seeds": ["KEY@HOST:PORT", ...]}`, one for each artery this node is grafted to. `vein graft ID SEED` uses it |
+| `arteries` | how a new machine finds this network: a list of `{"id": ID, "seeds": ["KEY@HOST:PORT", ...]}`, one for each artery this node holds. `vein graft ID SEED` uses it |
 
 ### A network
 
@@ -110,14 +110,14 @@ DELETE answers `{"result": true}`.
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
 | `subnet` | text | only new | `10.77.0.0/24`. Needed to make a network, and fixed from then on |
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
-| `mtu` | number | yes | of every member's interface |
+| `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is not in it |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change |
-| `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | |
+| `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
 `creationTime` together, or in `description`.
@@ -140,7 +140,7 @@ The ID of a network that was deleted is not given out again soon, but it can be.
 | `creationTime` | time | | when it first asked |
 | `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
 | `online` | bool | | heard from in the last three minutes |
-| `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart |
+| `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
 
 A machine that asks to join a private network shows up with `authorized` false. To let it in:
 
@@ -149,7 +149,7 @@ curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://12
 ```
 
 To let a machine in before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
-its keys, so nobody else can come in its place.
+its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`.
 
 `"authorized": false` puts a member out, and it keeps its name and address for when you let it back. DELETE forgets it. In a
 private network it can then ask again, and in one that is open it comes straight back.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# vein.conf: a port, a broken file, and an interface that must not carry our packets.
+# vein.conf: a port, a broken file, an interface that must not carry our packets, and the API for other machines.
 LAB=${LAB:-conf}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12
@@ -36,4 +36,26 @@ conf alice '{"port": 7000}'
 node alice --heart "$HEART" --port 7001
 wait_for 5 vein_in alice status
 check "what is typed wins over the file" says alice '.port == 7001'
+
+restart() { kill "$PID_alice"; wait "$PID_alice" 2>/dev/null; conf alice "$1"; node alice --heart "$HEART"; wait_for 5 vein_in alice status; } # JSON
+# Asks the API of alice from another machine, with her token for the controller. Prints the body, a space and the status.
+ask() { local n=$1 u=$2; shift 2; in_ns "$n" curl -s -m 5 -w ' %{http_code}' -H "X-Vein-Auth: $(cat "$STATE/alice/controllertoken.secret")" "$@" "http://$u"; } # NAME ADDRESS/PATH [curl arguments]
+gets() { local want=$1; shift; ask "$@" >"$STATE/got"; grep -qF -- "$want" "$STATE/got" || { cat "$STATE/got"; false; }; } # TEXT NAME ADDRESS/PATH [curl arguments]
+restart '{"port": 7000, "apiListen": "172.17.0.1:7100", "allowManagementFrom": ["172.17.0.2"]}'
+check "another machine uses the API" gets '"access":"controller"' bob 172.17.0.1:7100/status
+check "under any name" gets ' 200' bob 172.17.0.1:7100/controller -H 'Host: vein.example'
+check "a machine that is not listed does not, not even this one" wait_for 5 gets ' 403' alice 172.17.0.1:7100/status
+check "the token is needed" eval '[ "$(in_ns bob curl -s -m 5 -o /dev/null -w "%{http_code}" -H "X-Vein-Auth: wrong" http://172.17.0.1:7100/status)" = 401 ]'
+check "no web page may ask" gets ' 403' bob 172.17.0.1:7100/status -H 'Origin: http://172.17.0.1:7100'
+check "the page is not there" gets ' 403' bob 172.17.0.1:7100/
+check "the other port stays closed" fails gets ' 200' bob 172.17.0.1:7000/status
+check "there is nothing to report" wait_for 5 says alice '.problems == []'
+restart '{"port": 7000, "apiListen": "172.17.0.9:7100", "allowManagementFrom": ["172.17.0.0/24"]}'
+check "an address that is not there is a problem to report" wait_for 5 says alice '.problems | length == 1 and (.[0] | contains("172.17.0.9:7100"))'
+in_ns alice ip addr add 172.17.0.9/24 dev docker0
+check "it listens once the address comes" wait_for 10 gets ' 200' bob 172.17.0.9:7100/status
+check "and all is well" wait_for 3 says alice '.problems == []'
+restart '{"port": 7000, "apiListen": "172.17.0.1:7100"}'
+check "one of the two settings alone is a mistake" wait_for 5 says alice '.port == 9797 and (.problems[0] | contains("allowManagementFrom"))'
+check "and opens nothing" fails gets ' 200' bob 172.17.0.1:7100/status
 complete
