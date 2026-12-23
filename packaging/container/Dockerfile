@@ -3,7 +3,7 @@
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping && rm -rf /var/lib/apt/lists/* \
   && useradd --system --uid 9798 --home-dir /var/lib/vein-console --shell /usr/sbin/nologin vein-console \
-  && install -d -m 700 /var/lib/vein && install -d -m 700 -o 9798 -g 9798 /var/lib/vein-console
+  && install -d -m 700 /var/lib/vein && install -d -m 700 -o 9798 -g 9798 /var/lib/vein-console && install -d /ui
 ARG TARGETARCH
 COPY vein-$TARGETARCH /usr/bin/vein
 COPY entrypoint.sh /usr/bin/vein-entrypoint

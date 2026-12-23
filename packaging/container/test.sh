@@ -62,14 +62,15 @@ check "nor another token than the small one" '[ "$(in_console ls -A /run/vein)" 
 check "it does not see the processes of the node" '[ "$(in_console sh -c "cat /proc/[0-9]*/comm" | grep -c "^vein$")" = 1 ]'
 
 echo "== a network"
-heart=$(in_node sh -c 'cd /tmp && vein artery init node:9797 >/dev/null && vein artery sign artery.json >/dev/null && mkdir -p /var/lib/vein/arteries.d && mv ./*.artery /var/lib/vein/arteries.d/ && rm artery.json
-  vein graft $(vein id | sed -n "s/^address *//p") >/dev/null; vein id' 2>"$work/heart")
-id=$(sed -n 's/^address *//p' <<<"$heart") key=$(sed -n 's/^key *//p' <<<"$heart")
-check "the node becomes a heart" '[ -n "$key" ] && wait_for 10 "in_node vein arteries | grep -q $id" || cat "$work/heart"'
-check "the console makes a network" 'ask POST /api/controller/network -d "{\"name\":\"home\",\"subnet\":\"10.77.0.0/24\"}" && says "\"name\":\"home\""'
+check "without a heart there is no invite, and the page can make a network all the same" 'ask POST /api/controller/network -d "{\"name\":\"home\",\"subnet\":\"10.77.0.0/24\"}" && says "\"name\":\"home\"" && says "\"invite\":\"\""'
 net=$(sed -n 's/.*"nwid":"\([^"]*\)".*/\1/p' "$work/said")
-check "another container joins through the heart" 'docker run -d --name $name-member --network ${name}_default --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 $name &&
-  wait_for 10 "member vein status" && member vein graft "$id" "$key@node:9797" && wait_for 15 "member vein status | grep -q ONLINE" && member vein join "$net"'
+check "an address that is none stops the node, and says why" '! compose run --rm -T --no-deps -e VEIN_HEART="not an address" node 2>"$work/said" && says "VEIN_HEART takes the public address"'
+export VEIN_HEART=node
+check "VEIN_HEART makes it one" 'compose up -d && wait_for 15 "ask GET /api/controller/network && grep -q vein1/ $work/said" && compose logs --no-color node | grep -q "at node:9797"'
+invite=$(sed -n 's/.*"invite":"\([^"]*\)".*/\1/p' "$work/said") id=$(in_node vein id | sed -n 's/^address *//p')
+check "the key of the artery is in the volume, for root only" '[ "$(in_node stat -c "%a %u" /var/lib/vein/artery.json)" = "600 0" ] && in_node vein arteries | grep -q $id'
+check "another container joins with the invite and nothing else" 'docker run -d --name $name-member --network ${name}_default --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 $name &&
+  wait_for 10 "member vein status" && member vein join "$invite" && wait_for 15 "member vein status | grep -q ONLINE"'
 check "the node joins its own network" 'in_node vein join "$net"'
 members=/api/controller/network/$net/member
 other=$(member vein id | sed -n 's/^address *//p')
@@ -87,6 +88,21 @@ check "everything restarts" 'compose restart -t 5 && wait_for 15 "login \"$secre
 check "the network is still there, and its members" 'ask GET /api/controller/network && says "$net" && ask GET $members && says "$other" && '"$pings"
 check "containers can be made anew" 'compose down -t 5 && VEIN_CONSOLE_HOSTS=other.example compose up -d && wait_for 15 "login \"$secret\"" && ask GET /api/controller/network && says "$net" && wait_for 15 "ask GET $members/$other"'
 check "without another password, and with the names from the first time" '[ -z "$(password compose logs --no-color console)" ] && [ "$(get -H "Host: vein.example.com" "http://127.0.0.1:$at/console/")" = 200 ]'
+
+check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "making an artery" && in_node rm /var/lib/vein/artery.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
+
+echo "== the page over the Vein network"
+from_member() { docker exec $name-member bash -c "exec 3<>/dev/tcp/$near/9798; printf 'GET /console/ HTTP/1.1\\r\\nHost: $near:9798\\r\\n\\r\\n' >&3; head -n 1 <&3"; }
+check "not before console.conf names the address" 'wait_for 15 "from_member | grep -q 403"'
+check "then a member can open it" 'in_console cat /var/lib/vein-console/console.conf | sed "s/\"hosts\": \[/&\"$near\", /" >"$work/conf" && grep -q "$near" "$work/conf" &&
+  compose run --rm -T --no-deps --entrypoint sh console -c "cat >/var/lib/vein-console/console.conf" <"$work/conf" && compose restart -t 5 console && wait_for 15 "from_member | grep -q 200"'
+
+echo "== a page of your own"
+mkdir -p "$work/ui"; cp "$here"/../../examples/ui/* "$work/ui/"; chmod -R go+rX "$work" "$work/ui"
+check "VEIN_UI is all it takes, and the settings stay" 'VEIN_UI=$work/ui compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 200 ] && says app.js && [ "$(get "http://localhost:$at/app.js")" = 200 ] && ask GET /api/controller/network && says "$net"'
+check "ours is still at /console/, and nobody writes into yours" 'ask GET /console/ && says "data-mode=\"console\"" && ! in_console touch /ui/x'
+check "a directory without a page is said, and changes nothing" 'mkdir -p $work/empty && touch $work/empty/x && VEIN_UI=$work/empty compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ] && compose logs --no-color console | grep -q "no index.html"'
+check "without it, ours is at the start again" 'compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ]'
 
 echo "== a console alone, and a node elsewhere"
 docker network create $name-far >/dev/null
