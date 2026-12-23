@@ -57,6 +57,7 @@ static class Checks {
                 Same("wait", Words.LookOf(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Refused", ""))), Look.Wait);
                 Same("tip", Words.Tip(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Refused", ""))), "Vein: Connected\nRefused");
                 foreach (var s in new[] { "new", "offline", "off", "denied", "something later" }) Same(s, Words.LookOf(View.Read("{\"state\":\"" + s + "\"}")), Look.Off);
+                Same("once", Words.Tip(View.Read("{\"state\":\"off\",\"line\":\"Vein is not running\"}")), "Vein is not running");
                 var trouble = On(); trouble.Problems.Add("The clock is wrong.");
                 Same("problem", Words.LookOf(trouble) + Words.Tip(trouble), "WaitVein: Connected\nThere is a problem");
                 Same("problem in menu", Words.Menu(trouble, false, new Deeds())[1].Text, "The clock is wrong.");
@@ -86,7 +87,7 @@ static class Checks {
                 Same("args", o.Text, string.Join("\u0001", all.Skip(1)).Replace("\r", "\u0002").Replace("\n", "\u0003"));
                 Same("invite", Words.Invite("  --help\n") + Words.Invite(" vein1/a "), " --helpvein1/a");
             });
-            Console.WriteLine(done + " passed");
+            Console.WriteLine("checks: " + done + " passed");
             return 0;
         } catch (Exception e) { Console.WriteLine("fail  " + e); return 1; }
     }

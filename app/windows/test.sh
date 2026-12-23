@@ -19,8 +19,14 @@ part() { # NAME [OPTION OF DOCKER]...
   docker run --rm --name "vein-app-test-$name-$$" -v "$work/bin:/bin-app:ro" -v "$here/test:/test:ro" -v "$shots:/shots" "$@" vein-app-wine /test/inside.sh "$name" >"$work/out/$name" 2>&1 || code=$?
   echo $code >"$work/out/$name.code"
 }
-parts="checks use trouble light dark large"
-part checks & part use & part trouble & part light & part dark & part large &
+scripts() {
+  local code=0
+  docker run --rm --name "vein-app-test-scripts-$$" -e NO_COLOR=1 -v "$here/test:/test:ro" -v "$here/../../packaging/windows:/packaging:ro" \
+    "$(sed -n 's/^sdk=//p' "$here/build.sh")" pwsh -NoProfile /test/Scripts.ps1 /packaging >"$work/out/scripts" 2>&1 || code=$?
+  echo $code >"$work/out/scripts.code"
+}
+parts="scripts checks use trouble light dark large"
+scripts & part checks & part use & part trouble & part light & part dark & part large &
 # Without these rights even root cannot open what is closed to it. The node makes a real interface, in the network of the container.
 [ -z "${WINDOWS_VEIN:-}" ] || { parts="$parts real"; part real --cap-drop DAC_OVERRIDE --cap-drop DAC_READ_SEARCH --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 & }
 wait

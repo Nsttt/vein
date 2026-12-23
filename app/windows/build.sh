@@ -8,6 +8,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 to=${1:?say where to put it: build.sh DIR}; mkdir -p "$to"; to=$(cd "$to" && pwd)
+# test.sh takes the same image, for its PowerShell.
 sdk=mcr.microsoft.com/dotnet/sdk:10.0@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
 refs=microsoft.netframework.referenceassemblies.net48 refs_version=1.0.3
 refs_sum=8a7e348538e7eb91351696911689f49e3d4f63f8bab517432bbe159b8b1104a2
