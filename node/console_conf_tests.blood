@@ -58,6 +58,12 @@ test "read_site knows names, both kinds of address, and ports" {
     assert read_site(long) is .None
 }
 
+test "a path may be longer than a line of the log" {
+    let long = "/srv"
+    for _i in 0..40 { long.push("/directory") }
+    assert read_console_conf("{ \"ui\": \"$long\" }")?.ui == .Some(long)
+}
+
 test "load_console_conf finds files beside itself" {
     provide { std.sys.MemFs } {
         assert load_console_conf("/c")?.token is .None

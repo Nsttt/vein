@@ -326,6 +326,48 @@ async function main() {
     for (const s of lazy) s.destroy();
   });
 
+  await check("HTTPS of the console's own, with a certificate that says its names", async () => {
+    const securePort = await freePort();
+    const own = consoleDir("console-tls", { listen: [`127.0.0.1:${securePort}`], hosts: ["vein.example.com"], https: "self-signed" });
+    users(own, "ann password\n", "add", "ann");
+    let c = await startConsole(own);
+    const pem = readFileSync(join(own, "self-signed.pem"), "utf8"), cert = new X509Certificate(pem);
+    if (process.platform !== "win32") assert.equal(statSync(join(own, "self-signed-key.pem")).mode & 0o777, 0o600);
+    assert(c.log.includes(cert.fingerprint256.toLowerCase()) && !cert.ca && cert.verify(cert.publicKey));
+    assert.equal(cert.subjectAltName, "DNS:localhost, IP Address:127.0.0.1, IP Address:0:0:0:0:0:0:0:1, DNS:vein.example.com");
+    assert(Math.abs(new Date(cert.validTo) - Date.now() - 365 * 86400e3) < 60e3);
+    // Node.js checks the certificate and the name, as a browser does that trusts it.
+    for (const [host, servername] of [["localhost", "localhost"], ["vein.example.com", "vein.example.com"]]) {
+      const b = new Browser(securePort, { host: `${host}:${securePort}`, origin: `https://${host}:${securePort}`, secure: { ca: pem, servername, rejectUnauthorized: true } });
+      assert.match((await b.login("ann", "ann password")).headers["set-cookie"], /^__Host-vein-console=[0-9a-f]{64}; .*; Secure$/);
+      assert.equal((await b.get("/api/status")).status, 200);
+      assert.equal((await b.get("/console/page.js")).text, readFileSync(join(import.meta.dirname, "../node/page/page.js"), "utf8"));
+      assert.equal((await b.post("/api/controller/network", `{"x":"${"y".repeat(200000)}"}`)).status, 400);
+      assert.equal((await b.post("/api/controller/network", "{}", { Origin: `http://${host}:${securePort}` })).status, 403);
+    }
+    assert.match(parse(await raw(securePort, `GET / HTTP/1.1\r\nHost: localhost\r\n\r\n`)).text, /https:/);
+    for (let i = 0; i < 100; i++) await raw(securePort, Buffer.from([22, 3, i % 5, 0, 60, ...Array.from({ length: 60 }, () => Math.floor(Math.random() * 256))])).catch(() => {});
+    // Connections that never finish the handshake keep nobody out.
+    const idle = Array.from({ length: 100 }, (_, i) => { const s = connect(securePort, "127.0.0.1", () => { if (i % 2) s.write(Buffer.from([22, 3, 1])); }); return s.on("error", () => {}); });
+    await sleep(100);
+    const b = new Browser(securePort, { secure: {}, origin: `https://127.0.0.1:${securePort}` });
+    assert.equal((await b.login("ann", "ann password")).status, 200);
+    for (const s of idle) s.destroy();
+    await stop(c);
+    c = await startConsole(own);
+    assert.equal(readFileSync(join(own, "self-signed.pem"), "utf8"), pem, "the certificate stays the same after a restart");
+    await stop(c);
+
+    // The same files, as if somebody had brought them.
+    const given = consoleDir("console-files", { listen: [`127.0.0.1:${securePort}`], https: { certificate: join(own, "self-signed.pem"), key: join(own, "self-signed-key.pem") } });
+    c = await startConsole(given);
+    assert.equal((await new Browser(securePort, { secure: { ca: pem, servername: "localhost", rejectUnauthorized: true } }).get("/console/")).status, 200);
+    await stop(c);
+    const wrong = consoleDir("console-wrong", { listen: [`127.0.0.1:${securePort}`], https: { certificate: join(own, "self-signed.pem"), key: "none.pem" } });
+    const r = spawnSync(VEIN, ["--console-dir", wrong, "console"], { encoding: "utf8", timeout: 5000 });
+    assert(r.status === 1 && r.stderr.includes("https: ") && r.stderr.includes("none.pem"), r.stderr);
+  });
+
   await check("guessing gets slow, and tells nothing", async () => {
     for (const name of ["vic", "nobody"]) {
       const all = await Promise.all(Array.from({ length: 12 }, () => stranger.login(name, "guess")));

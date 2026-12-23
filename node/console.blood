@@ -30,6 +30,10 @@ priv const PROBE_TIME: u64 = 3 * vein.SECOND
 priv const NODE_ANSWER_MOST: u64 = 16_777_216
 /// How often to try to listen on an address that this machine does not have yet.
 priv const LISTEN_AGAIN: u64 = 5 * vein.SECOND
+/// How often to look whether the certificate is a new one, or has to be.
+priv const RENEW_EVERY: u64 = 6 * 3600 * vein.SECOND
+/// What is encrypted at one time.
+priv const SEAL_MOST: u64 = 65_536
 /// Connections taken from one listener before anything else gets a turn.
 priv const ARRIVALS: u64 = 32
 
@@ -78,6 +82,12 @@ priv linear struct Guest {
     from: str
     stage: GuestStage
     watch: Watch
+    /// For HTTPS: a handshake or then a session, and what goes over the wire. Neither for plain HTTP.
+    shake: Vec<tls.ServerHandshake>
+    session: Vec<tls.Session>
+    wire_in: std.bytes.Bytes
+    wire_out: std.bytes.Bytes
+    wire_sent: u64
     inbox: std.bytes.Bytes
     searched: u64
     head: Option<RequestHead>
@@ -106,6 +116,8 @@ priv linear struct Listener {
 /// All connections.
 priv linear struct Hall {
     guests: Vec<Guest>
+    /// One if the console does its own HTTPS.
+    tls: Vec<tls.TlsServer>
     listeners: Vec<Listener>
     jobs: std.sync.Sink<HashJob>
     /// Jobs that have no answer yet.
@@ -127,7 +139,6 @@ pub fn run_console(dir: str, node_dir: str) -> u8 needs { Native } {
 priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateError, std.sys.IoError, std.os.Errno } {
     open_console_dir(dir)?
     let f = Front.open(dir, node_dir, std.sys.Env.var("CREDENTIALS_DIRECTORY") ?? "")?
-    if f.conf.https is .SelfSigned | .Files { .. } { fail StateError { message: "${std.path.join(dir, "console.conf")}: https: this console has no HTTPS of its own: put a web server in front and use \"proxy\"" } }
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
@@ -143,7 +154,7 @@ priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateErr
         let one = fork { hash_loop(jobs, done, bell) }
         let two = fork { hash_loop(jobs, done, bell) }
         let hall = Hall {
-            guests: Vec.new_linear<Guest>(), listeners: Vec.new_linear<Listener>(), jobs: jobs.sink(), hashing: 0, last_id: 0,
+            guests: Vec.new_linear<Guest>(), tls: Vec.new_linear<tls.TlsServer>(), listeners: Vec.new_linear<Listener>(), jobs: jobs.sink(), hashing: 0, last_id: 0,
             room: std.num.clamp(std.os.nofile_soft_limit().saturating_sub(GUEST_SPARE_FDS), 8, GUESTS_MOST),
         }
         let ended = try { receive_all(mut f, mut hall, done, signals, mut poll)? }
@@ -157,6 +168,19 @@ priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateErr
     std.sync.Channel.release(move done)
     tell_news(mut f)
     if ended is .Err(e) { fail e }
+}
+
+priv fn close_tls(move old: Vec<tls.TlsServer>) { Vec.drain_with(move old) { move s => tls.TlsServer.close(move s) } }
+
+/// Reads or makes the certificate, and puts it in the place of the one that is there. Connections that are open keep
+/// theirs.
+priv fn renew_tls(mut at: Vec<tls.TlsServer>, c: ConsoleConf, dir: str) needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError } {
+    let fresh = open_tls(c, dir)?
+    if move fresh is .Some(s) {
+        let list = Vec.new_linear<tls.TlsServer>()
+        list.push_linear(move s)
+        close_tls(std.mem.replace(mut at, move list))
+    }
 }
 
 /// Hashes passwords until `jobs` is closed and empty.
@@ -180,6 +204,8 @@ priv fn tell_news(mut f: Front) needs { std.sys.Stdio, std.sys.Clock } {
 /// Does everything there is to do, until something asks the console to stop.
 priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDone>, signals: std.sys.SignalWatcher, mut poll: std.sys.Poller)
     needs { Native } fails { StateError } {
+    renew_tls(mut hall.tls, f.conf, f.dir)?
+    if f.conf.https is .SelfSigned { log("the certificate is our own, so a browser warns the first time. Its SHA-256 is ${own_mark(f.dir)}") }
     for at in f.conf.listen { hall.listeners.push_linear(Listener { at, fd: Vec.new_linear<std.os.Fd>(), trouble: "", deaf_until: 0 }) }
     open_listeners(mut hall, mut poll, scheme_of(f.conf.https), true)?
     if !f.has_users() { log("there are no users yet, so nobody can log in: run vein console user add NAME") }
@@ -188,12 +214,17 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
     let tick: u64 = if std.os.target() is .Windows { vein.SECOND / 4 } else { vein.SECOND }
     let next_tick: u64 = 0
     let next_listen = std.sys.Clock.now() + LISTEN_AGAIN
+    let next_renewal = std.sys.Clock.now() + RENEW_EVERY
     while true {
         let now = std.sys.Clock.now()
         if now >= next_tick {
             next_tick = now + tick
             if std.os.target() is .Windows && (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) { log("stopping"); return }
             if now >= next_listen { next_listen = now + LISTEN_AGAIN; open_listeners(mut hall, mut poll, scheme_of(f.conf.https), false)? }
+            if now >= next_renewal {
+                next_renewal = now + RENEW_EVERY
+                renew_tls(mut hall.tls, f.conf, f.dir) catch { StateError { message } => log("$message: going on with the certificate from before") }
+            }
             listen_again(mut hall, mut poll, now)
             drop_late(mut f, mut hall, mut poll, now)
             f.tick(now)
@@ -288,15 +319,25 @@ priv fn seat(mut hall: Hall, move fd: std.os.Fd, mut poll: std.sys.Poller, now: 
         let .Some(v) = least_welcome(hall.guests) else {
             let busy = std.bytes.Bytes.new()
             put_reply(mut busy, sorry(503, "the console is busy: try again"))
-            let _ = try std.sys.Net.send_from(fd, busy, 0)
+            if hall.tls.len_linear() == 0 { let _ = try std.sys.Net.send_from(fd, busy, 0) }
             std.sys.Net.close_quiet(move fd)
             return
         }
         drop_guest(mut hall, v, mut poll)
     }
     hall.last_id += 1
+    let shake = Vec.new_linear<tls.ServerHandshake>()
+    if hall.tls.len_linear() > 0 {
+        let seed: [u8; 32] = [0; 32]
+        let draw = std.sys.Random.bytes(32) catch { _ => { std.sys.Net.close_quiet(move fd); Vec.drain_with(move shake) { move h => let _ = h.abort() }; return } }
+        for i in 0..32u64 { seed[i] = draw[i] }
+        shake.push_linear(hall.tls[0].handshake(seed))
+        std.mem.volatile_zero_slice(mut seed)
+        std.mem.volatile_zero_slice(mut draw)
+    }
     let g = Guest {
-        id: hall.last_id, fd: move fd, home: home_of(far.ip), from: ip_text(far.ip), stage: .Asking, watch: .Nothing, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
+        id: hall.last_id, fd: move fd, home: home_of(far.ip), from: ip_text(far.ip), stage: .Asking, watch: .Nothing, shake: move shake, session: Vec.new_linear<tls.Session>(),
+        wire_in: std.bytes.Bytes.new(), wire_out: std.bytes.Bytes.new(), wire_sent: 0, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
         outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, errand: .Api, call: Vec.new_linear<Call>(), until: now + HEAD_TIME,
     }
     hall.guests.push_linear(move g)
@@ -353,13 +394,16 @@ priv fn drop_guest(mut hall: Hall, i: u64, mut poll: std.sys.Poller) needs { std
 }
 
 priv fn free_guest(move g: Guest) needs { std.sys.Net } {
-    let Guest { fd, call, .. } = move g
+    let Guest { fd, call, shake, session, .. } = move g
+    Vec.drain_with(move shake) { move h => let _ = h.abort() }
+    Vec.drain_with(move session) { move s => s.abort() }
     Vec.drain_with(move call) { move c => let Call { fd, .. } = move c; std.sys.Net.close_quiet(move fd) }
     std.sys.Net.close_quiet(move fd)
 }
 
 priv fn close_hall(move hall: Hall) needs { std.sys.Net } {
-    let Hall { guests, listeners, jobs, .. } = move hall
+    let Hall { guests, tls: secrets, listeners, jobs, .. } = move hall
+    close_tls(move secrets)
     Vec.drain_with(move guests) { move g => free_guest(move g) }
     Vec.drain_with(move listeners) { move l => let Listener { fd, .. } = move l; Vec.drain_with(move fd) { move d => std.sys.Net.close_quiet(move d) } }
     std.sync.Sink.release(move jobs)
@@ -390,25 +434,68 @@ priv fn meet(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Poller, no
         .Asking => hear_guest(mut f, mut hall, i, mut poll, now)
         .Leaving => {
             let waste = std.bytes.Bytes.new()
-            if !hear(mut hall.guests[i], mut waste) { drop_guest(mut hall, i, mut poll) }
+            if !hear_raw(hall.guests[i].fd, mut waste) { drop_guest(mut hall, i, mut poll) }
         }
         .Reading => show_answer(mut hall, i, mut poll, now)
         .Hashing | .Calling => {}
     }
 }
 
-/// Appends what has arrived from `g` to `into`. False when it hung up, or as good as.
-priv fn hear(mut g: Guest, mut into: std.bytes.Bytes) -> bool needs { std.sys.Net } {
-    let got = try std.sys.Net.recv_upto(g.fd, mut into, 65_536)
+/// Appends what has arrived on `fd` to `into`. False when the other end hung up, or as good as.
+priv fn hear_raw(fd: std.os.Fd, mut into: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    let got = try std.sys.Net.recv_upto(fd, mut into, 65_536)
     match got { .Ok(count) => count > 0, .Err(e) => e.kind is .WouldBlock }
 }
+
+/// Like [[hear_raw]] for what `g` says inside its encryption, if it has one.
+priv fn hear(mut g: Guest, mut into: std.bytes.Bytes) -> bool needs { std.sys.Net } {
+    if g.shake.len_linear() == 0 && g.session.len_linear() == 0 { return hear_raw(g.fd, mut into) }
+    if !hear_raw(g.fd, mut g.wire_in) || is_plain_http(g) { return false }
+    let good = open_wire(mut g, mut into)
+    // A few kilobytes at most, for a connection that has sent nothing yet. An alert says why a handshake failed.
+    let sent = send_wire(mut g)
+    good && sent is .Done
+}
+
+/// Takes what is whole out of the encryption. False when that makes no sense, or the other end is done.
+priv fn open_wire(mut g: Guest, mut into: std.bytes.Bytes) -> bool {
+    if g.shake.len_linear() > 0 {
+        let old = g.shake.try_remove(0)
+        let .Some(h) = move old else { return false }
+        let next = try h.step(mut g.wire_in, mut g.wire_out)
+        match move next {
+            .Ok(.NeedMore { hs }) => { g.shake.push_linear(move hs); return true }
+            .Ok(.Established { session, .. }) => g.session.push_linear(move session)
+            .Err(_) => return false
+        }
+    }
+    while g.session.len_linear() > 0 {
+        let got = try g.session[0].open(mut g.wire_in, mut into, mut g.wire_out)
+        match got {
+            .Ok(.NeedMore) => return true
+            .Ok(.PeerClosed) => return !into.is_empty()
+            .Ok(_) => {}
+            .Err(_) => return false
+        }
+    }
+    false
+}
+
+/// Whether `g` speaks plain HTTP where HTTPS is due. The first byte of HTTPS is no letter.
+priv fn is_plain_http(g: Guest) -> bool { g.shake.len_linear() > 0 && !g.wire_in.is_empty() && g.wire_in.view_of()[0] >= 'A' && g.wire_in.view_of()[0] <= 'Z' }
 
 /// Reads from guest `i`, and sees to its request once that is whole.
 priv fn hear_guest(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
     let inbox = std.mem.take(mut hall.guests[i].inbox)
     let there = hear(mut hall.guests[i], mut inbox)
     hall.guests[i].inbox = move inbox
-    if !there { drop_guest(mut hall, i, mut poll); return }
+    if !there {
+        if !is_plain_http(hall.guests[i]) { drop_guest(mut hall, i, mut poll); return }
+        Vec.drain_with(std.mem.replace(mut hall.guests[i].shake, Vec.new_linear<tls.ServerHandshake>())) { move h => let _ = h.abort() }
+        hall.guests[i].wire_out.clear()
+        answer(mut hall, i, sorry_text(400, "This is HTTPS: write https:// in front of the address."), true, mut poll, now)
+        return
+    }
     if hall.guests[i].head is .None {
         let refused = try { read_guest_head(mut f, mut hall.guests[i], now)? } catch { r => { answer(mut hall, i, r, true, mut poll, now); return } }
         if !refused { return }
@@ -491,12 +578,39 @@ priv fn show_answer(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) 
 @derive(Copy, Eq)
 priv enum Said { Done, Waits, Gone }
 
+/// Sends what waits for `g`, inside its encryption if it has one.
 priv fn send_rest(mut g: Guest) -> Said needs { std.sys.Net } {
-    while g.sent < g.outbox.len() {
-        let gone = try std.sys.Net.send_from(g.fd, g.outbox, g.sent)
-        if gone is .Ok(count) && count > 0 { g.sent += count; continue }
+    if g.session.len_linear() == 0 {
+        while g.sent < g.outbox.len() {
+            let gone = try std.sys.Net.send_from(g.fd, g.outbox, g.sent)
+            if gone is .Ok(count) && count > 0 { g.sent += count; continue }
+            return if gone is .Err(e) && e.kind is .WouldBlock { .Waits } else { .Gone }
+        }
+        return .Done
+    }
+    while true {
+        let state = send_wire(mut g)
+        if !(state is .Done) { return state }
+        if g.sent >= g.outbox.len() { break }
+        let end = std.num.min(g.sent + SEAL_MOST, g.outbox.len())
+        g.wire_out.reserve(tls.sealed_len(end - g.sent) + tls.sealed_len(1))
+        if g.session[0].seal(g.outbox.view_range(g.sent, end), mut g.wire_out).is_err() { return .Gone }
+        g.sent = end
+        // So that the other end knows that nothing is missing.
+        if end == g.outbox.len() { g.session[0].close_notify_in_place(mut g.wire_out) }
+    }
+    .Done
+}
+
+/// Sends what is encrypted already.
+priv fn send_wire(mut g: Guest) -> Said needs { std.sys.Net } {
+    while g.wire_sent < g.wire_out.len() {
+        let gone = try std.sys.Net.send_from(g.fd, g.wire_out, g.wire_sent)
+        if gone is .Ok(count) && count > 0 { g.wire_sent += count; continue }
         return if gone is .Err(e) && e.kind is .WouldBlock { .Waits } else { .Gone }
     }
+    g.wire_out.clear()
+    g.wire_sent = 0
     .Done
 }
 

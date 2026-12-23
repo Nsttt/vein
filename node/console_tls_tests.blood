@@ -1,0 +1,87 @@
+namespace veind
+
+/// Noon on 23 December 2026.
+priv const SOME_DAY: std.time.Timestamp = std.time.Timestamp { ns: 1_798_027_200_000_000_000 }
+
+priv fn days_on(n: i64) -> std.time.Timestamp { std.time.Timestamp { ns: SOME_DAY.ns + n * DAY_NS } }
+
+test "our certificate is good for its names and for eleven months" {
+    provide { std.sys.Random.Live } {
+        let names: Vec<str> = ["localhost", "127.0.0.1", "[::1]", "vein.example.com"]
+        let (cert, key) = make_cert(names, SOME_DAY)?
+        assert usable_cert(cert, names, SOME_DAY) && usable_cert(cert, names, days_on(334))
+        assert !usable_cert(cert, names, days_on(336)) && !usable_cert(cert, names, days_on(-1))
+        let others: Vec<Vec<str>> = [["localhost"], ["localhost", "127.0.0.1", "[::1]"], ["localhost", "127.0.0.1", "[::1]", "vein.example.org"], ["localhost", "127.0.0.1", "[::1]", "vein.example.com", "nas"]]
+        for other in others { assert !usable_cert(cert, other, SOME_DAY) }
+        tls.TlsServer.close(tls_from(cert, key)?)
+        let (cert2, key2) = make_cert(names, SOME_DAY)?
+        assert cert != cert2 && key != key2 && cert_mark(cert).len() == 95 && cert_mark(cert) != cert_mark(cert2)
+        assert (try close_one(cert, key2)) is .Err(e) && e.message.contains("does not belong")
+    }
+}
+
+priv fn close_one(cert: [u8], key: [u8]) fails { StateError } { tls.TlsServer.close(tls_from(cert, key)?) }
+
+test "it is no authority, whoever trusts it" {
+    provide { std.sys.Random.Live } {
+        let (cert, _) = make_cert(["localhost"], SOME_DAY)?
+        let c = tls.Cert.parse(tls.cfg_chain_pem(cert)?[0])?
+        assert !c.ca && (c.key_usage is .Some(u) && u.digital_signature && !u.key_cert_sign) && (c.eku is .Some(e) && e.server_auth && !e.client_auth)
+        assert c.not_after - c.not_before == 365 * 86_400 + 3600
+    }
+}
+
+test "files that are no certificate or no key are refused, and none traps" {
+    provide { std.sys.Random.Live } {
+        let (cert, key) = make_cert(["localhost"], SOME_DAY)?
+        let none: Vec<u8> = []
+        for (a, b) in [(none.clone(), none.clone()), (cert.clone(), none.clone()), (none.clone(), key.clone()), (key.clone(), cert.clone()), (cert.clone(), cert.clone()), (std.bytes.of_str("hello"), key.clone())] {
+            assert (try close_one(a, b)).is_err()
+        }
+        for cut in 0..cert.len() / 7 { let part = cert.view_of()[..cut * 7]; let _ = try close_one(part, key); assert !usable_cert(part, ["nas"], SOME_DAY) }
+        for at in 0..cert.len() / 5 { let bent = cert.clone(); bent[at * 5] = 'A'; let _ = usable_cert(bent, ["localhost"], SOME_DAY); let _ = cert_mark(bent) }
+    }
+}
+
+test "DER has short and long lengths, and two kinds of time" {
+    assert der(4, []) == [4, 0] && der(4, [[1], [2, 3]]) == [4, 3, 1, 2, 3]
+    let much: Vec<u8> = Vec.filled(200, 7u8)
+    let more: Vec<u8> = Vec.filled(300, 7u8)
+    assert der(4, [much]).view_of()[..4].eq([4, 0x81, 200, 7]) && der(4, [more]).view_of()[..5].eq([4, 0x82, 1, 44, 7])
+    assert der_time(SOME_DAY) == der(0x17, [std.bytes.of_str("261223120000Z")])
+    assert der_time(std.time.Timestamp { ns: 2_524_608_000_000_000_000 }) == der(0x18, [std.bytes.of_str("20500101000000Z")])
+}
+
+test "the console makes its certificate once, and again when a name is new or it is damaged" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-tls")?
+        defer std.r#test.TempDir.close(move t)?
+        let c = read_console_conf("{ \"https\": \"self-signed\" }")?
+        let path = t.join("self-signed.pem")?
+        serve_once(c, t.path())?
+        let first = std.sys.Fs.read(path)?
+        serve_once(c, t.path())?
+        assert std.sys.Fs.read(path)? == first && own_mark(t.path()) == cert_mark(first)
+        assert std.sys.Fs.stat(t.join("self-signed-key.pem")?)?.mode & 0o777 == 0o600
+        let d = read_console_conf("{ \"https\": \"self-signed\", \"hosts\": [\"nas\"] }")?
+        serve_once(d, t.path())?
+        let second = std.sys.Fs.read(path)?
+        assert second != first
+        for name in ["self-signed.pem", "self-signed-key.pem"] {
+            std.sys.Fs.write(t.join(name)?, std.bytes.of_str("junk"))?
+            serve_once(d, t.path())?
+            assert std.sys.Fs.read(path)? != second
+            second = std.sys.Fs.read(path)?
+        }
+        serve_once(d, t.path())?
+        assert std.sys.Fs.read(path)? == second
+        // Files that somebody else made are never replaced.
+        let e = read_console_conf("{ \"https\": { \"certificate\": \"a\", \"key\": \"b\" } }")?
+        assert (try serve_once(e, t.path())) is .Err(w) && w.message.starts_with("https: ")
+    }
+}
+
+priv fn serve_once(c: ConsoleConf, dir: str) needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError } {
+    let s = open_tls(c, dir)?
+    if move s is .Some(server) { tls.TlsServer.close(move server) }
+}

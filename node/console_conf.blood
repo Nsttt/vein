@@ -85,7 +85,8 @@ priv fn bad_key(key: str, what: str) -> BadText { BadText { message: "$key: $wha
 priv fn conf_text(v: std.json.Value, key: str) -> str fails { BadText } {
     let .Some(text) = v.as_str() else { fail bad_key(key, "expected text in quotes") }
     if text.is_empty() { fail bad_key(key, "it is empty: leave it out instead") }
-    if shown(text) != text { fail bad_key(key, "it is too long, or has control characters") }
+    if text.len() > 4096 { fail bad_key(key, "it is too long") }
+    for i in 0..text.len() { if text.byte(i) < 32 || text.byte(i) == 127 { fail bad_key(key, "it has control characters") } }
     text
 }
 
@@ -111,7 +112,7 @@ priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
         match key {
             "listen" => c.listen = read_listen(conf_list(values[i], key, MAX_LISTEN)?)?
             "hosts" => for h in conf_list(values[i], key, MAX_HOSTS)? {
-                let .Some(site) = read_site(h) else { fail bad_key(key, "\"$h\" is not a name or an address, such as vein.example.com: leave out http:// and paths") }
+                let .Some(site) = read_site(h) else { fail bad_key(key, "\"${shown(h)}\" is not a name or an address, such as vein.example.com: leave out http:// and paths") }
                 c.hosts.push(site)
             }
             "https" => c.https = read_https(values[i])?
@@ -143,7 +144,7 @@ priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
 priv fn read_listen(texts: Vec<str>) -> Vec<vein.Endpoint> fails { BadText } {
     let out: Vec<vein.Endpoint> = []
     for t in texts {
-        let .Some(e) = parse_endpoint(t.replace("localhost:", "127.0.0.1:")) else { fail bad_key("listen", "\"$t\" is not IP:PORT, such as 127.0.0.1:9798") }
+        let .Some(e) = parse_endpoint(t.replace("localhost:", "127.0.0.1:")) else { fail bad_key("listen", "\"${shown(t)}\" is not IP:PORT, such as 127.0.0.1:9798") }
         if e.port == 0 { fail bad_key("listen", "0 is not a port") }
         if out.contains(e) { fail bad_key("listen", "\"$t\" is there twice") }
         out.push(e)
