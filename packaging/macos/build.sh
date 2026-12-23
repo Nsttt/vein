@@ -2,7 +2,7 @@
 # Makes an installer package for macOS 15 or later on Apple silicon: packaging/macos/build.sh [VERSION]
 # The result is out/vein-VERSION.pkg. It is not signed, so the Finder refuses it: install it with
 #   sudo installer -pkg out/vein-VERSION.pkg -target /
-# VEIN names a program that is built already. Without it, this builds one.
+# VEIN names a program that is built already. Without it, this builds one. The app is built here in any case, with swiftc.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -20,8 +20,16 @@ else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
 cp "$here/uninstall.sh" "$place/vein-uninstall"
 chmod 755 "$place" "$place/"*
 mkdir "$place/doc"
-install -m 644 "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$place/doc/"
+install -m 644 "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$repo/docs/APP.md" "$place/doc/"
+mkdir "$work/root/Library/LaunchAgents"
+install -m 644 "$here/vein.app.plist" "$work/root/Library/LaunchAgents/"
+chmod 755 "$work/root" "$work/root/Library" "$work/root/Library/LaunchAgents"
 
+# The app is a package of its own, whose root is the app itself. So nothing in it says who owns Applications, where administrators
+# may write, and Installer sees no bundle that it would put where it finds another copy, or skip since that is newer.
+"$repo/app/macos/build.sh" "$work/Vein.app" "$version"
+pkgbuild --quiet --root "$work/Vein.app" --scripts "$here/app-scripts" --identifier vein.app.pkg --version "$version" \
+  --ownership recommended --install-location /Applications/Vein.app "$work/vein.app.pkg"
 pkgbuild --quiet --root "$work/root" --scripts "$here/scripts" --identifier vein.pkg --version "$version" \
   --ownership recommended --install-location / "$work/vein.pkg"
 cat >"$work/distribution.xml" <<XML
@@ -32,7 +40,9 @@ cat >"$work/distribution.xml" <<XML
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
   <allowed-os-versions><os-version min="15.0"/></allowed-os-versions>
   <choices-outline><line choice="vein"/></choices-outline>
-  <choice id="vein" title="Vein"><pkg-ref id="vein.pkg"/></choice>
+  <choice id="vein" title="Vein"><pkg-ref id="vein.app.pkg"/><pkg-ref id="vein.pkg"/></choice>
+  <!-- In this order, since the script after the second one opens the app. -->
+  <pkg-ref id="vein.app.pkg" version="$version">vein.app.pkg</pkg-ref>
   <pkg-ref id="vein.pkg" version="$version">vein.pkg</pkg-ref>
 </installer-gui-script>
 XML

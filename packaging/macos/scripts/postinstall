@@ -1,5 +1,6 @@
 #!/bin/bash
 # Makes the commands known, then starts the new program now and at every boot. An older one that runs is stopped first.
+# After that comes the app. Whatever goes wrong there is said, but the node is installed all the same.
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 [ -d /usr/local/bin ] || mkdir -p -m 755 /usr/local/bin
 for name in vein vein-uninstall; do
@@ -7,4 +8,27 @@ for name in vein vein-uninstall; do
   if [ -L "/usr/local/bin/$name" ] || [ ! -e "/usr/local/bin/$name" ]; then ln -sfn "/Library/Vein/$name" "/usr/local/bin/$name"
   else echo "/usr/local/bin/$name is in the way: use /Library/Vein/$name"; fi
 done
-exec /Library/Vein/vein service install
+/Library/Vein/vein service install || exit
+
+# Opens the app for user number $1, in their session and with their rights, with the words after that.
+open_app() { local who=$1; shift; launchctl asuser "$who" sudo -u "#$who" open /Applications/Vein.app "$@" || echo "Vein did not open for user $who: it is in Applications"; }
+
+app=/Applications/Vein.app/Contents/MacOS/Vein
+# Who has an older one open. It goes on with what it was, so it has to start again.
+had=$(ps -axo uid=,comm= | awk -v app="$app" '{ who = $1; sub(/^ *[0-9]+ +/, "") } $0 == app { print who }' | sort -u)
+# After a moment, since macOS would otherwise hand the new start to the one that is ending.
+[ -z "$had" ] || { pkill -xf "$app( --at-login)?"; sleep 1; }
+
+# The person at the screen is who installs this. Before anybody logs in that is root, or the assistant of a new Mac.
+person=$(stat -f %Su /dev/console)
+case $person in "" | root | _mbsetupuser | loginwindow) person= ;; esac
+if [ -n "$person" ]; then
+  /Library/Vein/vein app allow "$person" || echo "$person cannot use the app yet. This allows it: sudo vein app allow $person"
+  number=$(id -u "$person")
+fi
+for who in $had; do [ "$who" = "${number:-}" ] || open_app "$who" --args --at-login; done
+# Who had it before knows it. Somebody new gets to see the window that joins a network.
+if [ -n "${number:-}" ]; then
+  if grep -qx "$number" <<<"$had"; then open_app "$number" --args --at-login; else open_app "$number"; fi
+fi
+exit 0

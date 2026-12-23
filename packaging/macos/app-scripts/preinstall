@@ -1,0 +1,3 @@
+#!/bin/bash
+# Takes an older app away, since a file that only that one had would break the signature of the new one.
+rm -rf /Applications/Vein.app

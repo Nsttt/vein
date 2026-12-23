@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>vein.app</string>
+  <!-- With this, System Settings calls it Vein in the list of what opens at login. -->
+  <key>AssociatedBundleIdentifiers</key><string>vein.app</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/Vein.app/Contents/MacOS/Vein</string>
+    <string>--at-login</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>ProcessType</key><string>Interactive</string>
+</dict>
+</plist>
