@@ -52,8 +52,8 @@ pub struct Desk {
     /// Configured roots whose address is not known yet, and where the others are.
     pub roots_unfound: u64
     pub root_places: Vec<vein.Endpoint>
-    /// Addresses no network may take: this machine's own, and the roots.
-    pub hosts: Vec<[u8; 16]>
+    /// What no network may take from this machine.
+    pub needed: vein.Underlay
     priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
@@ -65,7 +65,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], hosts: [], local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -104,6 +104,7 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
 priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) needs { std.sys.Net } {
     d.local = local_endpoints(n, d.port, advertise)
     n.set_local(d.local.clone())
+    d.needed = machine_needs(d.local, root_addresses(d, n))
 }
 
 /// Runs until a signal asks it to stop. Returns the exit status.
@@ -162,6 +163,7 @@ priv fn serve(o: Options) needs { Native }
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
     d.orbits = move orbits
+    d.root_places = finder.places()
     look_around(mut d, mut n, o.advertise)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
@@ -199,9 +201,7 @@ priv fn serve(o: Options) needs { Native }
             finder.tick(mut n, now)
             d.roots_unfound = finder.unfound()
             d.root_places = finder.places()
-            d.hosts = [e.ip for e in d.local]
-            for e in d.root_places { d.hosts.push(e.ip) }
-            for w in n.world_infos() { for r in w.roots { for e in r.endpoints { d.hosts.push(e.ip) } } }
+            d.needed = machine_needs(d.local, root_addresses(d, n))
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, mut poll, now.mono) }
             n.tick(now, mut out)
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
@@ -348,10 +348,16 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
     d.links[l].problem = problem.clone()
 }
 
-/// Addresses our own packets go to. They must not go through a network that takes over the default route.
-priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
+/// Every address a root may have.
+priv fn root_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
     let list = d.root_places.clone()
     for w in n.world_infos() { for r in w.roots { for e in r.endpoints { list.push(e) } } }
+    list
+}
+
+/// Addresses our own packets go to. They must not go through a network that takes over the default route.
+priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
+    let list = root_addresses(d, n)
     for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) { list.push(e) } }
     list.sort()
     let i: u64 = 1
@@ -363,7 +369,7 @@ priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clo
 /// two may want the same range.
 priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
     let around: Vec<vein.Endpoint> = if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] }
-    for s in all_setups(d.links, d.permits, n, d.hosts, around) { raise(mut d, n, s.0, s.1, mut ports, mut poll) }
+    for s in all_setups(d.links, d.permits, n, d.needed, around) { raise(mut d, n, s.0, s.1, mut ports, mut poll) }
 }
 
 /// Creates or updates the interface of network `id`.

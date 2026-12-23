@@ -39,6 +39,17 @@ test "an address in a public range or in the machine's own is withheld" {
     assert s.v4 == 0 && s.withheld
 }
 
+test "a network cannot take the machine's router, its LAN or a root" {
+    let me = identity(1).public
+    let spared = machine_needs([vein.Endpoint.v4(192, 168, 9, 20, 1)], [vein.Endpoint.v4(10, 1, 2, 3, 9797)])
+    for (text, fine) in [("192.168.9.1/32", false), ("192.168.9.0/24", false), ("192.168.0.0/16", false), ("192.168.10.0/24", true), ("10.1.2.3/32", false), ("10.1.0.0/16", false),
+        ("10.2.0.0/16", true)] {
+        let c = a_config(0x0a4d_0005)
+        c.routes = [vein.IpRoute { target: parse_cidr(text)?, via: .None }]
+        assert (link_setup(c, vein.Allow {}, me, spared, []).routes.len() == 1) == fine
+    }
+}
+
 test "of two networks with one range, the one joined first has it" {
     let n = node(1)
     let links: Vec<Link> = []
@@ -49,12 +60,12 @@ test "of two networks with one range, the one joined first has it" {
         links.push(Link { net: id, name: "vein$i", problem: "" })
     }
     n.tick(NOW, mut out)
-    let s = all_setups(links, [], n, [], [])
+    let s = all_setups(links, [], n, no_machine(), [])
     assert s.len() == 3 && s[0].1.v4 == 0x0a4d_0001 && s[1].1.v4 == 0 && s[1].1.withheld && s[2].1.v4 == 0x0a4e_0001
     // A default route claims no range.
     n.hosted[0].set_routes([vein.IpRoute { target: parse_cidr("0.0.0.0/0")?, via: .Some(vein.Endpoint.v4(10, 77, 0, 9, 0).ip) }], n.identity, NOW.wall)?
     n.announce(0, NOW, mut out)
-    let t = all_setups(links, [Permit { net: links[0].net, allow: vein.Allow { default: true } }], n, [], [vein.Endpoint.v4(192, 0, 2, 1, 1)])
+    let t = all_setups(links, [Permit { net: links[0].net, allow: vein.Allow { default: true } }], n, no_machine(), [vein.Endpoint.v4(192, 0, 2, 1, 1)])
     assert t[0].1.routes.len() == 2 && t[0].1.outside.len() == 1 && t[2].1.v4 == 0x0a4e_0001 && t[2].1.outside.is_empty()
 }
 

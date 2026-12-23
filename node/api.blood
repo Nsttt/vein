@@ -109,7 +109,7 @@ pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGl
 
 priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     let rows: Vec<NetworkView> = []
-    let setups = all_setups(d.links, d.permits, n, d.hosts, [])
+    let setups = all_setups(d.links, d.permits, n, d.needed, [])
     for w in n.network_infos() {
         let allow = permit_of(d.permits, w.id)
         let v = NetworkView {

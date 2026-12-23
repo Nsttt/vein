@@ -331,7 +331,8 @@ module, with tests beside it in `*_tests.blood`.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
   saved before members hear of it, and taken back if it cannot be saved.
 - `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon. `settings.blood`
-  keeps what each network may do to this machine, and decides from that what its interface gets.
+  keeps what each network may do to this machine, and decides from that what its interface gets. It counts the /24
+  around each of the machine's own IPv4 addresses as its LAN, because no call tells the real size on every system.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client or a DNS
   server. (It does wait for `ip`, and for the disk when a network changes.) The local API is in PARITY.md section 3. It
   has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token

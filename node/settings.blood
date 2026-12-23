@@ -27,7 +27,7 @@ pub struct Permit {
 
 /// What network `id` may do.
 pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
-    for p in permits { if p.net == id { return p.allow.clone() } }
+    for p in permits { if p.net == id { return p.allow } }
     vein.Allow {}
 }
 
@@ -85,11 +85,25 @@ pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, machine: ve
     s
 }
 
-/// The setup of each network that is up, in the order they were joined. No network may take the addresses of
-/// `hosts`, or what one before it has.
-pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, hosts: Vec<[u8; 16]>, outside: Vec<vein.Endpoint>) -> Vec<(vein.NetId, LinkSetup)> {
+/// What no network may take from this machine: its own addresses `own`, the /24 around each, and the roots. The system
+/// does not tell us in one way how large its subnets are, or where its router and name server are. In most they are
+/// in that /24.
+pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>) -> vein.Underlay {
+    let u = vein.Underlay { hosts: [e.ip for e in own], links: [] }
+    for r in roots { u.hosts.push(r.ip) }
+    for e in own {
+        let around = e.ip
+        around[15] = 0
+        if e.is_v4() { u.links.push(vein.Cidr { ip: around, prefix: 120 }) }
+    }
+    u
+}
+
+/// The setup of each network that is up, in the order they were joined. No network may take what is in `spared`, or
+/// what one before it has.
+pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: vein.Underlay, outside: Vec<vein.Endpoint>) -> Vec<(vein.NetId, LinkSetup)> {
     let list: Vec<(vein.NetId, LinkSetup)> = []
-    let machine = vein.Underlay { hosts: hosts.clone(), links: [] }
+    let machine = spared.clone()
     let infos = n.network_infos()
     for l in links {
         let .Some(k) = infos.find_index({ w => w.id == l.net && w.up }) else { continue }
