@@ -1,0 +1,13 @@
+# Vein in a container: the node, and the console for people who control networks from a browser.
+# packaging/container/build.sh builds it. compose.yaml beside this file runs both.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputils-ping && rm -rf /var/lib/apt/lists/* \
+  && useradd --system --uid 9798 --home-dir /var/lib/vein-console --shell /usr/sbin/nologin vein-console \
+  && install -d -m 700 /var/lib/vein && install -d -m 700 -o 9798 -g 9798 /var/lib/vein-console
+ARG TARGETARCH
+COPY vein-$TARGETARCH /usr/bin/vein
+COPY entrypoint.sh /usr/bin/vein-entrypoint
+VOLUME ["/var/lib/vein", "/var/lib/vein-console"]
+EXPOSE 9797/udp 9797/tcp 9798/tcp
+ENTRYPOINT ["vein-entrypoint"]
+CMD ["node"]

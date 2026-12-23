@@ -7,7 +7,43 @@ It differs from `vein ui`, which has no login and only works on the machine itse
 
 ## Start
 
-On Linux with systemd:
+### In a container
+
+This works wherever Docker does, also on a Mac or on Windows. It runs a node that controls your networks and the console
+beside it:
+
+```sh
+packaging/container/build.sh
+docker compose -f packaging/container/compose.yaml up -d
+docker compose -f packaging/container/compose.yaml logs console
+```
+
+The log has the password of the user `admin`. Open `http://localhost:9798`. Commands go to the node in the container:
+
+```sh
+docker compose -f packaging/container/compose.yaml exec node vein artery init 203.0.113.7:9797
+```
+
+The volume `node` holds the identity of the controller. Without it the networks cannot be changed any more, so keep a copy.
+
+**For a node that runs outside of the container,** start the console alone. On Linux:
+
+```sh
+docker run -d --name vein-console --network host --user vein-console -e CREDENTIALS_DIRECTORY=/run/vein \
+  -v /etc/vein-console-token:/run/vein/token:ro -v vein-console:/var/lib/vein-console vein console
+```
+
+`/etc/vein-console-token` is a copy of `/var/lib/vein/controllertoken.secret` that the user 9798 may read:
+
+```sh
+sudo install -m 400 -o 9798 /var/lib/vein/controllertoken.secret /etc/vein-console-token
+```
+
+On a Mac or on Windows, leave out `--network host` and add `-p 127.0.0.1:9798:9798 -e VEIN_NODE=host.docker.internal:9797`.
+
+### As a service on Linux
+
+With systemd:
 
 ```sh
 sudo vein console install
@@ -16,7 +52,9 @@ sudo vein console install
 This starts the console as a service and makes a user `admin`. It prints the address and the password. Change it on the page
 under *Users*. `sudo vein console uninstall` takes the service away again.
 
-On other systems, or to try it, run it in a terminal as somebody who may read the token of the node:
+### By hand
+
+To try it, run it in a terminal as somebody who may read the token of the node:
 
 ```sh
 sudo vein console user add admin
