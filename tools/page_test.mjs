@@ -162,7 +162,7 @@ let count = 0;
 async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`); }
 
 async function main() {
-  const root = start("ctl", "--port", "0", "--serve-root");
+  const heart = start("ctl", "--port", "0", "--serve-heart");
   await running("ctl");
   const [address, key] = vein("ctl", "id").trim().split("\n").map(l => l.split(/\s+/)[1]);
   const at = `${key}@127.0.0.1:${port("ctl")}`;
@@ -209,8 +209,8 @@ async function main() {
   });
 
   const a = await tab(b, link("alice"));
-  await test("a node without a root says so, and gets one by an artery", async () => {
-    await a.sees("This node knows no root");
+  await test("a node without a heart says so, and gets one by an artery", async () => {
+    await a.sees("This node knows no heart");
     await a.click("Go to arteries");
     await a.sees("No arteries");
     await look(a, "arteries-empty");
@@ -232,7 +232,7 @@ async function main() {
     await a.click("Graft");
     await a.sees("In use");
     await a.sees("Yes, in");
-    await a.lacks("This node knows no root");
+    await a.lacks("This node knows no heart");
     await look(a, "arteries");
   });
 
@@ -360,7 +360,7 @@ async function main() {
 
   await test("peers, this machine, and the hosted networks", async () => {
     await a.click("Peers");
-    await a.sees("Root of an artery");
+    await a.sees("Heart of an artery");
     await a.sees("Direct");
     await look(a, "peers");
     await a.click("This machine");
@@ -434,8 +434,8 @@ async function main() {
 
   await test("when the node stops, whoever takes its port does not get the token", async () => {
     const was = port("ctl");
-    root.kill();
-    await ended(root);
+    heart.kill();
+    await ended(heart);
     const { createServer } = await import("node:http");
     const heard = [];
     const thief = createServer((q, r) => { heard.push(JSON.stringify(q.headers)); r.setHeader("X-Vein-Proof", "0".repeat(64)); r.end("{}"); });
@@ -446,7 +446,7 @@ async function main() {
     thief.closeAllConnections();
     await new Promise(r => thief.close(r));
     // It comes back by itself, on the page where it was.
-    start("ctl", "--port", String(was), "--serve-root");
+    start("ctl", "--port", String(was), "--serve-heart");
     await c.sees("Access and name");
   });
 
@@ -456,7 +456,7 @@ async function main() {
     await ended(node);
     await c.sees("The node does not answer.");
     await look(c, "lost");
-    start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-root");
+    start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-heart");
     await c.lacks("The node does not answer.");
     await c.click("Delete this network");
     await c.click("Delete it for good");

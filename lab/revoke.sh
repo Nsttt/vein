@@ -29,7 +29,7 @@ listed() { local want=$1; shift; vein_in "$@" >"$STATE/list" || return 1; grep "
 check "bob still answers" listed ADDRESS bob peers
 refute "bob no longer lists her as a peer" listed "$ALICE" bob peers
 check "she is told why" listed 'waiting for authorization' alice networks
-crash alice; node alice --root "$ROOT"
+crash alice; node alice --heart "$HEART"
 wait_for 5 vein_in alice status
 sleep 3
 refute "restarting does not bring the network back" has_interface alice

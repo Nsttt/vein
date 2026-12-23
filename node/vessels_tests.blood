@@ -1,19 +1,19 @@
 namespace veind
 
-/// An artery that starts from `root`, signed by a key made of sevens.
-priv fn signed_artery(root: vein.Public, timestamp: u64) -> Vec<u8> fails { vein.BadInput } {
+/// An artery that starts from `heart`, signed by a key made of sevens.
+priv fn signed_artery(heart: vein.Public, timestamp: u64) -> Vec<u8> fails { vein.BadInput } {
     let seed: [u8; 32] = [7; 32]
     vein.Vessel {
-        kind: .Artery, id: root.addr(), timestamp, next: std.crypto.ed25519_public_slice(seed),
-        roots: [vein.VesselRoot { key: root, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
+        kind: .Artery, id: heart.addr(), timestamp, next: std.crypto.ed25519_public_slice(seed),
+        hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
     }.sign(seed)?
 }
 
-priv fn signed_aorta(root: vein.Public) -> Vec<u8> fails { vein.BadInput } {
+priv fn signed_aorta(heart: vein.Public) -> Vec<u8> fails { vein.BadInput } {
     let seed: [u8; 32] = [8; 32]
     vein.Vessel {
-        kind: .Aorta, id: root.addr(), timestamp: 1, next: std.crypto.ed25519_public_slice(seed),
-        roots: [vein.VesselRoot { key: root, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }],
+        kind: .Aorta, id: heart.addr(), timestamp: 1, next: std.crypto.ed25519_public_slice(seed),
+        hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }],
     }.sign(seed)?
 }
 

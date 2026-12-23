@@ -7,7 +7,7 @@ namespace vein.sim
 /// What a datagram turned out to hold.
 @derive(Copy, Eq)
 pub struct Cargo {
-    /// It is an envelope that a root forwards, and `kind` is about the packet in it.
+    /// It is an envelope that a heart forwards, and `kind` is about the packet in it.
     pub relayed: bool
     /// The type byte of the inner message (docs/SPEC.md section 2), 0 for a keepalive, `HANDSHAKE` plus
     /// the WireGuard type for a handshake packet, or `UNREADABLE`.
@@ -17,17 +17,17 @@ pub struct Cargo {
 pub const HANDSHAKE: u8 = 0x80
 pub const UNREADABLE: u8 = 0xff
 
-/// A frame that crossed a root: what the root held, and what the receiver will read.
+/// A frame that crossed a heart: what the heart held, and what the receiver will read.
 pub struct Sample {
     pub at: u64
     pub from: u32
     pub to: u32
-    pub root: u32
+    pub heart: u32
     /// The packet inside the envelope, still sealed.
     pub sealed: Vec<u8>
     /// The Ethernet frame in it, opened with the receiver's key.
     pub frame: Vec<u8>
-    /// How many session keys the root holds, and how many of them open `sealed`.
+    /// How many session keys the heart holds, and how many of them open `sealed`.
     pub tried: u32
     pub opened: u32
 }
@@ -81,14 +81,14 @@ priv fn look_inside(mut w: World, from: u32, to: u32, bytes: [u8]) -> Cargo {
                 let tried: u32 = 0
                 let opened: u32 = 0
                 let scratch = std.bytes.Bytes.new()
-                let root = w.hosts[to.to_u64()].node
-                for s in 0..root.slots.len() {
-                    if root.slots[s].session.len() != 1 { continue }
+                let heart = w.hosts[to.to_u64()].node
+                for s in 0..heart.slots.len() {
+                    if heart.slots[s].session.len() != 1 { continue }
                     tried += 2
-                    if open_with(root.slots[s].session[0].keys.recv, packet, mut scratch) { opened += 1 }
-                    if open_with(root.slots[s].session[0].keys.send, packet, mut scratch) { opened += 1 }
+                    if open_with(heart.slots[s].session[0].keys.recv, packet, mut scratch) { opened += 1 }
+                    if open_with(heart.slots[s].session[0].keys.send, packet, mut scratch) { opened += 1 }
                 }
-                let found = Sample { at: w.now, from, to: end, root: to, sealed: packet.to_vec(), frame: frame.to_vec(), tried, opened }
+                let found = Sample { at: w.now, from, to: end, heart: to, sealed: packet.to_vec(), frame: frame.to_vec(), tried, opened }
                 w.sample.clear()
                 w.sample.push(move found)
             }

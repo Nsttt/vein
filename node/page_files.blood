@@ -22,7 +22,7 @@ priv const PAGE_HTML: str = r###"<!doctype html>
 
 priv const PAGE_CSS: str = r###"/* A tool for one person at a desk: a list of places on the left, the work on the right. Colour is only for what can
    be pressed and for what needs attention. */
-:root {
+:heart {
   color-scheme: light;
   --ground: #ffffff;
   --side: #f1f5f6;
@@ -44,7 +44,7 @@ priv const PAGE_CSS: str = r###"/* A tool for one person at a desk: a list of pl
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :heart {
     color-scheme: dark;
     --ground: #11191d;
     --side: #182227;
@@ -534,7 +534,7 @@ const delay = p => p.latency < 0 ? "–" : `${p.latency < 10 ? p.latency.toFixed
 function pathOf(p, more) {
   if (!p.online) return state("off", "Not reachable now");
   if (p.paths.length) return h("div", { class: "stack" }, h("span", {}, state("good", p.paths[0].tcp ? "Direct, over TCP" : "Direct"), more), h("code", { class: "soft" }, p.paths[0].address));
-  return p.relayed ? h("span", {}, state("wait", "Through a root"), more) : state("off", "No path yet");
+  return p.relayed ? h("span", {}, state("wait", "Through a heart"), more) : state("off", "No path yet");
 }
 
 const table = (label, head, rows) => h("table", { role: "table", "aria-label": label },
@@ -581,7 +581,7 @@ function networkHelp(n) {
   if (n.status === "ACCESS_DENIED") return h("p", { class: "notice bad" }, "The network does not take this machine. Ask whoever runs it to check that the network is not full, and that no other machine has a copy of this one's identity file.");
   if (n.status === "REQUESTING_CONFIGURATION") return h("p", { class: "notice" }, status.online
     ? "The machine that runs this network has not answered yet. Check the ID, and that this machine is on and connected. The page changes by itself when it answers."
-    : "This machine has no connection to a root, so it cannot find the network. See the problem at the top.");
+    : "This machine has no connection to a heart, so it cannot find the network. See the problem at the top.");
   if (n.portError) return h("p", { class: n.status === "PORT_ERROR" ? "notice bad" : "notice" }, clean(sentence(n.portError)));
   return null;
 }
@@ -837,24 +837,24 @@ function networkView(id) {
 
 // ---- Peers ----
 
-const ROLES = { AORTA: "Root of the aorta", ARTERY: "Root of an artery", ROOT: "Root set by hand", NODE: "Not on a network with us" };
+const ROLES = { AORTA: "Heart of the aorta", ARTERY: "Heart of an artery", HEART: "Heart set by hand", NODE: "Not on a network with us" };
 
 function peersView() {
-  const roots = peers.filter(p => p.role !== "NODE"), others = peers.filter(p => p.member || p.role === "NODE").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
+  const hearts = peers.filter(p => p.role !== "NODE"), others = peers.filter(p => p.member || p.role === "NODE").sort((a, b) => b.online - a.online || a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
   // A machine can be both, and is then in both lists.
-  const rows = (list, asRoot) => list.slice(0, 300).map((p, i) => h("tr", { key: p.address || `new-${i}`, role: "row" },
-    cell("", h("div", { class: "stack" }, p.name && named(p.name), asRoot || !p.member ? h("span", {}, ROLES[p.role]) : !p.name && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
+  const rows = (list, asHeart) => list.slice(0, 300).map((p, i) => h("tr", { key: p.address || `new-${i}`, role: "row" },
+    cell("", h("div", { class: "stack" }, p.name && named(p.name), asHeart || !p.member ? h("span", {}, ROLES[p.role]) : !p.name && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
     cell("IPv4 address", p.ipAssignments.length ? p.ipAssignments.map(a => h("div", {}, code(a))) : "–"), cell("Path", pathOf(p)), cell("Round trip", h("span", { class: "num" }, p.online ? delay(p) : "–")),
     cell("Traffic", h("span", { class: "num" }, `${amount(p.rxBytes)} in, ${amount(p.txBytes)} out`))));
   const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Peers"),
-      h("p", { class: "soft" }, "Machines this one talks to. A direct path is the fastest. When routers in between do not allow one, traffic goes through a root, which cannot read it.")),
+      h("p", { class: "soft" }, "Machines this one talks to. A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot read it.")),
     h("section", {}, h("h2", {}, "Machines"), others.length ? table("Machines", head, rows(others, false))
       : h("div", { class: "blank" }, h("p", {}, networks.some(n => n.status === "OK") ? "Nobody else is on your networks yet. Send a network ID to another machine and join there." : "Other machines appear here once this one is on a network with them."),
         !networks.length && h("a", { href: "#networks" }, "Join a network"))),
-    h("section", {}, h("h2", {}, "Roots"), roots.length ? table("Roots", head, rows(roots, true))
-      : h("div", { class: "blank" }, h("p", {}, status.isRoot ? "This machine is a root itself, and knows no other." : "This machine knows no root. Roots introduce machines to each other, so it needs at least one."), !status.isRoot && h("a", { href: "#arteries" }, "Add roots with an artery"))),
+    h("section", {}, h("h2", {}, "Hearts"), hearts.length ? table("Hearts", head, rows(hearts, true))
+      : h("div", { class: "blank" }, h("p", {}, status.isHeart ? "This machine is a heart itself, and knows no other." : "This machine knows no heart. Hearts are servers that introduce machines to each other, so it needs at least one."), !status.isHeart && h("a", { href: "#arteries" }, "Add hearts with an artery"))),
   ];
 }
 
@@ -863,26 +863,26 @@ function peersView() {
 function arteriesView() {
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Arteries"),
-      h("p", { class: "soft" }, "An artery is a list of roots that somebody runs, perhaps you. Roots introduce machines to each other. A machine grafted to an artery uses its roots beside those it has.")),
+      h("p", { class: "soft" }, "An artery is a list of hearts that somebody runs, perhaps you. Hearts are servers that introduce machines to each other. A machine grafted to an artery uses its hearts beside those it has.")),
     form("graft", () => run("graft", async () => {
       let id = tidy(typed("graft-id")), seed = typed("graft-seed").trim();
       if (!ADDRESS.test(id)) throw wrong(id ? `The ID of an artery has 16 characters. This ${id.length === 16 ? "has one that no ID has" : `has ${id.length}`}.` : "Type the ID of the artery.", "graft-id");
       return ask("POST", `/artery/${id}`, seed ? { seed } : {});
     }, m => m.waiting ? "Asking for the artery. It appears below when it arrives." : "This machine is grafted to the artery now.", ["graft-id", "graft-seed"], "graft-id"),
       h("div", { class: "fields" }, field("graft", "graft-id", "Artery ID", { mono: true, hint: "16 characters." }),
-        field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its roots, as KEY@HOST:PORT. If this machine has a root already, the address of the artery's root is enough. Leave it empty if you put the file into arteries.d." })),
+        field("graft", "graft-seed", "Where to get it", { mono: true, wide: true, example: "KEY@HOST:PORT", hint: "One of its hearts, as KEY@HOST:PORT. If this machine has a heart already, the address of the artery's heart is enough. Leave it empty if you put the file into arteries.d." })),
       submit("graft", "Graft", "Asking…")),
     arteries.length ? h("section", {}, h("h2", { class: "unseen" }, "Arteries of this machine"), h("ul", { class: "items" }, arteries.map(m => {
       const id = `sever-${m.id}`;
       return h("li", { key: m.id }, h("div", { class: "stack" }, h("h2", {}, "Artery ", code(m.id)), m.waiting ? state("wait", "Has not arrived yet") : state("good", "In use")),
-        m.waiting && h("p", { class: "notice" }, m.seed ? ["Asking ", code(m.seed), " for it. Check that this machine is on, that UDP reaches it, and that it is grafted to the artery itself."] : "Nobody has been named to get it from. Name one of its roots above."),
-        m.roots.length > 0 && table(`Roots of artery ${m.id}`, ["Root", "Where", "Answers"], m.roots.map(r => {
+        m.waiting && h("p", { class: "notice" }, m.seed ? ["Asking ", code(m.seed), " for it. Check that this machine is on, that UDP reaches it, and that it is grafted to the artery itself."] : "Nobody has been named to get it from. Name one of its hearts above."),
+        m.hearts.length > 0 && table(`Hearts of artery ${m.id}`, ["Heart", "Where", "Answers"], m.hearts.map(r => {
           const p = peers.find(x => x.address === r.address);
           return h("tr", { key: r.address, role: "row" }, cell("", code(r.address)), cell("Where", r.stableEndpoints.map(e => h("div", {}, code(e)))),
             cell("Answers", r.address === status.address ? "This machine" : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
         })),
-        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its roots. Without another root it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine no longer grafts the artery.", [], "graft-id"), `artery ${m.id}`)));
-    }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs roots for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
+        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine no longer grafts the artery.", [], "graft-id"), `artery ${m.id}`)));
+    }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs hearts for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
   ];
 }
 
@@ -893,16 +893,16 @@ function machineView() {
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "This machine"), online()),
     h("dl", { class: "facts" },
       fact("Address", copied(status.address, "address of this machine"), h("p", { class: "hint" }, "Whoever runs a network lets this machine in by it.")),
-      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use this machine as a root: KEY@HOST:PORT.")),
-      fact("Roots", status.isRoot ? "This machine is a root. " : "", status.roots ? `${status.rootsOnline} of ${status.roots} answer` : status.isRoot ? "" : "None"),
-      fact("Members reached", `${status.direct} directly, ${status.relayed} through a root`),
+      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use this machine as a heart: KEY@HOST:PORT.")),
+      fact("Hearts", status.isHeart ? "This machine is a heart. " : "", status.hearts ? `${status.heartsOnline} of ${status.hearts} answer` : status.isHeart ? "" : "None"),
+      fact("Members reached", `${status.direct} directly, ${status.relayed} through a heart`),
       fact("Port", `${status.port}, UDP. Other machines reach this one better if the router forwards it.`),
       fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
-      status.tcpFallbackActive && fact("UDP", "Blocked here. This machine reaches its roots over TCP, which is slower."),
+      status.tcpFallbackActive && fact("UDP", "Blocked here. This machine reaches its hearts over TCP, which is slower."),
       fact("Version", status.version)),
   ];
 }
-const online = () => status.online ? state("good", status.isRoot ? "Online, serves as a root" : "Online") : status.roots ? state("bad", "Offline: no root answers") : state("wait", "Has no root");
+const online = () => status.online ? state("good", status.isHeart ? "Online, serves as a heart" : "Online") : status.hearts ? state("bad", "Offline: no heart answers") : state("wait", "Has no heart");
 
 // ---- The page around them ----
 
@@ -933,7 +933,7 @@ function frame() {
         link("peers", "Peers", count(peers.filter(p => p.online).length)), link("arteries", "Arteries", count(arteries.length)), link("machine", "This machine"))))),
     h("main", { id: "content", tabindex: "-1" },
       problem === "lost" && h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), "What you see is from before. Start it with ", h("code", {}, WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back.")),
-      problem !== "lost" && trouble.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, trouble.map(t => h("li", {}, clean(t)))), !status.roots && !status.isRoot && at !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries")),
+      problem !== "lost" && trouble.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, trouble.map(t => h("li", {}, clean(t)))), !status.hearts && !status.isHeart && at !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries")),
       (views[at] || networksView)()));
 }
 

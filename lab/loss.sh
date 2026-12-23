@@ -1,6 +1,6 @@
 #!/bin/bash
 # A bad internet: every link loses 5% of its packets, delays them 40 ms and delivers some out of order.
-# TCP must still carry files across it unharmed, on a direct path and through the root.
+# TCP must still carry files across it unharmed, on a direct path and through the heart.
 LAB=${LAB:-loss}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12; nat gw3 13 symmetric; nat gw4 14 symmetric
@@ -10,7 +10,7 @@ check "alice and bob are direct" wait_for 10 pings_to alice 10.77.0.2 direct bob
 check "carol reaches dave" in_ns carol ping -c2 -i0.2 -W2 10.77.0.4
 
 # On the internet's side of each cable, so every packet meets it once per link it crosses.
-for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port root netem delay 40ms loss 5% reorder 25% 50%; done
+for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port heart netem delay 40ms loss 5% reorder 25% 50%; done
 in_ns alice ping -q -c100 -i0.05 -W1 10.77.0.2 >"$STATE/ping"
 LOST=$(grep -o '[0-9.]*% packet loss' "$STATE/ping" | cut -d% -f1)
 RTT=$(awk -F/ '/^rtt/ { print $5 }' "$STATE/ping")
@@ -33,7 +33,7 @@ arrived() { grep -q '^0 ' "$STATE/$1.done" && [ "$(sha256sum <"$STATE/$1.sent")"
 took() { cut -d' ' -f2 "$STATE/$1.done"; }
 check "1 MB from alice to bob, same checksum, $(took there) s" arrived there
 check "1 MB from bob to alice at the same time, $(took back) s" arrived back
-check "256 KB through the root, twice as lossy, $(took relayed) s" arrived relayed
+check "256 KB through the heart, twice as lossy, $(took relayed) s" arrived relayed
 check "alice and bob stayed direct" path_is alice bob direct
 check "carol and dave stayed relayed" path_is carol dave relayed
 DROPPED=$(in_ns net tc -s qdisc show dev p12 | grep -o 'dropped [0-9]*' | cut -d' ' -f2)

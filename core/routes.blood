@@ -20,7 +20,7 @@ pub struct Allow {
 
 /// What this machine needs outside the network. A network gets no route that would take it away.
 pub struct Underlay {
-    /// The roots, and the gateways of the machine.
+    /// The hearts, and the gateways of the machine.
     pub hosts: Vec<[u8; 16]>
     /// The subnets of its other interfaces, and what networks joined earlier were given.
     pub links: Vec<Cidr>
@@ -112,7 +112,7 @@ priv fn halves(t: Cidr) -> [Cidr; 2] {
 }
 
 /// Whether the machine keeps its own network when `t` goes into the tunnel. A route for all traffic is fine, because
-/// it is wider than everything here and comes with host routes for the roots.
+/// it is wider than everything here and comes with host routes for the hearts.
 pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool {
     is_whole(t) || (!u.hosts.any({ ip => t.contains(ip) }) && !u.links.any({ l => l.covers(t) }))
 }

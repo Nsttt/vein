@@ -45,7 +45,7 @@ pub fn vein_admit_all(demo: u64, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => { d.admit_all(on); true } } ?? false
 }
 
-/// Switches a host on or off. Host 0 is the root and host 1 the controller.
+/// Switches a host on or off. Host 0 is the heart and host 1 the controller.
 @export("vein_power")
 pub fn vein_power(demo: u64, host: u32, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.power(host, on) } ?? false

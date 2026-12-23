@@ -1,6 +1,6 @@
 /// The aorta and arteries a node keeps on disk.
 ///
-///     DIR/aorta                 the signed list of the roots everybody uses, if there is one
+///     DIR/aorta                 the signed list of the hearts everybody uses, if there is one
 ///     DIR/arteries.d/ID.artery  an artery, as its owner signed it. Put one here, then `vein graft ID` or restart
 ///     DIR/grafts.json           the arteries somebody asked for, and where to get each
 namespace veind
@@ -24,17 +24,17 @@ priv struct GraftsFile {
 pub enum Seed {
     /// The file, or nowhere yet.
     None
-    /// A node that the roots know.
+    /// A node that the hearts know.
     Node(vein.Addr)
     /// A node at an address we were told.
-    At { line: RootLine }
+    At { line: HeartLine }
 }
 
 /// Reads ADDRESS or KEY@HOST:PORT.
 pub fn parse_seed(text: str) -> Seed fails { BadText } {
     if text.is_empty() { return .None }
     if !text.contains("@") { return .Node(parse_address(text)?) }
-    .At { line: RootLine.parse(text) catch { e => fail BadText { message: e.message } } }
+    .At { line: HeartLine.parse(text) catch { e => fail BadText { message: e.message } } }
 }
 
 /// Tells the node to get artery `id`, from the start of the program or from a command. A seed named by a DNS name is
@@ -77,7 +77,7 @@ pub fn save_grafts(dir: str, grafts: Vec<Graft>) needs { std.os.Libc } fails { S
 }
 
 /// Gives a new node its aorta and arteries, and answers which arteries were asked for. A damaged artery is reported and
-/// skipped, since its other roots may still send it. A damaged aorta or `grafts.json` is an error.
+/// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error.
 pub fn load_vessels(dir: str, mut n: vein.Node, now: vein.Now) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "aorta")
     if read_bytes_if_there(path)? is .Some(signed) {

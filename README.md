@@ -30,13 +30,13 @@ There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, w
 
 ## Set up your first network
 
-You need one machine that the others can reach from the internet, such as a rented server. It becomes the **root**: it
+You need one machine that the others can reach from the internet, such as a rented server. It becomes the **heart**: it
 introduces machines to each other, and passes on what it cannot read when no direct path opens. There is no company that
 runs one for you. Open port 9797 in its firewall, for UDP and TCP.
 
 The commands need `sudo` on Linux and macOS, and an administrator's prompt on Windows.
 
-**1. On the server,** make an artery, which is a signed list of your roots. Use its public address:
+**1. On the server,** make an artery, which is a signed list of your hearts. Use its public address:
 
 ```sh
 sudo -i
@@ -81,7 +81,7 @@ vein net name home MEMBER laptop
 ```
 
 `vein networks` shows the address each machine got. They can ping each other now. `vein peers` says `direct` when
-packets go straight to the other machine, and `relayed` when they go through the root.
+packets go straight to the other machine, and `relayed` when they go through the heart.
 
 ### The control page
 
@@ -111,20 +111,20 @@ drop tcp dport 23
 ```
 
 **Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
-stay away from. [docs/PARITY.md](docs/PARITY.md) has every one. A root behind port forwarding needs this, and so does a
-machine that shares a router with its root, because the root cannot tell anyone how such a machine looks from outside:
+stay away from. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
+machine that shares a router with its heart, because the heart cannot tell anyone how such a machine looks from outside:
 
 ```json
 { "advertise": ["203.0.113.7:9797"] }
 ```
 
-**Where UDP is blocked,** a node reaches its roots over TCP. That works best if the root also listens on port 443:
+**Where UDP is blocked,** a node reaches its hearts over TCP. That works best if the heart also listens on port 443:
 
 ```json
 { "tcpPorts": [443] }
 ```
 
-**Replace or add a root.** Edit `artery.json`, sign it again and give the new file to one root. The other machines get it by
+**Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains arteries and aortas.
 
 `vein help` lists every command. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,
@@ -158,7 +158,7 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
 ## How it works
 
 ```
-                 root                      introduces nodes, and forwards
+                 heart                      introduces nodes, and forwards
                .      .                    packets it cannot read
              .          .
         [router]      [router]
@@ -172,12 +172,12 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
 - **Identity.** A node is a pair of keys. Its address is a hash of them.
 - **Sessions.** Two nodes make a session with the WireGuard handshake and packet format. Keys change every two
   minutes, and old ones are wiped.
-- **Paths.** The first packets go through a root. Meanwhile both nodes learn how the internet sees them and send
+- **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
-  traffic goes back to the root.
+  traffic goes back to the heart.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
-  and check the signature. Each member decides alone whose frames to take. A root cannot add anyone.
+  and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
   can use another member's. ARP is answered locally. Rules run at the sender and again at the receiver.
 
@@ -216,14 +216,14 @@ All of this is testing by its authors. It is not an audit.
 
 ## How it differs from ZeroTier
 
-The idea is ZeroTier's: roots that introduce nodes, controllers that decide membership, an Ethernet switch on top,
+The idea is ZeroTier's: hearts that introduce nodes, controllers that decide membership, an Ethernet switch on top,
 rules on both ends, and arteries.
 
 What is different:
 
 - Sessions are WireGuard's, so a key that leaks later does not open old traffic. ZeroTier 1.x does not promise that.
 - Addresses have 80 bits instead of 40.
-- There are no public roots and no company service. You run a root and a controller yourself.
+- There are no public hearts and no company service. You run a heart and a controller yourself.
 - Members get the full member list with keys, signed. ZeroTier gives each member a certificate of its own.
 - The control page is part of the program.
 
@@ -248,9 +248,9 @@ What ZeroTier has and this does not:
   something else. Join only networks whose controller you trust.
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
   replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
-- A root sees who talks to whom, when, and how much. It does not see what.
+- A heart sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
-  traffic stays on the root.
-- Without UDP all traffic goes through a root, over TCP. TCP inside TCP is slow when packets get lost.
+  traffic stays on the heart.
+- Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - Nodes on one LAN find each other over IPv4 only.
 - One thread moves all the packets of a node. A second one only sets up interfaces.

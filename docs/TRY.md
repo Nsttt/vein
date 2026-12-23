@@ -3,13 +3,13 @@
 This runs three machines inside one Linux machine, as network namespaces. Run it as root, in the directory with the
 `vein` you built. On real machines the `vein` commands are the same, without the first two blocks.
 
-Make the machines `root`, `alice` and `bob`, on one bridge:
+Make the machines `heart`, `alice` and `bob`, on one bridge:
 
 ```sh
 ip link add demo type bridge
 ip link set demo up
 i=1
-for m in root alice bob; do
+for m in heart alice bob; do
   ip netns add $m
   ip link add demo-$m type veth peer name eth0 netns $m
   ip link set demo-$m master demo up
@@ -26,14 +26,14 @@ A shorthand to run vein on one of them:
 vein() { ip netns exec $1 ./vein --dir /tmp/demo/$1 "${@:2}"; }
 ```
 
-Start a root. The others meet through it, so it needs an address they can all reach. They know it by its key.
+Start a heart. The others meet through it, so it needs an address they can all reach. They know it by its key.
 
 ```sh
-vein root up --serve-root &
+vein heart up --serve-heart &
 sleep 1
-KEY=$(vein root id | awk '/^key/ {print $2}')
-vein alice up --root $KEY@198.51.100.1:9797 &
-vein bob up --root $KEY@198.51.100.1:9797 &
+KEY=$(vein heart id | awk '/^key/ {print $2}')
+vein alice up --heart $KEY@198.51.100.1:9797 &
+vein bob up --heart $KEY@198.51.100.1:9797 &
 sleep 2
 ```
 
@@ -66,7 +66,7 @@ ip netns exec alice ping -c 3 10.77.0.50
 vein alice peers
 ```
 
-`peers` says `direct` when packets go straight to the other machine, and `relayed` when they go through the root.
+`peers` says `direct` when packets go straight to the other machine, and `relayed` when they go through the heart.
 
 Block a port for everyone, and look at the rules:
 
@@ -79,7 +79,7 @@ vein alice net rules lan
 Clean up:
 
 ```sh
-for m in root alice bob; do
+for m in heart alice bob; do
   kill $(ip netns pids $m)
   ip netns del $m
 done

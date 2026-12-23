@@ -16,20 +16,20 @@ timed() { check "$@"; grep 'back after' "$STATE/last"; }
 revision() { vein_in "$1" networks --json | grep -o '"netconfRevision":[0-9]*' | cut -d: -f2; }
 
 check "alice and bob are direct" wait_for 15 bash -c "$(declare -f path_is vein_in in_ns ns address_of); LAB=$LAB VEIN=$VEIN STATE=$STATE; ip netns exec $LAB-alice ping -c1 -W1 10.77.0.2 >/dev/null; path_is alice bob direct"
-timed "carol reaches bob through the root" back_within 10 carol 10.77.0.2
+timed "carol reaches bob through the heart" back_within 10 carol 10.77.0.2
 
 in_ns gw2 iptables -t raw -A PREROUTING -s 198.51.100.11 -j DROP
 timed "the direct path dies one way" back_within 12 alice 10.77.0.2
 in_ns gw2 iptables -t raw -F PREROUTING
 
-crash bob; node bob --root "$ROOT"
+crash bob; node bob --heart "$HEART"
 timed "bob crashes and restarts" back_within 17 alice 10.77.0.2
 
 back_within 10 carol 10.77.0.2 2>/dev/null
-crash root; node root --serve-root
-timed "the root crashes and restarts" back_within 28 carol 10.77.0.2
+crash heart; node heart --serve-heart
+timed "the heart crashes and restarts" back_within 28 carol 10.77.0.2
 
-crash ctl; node ctl --root "$ROOT"
+crash ctl; node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status
 before=$(revision alice)
 vein_in ctl net name "$NET" "$(address_of alice)" renamed >/dev/null

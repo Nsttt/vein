@@ -7,15 +7,15 @@ test "read_addresses takes both kinds and skips noise" {
     assert read_addresses("", 1).is_empty() && read_addresses(b"\xff\xfe", 1).is_empty()
 }
 
-priv fn root(b: u8, host: str) -> RootLine { RootLine { key: identity(b).public, host: host.clone(), port: 1 } }
+priv fn heart(b: u8, host: str) -> HeartLine { HeartLine { key: identity(b).public, host: host.clone(), port: 1 } }
 
 test "Finder keeps the first line of a key, drops this node, and walks the addresses of a name" {
     provide { std.sys.Host } {
         let n = node(1)
-        let f = Finder.new([root(2, "192.0.2.1"), root(2, "192.0.2.2"), root(1, "192.0.2.3"), root(3, "two.example")], mut n)
+        let f = Finder.new([heart(2, "192.0.2.1"), heart(2, "192.0.2.2"), heart(1, "192.0.2.3"), heart(3, "two.example")], mut n)
         defer Finder.close(move f)
         assert f.seats.len() == 2 && f.unfound() == 1
-        assert n.peer_infos(NOW).filter({ p => p.root }).len() == 1
+        assert n.peer_infos(NOW).filter({ p => p.heart }).len() == 1
         f.seat = 1
         settle(mut f, mut n, NOW)
         assert f.seats[1].at is .None && f.seats[1].told
@@ -24,7 +24,7 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
             settle(mut f, mut n, NOW)
             assert f.seats[1].at == .Some(vein.Endpoint.v4(192, 0, 2, want, 1))
         }
-        assert n.peer_infos(NOW).filter({ p => p.root }).len() == 2
+        assert n.peer_infos(NOW).filter({ p => p.heart }).len() == 2
         assert f.places() == [vein.Endpoint.v4(192, 0, 2, 1, 1), vein.Endpoint.v4(192, 0, 2, 8, 1)] && f.unfound() == 0
     }
 }

@@ -10,12 +10,12 @@ pub struct StatusView {
     /// The key that others name this node by.
     pub public_identity: str
     pub version: str
-    /// A root answers, or this node is one.
+    /// A heart answers, or this node is one.
     pub online: bool
-    /// This node serves as a root.
-    pub is_root: bool
-    pub roots: u64
-    pub roots_online: u64
+    /// This node serves as a heart.
+    pub is_heart: bool
+    pub hearts: u64
+    pub hearts_online: u64
     /// Peers of our networks, by how they are reached.
     pub direct: u64
     pub relayed: u64
@@ -25,7 +25,7 @@ pub struct StatusView {
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
-    /// UDP is blocked here, and roots are reached over TCP.
+    /// UDP is blocked here, and hearts are reached over TCP.
     pub tcp_fallback_active: bool = false
     /// How the router sends our port to us, or why it does not, and our address there or empty.
     pub port_mapping: str = ""
@@ -51,7 +51,7 @@ pub struct PathView {
 @std.Json(rename_all: "camelCase")
 pub struct PeerView {
     pub address: str
-    /// AORTA, ARTERY or ROOT for roots, NODE for everyone else.
+    /// AORTA, ARTERY or HEART for hearts, NODE for everyone else.
     pub role: str
     /// It shares a network with us.
     pub member: bool
@@ -61,7 +61,7 @@ pub struct PeerView {
     pub online: bool
     /// The last round trip in milliseconds, or -1.
     pub latency: f64
-    /// Traffic goes through a root.
+    /// Traffic goes through a heart.
     pub relayed: bool
     pub paths: Vec<PathView>
     /// Unix time in milliseconds, or 0.
@@ -118,10 +118,10 @@ pub struct NetworkView {
     pub dropped: u64
 }
 
-/// One root of an artery.
+/// One heart of an artery.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
-pub struct ArteryRootView {
+pub struct ArteryHeartView {
     pub address: str
     pub identity: str
     pub stable_endpoints: Vec<str>
@@ -138,7 +138,7 @@ pub struct ArteryView {
     pub waiting: bool
     /// The node to get it from, if one was named.
     pub seed: Option<str>
-    pub roots: Vec<ArteryRootView>
+    pub hearts: Vec<ArteryHeartView>
 }
 
 /// One element of GET /controller/network: a network this node controls.

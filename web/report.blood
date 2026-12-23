@@ -90,15 +90,15 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
     o.push_str("{\"i\":")
     o.push_u64(i)
     put_field(mut o, "name", d.machines[i].name)
-    put_field(mut o, "role", if h == ROOT { "root" } else if h == CONTROLLER { "controller" } else { "machine" })
+    put_field(mut o, "role", if h == HEART { "heart" } else if h == CONTROLLER { "controller" } else { "machine" })
     put_field(mut o, "nat", nat_name(d.machines[i].nat))
     put_flag(mut o, "on", d.w.hosts[i].online)
     put_field(mut o, "addr", d.w.hosts[i].node.address().text())
     put_field(mut o, "lan", endpoint_text(d.w.hosts[i].endpoint))
     put_number(mut o, "refused", d.w.hosts[i].node.refused)
-    // Where the root last heard it from, which is what the rest of the internet can reach.
+    // Where the heart last heard it from, which is what the rest of the internet can reach.
     let who = d.w.hosts[i].node.address()
-    for p in d.w.hosts[ROOT.to_u64()].node.peer_infos(now) {
+    for p in d.w.hosts[HEART.to_u64()].node.peer_infos(now) {
         if p.addr == .Some(who) && p.path is .Some(vein.Route.Direct(e)) { put_field(mut o, "seen", endpoint_text(e)) }
     }
     if h > CONTROLLER {
@@ -127,7 +127,7 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
         if p.path is .Some(vein.Route.Direct(e)) {
             put_field(mut o, "path", "direct")
             put_field(mut o, "at", endpoint_text(e))
-        } else if p.path is .Some(vein.Route.Relay { root: _, addr: _ }) { put_field(mut o, "path", "relay") }
+        } else if p.path is .Some(vein.Route.Relay { heart: _, addr: _ }) { put_field(mut o, "path", "relay") }
         if p.rtt_ns > 0 { put_number(mut o, "rtt", p.rtt_ns / MICRO) }
         if d.trips.find_index({ t => t.0 == h && t.1 == other }) is .Some(k) { put_number(mut o, "ping", d.trips[k].2 / MICRO) }
         put_number(mut o, "rx", p.rx_bytes)

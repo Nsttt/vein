@@ -2,21 +2,21 @@
 /// is made the same way, from `aorta.json` to `aorta`.
 namespace veind
 
-/// One root in artery.json.
+/// One heart in artery.json.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase", deny_unknown_fields)
-priv struct DraftRoot {
+priv struct DraftHeart {
     identity: str
     stable_endpoints: Vec<str>
 }
 
-/// artery.json or aorta.json. Keys are in hex. Whoever has the secret can change the roots.
+/// artery.json or aorta.json. Keys are in hex. Whoever has the secret can change the hearts.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase", deny_unknown_fields)
 priv struct Draft {
     id: str
     vessel_type: str
-    roots: Vec<DraftRoot>
+    hearts: Vec<DraftHeart>
     signing_key: str
     signing_key_secret: str
     /// The signing key of the next version. Another one here hands the artery over.
@@ -25,12 +25,12 @@ priv struct Draft {
 
 priv fn vessel_word(kind: vein.VesselType) -> str { if kind is .Aorta { "aorta" } else { "artery" } }
 
-/// The text of an artery.json or aorta.json with node `me` as its first root, reached at `places`, and signing key `seed`.
+/// The text of an artery.json or aorta.json with node `me` as its first heart, reached at `places`, and signing key `seed`.
 priv fn draft_vessel(kind: vein.VesselType, me: vein.Public, places: Vec<str>, mut seed: [u8; 32]) -> str fails { BadText } {
     for p in places { if split_host_port(p) is .None { fail BadText { message: "\"${shown(p)}\" is not HOST:PORT" } } }
     let key = std.enc.hex_str(std.crypto.ed25519_public_slice(seed))
     let d = Draft {
-        id: me.addr().text(), vessel_type: vessel_word(kind), roots: [DraftRoot { identity: me.text(), stable_endpoints: places.clone() }],
+        id: me.addr().text(), vessel_type: vessel_word(kind), hearts: [DraftHeart { identity: me.text(), stable_endpoints: places.clone() }],
         signing_key: key.clone(), signing_key_secret: std.enc.hex_str(seed), updates_must_be_signed_by: key,
     }
     std.mem.volatile_zero(mut seed)
@@ -39,7 +39,7 @@ priv fn draft_vessel(kind: vein.VesselType, me: vein.Public, places: Vec<str>, m
 }
 
 /// Signs what an artery.json or aorta.json says, as the version of `wall` in Unix milliseconds. `places` has the endpoints
-/// of each root in it, in order.
+/// of each heart in it, in order.
 priv fn sign_draft(d: Draft, places: Vec<Vec<vein.Endpoint>>, wall: u64) -> Vec<u8> fails { BadText } {
     let kind: vein.VesselType = match d.vessel_type {
         "artery" => .Artery
@@ -52,15 +52,15 @@ priv fn sign_draft(d: Draft, places: Vec<Vec<vein.Endpoint>>, wall: u64) -> Vec<
         fail BadText { message: "signingKey does not belong to signingKeySecret" }
     }
     let next = read_key(d.updates_must_be_signed_by, "updatesMustBeSignedBy")?
-    let roots: Vec<vein.VesselRoot> = []
-    for i in 0..d.roots.len() {
-        let key = vein.Public.parse(d.roots[i].identity) catch { _ => fail BadText { message: "root ${i + 1}: its identity is not a key, as vein id prints it" } }
-        if places[i].is_empty() { fail BadText { message: "root ${key.addr()} has no address: add its public HOST:PORT to stableEndpoints" } }
-        roots.push(vein.VesselRoot { key, endpoints: places[i].clone() })
+    let hearts: Vec<vein.VesselHeart> = []
+    for i in 0..d.hearts.len() {
+        let key = vein.Public.parse(d.hearts[i].identity) catch { _ => fail BadText { message: "heart ${i + 1}: its identity is not a key, as vein id prints it" } }
+        if places[i].is_empty() { fail BadText { message: "heart ${key.addr()} has no address: add its public HOST:PORT to stableEndpoints" } }
+        hearts.push(vein.VesselHeart { key, endpoints: places[i].clone() })
     }
-    let w = vein.Vessel { kind, id, timestamp: wall, next, roots }
+    let w = vein.Vessel { kind, id, timestamp: wall, next, hearts }
     let signed = w.sign(seed) catch { _ => fail BadText {
-        message: "an ${d.vessel_type} has 1 to 4 different roots, each with 1 to 8 different public addresses"
+        message: "an ${d.vessel_type} has 1 to 4 different hearts, each with 1 to 8 different public addresses"
     } }
     std.mem.volatile_zero(mut seed)
     signed
@@ -87,7 +87,7 @@ pub fn init_vessel(dir: str, kind: vein.VesselType, places: Vec<str>) -> str nee
     for i in 0..32u64 { seed[i] = fresh[i] }
     std.mem.volatile_zero_slice(mut fresh)
     write_file(path, draft_vessel(kind, me.public, places, mut seed)?)?
-    let more = if places.is_empty() { "Add the public HOST:PORT of this node to stableEndpoints" } else { "Add more roots if you like" }
+    let more = if places.is_empty() { "Add the public HOST:PORT of this node to stableEndpoints" } else { "Add more hearts if you like" }
     "wrote $path for $what ${me.public.addr()}\n$more, then run vein artery sign $path\nKeep $path secret, and keep it: only its key can change the $what\n"
 }
 
@@ -105,7 +105,7 @@ pub fn sign_vessel(path: str) -> str needs { Native } fails { StateError, BadTex
     let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path: no such file (vein artery init makes one)" } }
     let d = std.json.decode<Draft>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
     let places: Vec<Vec<vein.Endpoint>> = []
-    for r in d.roots {
+    for r in d.hearts {
         let list: Vec<vein.Endpoint> = []
         for p in r.stable_endpoints { list.push(find_place(p)?) }
         places.push(move list)
@@ -116,10 +116,10 @@ pub fn sign_vessel(path: str) -> str needs { Native } fails { StateError, BadTex
     check_successor(file, signed)?
     write_file(file, signed)?
     if aorta {
-        return "wrote aorta\nThe first time, copy it to the state directory of every machine and restart the node there.\nLater, copy it to one of its roots and restart that: the others get it from there\n"
+        return "wrote aorta\nThe first time, copy it to the state directory of every machine and restart the node there.\nLater, copy it to one of its hearts and restart that: the others get it from there\n"
     }
-    let place = "${d.roots[0].identity}@${endpoint_text(places[0][0])}"
-    "wrote $file\nCopy it to arteries.d in the state directory of each of its roots, and run there: vein graft ${d.id}\nOther nodes get it from a root: vein graft ${d.id} $place\n"
+    let place = "${d.hearts[0].identity}@${endpoint_text(places[0][0])}"
+    "wrote $file\nCopy it to arteries.d in the state directory of each of its hearts, and run there: vein graft ${d.id}\nOther nodes get it from a heart: vein graft ${d.id} $place\n"
 }
 
 /// The endpoint HOST:PORT means now.

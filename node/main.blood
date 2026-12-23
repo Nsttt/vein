@@ -12,9 +12,9 @@ vein: a virtual Ethernet switch across the internet
 Run a node
   vein service install             run it from now on, also after a restart
   vein service start|stop|status|uninstall
-  vein up [--root KEY@HOST:PORT]... [--port N] [--serve-root] [--advertise IP:PORT]
+  vein up [--heart KEY@HOST:PORT]... [--port N] [--serve-heart] [--advertise IP:PORT]
                                    run it here, until Ctrl-C
-  vein id                          address, and the KEY others use to name this node as a root
+  vein id                          address, and the KEY others use to name this node as a heart
 
 Use the running node
   vein ui                          opens the control page in the browser, which does all of what follows
@@ -31,15 +31,15 @@ Use the running node
                                      allowDNS      answer for the network's domain
   vein get NETWORK SETTING
 
-Arteries: roots of your own
+Arteries: hearts of your own
   vein arteries
   vein graft ID [ADDRESS | KEY@HOST:PORT]
                                    use an artery, from arteries.d in the state directory or from the node named
   vein sever ID
-  vein artery init [HOST:PORT]...  start an artery with this node as its first root: writes artery.json
+  vein artery init [HOST:PORT]...  start an artery with this node as its first heart: writes artery.json
   vein artery sign artery.json     writes ID.artery
   vein artery init --aorta [HOST:PORT]...
-                                   the same for an aorta, the roots that everybody uses: aorta.json, and aorta
+                                   the same for an aorta, the hearts that everybody uses: aorta.json, and aorta
 
 Control a network from the node that made it
   vein net new NAME SUBNET [open]  prints the network id; open lets anyone join
@@ -104,8 +104,8 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     let dir = std.sys.Env.var("VEIN_DIR") ?? ""
     if dir.is_empty() { dir = default_dir() }
     let port: Option<u64> = .None
-    let roots: Vec<RootLine> = []
-    let is_root = false
+    let hearts: Vec<HeartLine> = []
+    let is_heart = false
     let advertise: Vec<vein.Endpoint> = []
     let json = false
     let aorta = false
@@ -126,12 +126,12 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
                 if number > 65535 { fail Usage { message: "\"$text\" is not a port" } }
                 for_up = "--port"
             }
-            "--root" => {
-                roots.push(try { RootLine.parse(value_of(args, mut i)?)? } catch {
+            "--heart" => {
+                hearts.push(try { HeartLine.parse(value_of(args, mut i)?)? } catch {
                     Usage { message } => fail Usage { message }
                     StateError { message } => fail Usage { message }
                 })
-                for_up = "--root"
+                for_up = "--heart"
             }
             "--advertise" => {
                 let text = value_of(args, mut i)?
@@ -140,7 +140,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
                 advertise.push(at)
                 for_up = "--advertise"
             }
-            "--serve-root" => { is_root = true; for_up = "--serve-root" }
+            "--serve-heart" => { is_heart = true; for_up = "--serve-heart" }
             "--json" => { json = true }
             "--aorta" => { aorta = true }
             "--help" | "-h" => { words = ["help"]; break }
@@ -155,7 +155,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
         std.sys.Stdio.write_out(HELP[1..])?
         return 0
     }
-    // Not in the help: a running node starts this to look up the name of a root.
+    // Not in the help: a running node starts this to look up the name of a heart.
     if words[0] == "resolve" && words.len() == 2 { return print_addresses(words[1]) }
     // Not in the help either: how the Windows service manager starts the node.
     let by_manager = words == ["service", "run"]
@@ -165,13 +165,13 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     try {
         if words[0] == "up" || by_manager {
             open_dir(dir)?
-            roots.append_move(load_roots(dir)?)
+            hearts.append_move(load_hearts(dir)?)
             // What was typed wins over the file.
             let conf = load_conf(dir)
             let from_file: Option<u64> = if conf.port is .Some(p) { .Some(p.to_u64()) } else { .None }
             if advertise.is_empty() { advertise = conf.advertise.clone() }
             let number = port ?? (from_file ?? DEFAULT_PORT)
-            let o = Options { dir, port: number.to_u16(), roots: move roots, is_root, advertise: move advertise, conf: move conf }
+            let o = Options { dir, port: number.to_u16(), hearts: move hearts, is_heart, advertise: move advertise, conf: move conf }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
         let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "artery" {

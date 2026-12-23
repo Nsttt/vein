@@ -16,7 +16,7 @@ fn demo_of(nats: [vein.sim.Nat]) -> Demo {
     d
 }
 
-test "a ping crosses the root, then goes direct" {
+test "a ping crosses the heart, then goes direct" {
     let d = demo_of([.PortRestricted, .PortRestricted])
     assert d.ping(2, 3) == 1
     d.step(2 * vein.SECOND)

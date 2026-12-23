@@ -70,14 +70,14 @@ priv fn read_body<T: std.Json>(body: [u8]) -> T fails { Refusal, std.json.Bad } 
 
 // ---- This node ----
 
-priv fn serves_as_root(r: vein.PeerRole) -> bool { r is .Aorta | .Artery | .Root }
+priv fn serves_as_heart(r: vein.PeerRole) -> bool { r is .Aorta | .Artery | .Heart }
 
 priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     let peers = n.peer_infos(now)
-    let online = peers.filter({ p => serves_as_root(p.role) && p.up }).len()
+    let online = peers.filter({ p => serves_as_heart(p.role) && p.up }).len()
     StatusView {
-        address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_root(),
-        is_root: n.is_root(), roots: peers.filter({ p => serves_as_root(p.role) }).len() + d.roots_unfound, roots_online: online,
+        address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_heart(),
+        is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online,
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, port: d.port, clock: now.wall / vein.MILLI,
@@ -88,13 +88,13 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
 priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
     let list = d.problems.clone()
-    let has_roots = d.roots_unfound > 0 || !d.root_places.is_empty() || !n.vessel_infos().is_empty()
-    if !n.is_root() && !has_roots {
-        list.push("This node knows no root, so it cannot find other machines. Graft an artery, or put a line in the file roots and restart.")
-    } else if !n.is_root() && online == 0 {
-        list.push("No root answers. Check that this machine is on the internet and that a firewall lets it out.")
+    let has_hearts = d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty()
+    if !n.is_heart() && !has_hearts {
+        list.push("This node knows no heart, so it cannot find other machines. Graft an artery, or put a line in the file hearts and restart.")
+    } else if !n.is_heart() && online == 0 {
+        list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
     }
-    if d.roots_unfound > 0 { list.push("The name of ${if d.roots_unfound == 1 { "a root" } else { "${d.roots_unfound} roots" }} does not resolve yet. Check the name server of this machine.") }
+    if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }
@@ -110,7 +110,7 @@ priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
         }
         rows.push(PeerView {
             address: if p.addr is .Some(a) { a.text() } else { "" },
-            role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Root => "ROOT", _ => "NODE" },
+            role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Heart => "HEART", _ => "NODE" },
             member: p.shared, name: "", ip_assignments: [], online: p.up,
             latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
             relayed: p.path is .Some(.Relay { .. }), paths,
@@ -150,7 +150,7 @@ priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
 // ---- Networks ----
 
 /// Why a network that is up gives this machine no IPv4 address.
-pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), has the name server of this machine in it (see allowDNS), or this machine needs it for a root, its own network or another one"
+pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), has the name server of this machine in it (see allowDNS), or this machine needs it for a heart, its own network or another one"
 
 priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     let rows: Vec<NetworkView> = []
@@ -243,12 +243,12 @@ priv fn artery_views(n: vein.Node) -> Vec<ArteryView> {
     let rows: Vec<ArteryView> = []
     for w in n.vessel_infos() {
         if !(w.kind is .Artery) { continue }
-        let roots: Vec<ArteryRootView> = []
-        for r in w.roots {
-            roots.push(ArteryRootView { address: r.key.addr().text(), identity: r.key.text(), stable_endpoints: [endpoint_text(e) for e in r.endpoints] })
+        let hearts: Vec<ArteryHeartView> = []
+        for r in w.hearts {
+            hearts.push(ArteryHeartView { address: r.key.addr().text(), identity: r.key.text(), stable_endpoints: [endpoint_text(e) for e in r.endpoints] })
         }
         let seed: Option<str> = if w.seed is .Some(a) { .Some(a.text()) } else { .None }
-        rows.push(ArteryView { id: w.id.text(), timestamp: w.timestamp, waiting: w.waiting, seed, roots })
+        rows.push(ArteryView { id: w.id.text(), timestamp: w.timestamp, waiting: w.waiting, seed, hearts })
     }
     rows
 }

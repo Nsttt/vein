@@ -127,8 +127,8 @@ test "a member's own network shows its addresses and settings" {
         assert view<NetworkView>(mut b, "POST /network/$net", "{\"allowManaged\":false}")?.assigned_addresses.len() == 1
         assert b.out.events == [vein.Event.NetworkUp(id)]
         let s = view<StatusView>(mut b, "GET /status", "")?
-        assert s.address == b.n.address().text() && s.networks == 1 && s.port == 9797 && !s.online && s.roots == 0
-        assert v.broadcast_enabled && s.problems.len() == 1 && s.problems[0].contains("knows no root")
+        assert s.address == b.n.address().text() && s.networks == 1 && s.port == 9797 && !s.online && s.hearts == 0
+        assert v.broadcast_enabled && s.problems.len() == 1 && s.problems[0].contains("knows no heart")
         assert say(mut b, "GET /network", "").body.contains("\"allowDNS\":false") && say(mut b, "GET /peer", "").body == "[]"
     }
 }
@@ -218,12 +218,12 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
-        let root = identity(5).public
-        let id = root.addr()
+        let heart = identity(5).public
+        let id = heart.addr()
         assert say(mut b, "POST /artery/$id", "").body.contains("there is no arteries.d/$id.artery") && b.d.grafts.is_empty()
-        for bad in ["x", "$id@", "${root.text()}@host", "${root.text()}@host:0", "@"] { assert status(mut b, "POST /artery/$id", "{\"seed\":\"$bad\"}") == 400 }
+        for bad in ["x", "$id@", "${heart.text()}@host", "${heart.text()}@host:0", "@"] { assert status(mut b, "POST /artery/$id", "{\"seed\":\"$bad\"}") == 400 }
         let v = view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"$id\"}")?
-        assert v.waiting && v.seed == .Some(id.text()) && v.roots.is_empty()
+        assert v.waiting && v.seed == .Some(id.text()) && v.hearts.is_empty()
         assert load_vessels(t.path(), mut b.n, NOW)?.len() == 1
         // Now somebody puts the file there.
         let file = t.join("arteries.d/$id.artery")?
@@ -231,12 +231,12 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         assert status(mut b, "POST /artery/$id", "") == 500
         std.os.save_atomic(file, signed_artery(identity(6).public, 7)?)?
         assert say(mut b, "POST /artery/$id", "").body.contains("another vessel")
-        std.os.save_atomic(file, signed_artery(root, 7)?)?
+        std.os.save_atomic(file, signed_artery(heart, 7)?)?
         let w = view<ArteryView>(mut b, "POST /artery/$id", "")?
-        assert !w.waiting && w.timestamp == 7 && w.roots.len() == 1 && w.roots[0].identity == root.text() && w.roots[0].stable_endpoints == ["192.0.2.1:9797"]
+        assert !w.waiting && w.timestamp == 7 && w.hearts.len() == 1 && w.hearts[0].identity == heart.text() && w.hearts[0].stable_endpoints == ["192.0.2.1:9797"]
         let again = node(1)
         assert load_vessels(t.path(), mut again, NOW)?.len() == 1 && again.vessel_infos().len() == 1
-        assert view<StatusView>(mut b, "GET /status", "")?.roots == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"ARTERY\"")
+        assert view<StatusView>(mut b, "GET /status", "")?.hearts == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"ARTERY\"")
         assert status(mut b, "DELETE /artery/$id", "") == 200 && say(mut b, "GET /artery", "").body == "[]" && !std.sys.Fs.exists(file)?
         assert status(mut b, "DELETE /artery/$id", "") == 404
         let gone = node(1)

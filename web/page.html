@@ -1,5 +1,5 @@
 <title>Vein switchboard</title>
-<meta name="claude:search" content="A live, interactive network diagram of Vein, an encrypted virtual Ethernet switch. The real engine runs in the page as WebAssembly on a simulated internet: add machines behind different NATs, ping between them, watch packets move from a relay to a direct path, switch the root off, remove a member, add packet loss.">
+<meta name="claude:search" content="A live, interactive network diagram of Vein, an encrypted virtual Ethernet switch. The real engine runs in the page as WebAssembly on a simulated internet: add machines behind different NATs, ping between them, watch packets move from a relay to a direct path, switch the heart off, remove a member, add packet loss.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -7,7 +7,7 @@
 <style>
 /* Layout: the network is the page. A wide stage with its controls under it, one inspector beside it,
    then two plain sections that prove what the stage shows. */
-:root {
+:heart {
   --ground: #eff4f5; --surface: #ffffff; --ink: #10222c; --muted: #52666f; --line: #cfdbdf; --soft: #e2eaed;
   --handshake: #f47230; --direct: #257de0; --relayed: #00b894; --upkeep: #7d9099;
   --bad: #b8282c; --bad-soft: #fbe9e8; --good: #14713a;
@@ -15,11 +15,11 @@
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+@media (prefers-color-scheme: dark) { :heart:not([data-theme="light"]) {
   --ground: #0d1318; --surface: #141b22; --ink: #e4ecef; --muted: #97a9b2; --line: #2b3943; --soft: #1e2831;
   --handshake: #e76624; --direct: #338ced; --relayed: #00a888; --upkeep: #7f929c;
   --bad: #ff8d88; --bad-soft: #351d20; --good: #5fc98a; color-scheme: dark } }
-:root[data-theme="dark"] {
+:heart[data-theme="dark"] {
   --ground: #0d1318; --surface: #141b22; --ink: #e4ecef; --muted: #97a9b2; --line: #2b3943; --soft: #1e2831;
   --handshake: #e76624; --direct: #338ced; --relayed: #00a888; --upkeep: #7f929c;
   --bad: #ff8d88; --bad-soft: #351d20; --good: #5fc98a; color-scheme: dark }
@@ -65,7 +65,7 @@ label.check { display: flex; gap: 8px; align-items: center; min-height: 32px }
 .node { position: absolute; border: 0; background: none; padding: 0; min-height: 0; display: grid; justify-items: center; gap: 14px;
   width: 116px; margin-left: -58px; margin-top: -23px; border-radius: 10px; line-height: 1.2 }
 .node .disc { width: 46px; height: 46px; border-radius: 50%; background: var(--surface); border: 1.5px solid var(--muted); display: grid; place-items: center }
-.node.root .disc { border-radius: 12px; background: var(--soft) }
+.node.heart .disc { border-radius: 12px; background: var(--soft) }
 .node.controller .disc { border-radius: 12px }
 /* Labels sit on the outer side, where no link passes. */
 .node.up { translate: 0 calc(-100% + 46px) }
@@ -168,14 +168,14 @@ td .dot { margin-right: 6px }
           <button type="button" id="again">Start over</button>
           <div class="clock"><span class="mono" id="clock">0.000 s</span><br><span class="small" id="pace">simulated time</span></div>
         </div>
-        <div class="map" id="map"><canvas id="wire" role="img" aria-label="Packets moving between the machines and the root. The table of paths below says the same in words."></canvas></div>
+        <div class="map" id="map"><canvas id="wire" role="img" aria-label="Packets moving between the machines and the heart. The table of paths below says the same in words."></canvas></div>
         <p class="now"><span class="mono" id="now-t"></span><span id="now"></span></p>
       </section>
 
       <ul class="legend" aria-label="Packet types">
-        <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 16.5 10 10 16.5 3.5 10Z" fill="var(--handshake)"/></svg><span><b>Handshake</b>Two machines agree on keys. The first one travels through the root.</span></li>
-        <li><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="none" stroke="var(--relayed)" stroke-width="1.6"/><circle cx="10" cy="10" r="4" fill="var(--relayed)"/></svg><span><b>Relayed</b>A sealed packet in an envelope. The root reads the envelope, never the packet.</span></li>
-        <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5" fill="var(--direct)"/></svg><span><b>Direct data</b>Once both NATs have an opening, packets skip the root.</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5 16.5 10 10 16.5 3.5 10Z" fill="var(--handshake)"/></svg><span><b>Handshake</b>Two machines agree on keys. The first one travels through the heart.</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="none" stroke="var(--relayed)" stroke-width="1.6"/><circle cx="10" cy="10" r="4" fill="var(--relayed)"/></svg><span><b>Relayed</b>A sealed packet in an envelope. The heart reads the envelope, never the packet.</span></li>
+        <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="5.5" fill="var(--direct)"/></svg><span><b>Direct data</b>Once both NATs have an opening, packets skip the heart.</span></li>
         <li><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="none" stroke="var(--upkeep)" stroke-width="1.8"/></svg><span><b>Probes and upkeep</b>Small packets that open NATs and keep paths alive.</span></li>
       </ul>
       <p class="small key">The ring around a machine is its NAT: dashed lets more in, solid is strict, double is the hardest to get through. A red cross is a packet that was lost or turned away.</p>
@@ -195,9 +195,9 @@ td .dot { margin-right: 6px }
           <button type="submit" class="strong" id="add">Add machine</button>
         </fieldset>
         <fieldset>
-          <legend>The root</legend>
+          <legend>The heart</legend>
           <p class="small">Machines meet through it. Switch it off and see who can still talk.</p>
-          <button type="button" id="root-power">Switch the root off</button>
+          <button type="button" id="heart-power">Switch the heart off</button>
           <label class="check" for="auto"><input type="checkbox" id="auto" checked>Ping on their own</label>
           <label class="check" for="admit"><input type="checkbox" id="admit" checked>Let new machines in</label>
         </fieldset>
@@ -232,10 +232,10 @@ td .dot { margin-right: 6px }
       <div class="scroll"><table id="grid"><thead></thead><tbody></tbody></table></div>
     </section>
     <section>
-      <h2>What the root sees</h2>
+      <h2>What the heart sees</h2>
       <p class="small" id="x-line">Waiting for a relayed frame.</p>
       <div class="xray" id="xray" hidden>
-        <div><h3>On the root</h3><p class="small" id="x-env"></p><p class="hex" id="x-hex"></p><p id="x-keys"></p></div>
+        <div><h3>On the heart</h3><p class="small" id="x-env"></p><p class="hex" id="x-hex"></p><p id="x-keys"></p></div>
         <div><h3 id="x-to"></h3><p class="small">The same packet, opened with this machine's key.</p><p class="plain" id="x-plain"></p></div>
       </div>
     </section>
@@ -254,7 +254,7 @@ td .dot { margin-right: 6px }
 "use strict";
 (() => {
 const $ = id => document.getElementById(id);
-const NOBODY = 0xffffffff, ROOT = 0, CONTROLLER = 1, MOST = 8;
+const NOBODY = 0xffffffff, HEART = 0, CONTROLLER = 1, MOST = 8;
 const NATS = {
   open: ["Public server", "No NAT. Anyone can reach it."],
   full: ["Easy router", "Full-cone NAT. Once it has sent anything out, anyone can reach it."],
@@ -263,7 +263,7 @@ const NATS = {
   symmetric: ["Mobile carrier", "Symmetric NAT. It uses a new outside port for every destination."],
 };
 const ICONS = {
-  root: '<path d="M12 21v-8M8 21h8"/><circle cx="12" cy="9" r="2"/><path d="M7.5 13a6 6 0 0 1 0-8M16.5 5a6 6 0 0 1 0 8M4.6 15.6a10 10 0 0 1 0-13.2M19.4 2.4a10 10 0 0 1 0 13.2"/>',
+  heart: '<path d="M12 21v-8M8 21h8"/><circle cx="12" cy="9" r="2"/><path d="M7.5 13a6 6 0 0 1 0-8M16.5 5a6 6 0 0 1 0 8M4.6 15.6a10 10 0 0 1 0-13.2M19.4 2.4a10 10 0 0 1 0 13.2"/>',
   controller: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M8.5 10l1.3 1.3L12 9M14.5 10.300h1.500M8.500 15.500l1.300 1.300 2.200-2.300M14.500 15.800h1.500"/>',
   open: '<rect x="4" y="4" width="16" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="16" height="6.500" rx="1.500"/><path d="M7.500 7.300h.1M7.500 16.800h.1M11 7.300h6M11 16.800h6"/>',
   full: '<rect x="3.500" y="12.500" width="17" height="7" rx="1.500"/><path d="M7 16h.1M10.500 16h.1M16.500 12.500V5M13.800 7.500a3.800 3.800 0 0 1 5.400 0"/>',
@@ -351,7 +351,7 @@ function take(past) {
     for (const [id, from, to, sent, lands, size, kind, relayed, lost] of news.hops) {
       const lane = from + ">" + to + ">" + sent, k = lanes.get(lane) ?? 0;
       lanes.set(lane, k + 1);
-      if (relayed && to === ROOT && kind === 0x20) noteForward(from, news.sample, sent);
+      if (relayed && to === HEART && kind === 0x20) noteForward(from, news.sample, sent);
       packets.set(id, { id, from, to, sent, lands: Math.max(lands, sent + 1), size, kind, relayed, lost, k });
     }
   }
@@ -376,21 +376,21 @@ function say(t, h, words, tone) {
 }
 function tell(e) {
   const me = nameOf(e.h), peer = "peer" in e ? nameOf(e.peer) : "";
-  if (e.h === ROOT) { if (e.kind === "up") say(e.t, e.h, `${peer} connected.`); return; }
+  if (e.h === HEART) { if (e.kind === "up") say(e.t, e.h, `${peer} connected.`); return; }
   if (e.kind === "up") {
-    if (e.peer === ROOT) return say(e.t, e.h, "Connected to the root, which told it how it looks from outside.");
-    if (e.peer === CONTROLLER) return say(e.t, e.h, "Has a private session with the controller, through the root.");
+    if (e.peer === HEART) return say(e.t, e.h, "Connected to the heart, which told it how it looks from outside.");
+    if (e.peer === CONTROLLER) return say(e.t, e.h, "Has a private session with the controller, through the heart.");
     if (e.h === CONTROLLER) return;
     const first = !firsts.has(e.h + ">" + e.peer);
     firsts.add(e.h + ">" + e.peer);
     const direct = host(e.h)?.peers.find(p => p.h === e.peer)?.path === "direct";
-    say(e.t, e.h, first ? `Agreed on keys with ${peer}. Packets go through the root while they look for a direct path.` : direct ? `Renewed its keys with ${peer}.` : `Made new keys with ${peer}, through the root.`);
+    say(e.t, e.h, first ? `Agreed on keys with ${peer}. Packets go through the heart while they look for a direct path.` : direct ? `Renewed its keys with ${peer}.` : `Made new keys with ${peer}, through the heart.`);
     if (first && !direct) stuck.set(pairKey(e.h, e.peer), e.t);
   } else if (e.kind === "direct") {
     stuck.delete(pairKey(e.h, e.peer));
-    say(e.t, e.h, `Found a direct path to ${peer} at ${e.at}. The root is no longer involved.`);
+    say(e.t, e.h, `Found a direct path to ${peer} at ${e.at}. The heart is no longer involved.`);
     marks.push({ kind: "open", a: e.h, b: e.peer, born: performance.now() });
-  } else if (e.kind === "relayed") say(e.t, e.h, `The direct path to ${peer} went quiet, so packets go through the root again.`, "bad");
+  } else if (e.kind === "relayed") say(e.t, e.h, `The direct path to ${peer} went quiet, so packets go through the heart again.`, "bad");
   else if (e.kind === "joined") {
     const h = host(e.h);
     if (!firsts.has("in" + e.h)) { firsts.add("in" + e.h); say(e.t, e.h, `Is on the network${h?.v4 ? " as " + h.v4 : ""}. It checked the controller's signature on the member list.`); }
@@ -400,7 +400,7 @@ function tell(e) {
 }
 function tellPing(p) {
   const to = nameOf(p.to);
-  if (p.end === "answered") say(p.t, p.from, `${to} answered a ping in ${ms(p.rtt)}, ${p.direct ? "directly" : "through the root"}.`);
+  if (p.end === "answered") say(p.t, p.from, `${to} answered a ping in ${ms(p.rtt)}, ${p.direct ? "directly" : "through the heart"}.`);
   else if (p.end === "silent") say(p.t, p.from, `No answer from ${to} in 3 seconds.`, "bad");
   else if (p.end === "off-network") say(p.t, p.from, `Cannot ping ${to}: it is not on the network.`, "bad");
   else say(p.t, p.from, `Cannot ping ${to}: the member list has nobody at that address.`, "bad");
@@ -411,13 +411,13 @@ function noteStop(p) {
   stops.set(key, p.lands);
   say(p.lands, p.to, `Its NAT turned away a probe from ${nameOf(p.from)}. There is no opening for that sender yet.`);
 }
-/** The root reports nothing about what it forwards, so its log says it once per pair now and then. */
+/** The heart reports nothing about what it forwards, so its log says it once per pair now and then. */
 function noteForward(from, last, t) {
   if (!last || last.from !== from) return;
   const key = "f" + from + ">" + last.to;
   if ((stops.get(key) ?? -1e9) + 1e7 > t) return;
   stops.set(key, t);
-  log.unshift({ t, h: ROOT, words: `Forwarded a sealed frame from ${nameOf(from)} to ${nameOf(last.to)}, ${last.size} bytes.` });
+  log.unshift({ t, h: HEART, words: `Forwarded a sealed frame from ${nameOf(from)} to ${nameOf(last.to)}, ${last.size} bytes.` });
 }
 /** A pair that is still relayed five seconds after its handshake is not going to be direct. */
 function watchStuck() {
@@ -429,8 +429,8 @@ function watchStuck() {
     const why = A.nat === "symmetric" && B.nat === "symmetric" ? "Both NATs use a new port for every destination, so neither can guess where to knock."
       : A.nat === "symmetric" || B.nat === "symmetric" ? "One NAT uses a new port for every destination and the other wants an exact match."
       : "No probe has got through yet.";
-    say(state.t, a, `Stays on the root for ${B.name}. ${why}`);
-    say(state.t, b, `Stays on the root for ${A.name}. ${why}`);
+    say(state.t, a, `Stays on the heart for ${B.name}. ${why}`);
+    say(state.t, b, `Stays on the heart for ${A.name}. ${why}`);
   }
 }
 
@@ -449,10 +449,10 @@ function place() {
   const dpr = Math.min(devicePixelRatio || 1, 3);
   canvas.width = W * dpr; canvas.height = H * dpr;
   pen.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const ring = state.hosts.filter(h => h.i !== ROOT);
+  const ring = state.hosts.filter(h => h.i !== HEART);
   const cx = W / 2, cy = H / 2, rx = Math.min(W / 2 - (W < 560 ? 52 : 76), 430), ry = H / 2 - 72;
   spots.clear();
-  spots.set(ROOT, { x: cx, y: cy });
+  spots.set(HEART, { x: cx, y: cy });
   ring.forEach((h, k) => {
     const a = -Math.PI / 2 + k * 2 * Math.PI / ring.length;
     spots.set(h.i, { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) });
@@ -473,21 +473,21 @@ function drawNodes() {
     const s = spots.get(h.i);
     if (!s) continue;
     el.style.left = s.x + "px"; el.style.top = s.y + "px";
-    el.className = "node " + h.role + (h.on ? "" : " off") + (h.role === "machine" && !h.member ? " out" : "") + (h.i !== ROOT && s.y < H / 2 - 8 ? " up" : "");
+    el.className = "node " + h.role + (h.on ? "" : " off") + (h.role === "machine" && !h.member ? " out" : "") + (h.i !== HEART && s.y < H / 2 - 8 ? " up" : "");
     el.setAttribute("aria-pressed", h.i === picked);
     const tag = el.querySelector(".tag");
     set(tag.firstChild, h.name);
-    set(tag.lastChild, !h.on ? "switched off" : h.role === "root" ? "relay" : h.role === "controller" ? "member list" : h.member ? h.v4 : h.asked && !h.listed ? (firsts.has("was" + h.i) ? "removed" : "waiting") : "joining");
+    set(tag.lastChild, !h.on ? "switched off" : h.role === "heart" ? "relay" : h.role === "controller" ? "member list" : h.member ? h.v4 : h.asked && !h.listed ? (firsts.has("was" + h.i) ? "removed" : "waiting") : "joining");
     if (h.member) firsts.add("was" + h.i);
   }
 }
-/** A route on the map: straight to the root, bowed around it between machines. */
+/** A route on the map: straight to the heart, bowed around it between machines. */
 function curve(a, b) {
   const p = spots.get(a), q = spots.get(b);
   if (!p || !q) return null;
   const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
-  if (a === ROOT || b === ROOT) return { p, q, cx: mx, cy: my, len: Math.hypot(q.x - p.x, q.y - p.y) };
-  const o = spots.get(ROOT);
+  if (a === HEART || b === HEART) return { p, q, cx: mx, cy: my, len: Math.hypot(q.x - p.x, q.y - p.y) };
+  const o = spots.get(HEART);
   let vx = mx - o.x, vy = my - o.y, d = Math.hypot(vx, vy);
   if (d < 12) { const s = a < b ? 1 : -1; vx = -(q.y - p.y) * s; vy = (q.x - p.x) * s; d = Math.hypot(vx, vy); vx /= d; vy /= d; d = 0; } else { vx /= d; vy /= d; }
   const want = Math.max(d, Math.min(W, H) * .235);
@@ -528,8 +528,8 @@ function cross(x, y, alpha) {
 }
 function draw(real) {
   pen.clearRect(0, 0, W, H);
-  const root = host(ROOT);
-  for (const h of state.hosts) if (h.i !== ROOT) stroke(curve(h.i, ROOT), ink.line, 1.5, 1, root.on && h.on ? null : [3, 5]);
+  const heart = host(HEART);
+  for (const h of state.hosts) if (h.i !== HEART) stroke(curve(h.i, HEART), ink.line, 1.5, 1, heart.on && h.on ? null : [3, 5]);
   const seen = new Set();
   for (const h of machines()) for (const p of h.peers) {
     if (!p.up || !p.shared || !h.on) continue;
@@ -539,7 +539,7 @@ function draw(real) {
       if (seen.has(key)) continue;
       seen.add(key);
       stroke(curve(...key.split("-").map(Number)), ink.direct, mine ? 2.5 : 1.5, mine ? .9 : .3);
-    } else if (p.path === "relay" && h.i === picked && root.on) { stroke(curve(picked, ROOT), ink.relayed, 2.5, .55); stroke(curve(p.h, ROOT), ink.relayed, 2.5, .55); }
+    } else if (p.path === "relay" && h.i === picked && heart.on) { stroke(curve(picked, HEART), ink.relayed, 2.5, .55); stroke(curve(p.h, HEART), ink.relayed, 2.5, .55); }
   }
   marks = marks.filter(m => real - m.born < 1100);
   for (const m of marks) if (m.kind === "open") {
@@ -558,7 +558,7 @@ function draw(real) {
   for (const p of packets.values()) {
     const c = curve(...(p.from < p.to ? [p.from, p.to] : [p.to, p.from]));
     if (!c) { packets.delete(p.id); continue; }
-    const flip = p.from > p.to, start = 26 / c.len, end = 1 - (p.to === ROOT ? 30 : 38) / c.len;
+    const flip = p.from > p.to, start = 26 / c.len, end = 1 - (p.to === HEART ? 30 : 38) / c.len;
     let f = (state.t - p.sent) / (p.lands - p.sent) - p.k * 15 / c.len;
     if (f < 0) continue;
     const stop = p.lost ? .5 : 1;
@@ -604,19 +604,19 @@ function pathWords(h, m, p) {
   if (!h.member) return ["", "It is not on the network"];
   if (!p || !p.up || !p.path && !m.listed) return ["", !m.listed ? "Not on the member list" : !m.on ? "It is switched off" : "Not talking yet"];
   if (p.path === "direct") return ["direct", "Direct to " + p.at];
-  if (p.path === "relay") return host(ROOT).on ? ["relay", "Through the root"] : ["relay", "Through the root, which is off"];
-  return ["", "No path: the root is out of reach"];
+  if (p.path === "relay") return host(HEART).on ? ["relay", "Through the heart"] : ["relay", "Through the heart, which is off"];
+  return ["", "No path: the heart is out of reach"];
 }
 function refresh(all) {
   if (all) place();
   drawNodes();
-  const h = host(picked) ?? host(ROOT);
+  const h = host(picked) ?? host(HEART);
   picked = h.i;
   set($("s-name"), h.name);
   const seat = h.role === "machine";
-  set($("s-nat"), seat ? NATS[h.nat][0] + ". " + NATS[h.nat][1] : h.role === "root"
+  set($("s-nat"), seat ? NATS[h.nat][0] + ". " + NATS[h.nat][1] : h.role === "heart"
     ? "Introduces machines and forwards packets for pairs with no direct path. It is not a member and has none of their keys."
-    : "Signs the list of members. Everyone checks it, so not even the root can add a machine.");
+    : "Signs the list of members. Everyone checks it, so not even the heart can add a machine.");
   const pill = $("s-state");
   const [tone, words] = !h.on ? ["bad", "Switched off"] : !seat ? ["good", "Running"] : h.member ? h.listed ? ["good", "On the network"] : ["bad", "Off the list, not told yet"] : h.asked && !h.listed ? [firsts.has("was" + h.i) ? "bad" : "", firsts.has("was" + h.i) ? "Removed" : "Waiting to be let in"] : ["", "Joining"];
   pill.className = "pill " + tone; set(pill, words);
@@ -634,12 +634,12 @@ function refresh(all) {
     else if (h.asked) acts.push({ key: "in", words: "Let it in", cls: "strong", run: () => { wasm.vein_allow(demo, h.i); tellUser(`The controller put ${h.name} on the list.`); } });
     acts.push({ key: "all", words: "Ping everyone", run: () => pingAll(h.i) });
   }
-  if (h.role !== "root") acts.push({ key: "power", words: h.on ? "Switch off" : "Switch on", run: () => power(h.i, !h.on) });
-  else acts.push({ key: "root", words: h.on ? "Switch the root off" : "Switch the root on", run: () => power(ROOT, !h.on) });
-  if (seat) acts.push({ key: "del", words: "Delete", cls: "danger", run: () => { gone.set(h.i, h.name); wasm.vein_remove(demo, h.i); picked = machines().find(x => x.i !== h.i)?.i ?? ROOT; tellUser(`Deleted ${h.name}.`); } });
+  if (h.role !== "heart") acts.push({ key: "power", words: h.on ? "Switch off" : "Switch on", run: () => power(h.i, !h.on) });
+  else acts.push({ key: "heart", words: h.on ? "Switch the heart off" : "Switch the heart on", run: () => power(HEART, !h.on) });
+  if (seat) acts.push({ key: "del", words: "Delete", cls: "danger", run: () => { gone.set(h.i, h.name); wasm.vein_remove(demo, h.i); picked = machines().find(x => x.i !== h.i)?.i ?? HEART; tellUser(`Deleted ${h.name}.`); } });
   sync($("s-acts"), acts, () => { const b = make("button", ""); b.type = "button"; b.onclick = () => { b.run(); act(); }; return b; }, (el, a) => { el.className = a.cls ?? ""; el.run = a.run; set(el, a.words); });
 
-  set($("s-peers-title"), seat ? "Paths from here" : h.role === "root" ? "Machines it forwards for" : "Machines that asked to join");
+  set($("s-peers-title"), seat ? "Paths from here" : h.role === "heart" ? "Machines it forwards for" : "Machines that asked to join");
   const rows = machines().filter(m => m.i !== h.i).map(m => ({ key: h.role + m.i, m, p: h.peers.find(p => p.h === m.i) }));
   sync($("s-peers"), rows, () => { const li = make("li", '<div><b></b><div class="how"></div></div><span class="rtt"></span><button type="button" class="tiny"></button>'); li.lastChild.onclick = () => { li.run(); act(); }; return li; }, (li, { m, p }) => {
     const [box, rtt, go] = li.children;
@@ -649,7 +649,7 @@ function refresh(all) {
       li.className = cls; set(box.lastChild, how); set(rtt, p?.ping && cls ? ms(p.ping) : ""); set(go, "Ping");
       go.setAttribute("aria-label", "Ping " + m.name);
       li.run = () => ping(h.i, m.i);
-    } else if (h.role === "root") {
+    } else if (h.role === "heart") {
       li.className = p?.path === "direct" ? "direct" : ""; set(box.lastChild, p?.path === "direct" ? "Last heard at " + p.at : "Not heard lately"); set(rtt, ""); set(go, "Show");
       go.setAttribute("aria-label", "Show " + m.name);
       li.run = () => { picked = m.i; };
@@ -669,9 +669,9 @@ function refresh(all) {
     return li;
   }, (li, { e }) => set(li.lastChild, (everywhere ? nameOf(e.h) + ": " : "") + e.words));
 
-  const root = host(ROOT);
-  set($("root-power"), root.on ? "Switch the root off" : "Switch the root on");
-  $("root-power").className = root.on ? "" : "strong";
+  const heart = host(HEART);
+  set($("heart-power"), heart.on ? "Switch the heart off" : "Switch the heart on");
+  $("heart-power").className = heart.on ? "" : "strong";
   $("add").disabled = machines().length >= MOST;
   set($("add"), machines().length >= MOST ? "The map is full" : "Add machine");
   drawGrid(); drawSample();
@@ -685,7 +685,7 @@ function drawGrid() {
     list.forEach((to, k) => {
       const cell = r.children[k + 1], p = m.peers.find(x => x.h === to.i), up = m.on && m.member && p?.up && p.path;
       cell.firstChild.className = "dot " + (up ? p.path : ""); cell.firstChild.hidden = !up;
-      set(cell.lastChild, to.i === m.i ? "" : !m.on ? "off" : !m.member ? "off the network" : !up ? "not yet" : (p.path === "direct" ? "direct" : "root") + (p.ping ? " " + ms(p.ping) : ""));
+      set(cell.lastChild, to.i === m.i ? "" : !m.on ? "off" : !m.member ? "off the network" : !up ? "not yet" : (p.path === "direct" ? "direct" : "heart") + (p.ping ? " " + ms(p.ping) : ""));
       cell.style.color = up ? "" : "var(--muted)";
     });
   });
@@ -695,10 +695,10 @@ function drawSample() {
   $("xray").hidden = false;
   const f = Uint8Array.from(sample.frame.match(/../g), x => parseInt(x, 16));
   const mac = i => [...f.slice(i, i + 6)].map(b => b.toString(16).padStart(2, "0")).join(":"), ip = i => f.slice(i, i + 4).join(".");
-  set($("x-line"), `The last relayed frame, sent at ${secs(sample.t)}. The root learns which machines talk, when, from where and how much. It cannot read what they say.`);
+  set($("x-line"), `The last relayed frame, sent at ${secs(sample.t)}. The heart learns which machines talk, when, from where and how much. It cannot read what they say.`);
   set($("x-env"), `Envelope: from ${nameOf(sample.from)} to ${nameOf(sample.to)}, ${sample.size} bytes.`);
   set($("x-hex"), sample.sealed.slice(0, 160).match(/.{1,8}/g).join(" ") + (sample.sealed.length > 160 ? " ..." : ""));
-  set($("x-keys"), `This page tried all ${sample.tried} session keys the root holds. ${sample.opened ? sample.opened + " opened it." : "None of them opened it."}`);
+  set($("x-keys"), `This page tried all ${sample.tried} session keys the heart holds. ${sample.opened ? sample.opened + " opened it." : "None of them opened it."}`);
   set($("x-to"), "On " + nameOf(sample.to));
   const ping = f[12] === 8 && f[13] === 0 && f[23] === 1;
   set($("x-plain"), `Ethernet ${mac(6)} to ${mac(0)}. ` + (ping ? `IPv4 ${ip(26)} to ${ip(30)}. Ping ${f[34] === 8 ? "request" : "answer"}. "${text.decode(f.slice(42))}"` : `${f.length} bytes`));
@@ -717,7 +717,7 @@ function ping(a, b) {
 function pingAll(a) { for (const m of machines()) if (m.i !== a) wasm.vein_ping(demo, a, m.i); tellUser(`${nameOf(a)} is pinging everyone.`); }
 function power(h, on) {
   wasm.vein_power(demo, h, on);
-  const words = h === ROOT ? (on ? "The root is back. Relayed pairs can reach each other again." : "The root is off. Direct pairs keep talking. Relayed pairs have no way through.") : `${nameOf(h)} is switched ${on ? "on" : "off"}.`;
+  const words = h === HEART ? (on ? "The heart is back. Relayed pairs can reach each other again." : "The heart is off. Direct pairs keep talking. Relayed pairs have no way through.") : `${nameOf(h)} is switched ${on ? "on" : "off"}.`;
   tellUser(words);
   log.unshift({ t: state.t, h, words: on ? "Switched on." : "Switched off.", tone: on ? "" : "bad" });
 }
@@ -737,7 +737,7 @@ $("controls").onsubmit = e => { e.preventDefault(); guard(() => {
   const spare = ["Printer", "Game console", "Build box", "TV", "Sensor", "Camera"];
   $("new-name").value = spare.find(n => !machines().some(m => m.name === n)) ?? "Machine";
 }); };
-$("root-power").onclick = () => guard(() => { power(ROOT, !host(ROOT).on); act(); });
+$("heart-power").onclick = () => guard(() => { power(HEART, !host(HEART).on); act(); });
 $("admit").onchange = e => guard(() => { wasm.vein_admit_all(demo, e.target.checked ? 1 : 0); tellUser(e.target.checked ? "The controller lets in anyone who asks." : "New machines now wait until you let them in."); });
 $("auto").onchange = e => tellUser(e.target.checked ? "The machines ping each other on their own." : "Nothing is sent unless you ask for it.");
 $("loss").oninput = $("extra").oninput = () => guard(weather);

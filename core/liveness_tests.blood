@@ -146,7 +146,7 @@ test "a lost handshake response is made up for" {
         check_bound("lost handshake response", 3 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
-            l.w.cut(ROOT, l.members[0], 1000)
+            l.w.cut(HEART, l.members[0], 1000)
             let span = 500 * vein.MILLI + l.w.random.below(2000) * vein.MILLI
             let _ = time_to_reach(mut l, 0, 1, span)
             l.w.heal()
@@ -222,19 +222,19 @@ test "one end restarts and only the other speaks" {
     }
 }
 
-test "the root restarts and has forgotten its clients" {
+test "the heart restarts and has forgotten its clients" {
     provide { std.sys.Host } {
-        check_bound("root restarts, busy pair", 12 * vein.SECOND) { seed =>
+        check_bound("heart restarts, busy pair", 12 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             some_time(mut l, 20 * vein.SECOND)
-            l.w.reboot(ROOT)
+            l.w.reboot(HEART)
             time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        check_bound("root restarts, one speaks", 28 * vein.SECOND) { seed =>
+        check_bound("heart restarts, one speaks", 28 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             some_time(mut l, 40 * vein.SECOND)
-            l.w.reboot(ROOT)
+            l.w.reboot(HEART)
             time_to_reach(mut l, 0, 1, 90 * vein.SECOND)
         }
     }
@@ -311,26 +311,26 @@ test "a laptop that keeps changing networks" {
     }
 }
 
-test "another root takes over" {
+test "another heart takes over" {
     provide { std.sys.Host } {
-        check_bound("first root dies", 10 * vein.SECOND) { seed =>
+        check_bound("first heart dies", 10 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
             let second = l.w.add_host(.None, true, 30 * vein.MILLI)
-            l.w.use_root(second)
+            l.w.use_heart(second)
             l.w.run(5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             some_time(mut l, 20 * vein.SECOND)
-            l.w.hosts[ROOT.to_u64()].online = false
+            l.w.hosts[HEART.to_u64()].online = false
             time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        // Member 0 sees both roots and member 1 only the second, which member 0 cannot know.
-        check_bound("a root only one side can reach", 60 * vein.SECOND) { seed =>
+        // Member 0 sees both hearts and member 1 only the second, which member 0 cannot know.
+        check_bound("a heart only one side can reach", 60 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
             let second = l.w.add_host(.None, true, 30 * vein.MILLI)
-            l.w.use_root(second)
+            l.w.use_heart(second)
             l.w.run(5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
-            let dead = if seed % 2 == 0 { ROOT } else { second }
+            let dead = if seed % 2 == 0 { HEART } else { second }
             l.w.cut(dead, l.members[1], 1000)
             l.w.cut(l.members[1], dead, 1000)
             time_to_reach(mut l, 0, 1, 200 * vein.SECOND)
@@ -338,27 +338,27 @@ test "another root takes over" {
     }
 }
 
-test "an idle pair that was direct survives losing every root" {
+test "an idle pair that was direct survives losing every heart" {
     provide { std.sys.Host } {
-        check_bound("no root, idle pair", 5 * vein.SECOND) { seed =>
+        check_bound("no heart, idle pair", 5 * vein.SECOND) { seed =>
             let l = varied(seed, [.Open, .FullCone], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 1, 0, true, 10 * vein.SECOND)
             l.w.run(10 * vein.SECOND)
-            l.w.hosts[ROOT.to_u64()].online = false
+            l.w.hosts[HEART.to_u64()].online = false
             l.w.run(20 * vein.SECOND)
             time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
-test "a root that is also a member keeps relaying" {
+test "a heart that is also a member keeps relaying" {
     provide { std.sys.Host } {
-        check_bound("root is a member", 500 * vein.MILLI) { seed =>
+        check_bound("heart is a member", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
-            let _ = l.w.hosts[ROOT.to_u64()].node.join(l.net)
+            let _ = l.w.hosts[HEART.to_u64()].node.join(l.net)
             l.w.run(10 * vein.SECOND)
-            if l.w.hosts[ROOT.to_u64()].node.config(0) is .None { return 99 * vein.SECOND }
-            l.members.push(ROOT)
+            if l.w.hosts[HEART.to_u64()].node.config(0) is .None { return 99 * vein.SECOND }
+            l.members.push(HEART)
             let _ = time_to_talk(mut l, 0, 2, 60 * vein.SECOND)
             l.w.run(20 * vein.SECOND)
             let _ = time_to_reach(mut l, 0, 1, 60 * vein.SECOND)

@@ -11,7 +11,7 @@ assert.ok(inlined.equals(built), "the page holds this exact module");
 const module = new WebAssembly.Module(built);
 assert.deepEqual(WebAssembly.Module.imports(module), [], "the module asks the page for nothing");
 
-const ROOT = 0, CONTROLLER = 1, NOBODY = 0xffffffff;
+const HEART = 0, CONTROLLER = 1, NOBODY = 0xffffffff;
 const NAT = { open: 0, full: 1, address: 2, port: 3, symmetric: 4 };
 
 class Demo {
@@ -56,7 +56,7 @@ class Demo {
     assert.fail("a ping always ends");
   }
 }
-const FRAME = 0x20, frames = hops => hops.filter(h => h[6] === FRAME), throughRoot = h => h[1] === ROOT || h[2] === ROOT;
+const FRAME = 0x20, frames = hops => hops.filter(h => h[6] === FRAME), throughHeart = h => h[1] === HEART || h[2] === HEART;
 let checks = 0;
 const step = (name, run) => { const t = performance.now(); run(); checks++; console.log(`ok  ${name} (${Math.round(performance.now() - t)} ms)`); };
 
@@ -77,26 +77,26 @@ step("five machines join and get addresses", () => {
   assert.equal(new Set(s.hosts.map(h => h.addr)).size, 7);
   assert.equal(d.log().events.filter(e => e.kind === "joined" && all.includes(e.h)).length >= 5, true);
 });
-step("the first packets go through the root, which cannot open them", () => {
+step("the first packets go through the heart, which cannot open them", () => {
   const p = d.ping(laptop, office);
   assert.equal(p.end, "answered");
   const sent = frames(p.hops);
   assert.equal(sent.length, 4, "request and answer, two hops each");
-  assert.ok(sent.every(h => h[7] === 1 && throughRoot(h)));
-  assert.deepEqual(p.hops.filter(h => h[6] === 0x81).map(h => [h[1], h[2]]), [[laptop, ROOT], [ROOT, office]], "the handshake was relayed");
-  assert.ok(d.sample.tried >= 12, "the root holds two keys for each of its six clients");
+  assert.ok(sent.every(h => h[7] === 1 && throughHeart(h)));
+  assert.deepEqual(p.hops.filter(h => h[6] === 0x81).map(h => [h[1], h[2]]), [[laptop, HEART], [HEART, office]], "the handshake was relayed");
+  assert.ok(d.sample.tried >= 12, "the heart holds two keys for each of its six clients");
   assert.equal(d.sample.opened, 0, "and none of those keys opens the packet");
   const frame = Buffer.from(d.sample.frame, "hex");
   assert.equal(frame.subarray(42).toString(), "hello from vein, over a simulated internet. 0123456789ab");
   assert.ok(!Buffer.from(d.sample.sealed, "hex").includes("hello from vein"));
 });
-step("hole punching finds a direct path and the root drops out", () => {
+step("hole punching finds a direct path and the heart drops out", () => {
   d.run(2);
   assert.equal(d.path(laptop, office), "direct");
   assert.equal(d.path(office, laptop), "direct");
   const p = d.ping(laptop, office);
   assert.equal(frames(p.hops).length, 2);
-  assert.ok(frames(p.hops).every(h => h[7] === 0 && !throughRoot(h)));
+  assert.ok(frames(p.hops).every(h => h[7] === 0 && !throughHeart(h)));
   // 20 + 14 ms each way; the clock moves in steps of a quarter millisecond.
   assert.ok(p.rtt >= 68000 && p.rtt <= 68500, `rtt ${p.rtt}`);
 });
@@ -112,12 +112,12 @@ step("every pair ends as its NATs allow", () => {
   assert.equal(p.direct, false);
   assert.ok(p.rtt >= 174000 && p.rtt <= 176000, `rtt ${p.rtt}`);
 });
-step("without the root, direct pairs talk and relayed pairs do not", () => {
-  d.e.vein_power(d.d, ROOT, 0);
+step("without the heart, direct pairs talk and relayed pairs do not", () => {
+  d.e.vein_power(d.d, HEART, 0);
   assert.equal(d.ping(laptop, office).end, "answered");
   assert.equal(d.ping(phone, server).end, "answered");
   assert.equal(d.ping(phone, tablet).end, "silent");
-  d.e.vein_power(d.d, ROOT, 1);
+  d.e.vein_power(d.d, HEART, 1);
   d.run(10);
   assert.equal(d.ping(phone, tablet).end, "answered");
 });
@@ -177,7 +177,7 @@ step("the same seed gives the same history, another seed other keys", () => {
 });
 step("bad calls are refused without a trap", () => {
   const { e } = d;
-  for (const h of [ROOT, 99, NOBODY]) for (const f of ["vein_join", "vein_remove", "vein_allow", "vein_deny"]) assert.equal(e[f](d.d, h), 0, `${f} ${h}`);
+  for (const h of [HEART, 99, NOBODY]) for (const f of ["vein_join", "vein_remove", "vein_allow", "vein_deny"]) assert.equal(e[f](d.d, h), 0, `${f} ${h}`);
   assert.equal(e.vein_ping(d.d, laptop, laptop), 0);
   assert.equal(e.vein_ping(d.d, laptop, 77), 0);
   assert.equal(e.vein_power(d.d, 77, 1), 0);

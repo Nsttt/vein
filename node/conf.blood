@@ -3,8 +3,8 @@
 ///     {
 ///       "port": 9797,                         UDP, and TCP for the local API. 0 picks one
 ///       "advertise": ["203.0.113.7:9797"],    addresses that reach this node from outside
-///       "tcpPorts": [443],                    where a root listens for nodes without UDP, beside its own port
-///       "tcpFallback": true,                  use TCP where UDP is blocked, and serve it as a root
+///       "tcpPorts": [443],                    where a heart listens for nodes without UDP, beside its own port
+///       "tcpFallback": true,                  use TCP where UDP is blocked, and serve it as a heart
 ///       "portMapping": true,                  ask the router to forward the port: PCP, NAT-PMP or UPnP
 ///       "interfacePrefixBlacklist": ["docker"]    never reach peers through interfaces with these names
 ///     }

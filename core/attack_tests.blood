@@ -1,8 +1,8 @@
-/// Attacks on a running node. Each test is a stranger, a member, a removed member, a root or someone on the
+/// Attacks on a running node. Each test is a stranger, a member, a removed member, a heart or someone on the
 /// wire doing what the honest code never does, and says what the others must not suffer.
 namespace vein
 
-/// A few nodes on public addresses, joined by a wire that delivers at once. Node 0 is a root.
+/// A few nodes on public addresses, joined by a wire that delivers at once. Node 0 is a heart.
 struct Rig {
     nodes: Vec<Node>
     controller: Identity
@@ -29,9 +29,9 @@ priv fn identity_of(n: u8) -> Identity {
     Identity.from_secret(mut secret)
 }
 
-priv fn node_of(n: u8, is_root: bool, now: Now) -> Node {
+priv fn node_of(n: u8, is_heart: bool, now: Now) -> Node {
     let seed: [u8; 32] = [n; 32]
-    Node.new(identity_of(n), Drbg.new(mut seed), is_root, now)
+    Node.new(identity_of(n), Drbg.new(mut seed), is_heart, now)
 }
 
 priv fn rig_endpoint(i: u64) -> Endpoint { Endpoint.v4(198, 51, 100, (i + 1).to_u8(), 9797) }
@@ -47,7 +47,7 @@ priv fn config_of(net: NetId, revision: u64, move members: Vec<Member>) -> NetCo
     }
 }
 
-/// `members` nodes besides the root, all in one network whose controller is offline.
+/// `members` nodes besides the heart, all in one network whose controller is offline.
 priv fn rig(members: u64) -> Rig {
     let now = Now { mono: 100 * SECOND, wall: 1_797_897_600 * SECOND }
     let controller = identity_of(200)
@@ -56,10 +56,10 @@ priv fn rig(members: u64) -> Rig {
         nodes: [node_of(1, true, now)], controller: move controller, net, now,
         hold: .None, held: [], sent: [], log: false, taps: [],
     }
-    let root = r.nodes[0].identity.public
+    let heart = r.nodes[0].identity.public
     for i in 1..=members {
         let n = node_of((i + 1).to_u8(), false, now)
-        n.add_root(root, rig_endpoint(0))
+        n.add_heart(heart, rig_endpoint(0))
         r.nodes.push(move n)
     }
     admit_only(mut r, 1, [i for i in 1..=members])
@@ -327,7 +327,7 @@ priv fn host_on(mut r: Rig, i: u64, open: bool) -> NetId {
     r.nodes[i].host("extra", 0x0a01_0000, 16, open, r.now) ?? r.net
 }
 
-test "a crowd of strangers does not push out a root's clients" {
+test "a crowd of strangers does not push out a heart's clients" {
     let r = rig(2)
     pass(mut r, 2 * SECOND, [0, 1, 2])
     let client = r.nodes[1].address()
@@ -594,7 +594,7 @@ test "a hostile controller cannot give another network's member a false name" {
     let foe = identity_of(201)
     let theirs = NetId { controller: foe.public.addr(), number: 1 }
     let node = node_of(2, false, r.now)
-    node.add_root(r.nodes[0].identity.public, rig_endpoint(0))
+    node.add_heart(r.nodes[0].identity.public, rig_endpoint(0))
     r.nodes[1] = move node
     // It lists node 2's and our controller's session keys next to signing keys of its own.
     let fake = Public { x: r.nodes[2].identity.public.x, ed: foe.public.ed }
@@ -628,7 +628,7 @@ test "a saved config of another network does not join it" {
 
 test "a new config does not cost members their sessions when the table is full" {
     let r = rig(2)
-    admit_root(mut r, 2, [1, 2])
+    admit_heart(mut r, 2, [1, 2])
     pass(mut r, 2 * SECOND, [0, 1, 2])
     let two = peer_no(r, 0, 2).to_u64()
     assert usable(r.nodes[0], r.nodes[0].peers[two].current, r.now.mono)
@@ -639,17 +639,17 @@ test "a new config does not cost members their sessions when the table is full" 
         r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + 1
     }
     let current = r.nodes[0].peers[two].current
-    admit_root(mut r, 3, [3, 4, 5, 6, 1, 2])
+    admit_heart(mut r, 3, [3, 4, 5, 6, 1, 2])
     assert peer_no(r, 0, 2).to_u64() == two && r.nodes[0].peers[two].current == current
     assert usable(r.nodes[0], current, r.now.mono)
     check_tables(r.nodes[0])
     // The members that left are strangers now, and can go.
-    admit_root(mut r, 4, [2])
+    admit_heart(mut r, 4, [2])
     check_tables(r.nodes[0])
 }
 
-/// Gives the root a config that lists it, and the nodes in `who`. Numbers without a node get made-up keys.
-priv fn admit_root(mut r: Rig, revision: u64, who: Vec<u64>) {
+/// Gives the heart a config that lists it, and the nodes in `who`. Numbers without a node get made-up keys.
+priv fn admit_heart(mut r: Rig, revision: u64, who: Vec<u64>) {
     let members: Vec<Member> = [member_of(r.nodes[0].identity.public, 100)]
     for i in who {
         members.push(member_of(if i < r.nodes.len() { r.nodes[i].identity.public } else { numbered_key(i) }, i.to_u32()))
@@ -658,16 +658,16 @@ priv fn admit_root(mut r: Rig, revision: u64, who: Vec<u64>) {
     put_config(mut r, 0, signed)
 }
 
-// ---- Roots ----
+// ---- Hearts ----
 
-test "a root cannot cut a path that does not run through it" {
+test "a heart cannot cut a path that does not run through it" {
     let r = rig(2)
     pass(mut r, 2 * SECOND, [0, 1, 2])
     say(mut r, 1, 2, 1)
     pass(mut r, 3 * SECOND, [0, 1, 2])
     let v = peer_no(r, 1, 2)
     assert direct_alive(r.nodes[1], v, r.now.mono)
-    // The root keeps saying that node 2 is gone, for longer than a session lives.
+    // The heart keeps saying that node 2 is gone, for longer than a session lives.
     let lie = unreachable_of(r.nodes[2].address())
     for _k in 0..250u64 {
         tell(mut r, 0, 1, lie)
@@ -677,17 +677,17 @@ test "a root cannot cut a path that does not run through it" {
     assert heard(r, 2, 2) >= 249
 }
 
-test "a root cannot stop a node from using its other roots" {
+test "a heart cannot stop a node from using its other hearts" {
     let r = rig(2)
     let second = node_of(99, true, r.now)
     let key = second.identity.public
     r.nodes.push(move second)
-    for i in 1..3u64 { r.nodes[i].add_root(key, rig_endpoint(3)) }
+    for i in 1..3u64 { r.nodes[i].add_heart(key, rig_endpoint(3)) }
     let lie = unreachable_of(key.addr())
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     tell(mut r, 0, 1, lie)
     assert r.nodes[1].peers[peer_no(r, 1, 3).to_u64()].backoff_until == 0
-    // About a peer: believed once, for the path through this root, and not about the path that replaced it.
+    // About a peer: believed once, for the path through this heart, and not about the path that replaced it.
     say(mut r, 1, 2, 1)
     let v = peer_no(r, 1, 2).to_u64()
     r.nodes[1].peers[v].direct = .None
@@ -776,7 +776,7 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
         assert p.live && (p.current == s.to_u32() || p.previous == s.to_u32() || p.next == s.to_u32() || p.pending == s.to_u32())
     }
     assert n.slots.len() == used + n.free_slots.len()
-    for k in n.roots { assert n.peers[k.to_u64()].live && n.peers[k.to_u64()].root }
+    for k in n.hearts { assert n.peers[k.to_u64()].live && n.peers[k.to_u64()].heart }
     for w in n.networks {
         for m in 0..w.peers.len() {
             if w.peers[m] == NONE { continue }
@@ -822,7 +822,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     m
 }
 
-test "nothing a member, a root or a stranger can say in a session stops a node" (seed: u64) {
+test "nothing a member, a heart or a stranger can say in a session stops a node" (seed: u64) {
     let r = rig(3)
     let t = std.rand.seeded(seed)
     // Node 1 is the target. It hosts a network too, so strangers get sessions with it.
@@ -830,7 +830,7 @@ test "nothing a member, a root or a stranger can say in a session stops a node" 
     let _ = r.nodes[1].join(r.nodes[1].hosted[0].id)
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     for a in [2u64, 3] { say(mut r, a, 1, 1); say(mut r, 1, a, 1) }
-    // Both hostile nodes are roots of an artery it holds, and hold its key.
+    // Both hostile nodes are hearts of an artery it holds, and hold its key.
     let _ = give(mut r, 1, artery_of(r, 1, [0, 2]))
     let guest = stranger(9)
     let revision: u64 = 2
@@ -891,7 +891,7 @@ test "nothing a member, a root or a stranger can say in a session stops a node" 
     assert heard(r, 1, 9) >= 15 && heard(r, 3, 9) >= 15
 }
 
-/// `plain` from the root to node 1, or nothing when they have no session.
+/// `plain` from the heart to node 1, or nothing when they have no session.
 priv fn forge_or_empty(mut r: Rig, plain: [u8]) -> Vec<u8> {
     let slot = r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current
     if slot == NONE { [] } else { forge(mut r, 0, slot, plain) }

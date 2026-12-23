@@ -1,9 +1,9 @@
-/// Packets over TCP: a root listens for nodes that cannot send UDP, and such a node connects to its roots.
+/// Packets over TCP: a heart listens for nodes that cannot send UDP, and such a node connects to its hearts.
 ///
 /// A packet in a connection is its length as u16be and then what a UDP datagram would hold. The engine knows a
 /// connection only by a made-up endpoint: see core/streams.blood, which also decides when to connect.
 ///
-/// Nothing here waits. Strangers can connect to a root, so everything they can make it hold has a limit: connections
+/// Nothing here waits. Strangers can connect to a heart, so everything they can make it hold has a limit: connections
 /// in all and from one address, the time to show a key, silence, and packets they do not read. A connection that is
 /// full drops packets, as a full link does.
 namespace veind
@@ -30,7 +30,7 @@ priv const PROOF_EVERY: u64 = 5 * vein.SECOND
 /// How long one attempt to connect may take, and how soon the next place is tried beside it.
 priv const DIAL_TIME: u64 = 6 * vein.SECOND
 priv const DIAL_GAP: u64 = vein.SECOND
-/// A connection that held this long led to the root. The next attempt starts with its place.
+/// A connection that held this long led to the heart. The next attempt starts with its place.
 priv const DIAL_GOOD: u64 = 15 * vein.SECOND
 /// How long to rest after every place was tried: this, then twice as long, up to a minute.
 priv const DIAL_REST: u64 = 5 * vein.SECOND
@@ -57,8 +57,8 @@ priv linear struct Pipe {
     /// What the engine calls it, and where the other end really is.
     id: vein.Endpoint
     at: vein.Endpoint
-    /// The root we connected to, by its X25519 key. `.None` for a client of ours.
-    root: Option<[u8; 32]>
+    /// The heart we connected to, by its X25519 key. `.None` for a client of ours.
+    heart: Option<[u8; 32]>
     connecting: bool
     /// The start of a packet whose rest has not come.
     rest: std.bytes.Bytes
@@ -72,10 +72,10 @@ priv linear struct Pipe {
     moved: u64
 }
 
-/// Attempts to connect to one root.
+/// Attempts to connect to one heart.
 @derive(Copy)
 priv struct Dialer {
-    root: [u8; 32]
+    heart: [u8; 32]
     /// Counts the places tried. It goes round.
     step: u64
     next: u64
@@ -87,7 +87,7 @@ pub linear struct Streams {
     priv port: u16
     priv extra: Vec<u16>
     priv on: bool
-    /// The node was a root when we last looked.
+    /// The node was a heart when we last looked.
     priv serves: bool
     priv room: u64
     priv doors: Vec<Door>
@@ -103,7 +103,7 @@ pub linear struct Streams {
     priv spans: Vec<(u64, u64)>
 }
 
-/// Starts with nothing open. As a root the node listens on `port` and on `extra`. With `on` false it neither listens nor
+/// Starts with nothing open. As a heart the node listens on `port` and on `extra`. With `on` false it neither listens nor
 /// connects.
 pub fn Streams.new(port: u16, extra: Vec<u16>, on: bool) -> Streams needs { std.os.Libc } {
     Streams {
@@ -120,7 +120,7 @@ pub fn Streams.close(move s: Streams) needs { std.sys.Net } {
     Vec.drain_with(move pipes) { move p => let Pipe { fd, .. } = move p; std.sys.Net.close_quiet(move fd) }
 }
 
-/// Why a root does not listen where it should, or empty.
+/// Why a heart does not listen where it should, or empty.
 pub fn Streams.problem(s: Streams) -> str { s.problem.clone() }
 
 /// The made-up and the true endpoint of every connection.
@@ -157,11 +157,11 @@ priv fn drop_pipe(mut s: Streams, i: u64, mut n: vein.Node, mut poll: std.sys.Po
     let gone = s.pipes.try_remove(i)
     if move gone is .Some(p) {
         let _ = try std.sys.Poll.deregister(mut poll, pipe_fd(p))
-        if p.root is .Some(key) {
+        if p.heart is .Some(key) {
             if !p.connecting { n.stream_closed(p.id) }
             if s.now >= p.since + DIAL_GOOD && !p.connecting {
                 for k in 0..s.dialers.len() {
-                    if s.dialers[k].root != key { continue }
+                    if s.dialers[k].heart != key { continue }
                     // It has moved on to the place after this one.
                     s.dialers[k].step = s.dialers[k].step.saturating_sub(1)
                     s.dialers[k].next = s.now
@@ -188,7 +188,7 @@ priv fn free_id(mut s: Streams, at: vein.Endpoint) -> vein.Endpoint {
 }
 
 /// Has the poller watch a new connection and keeps it.
-priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, root: Option<[u8; 32]>, connecting: bool, mut poll: std.sys.Poller)
+priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, heart: Option<[u8; 32]>, connecting: bool, mut poll: std.sys.Poller)
     needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
     let _ = option_set(fd, std.os.SOL_SOCKET, std.os.SO_SNDBUF, PIPE_KERNEL)
     let raw = std.os.Fd.borrow(fd).raw_fd()
@@ -199,14 +199,14 @@ priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, root: Op
     }
     let id = free_id(mut s, at)
     s.pipes.push_linear(Pipe {
-        fd: move fd, id, at, root, connecting, rest: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), sent: 0, waiting: false,
+        fd: move fd, id, at, heart, connecting, rest: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), sent: 0, waiting: false,
         since: s.now, heard: s.now, moved: s.now,
     })
 }
 
 // ---- Listening ----
 
-/// Where a root should listen. A listener for every address at once would be simplest, and the local API has 127.0.0.1
+/// Where a heart should listen. A listener for every address at once would be simplest, and the local API has 127.0.0.1
 /// on our port already. Linux and macOS prefer the narrower one. Windows refuses, so there each address gets its own.
 priv fn wanted_doors(s: Streams) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     let ports: Vec<u16> = [s.port]
@@ -218,7 +218,7 @@ priv fn wanted_doors(s: Streams) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     list
 }
 
-/// Listens where a root should, and nowhere else. A port that is taken is tried again.
+/// Listens where a heart should, and nowhere else. A port that is taken is tried again.
 priv fn mind_doors(mut s: Streams, mut poll: std.sys.Poller) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
     let wanted: Vec<vein.Endpoint> = if s.serves && s.on { wanted_doors(s) } else { [] }
     let i: u64 = 0
@@ -281,7 +281,7 @@ priv fn victim(s: Streams, at: vein.Endpoint) -> Option<u64> {
     let own = vein.stream_endpoint(at, 0).ip
     let counts: Vec<([u8; 16], u64)> = [(own, 1)]
     for i in 0..s.pipes.len_linear() {
-        if s.pipes[i].root is .Some(_) { continue }
+        if s.pipes[i].heart is .Some(_) { continue }
         let ip = s.pipes[i].id.ip
         if counts.find_index({ c => c.0 == ip }) is .Some(k) { counts[k] = (ip, counts[k].1 + 1) } else { counts.push((ip, 1)) }
     }
@@ -290,7 +290,7 @@ priv fn victim(s: Streams, at: vein.Endpoint) -> Option<u64> {
     if most.0 == own { return .None }
     let worst: Option<u64> = .None
     for i in 0..s.pipes.len_linear() {
-        if s.pipes[i].root is .Some(_) || s.pipes[i].id.ip != most.0 { continue }
+        if s.pipes[i].heart is .Some(_) || s.pipes[i].id.ip != most.0 { continue }
         if worst is .Some(w) && s.pipes[w].heard <= s.pipes[i].heard { continue }
         worst = .Some(i)
     }
@@ -322,7 +322,7 @@ priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: st
     let all: u64 = 0
     let same: u64 = 0
     for i in 0..s.pipes.len_linear() {
-        if s.pipes[i].root is .Some(_) { continue }
+        if s.pipes[i].heart is .Some(_) { continue }
         all += 1
         if s.pipes[i].id.ip == ip { same += 1 }
     }
@@ -336,7 +336,7 @@ priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: st
 
 // ---- Connecting ----
 
-/// The places to try for a root, in order: each of its own, and the same address at port 443.
+/// The places to try for a heart, in order: each of its own, and the same address at port 443.
 priv fn dial_places(homes: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
     for h in homes {
@@ -345,15 +345,15 @@ priv fn dial_places(homes: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
     list
 }
 
-/// Starts connecting to the roots that the engine wants.
+/// Starts connecting to the hearts that the engine wants.
 priv fn dial(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
     let wants = if s.on { n.streams_wanted(now) } else { [] }
-    let keep: Vec<[u8; 32]> = [w.root for w in wants]
-    for i in 0..s.pipes.len_linear() { if s.pipes[i].root is .Some(key) { keep.push(key) } }
-    s.dialers.retain({ d => keep.contains(d.root) })
+    let keep: Vec<[u8; 32]> = [w.heart for w in wants]
+    for i in 0..s.pipes.len_linear() { if s.pipes[i].heart is .Some(key) { keep.push(key) } }
+    s.dialers.retain({ d => keep.contains(d.heart) })
     for w in wants {
-        let k = s.dialers.find_index({ d => d.root == w.root }) ?? s.dialers.len()
-        if k == s.dialers.len() { s.dialers.push(Dialer { root: w.root, step: 0, next: 0, rest: 0 }) }
+        let k = s.dialers.find_index({ d => d.heart == w.heart }) ?? s.dialers.len()
+        if k == s.dialers.len() { s.dialers.push(Dialer { heart: w.heart, step: 0, next: 0, rest: 0 }) }
         if s.dialers[k].next > now.mono { continue }
         let places = dial_places(w.homes)
         let at = places[s.dialers[k].step % places.len()]
@@ -366,20 +366,20 @@ priv fn dial(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: ve
         let begun = try std.sys.Net.connect_start(socket_addr(at))
         match move begun {
             .Ok(.Connected { fd }) => {
-                add_pipe(mut s, move fd, at, .Some(w.root), false, mut poll)
+                add_pipe(mut s, move fd, at, .Some(w.heart), false, mut poll)
                 welcome(mut s, s.pipes.len_linear(), mut n, mut poll, now)
             }
-            .Ok(.InProgress { fd }) => add_pipe(mut s, move fd, at, .Some(w.root), true, mut poll)
+            .Ok(.InProgress { fd }) => add_pipe(mut s, move fd, at, .Some(w.heart), true, mut poll)
             .Err(_) => {}
         }
     }
 }
 
-/// Connection `count - 1` reached its root's machine. The engine gets it, unless another was faster.
+/// Connection `count - 1` reached its heart's machine. The engine gets it, unless another was faster.
 priv fn welcome(mut s: Streams, count: u64, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
     if count == 0 || count > s.pipes.len_linear() { return }
     let i = count - 1
-    let .Some(key) = s.pipes[i].root else { return }
+    let .Some(key) = s.pipes[i].heart else { return }
     s.pipes[i].since = now.mono
     s.pipes[i].heard = now.mono
     if !n.stream_opened(key, s.pipes[i].id, now) {
@@ -390,7 +390,7 @@ priv fn welcome(mut s: Streams, count: u64, mut n: vein.Node, mut poll: std.sys.
     }
     let k: u64 = 0
     while k < s.pipes.len_linear() {
-        if s.pipes[k].connecting && s.pipes[k].root == .Some(key) { drop_pipe(mut s, k, mut n, mut poll) } else { k += 1 }
+        if s.pipes[k].connecting && s.pipes[k].heart == .Some(key) { drop_pipe(mut s, k, mut n, mut poll) } else { k += 1 }
     }
 }
 
@@ -494,7 +494,7 @@ priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint
     let t = now.mono
     if p.connecting { return p.since + DIAL_TIME <= t }
     if p.sent < p.out.len() && p.moved + PIPE_STALL <= t { return true }
-    if p.root is .Some(_) { return !n.stream_needed(p.id, now) }
+    if p.heart is .Some(_) { return !n.stream_needed(p.id, now) }
     if p.heard + PIPE_IDLE <= t { return true }
     if used is .Some(list) { p.since + PROOF_TIME <= t && !list.contains(p.id) } else { false }
 }
@@ -502,8 +502,8 @@ priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint
 /// Runs every timer: call it about ten times a second.
 pub fn Streams.tick(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
     s.now = now.mono
-    if now.mono >= s.next_doors || s.serves != n.is_root() {
-        s.serves = n.is_root()
+    if now.mono >= s.next_doors || s.serves != n.is_heart() {
+        s.serves = n.is_heart()
         s.next_doors = now.mono + DOORS_EVERY
         mind_doors(mut s, mut poll)
     }

@@ -1,16 +1,16 @@
 /// Connections over loopback, with a clock of our own.
 namespace veind
 
-/// Two nodes and their connections: `root` serves, and `client` knows it at a port where nothing takes UDP.
+/// Two nodes and their connections: `heart` serves, and `client` knows it at a port where nothing takes UDP.
 priv linear struct Ends {
-    root: vein.Node
+    heart: vein.Node
     client: vein.Node
     serves: Streams
     dials: Streams
-    at_root: std.sys.Poller
+    at_heart: std.sys.Poller
     at_client: std.sys.Poller
     now: u64
-    /// Packets the client sent to the root's made-up endpoint are counted by `root.refused` when nobody can read them.
+    /// Packets the client sent to the heart's made-up endpoint are counted by `heart.refused` when nobody can read them.
     port: u16
 }
 
@@ -26,11 +26,11 @@ priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
 priv fn ends() -> Ends needs { Native } fails { std.sys.IoError } {
     let port = free_port()?
     let t = 1000 * vein.SECOND
-    let root = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(t))
+    let heart = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(t))
     let client = vein.Node.new(identity(2), vein.Drbg.new(mut [2; 32]), false, clock(t))
-    client.add_root(root.identity.public, vein.Endpoint.v4(127, 0, 0, 1, port))
-    let e = Ends { root, client, serves: Streams.new(port, [], true), dials: Streams.new(1, [], true), at_root: std.sys.Poll.open()?, at_client: std.sys.Poll.open()?, now: t, port }
-    e.serves.tick(mut e.root, mut e.at_root, clock(t))
+    client.add_heart(heart.identity.public, vein.Endpoint.v4(127, 0, 0, 1, port))
+    let e = Ends { heart, client, serves: Streams.new(port, [], true), dials: Streams.new(1, [], true), at_heart: std.sys.Poll.open()?, at_client: std.sys.Poll.open()?, now: t, port }
+    e.serves.tick(mut e.heart, mut e.at_heart, clock(t))
     move e
 }
 
@@ -60,18 +60,18 @@ priv fn pass_time(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoErr
     while e.now < end {
         e.now += 100 * vein.MILLI
         turn(mut e.client, mut e.dials, mut e.at_client, e.now)?
-        turn(mut e.root, mut e.serves, mut e.at_root, e.now)?
+        turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
         // The kernel needs real time for loopback, the timers do not.
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
 }
 
-/// Runs the root alone, with somebody else's connections.
-priv fn pass_root(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoError } {
+/// Runs the heart alone, with somebody else's connections.
+priv fn pass_heart(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoError } {
     let end = e.now + span
     while e.now < end {
         e.now += 100 * vein.MILLI
-        turn(mut e.root, mut e.serves, mut e.at_root, e.now)?
+        turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
 }
@@ -98,16 +98,16 @@ test "a node whose UDP is lost gets a session over TCP and keeps it" {
         let e = ends()?
         defer close_ends(move e)
         pass_time(mut e, 9 * vein.SECOND)?
-        assert e.client.on_tcp() && e.client.peer_infos(clock(e.now)).any({ p => p.root && p.up })
+        assert e.client.on_tcp() && e.client.peer_infos(clock(e.now)).any({ p => p.heart && p.up })
         assert e.serves.pipes.len_linear() == 1 && e.dials.pipes.len_linear() == 1
         // Longer than an idle connection, a silent one or a session lives.
         pass_time(mut e, 200 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 1 && e.dials.pipes.len_linear() == 1
-        assert e.client.peer_infos(clock(e.now)).any({ p => p.root && p.up && p.path is .Some(.Direct(at)) && at.is_stream() })
+        assert e.client.peer_infos(clock(e.now)).any({ p => p.heart && p.up && p.path is .Some(.Direct(at)) && at.is_stream() })
         let places = e.dials.places()
         assert places.len() == 1 && places[0].1 == vein.Endpoint.v4(127, 0, 0, 1, e.port) && places[0].0.is_stream()
-        // The root goes away. Nobody waits for it, and it is found again.
-        drop_pipe(mut e.serves, 0, mut e.root, mut e.at_root)
+        // The heart goes away. Nobody waits for it, and it is found again.
+        drop_pipe(mut e.serves, 0, mut e.heart, mut e.at_heart)
         pass_time(mut e, 5 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 1 && e.client.on_tcp()
     }
@@ -155,7 +155,7 @@ test "a port that is taken is reported, and tried again" {
     }
 }
 
-test "only a root listens, and only while it may" {
+test "only a heart listens, and only while it may" {
     provide { Native } {
         let poll = std.sys.Poll.open()?
         for k in 0..3u64 {
@@ -175,7 +175,7 @@ test "strangers lose their connections: too many, no key, or rubbish" {
         let calls = Vec.new_linear<std.os.Fd>()
         defer Vec.drain_with(move calls) { move c => std.sys.Net.close_quiet(move c) }
         for _k in 0..40u64 { calls.push_linear(call(e.port)?) }
-        pass_root(mut e, vein.SECOND)?
+        pass_heart(mut e, vein.SECOND)?
         assert e.serves.pipes.len_linear() == MAX_PIPES_EACH
         // One that tells of a packet of 3 bytes and sends 2, then a length that nobody uses, then a whole packet of rubbish.
         let kept: Vec<u64> = []
@@ -185,9 +185,9 @@ test "strangers lose their connections: too many, no key, or rubbish" {
         std.sys.Net.send(calls[kept[1]], [8, 1])?
         std.sys.Net.send(calls[kept[2]], [0, 0])?
         std.sys.Net.send(calls[kept[3]], [0, 4, 1, 0, 0, 0])?
-        pass_root(mut e, 500 * vein.MILLI)?
+        pass_heart(mut e, 500 * vein.MILLI)?
         assert !is_closed(calls[kept[0]]) && is_closed(calls[kept[1]]) && is_closed(calls[kept[2]]) && !is_closed(calls[kept[3]])
-        pass_root(mut e, 16 * vein.SECOND)?
+        pass_heart(mut e, 16 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 0
         for i in 0..calls.len_linear() { assert is_closed(calls[i]) }
     }
@@ -200,18 +200,18 @@ test "a full house takes from the crowd" {
         e.serves.room = 4
         let calls = Vec.new_linear<std.os.Fd>()
         defer Vec.drain_with(move calls) { move c => std.sys.Net.close_quiet(move c) }
-        for _k in 0..4u64 { calls.push_linear(call(e.port)?); pass_root(mut e, 200 * vein.MILLI)? }
+        for _k in 0..4u64 { calls.push_linear(call(e.port)?); pass_heart(mut e, 200 * vein.MILLI)? }
         assert e.serves.pipes.len_linear() == 4
         // One more from the same address does not get in.
         calls.push_linear(call(e.port)?)
-        pass_root(mut e, 200 * vein.MILLI)?
+        pass_heart(mut e, 200 * vein.MILLI)?
         assert is_closed(calls[4]) && !is_closed(calls[0])
         // From another one does, and the quietest of the crowd goes.
         let other = std.sys.Net.connect(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, e.port), .None)?
         let quiet = try std.sys.Net.set_nonblocking(other, true)
         calls.push_linear(move other)
         assert quiet.is_ok()
-        pass_root(mut e, 200 * vein.MILLI)?
+        pass_heart(mut e, 200 * vein.MILLI)?
         assert e.serves.pipes.len_linear() == 4 && is_closed(calls[0]) && !is_closed(calls[1]) && !is_closed(calls[5])
     }
 }
@@ -230,7 +230,7 @@ test "one that does not read costs a bounded queue, and then its connection" {
         while e.serves.pipes.len_linear() == 1 && e.now < start + 120 * vein.SECOND {
             for _k in 0..200u64 { e.serves.queue(id, packet) }
             most = std.num.max(most, e.serves.pipes[0].out.len() - e.serves.pipes[0].sent)
-            pass_root(mut e, 100 * vein.MILLI)?
+            pass_heart(mut e, 100 * vein.MILLI)?
         }
         assert e.serves.pipes.len_linear() == 0 && e.now >= start + PIPE_STALL
         assert most <= PIPE_QUEUE && most > PIPE_QUEUE - 1402
@@ -243,7 +243,7 @@ test "what was sent arrives whole and in order through full buffers" {
         defer close_ends(move e)
         let c = call(e.port)?
         defer std.sys.Net.close_quiet(move c)
-        pass_root(mut e, 200 * vein.MILLI)?
+        pass_heart(mut e, 200 * vein.MILLI)?
         let id = e.serves.pipes[0].id
         let want = std.bytes.Bytes.new()
         let got = std.bytes.Bytes.new()
@@ -252,15 +252,15 @@ test "what was sent arrives whole and in order through full buffers" {
             let before = e.serves.pipes[0].out.len()
             e.serves.queue(id, packet)
             if e.serves.pipes[0].out.len() > before { want.push_u16_be(packet.len().to_u16()); want.push_bytes(packet) }
-            e.serves.flush(mut e.root, mut e.at_root)
+            e.serves.flush(mut e.heart, mut e.at_heart)
             if k % 40 != 0 { continue }
             while (try std.sys.Net.recv_upto(c, mut got, 65_536)).is_ok() {}
-            let _ = push_out(mut e.serves, 0, mut e.at_root)
+            let _ = push_out(mut e.serves, 0, mut e.at_heart)
         }
         let end = std.perf.now_ns() + 3 * vein.SECOND
         while got.len() < want.len() && std.perf.now_ns() < end {
             let _ = try std.sys.Net.recv_upto(c, mut got, 65_536)
-            let _ = push_out(mut e.serves, 0, mut e.at_root)
+            let _ = push_out(mut e.serves, 0, mut e.at_heart)
         }
         assert want.len() > 400_000 && got.view_of() == want.view_of()
         assert !e.serves.pipes[0].waiting
@@ -299,7 +299,7 @@ test "split_frames finds the packets that a naive reader finds, wherever the byt
     assert split_frames([0, 0], mut none) is .None && split_frames([8, 1], mut none) is .None && split_frames([8, 0], mut none) == .Some(0)
 }
 
-test "each place of a root is tried on its own port and on 443, once" {
+test "each place of a heart is tried on its own port and on 443, once" {
     let a = vein.Endpoint.v4(192, 0, 2, 1, 9797)
     let b = vein.Endpoint.v4(192, 0, 2, 2, 443)
     assert dial_places([a, b]) == [a, vein.Endpoint { port: 443, ..a }, b]

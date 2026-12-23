@@ -7,7 +7,7 @@ behind alice gw1 2; behind bob gw2 2
 # A cable between the two that is faster than the internet, as a container network or another VPN would be.
 wire alice docker0 bob docker0
 in_ns alice ip addr add 172.17.0.1/24 dev docker0; in_ns bob ip addr add 172.17.0.2/24 dev docker0
-in_ns net tc qdisc add dev p11 root netem delay 20ms
+in_ns net tc qdisc add dev p11 heart netem delay 20ms
 conf() { mkdir -p "$STATE/$1"; echo "$2" >"$STATE/$1/vein.conf"; } # NAME JSON
 
 conf alice '{"port": 7000}'
@@ -19,7 +19,7 @@ check "without a word about interfaces, the cable is used" wait_for 15 eval 'pin
 kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
 conf alice '{"port": 7000, "interfacePrefixBlacklist": ["dock"]}'
 in_ns alice iptables -I OUTPUT -o docker0 -p udp
-node alice --root "$ROOT"
+node alice --heart "$HEART"
 wait_for 5 vein_in alice status
 check "with the interface ignored, the pair is direct over the internet" wait_for 20 eval 'pings_to alice 10.77.0.2 direct bob && vein_in alice peers | grep -q "direct 198.51.100.12:"'
 check "and bob does not reach alice over the cable" wait_for 20 eval 'pings_to bob 10.77.0.1 direct alice && vein_in bob peers | grep -q "direct 198.51.100.11:"'
@@ -27,13 +27,13 @@ check "alice sent nothing into the cable" eval '[ "$(in_ns alice iptables -nvxL 
 
 kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
 conf alice '{"port": 7000, "tcpFallBack": false}'
-node alice --root "$ROOT"
+node alice --heart "$HEART"
 check "a file with an unknown key does not stop the node" wait_for 15 in_ns alice ping -c1 -W1 10.77.0.2
 check "the defaults apply" says alice '.port == 9797'
 check "and the status names the key" eval 'vein_in alice status | grep -q "^problem: .*vein.conf.*tcpFallBack"'
 kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
 conf alice '{"port": 7000}'
-node alice --root "$ROOT" --port 7001
+node alice --heart "$HEART" --port 7001
 wait_for 5 vein_in alice status
 check "what is typed wins over the file" says alice '.port == 7001'
 complete

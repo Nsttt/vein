@@ -3,7 +3,7 @@
 Vein is a virtual Ethernet switch that spans the internet, in the spirit of ZeroTier. Machines join a
 network by id and behave as if they were plugged into the same switch. Every frame is end-to-end encrypted.
 
-- **VL1** (peer to peer): identities, sessions, relaying through roots, NAT hole punching.
+- **VL1** (peer to peer): identities, sessions, relaying through hearts, NAT hole punching.
 - **VL2** (Ethernet): networks, a controller that signs membership, a switch, ARP/ND proxying, flow rules.
 
 The core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,
@@ -34,12 +34,12 @@ Timers start from the WireGuard paper: rekey after 120 s (initiator only), rejec
 10 s of one-way frames, new handshake after 15 s without an answer to a frame. These differ:
 
 - A handshake is retried after 1 s twice, then every 2 s, and after 20 tries every 5 s, plus up to 333 ms of
-  jitter. A retry goes through each live root in turn, and also to the last direct endpoint that worked.
+  jitter. A retry goes through each live heart in turn, and also to the last direct endpoint that worked.
 - Either side renews a session in use once it is 150 s old, in case both think the other is the initiator.
 - When both sides open a session at once, the one with the lower X25519 key drops its own handshake. Whoever
   answers an initiation starts none of its own for 2 s.
 - An initiator whose HELLO is not answered within 5 s starts again.
-- Requests (NET_HELLO, NET_GET, and PROBE to a root) are answered at once, so 4 s of silence means a dead session.
+- Requests (NET_HELLO, NET_GET, and PROBE to a heart) are answered at once, so 4 s of silence means a dead session.
 - An initiation with an old timestamp is still answered, because the sender's clock may have gone back. It cannot
   displace a handshake in progress, and it changes nothing else until its sender proves it has the keys. An
   initiation with the same timestamp as the last one is dropped.
@@ -53,15 +53,15 @@ An empty plaintext is a WireGuard keepalive.
 
 | type | name | body |
 |---|---|---|
-| 0x01 | HELLO | version u8, flags u8 (bit 0: sender is a root), card[128] |
+| 0x01 | HELLO | version u8, flags u8 (bit 0: sender is a heart), card[128] |
 | 0x02 | PROBE | txid u64be |
 | 0x03 | PROBE_ACK | txid u64be, endpoint (where the probe came from) |
 | 0x04 | WHOIS | addr[10] |
 | 0x05 | WHOIS_OK | card[128] |
-| 0x06 | RELAY | dst addr[10], packet (to a root) |
-| 0x07 | RELAYED | src addr[10], packet (from a root) |
+| 0x06 | RELAY | dst addr[10], packet (to a heart) |
+| 0x07 | RELAYED | src addr[10], packet (from a heart) |
 | 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
-| 0x09 | UNREACHABLE | addr[10] (the root has no session with it, for WHOIS or RELAY) |
+| 0x09 | UNREACHABLE | addr[10] (the heart has no session with it, for WHOIS or RELAY) |
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be |
@@ -79,33 +79,33 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 
 ## 3. Paths
 
-A path to a peer is direct (a UDP endpoint) or relayed (through a root). Roots come from vessels (below), or are
-set by hand by public key and endpoint. A node keeps a session with each root and sends it a PROBE every 20 s,
-which keeps the NAT mapping open, or every 5 s while the root relays for it. The PROBE_ACK tells the node its
-public endpoint. A root that leaves probes unanswered for 4 s is passed over for any other that answers. A root
+A path to a peer is direct (a UDP endpoint) or relayed (through a heart). Hearts come from vessels (below), or are
+set by hand by public key and endpoint. A node keeps a session with each heart and sends it a PROBE every 20 s,
+which keeps the NAT mapping open, or every 5 s while the heart relays for it. The PROBE_ACK tells the node its
+public endpoint. A heart that leaves probes unanswered for 4 s is passed over for any other that answers. A heart
 says UNREACHABLE for a client it has not heard from for 45 s.
 
-A root may have several endpoints. A handshake goes to the one in use, then to each of the others, a second apart, and
+A heart may have several endpoints. A handshake goes to the one in use, then to each of the others, a second apart, and
 the node stays with the first that answers. A retry that carries a cookie goes back to the endpoint that asked for it.
 Endpoints inside one of our own networks are passed over: a tunnel that runs through itself is a loop.
 
-A session is opened through the root with the lowest round trip, and both sides then relay through that one while it
-answers. A renewal, every 120 s, moves to a nearer root when that one is more than a fifth nearer. If the peer is not at
-the nearest root, the retries go through the others.
+A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
+answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
+the nearest heart, the retries go through the others.
 
-To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a root, which forwards
-`RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a root sees only
+To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
+`RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
-roots, and its local addresses). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
+hearts, and its local addresses). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
 limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts to PROBE every candidate for real.
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
 proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
 the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
-With no root left, the last direct endpoint that worked is used.
+With no heart left, the last direct endpoint that worked is used.
 
-A node answers handshakes only from public keys it knows: configured roots, and members of its networks. Roots and
+A node answers handshakes only from public keys it knows: configured hearts, and members of its networks. Hearts and
 controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.
 
 Limits on what others can make a node do:
@@ -113,22 +113,22 @@ Limits on what others can make a node do:
 - Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
   IPv6).
 - It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
-  handshake, or the quietest one from the address that holds the most places. Roots, members and controllers stay.
+  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
-- UNREACHABLE counts only for a path that runs through the root that sent it.
+- UNREACHABLE counts only for a path that runs through the heart that sent it.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
 
-### Roots over TCP
+### Hearts over TCP
 
-Where UDP is blocked, a node talks to its roots over TCP (`core/streams.blood` decides when, `node/tcp.blood` has the
-sockets). A root listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
-and 443 for each endpoint of a root, because a vessel has no place for TCP ports. In the stream each packet is
+Where UDP is blocked, a node talks to its hearts over TCP (`core/streams.blood` decides when, `node/tcp.blood` has the
+sockets). A heart listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
+and 443 for each endpoint of a heart, because a vessel has no place for TCP ports. In the stream each packet is
 
     length u16be (1..2048) | what a UDP datagram would hold
 
@@ -138,17 +138,17 @@ belong to a way, so it goes on when the way changes. To its peers such a node is
 - **Endpoints.** The engine knows no sockets. A connection has a made-up endpoint in 100::/64, the range the internet
   discards: 8 bytes that say whose it is (the IPv4 address, or the first half of the IPv6 address), and a number as
   port. So limits per address still count. Nobody outside can name one: it is refused in ENDPOINTS, vessels, `--advertise`
-  and the key and place of a root or seed, and a UDP datagram that claims to come from one is dropped.
-- **When.** After 5 s without an answer from any root or seed over UDP. An answer is a PROBE_ACK, a handshake response or
+  and the key and place of a heart or seed, and a UDP datagram that claims to come from one is dropped.
+- **When.** After 5 s without an answer from any heart or seed over UDP. An answer is a PROBE_ACK, a handshake response or
   a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
-- **Meanwhile** a PROBE goes to each UDP endpoint of the root every 10 s. The root answers it over UDP, but keeps the
+- **Meanwhile** a PROBE goes to each UDP endpoint of the heart every 10 s. The heart answers it over UDP, but keeps the
   connection as the way to the client until something other than a PROBE comes over UDP.
 - **Back.** The first answer over UDP moves everything there, and peers hear of our endpoints anew. The connection stays
   for 10 s more. If UDP is silent for 4 s in that time, it is used again.
-- A connection on which a root says nothing for 8 s, although it was asked, is closed. The next place is tried a second
+- A connection on which a heart says nothing for 8 s, although it was asked, is closed. The next place is tried a second
   later, and after all of them there is a rest of 5 s, 10 s and so on up to a minute.
 
-What a stranger can make a root hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
+What a stranger can make a heart hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
 address or IPv6 /64. When all are taken, the address with the most gives up its quietest one. A connection has 10 s to
 show a session, and ends after 60 s without a packet. 128 KiB wait for one that reads slowly, then packets are dropped,
 and after 20 s in which it takes nothing it is closed. Of what comes in, only the start of one packet is kept.
@@ -178,41 +178,41 @@ an interface, packets for the rest of the world still go there.
 
 ### Vessels
 
-A **vessel** is a signed list of roots. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
-user makes and *grafts*. The roots of an artery are used beside the others, never instead of them.
+A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
+user makes and *grafts*. The hearts of an artery are used beside the others, never instead of them.
 
     vessel  = body || Ed25519(signer, "vein vessel v1" || body)
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
-           | signer ed[32] | next ed[32] | root_count u8 (1..4) | roots
-    root   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+           | signer ed[32] | next ed[32] | heart_count u8 (1..4) | hearts
+    heart   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
 
-No two roots of a vessel share an X25519 or an Ed25519 key, and no root lists an endpoint twice. A vessel is at most 985
+No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists an endpoint twice. A vessel is at most 985
 bytes, so it fits one packet.
 
 - A vessel we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
-  names as `next`, and only when a root of ours sent it or it came from a file. So a stolen root key changes nothing.
+  names as `next`, and only when a heart of ours sent it or it came from a file. So a stolen heart key changes nothing.
 - The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
-  address, if it is itself a root of the artery. An aorta comes only from a file, and the first one stays.
-- A node whose own keys, both of them, are in a vessel it holds is a root. When the last such vessel drops it, it
+  address, if it is itself a heart of the artery. An aorta comes only from a file, and the first one stays.
+- A node whose own keys, both of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
   forgets the strangers it served.
-- A vessel vouches for its roots' signing keys no more than a config does: a root's own card overrules it.
-- VESSELS names every vessel a node holds, and every artery it wants with timestamp 0. It goes to each root when a session
-  opens after an absence, and every 10 minutes. A root answers with a VESSEL for each it holds in a newer version. A seed
+- A vessel vouches for its hearts' signing keys no more than a config does: a heart's own card overrules it.
+- VESSELS names every vessel a node holds, and every artery it wants with timestamp 0. It goes to each heart when a session
+  opens after an absence, and every 10 minutes. A heart answers with a VESSEL for each it holds in a newer version. A seed
   is asked every 10 s until it has the artery, and its session is renewed every 30 s, since a seed that restarted would
   otherwise go unnoticed.
 
-Graft only arteries whose signer you trust. The signer cannot read or change traffic, and cannot replace the other roots.
+Graft only arteries whose signer you trust. The signer cannot read or change traffic, and cannot replace the other hearts.
 But with a new version it can:
 
-- make any node that grafts the artery a root, which then relays for strangers;
+- make any node that grafts the artery a heart, which then relays for strangers;
 - list an address in the range of a network, which every node that grafts the artery then keeps out of that network, or
   send traffic for that address past an exit node;
-- list a member of your networks as a root at a false address, which makes it hard to reach.
+- list a member of your networks as a heart at a false address, which makes it hard to reach.
 
 A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
 for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
-file again, so wait between one change of the key and the next. And a node that was away while every root it knew was
-replaced has nobody left to ask, so keep one old root for a while.
+file again, so wait between one change of the key and the next. And a node that was away while every heart it knew was
+replaced has nobody left to ask, so keep one old heart for a while.
 
 ## 4. Networks
 
@@ -220,9 +220,9 @@ The controller signs one blob per network: settings, rules, routes, DNS, and the
 keys.
 Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
 highest revision. The controller announces a new revision with NET_STATUS and repeats that for a minute to members
-that do not react. A member polls every 60 s, every 2 s while it waits for an answer, and at once when a root
+that do not react. A member polls every 60 s, every 2 s while it waits for an answer, and at once when a heart
 comes back or a stranger tries to open a session, who may be a member it has not heard of. The controller keeps
-the last few revisions it was serving, so a fetch can finish while the network changes. Each node decides by itself who may send it frames, from that list. Neither roots nor
+the last few revisions it was serving, so a fetch can finish while the network changes. Each node decides by itself who may send it frames, from that list. Neither hearts nor
 other members can add anyone.
 
     signed config = body || Ed25519 signature over ("vein net v1" || body)
@@ -276,7 +276,7 @@ What a hostile controller would try, and what stops it (`core/routes.blood`):
 | Take loopback, link-local (with a cloud's metadata server), multicast, reserved ranges, or a range with one inside | refused |
 | Take the LAN's router, which is often the name server, or a machine on the LAN, with a narrow private route | refused by `safe_routes`, which knows the machine's gateways, name servers and subnets |
 | Take a name server of the machine that is not on the LAN | refused by `safe_routes`, unless the network has `dns` |
-| Cut the machine off by routing a root into the tunnel | refused by `safe_routes` |
+| Cut the machine off by routing a heart into the tunnel | refused by `safe_routes` |
 | Change the network without end, so that a member does nothing else but set up its interface | the member puts changes off, see section 3 |
 | Take traffic of another network | refused by `safe_routes`, if the caller lists the subnets and routes of the networks before it |
 | Use the subnet as a route: 8.8.8.0/24, or a piece of the LAN | the subnet is judged like a route, and never as a default route. If it is refused there is no IPv4 address, and no IPv4 route |
@@ -434,7 +434,7 @@ module, with tests beside it in `*_tests.blood`.
 
     // A decoded inner message. Slices borrow the input.
     pub enum Message {
-        Hello { version: u8, root: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
+        Hello { version: u8, heart: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
         Vessels { raw: [u8] }, Vessel { signed: [u8] },
@@ -450,7 +450,7 @@ module, with tests beside it in `*_tests.blood`.
     @derive(Copy, Eq) pub struct VesselRef { pub kind: VesselType, pub id: Addr, pub timestamp: u64 }
     pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef>
     // Writers append one complete, padded inner message to `out`.
-    pub fn put_hello(mut out: Bytes, root: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
+    pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
@@ -479,7 +479,7 @@ module, with tests beside it in `*_tests.blood`.
     @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
         pub dns: bool = false }
     pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>           // by the settings alone
-    // hosts: roots, gateways, name servers. links: subnets of other interfaces, and what earlier networks were given.
+    // hosts: hearts, gateways, name servers. links: subnets of other interfaces, and what earlier networks were given.
     pub struct Underlay { pub hosts: Vec<[u8; 16]>, pub links: Vec<Cidr>, pub names: Vec<[u8; 16]> = [] }
     pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
@@ -489,12 +489,12 @@ module, with tests beside it in `*_tests.blood`.
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
     pub fn stream_endpoint(at: Endpoint, number: u16) -> Endpoint           // for connection `number` with the machine at `at`
-    pub struct StreamWant { pub root: [u8; 32], pub homes: Vec<Endpoint> }
+    pub struct StreamWant { pub heart: [u8; 32], pub homes: Vec<Endpoint> }
     pub fn Node.streams_wanted(n: Node, now: Now) -> Vec<StreamWant>        // connect to these
-    pub fn Node.stream_opened(mut n: Node, root: [u8; 32], e: Endpoint, now: Now) -> bool   // false: close it
+    pub fn Node.stream_opened(mut n: Node, heart: [u8; 32], e: Endpoint, now: Now) -> bool   // false: close it
     pub fn Node.stream_closed(mut n: Node, e: Endpoint)                     // whoever opened it
     pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool       // one we opened. False: close it
-    pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint>                    // for a root: those with a client behind them
+    pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint>                    // for a heart: those with a client behind them
     pub fn Node.on_stream(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox)   // as on_datagram
     pub fn Node.on_tcp(n: Node) -> bool
     pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>)              // in engine.blood
@@ -577,10 +577,10 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
-- `roots.blood` looks up roots, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
-  that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
-- `tcp.blood` has the TCP connections of roots and of nodes without UDP, and `sockname.blood` the names of a socket's
-  ends. A root listens on every address at once, on the port where the local API already has 127.0.0.1. Linux and macOS give a
+- `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
+  that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.
+- `tcp.blood` has the TCP connections of hearts and of nodes without UDP, and `sockname.blood` the names of a socket's
+  ends. A heart listens on every address at once, on the port where the local API already has 127.0.0.1. Linux and macOS give a
   connection to the narrower listener. Windows does not allow this, so there each address gets a listener of its own.
 - `mapper.blood` has the router map our port, one small step on each tick. `pcp.blood` and `upnp.blood` read and write the
   messages, and `gateway.blood` finds the router.

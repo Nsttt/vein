@@ -81,7 +81,7 @@ move() { # NAME GW H
   in_ns "$1" ip route add default via "192.168.$n.1"
 }
 
-# Cuts everyone behind GW off from the root and the controller, and leaves direct paths alone.
+# Cuts everyone behind GW off from the heart and the controller, and leaves direct paths alone.
 strand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -I FORWARD -s $h -j DROP; in_ns "$1" iptables -I FORWARD -d $h -j DROP; done; }
 unstrand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -D FORWARD -s $h -j DROP; in_ns "$1" iptables -D FORWARD -d $h -j DROP; done; }
 
@@ -115,19 +115,19 @@ refute() { local what=$1; shift; check "$what" fails "$@"; }
 address_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
 
-# A root and a controller on public addresses, and the network called "lab".
+# A heart and a controller on public addresses, and the network called "lab".
 backbone() {
-  internet; public root 1; public ctl 2
-  ROOT="$(key_of root)@198.51.100.1:9797"
-  node root --serve-root
-  node ctl --root "$ROOT"
+  internet; public heart 1; public ctl 2
+  HEART="$(key_of heart)@198.51.100.1:9797"
+  node heart --serve-heart
+  node ctl --heart "$HEART"
   wait_for 5 vein_in ctl status
   NET=$(vein_in ctl net new lab "${1:-10.77.0.0/24}")
 }
 
 # Joins NAME to the network at address 10.77.0.LAST and waits for its interface.
-member() { # NAME LAST [root string]
-  node "$1" --root "${3:-$ROOT}"
+member() { # NAME LAST [heart string]
+  node "$1" --heart "${3:-$HEART}"
   wait_for 5 vein_in "$1" status
   vein_in "$1" join "$NET" >/dev/null
   wait_for 10 has_asked "$1"

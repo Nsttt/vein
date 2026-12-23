@@ -22,7 +22,7 @@ awk -v engine=out/engine.b64 '
 {
     printf '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
     printf '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
-    printf '<style>:root { padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px) } [hidden] { display: none !important }</style>\n'
+    printf '<style>:heart { padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px) } [hidden] { display: none !important }</style>\n'
     awk '/^<div class="page">/ { print "</head>\n<body>" } { print }' out/fragment.html
     printf '</body>\n</html>\n'
 } > web/index.html

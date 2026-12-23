@@ -1,7 +1,7 @@
-/// What a node keeps on disk: its secret, its roots, the networks it joined and the ones it hosts.
+/// What a node keeps on disk: its secret, its hearts, the networks it joined and the ones it hosts.
 ///
 ///     DIR/identity          the 64-byte secret, in hex
-///     DIR/roots             one KEY@HOST:PORT per line
+///     DIR/hearts            one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
 ///     DIR/authtoken.secret  what a program has to send to use the local API
@@ -54,8 +54,8 @@ priv struct HostedFile {
     signed: str
 }
 
-/// A root server to use.
-pub struct RootLine {
+/// A heart to use.
+pub struct HeartLine {
     pub key: vein.Public
     pub host: str
     pub port: u16
@@ -181,13 +181,13 @@ pub fn running_port(dir: str) -> Option<u16> needs { std.os.Libc } fails { State
 }
 
 /// Reads KEY@HOST:PORT.
-pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
+pub fn HeartLine.parse(text: str) -> HeartLine fails { StateError } {
     let bad = StateError { message: "\"${shown(text)}\" is not KEY@HOST:PORT" }
     let at = text.find("@") ?? text.len()
     if at == text.len() { fail move bad }
     let key = try { vein.Public.parse(text[0..at])? } catch { _ => fail move bad }
     let .Some(place) = split_host_port(text[at + 1..]) else { fail move bad }
-    RootLine { key, host: place.0.clone(), port: place.1 }
+    HeartLine { key, host: place.0.clone(), port: place.1 }
 }
 
 /// Reads HOST:PORT, where HOST may be an IPv6 address in brackets.
@@ -279,17 +279,17 @@ pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Li
     load_token(dir)?
 }
 
-/// Reads DIR/roots. A missing file means no roots.
-pub fn load_roots(dir: str) -> Vec<RootLine> needs { std.sys.Fs } fails { StateError } {
-    let path = std.path.join(dir, "roots")
+/// Reads DIR/hearts. A missing file means no hearts.
+pub fn load_hearts(dir: str) -> Vec<HeartLine> needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "hearts")
     let text = read_if_there(path)? ?? ""
-    let list: Vec<RootLine> = []
+    let list: Vec<HeartLine> = []
     let number: u64 = 0
     for line in text.lines() {
         number += 1
         let l = line.trim()
         if l.is_empty() || l.starts_with("#") { continue }
-        list.push(try { RootLine.parse(l)? } catch { e => fail StateError { message: "$path, line $number: ${e.message}" } })
+        list.push(try { HeartLine.parse(l)? } catch { e => fail StateError { message: "$path, line $number: ${e.message}" } })
     }
     list
 }

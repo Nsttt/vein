@@ -5,8 +5,8 @@ namespace veind
 pub struct Options {
     pub dir: str
     pub port: u16
-    pub roots: Vec<RootLine>
-    pub is_root: bool
+    pub hearts: Vec<HeartLine>
+    pub is_heart: bool
     /// Public addresses the operator says reach this node.
     pub advertise: Vec<vein.Endpoint>
     /// The rest of vein.conf.
@@ -62,9 +62,9 @@ pub struct Desk {
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
-    /// Configured roots whose address is not known yet, and where the others are.
-    pub roots_unfound: u64
-    pub root_places: Vec<vein.Endpoint>
+    /// Configured hearts whose address is not known yet, and where the others are.
+    pub hearts_unfound: u64
+    pub heart_places: Vec<vein.Endpoint>
     /// What no network may take from this machine.
     pub needed: vein.Underlay
     /// The machine's own network.
@@ -87,7 +87,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], grafts: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -135,7 +135,7 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, o: Option
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
-    d.needed = machine_needs(d.local, root_addresses(d, n), d.outside)
+    d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
     changed
 }
 
@@ -168,12 +168,12 @@ priv fn serve(o: Options) needs { Native }
     let map_nonce: [u8; 12] = [0; 12]
     let draw = std.sys.Random.bytes(12)?
     for i in 0..12u64 { map_nonce[i] = draw[i] }
-    let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_root, read_clock())
+    let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_heart, read_clock())
     let out = vein.Outbox.new()
     let grafts = load_vessels(o.dir, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
-    if o.roots.is_empty() && !n.is_root() && n.vessel_infos().is_empty() {
-        log("no root is configured: this node can only use networks it hosts itself. Graft an artery, add --root, or put a line in ${std.path.join(o.dir, "roots")}")
+    if o.hearts.is_empty() && !n.is_heart() && n.vessel_infos().is_empty() {
+        log("no heart is configured: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
     }
 
     let Doors { udp, api } = open_doors(o.port)?
@@ -193,7 +193,7 @@ priv fn serve(o: Options) needs { Native }
 
     let clients = Vec.new_linear<Client>()
     defer close_clients(move clients)
-    let finder = Finder.new(o.roots.clone(), mut n)
+    let finder = Finder.new(o.hearts.clone(), mut n)
     defer Finder.close(move finder)
     let streams = Streams.new(udp.local_port(), o.conf.tcp_ports, o.conf.tcp_fallback)
     defer Streams.close(move streams)
@@ -202,13 +202,13 @@ priv fn serve(o: Options) needs { Native }
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
     d.grafts = move grafts
-    d.root_places = finder.places()
+    d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
     let _ = look_around(mut d, mut n, mut mapper, o)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
-    log("address ${n.address()}, port ${udp.local_port()}${if n.is_root() { ", serving as a root" } else { "" }}")
+    log("address ${n.address()}, port ${udp.local_port()}${if n.is_heart() { ", serving as a heart" } else { "" }}")
     if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
     let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?
     defer std.sys.Waker.release(move bell)
@@ -270,9 +270,9 @@ priv fn attend(
             drop_stalled(mut clients, mut poll, now.mono)
             finder.follow(d.grafts)
             finder.tick(mut n, now)
-            d.roots_unfound = finder.unfound()
-            d.root_places = finder.places()
-            d.needed = machine_needs(d.local, root_addresses(d, n), d.outside)
+            d.hearts_unfound = finder.unfound()
+            d.heart_places = finder.places()
+            d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono) }
             n.tick(now, mut out)
             streams.tick(mut n, mut poll, now)
@@ -415,7 +415,7 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 }
 
 /// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
-/// interface depends on beside its own network: the others, the roots and the peers.
+/// interface depends on beside its own network: the others, the hearts and the peers.
 priv fn mend(mut d: Desk, n: vein.Node, mut ports: Ports, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
@@ -445,16 +445,16 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
     d.links[l].problem = problem.clone()
 }
 
-/// Every address a root may have.
-priv fn root_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
-    let list = d.root_places.clone()
-    for w in n.vessel_infos() { for r in w.roots { for e in r.endpoints { list.push(e) } } }
+/// Every address a heart may have.
+priv fn heart_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
+    let list = d.heart_places.clone()
+    for w in n.vessel_infos() { for r in w.hearts { for e in r.endpoints { list.push(e) } } }
     list
 }
 
 /// Addresses our own packets go to. They must not go through a network that takes over the default route.
 priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
-    let list = root_addresses(d, n)
+    let list = heart_addresses(d, n)
     for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) && !e.is_stream() { list.push(e) } }
     list.sort()
     let i: u64 = 1
@@ -604,7 +604,7 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
         let udp = Udp.open(port)?
         let at = udp.local_port()
         let got = try {
-            // As a root we may listen on this port for others too: see open_door.
+            // As a heart we may listen on this port for others too: see open_door.
             let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { reuse_port: std.os.target() is .Linux, backlog: MAX_CLIENTS.to_i32() })?
             errdefer std.sys.Net.close_quiet(move fd)
             std.sys.Net.set_nonblocking(fd, true)?

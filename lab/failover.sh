@@ -1,5 +1,5 @@
 #!/bin/bash
-# Things that die and move: the root under a direct and under a relayed pair, a member, and a member's network.
+# Things that die and move: the heart under a direct and under a relayed pair, a member, and a member's network.
 LAB=${LAB:-fail}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12; nat gw3 13; nat gw4 14 symmetric; nat gw5 15 symmetric
@@ -17,13 +17,13 @@ start_ping alice bob 10.77.0.2
 start_ping carol dave 10.77.0.4
 sleep 0.5
 KILLED=$(seconds)
-crash root
+crash heart
 sleep 3
-refute "without the root, carol cannot reach dave" answered_since carol-dave "$(awk -v t="$KILLED" 'BEGIN { printf "%.2f", t + 0.5 }')"
+refute "without the heart, carol cannot reach dave" answered_since carol-dave "$(awk -v t="$KILLED" 'BEGIN { printf "%.2f", t + 0.5 }')"
 BACK=$(seconds)
-node root --serve-root
-check "with the root back, carol reaches dave again" wait_for 25 answered_since carol-dave "$BACK"
-echo "      $(since "$BACK") s after the root returned"
+node heart --serve-heart
+check "with the heart back, carol reaches dave again" wait_for 25 answered_since carol-dave "$BACK"
+echo "      $(since "$BACK") s after the heart returned"
 stop_ping carol
 stop_ping alice
 check "alice and bob lost nothing all along" unbroken "$STATE/alice-bob"
@@ -36,7 +36,7 @@ start_ping carol dave 10.77.0.4
 sleep 0.5
 START=$(seconds)
 crash dave
-node dave --root "$ROOT"
+node dave --heart "$HEART"
 move alice gw3 2
 MOVED=$(seconds)
 check "dave restarts, and carol reaches him again" wait_for 25 answered_since carol-dave "$MOVED"

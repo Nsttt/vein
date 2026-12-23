@@ -56,7 +56,7 @@ pub struct VesselRef {
 /// vessels: use `open_vessel`.
 @derive(Copy)
 pub enum Message {
-    Hello { version: u8, root: bool, card: [u8] }
+    Hello { version: u8, heart: bool, card: [u8] }
     Probe { txid: u64 }
     ProbeAck { txid: u64, seen: Endpoint }
     Whois { addr: Addr }
@@ -90,7 +90,7 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             let version = r.u8()?
             let flags = r.u8()?
             if flags > 1 { return .None }
-            .Hello { version, root: flags == 1, card: take_card(mut r, body)? }
+            .Hello { version, heart: flags == 1, card: take_card(mut r, body)? }
         }
         MSG_PROBE => .Probe { txid: r.u64_be()? }
         MSG_PROBE_ACK => .ProbeAck { txid: r.u64_be()?, seen: take_endpoint(mut r)? }
@@ -160,10 +160,10 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 // input can come from a peer, and a trap would take the daemon down.
 
 /// Appends a HELLO.
-pub fn put_hello(mut out: std.bytes.Bytes, root: bool, card: [u8]) {
+pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8]) {
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, 2 + CARD_LEN) { return }
     out.push_byte(PROTOCOL_VERSION)
-    out.push_byte(if root { 1 } else { 0 })
+    out.push_byte(if heart { 1 } else { 0 })
     out.push_bytes(card)
     close_message(mut out, 2 + CARD_LEN)
 }

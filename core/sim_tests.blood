@@ -1,6 +1,6 @@
 namespace vein.sim
 
-/// A root, a controller, and members behind the given gateways, all joined and authorized.
+/// A heart, a controller, and members behind the given gateways, all joined and authorized.
 struct Lab {
     w: World
     net: vein.NetId
@@ -8,7 +8,7 @@ struct Lab {
     members: Vec<u32>
 }
 
-priv const ROOT: u32 = 0
+priv const HEART: u32 = 0
 priv const CONTROLLER: u32 = 1
 
 fn lab(seed: u64, kinds: [Nat]) -> Lab {
@@ -21,7 +21,7 @@ fn lab(seed: u64, kinds: [Nat]) -> Lab {
         let gateway: Option<u32> = if k is .Open { .None } else { .Some(w.add_gateway(k)) }
         members.push(w.add_host(gateway, false, 20 * vein.MILLI))
     }
-    w.use_root(ROOT)
+    w.use_heart(HEART)
     let now = w.clock()
     let net = w.hosts[CONTROLLER.to_u64()].node.host("lab", 0x0a4d_0000, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
     for m in members { let _ = w.hosts[m.to_u64()].node.join(net) }
@@ -86,7 +86,7 @@ fn chatter(mut l: Lab, a: u64, b: u64, rounds: u64, mark: u8) {
     }
 }
 
-/// Every NAT pair that can be punched becomes direct, and the rest keep working through the root.
+/// Every NAT pair that can be punched becomes direct, and the rest keep working through the heart.
 fn check_nat_row(a: Nat) needs { std.test.Asserts } {
     let kinds: [Nat; 5] = [.Open, .FullCone, .AddressRestricted, .PortRestricted, .Symmetric]
     for b in kinds {
@@ -133,7 +133,7 @@ test "two hosts on one LAN talk without leaving it" {
     let g = l.w.add_gateway(.Symmetric)
     for _i in 0..2u64 {
         let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
-        l.w.introduce(h, ROOT)
+        l.w.introduce(h, HEART)
         let _ = l.w.hosts[h.to_u64()].node.join(l.net)
         l.members.push(h)
     }
@@ -199,12 +199,12 @@ test "a removed member that keeps its old config is still ignored" {
     assert got(l, 1, 6) == 0
 }
 
-test "members keep talking while the root and the controller are both away" {
+test "members keep talking while the heart and the controller are both away" {
     let l = lab(13, [.PortRestricted, .PortRestricted])
     l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 30, 7)
     assert path_is_direct(l, 0, 1)
-    l.w.hosts[ROOT.to_u64()].online = false
+    l.w.hosts[HEART.to_u64()].online = false
     l.w.hosts[CONTROLLER.to_u64()].online = false
     // Long enough to rekey at least once.
     chatter(mut l, 0, 1, 1000, 8)
@@ -232,7 +232,7 @@ test "a pair that opened sessions to each other at once falls silent afterwards"
     l.w.run(10 * vein.SECOND)
     let before = l.w.delivered
     l.w.run(20 * vein.SECOND)
-    // Two probes with their answers every 5 s between the pair, one every 20 s from each host to the root,
+    // Two probes with their answers every 5 s between the pair, one every 20 s from each host to the heart,
     // a question or two to the controller, and keepalives. A HELLO that answers a HELLO would add hundreds.
     let packets = l.w.delivered - before
     if packets > 60 { std.test.fail_msg("$packets packets in 20 quiet seconds") }
@@ -273,14 +273,14 @@ test "a member that changes networks is direct again soon after its old path die
     }
 }
 
-test "a second root takes over when the first one fails" {
+test "a second heart takes over when the first one fails" {
     let l = lab(19, [.Symmetric, .Symmetric])
     let second = l.w.add_host(.None, true, 30 * vein.MILLI)
-    l.w.use_root(second)
+    l.w.use_heart(second)
     l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 1)
     assert got(l, 1, 1) == 20
-    l.w.hosts[ROOT.to_u64()].online = false
+    l.w.hosts[HEART.to_u64()].online = false
     chatter(mut l, 0, 1, 300, 2)
     chatter(mut l, 0, 1, 50, 3)
     assert got(l, 1, 3) == 50 && got(l, 0, 3) == 50
@@ -292,7 +292,7 @@ test "a restarted node finds its way back" {
     chatter(mut l, 0, 1, 20, 1)
     l.w.restart(l.members[1])
     let at = l.members[1].to_u64()
-    l.w.introduce(l.members[1], ROOT)
+    l.w.introduce(l.members[1], HEART)
     let _ = l.w.hosts[at].node.join(l.net)
     chatter(mut l, 0, 1, 150, 2)
     chatter(mut l, 0, 1, 50, 3)

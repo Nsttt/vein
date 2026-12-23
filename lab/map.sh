@@ -73,7 +73,7 @@ if command -v miniupnpd >/dev/null; then
   check "the mapping is gone after the node" eval '! in_ns gwreal nft list ruleset | grep -q "dport 9797"'
   kill "$REAL_PID"; wait "$REAL_PID" 2>/dev/null
   sed -i 's/enable_pcp_pmp=yes/enable_pcp_pmp=no/' "$STATE/miniupnpd.conf"; start_real
-  node real --root "$ROOT"
+  node real --heart "$HEART"
   check "miniupnpd: UPnP" wait_for 20 mapped real "198.51.100.$N_real:9797 by UPnP"
   check "in the router" eval 'in_ns gwreal nft list ruleset | grep "dport 9797"'
   kill "$PID_real"; wait "$PID_real" 2>/dev/null

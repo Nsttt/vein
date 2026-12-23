@@ -6,12 +6,12 @@ namespace vein.sim
 struct Soak {
     w: World
     nets: Vec<vein.NetId>
-    roots: Vec<u32>
+    hearts: Vec<u32>
     controller: u32
-    /// Hosts that may be members, including the controller or a root when they joined.
+    /// Hosts that may be members, including the controller or a heart when they joined.
     people: Vec<u32>
     gateways: u32
-    /// The roots come from an aorta, in every second run, and this is its version. Otherwise 0, and they are set by hand.
+    /// The hearts come from an aorta, in every second run, and this is its version. Otherwise 0, and they are set by hand.
     aorta: u64
     /// What happened, to explain a failure.
     story: Vec<str>
@@ -35,40 +35,40 @@ fn somewhere(mut s: Soak) -> Option<u32> {
     .Some(s.w.add_gateway(kind))
 }
 
-fn aorta_of(s: Soak, roots: Vec<u32>) -> Vec<u8> { s.w.sign_vessel(.Aorta, s.roots[0], s.aorta, roots, 40) }
+fn aorta_of(s: Soak, hearts: Vec<u32>) -> Vec<u8> { s.w.sign_vessel(.Aorta, s.hearts[0], s.aorta, hearts, 40) }
 
-fn meet_roots(mut s: Soak, h: u32) {
-    if s.aorta == 0 { for r in s.roots { s.w.introduce(h, r) }; return }
-    let _ = s.w.give_vessel(h, aorta_of(s, s.roots))
+fn meet_hearts(mut s: Soak, h: u32) {
+    if s.aorta == 0 { for r in s.hearts { s.w.introduce(h, r) }; return }
+    let _ = s.w.give_vessel(h, aorta_of(s, s.hearts))
 }
 
 fn add_person(mut s: Soak) {
     let gateway = somewhere(mut s)
     let delay = (1 + pick(mut s, 80)) * vein.MILLI
     let h = s.w.add_host(gateway, false, delay)
-    meet_roots(mut s, h)
+    meet_hearts(mut s, h)
     for id in s.nets { let _ = s.w.hosts[h.to_u64()].node.join(id) }
     s.people.push(h)
 }
 
 fn build_soak(seed: u64) -> Soak {
-    let s = Soak { w: World.new(seed * 104_729 + 17), nets: [], roots: [], controller: 0, people: [], gateways: 0, aorta: seed % 2, story: [] }
+    let s = Soak { w: World.new(seed * 104_729 + 17), nets: [], hearts: [], controller: 0, people: [], gateways: 0, aorta: seed % 2, story: [] }
     s.w.skip(BEGIN)
     for _r in 0..1 + pick(mut s, 3) {
         let delay = (1 + pick(mut s, 60)) * vein.MILLI
-        s.roots.push(s.w.add_host(.None, s.aorta == 0, delay))
+        s.hearts.push(s.w.add_host(.None, s.aorta == 0, delay))
     }
     let place: Option<u32> = if pick(mut s, 3) == 0 { somewhere(mut s) } else { .None }
     s.controller = s.w.add_host(place, false, 15 * vein.MILLI)
-    meet_roots(mut s, s.controller)
-    if s.aorta != 0 { for r in s.roots.clone() { meet_roots(mut s, r) } }
+    meet_hearts(mut s, s.controller)
+    if s.aorta != 0 { for r in s.hearts.clone() { meet_hearts(mut s, r) } }
     let now = s.w.clock()
     for k in 0..1 + pick(mut s, 2) {
         let id = s.w.hosts[s.controller.to_u64()].node.host("n$k", 0x0a4d_0000 + (k.to_u32() << 8), 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
         s.nets.push(id)
     }
     if pick(mut s, 3) == 0 { s.people.push(s.controller) }
-    if pick(mut s, 6) == 0 { s.people.push(s.roots[0]) }
+    if pick(mut s, 6) == 0 { s.people.push(s.hearts[0]) }
     for h in s.people { for id in s.nets { let _ = s.w.hosts[h.to_u64()].node.join(id) } }
     for _m in 0..2 + pick(mut s, 4) { add_person(mut s) }
     s
@@ -115,7 +115,7 @@ fn trouble(mut s: Soak) {
         5 | 6 => { s.w.reboot(any); note(mut s, "reboot $any") }
         7 | 8 => { s.w.hosts[any.to_u64()].online = !s.w.hosts[any.to_u64()].online; note(mut s, "$any online ${s.w.hosts[any.to_u64()].online}") }
         9 | 10 => {
-            if h == s.controller || s.roots.contains(h) { return }
+            if h == s.controller || s.hearts.contains(h) { return }
             let place = somewhere(mut s)
             s.w.move_host(h, place)
             note(mut s, "move $h")
@@ -146,12 +146,12 @@ fn trouble(mut s: Soak) {
             note(mut s, "clock of $any off by ${s.w.hosts[any.to_u64()].wall_error / 1_000_000_000} s")
         }
         16 | 17 => {
-            // The aorta loses its other roots or gets them back, and only the first one hears of it.
+            // The aorta loses its other hearts or gets them back, and only the first one hears of it.
             s.aorta += 1
-            let listed: Vec<u32> = [s.roots[0]]
-            for r in 1..s.roots.len() { if pick(mut s, 2) == 0 { listed.push(s.roots[r]) } }
-            note(mut s, "aorta ${s.aorta} has ${listed.len()} roots")
-            let _ = s.w.give_vessel(s.roots[0], aorta_of(s, listed))
+            let listed: Vec<u32> = [s.hearts[0]]
+            for r in 1..s.hearts.len() { if pick(mut s, 2) == 0 { listed.push(s.hearts[r]) } }
+            note(mut s, "aorta ${s.aorta} has ${listed.len()} hearts")
+            let _ = s.w.give_vessel(s.hearts[0], aorta_of(s, listed))
         }
         _ => if s.people.len() < 8 { add_person(mut s); note(mut s, "a new member") }
     }
@@ -175,12 +175,12 @@ fn soak(seed: u64) -> (u64, u64) needs { std.sys.Stdio } {
         }
         if pick(mut s, 12) == 0 { let t = pick(mut s, 250) * vein.SECOND; s.w.run(t) }
     }
-    // Calm. A root may stay dead, as long as another is left.
+    // Calm. A heart may stay dead, as long as another is left.
     s.w.loss = 0
     s.w.duplicate = 0
     s.w.jitter = 5 * vein.MILLI
     s.w.heal()
-    let dead: u32 = if s.roots.len() > 1 && pick(mut s, 2) == 0 { s.roots[1 + pick(mut s, s.roots.len() - 1)] } else { 0xffff }
+    let dead: u32 = if s.hearts.len() > 1 && pick(mut s, 2) == 0 { s.hearts[1 + pick(mut s, s.hearts.len() - 1)] } else { 0xffff }
     for h in 0..s.w.hosts.len() { s.w.hosts[h].online = h != dead.to_u64() }
     note(mut s, "calm, without $dead")
     let start = s.w.now
@@ -216,7 +216,7 @@ fn soak(seed: u64) -> (u64, u64) needs { std.sys.Stdio } {
         }
     }
     if took > CALM {
-        std.sys.Stdio.eprintln("soak seed $seed took ${took / vein.MILLI} ms, roots ${s.roots.len()}, controller ${s.controller}")
+        std.sys.Stdio.eprintln("soak seed $seed took ${took / vein.MILLI} ms, hearts ${s.hearts.len()}, controller ${s.controller}")
         for line in s.story { std.sys.Stdio.eprintln("  $line") }
         for p in pairs { std.sys.Stdio.eprintln("  never: network ${p.0}, ${p.1} to ${p.2}") }
     }

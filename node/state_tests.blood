@@ -15,16 +15,16 @@ priv fn mode_of(path: str) -> u32 needs { std.os.Libc } fails { std.os.Errno } {
     std.sys.stat_mode(fd.fstat()?).to_u32() & 511
 }
 
-test "RootLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest" {
+test "HeartLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest" {
     let key = identity(1).public.text()
-    let a = RootLine.parse("$key@root.example:9797")?
-    assert a.host == "root.example" && a.port == 9797 && a.key == identity(1).public
-    let b = RootLine.parse("$key@[2001:db8::1]:1")?
+    let a = HeartLine.parse("$key@heart.example:9797")?
+    assert a.host == "heart.example" && a.port == 9797 && a.key == identity(1).public
+    let b = HeartLine.parse("$key@[2001:db8::1]:1")?
     assert b.host == "2001:db8::1" && b.port == 1
-    assert RootLine.parse("$key@10.0.0.1:65535")?.host == "10.0.0.1"
+    assert HeartLine.parse("$key@10.0.0.1:65535")?.host == "10.0.0.1"
     for bad in ["", "@", ":", "@:", "$key", "$key@", "$key@host", "$key@:1", "$key@host:", "$key@host:0", "$key@host:65536",
         "$key@host:x", "$key@[]:1", "$key@[:1", "$key@]:1", "x@host:1", "@host:1", "é@é:1"] {
-        assert (try RootLine.parse(bad)).is_err()
+        assert (try HeartLine.parse(bad)).is_err()
     }
 }
 
@@ -126,18 +126,18 @@ test "split_host_port reads names and both kinds of address" {
     for bad in ["", ":", ":1", "a:", "a:0", "a:65536", "a:x", "[]:1", "[:1", "]:1", "[a:1", "a]:1", "a b:1", "a"] { assert split_host_port(bad) is .None }
 }
 
-test "load_roots skips comments and names the bad line" {
+test "load_hearts skips comments and names the bad line" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        assert load_roots(t.path())?.is_empty()
+        assert load_hearts(t.path())?.is_empty()
         let key = identity(1).public.text()
-        std.sys.write_text(t.join("roots")?, "# mine\n\n  $key@a.example:1  \n$key@b.example:2\n")?
-        let list = load_roots(t.path())?
+        std.sys.write_text(t.join("hearts")?, "# mine\n\n  $key@a.example:1  \n$key@b.example:2\n")?
+        let list = load_hearts(t.path())?
         assert list.len() == 2 && list[0].host == "a.example" && list[1].port == 2
-        std.sys.write_text(t.join("roots")?, "# mine\nnonsense\n")?
-        let said: str = try { let _ = load_roots(t.path())?; "" } catch { StateError { message } => message }
-        assert said == "${t.join("roots")?}, line 2: \"nonsense\" is not KEY@HOST:PORT"
+        std.sys.write_text(t.join("hearts")?, "# mine\nnonsense\n")?
+        let said: str = try { let _ = load_hearts(t.path())?; "" } catch { StateError { message } => message }
+        assert said == "${t.join("hearts")?}, line 2: \"nonsense\" is not KEY@HOST:PORT"
     }
 }
 

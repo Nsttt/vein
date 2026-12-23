@@ -1,15 +1,15 @@
-/// Finds root servers, and nodes to get an artery from, by name while the node keeps running.
+/// Finds hearts, and nodes to get an artery from, by name while the node keeps running.
 ///
 /// The system resolver blocks, for half a minute when no server answers, and frames must not wait for it. So a
 /// second copy of this program asks, and the node reads its answer when it comes.
 namespace veind
 
-/// How soon to ask again: after a failure, and for a root that was found but does not answer.
+/// How soon to ask again: after a failure, and for a heart that was found but does not answer.
 priv const ASK_AGAIN: u64 = 10 * vein.SECOND
 
 priv struct Seat {
-    line: RootLine
-    /// The artery this node is asked for. `.None` for a root.
+    line: HeartLine
+    /// The artery this node is asked for. `.None` for a heart.
     artery: Option<vein.Addr>
     /// Written as an address, so there is nothing to look up.
     fixed: bool
@@ -55,23 +55,23 @@ priv fn read_addresses(text: [u8], port: u16) -> Vec<vein.Endpoint> {
     list
 }
 
-/// Starts with `lines`, giving `n` the roots whose address is known already. A key named twice keeps its first line.
-pub fn Finder.new(move lines: Vec<RootLine>, mut n: vein.Node) -> Finder needs { std.sys.Stdio, std.sys.Clock } {
+/// Starts with `lines`, giving `n` the hearts whose address is known already. A key named twice keeps its first line.
+pub fn Finder.new(move lines: Vec<HeartLine>, mut n: vein.Node) -> Finder needs { std.sys.Stdio, std.sys.Clock } {
     let f = Finder { seats: [], asking: Vec.new_linear<std.sys.IoChild>(), seat: 0, answer: std.bytes.Bytes.new() }
     for line in move lines {
         if f.seats.any({ s => s.artery is .None && s.line.key == line.key }) { continue }
-        if line.key == n.identity.public { log("a root in the list is this node itself: ignored"); continue }
+        if line.key == n.identity.public { log("a heart in the list is this node itself: ignored"); continue }
         let at = endpoint_of(line.host, line.port)
-        if at is .Some(e) { n.add_root(line.key, e) }
+        if at is .Some(e) { n.add_heart(line.key, e) }
         f.seats.push(Seat { line: move line, artery: .None, fixed: at is .Some(_), at, next: 0, turn: 0, told: false })
     }
     f
 }
 
-/// How many configured roots have no address yet.
+/// How many configured hearts have no address yet.
 pub fn Finder.unfound(f: Finder) -> u64 { f.seats.filter({ s => s.artery is .None && s.at is .None }).len() }
 
-/// Where the configured roots are, as far as known.
+/// Where the configured hearts are, as far as known.
 pub fn Finder.places(f: Finder) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
     for s in f.seats { if s.artery is .None && s.at is .Some(e) { list.push(e) } }
@@ -82,7 +82,7 @@ pub fn Finder.places(f: Finder) -> Vec<vein.Endpoint> {
 pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) {
     // The running lookup is for a seat by its number.
     if f.asking.len_linear() > 0 { return }
-    let wanted: Vec<(vein.Addr, RootLine)> = []
+    let wanted: Vec<(vein.Addr, HeartLine)> = []
     for o in grafts { if named_seed(o) is .Some(w) { wanted.push(w) } }
     f.seats.retain({ s => s.artery is .None || wanted.any({ w => s.artery == .Some(w.0) && same_line(s.line, w.1) }) })
     for w in wanted {
@@ -92,14 +92,14 @@ pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) {
 }
 
 /// The artery and the seed of `o`, if the seed has to be looked up.
-priv fn named_seed(o: Graft) -> Option<(vein.Addr, RootLine)> {
+priv fn named_seed(o: Graft) -> Option<(vein.Addr, HeartLine)> {
     let id = (try vein.Addr.parse(o.id)).ok()?
     let seed = try parse_seed(o.seed)
     if seed is .Ok(.At { line }) && endpoint_of(line.host, line.port) is .None { return .Some((id, line.clone())) }
     .None
 }
 
-priv fn same_line(a: RootLine, b: RootLine) -> bool { a.key == b.key && a.host == b.host && a.port == b.port }
+priv fn same_line(a: HeartLine, b: HeartLine) -> bool { a.key == b.key && a.host == b.host && a.port == b.port }
 
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
 pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
@@ -117,7 +117,7 @@ pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.s
         f.seats[i].next = now.mono + ASK_AGAIN
         let who = f.seats[i].line.key.addr()
         let found = if f.seats[i].artery is .Some(m) { n.vessel_infos().any({ w => w.kind is .Artery && w.id == m && !w.waiting }) }
-            else { n.peer_infos(now).any({ p => p.root && p.up && p.addr == .Some(who) }) }
+            else { n.peer_infos(now).any({ p => p.heart && p.up && p.addr == .Some(who) }) }
         if found { continue }
         f.seat = i
         f.answer.clear()
@@ -146,7 +146,7 @@ priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.S
     let i = f.seat
     f.seats[i].next = now.mono + ASK_AGAIN
     let host = shown(f.seats[i].line.host)
-    let what: str = if f.seats[i].artery is .Some(_) { "seed" } else { "root" }
+    let what: str = if f.seats[i].artery is .Some(_) { "seed" } else { "heart" }
     let found = read_addresses(f.answer, f.seats[i].line.port)
     if found.is_empty() {
         if !f.seats[i].told { log("cannot find $what $host yet: still trying") }
@@ -158,7 +158,7 @@ priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.S
     f.seats[i].told = false
     if f.seats[i].at == .Some(e) { return }
     f.seats[i].at = .Some(e)
-    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e, now) } else { n.add_root(f.seats[i].line.key, e) }
+    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e, now) } else { n.add_heart(f.seats[i].line.key, e) }
     log("$what $host is at ${endpoint_text(e)}")
 }
 

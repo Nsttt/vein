@@ -48,7 +48,7 @@ mutant('E03', 'engine', 'skip the handshake timestamp check',
        '    let refuse = if fresh { n.peers[at].last_initiation != 0',
        '    let refuse = if order is .Equal || fresh { n.peers[at].last_initiation != 0')
 mutant('E04', 'engine', 'answer handshakes from strangers',
-       'if known is .None && !n.is_root && n.hosted.is_empty() {',
+       'if known is .None && !n.is_heart && n.hosted.is_empty() {',
        'if false && known is .None {')
 mutant('E05', 'engine', 'accept a card for another session key',
        '            if public.x != n.peers[at].x { return }\n',
@@ -75,17 +75,17 @@ mutant('E12', 'engine', 'give the member list to anyone who asks',
        '    if !n.hosted[h].is_member(who) || !spend(',
        '    if !spend(')
 mutant('E13', 'engine', 'believe UNREACHABLE from any peer',
-       '        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n',
+       '        .Unreachable { addr } => {\n            if !n.peers[at].heart { return }\n',
        '        .Unreachable { addr } => {\n',
-       equivalent='The check of the path refuses it too: no path runs through a peer that is not a root.')
+       equivalent='The check of the path refuses it too: no path runs through a peer that is not a heart.')
 mutant('E14', 'engine', 'ignore UNREACHABLE',
-       '        .Unreachable { addr } => {\n            if !n.peers[at].root { return }\n',
+       '        .Unreachable { addr } => {\n            if !n.peers[at].heart { return }\n',
        '        .Unreachable { addr } => {\n            if n.peers[at].live { return }\n')
 mutant('E15', 'engine', 'accept RELAYED from any peer',
-       'if !n.peers[at].root || !(route is .Direct(_)) { return }',
+       'if !n.peers[at].heart || !(route is .Direct(_)) { return }',
        'if !(route is .Direct(_)) { return }')
-mutant('E16', 'engine', 'relay for others without being a root',
-       '        .Relay { dst, packet } => {\n            if !n.is_root { return }\n',
+mutant('E16', 'engine', 'relay for others without being a heart',
+       '        .Relay { dst, packet } => {\n            if !n.is_heart { return }\n',
        '        .Relay { dst, packet } => {\n')
 mutant('E17', 'engine', 'take endpoints from peers that share no network',
        '            if !punches(n, i) { return }\n            let before',
@@ -100,9 +100,9 @@ mutant('E20', 'engine', 'never rekey with a member',
        'if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {',
        'if false {',
        equivalent='The timer renews the same session within a tenth of a second.')
-mutant('E21', 'engine', 'never rekey with a root',
+mutant('E21', 'engine', 'never rekey with a heart',
        '    let due = in_use && (',
-       '    let due = !n.peers[at].root && in_use && (')
+       '    let due = !n.peers[at].heart && in_use && (')
 mutant('E22', 'engine', 'never send a keepalive',
        'if n.peers[at].owed != 0 && ',
        'if false && ')
@@ -127,9 +127,9 @@ mutant('E28', 'engine', 'send on a direct path that has expired',
 mutant('E29', 'engine', 'leave a path for one that is no faster',
        'if rtt + rtt / 4 >= n.peers[at].rtt { return }',
        '{}')
-mutant('E30', 'engine', 'a root keeps the first address of a client',
-       '            if n.is_root && !n.peers[at].root && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
-       '            if n.is_root && !n.peers[at].root {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
+mutant('E30', 'engine', 'a heart keeps the first address of a client',
+       '            if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
+       '            if n.is_heart && !n.peers[at].heart {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
 mutant('E31', 'engine', 'never ask again for a lost config chunk',
        'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
        'if asked != 0 { continue }')
@@ -151,8 +151,8 @@ mutant('E36', 'engine', 'open the NAT with probes that travel all the way',
 mutant('E37', 'engine', 'probe for real at once, without waiting for the peer to open its NAT',
        'n.peers[at].next_probe = now.mono + PUNCH_WAIT\n',
        'n.peers[at].next_probe = now.mono\n')
-mutant('E38', 'engine', 'believe a root about paths that do not run through it',
-       '            if !(path is .Some(.Relay { root, .. }) && root == i) { return }\n',
+mutant('E38', 'engine', 'believe a heart about paths that do not run through it',
+       '            if !(path is .Some(.Relay { heart, .. }) && heart == i) { return }\n',
        '            let _ = path\n')
 mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        ' || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
@@ -160,10 +160,10 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
 mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    if n.hosted[h].revision == revision',
        ' { return }\n    if n.hosted[h].revision == revision')
-mutant('E41', 'engine', 'take a new version of a vessel from a root that is not in it',
-       'if !n.grafts[k].vessel[0].roots.any({ w => w.key.x == x }) || !follows(',
+mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
+       'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
        'if !follows(')
-mutant('E42', 'engine', 'take the first copy of an artery from any of its roots, not just the seed',
+mutant('E42', 'engine', 'take the first copy of an artery from any of its hearts, not just the seed',
        'w.key.x == x && w.key.addr() == seed })',
        'w.key.x == x }) || seed == n.addr')
 mutant('E43', 'engine', 'take the first copy of an artery from anyone, if the seed is in it',
@@ -178,49 +178,49 @@ mutant('E45', 'engine', 'take an older vessel, or one signed by another key',
 mutant('E46', 'engine', 'answer VESSELS without limit',
        '            if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n            n.message.clear()\n            put_vessel(',
        '            n.message.clear()\n            put_vessel(')
-mutant('E47', 'engine', 'tell anyone about our arteries, without being a root',
-       '    if !n.is_root { return }\n    for k in 0..n.grafts.len() {',
+mutant('E47', 'engine', 'tell anyone about our arteries, without being a heart',
+       '    if !n.is_heart { return }\n    for k in 0..n.grafts.len() {',
        '    for k in 0..n.grafts.len() {')
-mutant('E48', 'engine', 'serve as a root when a vessel pairs our session key with another signing key',
+mutant('E48', 'engine', 'serve as a heart when a vessel pairs our session key with another signing key',
        'if key == n.identity.public { serve = true }',
        'if key.x == n.identity.public.x { serve = true }')
-mutant('E49', 'engine', 'keep strangers when we are a root no more',
+mutant('E49', 'engine', 'keep strangers when we are a heart no more',
        'if !serve && n.hosted.is_empty() && may_evict(',
        'if false && may_evict(')
-mutant('E50', 'engine', 'keep a root that no vessel lists any more',
-       '        n.peers[i].root = place is .Some(_)\n',
-       '        n.peers[i].root = place is .Some(_) || was_root\n')
-mutant('E51', 'engine', 'never try the second endpoint of a root',
+mutant('E50', 'engine', 'keep a heart that no vessel lists any more',
+       '        n.peers[i].heart = place is .Some(_)\n',
+       '        n.peers[i].heart = place is .Some(_) || was_heart\n')
+mutant('E51', 'engine', 'never try the second endpoint of a heart',
        '        let e = n.peers[at].homes[(k + step) % count]\n',
        '        let e = n.peers[at].homes[(k + step * count) % count]\n')
-mutant('E52', 'engine', 'forget which endpoint of a root answered',
-       '    if n.peers[at].root && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
+mutant('E52', 'engine', 'forget which endpoint of a heart answered',
+       '    if n.peers[at].heart && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
        '')
-mutant('E53', 'engine', 'relay through the farthest root',
+mutant('E53', 'engine', 'relay through the farthest heart',
        'distance(n, r) < distance(n, best)',
        'distance(n, r) > distance(n, best)')
-mutant('E54', 'engine', 'never go back to a nearer root',
-       'root_answers(n, via, now) && distance(n, best) + distance(n, best) / 4 >= distance(n, via) {',
-       'root_answers(n, via, now) {')
-mutant('E55', 'engine', 'ask a root to forward what is meant for itself',
+mutant('E54', 'engine', 'never go back to a nearer heart',
+       'heart_answers(n, via, now) && distance(n, best) + distance(n, best) / 4 >= distance(n, via) {',
+       'heart_answers(n, via, now) {')
+mutant('E55', 'engine', 'ask a heart to forward what is meant for itself',
        '    put_relayed(mut n.envelope, src, packet)\n',
-       '    if n.peers[i.to_u64()].root { put_relay(mut n.envelope, src, packet) } else { put_relayed(mut n.envelope, src, packet) }\n')
+       '    if n.peers[i.to_u64()].heart { put_relay(mut n.envelope, src, packet) } else { put_relayed(mut n.envelope, src, packet) }\n')
 mutant('E56', 'engine', 'ask for newer vessels only when a session opens',
        'n.peers[at].vessels_sent + poll <= t)',
        'n.peers[at].vessels_sent + poll == 0)')
-mutant('E57', 'engine', 'look for a root inside our own network',
+mutant('E57', 'engine', 'look for a heart inside our own network',
        'if step == count || !is_overlay(n, e) {',
        'if step > 0 {')
-mutant('E58', 'engine', 'keep cards only while we are a root',
+mutant('E58', 'engine', 'keep cards only while we are a heart',
        '                if n.peers[at].public == .Some(public) {',
-       '                if n.is_root && n.peers[at].public == .Some(public) {')
-mutant('E59', 'engine', 'take a cookie to the next endpoint of the root',
+       '                if n.is_heart && n.peers[at].public == .Some(public) {')
+mutant('E59', 'engine', 'take a cookie to the next endpoint of the heart',
        '    if !n.peers[at].cookied { next_home(mut n, i) }\n',
        '    next_home(mut n, i)\n')
-mutant('E60', 'engine', 'let a vessel name its roots for good',
-       '                name_peer(mut n, i, key, false)\n                n.peers[i.to_u64()].root = true\n',
-       '                name_peer(mut n, i, key, true)\n                n.peers[i.to_u64()].root = true\n')
-mutant('E61', 'engine', 'check every signature a root sends',
+mutant('E60', 'engine', 'let a vessel name its hearts for good',
+       '                name_peer(mut n, i, key, false)\n                n.peers[i.to_u64()].heart = true\n',
+       '                name_peer(mut n, i, key, true)\n                n.peers[i.to_u64()].heart = true\n')
+mutant('E61', 'engine', 'check every signature a heart sends',
        'if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) || !signature',
        'if !signature')
 mutant('E62', 'engine', 'never notice that a seed has restarted',
@@ -229,8 +229,8 @@ mutant('E62', 'engine', 'never notice that a seed has restarted',
 mutant('E63', 'engine', 'let another aorta replace the one we have',
        '        if !replaces(n.grafts[k].vessel[0], signed) { return false }\n',
        '        if w.kind is .Artery && !replaces(n.grafts[k].vessel[0], signed) { return false }\n')
-mutant('E64', 'engine', 'keep paths found before a peer became a root, or was one',
-       '        if n.peers[i].root != was_root { change_role(mut n, i) }\n',
+mutant('E64', 'engine', 'keep paths found before a peer became a heart, or was one',
+       '        if n.peers[i].heart != was_heart { change_role(mut n, i) }\n',
        '')
 # ---- vessel ----
 
@@ -249,16 +249,16 @@ mutant('P04', 'vessel', 'replace a vessel without checking the signature',
 mutant('P05', 'vessel', 'replace a vessel by one of another name',
        ' && r.vessel.id == old.id',
        '')
-mutant('P06', 'vessel', 'accept one root twice',
-       'if w.roots[k].key.x == r.key.x || ',
+mutant('P06', 'vessel', 'accept one heart twice',
+       'if w.hearts[k].key.x == r.key.x || ',
        'if ')
 mutant('P07', 'vessel', 'accept one endpoint twice',
        'if r.endpoints[b] == r.endpoints[a] { fail .Value }',
        '{}')
-mutant('P08', 'vessel', 'accept roots at multicast addresses',
-       '            if !may_be_root(r.endpoints[a]) { fail .Value }\n',
+mutant('P08', 'vessel', 'accept hearts at multicast addresses',
+       '            if !may_be_heart(r.endpoints[a]) { fail .Value }\n',
        '')
-mutant('P09', 'vessel', 'accept bytes after the last root',
+mutant('P09', 'vessel', 'accept bytes after the last heart',
        '    if r.remaining() != 0 { return .None }\n    let vessel',
        '    let vessel')
 mutant('P10', 'vessel', 'accept version 0, which means none',
@@ -407,7 +407,7 @@ mutant('E66', 'engine', 'count a change we put off as the last one',
        '{ return }')
 # ---- routes ----
 
-mutant('T01', 'routes', 'let a network have the gateways and roots',
+mutant('T01', 'routes', 'let a network have the gateways and hearts',
        '(!u.hosts.any({ ip => t.contains(ip) }) && ',
        '(')
 mutant('T02', 'routes', "let a network have a piece of the machine's LAN",
@@ -512,7 +512,7 @@ mutant('K01', 'streams', 'follow a client to UDP as soon as it tries it',
 mutant('K02', 'streams', 'tell peers nothing when UDP works again',
        'n.peers[at].reoffer = true',
        'n.peers[at].reoffer = false')
-mutant('K03', 'streams', 'keep a connection on which the root is silent',
+mutant('K03', 'streams', 'keep a connection on which the heart is silent',
        'return late + STREAM_LATE > t',
        'return true')
 mutant('K04', 'streams', 'stay on UDP when it fails again',
@@ -521,7 +521,7 @@ mutant('K04', 'streams', 'stay on UDP when it fails again',
 mutant('K05', 'streams', 'take an answer over TCP for one over UDP',
        '    if from.is_stream() { return }\n',
        '')
-mutant('K06', 'streams', 'connect although one root answers over UDP',
+mutant('K06', 'streams', 'connect although one heart answers over UDP',
        '    for p in n.peers { if is_lifeline(p) && !is_cut_off(p, now.mono) { return list } }\n',
        '')
 mutant('K07', 'engine', 'let a datagram claim to come from a connection',

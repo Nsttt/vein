@@ -76,7 +76,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | E01 | engine.blood | accept frames from non-members | survived | caught | a removed member cannot speak from the seat it had (+2) |
 | E02 | engine.blood | keep the seats of removed members | survived | caught | a removed member cannot speak from the seat it had (+1) |
 | E03 | engine.blood | skip the handshake timestamp check | survived | caught | a replayed handshake gets no answer (+1) |
-| E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a root answers them (+1) |
+| E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a heart answers them (+1) |
 | E05 | engine.blood | accept a card for another session key | survived | caught | a card must vouch for the key of the session it comes in |
 | E06 | engine.blood | let any peer send NET_STATUS | survived | caught | only the controller says who is in a network |
 | E07 | engine.blood | let any peer send NET_CHUNK | survived | caught | nobody but the controller can feed a config download |
@@ -85,67 +85,67 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | E10 | engine.blood | accept the config of another network by the same controller | survived | caught | a downloaded config must be the one that was announced |
 | E11 | engine.blood | skip the config hash | survived | caught | a downloaded config must be the one that was announced |
 | E12 | engine.blood | give the member list to anyone who asks | survived | caught | the member list goes to members only |
-| E13 | engine.blood | believe UNREACHABLE from any peer | survived | survived | The check of the path refuses it too: no path runs through a peer that is not a root. |
-| E14 | engine.blood | ignore UNREACHABLE | survived | caught | a root cannot stop a node from using its other roots (+1) |
-| E15 | engine.blood | accept RELAYED from any peer | survived | caught | only a root may relay, and only to a node that chose it |
-| E16 | engine.blood | relay for others without being a root | survived | caught | only a root may relay, and only to a node that chose it |
+| E13 | engine.blood | believe UNREACHABLE from any peer | survived | survived | The check of the path refuses it too: no path runs through a peer that is not a heart. |
+| E14 | engine.blood | ignore UNREACHABLE | survived | caught | a heart cannot stop a node from using its other hearts (+1) |
+| E15 | engine.blood | accept RELAYED from any peer | survived | caught | only a heart may relay, and only to a node that chose it |
+| E16 | engine.blood | relay for others without being a heart | survived | caught | only a heart may relay, and only to a node that chose it |
 | E17 | engine.blood | take endpoints from peers that share no network | survived | caught | endpoints are traded only with peers of a shared network |
 | E18 | engine.blood | probe multicast and loopback addresses | survived | caught | a peer cannot aim our probes at groups, ourselves or the network itself |
 | E19 | engine.blood | probe addresses inside our own network | survived | caught | a peer cannot aim our probes at groups, ourselves or the network itself (+1) |
 | E20 | engine.blood | never rekey with a member | survived | survived | The timer renews the same session within a tenth of a second. |
-| E21 | engine.blood | never rekey with a root | survived | caught | sessions with members and roots are renewed before they are 145 seconds old |
+| E21 | engine.blood | never rekey with a heart | survived | caught | sessions with members and hearts are renewed before they are 145 seconds old |
 | E22 | engine.blood | never send a keepalive | survived | caught | a peer that only listens keeps the session alive |
 | E23 | engine.blood | never notice a silent peer | survived | caught | sim.a wall clock that went backwards does not lock a node out (+2) |
-| E24 | engine.blood | drop what is sent while a handshake runs | caught | caught | only a root can say a peer is unreachable (+13) |
+| E24 | engine.blood | drop what is sent while a handshake runs | caught | caught | only a heart can say a peer is unreachable (+13) |
 | E25 | engine.blood | never ask for a cookie under load | survived | caught | a cookie works at once on a machine that has just started (+2) |
 | E26 | engine.blood | do not retry at once when a cookie arrives | survived | caught | a cookie is used at the endpoint that asked for it (+2) |
-| E27 | engine.blood | never expire a direct path | caught | caught | a root answers a client where it last spoke, for 45 seconds |
-| E28 | engine.blood | send on a direct path that has expired | survived | caught | a root answers a client where it last spoke, for 45 seconds |
+| E27 | engine.blood | never expire a direct path | caught | caught | a heart answers a client where it last spoke, for 45 seconds |
+| E28 | engine.blood | send on a direct path that has expired | survived | caught | a heart answers a client where it last spoke, for 45 seconds |
 | E29 | engine.blood | leave a path for one that is no faster | survived | caught | traffic moves to a path only if it is a fifth faster |
-| E30 | engine.blood | a root keeps the first address of a client | survived | caught | a root follows a client that moves (+4) |
+| E30 | engine.blood | a heart keeps the first address of a client | survived | caught | a heart follows a client that moves (+4) |
 | E31 | engine.blood | never ask again for a lost config chunk | caught | caught | sim.a network forms and carries frames at 20% loss with reordering and duplicates |
 | E32 | engine.blood | send unknown unicast to every member, not to bridges | survived | caught | unknown unicast goes to bridges and broadcast to everyone |
 | E33 | engine.blood | forward broadcasts from wire to wire | survived | caught | a broadcast from the wire goes to the TAP and nowhere else |
 | E34 | engine.blood | keep sessions with peers of a network we left | survived | caught | leaving a network forgets its members |
-| E35 | engine.blood | evict members when the peer table is full | survived | caught | a crowd of strangers cannot push out a member or a root (+3) |
+| E35 | engine.blood | evict members when the peer table is full | survived | caught | a crowd of strangers cannot push out a member or a heart (+3) |
 | E36 | engine.blood | open the NAT with probes that travel all the way | - | caught | sim.a Linux gateway without a firewall is punched from a home router (+1) |
 | E37 | engine.blood | probe for real at once, without waiting for the peer to open its NAT | - | caught | sim.a Linux gateway without a firewall is punched from a home router (+1) |
-| E38 | engine.blood | believe a root about paths that do not run through it | - | caught | a root cannot stop a node from using its other roots (+1) |
+| E38 | engine.blood | believe a heart about paths that do not run through it | - | caught | a heart cannot stop a node from using its other hearts (+1) |
 | E39 | engine.blood | put no limit on probes to guessed endpoints | - | caught | a list of endpoints does not turn a member into a flood |
 | E40 | engine.blood | answer config requests without limit | - | caught | asking for a config from a false address does not flood that address |
-| E41 | engine.blood | take a new version of a vessel from a root that is not in it | - | caught | a root that is not in an artery cannot change it, however well it is signed |
-| E42 | engine.blood | take the first copy of an artery from any of its roots, not just the seed | - | caught | a root cannot pass off another node as the seed (+1) |
+| E41 | engine.blood | take a new version of a vessel from a heart that is not in it | - | caught | a heart that is not in an artery cannot change it, however well it is signed |
+| E42 | engine.blood | take the first copy of an artery from any of its hearts, not just the seed | - | caught | a heart cannot pass off another node as the seed (+1) |
 | E43 | engine.blood | take the first copy of an artery from anyone, if the seed is in it | - | caught | the first copy of an artery counts only from the seed, and only when the seed is in it |
-| E44 | engine.blood | believe a vessel with a false signature | - | caught | a root that sends bad signatures is soon not worth checking (+2) |
+| E44 | engine.blood | believe a vessel with a false signature | - | caught | a heart that sends bad signatures is soon not worth checking (+2) |
 | E45 | engine.blood | take an older vessel, or one signed by another key | - | caught | only the promised key changes an artery, whoever sends it |
-| E46 | engine.blood | answer VESSELS without limit | - | caught | a flood of VESSELS is answered 300 times, and only by a root |
-| E47 | engine.blood | tell anyone about our arteries, without being a root | - | caught | a flood of VESSELS is answered 300 times, and only by a root |
-| E48 | engine.blood | serve as a root when a vessel pairs our session key with another signing key | - | caught | a node is a root while a vessel lists its own key, and no longer |
-| E49 | engine.blood | keep strangers when we are a root no more | - | caught | a node is a root while a vessel lists its own key, and no longer |
-| E50 | engine.blood | keep a root that no vessel lists any more | - | caught | a root that two vessels share stays until the last of them lets go (+3) |
-| E51 | engine.blood | never try the second endpoint of a root | - | caught | a cookie is used at the endpoint that asked for it (+3) |
-| E52 | engine.blood | forget which endpoint of a root answered | - | caught | a root is not looked for inside our own network (+2) |
-| E53 | engine.blood | relay through the farthest root | - | caught | sim.a node that knows only the aorta grafts an artery by id and seed, and outlives the aorta (+2) |
-| E54 | engine.blood | never go back to a nearer root | - | caught | sim.the nearest root is used, and used again when it returns |
-| E55 | engine.blood | ask a root to forward what is meant for itself | - | caught | random vessels come and go, and the tables stay whole (+1) |
-| E56 | engine.blood | ask for newer vessels only when a session opens | - | caught | sim.an artery gets a new root and everyone picks it up without being told (+1) |
-| E57 | engine.blood | look for a root inside our own network | - | caught | a root is not looked for inside our own network |
-| E58 | engine.blood | keep cards only while we are a root | - | caught | a node is a root while a vessel lists its own key, and no longer |
-| E59 | engine.blood | take a cookie to the next endpoint of the root | - | caught | a cookie is used at the endpoint that asked for it |
-| E60 | engine.blood | let a vessel name its roots for good | - | caught | a vessel cannot rename a root |
-| E61 | engine.blood | check every signature a root sends | - | caught | a root that sends bad signatures is soon not worth checking |
+| E46 | engine.blood | answer VESSELS without limit | - | caught | a flood of VESSELS is answered 300 times, and only by a heart |
+| E47 | engine.blood | tell anyone about our arteries, without being a heart | - | caught | a flood of VESSELS is answered 300 times, and only by a heart |
+| E48 | engine.blood | serve as a heart when a vessel pairs our session key with another signing key | - | caught | a node is a heart while a vessel lists its own key, and no longer |
+| E49 | engine.blood | keep strangers when we are a heart no more | - | caught | a node is a heart while a vessel lists its own key, and no longer |
+| E50 | engine.blood | keep a heart that no vessel lists any more | - | caught | a heart that two vessels share stays until the last of them lets go (+3) |
+| E51 | engine.blood | never try the second endpoint of a heart | - | caught | a cookie is used at the endpoint that asked for it (+3) |
+| E52 | engine.blood | forget which endpoint of a heart answered | - | caught | a heart is not looked for inside our own network (+2) |
+| E53 | engine.blood | relay through the farthest heart | - | caught | sim.a node that knows only the aorta grafts an artery by id and seed, and outlives the aorta (+2) |
+| E54 | engine.blood | never go back to a nearer heart | - | caught | sim.the nearest heart is used, and used again when it returns |
+| E55 | engine.blood | ask a heart to forward what is meant for itself | - | caught | random vessels come and go, and the tables stay whole (+1) |
+| E56 | engine.blood | ask for newer vessels only when a session opens | - | caught | sim.an artery gets a new heart and everyone picks it up without being told (+1) |
+| E57 | engine.blood | look for a heart inside our own network | - | caught | a heart is not looked for inside our own network |
+| E58 | engine.blood | keep cards only while we are a heart | - | caught | a node is a heart while a vessel lists its own key, and no longer |
+| E59 | engine.blood | take a cookie to the next endpoint of the heart | - | caught | a cookie is used at the endpoint that asked for it |
+| E60 | engine.blood | let a vessel name its hearts for good | - | caught | a vessel cannot rename a heart |
+| E61 | engine.blood | check every signature a heart sends | - | caught | a heart that sends bad signatures is soon not worth checking |
 | E62 | engine.blood | never notice that a seed has restarted | - | caught | sim.a seed that serves another artery is asked again after it restarts |
 | E63 | engine.blood | let another aorta replace the one we have | - | caught | there is one aorta, and at most fifteen arteries |
-| E64 | engine.blood | keep paths found before a peer became a root, or was one | - | caught | random vessels come and go, and the tables stay whole |
+| E64 | engine.blood | keep paths found before a peer became a heart, or was one | - | caught | random vessels come and go, and the tables stay whole |
 | P01 | vessel.blood | open a vessel without checking its signature | - | caught | a vessel survives no truncation, extension or changed byte |
 | P02 | vessel.blood | replace a vessel by the same version | - | caught | a vessel is replaced only by a later version that the promised key signed (+1) |
 | P03 | vessel.blood | let any key sign the next version | - | caught | a vessel is replaced only by a later version that the promised key signed (+2) |
 | P04 | vessel.blood | replace a vessel without checking the signature | - | caught | a vessel is replaced only by a later version that the promised key signed |
 | P05 | vessel.blood | replace a vessel by one of another name | - | caught | a vessel is replaced only by a later version that the promised key signed (+1) |
-| P06 | vessel.blood | accept one root twice | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer |
+| P06 | vessel.blood | accept one heart twice | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer |
 | P07 | vessel.blood | accept one endpoint twice | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer |
-| P08 | vessel.blood | accept roots at multicast addresses | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer (+1) |
-| P09 | vessel.blood | accept bytes after the last root | - | caught | a vessel survives no truncation, extension or changed byte (+1) |
+| P08 | vessel.blood | accept hearts at multicast addresses | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer (+1) |
+| P09 | vessel.blood | accept bytes after the last heart | - | caught | a vessel survives no truncation, extension or changed byte (+1) |
 | P10 | vessel.blood | accept version 0, which means none | - | caught | a signed vessel with one thing wrong is refused, by the reader and by the signer |
 | L01 | l2.blood | let members use any source MAC | caught | caught | l2.a switch that forwards from wire to wire is caught (+2) |
 | L02 | l2.blood | let a bridge use a member's MAC | caught | caught | l2.members send only from their own MAC |
@@ -189,7 +189,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | W03 | wire.blood | accept more than 16 endpoints | caught | caught | the reader agrees with an offset model near every length limit (+1) |
 | E65 | engine.blood | take every change a controller makes, however fast | - | caught | a controller that never stops changing its network does not keep a member busy |
 | E66 | engine.blood | count a change we put off as the last one | - | caught | a controller that never stops changing its network does not keep a member busy |
-| T01 | routes.blood | let a network have the gateways and roots | - | caught | a network cannot take over the machine's own network (+2) |
+| T01 | routes.blood | let a network have the gateways and hearts | - | caught | a network cannot take over the machine's own network (+2) |
 | T02 | routes.blood | let a network have a piece of the machine's LAN | - | caught | a network cannot take over the machine's own network (+1) |
 | T03 | routes.blood | route the machine's name servers into a network | - | caught | a network answers no names it was not asked to |
 | T04 | routes.blood | take a subnet with the machine's name server in it | - | caught | a network answers no names it was not asked to |
@@ -218,13 +218,13 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | H03 | lan.blood | miss IPv6 subnets when DHCPv6 gave the address | - | caught | Linux: the subnets, gateways and name servers that are not ours |
 | H04 | lan.blood | forget the gateways | - | caught | Linux: the subnets, gateways and name servers that are not ours |
 | H05 | settings.blood | protect the guess instead of the subnet | - | caught | a subnet the system tells replaces the guess |
-| H06 | settings.blood | protect nothing around an address whose subnet is unknown | - | caught | a network cannot take the machine's router, its LAN or a root (+1) |
+| H06 | settings.blood | protect nothing around an address whose subnet is unknown | - | caught | a network cannot take the machine's router, its LAN or a heart (+1) |
 | K01 | streams.blood | follow a client to UDP as soon as it tries it | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns |
 | K02 | streams.blood | tell peers nothing when UDP works again | - | caught | sim.both ends on TCP reach each other, and find each other when UDP is allowed |
-| K03 | streams.blood | keep a connection on which the root is silent | - | caught | sim.a root that restarts is found again over TCP |
+| K03 | streams.blood | keep a connection on which the heart is silent | - | caught | sim.a heart that restarts is found again over TCP |
 | K04 | streams.blood | stay on UDP when it fails again | - | caught | sim.a relapse right after UDP returned costs four seconds |
 | K05 | streams.blood | take an answer over TCP for one over UDP | - | caught | sim.UDP that comes and goes costs little (+9) |
-| K06 | streams.blood | connect although one root answers over UDP | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns (+4) |
+| K06 | streams.blood | connect although one heart answers over UDP | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns (+4) |
 | K07 | engine.blood | let a datagram claim to come from a connection | - | caught | sim.nobody outside can name a connection |
 | K08 | engine.blood | probe a made-up endpoint a peer names | - | caught | a stream keeps the address that limits are counted by (+1) |
 | K09 | engine.blood | count all connections as one address | - | caught | a stream keeps the address that limits are counted by |

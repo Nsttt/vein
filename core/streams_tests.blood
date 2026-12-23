@@ -73,19 +73,19 @@ test "a direct pair that loses UDP goes on over TCP within fifteen seconds" {
     }
 }
 
-test "a root that restarts is found again over TCP" {
+test "a heart that restarts is found again over TCP" {
     let l = walled(40, 2)
     set_udp(mut l, 0, false)
     l.w.run(15 * vein.SECOND)
     assert heard_both(mut l, 1) >= 49
-    l.w.reboot(ROOT)
+    l.w.reboot(HEART)
     chatter(mut l, 0, 1, 75, 2)
     assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
     // Gone without a word: no end of the connection arrives.
-    l.w.hosts[ROOT.to_u64()].online = false
+    l.w.hosts[HEART.to_u64()].online = false
     l.w.run(60 * vein.SECOND)
     assert l.w.pipes_of(l.members[0]) == 0
-    l.w.hosts[ROOT.to_u64()].online = true
+    l.w.hosts[HEART.to_u64()].online = true
     chatter(mut l, 0, 1, 100, 4)
     assert heard_both(mut l, 5) >= 49
 }
@@ -105,12 +105,12 @@ test "a listener gets everything while UDP only gets out, and while it returns" 
     set_udp(mut l, 0, false)
     l.w.run(15 * vein.SECOND)
     assert heard_both(mut l, 1) >= 49
-    // Now its probes reach the root, and nothing comes back.
+    // Now its probes reach the heart, and nothing comes back.
     set_udp(mut l, 0, true)
-    l.w.cut(ROOT, l.members[0], 1000)
+    l.w.cut(HEART, l.members[0], 1000)
     l.w.cut(l.members[1], l.members[0], 1000)
     assert listen(mut l, 300, 2) >= 299 && on_tcp(l, 0)
-    l.w.cut(ROOT, l.members[0], 0)
+    l.w.cut(HEART, l.members[0], 0)
     assert listen(mut l, 300, 3) >= 299 && !on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 0
 }
 
@@ -118,7 +118,7 @@ test "UDP that only gets in is no UDP either" {
     let l = walled(52, 2)
     l.w.run(5 * vein.SECOND)
     assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
-    l.w.cut(l.members[0], ROOT, 1000)
+    l.w.cut(l.members[0], HEART, 1000)
     l.w.cut(l.members[0], l.members[1], 1000)
     chatter(mut l, 0, 1, 100, 2)
     assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
@@ -137,7 +137,7 @@ test "a relapse right after UDP returned costs four seconds" {
     assert heard_both(mut l, 2) >= 49
 }
 
-test "the root still reaches a silent client when its connection closes" {
+test "the heart still reaches a silent client when its connection closes" {
     let l = walled(56, 2)
     set_udp(mut l, 0, false)
     l.w.run(15 * vein.SECOND)
@@ -172,7 +172,7 @@ test "an artery is fetched from its seed over TCP by a node that knows nobody el
     s.l.w.graft(alone, s.artery, s.artery, true)
     s.l.w.run(20 * vein.SECOND)
     assert artery_version(s, alone) == 1 && role_at(s, alone, s.artery) == .Some(.Artery)
-    // The seed is a root now, with the same connection.
+    // The seed is a heart now, with the same connection.
     s.l.w.run(120 * vein.SECOND)
     assert role_at(s, alone, s.artery) == .Some(.Artery) && s.l.w.pipes_of(alone) == 1
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
@@ -181,7 +181,7 @@ test "an artery is fetched from its seed over TCP by a node that knows nobody el
     assert s.l.w.pipes_of(alone) == 0
 }
 
-test "one root over UDP is enough to leave TCP alone" {
+test "one heart over UDP is enough to leave TCP alone" {
     let l = walled(80, 2)
     let dead = l.w.add_host(.None, true, 10 * vein.MILLI)
     for m in l.members.clone() { l.w.introduce(m, dead) }
@@ -196,15 +196,15 @@ test "nobody outside can name a connection" {
     l.w.run(5 * vein.SECOND)
     let made_up = vein.stream_endpoint(vein.Endpoint.v4(198, 51, 100, 1, 9797), 1)
     assert made_up.is_stream() && !vein.Endpoint.v4(1, 0, 0, 0, 1).is_stream()
-    let key = l.w.hosts[ROOT.to_u64()].node.identity.public
+    let key = l.w.hosts[HEART.to_u64()].node.identity.public
     let i = l.members[0].to_u64()
     let now = l.w.clock()
     // By hand, in a vessel, for an artery, as an address of our own, or from a peer.
     let n = vein.Node.new(vein.Identity.from_secret(mut [7; 64]), vein.Drbg.new(mut [7; 32]), false, now)
-    n.add_root(key, made_up)
+    n.add_heart(key, made_up)
     n.graft_at(key.addr(), key, made_up, now)
     assert n.peer_infos(now).is_empty() && n.vessel_infos().is_empty()
-    let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 1, next: key.ed, roots: [vein.VesselRoot { key, endpoints: [made_up] }] }
+    let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 1, next: key.ed, hearts: [vein.VesselHeart { key, endpoints: [made_up] }] }
     assert (try w.sign([7; 32])).is_err()
     n.set_local([made_up])
     assert n.local.is_empty()
@@ -224,7 +224,7 @@ test "an interface the user wants left alone carries nothing either way" {
     let g = l.w.add_gateway(.Symmetric)
     for _i in 0..2u64 {
         let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
-        l.w.introduce(h, ROOT)
+        l.w.introduce(h, HEART)
         let _ = l.w.hosts[h.to_u64()].node.join(l.net)
         l.members.push(h)
     }
@@ -254,7 +254,7 @@ test "a stream keeps the address that limits are counted by" {
     let c = stream_endpoint(Endpoint.v4(192, 0, 2, 10, 1000), 1)
     assert a.ip == b.ip && a != b && a.ip != c.ip
     assert source_of(.Direct(a)).ip == a.ip && source_of(.Direct(a)).ip != source_of(.Direct(c)).ip
-    assert !may_probe(a) && !may_be_root(a)
+    assert !may_probe(a) && !may_be_heart(a)
     let six = Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 1, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9], port: 1 }
     let other = six
     other.ip[15] = 1

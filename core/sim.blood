@@ -64,9 +64,9 @@ pub struct Host {
     pub wall_error: i64
     /// Datagrams it has sent.
     pub sent: u64
-    priv is_root: bool
-    /// The roots it was told about, which a reboot keeps.
-    priv roots: Vec<u32>
+    priv is_heart: bool
+    /// The hearts it was told about, which a reboot keeps.
+    priv hearts: Vec<u32>
     /// The seeds it was given with their place, which a reboot keeps too: artery, key and endpoint.
     priv seeds: Vec<(vein.Addr, vein.Public, vein.Endpoint)>
     priv secret: [u8; 64]
@@ -96,16 +96,16 @@ priv struct Cut {
     loss: u64
 }
 
-/// A TCP connection from host `client` to host `root`. Nothing in it is lost or overtaken.
+/// A TCP connection from host `client` to host `heart`. Nothing in it is lost or overtaken.
 @derive(Copy)
 priv struct Pipe {
     number: u16
     client: u32
-    root: u32
-    /// The root's key, and what each end calls the connection.
+    heart: u32
+    /// The heart's key, and what each end calls the connection.
     key: [u8; 32]
     at_client: vein.Endpoint
-    at_root: vein.Endpoint
+    at_heart: vein.Endpoint
     /// When the last step of the TCP handshake arrives. The client gives up on one that never does.
     opens: u64
     open: bool
@@ -164,7 +164,7 @@ pub struct World {
     pub hops: Vec<Hop>
     pub log_hops: bool
     pub fates: Vec<(u64, Fate)>
-    /// The last frame a root forwarded, when `log_hops` is set: one item or none.
+    /// The last frame a heart forwarded, when `log_hops` is set: one item or none.
     pub sample: Vec<Sample>
     priv hop_count: u64
     pub events: Vec<(u64, u32, vein.Event)>
@@ -210,7 +210,7 @@ pub fn World.add_gateway(mut w: World, kind: Nat) -> u32 {
 }
 
 /// Adds a node on a public address, or on the LAN of `gateway`.
-pub fn World.add_host(mut w: World, gateway: Option<u32>, is_root: bool, delay: u64) -> u32 {
+pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay: u64) -> u32 {
     let i = w.hosts.len()
     let secret: [u8; 64] = [0; 64]
     for k in 0..64u64 { secret[k] = (w.random.next() & 255).to_u8() }
@@ -223,41 +223,41 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_root: bool, delay: 
     }
     let kept = secret
     let identity = vein.Identity.from_secret(mut secret)
-    let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_root, w.clock())
+    let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_heart, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_root, roots: [], seeds: [], secret: kept, out: vein.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
 
-/// Tells `host` about root `r`.
+/// Tells `host` about heart `r`.
 pub fn World.introduce(mut w: World, host: u32, r: u32) {
     let key = w.hosts[r.to_u64()].node.identity.public
     let at = w.hosts[r.to_u64()].endpoint
-    w.hosts[host.to_u64()].node.add_root(key, at)
-    if !w.hosts[host.to_u64()].roots.contains(r) { w.hosts[host.to_u64()].roots.push(r) }
+    w.hosts[host.to_u64()].node.add_heart(key, at)
+    if !w.hosts[host.to_u64()].hearts.contains(r) { w.hosts[host.to_u64()].hearts.push(r) }
 }
 
-/// Makes every other host use root `r`.
-pub fn World.use_root(mut w: World, r: u32) {
+/// Makes every other host use heart `r`.
+pub fn World.use_heart(mut w: World, r: u32) {
     for i in 0..w.hosts.len() { if i != r.to_u64() { w.introduce(i.to_u32(), r) } }
 }
 
 /// How a vessel lists `host`: its key, and the one endpoint it has.
-pub fn World.root_of(w: World, host: u32) -> vein.VesselRoot {
-    vein.VesselRoot { key: w.hosts[host.to_u64()].node.identity.public, endpoints: [w.hosts[host.to_u64()].endpoint] }
+pub fn World.heart_of(w: World, host: u32) -> vein.VesselHeart {
+    vein.VesselHeart { key: w.hosts[host.to_u64()].node.identity.public, endpoints: [w.hosts[host.to_u64()].endpoint] }
 }
 
-/// An aorta or artery with the hosts in `roots`, named after host `id`. `key` stands for the Ed25519 seed that signs
+/// An aorta or artery with the hosts in `hearts`, named after host `id`. `key` stands for the Ed25519 seed that signs
 /// it and every later version. Empty when no node would accept it.
-pub fn World.sign_vessel(w: World, kind: vein.VesselType, id: u32, version: u64, roots: Vec<u32>, key: u8) -> Vec<u8> {
-    let list = [w.root_of(r) for r in roots]
+pub fn World.sign_vessel(w: World, kind: vein.VesselType, id: u32, version: u64, hearts: Vec<u32>, key: u8) -> Vec<u8> {
+    let list = [w.heart_of(r) for r in hearts]
     sign_list(kind, w.hosts[id.to_u64()].node.address(), version, move list, key)
 }
 
 /// The same from ready entries, which may hold other endpoints.
-pub fn sign_list(kind: vein.VesselType, id: vein.Addr, version: u64, move roots: Vec<vein.VesselRoot>, key: u8) -> Vec<u8> {
+pub fn sign_list(kind: vein.VesselType, id: vein.Addr, version: u64, move hearts: Vec<vein.VesselHeart>, key: u8) -> Vec<u8> {
     let seed: [u8; 32] = [key; 32]
-    let vessel = vein.Vessel { kind, id, timestamp: version, next: std.crypto.ed25519_public(seed), roots }
+    let vessel = vein.Vessel { kind, id, timestamp: version, next: std.crypto.ed25519_public(seed), hearts }
     vessel.sign(seed) ?? []
 }
 
@@ -271,7 +271,7 @@ pub fn World.give_vessel(mut w: World, host: u32, signed: [u8]) -> bool {
 /// `placed`.
 pub fn World.graft(mut w: World, host: u32, id: u32, seed: u32, placed: bool) {
     let artery = w.hosts[id.to_u64()].node.address()
-    let from = w.root_of(seed)
+    let from = w.heart_of(seed)
     let now = w.clock_of(host)
     if placed {
         w.hosts[host.to_u64()].node.graft_at(artery, from.key, from.endpoints[0], now)
@@ -295,17 +295,17 @@ pub fn World.move_host(mut w: World, host: u32, gateway: Option<u32>) {
 /// Restarts a host's node with the same identity and nothing else remembered.
 pub fn World.restart(mut w: World, host: u32) {
     let i = host.to_u64()
-    for p in w.pipes.clone() { if p.client == host || p.root == host { break_pipe(mut w, p.number) } }
+    for p in w.pipes.clone() { if p.client == host || p.heart == host { break_pipe(mut w, p.number) } }
     let secret = w.hosts[i].secret
     let seed: [u8; 32] = [0; 32]
     for k in 0..32u64 { seed[k] = (w.random.next() & 255).to_u8() }
-    let is_root = w.hosts[i].is_root
-    let node = vein.Node.new(vein.Identity.from_secret(mut secret), vein.Drbg.new(mut seed), is_root, w.clock_of(host))
+    let is_heart = w.hosts[i].is_heart
+    let node = vein.Node.new(vein.Identity.from_secret(mut secret), vein.Drbg.new(mut seed), is_heart, w.clock_of(host))
     node.set_local([w.hosts[i].endpoint])
     w.hosts[i].node = move node
 }
 
-/// Restarts a host the way the daemon does: roots, vessels, grafts, joined networks and hosted networks come back
+/// Restarts a host the way the daemon does: hearts, vessels, grafts, joined networks and hosted networks come back
 /// from disk.
 pub fn World.reboot(mut w: World, host: u32) {
     let i = host.to_u64()
@@ -326,8 +326,8 @@ pub fn World.reboot(mut w: World, host: u32) {
             w.hosts[i].node.graft_at(vessels[k].id, seeds[s].1, seeds[s].2, now)
         } else { w.hosts[i].node.graft(vessels[k].id, vessels[k].seed, now) }
     }
-    let roots = w.hosts[i].roots.clone()
-    for r in roots { w.introduce(host, r) }
+    let hearts = w.hosts[i].hearts.clone()
+    for r in hearts { w.introduce(host, r) }
     w.with_node(host) { mut n, now, mut out =>
         for j in joined {
             let _ = n.join(j.0)
@@ -429,11 +429,11 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
 
 priv fn transmit_in_pipe(mut w: World, host: u32, to: vein.Endpoint, bytes: [u8]) {
     for p in w.pipes.clone() {
-        let down = p.root == host && p.at_root == to
+        let down = p.heart == host && p.at_heart == to
         if !p.open || !(down || (p.client == host && p.at_client == to)) { continue }
-        let delay = w.hosts[p.client.to_u64()].delay + w.hosts[p.root.to_u64()].delay
+        let delay = w.hosts[p.client.to_u64()].delay + w.hosts[p.heart.to_u64()].delay
         launch(mut w, Flight {
-            at: w.now + delay, from: if down { p.at_client } else { p.at_root }, to, lan: .None, source: host, pipe: .Some(p.number), hop: 0, bytes: bytes.to_vec(),
+            at: w.now + delay, from: if down { p.at_client } else { p.at_heart }, to, lan: .None, source: host, pipe: .Some(p.number), hop: 0, bytes: bytes.to_vec(),
         })
         return
     }
@@ -446,10 +446,10 @@ priv fn break_pipe(mut w: World, number: u16) {
     let _ = try w.pipes.swap_remove(k)
     if !p.open { return }
     w.hosts[p.client.to_u64()].node.stream_closed(p.at_client)
-    w.hosts[p.root.to_u64()].node.stream_closed(p.at_root)
+    w.hosts[p.heart.to_u64()].node.stream_closed(p.at_heart)
 }
 
-/// How long a client waits for a connection, and leaves a root alone after that.
+/// How long a client waits for a connection, and leaves a heart alone after that.
 priv const DIAL_TIME: u64 = 3 * vein.SECOND
 
 /// Opens and closes connections for `host`, as the daemon does.
@@ -463,26 +463,26 @@ priv fn tick_pipes(mut w: World, host: u32) {
             continue
         }
         if p.opens > w.now { continue }
-        let r = w.hosts[p.root.to_u64()].node.is_root() && w.hosts[p.root.to_u64()].online
+        let r = w.hosts[p.heart.to_u64()].node.is_heart() && w.hosts[p.heart.to_u64()].online
         if r && w.hosts[i].node.stream_opened(p.key, p.at_client, now) {
             for k in 0..w.pipes.len() { if w.pipes[k].number == p.number { w.pipes[k].open = true } }
         } else if p.opens + DIAL_TIME < w.now { break_pipe(mut w, p.number) }
     }
     if !w.hosts[i].tcp { return }
     for want in w.hosts[i].node.streams_wanted(now) {
-        if w.pipes.any({ p => p.client == host && p.key == want.root }) { continue }
-        let .Some(root) = host_at(w, want.homes[0], .None) else { continue }
+        if w.pipes.any({ p => p.client == host && p.key == want.heart }) { continue }
+        let .Some(heart) = host_at(w, want.homes[0], .None) else { continue }
         w.pipe_count = if w.pipe_count == 65535 { 1 } else { w.pipe_count + 1 }
         let number = w.pipe_count
         let outside = if w.hosts[i].gateway is .Some(g) { w.gateways[g.to_u64()].outside } else { w.hosts[i].endpoint }
         w.pipes.push(Pipe {
-            number, client: host, root, key: want.root, at_client: vein.stream_endpoint(want.homes[0], number), at_root: vein.stream_endpoint(outside, number),
-            opens: w.now + 2 * (w.hosts[i].delay + w.hosts[root.to_u64()].delay), open: false,
+            number, client: host, heart, key: want.heart, at_client: vein.stream_endpoint(want.homes[0], number), at_heart: vein.stream_endpoint(outside, number),
+            opens: w.now + 2 * (w.hosts[i].delay + w.hosts[heart.to_u64()].delay), open: false,
         })
     }
 }
 
-/// How many connections `host` has open to roots.
+/// How many connections `host` has open to hearts.
 pub fn World.pipes_of(w: World, host: u32) -> u64 { w.pipes.filter({ p => p.client == host && p.open }).len() }
 
 /// Keeps `flights` sorted by time, soonest last. Equal times keep their order.
@@ -623,7 +623,7 @@ priv fn land(mut w: World) {
     if move last is .Some(f) {
         if f.pipe is .Some(number) {
             let .Some(k) = w.pipes.find_index({ p => p.number == number }) else { w.lost += 1; return }
-            let host = if w.pipes[k].client == f.source { w.pipes[k].root } else { w.pipes[k].client }
+            let host = if w.pipes[k].client == f.source { w.pipes[k].heart } else { w.pipes[k].client }
             if !w.hosts[host.to_u64()].online { w.lost += 1; return }
             w.delivered += 1
             let from = f.from

@@ -1,7 +1,7 @@
 namespace vein
 
-// The laboratory of sim_tests.blood: host 0 is the root, host 1 the controller, then come the members.
-priv const LAB_ROOT: u32 = 0
+// The laboratory of sim_tests.blood: host 0 is the heart, host 1 the controller, then come the members.
+priv const LAB_HEART: u32 = 0
 priv const LAB_CONTROLLER: u32 = 1
 priv const LAB_A: u32 = 2
 priv const LAB_B: u32 = 3
@@ -71,13 +71,13 @@ priv fn session_age(w: vein.sim.World, host: u32, other: u32) -> u64 {
 
 // ---- Who is believed ----
 
-test "frames are taken from members only, even from the root and the controller" {
+test "frames are taken from members only, even from the heart and the controller" {
     let l = settled_lab(31, 2)
     // Both have a session with A and use the MAC of B, so only the member list can stop them.
     let m = frame_message(l.net, vein.sim.frame_to(l, 1, vein.sim.mac_of(l, 0), 1))
     assert hear(mut l.w, LAB_A, LAB_B, m).deliveries.len() == 1
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).deliveries.is_empty()
-    assert hear(mut l.w, LAB_A, LAB_ROOT, m).deliveries.is_empty()
+    assert hear(mut l.w, LAB_A, LAB_HEART, m).deliveries.is_empty()
 }
 
 test "a removed member cannot speak from the seat it had" {
@@ -116,29 +116,29 @@ test "a replayed handshake gets no answer" {
         // Past the limit of one handshake per peer every 20 ms, so only the timestamp is left to refuse the next.
         l.w.now += 50 * MILLI
     }
-    // Each member and the controller opened a session with the root.
+    // Each member and the controller opened a session with the heart.
     assert tried >= 3
 }
 
-test "a member ignores handshakes from strangers, and a root answers them" {
+test "a member ignores handshakes from strangers, and a heart answers them" {
     let l = settled_lab(34, 1)
     let stranger = l.w.add_host(.None, false, MILLI)
-    // It treats both as roots, which makes it open a session with each.
-    l.w.introduce(stranger, LAB_ROOT)
+    // It treats both as hearts, which makes it open a session with each.
+    l.w.introduce(stranger, LAB_HEART)
     l.w.introduce(stranger, LAB_A)
     let before = l.w.hosts[LAB_A.to_u64()].node.refused
     l.w.run(3 * SECOND)
-    assert session_age(l.w, stranger, LAB_ROOT) <= 3
+    assert session_age(l.w, stranger, LAB_HEART) <= 3
     assert session_age(l.w, stranger, LAB_A) == std.u64.MAX
     assert l.w.hosts[LAB_A.to_u64()].node.refused > before
     assert slot_for(l.w, LAB_A, stranger) == NONE
 }
 
 /// A node outside any simulation, for tests that decide themselves which datagrams arrive.
-priv fn lone_node(tag: u8, is_root: bool, now: Now) -> Node {
+priv fn lone_node(tag: u8, is_heart: bool, now: Now) -> Node {
     let secret: [u8; 64] = [tag; 64]
     let seed: [u8; 32] = [tag; 32]
-    Node.new(Identity.from_secret(mut secret), Drbg.new(mut seed), is_root, now)
+    Node.new(Identity.from_secret(mut secret), Drbg.new(mut seed), is_heart, now)
 }
 
 /// Gives every datagram in `out` to `to`, and returns its answers.
@@ -150,28 +150,28 @@ priv fn hand_over(out: Outbox, mut to: Node, from: Endpoint, now: Now) -> Outbox
 
 test "a card must vouch for the key of the session it comes in" {
     let now = Now { mono: SECOND, wall: 1_700_000_000 * SECOND }
-    let root = lone_node(1, true, now)
+    let heart = lone_node(1, true, now)
     let liar = lone_node(2, false, now)
     let victim = lone_node(3, false, now)
-    let at_root = Endpoint.v4(192, 0, 2, 1, 1)
+    let at_heart = Endpoint.v4(192, 0, 2, 1, 1)
     let at_liar = Endpoint.v4(192, 0, 2, 2, 2)
-    liar.add_root(root.identity.public, at_root)
+    liar.add_heart(heart.identity.public, at_heart)
     let first = Outbox.new()
     liar.tick(now, mut first)
-    let answer = hand_over(first, mut root, at_liar, now)
+    let answer = hand_over(first, mut heart, at_liar, now)
     // The liar's own HELLO never arrives. It sends the victim's card, which anyone can get with WHOIS.
-    let own = hand_over(answer, mut liar, at_root, now)
+    let own = hand_over(answer, mut liar, at_heart, now)
     assert own.datagrams.len() >= 1
     let lie = Outbox.new()
     let m = std.bytes.Bytes.new()
     put_hello(mut m, false, victim.identity.card())
     send_plain(mut liar, 0, m, now, mut lie)
-    let _ = hand_over(lie, mut root, at_liar, now)
-    assert root.by_addr.get_cloned(victim.address()) is .None
+    let _ = hand_over(lie, mut heart, at_liar, now)
+    assert heart.by_addr.get_cloned(victim.address()) is .None
     // Its own card in the same session is fine, once the pause after a bad card is over.
     let later = Now { mono: now.mono + CARD_CHECK + SECOND, wall: now.wall + CARD_CHECK + SECOND }
-    let _ = hand_over(own, mut root, at_liar, later)
-    assert root.by_addr.get_cloned(liar.address()) is .Some(_)
+    let _ = hand_over(own, mut heart, at_liar, later)
+    assert heart.by_addr.get_cloned(liar.address()) is .Some(_)
 }
 
 // ---- Configs ----
@@ -183,7 +183,7 @@ test "only the controller says who is in a network" {
     let l = settled_lab(35, 2)
     let m = std.bytes.Bytes.new()
     put_net_status(mut m, l.net, .Denied, 0, 0, [0; 32])
-    for liar in [LAB_B, LAB_ROOT] {
+    for liar in [LAB_B, LAB_HEART] {
         assert hear(mut l.w, LAB_A, liar, m).events.is_empty()
         assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_)
     }
@@ -292,7 +292,7 @@ test "the member list goes to members only" {
 
 // ---- Relaying ----
 
-test "only a root can say a peer is unreachable" {
+test "only a heart can say a peer is unreachable" {
     let l = vein.sim.lab(41, [.Open, .Open, .Open])
     l.w.run(5 * SECOND)
     vein.sim.chatter(mut l, 0, 1, 3, 200)
@@ -305,7 +305,7 @@ test "only a root can say a peer is unreachable" {
     assert vein.sim.got(l, 2, 1) == 1
 }
 
-test "a peer that one root cannot reach is tried through the other" {
+test "a peer that one heart cannot reach is tried through the other" {
     let l = vein.sim.lab(42, [.Open])
     let second = l.w.add_host(.None, true, 10 * MILLI)
     l.w.introduce(LAB_CONTROLLER, second)
@@ -316,9 +316,9 @@ test "a peer that one root cannot reach is tried through the other" {
     l.members.push(far)
     l.w.run(8 * SECOND)
     assert vein.sim.members_up(l) == 2
-    // A last heard of it through the first root, which has no session with it.
+    // A last heard of it through the first heart, which has no session with it.
     let i = slot_for(l.w, LAB_A, far)
-    let first = slot_for(l.w, LAB_A, LAB_ROOT)
+    let first = slot_for(l.w, LAB_A, LAB_HEART)
     l.w.hosts[LAB_A.to_u64()].node.peers[i.to_u64()].via = first
     for _k in 0..15u64 {
         let f = vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), 1)
@@ -328,7 +328,7 @@ test "a peer that one root cannot reach is tried through the other" {
     assert vein.sim.got(l, 1, 1) >= 5
 }
 
-test "only a root may relay, and only to a node that chose it" {
+test "only a heart may relay, and only to a node that chose it" {
     let l = vein.sim.lab(43, [.Open, .Open, .Open])
     l.w.run(5 * SECOND)
     vein.sim.chatter(mut l, 0, 1, 3, 200)
@@ -337,7 +337,7 @@ test "only a root may relay, and only to a node that chose it" {
     let ask = std.bytes.Bytes.new()
     put_relay(mut ask, address_of(l.w, LAB_C), [4, 0, 0, 0])
     assert hear(mut l.w, LAB_B, LAB_A, ask).datagrams.is_empty()
-    assert hear(mut l.w, LAB_ROOT, LAB_A, ask).datagrams.len() == 1
+    assert hear(mut l.w, LAB_HEART, LAB_A, ask).datagrams.len() == 1
 
     // A handshake from C to A, which A has never had.
     let packet: [u8; 148] = [0; 148]
@@ -351,7 +351,7 @@ test "only a root may relay, and only to a node that chose it" {
     let relayed = std.bytes.Bytes.new()
     put_relayed(mut relayed, address_of(l.w, LAB_C), packet)
     assert hear(mut l.w, LAB_A, LAB_B, relayed).datagrams.is_empty()
-    assert hear(mut l.w, LAB_A, LAB_ROOT, relayed).datagrams.len() == 1
+    assert hear(mut l.w, LAB_A, LAB_HEART, relayed).datagrams.len() == 1
 }
 
 // ---- Endpoints ----
@@ -395,13 +395,13 @@ test "a peer cannot aim our probes at groups, ourselves or the network itself" {
 
 // ---- Sessions over time ----
 
-test "sessions with members and roots are renewed before they are 145 seconds old" {
+test "sessions with members and hearts are renewed before they are 145 seconds old" {
     let l = settled_lab(46, 2)
     for _k in 0..35u64 {
         vein.sim.chatter(mut l, 0, 1, 25, 1)
-        // 120 s, then the next frame for a member and the next probe, at most 20 s away, for a root.
+        // 120 s, then the next frame for a member and the next probe, at most 20 s away, for a heart.
         assert session_age(l.w, LAB_A, LAB_B) <= 126
-        assert session_age(l.w, LAB_A, LAB_ROOT) <= 145
+        assert session_age(l.w, LAB_A, LAB_HEART) <= 145
     }
     assert vein.sim.got(l, 0, 1) == 875 && vein.sim.got(l, 1, 1) == 875
 }
@@ -431,7 +431,7 @@ test "a listener keeps a relayed session alive by answering now and then" {
 test "a sender notices within twenty seconds that the other side forgot the session" {
     let l = settled_lab(48, 2)
     l.w.restart(LAB_B)
-    l.w.introduce(LAB_B, LAB_ROOT)
+    l.w.introduce(LAB_B, LAB_HEART)
     let _ = l.w.hosts[LAB_B.to_u64()].node.join(l.net)
     // B has nothing to send, so only A can find out.
     one_way(mut l, 100, 1)
@@ -460,26 +460,26 @@ priv fn load_up(mut n: Node, now: Now) fails { vein.noise.Error } {
 /// `uptime` is where the clock stands. It counts from when the machine started, so it can be small.
 priv fn check_cookie_retry(uptime: u64) needs { std.test.Asserts } fails { vein.noise.Error } {
     let now = Now { mono: uptime, wall: 1_700_000_000 * SECOND }
-    let root = lone_node(1, true, now)
+    let heart = lone_node(1, true, now)
     let client = lone_node(2, false, now)
-    let at_root = Endpoint.v4(192, 0, 2, 1, 1)
+    let at_heart = Endpoint.v4(192, 0, 2, 1, 1)
     let at_client = Endpoint.v4(192, 0, 2, 2, 2)
-    client.add_root(root.identity.public, at_root)
-    load_up(mut root, now)?
+    client.add_heart(heart.identity.public, at_heart)
+    load_up(mut heart, now)?
     let first = Outbox.new()
     client.tick(now, mut first)
-    let cookie = hand_over(first, mut root, at_client, now)
+    let cookie = hand_over(first, mut heart, at_client, now)
     assert cookie.datagrams.len() == 1
     assert cookie.datagram(cookie.datagrams[0]).len == vein.noise.COOKIE_LEN
-    let _ = hand_over(cookie, mut client, at_root, now)
+    let _ = hand_over(cookie, mut client, at_heart, now)
     let later = Now { mono: now.mono + 100 * MILLI, wall: now.wall + 100 * MILLI }
     let second = Outbox.new()
     client.tick(later, mut second)
     assert second.datagrams.len() == 1
     // The cookie is bound to the address it was sent to.
-    let stolen = hand_over(second, mut root, Endpoint.v4(192, 0, 2, 3, 2), later)
+    let stolen = hand_over(second, mut heart, Endpoint.v4(192, 0, 2, 3, 2), later)
     assert stolen.datagram(stolen.datagrams[0]).len == vein.noise.COOKIE_LEN
-    let response = hand_over(second, mut root, at_client, later)
+    let response = hand_over(second, mut heart, at_client, later)
     assert response.datagrams.len() == 1
     assert response.datagram(response.datagrams[0]).len == vein.noise.RESPONSE_LEN
 }
@@ -489,17 +489,17 @@ test "a cookie works at once on a machine that has just started" { check_cookie_
 
 // ---- Paths ----
 
-test "a root answers a client where it last spoke, for 45 seconds" {
+test "a heart answers a client where it last spoke, for 45 seconds" {
     let l = settled_lab(49, 1)
-    let i = slot_for(l.w, LAB_ROOT, LAB_A)
-    let heard = l.w.hosts[LAB_ROOT.to_u64()].node.peers[i.to_u64()].direct_ack
+    let i = slot_for(l.w, LAB_HEART, LAB_A)
+    let heard = l.w.hosts[LAB_HEART.to_u64()].node.peers[i.to_u64()].direct_ack
     let at = l.w.hosts[LAB_A.to_u64()].endpoint
-    assert route_to(l.w.hosts[LAB_ROOT.to_u64()].node, i, heard + 45 * SECOND - 1) == .Some(Route.Direct(at))
-    assert route_to(l.w.hosts[LAB_ROOT.to_u64()].node, i, heard + 45 * SECOND) is .None
+    assert route_to(l.w.hosts[LAB_HEART.to_u64()].node, i, heard + 45 * SECOND - 1) == .Some(Route.Direct(at))
+    assert route_to(l.w.hosts[LAB_HEART.to_u64()].node, i, heard + 45 * SECOND) is .None
 }
 
-test "a root follows a client that moves" {
-    // Two symmetric gateways, so every frame needs the root to know where both are.
+test "a heart follows a client that moves" {
+    // Two symmetric gateways, so every frame needs the heart to know where both are.
     let l = vein.sim.lab(50, [.Symmetric, .Symmetric])
     l.w.run(5 * SECOND)
     vein.sim.chatter(mut l, 0, 1, 5, 1)
@@ -577,11 +577,11 @@ test "leaving a network forgets its members" {
     let now = l.w.clock()
     l.w.hosts[LAB_A.to_u64()].node.leave(l.net, now)
     assert slot_for(l.w, LAB_A, LAB_B) == NONE
-    assert slot_for(l.w, LAB_A, LAB_ROOT) != NONE
+    assert slot_for(l.w, LAB_A, LAB_HEART) != NONE
     assert l.w.hosts[LAB_A.to_u64()].node.network_infos().is_empty()
 }
 
-test "a crowd of strangers cannot push out a member or a root" {
+test "a crowd of strangers cannot push out a member or a heart" {
     let l = settled_lab(55, 1)
     // A controller answers anyone. As a member of its own network it needs A, whom it has not heard for longest.
     let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
@@ -596,7 +596,7 @@ test "a crowd of strangers cannot push out a member or a root" {
     }
     assert l.w.hosts[n].node.peers.len() == MAX_PEERS
     assert slot_for(l.w, LAB_CONTROLLER, LAB_A) != NONE
-    assert slot_for(l.w, LAB_CONTROLLER, LAB_ROOT) != NONE
+    assert slot_for(l.w, LAB_CONTROLLER, LAB_HEART) != NONE
 }
 
 test "a peer that only listens keeps the session alive" {

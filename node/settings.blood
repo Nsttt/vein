@@ -85,12 +85,12 @@ pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, machine: ve
     s
 }
 
-/// What no network may take from this machine: its own addresses `own`, the roots, and what [[look_outside]] found. An
+/// What no network may take from this machine: its own addresses `own`, the hearts, and what [[look_outside]] found. An
 /// address whose subnet the system does not tell gets the /24 around it, since most routers are in there.
-pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>, around: vein.Underlay) -> vein.Underlay {
+pub fn machine_needs(own: Vec<vein.Endpoint>, hearts: Vec<vein.Endpoint>, around: vein.Underlay) -> vein.Underlay {
     let u = around.clone()
     for e in own { u.hosts.push(e.ip) }
-    for r in roots { u.hosts.push(r.ip) }
+    for r in hearts { u.hosts.push(r.ip) }
     for e in own {
         if around.links.any({ l => l.contains(e.ip) }) { continue }
         let base = e.ip

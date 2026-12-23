@@ -1,6 +1,6 @@
 /* A tool for one person at a desk: a list of places on the left, the work on the right. Colour is only for what can
    be pressed and for what needs attention. */
-:root {
+:heart {
   color-scheme: light;
   --ground: #ffffff;
   --side: #f1f5f6;
@@ -22,7 +22,7 @@
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :heart {
     color-scheme: dark;
     --ground: #11191d;
     --side: #182227;

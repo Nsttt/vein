@@ -5,24 +5,24 @@ joined across restarts. This file is the contract between the parts being built.
 
 ## 1. Vessels: aortas and arteries
 
-A **vessel** is a signed list of root servers. An **aorta** is the set everybody uses. An **artery** is an extra set that a
-user makes and *grafts*: its roots are used beside the aorta's, never instead of them.
+A **vessel** is a signed list of hearts, the servers that introduce nodes to each other. An **aorta** is the set everybody uses. An **artery** is an extra set that a
+user makes and *grafts*: its hearts are used beside the aorta's, never instead of them.
 
     vessel  = body || signature[64]
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms)
-           | signer ed[32] | next ed[32] | root_count u8 (1..4) | roots
-    root   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+           | signer ed[32] | next ed[32] | heart_count u8 (1..4) | hearts
+    heart   = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
     signature = Ed25519(signer, "vein vessel v1" || body)
 
-- The id of an artery is the address of the root it was started from. The id does not change when roots are replaced.
+- The id of an artery is the address of the heart it was started from. The id does not change when hearts are replaced.
 - A node replaces a vessel it holds only by one with the same type and id, a higher timestamp, and
-  `signer == next` of the one it holds. So the key can be rotated, and a stolen root cannot change its vessel.
+  `signer == next` of the one it holds. So the key can be rotated, and a stolen heart cannot change its vessel.
 - The first copy of an artery is believed when it comes from a file the user placed, or from the seed the user named: a
-  node with that address, in a session that proves its key, that is itself a root of the artery.
+  node with that address, in a session that proves its key, that is itself a heart of the artery.
 - An aorta comes only from the file `aorta` or from what the program was built with, then updates like an artery.
-- A vessel always fits one packet. Decoding is strict, as everywhere: no trailing bytes, no duplicate roots or
+- A vessel always fits one packet. Decoding is strict, as everywhere: no trailing bytes, no duplicate hearts or
   endpoints, no endpoint `may_probe` would refuse (loopback is allowed, for tests).
-- **A node that finds its own key in a vessel it holds is a root.** It needs no other setting.
+- **A node that finds its own key in a vessel it holds is a heart.** It needs no other setting.
 
 Inner messages (SPEC section 2):
 
@@ -31,22 +31,22 @@ Inner messages (SPEC section 2):
 | 0x0A | VESSELS | count u8 (0..16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one vessel |
 
-A node sends VESSELS to each root when a session with it opens, then every 10 minutes: every vessel it holds, and every
-artery it wants, with timestamp 0. A root answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
-only from a root of that vessel, or from the seed.
+A node sends VESSELS to each heart when a session with it opens, then every 10 minutes: every vessel it holds, and every
+artery it wants, with timestamp 0. A heart answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
+only from a heart of that vessel, or from the seed.
 
 `graft ID [SEED]`: without a seed the artery must be in `arteries.d/`. With a seed, the node finds the seed's key with WHOIS
-through a root it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session, and sends VESSELS. It keeps asking until it
-has the artery, across restarts. `sever ID` forgets the artery, and drops roots no other vessel lists.
+through a heart it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session, and sends VESSELS. It keeps asking until it
+has the artery, across restarts. `sever ID` forgets the artery, and drops hearts no other vessel lists.
 
-A root can have several endpoints. A node tries them in turn, one second apart, and stays with the first that answers. It
-prefers the root with the lowest round trip for relaying, and keeps sessions with all of them.
+A heart can have several endpoints. A node tries them in turn, one second apart, and stays with the first that answers. It
+prefers the heart with the lowest round trip for relaying, and keeps sessions with all of them.
 
 ### core/vessel.blood, `namespace vein`
 
     @derive(Copy, Eq, Show) pub enum VesselType { Aorta, Artery }
-    pub struct VesselRoot { pub key: Public, pub endpoints: Vec<Endpoint> }
-    pub struct Vessel { pub kind: VesselType, pub id: Addr, pub timestamp: u64, pub next: [u8; 32], pub roots: Vec<VesselRoot> }
+    pub struct VesselHeart { pub key: Public, pub endpoints: Vec<Endpoint> }
+    pub struct Vessel { pub kind: VesselType, pub id: Addr, pub timestamp: u64, pub next: [u8; 32], pub hearts: Vec<VesselHeart> }
     pub fn Vessel.sign(w: Vessel, seed: [u8; 32]) -> Vec<u8> fails { BadInput }
     pub fn open_vessel(signed: [u8]) -> Vessel fails { BadInput }        // checks limits and that signer signed it
     pub fn vessel_signer(signed: [u8]) -> Option<[u8; 32]>
@@ -59,13 +59,13 @@ prefers the root with the lowest round trip for relaying, and keeps sessions wit
     pub fn Node.graft_at(mut n, id: Addr, key: Public, at: Endpoint, now: Now)
     pub fn Node.sever(mut n, id: Addr, now: Now) -> bool
     pub struct VesselInfo { pub kind: VesselType, pub id: Addr, pub timestamp: u64, pub waiting: bool, pub seed: Option<Addr>,
-        pub roots: Vec<VesselRoot> }
+        pub hearts: Vec<VesselHeart> }
     pub fn Node.vessel_infos(n: Node) -> Vec<VesselInfo>
     pub fn Node.vessel_blob(n: Node, kind: VesselType, id: Addr) -> Option<Vec<u8>>
     Event.VesselChanged(VesselType, Addr)                                 // save it, or delete it if it is gone
-    pub fn Node.is_root(n: Node) -> bool
+    pub fn Node.is_heart(n: Node) -> bool
 
-`PeerInfo` gains `pub role: PeerRole` (`Aorta`, `Artery`, `Root` for one set by hand, `Member`, `Other`).
+`PeerInfo` gains `pub role: PeerRole` (`Aorta`, `Artery`, `Heart` for one set by hand, `Member`, `Other`).
 
 ## 2. Routes and DNS
 
@@ -81,13 +81,13 @@ What a user lets a network do, per network and on this machine only, named as in
 
     pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false, pub dns: bool = false }
     pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>       // core/routes.blood
-    // What the daemon calls: these also protect the roots, the LAN and other networks. See SPEC.md section 4.
+    // What the daemon calls: these also protect the hearts, the LAN and other networks. See SPEC.md section 4.
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool     // false: no IPv4 address on the interface
 
 `managed` off: no addresses and no routes. `global`: also addresses and routes outside private ranges. `default`: also
 0.0.0.0/0 and ::/0, set as two halves (0.0.0.0/1 and 128.0.0.0/1, ::/1 and 8000::/1) so that the old default route stays,
-with host routes for every root and direct peer through the old gateway. `dns`: use the network's name servers for its domain.
+with host routes for every heart and direct peer through the old gateway. `dns`: use the network's name servers for its domain.
 
 ## 3. The local API
 
@@ -98,7 +98,7 @@ the Unix socket on every system.
 
 | | |
 |---|---|
-| GET /status | address, public key, version, online, roots, port, and `problems` in words |
+| GET /status | address, public key, version, online, hearts, port, and `problems` in words |
 | GET /peer | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
@@ -121,7 +121,7 @@ Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portD
     vein join NETWORK | leave NETWORK
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
     vein graft ID [SEED] | sever ID
-    vein artery init [HOST:PORT]...      makes artery.json with this node as the first root, and a new signing key
+    vein artery init [HOST:PORT]...      makes artery.json with this node as the first heart, and a new signing key
     vein artery sign artery.json           writes ID.artery
     vein artery init --aorta ...        makes aorta.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
@@ -129,7 +129,7 @@ Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portD
     vein service install | uninstall | start | stop | status
     vein up                            runs in the foreground
 
-Files in the state directory: `identity`, `authtoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`, `roots`, `networks/`, `hosted/`,
+Files in the state directory: `identity`, `authtoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`, `hearts`, `networks/`, `hosted/`,
 `local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
@@ -140,8 +140,8 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 |---|---|---|
 | `port` | 9797 | UDP port, and TCP port of the local API. 0 picks one |
 | `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a port forward made by hand |
-| `tcpFallback` | `true` | talk to roots over TCP where UDP is blocked, and as a root listen for nodes that do |
-| `tcpPorts` | `[]` | where a root listens on TCP beside its own port. Give it 443 if nothing else there needs it |
+| `tcpFallback` | `true` | talk to hearts over TCP where UDP is blocked, and as a heart listen for nodes that do |
+| `tcpPorts` | `[]` | where a heart listens on TCP beside its own port. Give it 443 if nothing else there needs it |
 | `portMapping` | `true` | ask the router to send the port to us |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 

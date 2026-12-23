@@ -1,5 +1,5 @@
 #!/bin/bash
-# The other end for a test of the Windows client: a root and a second member in a small container on a Proxmox host.
+# The other end for a test of the Windows client: a heart and a second member in a small container on a Proxmox host.
 # HOST=ADDRESS peer.sh up BIN | down | run COMMAND...
 # It creates one container, with number 9797 and tag vein-test, and `down` removes a container only if it has both.
 ID=9797

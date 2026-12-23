@@ -12,9 +12,9 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
 /// Writes a decoded message back. The slices in `m` may borrow anything but `out`.
 priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
     match m {
-        .Hello { version, root, card } => {
+        .Hello { version, heart, card } => {
             let at = out.len()
-            put_hello(mut out, root, card)
+            put_hello(mut out, heart, card)
             // The writer only speaks our version.
             let slot = out.slice_mut(at + 4, at + 5)
             slot[0] = version
@@ -59,7 +59,7 @@ priv fn refused_or_canonical(plain: [u8], mut scratch: std.bytes.Bytes) -> bool 
 
 test "writers match the vectors" {
     let net = vector_net()
-    let root = vector_identity()
+    let heart = vector_identity()
     let peer = vector_peer()
     let to = peer.public.addr()
     let v4 = Endpoint.v4(203, 0, 113, 7, 51820)
@@ -67,7 +67,7 @@ test "writers match the vectors" {
     let config = unhex(VEC_CONFIG)
     let frame: Vec<u8> = [i.to_u8() for i in 0..60u64]
     let out = std.bytes.Bytes.new()
-    put_hello(mut out, true, root.card())
+    put_hello(mut out, true, heart.card())
     put_probe(mut out, 0x0102030405060708)
     put_probe_ack(mut out, 0x0102030405060708, v4)
     put_whois(mut out, to)
@@ -91,7 +91,7 @@ test "the reader returns the vectors' fields" {
     let net = vector_net()
     let peer = vector_peer().public.addr()
     let v = wire_vectors()
-    assert read_message(v[0]) is .Some(.Hello { version, root, card }) && version == 1 && root && read_card(card)? == vector_identity().public
+    assert read_message(v[0]) is .Some(.Hello { version, heart, card }) && version == 1 && heart && read_card(card)? == vector_identity().public
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
     assert read_message(v[5]) is .Some(.Relay { dst, packet }) && dst == peer && std.bytes.eq(packet, b"packet")
     assert read_message(v[7]) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 2 && endpoint_at(raw, 1) is .Some(e) && e.port == 443
@@ -118,7 +118,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card)
-            read_message(out) is .Some(.Hello { version, root, card: c }) && version == PROTOCOL_VERSION && root == flag && std.bytes.eq(c, card)
+            read_message(out) is .Some(.Hello { version, heart, card: c }) && version == PROTOCOL_VERSION && heart == flag && std.bytes.eq(c, card)
         }
         1 => {
             put_probe(mut out, n)

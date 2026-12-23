@@ -33,12 +33,12 @@ vein_in alice set "$NET" allowDNS=0 >/dev/null
 check "alice lets the network have it" vein_in alice set "$NET" allowDefault=1
 check "it is there when set returns" has_route "0.0.0.0/1 via 10.77.0.2 dev vein0"
 check "her own is still there" has_route "default via 192.168.11.1 dev eth0"
-check "the root stays outside" has_route "198.51.100.1 via 192.168.11.1 dev eth0"
+check "the heart stays outside" has_route "198.51.100.1 via 192.168.11.1 dev eth0"
 check "her traffic goes through bob" through_bob
 sleep 6; check "bob is still direct" path_is alice bob direct
-crash root; sleep 3; node root --serve-root
-back() { vein_in alice status | grep -q "roots 1 of 1"; }
-check "a root that restarts is found again" wait_for 20 back
+crash heart; sleep 3; node heart --serve-heart
+back() { vein_in alice status | grep -q "hearts 1 of 1"; }
+check "a heart that restarts is found again" wait_for 20 back
 check "alice takes it back" vein_in alice set "$NET" allowDefault=0
 check "it is gone when set returns" lacks_route "0.0.0.0/1"
 check "and so are the host routes" lacks_route "198.51.100.1 via"

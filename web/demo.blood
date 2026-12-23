@@ -5,7 +5,7 @@
 namespace veinweb
 
 /// Host numbers of the two machines every demo has.
-pub const ROOT: u32 = 0
+pub const HEART: u32 = 0
 pub const CONTROLLER: u32 = 1
 /// Machines a demo may hold, counting removed ones.
 pub const MAX_HOSTS: u64 = 40
@@ -76,20 +76,20 @@ pub struct Demo {
     priv extra: u64
 }
 
-/// A root, a controller with one network, and nobody else yet.
+/// A heart, a controller with one network, and nobody else yet.
 pub fn Demo.new(seed: u64) -> Demo {
     let w = vein.sim.World.new(seed)
     w.log_hops = true
     let _ = w.add_host(.None, true, 12 * vein.MILLI)
     let _ = w.add_host(.None, false, 18 * vein.MILLI)
-    w.introduce(CONTROLLER, ROOT)
+    w.introduce(CONTROLLER, HEART)
     let now = w.clock()
     // 10.77.0.0/24. It cannot fail: the settings are constants and the node hosts nothing yet.
     let net = w.hosts[CONTROLLER.to_u64()].node.host("demo", 0x0a4d_0000, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
     Demo {
         w: move w, net, pings: [], outcomes: [], trips: [], last_ping: 0, extra: 0,
         machines: [
-            Machine { name: "Root", nat: .Open, delay: 12 * vein.MILLI, joined: false, gone: false },
+            Machine { name: "Heart", nat: .Open, delay: 12 * vein.MILLI, joined: false, gone: false },
             Machine { name: "Controller", nat: .Open, delay: 18 * vein.MILLI, joined: false, gone: false },
         ],
     }
@@ -100,12 +100,12 @@ priv fn is_machine(d: Demo, h: u32) -> bool {
     h > CONTROLLER && h.to_u64() < d.machines.len() && !d.machines[h.to_u64()].gone
 }
 
-/// Adds a machine behind its own gateway of kind `nat`. It knows the root and is on no network.
+/// Adds a machine behind its own gateway of kind `nat`. It knows the heart and is on no network.
 pub fn Demo.add(mut d: Demo, nat: vein.sim.Nat, delay: u64, name: str) -> Option<u32> {
     if d.machines.len() >= MAX_HOSTS { return .None }
     let gateway: Option<u32> = if nat is .Open { .None } else { .Some(d.w.add_gateway(nat)) }
     let h = d.w.add_host(gateway, false, delay + d.extra)
-    d.w.introduce(h, ROOT)
+    d.w.introduce(h, HEART)
     d.machines.push(Machine { name: name.clone(), nat, delay, joined: false, gone: false })
     .Some(h)
 }
@@ -156,7 +156,7 @@ pub fn Demo.remove(mut d: Demo, h: u32) -> bool {
     true
 }
 
-/// Switches any host on or off, the root and the controller included.
+/// Switches any host on or off, the heart and the controller included.
 pub fn Demo.power(mut d: Demo, h: u32, on: bool) -> bool {
     if h > CONTROLLER && !is_machine(d, h) { return false }
     d.w.hosts[h.to_u64()].online = on

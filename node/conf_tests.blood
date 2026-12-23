@@ -38,7 +38,7 @@ test "a broken file leaves the defaults in force and says so" {
 }
 
 test "the owner reads about problems and TCP in vein status" {
-    let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_root: false, roots: 1, roots_online: 1, direct: 0, relayed: 1,
+    let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_heart: false, hearts: 1, hearts_online: 1, direct: 0, relayed: 1,
         networks: 1, refused: 0, port: 1, clock: 1, tcp_fallback_active: true, problems: ["a \u{1b}[31mb"] }
     let text = status_text(s)
     assert text.contains("over TCP because UDP is blocked") && text.contains("\nproblem: a ?[31mb\n")

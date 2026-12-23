@@ -38,7 +38,7 @@ priv fn name_of(words: Vec<str>) -> str {
 
 priv fn form_of(name: str) -> Option<Form> {
     let (least, most, json, usage): (u64, u64, bool, str) = match name {
-        "up" => (1, 1, false, "up [--root KEY@HOST:PORT]... [--port N] [--serve-root]")
+        "up" => (1, 1, false, "up [--heart KEY@HOST:PORT]... [--port N] [--serve-heart]")
         "id" => (1, 1, true, "id")
         "ui" => (1, 2, false, "ui [link]")
         "status" => (1, 1, true, "status")
@@ -135,7 +135,7 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
 
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, roots ${s.roots_online} of ${s.roots}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
@@ -166,9 +166,9 @@ priv fn networks_text(networks: Vec<NetworkView>) -> str {
 }
 
 priv fn arteries_text(arteries: Vec<ArteryView>) -> str {
-    table(["ARTERY", "STATUS", "SEED", "ROOTS"], [
+    table(["ARTERY", "STATUS", "SEED", "HEARTS"], [
         [m.id.clone(), if m.waiting { "waiting" } else { "ok" }, if m.seed is .Some(s) { s.clone() } else { "-" },
-            or_dash(std.text.join([r.address.clone() for r in m.roots], ","))] for m in arteries
+            or_dash(std.text.join([r.address.clone() for r in m.hearts], ","))] for m in arteries
     ])
 }
 

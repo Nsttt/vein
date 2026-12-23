@@ -1,6 +1,6 @@
 #!/bin/bash
 # The program around the protocol: every command and its errors, saved state, crashes, the local API and its bad
-# clients, lost interfaces, arteries, root names that resolve late, and two networks on one node.
+# clients, lost interfaces, arteries, heart names that resolve late, and two networks on one node.
 LAB=${LAB:-cli}; . "$(dirname "$0")/lib.sh"
 tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/etc/netns/$(ns solo)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
 trap tidy EXIT
@@ -30,7 +30,7 @@ api() { local n=$1 m=$2 p=$3; shift 3; plain "$n" "$p" -X "$m" -H "X-Vein-Auth: 
 says() { local want=$1; shift; "$@" >"$STATE/said"; grep -qF -- "$want" "$STATE/said" || { cat "$STATE/said"; false; }; }
 
 echo "--- Files"
-internet; public root 1; public ctl 2; public solo 3
+internet; public heart 1; public ctl 2; public solo 3
 for i in 1 2 3 4; do "$VEIN" --dir "$STATE/race" id >"$STATE/race.$i" & P[i]=$!; done; wait "${P[@]}"
 crowd() { local k; for k in $(seq 100); do for i in 1 2 3 4; do "$VEIN" --dir "$STATE/crowd$k" id & P[i]=$!; done >"$STATE/crowd" 2>&1; wait "${P[@]}"; [ "$(sort -u "$STATE/crowd" | wc -l)" = 2 ] || { cat "$STATE/crowd"; return 1; }; done; }
 check "ids asked for at once agree" same "$(cat "$STATE"/race.? | sort -u | wc -l)" 2
@@ -48,9 +48,9 @@ expect "a directory of another user is refused" 1 "belongs to another user" solo
 chown 0 "$STATE/solo"; chmod 777 "$STATE/solo"
 expect "and one that others can write in, whatever is in it" 1 "other users can write in it" solo up
 chmod 700 "$STATE/solo"
-rm "$STATE/solo/identity"; printf '# mine\n\nnot-a-root\n' >"$STATE/solo/roots"
-expect "a bad line in the roots file is named" 1 "roots, line 3" solo up
-rm "$STATE/solo/roots"
+rm "$STATE/solo/identity"; printf '# mine\n\nnot-a-heart\n' >"$STATE/solo/hearts"
+expect "a bad line in the hearts file is named" 1 "hearts, line 3" solo up
+rm "$STATE/solo/hearts"
 
 echo "--- Without a node"
 expect "help" 0 "vein net new" solo help
@@ -62,7 +62,7 @@ expect "missing argument" 2 "usage: vein join NETWORK" solo join
 expect "extra argument" 2 "usage: vein join NETWORK" solo join a b
 expect "option without a value" 2 "--port needs a value" solo up --port
 expect "bad port" 2 '"70000" is not a port' solo up --port 70000
-expect "bad root" 2 "is not KEY@HOST:PORT" solo up --root nobody@example:1
+expect "bad heart" 2 "is not KEY@HOST:PORT" solo up --heart nobody@example:1
 expect "an option of up elsewhere" 2 "--port only goes with vein up" solo status --port 1
 expect "a misspelt access word" 2 "usage: vein net new" solo net new n 10.1.0.0/24 opne
 expect "a misspelt switch" 2 "usage: vein net bridge" solo net bridge n m yes
@@ -71,16 +71,16 @@ expect "a misspelt setting" 2 "usage: vein set" solo set x allowEverything=1
 expect "a route that is not one" 2 "usage: vein net route" solo net route n add 10.0.0.0/8 by 10.1.0.1
 
 echo "--- A controller and its commands"
-ROOT="$(key_of root)@198.51.100.1:9797"
-node root --serve-root
-node ctl --root "$ROOT"
+HEART="$(key_of heart)@198.51.100.1:9797"
+node heart --serve-heart
+node ctl --heart "$HEART"
 check "the controller starts" wait_for 5 vein_in ctl status
 expect "a second node in one directory" 1 "another node is already running" ctl up
 node solo; wait_for 5 vein_in solo status
 cp -r "$STATE/empty" "$STATE/ctl2"; ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl2" up >"$STATE/out" 2>&1
 check "a port in use" same "$? $(grep -c 'UDP port 9797: cannot bind: Address already in use' "$STATE/out")" "1 1"
-background squat root python3 -c 'import socket, time; s = socket.create_server(("127.0.0.1", 9798)); time.sleep(60)'
-wait_for 3 listening root 9798; ip netns exec "$(ns root)" "$VEIN" --dir "$STATE/ctl2" up --port 9798 >"$STATE/out" 2>&1
+background squat heart python3 -c 'import socket, time; s = socket.create_server(("127.0.0.1", 9798)); time.sleep(60)'
+wait_for 3 listening heart 9798; ip netns exec "$(ns heart)" "$VEIN" --dir "$STATE/ctl2" up --port 9798 >"$STATE/out" 2>&1
 check "a TCP port in use" same "$? $(grep -c 'TCP port 9798 on 127.0.0.1: Address already in use' "$STATE/out")" "1 1"
 check "the token is private" same "$(mode "$STATE/ctl/authtoken.secret")" 600
 expect "a bad subnet" 1 "write the subnet as" ctl net new n 10.1.0.0/33
@@ -89,7 +89,7 @@ expect "a name with control characters" 1 "no control characters" ctl net new "$
 NET=$(vein_in ctl net new lab 10.77.0.0/24); NET2=$(vein_in ctl net new open 10.78.0.0/24 open)
 expect "net list" 0 "10.77.0.0/24" ctl net list
 expect "net rules of an unknown network" 1 "does not host" ctl net rules nope
-expect "allow for a stranger" 1 "it has to ask to join first" ctl net allow lab "$(address_of root)"
+expect "allow for a stranger" 1 "it has to ask to join first" ctl net allow lab "$(address_of heart)"
 expect "allow for nonsense" 1 "is not a node address" ctl net allow lab bob
 printf 'accept tcp dport 22\ndrop everything\n' >"$STATE/rules"
 expect "a bad rule" 1 "line 2:" ctl net rules lab "$STATE/rules"
@@ -119,7 +119,7 @@ v4() { in_ns alice ip -4 -o addr show dev vein0 | grep -q "inet 10.77.0.1/24"; }
 expect "forbid the network to set addresses" 0 "allowManaged is 0" alice set "$NET" allowManaged=0
 check "the address is gone when set returns" no v4
 mkdir "$STATE/evil"; printf '#!/bin/sh\n[ "$1" = netns ] || touch %s/evil/ran\nexec %s "$@"\n' "$STATE" "$(command -v ip)" >"$STATE/evil/ip"; chmod 755 "$STATE/evil/ip"
-stop alice; PATH="$STATE/evil:$PATH" node alice --root "$ROOT"; wait_for 10 in_ns alice ip link show dev vein0 up
+stop alice; PATH="$STATE/evil:$PATH" node alice --heart "$HEART"; wait_for 10 in_ns alice ip link show dev vein0 up
 check "a program called ip in the PATH of the user is not run" no test -e "$STATE/evil/ran"
 check "and does not come back with a restart" no v4
 expect "get says so" 0 0 alice get "$NET" allowManaged
@@ -129,7 +129,7 @@ check "and it works" wait_for 10 in_ns alice ping -c1 -W1 10.77.0.2
 check "leave the first" vein_in alice leave "$NET"
 check "its interface is gone when leave returns" no in_ns alice ip link show vein0
 check "the second still works" in_ns alice ping -c2 -i0.2 -W3 "$(ip4 bob vein1)"
-stop alice; node alice --root "$ROOT"
+stop alice; node alice --heart "$HEART"
 check "after a restart it has its old name" wait_for 10 has_ip alice vein1
 check "ping again" wait_for 10 in_ns alice ping -c1 -W1 "$(ip4 bob vein1)"
 check "join the first again" vein_in alice join "$NET"
@@ -179,7 +179,7 @@ check "nor does one that is down" idle "$PID_alice"
 in_ns alice ip link set vein0 up
 install -m 755 "$VEIN" "/tmp/$LAB-bin"; install -d -o 65534 -g 65534 -m 700 "/tmp/$LAB-user"
 as_nobody() { in_ns solo setpriv --reuid 65534 --regid 65534 --clear-groups "/tmp/$LAB-bin" --dir "/tmp/$LAB-user" "$@"; }
-in_ns solo setpriv --reuid 65534 --regid 65534 --clear-groups "/tmp/$LAB-bin" --dir "/tmp/$LAB-user" up --port 0 --root "$ROOT" >"$STATE/nobody.log" 2>&1 & PIDS+=($!)
+in_ns solo setpriv --reuid 65534 --regid 65534 --clear-groups "/tmp/$LAB-bin" --dir "/tmp/$LAB-user" up --port 0 --heart "$HEART" >"$STATE/nobody.log" 2>&1 & PIDS+=($!)
 wait_for 5 as_nobody status; as_nobody join "$NET2" >/dev/null
 check "without permission it says what to do" wait_for 10 grep -q 'no vein0: .*run as root or with CAP_NET_ADMIN' "$STATE/nobody.log"
 check "and networks shows it" sh -c "ip netns exec $(ns solo) '$VEIN' --dir /tmp/$LAB-user networks | grep 'no interface'"
@@ -310,7 +310,7 @@ f = json.load(open(sys.argv[1]))
 for i in range(2000): f["applicants"].append(dict(key=b32(os.urandom(31) + b"\x01" + os.urandom(32)), name='"' * 60, v4=0, bridge=False, authorized=False, asked_at=1))
 json.dump(f, open(sys.argv[1], "w"))
 P
-node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
+node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
 talk "$NET" "$STATE/len" <<'P' &
 import json, socket, sys, time
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096); s.connect(("127.0.0.1", 9797))
@@ -351,24 +351,24 @@ expect "an artery nobody has" 1 "there is no arteries.d/$ARTERY.artery" bob graf
 mkdir -p "$STATE/bob/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/bob/arteries.d/"
 expect "graft it from its file" 0 "grafted to $ARTERY" bob graft "$ARTERY"
 expect "arteries lists it" 0 "$ARTERY  ok" bob arteries
-check "its root is one more root" says "of 2, peers" vein_in bob status
+check "its heart is one more heart" says "of 2, peers" vein_in bob status
 expect "and peers says why" 0 "ARTERY" bob peers
-stop bob; node bob --root "$ROOT"
+stop bob; node bob --heart "$HEART"
 check "after a restart too" wait_for 5 says "of 2, peers" vein_in bob status
 expect "leave the artery" 0 "severed from" bob sever "$ARTERY"
 check "its file is gone" [ ! -e "$STATE/bob/arteries.d/$ARTERY.artery" ]
 expect "leave it twice" 1 "has no graft to" bob sever "$ARTERY"
-stop bob; node bob --root "$ROOT"; wait_for 5 vein_in bob status
+stop bob; node bob --heart "$HEART"; wait_for 5 vein_in bob status
 check "and it stays gone" same "$(json bob "len(j)" arteries)" 0
 mkdir -p "$STATE/ctl/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/ctl/arteries.d/"; vein_in ctl graft "$ARTERY" >/dev/null
-check "the node the artery starts from is a root now" same "$(json ctl "j['isRoot']" status)" True
+check "the node the artery starts from is a heart now" same "$(json ctl "j['isHeart']" status)" True
 expect "ask it for the artery" 0 "grafted to $ARTERY" bob graft "$ARTERY" "$(key_of ctl)@198.51.100.2:9797"
 has_artery() { vein_in "$1" arteries | grep -q "$ARTERY  ok" && cmp "$STATE/$ARTERY.artery" "$STATE/$1/arteries.d/$ARTERY.artery"; }
 check "it comes, and is kept" wait_for 10 has_artery bob
 stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 artery.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
 wait_for 5 vein_in solo status; vein_in solo graft "$ARTERY" "$(key_of ctl)@artery.lab:9797" >/dev/null
-check "a node without roots gets it from a seed with a name" wait_for 10 has_artery solo
-expect "and has a root" 0 "ONLINE, roots 1 of 1" solo status
+check "a node without hearts gets it from a seed with a name" wait_for 10 has_artery solo
+expect "and has a heart" 0 "ONLINE, hearts 1 of 1" solo status
 vein_in bob sever "$ARTERY" >/dev/null
 
 echo "--- An aorta"
@@ -379,28 +379,28 @@ check "it can be signed again" says "wrote aorta" aorta sign aorta.json
 cp "$STATE/aorta.json" "$STATE/first.json"; rm "$STATE/aorta.json"; aorta init --aorta 198.51.100.2:9797 >/dev/null
 check "but not by another key" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' artery sign aorta.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
 stop ctl; stop solo; cp "$STATE/aorta" "$STATE/ctl/aorta"; cp "$STATE/aorta" "$STATE/solo/aorta"
-node ctl --root "$ROOT"; node solo; wait_for 5 vein_in ctl status; wait_for 5 vein_in solo status
-check "its root is a root of the aorta" wait_for 10 says "AORTA" vein_in solo peers
+node ctl --heart "$HEART"; node solo; wait_for 5 vein_in ctl status; wait_for 5 vein_in solo status
+check "its heart is a heart of the aorta" wait_for 10 says "AORTA" vein_in solo peers
 mv "$STATE/first.json" "$STATE/aorta.json"; aorta sign aorta.json >/dev/null
-stop ctl; cp "$STATE/aorta" "$STATE/ctl/aorta"; node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
-check "a new version spreads from its root" wait_for 30 cmp "$STATE/aorta" "$STATE/solo/aorta"
+stop ctl; cp "$STATE/aorta" "$STATE/ctl/aorta"; node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
+check "a new version spreads from its heart" wait_for 30 cmp "$STATE/aorta" "$STATE/solo/aorta"
 
 echo "--- Crashes of the controller"
 before=$(revision); worst=ok
 for i in 1 2 3 4 5 6; do
   (for k in 1 2 3 4 5 6 7 8; do vein_in ctl net name lab "$BOB" "bob$i$k" >/dev/null 2>&1; done) & CHANGER=$!
   sleep "0.0$((i * 2))"; stop ctl KILL; wait $CHANGER
-  node ctl --root "$ROOT"; wait_for 5 vein_in ctl status || worst="no start in round $i"
+  node ctl --heart "$HEART"; wait_for 5 vein_in ctl status || worst="no start in round $i"
   now=$(revision); [ "$now" -ge "$before" ] && [ "$now" -ge "$(seen_revision alice)" ] || worst="round $i: $now after $before"
   before=$now
 done
 check "killed during changes, its revision never goes back" same "$worst" ok
-stop ctl; cp "$STATE/old.json" "$STATE/ctl/hosted/$NET.json"; node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
+stop ctl; cp "$STATE/old.json" "$STATE/ctl/hosted/$NET.json"; node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
 check "an old backup is behind the members" [ "$(revision)" -lt "$(seen_revision alice)" ]
 vein_in ctl net name lab "$BOB" robert >/dev/null
 # Alice has to notice that her session is dead, open a new one, and reach her next poll.
 check "and they follow it after one change" wait_for 90 up_to_date alice
-mkdir "$STATE/full"; mount -t tmpfs -o size=128k,mode=700 none "$STATE/full"; public full 9; node full --root "$ROOT"
+mkdir "$STATE/full"; mount -t tmpfs -o size=128k,mode=700 none "$STATE/full"; public full 9; node full --heart "$HEART"
 wait_for 5 vein_in full status; vein_in full net new tiny 10.5.0.0/24 >/dev/null
 dd if=/dev/zero of="$STATE/full/fill" bs=1k 2>/dev/null
 expect "a full disk fails the command" 1 "No space left" full net rules tiny "$STATE/rules"
@@ -417,31 +417,31 @@ echo "--- Signals"
 for s in TERM INT HUP; do
   stop alice $s; code=$?
   check "$s leaves no port and no interface" eval '[ ! -e "$STATE/alice/port" ] && ! in_ns alice ip link show vein0'
-  node alice --root "$ROOT"; wait_for 5 vein_in alice status
+  node alice --heart "$HEART"; wait_for 5 vein_in alice status
 done
-stop alice KILL; node alice --root "$ROOT"
+stop alice KILL; node alice --heart "$HEART"
 check "it starts again after a kill" wait_for 5 vein_in alice status
 
-echo "--- Roots that cannot be reached, and names that resolve late"
+echo "--- Hearts that cannot be reached, and names that resolve late"
 mkdir -p "/etc/netns/$(ns late)"; space late; plug late 5
 printf 'nameserver 198.51.100.99\noptions timeout:1 attempts:1\n' >"/etc/netns/$(ns late)/resolv.conf"
 echo '127.0.0.1 localhost' >"/etc/netns/$(ns late)/hosts"
-node late --root "${ROOT%@*}@root.lab:9797"
-check "a node starts at once without its root" wait_for 1 vein_in late status
-expect "and says it has none" 0 "roots 0 of 1" late status
+node late --heart "${HEART%@*}@heart.lab:9797"
+check "a node starts at once without its heart" wait_for 1 vein_in late status
+expect "and says it has none" 0 "hearts 0 of 1" late status
 vein_in late join "$NET2" >/dev/null
-check "it says the name does not resolve" wait_for 5 grep -q 'cannot find root root.lab yet' "$STATE/late.log"
+check "it says the name does not resolve" wait_for 5 grep -q 'cannot find heart heart.lab yet' "$STATE/late.log"
 expect "networks says what it waits for" 0 "looking for the controller" late networks
-echo '198.51.100.1 root.lab' >>"/etc/netns/$(ns late)/hosts"
+echo '198.51.100.1 heart.lab' >>"/etc/netns/$(ns late)/hosts"
 check "the name resolves later and the network comes up" wait_for 20 has_ip late vein0
-sed -i '/root.lab/d' "/etc/netns/$(ns late)/hosts"; stop late; node late --root "${ROOT%@*}@root.lab:9797"
+sed -i '/heart.lab/d' "/etc/netns/$(ns late)/hosts"; stop late; node late --heart "${HEART%@*}@heart.lab:9797"
 looking() { CHILD=$(pgrep -P "$PID_late"); }
 check "a lookup runs in a second copy" wait_for 3 looking
-stop late KILL; node late --root "${ROOT%@*}@root.lab:9797"
+stop late KILL; node late --heart "${HEART%@*}@heart.lab:9797"
 check "which does not hold the directory of a killed node" wait_for 1 vein_in late status
 wait_for 12 looking; stop late
 check "and does not outlive one that stops" sh -c '[ -n "$1" ] && ! kill -0 "$1"' _ "$CHILD"
-in_ns root ip link set eth0 down; stop bob; node bob --root "$ROOT"
-check "with the root gone, a restarted node keeps its interfaces" wait_for 5 has_ip bob vein0
-expect "and says no root answers" 0 "OFFLINE, roots 0 of 1" bob status
+in_ns heart ip link set eth0 down; stop bob; node bob --heart "$HEART"
+check "with the heart gone, a restarted node keeps its interfaces" wait_for 5 has_ip bob vein0
+expect "and says no heart answers" 0 "OFFLINE, hearts 0 of 1" bob status
 complete

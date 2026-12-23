@@ -1,16 +1,16 @@
-/// When a node talks to its roots over TCP, because UDP is blocked where it is.
+/// When a node talks to its hearts over TCP, because UDP is blocked where it is.
 ///
 /// The caller opens and closes the connections, and each has a made-up endpoint in 100::/64 (see [[stream_endpoint]]).
-/// To the rest of the engine that is one more endpoint of the root. Here is only the choice between the two:
+/// To the rest of the engine that is one more endpoint of the heart. Here is only the choice between the two:
 ///
-///   1. No root has answered over UDP for a while: [[Node.streams_wanted]] names the roots to connect to.
-///   2. A connection is there: everything for that root goes through it, and now and then a probe goes over UDP.
+///   1. No heart has answered over UDP for a while: [[Node.streams_wanted]] names the hearts to connect to.
+///   2. A connection is there: everything for that heart goes through it, and now and then a probe goes over UDP.
 ///   3. One of those is answered: back to UDP. The connection stays for a moment, in case that was luck.
 ///
-/// Peers behind a root notice nothing. To them we are relayed.
+/// Peers behind a heart notice nothing. To them we are relayed.
 namespace vein
 
-/// How long every root has to be silent over UDP first. By then five handshakes or probes have gone unanswered.
+/// How long every heart has to be silent over UDP first. By then five handshakes or probes have gone unanswered.
 priv const FALL_AFTER: u64 = 5 * SECOND
 /// How long UDP may be silent again while the connection is still there.
 priv const FALL_AGAIN: u64 = 4 * SECOND
@@ -18,21 +18,21 @@ priv const FALL_AGAIN: u64 = 4 * SECOND
 priv const UDP_RETRY: u64 = 10 * SECOND
 /// How long a connection stays after UDP worked again.
 priv const STREAM_LINGER: u64 = 10 * SECOND
-/// A connection on which the root says nothing for this long, although we asked, leads nowhere.
+/// A connection on which the heart says nothing for this long, although we asked, leads nowhere.
 priv const STREAM_LATE: u64 = 8 * SECOND
 
-/// A root to open a connection to.
+/// A heart to open a connection to.
 pub struct StreamWant {
     /// Its X25519 key, for [[Node.stream_opened]].
-    pub root: [u8; 32]
+    pub heart: [u8; 32]
     /// Where it listens for UDP.
     pub homes: Vec<Endpoint>
 }
 
-/// Whether we need `p` to reach others: a root, or the seed of an artery, at a place we know.
-priv fn is_lifeline(p: Peer) -> bool { p.live && (p.root || p.seed) && p.home is .Some(_) }
+/// Whether we need `p` to reach others: a heart, or the seed of an artery, at a place we know.
+priv fn is_lifeline(p: Peer) -> bool { p.live && (p.heart || p.seed) && p.home is .Some(_) }
 
-/// Where packets for a root or seed go.
+/// Where packets for a heart or seed go.
 priv fn outlet(p: Peer) -> Option<Endpoint> { if p.fallen && p.stream is .Some(e) { .Some(e) } else { p.home } }
 
 /// Whether nothing comes back from `p` over UDP.
@@ -60,7 +60,7 @@ priv fn note_answer(mut n: Node, i: u32, from: Endpoint, t: u64) {
     n.peers[at].probed = 0
 }
 
-/// Moves everything for root `i` to its connection.
+/// Moves everything for heart `i` to its connection.
 priv fn fall_back(mut n: Node, i: u32, t: u64) {
     let at = i.to_u64()
     n.peers[at].fallen = true
@@ -74,7 +74,7 @@ priv fn fall_back(mut n: Node, i: u32, t: u64) {
     n.peers[at].yield_until = 0
 }
 
-/// While root `i` has a connection: chooses between the two ways.
+/// While heart `i` has a connection: chooses between the two ways.
 priv fn tick_stream(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
@@ -92,7 +92,7 @@ priv fn tick_stream(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].asked = asked
 }
 
-/// Every place of a root or seed, but none inside one of our own networks.
+/// Every place of a heart or seed, but none inside one of our own networks.
 priv fn homes_of(n: Node, at: u64) -> Vec<Endpoint> {
     let list: Vec<Endpoint> = []
     for e in n.peers[at].homes { if !is_overlay(n, e) { list.push(e) } }
@@ -103,7 +103,7 @@ priv fn homes_of(n: Node, at: u64) -> Vec<Endpoint> {
 /// Whether `p` is a client that only looks whether UDP works again. Its connection stays the way to it until it sends
 /// something else: a firewall may let its probes out, and not our answers in.
 priv fn is_only_trying(p: Peer, from: Endpoint, plain: [u8], t: u64) -> bool {
-    plain.len > 0 && plain[0] == PROBE && !from.is_stream() && p.direct is .Some(e) && e.is_stream() && p.direct_ack + ROOT_TTL > t
+    plain.len > 0 && plain[0] == PROBE && !from.is_stream() && p.direct is .Some(e) && e.is_stream() && p.direct_ack + HEART_TTL > t
 }
 
 /// Takes one packet that came through the connection `from` stands for.
@@ -111,21 +111,21 @@ pub fn Node.on_stream(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut o
     if from.is_stream() { dispatch(mut n, Route.Direct(from), packet, now, mut out) }
 }
 
-/// The roots and seeds to open a connection to: none while one of them answers over UDP.
+/// The hearts and seeds to open a connection to: none while one of them answers over UDP.
 pub fn Node.streams_wanted(n: Node, now: Now) -> Vec<StreamWant> {
     let list: Vec<StreamWant> = []
     for p in n.peers { if is_lifeline(p) && !is_cut_off(p, now.mono) { return list } }
     for i in 0..n.peers.len() {
         if !is_lifeline(n.peers[i]) || n.peers[i].stream is .Some(_) { continue }
         let homes = homes_of(n, i)
-        if !homes.is_empty() { list.push(StreamWant { root: n.peers[i].x, homes }) }
+        if !homes.is_empty() { list.push(StreamWant { heart: n.peers[i].x, homes }) }
     }
     list
 }
 
-/// Says that `e` stands for a new connection to the root with X25519 key `root`. False when it is of no use any more.
-pub fn Node.stream_opened(mut n: Node, root: [u8; 32], e: Endpoint, now: Now) -> bool {
-    let .Some(i) = n.by_x.get_cloned(PeerKey { x: root }) else { return false }
+/// Says that `e` stands for a new connection to the heart with X25519 key `heart`. False when it is of no use any more.
+pub fn Node.stream_opened(mut n: Node, heart: [u8; 32], e: Endpoint, now: Now) -> bool {
+    let .Some(i) = n.by_x.get_cloned(PeerKey { x: heart }) else { return false }
     let at = i.to_u64()
     if !e.is_stream() || !is_lifeline(n.peers[at]) || n.peers[at].stream is .Some(_) { return false }
     n.peers[at].stream = .Some(e)
@@ -148,7 +148,7 @@ pub fn Node.stream_closed(mut n: Node, e: Endpoint) {
     }
 }
 
-/// Whether to keep the connection to a root that `e` stands for.
+/// Whether to keep the connection to a heart that `e` stands for.
 pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool {
     let t = now.mono
     for p in n.peers {
@@ -161,12 +161,12 @@ pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool {
     false
 }
 
-/// The connections through which clients of this root have proven who they are and are reached now.
+/// The connections through which clients of this heart have proven who they are and are reached now.
 pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint> {
     let list: Vec<Endpoint> = []
     for p in n.peers { if p.live && p.direct is .Some(e) && e.is_stream() { list.push(e) } }
     list
 }
 
-/// Whether anything goes to a root over TCP now.
+/// Whether anything goes to a heart over TCP now.
 pub fn Node.on_tcp(n: Node) -> bool { n.peers.any({ p => is_lifeline(p) && p.fallen }) }

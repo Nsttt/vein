@@ -1,11 +1,11 @@
 #!/bin/bash
-# A network that lets no UDP through: alice joins over TCP, by the root's port 443, and the pair becomes direct once UDP
-# is allowed. Then what strangers can do to the root's listener.
+# A network that lets no UDP through: alice joins over TCP, by the heart's port 443, and the pair becomes direct once UDP
+# is allowed. Then what strangers can do to the heart's listener.
 LAB=${LAB:-tcp}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
-internet; public root 1; public ctl 2
-mkdir -p "$STATE/root"; echo '{"tcpPorts": [443]}' >"$STATE/root/vein.conf"
-ROOT="$(key_of root)@198.51.100.1:9797"
-node root --serve-root; node ctl --root "$ROOT"
+internet; public heart 1; public ctl 2
+mkdir -p "$STATE/heart"; echo '{"tcpPorts": [443]}' >"$STATE/heart/vein.conf"
+HEART="$(key_of heart)@198.51.100.1:9797"
+node heart --serve-heart; node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status
 NET=$(vein_in ctl net new lab 10.77.0.0/24)
 nat gw1 11; nat gw2 12
@@ -14,8 +14,8 @@ behind alice gw1 2; behind bob gw2 2
 # Only the web and nothing else gets out of alice's network.
 wall() { for m in "$@"; do in_ns gw1 iptables "$m" FORWARD -i lan -p udp -j DROP; in_ns gw1 iptables "$m" FORWARD -i lan -p tcp ! --dport 443 -j DROP; done; }
 wall -I
-check "the root listens for nodes without UDP on its port and on 443" wait_for 10 eval 'listening root 9797 && listening root 443'
-check "the local API of the root still answers" vein_in root status
+check "the heart listens for nodes without UDP on its port and on 443" wait_for 10 eval 'listening heart 9797 && listening heart 443'
+check "the local API of the heart still answers" vein_in heart status
 
 START=$(seconds)
 member alice 1; member bob 2
@@ -27,7 +27,7 @@ check "and shows the way" eval 'vein_in alice peers | grep -q "tcp 198.51.100.1:
 check "bob uses UDP" eval '! says bob .tcpFallbackActive && [ -z "$(in_ns bob ss -Htn dport = :443 or dport = :9797)" ]'
 check "ping" in_ns alice ping -c5 -i0.2 -W3 10.77.0.2
 check "full-size frames" in_ns alice ping -c3 -i0.2 -W3 -M do -s 1292 10.77.0.2
-check "it goes through the root" eval 'path_is alice bob relayed && path_is bob alice relayed'
+check "it goes through the heart" eval 'path_is alice bob relayed && path_is bob alice relayed'
 
 head -c 8388608 /dev/urandom >"$STATE/sent"
 background receiver bob socat -u TCP-LISTEN:7000,reuseaddr "OPEN:$STATE/got,creat,trunc"; RECEIVER=$LAST_PID
@@ -36,10 +36,10 @@ START=$(seconds)
 in_ns alice timeout 30 socat -u "OPEN:$STATE/sent" TCP:10.77.0.2:7000 && wait "$RECEIVER"
 check "8 MB in $(since "$START") s, same checksum" cmp "$STATE/sent" "$STATE/got"
 
-crash root; node root --serve-root
-check "the root restarts, and alice finds it again" wait_for 25 in_ns alice ping -c1 -W1 10.77.0.2
+crash heart; node heart --serve-heart
+check "the heart restarts, and alice finds it again" wait_for 25 in_ns alice ping -c1 -W1 10.77.0.2
 
-# Strangers. The root lets one address have 32 connections, and drops those that show no key within 10 s.
+# Strangers. The heart lets one address have 32 connections, and drops those that show no key within 10 s.
 public evil 66
 cat >"$STATE/strangers.py" <<'P'
 import select, socket, sys, time
