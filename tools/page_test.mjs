@@ -200,7 +200,7 @@ async function nodeTests(b) {
     const t = await tab(b, `http://127.0.0.1:${port("ctl")}/`);
     await t.sees("Open this page from the command line");
     await look(t, "door");
-    assert(t.requests.every(r => ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/mono.woff2", "/mono-bold.woff2", "/narrow.woff2"].includes(new URL(r.url).pathname)));
+    assert(t.requests.every(r => ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/text.woff2", "/code.woff2"].includes(new URL(r.url).pathname)));
     await t.type("Or paste the token", "nonsense");
     await t.click("Continue");
     await t.sees("does not know the token");

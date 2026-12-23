@@ -14,8 +14,8 @@ fi
 mkdir -p out
 blood build web --target wasm32-unknown-unknown --emit cdylib -o out/vein.wasm
 gzip -9 -n -c out/vein.wasm | base64 | tr -d '\n' > out/engine.b64
-base64 < node/page/mono.woff2 | tr -d '\n' > out/mono.b64
-base64 < node/page/narrow.woff2 | tr -d '\n' > out/narrow.b64
+base64 < web/mono.woff2 | tr -d '\n' > out/mono.b64
+base64 < web/narrow.woff2 | tr -d '\n' > out/narrow.b64
 awk '
     BEGIN { file["ENGINE"] = "out/engine.b64"; file["MONO"] = "out/mono.b64"; file["NARROW"] = "out/narrow.b64" }
     # Files of base64, each in its place. No line has two.
