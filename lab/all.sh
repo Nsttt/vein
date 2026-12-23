@@ -12,7 +12,7 @@ trap 'for j in $(jobs -p); do pkill -TERM -P $j; done; wait; exit 1' INT TERM
 
 run() { # LETTER SCRIPT
   local start=$SECONDS word=ok
-  LAB=$tag$1 timeout -k 10 90 "$here/$2.sh" >"$out/$2" 2>&1 || word=FAIL
+  LAB=$tag$1 timeout -k 10 150 "$here/$2.sh" >"$out/$2" 2>&1 || word=FAIL
   local line; line=$(tail -1 "$out/$2")
   printf '%-5s %-10s %-22s %3d s\n' $word "$2" "$line" $((SECONDS - start))
   [ $word = ok ] || { touch "$out/failed"; grep -A3 '^FAIL' "$out/$2" | sed 's/^/      /'; }

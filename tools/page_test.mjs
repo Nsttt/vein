@@ -412,9 +412,20 @@ async function main() {
     assert.equal(vein("alice", "networks", "--json"), "[]\n");
   });
 
+  await test("forget a member, which then has to ask again", async () => {
+    await c.click("Edit alice in the attic");
+    await c.click("Forget alice in the attic");
+    await c.sees("it waits for approval again");
+    await c.click("Forget it");
+    await c.lacks("alice in the attic");
+    assert.equal(JSON.parse(vein("ctl", "net", "members", net.id, "--json")).length, 1);
+    vein("alice", "join", net.id);
+    await c.click(`Allow ${alice}`);
+    await until("alice is back", () => vein("alice", "networks").includes("10.77.0.2"));
+  });
+
   await test("a hostile name from another machine stays text", async () => {
     vein("ctl", "net", "name", net.id, address, "<img src=x onerror=alert(1)>");
-    vein("alice", "join", net.id);
     await c.sees("<img src=x onerror=alert(1)>");
     await a.click("Peers");
     await a.sees("<img src=x onerror=alert(1)>");
