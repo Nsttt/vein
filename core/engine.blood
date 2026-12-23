@@ -237,6 +237,20 @@ priv struct Peer {
     home: Option<Endpoint> = .None
     /// Where the last handshake to a root with several endpoints went.
     trying: Option<Endpoint> = .None
+    // Streams. See streams.blood.
+    /// The open TCP connection to a root or seed.
+    stream: Option<Endpoint> = .None
+    stream_since: u64 = 0
+    /// Nothing comes back over UDP, so everything goes through `stream`.
+    fallen: bool = false
+    /// When UDP worked again.
+    back_at: u64 = 0
+    /// Peers have to hear where we are, once the root has told us.
+    reoffer: bool = false
+    /// When we first sent something over UDP that has had no answer, or 0.
+    mute: u64 = 0
+    /// When we last tried UDP again while `fallen`.
+    udp_tried: u64 = 0
     /// It got a cookie in answer.
     cookied: bool = false
     /// When we last sent WORLDS, or 0.
@@ -483,6 +497,8 @@ priv fn drop_peer(mut n: Node, i: u32) {
     let _ = n.by_x.remove(PeerKey { x: n.peers[at].x })
     if n.peers[at].addr is .Some(a) { let _ = n.by_addr.remove(a) }
     n.peers[at].live = false
+    n.peers[at].stream = .None
+    n.peers[at].fallen = false
     n.peers[at].current = NONE
     n.peers[at].previous = NONE
     n.peers[at].next = NONE
@@ -615,11 +631,11 @@ priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, 
 priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
     // A member that is also a seed has better paths than the endpoint someone typed.
-    if p.home is .Some(e) && (p.root || !p.shared) { return .Some(Route.Direct(e)) }
+    if outlet(p) is .Some(e) && (p.root || !p.shared) { return .Some(Route.Direct(e)) }
     if p.direct is .Some(e) && direct_alive(n, i, now) { return .Some(Route.Direct(e)) }
     let root = relay_root(n, prefer, now)
     if root != NONE && p.addr is .Some(addr) { return .Some(Route.Relay { root, addr }) }
-    if p.home is .Some(e) { return .Some(Route.Direct(e)) }
+    if outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
     // With no root left, the path that worked last is the only one there is to try.
     if p.last_direct is .Some(e) { .Some(Route.Direct(e)) } else { .None }
 }
@@ -628,6 +644,7 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
 /// can answer us and still have lost the peer.
 priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
+    if p.fallen && (p.root || !p.shared) && outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
     if p.root && p.trying is .Some(e) { return .Some(Route.Direct(e)) }
     if p.tries == 0 { return route_through(n, i, opening_root(n, i, now), now) }
     if p.root || (p.home is .Some(_) && !p.shared) { return route_to(n, i, now) }
@@ -691,7 +708,7 @@ priv fn forward(mut n: Node, i: u32, src: Addr, packet: [u8], now: u64, mut out:
 /// Where a root or a client of ours is.
 priv fn known_endpoint(n: Node, i: u32) -> Option<Endpoint> {
     let p = n.peers[i.to_u64()]
-    if p.home is .Some(e) { .Some(e) } else { p.direct }
+    if outlet(p) is .Some(e) { .Some(e) } else { p.direct }
 }
 
 /// Seals `n.envelope` to peer `i` and queues it for `to`.
@@ -817,6 +834,7 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].pending_sent = now.mono
     n.peers[at].tries += 1
     n.peers[at].pending_jitter = n.drbg.u64() % (333 * MILLI)
+    if route is .Direct(e) { expect_answer(mut n, i, e, now.mono) }
     let _ = send_packet(mut n, route, packet, now.mono, mut out)
     // A retry also goes where the peer last was. The peer ignores whichever copy comes second.
     if n.peers[at].tries > 1 && n.peers[at].last_direct is .Some(e) && route != .Direct(e) {
@@ -838,8 +856,8 @@ priv fn route_origin(route: Route) -> Endpoint {
 
 priv fn source_of(route: Route) -> Source {
     let s = Source { ip: route_origin(route).ip }
-    // An IPv6 host has a whole /64 to choose from.
-    if route is .Direct(e) && !e.is_v4() { for k in 8..16u64 { s.ip[k] = 0 } }
+    // An IPv6 host has a whole /64 to choose from. A stream has the address of its machine there.
+    if route is .Direct(e) && !e.is_v4() && !e.is_stream() { for k in 8..16u64 { s.ip[k] = 0 } }
     s
 }
 
@@ -962,7 +980,8 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     n.peers[at].current = slot
     n.peers[at].pending = NONE
     n.peers[at].helloed = false
-    if n.peers[at].root && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }
+    note_way(mut n, i, route, now.mono)
+    if n.peers[at].root && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }
     if route is .Relay { root, .. } { n.peers[at].via = root }
     heard_from(mut n, i, now.mono)
     // HELLO doubles as the key confirmation the responder waits for.
@@ -1017,6 +1036,8 @@ priv fn heard_from(mut n: Node, i: u32, now: u64) {
 
 /// Handles one UDP datagram from `from`.
 pub fn Node.on_datagram(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox) {
+    // Anyone can write such a sender on a datagram, and the answer would go into somebody's connection.
+    if from.is_stream() { return }
     dispatch(mut n, Route.Direct(from), packet, now, mut out)
 }
 
@@ -1025,13 +1046,13 @@ priv fn dispatch(mut n: Node, route: Route, packet: [u8], now: Now, mut out: Out
     match packet[0] {
         1 => on_initiation(mut n, route, packet, now, mut out)
         2 => on_response(mut n, route, packet, now, mut out)
-        3 => on_cookie(mut n, packet, now)
+        3 => on_cookie(mut n, route, packet, now)
         4 => on_data(mut n, route, packet, now, mut out)
         _ => {}
     }
 }
 
-priv fn on_cookie(mut n: Node, packet: [u8], now: Now) {
+priv fn on_cookie(mut n: Node, route: Route, packet: [u8], now: Now) {
     if packet.len != vein.noise.COOKIE_LEN { return }
     let .Some(index) = vein.session.receiver_index(packet) else { return }
     let .Some(slot) = slot_of(n, index) else { return }
@@ -1040,6 +1061,7 @@ priv fn on_cookie(mut n: Node, packet: [u8], now: Now) {
         // Try again at once, now with a cookie.
         n.peers[at].pending_sent = 0
         n.peers[at].cookied = true
+        note_way(mut n, at.to_u32(), route, now.mono)
     }
 }
 
@@ -1071,12 +1093,13 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
         .Relay { root, .. } => { n.peers[at].via = root }
         .Direct(from) => {
             // Roots have no probes of their own to clients: a client is wherever it last spoke from.
-            if n.is_root && !n.peers[at].root {
+            if n.is_root && !n.peers[at].root && !is_only_trying(n.peers[at], from, plain, now.mono) {
                 n.peers[at].direct = .Some(from)
                 n.peers[at].direct_ack = now.mono
             }
         }
     }
+    note_way(mut n, i, route, now.mono)
     if slot == n.peers[at].next {
         let returned = is_away(n, i, now.mono)
         let current = n.peers[at].current
@@ -1134,7 +1157,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             put_probe_ack(mut n.message, txid, from)
             send_message(mut n, i, .Some(route), now, mut out)
             // A probe from an address nobody told us about is a NAT mapping made for us. Answer in kind.
-            if punches(n, i) && !direct_alive(n, i, now.mono) {
+            if punches(n, i) && !from.is_stream() && !direct_alive(n, i, now.mono) {
                 add_candidate(mut n, i, from)
                 probe(mut n, i, from, now, mut out)
             }
@@ -1243,7 +1266,7 @@ priv fn other_root(n: Node, not: u32, now: u64) -> u32 {
 
 /// Whether probes may be sent to `e`. A peer picks these, so keep them away from groups and ourselves.
 priv fn may_probe(e: Endpoint) -> bool {
-    if e.port == 0 { return false }
+    if e.port == 0 || e.is_stream() { return false }
     if e.is_v4() { return e.ip[12] != 0 && e.ip[12] != 127 && e.ip[12] < 224 }
     let zero = true
     for k in 0..15u64 { if e.ip[k] != 0 { zero = false } }
@@ -1283,6 +1306,7 @@ priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
         && (n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)) { return }
     let txid = n.drbg.u64()
     n.probes.push(Probe { txid, to, sent: now.mono })
+    expect_answer(mut n, i, to, now.mono)
     n.message.clear()
     put_probe(mut n.message, txid)
     send_message(mut n, i, .Some(Route.Direct(to)), now, mut out)
@@ -1309,12 +1333,16 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     let _ = try n.probes.swap_remove(k)
     let rtt = now.mono - p.sent
     if n.peers[at].root {
-        let moved = n.peers[at].seen is .Some(old) && old != seen
-        n.peers[at].seen = .Some(seen)
+        // Through a stream it sees no address that others could use.
+        let moved = !p.to.is_stream() && n.peers[at].seen is .Some(old) && old != seen
+        if !p.to.is_stream() && !seen.is_stream() { n.peers[at].seen = .Some(seen) }
         n.peers[at].rtt = rtt
         n.peers[at].asked = 0
         // Peers that are looking for us at the old address need to know.
-        if moved { offer_again(mut n, now, mut out) }
+        if moved || (n.peers[at].reoffer && !p.to.is_stream()) {
+            n.peers[at].reoffer = false
+            offer_again(mut n, now, mut out)
+        }
         return
     }
     if !punches(n, i) { return }
@@ -1765,7 +1793,7 @@ priv fn on_frame_from(mut n: Node, i: u32, tag: u32, frame: [u8], now: Now, mut 
 
 /// Adds one root server by hand, or moves it. Its key must come from somewhere trusted.
 pub fn Node.add_root(mut n: Node, key: Public, at: Endpoint) {
-    if key.x == n.identity.public.x { return }
+    if key.x == n.identity.public.x || at.is_stream() { return }
     let .Some(i) = peer_for(mut n, key.x) else { return }
     name_peer(mut n, i, key, true)
     n.peers[i.to_u64()].hand = .Some(at)
@@ -1817,6 +1845,7 @@ pub fn Node.orbit(mut n: Node, id: Addr, seed: Option<Addr>, now: Now) {
 /// The same, from the seed with key `key` at `at`. This needs no root.
 pub fn Node.orbit_at(mut n: Node, id: Addr, key: Public, at: Endpoint, now: Now) {
     let _ = now
+    if at.is_stream() { return }
     if key.x == n.identity.public.x { want_moon(mut n, id, .None, .None) } else { want_moon(mut n, id, .Some(key.addr()), .Some((key, at))) }
 }
 
@@ -2042,6 +2071,7 @@ priv fn serve_as_root(mut n: Node, serve: bool) {
 
 /// Sets the local addresses other members may try, for peers on the same LAN.
 pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
+    list.retain({ e => !e.is_stream() })
     if list.len() != n.local.len() || list.any({ e => !n.local.contains(e) }) { n.moved = true }
     n.local = move list
 }
@@ -2067,6 +2097,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         n.moved = false
         on_moved(mut n, now, mut out)
     }
+    for i in 0..n.peers.len() { if n.peers[i].live && is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) } }
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
@@ -2127,11 +2158,17 @@ priv fn tick_root(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
     // Until the root has said how it sees us, ask often: peers need the answer to reach us directly.
-    let gap = if n.peers[at].seen is .None || n.peers[at].asked != 0 { SECOND }
+    let fallen = n.peers[at].fallen
+    let settling = n.peers[at].stream is .Some(_) && !fallen
+    let gap = if (n.peers[at].seen is .None && !fallen) || settling || n.peers[at].asked != 0 { SECOND }
         else if n.peers[at].relayed != 0 && n.peers[at].relayed + ROOT_PROBE_BUSY > t { ROOT_PROBE_BUSY } else { ROOT_PROBE }
     if n.peers[at].probed != 0 && n.peers[at].probed + gap > t { return }
     n.peers[at].probed = t
-    if n.peers[at].home is .Some(e) { probe(mut n, i, e, now, mut out) }
+    if outlet(n.peers[at]) is .Some(e) {
+        probe(mut n, i, e, now, mut out)
+        // A probe alone does not move us at the root: see is_only_trying.
+        if settling { let _ = send_on(mut n, i, Route.Direct(e), "", t, mut out) }
+    }
 }
 
 /// How long to wait after the last of `offers` before trying for a direct path again. A pair whose gateways
