@@ -8,7 +8,7 @@ little-endian bytes, used for both x and ed. core/netconf_tests.blood pins the t
 import array
 import hashlib
 
-NET = bytes.fromhex("f329be18c4c191cfd5e01234")
+NET = bytes.fromhex("20f298c2631bd5960f381234")
 SLOTS = 1 << 25
 
 

@@ -433,8 +433,8 @@ test "applicants whose MACs collide do not break the network" {
     let owner = vector_identity()
     // Found by lab/vectors/mac_collision.py, for this network.
     let h = open_network(vector_net(), owner)?
-    assert h.admit(numbered_key(200806), owner, 0) == .Ok
-    assert h.admit(numbered_key(366524), owner, 0) == .Denied
+    assert h.admit(numbered_key(7536961), owner, 0) == .Ok
+    assert h.admit(numbered_key(7661482), owner, 0) == .Denied
     assert stands(h, 2) && open_config(h.signed, owner.public)?.members.len() == 2
 }
 
@@ -449,14 +449,14 @@ test "a change the config format refuses leaves the network as it was" {
     assert (try h.set_rules([bad], owner, 0)) is .Err(_)
     assert h.rules.is_empty() && h.revision == before.revision && h.signed == before.signed && h.hash == before.hash
     // Two applicants that clash, put there by an older version or by hand.
-    let a = Applicant { key: numbered_key(200806), addr: numbered_key(200806).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
-    let b = Applicant { key: numbered_key(366524), addr: numbered_key(366524).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
+    let a = Applicant { key: numbered_key(7536961), addr: numbered_key(7536961).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
+    let b = Applicant { key: numbered_key(7661482), addr: numbered_key(7661482).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
     h.applicants.push(move a)
     h.applicants.push(move b)
-    h.authorize(numbered_key(200806).addr(), 0, owner, 0)?
+    h.authorize(numbered_key(7536961).addr(), 0, owner, 0)?
     let kept = h.clone()
-    assert (try h.authorize(numbered_key(366524).addr(), 0, owner, 0)) is .Err(_)
-    assert !h.is_member(numbered_key(366524))
+    assert (try h.authorize(numbered_key(7661482).addr(), 0, owner, 0)) is .Err(_)
+    assert !h.is_member(numbered_key(7661482))
     assert h.revision == kept.revision && h.signed == kept.signed && h.hash == kept.hash
     h.set_member(numbered_key(1).addr(), true, "one", owner, 0)?
     assert open_config(h.signed, owner.public)?.members.len() == 2

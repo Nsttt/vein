@@ -12,8 +12,8 @@ pub struct Link {
 
 /// Whether `name` is one this program gives out.
 priv fn is_link_name(name: str) -> bool {
-    if name.len() < 4 || name.len() > 8 || !name.starts_with("vein") || (name.len() > 4 && name.byte(3) == '0') { return false }
-    for i in 3..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
+    if name.len() < 5 || name.len() > 9 || !name.starts_with("vein") || (name.len() > 5 && name.byte(4) == '0') { return false }
+    for i in 4..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
     true
 }
 

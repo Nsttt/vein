@@ -308,7 +308,7 @@ pub fn echo_frame(mac: vein.Mac, to: vein.Mac, ip: u32, target: u32, kind: u8, i
     f.push_byte(0)
     f.push_u16_be(0)
     f.push_u32_be(id)
-    let word: view str = "hello from vein, over a simulated internet. 0123456789"
+    let word: view str = "hello from vein, over a simulated internet. 0123456789ab"
     f.push_str(word)
     let out = std.bytes.Bytes.into_vec(move f)
     let head = checksum(out.view_of()[14..34])

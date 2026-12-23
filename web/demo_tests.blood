@@ -6,7 +6,7 @@ test "ping frames have the right shape and checksums" {
     let b = vein.Mac { b: [2, 0, 0, 0, 0, 2] }
     let f = echo_frame(a, b, 0x0a4d_0001, 0x0a4d_0002, 8, 7)
     assert f.len() == 98
-    assert std.bytes.load_u16_be(f, 24) == 0x260d && std.bytes.load_u16_be(f, 36) == 0xecf2
+    assert std.bytes.load_u16_be(f, 24) == 0x260d && std.bytes.load_u16_be(f, 36) == 0x0ffc
 }
 
 fn demo_of(nats: [vein.sim.Nat]) -> Demo {
