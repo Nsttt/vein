@@ -229,7 +229,7 @@ async function refresh() {
     let list = null, found = null;
     if (net) {
       // A thousand members make a long answer, so ask only when something is new, or it has been a while.
-      const old = members.get(id), mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers}`;
+      const old = members.get(id), mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers} ${net.changes}`;
       if (!old || old.mark !== mark || older(old.at, old.list.length > 200 ? 10000 : 4000)) {
         const now = await ask("GET", `/controller/network/${id}/member`);
         list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
@@ -1046,7 +1046,7 @@ function deletePart(n) {
           await ask("DELETE", `/controller/network/${n.id}`);
           await go("#hosted");
         }, `${nameOf(n)} is deleted.`, [sure], "title"),
-          h("p", {}, "Nobody can be let into it or put out of it any more, and it does not come back. Members keep the last settings they got until they leave."),
+          h("p", {}, "Nobody can be let into it or put out of it any more, and it does not come back. Members lose it at once. One that is off now loses it when it comes back, if this controller still answers it then."),
           h("div", { class: "fields" }, field(id, sure, `${byName ? "Name" : "ID"} of the network to delete`, { hint: ["Type ", h("strong", {}, labelOf(n)), " to go on."] })),
           h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Deleting…" : "Delete it for good"), button("Cancel", stop, { id: `${id}-no` })))));
 }

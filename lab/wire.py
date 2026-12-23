@@ -47,6 +47,11 @@ def find(where, secrets):
     for s in secrets:
         needle = secret_bytes(s)
         print(sum(b.count(needle) for b in blocks), s)
+        # What stands around it says where it comes from.
+        for b in blocks if where.isdigit() else []:
+            at = b.find(needle)
+            if at >= 0:
+                print(f"{s} at {at} of {len(b)}: {bytes(b[max(0, at - 48):at + 80])!r}", file=sys.stderr)
 
 
 def datagrams(path):

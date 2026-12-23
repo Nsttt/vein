@@ -269,7 +269,7 @@ async function main() {
   await check("a node that stops and comes back is noticed", async () => {
     await stop(node);
     const r = await admin.get("/api/status");
-    assert(r.status === 503 && r.json.error === "the node does not answer");
+    assert(r.status === 503 && r.json.error === `the node at 127.0.0.1:${nodePort} does not answer`);
     assert.equal((await admin.get("/console/session")).json.node, false);
     // Whoever takes the place of the node and never answers costs a moment.
     const held = [];
@@ -318,7 +318,7 @@ async function main() {
       ["a node from before proofs", () => http(401, '{"error":"send the token from authtoken.secret"}'), "older than this console"],
       ["one that says yes to everything", () => http(200, "{}"), "does not know the token of the console"],
       ["one that speaks no HTTP", () => "hello\r\n\r\n", "cannot prove that it is the node"],
-      ["one that hangs up", () => "", "the node does not answer"],
+      ["one that hangs up", () => "", "does not answer"],
       ["one that never stops", () => http(200, "x".repeat(2_000_000)), "cannot prove that it is the node"],
       ["one that complains", () => http(503, '{"error":"busy\\u001b[2J <b>"}'), "It said 503: busy?[2J <b>"],
     ]) {

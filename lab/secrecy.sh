@@ -33,7 +33,11 @@ MARK="the-marker-$RANDOM$RANDOM$RANDOM"
 mac() { echo "mac:$(in_ns "$1" cat /sys/class/net/vein0/address)"; }
 A=("text:$MARK" "ip:10.77.0.1,10.77.0.2" "ip:10.77.0.2,10.77.0.1" "ip6:$(v6_of alice)" "ip6:$(v6_of bob)" "$(mac alice)" "$(mac bob)")
 C=("text:$MARK" "ip:10.77.0.3,10.77.0.4" "ip:10.77.0.4,10.77.0.3" "ip6:$(v6_of carol)" "ip6:$(v6_of dave)" "$(mac carol)" "$(mac dave)")
-NAMES=("text:alice" "text:carol" "text:10.77.0.")
+# A word of five letters turns up by accident in what is encrypted. These do not.
+TITLE_A="alice-$RANDOM$RANDOM$RANDOM$RANDOM" TITLE_C="carol-$RANDOM$RANDOM$RANDOM$RANDOM"
+vein_in ctl net name lab "$(address_of alice)" "$TITLE_A" >/dev/null; vein_in ctl net name lab "$(address_of carol)" "$TITLE_C" >/dev/null
+check "both names are known to the other members" wait_for 10 sh -c "ip netns exec $(ns dave) '$VEIN' --dir '$STATE/dave' --json peers | grep -q '$TITLE_C'"
+NAMES=("text:$TITLE_A" "text:$TITLE_C" "text:10.77.0.")
 
 yes "$MARK" | head -c 200000 >"$STATE/file"
 at_heart() { in_ns heart cat /sys/class/net/eth0/statistics/rx_bytes; }
@@ -65,9 +69,9 @@ wait_for 3 listening dave 7001
 background flood carol bash -c "yes $MARK | socat -u - TCP:10.77.0.4:7001"
 sleep 0.5
 R0=$(at_heart)
-for i in 1 2 3 4 5; do absent "$PID_heart" "${C[@]}" "${NAMES[@]}" >>"$STATE/memory" || echo "found in look $i" >>"$STATE/memory"; done
-check "dave's process has the marker in its memory" present "$PID_dave" "text:$MARK" "ip:10.77.0.3,10.77.0.4" "$(mac dave)"
-check "the heart's never did, in 5 looks while it relayed $((($(at_heart) - R0) / 1000000)) MB" [ ! -s "$STATE/memory" ]
+for i in 1 2 3 4 5; do absent "$PID_heart" "${C[@]}" "${NAMES[@]}" >>"$STATE/memory" 2>&1 || echo "that was look $i: a count and a word is a find, anything else is the search that failed" >>"$STATE/memory"; done
+check "dave's process has the marker and the names in its memory" present "$PID_dave" "text:$MARK" "text:$TITLE_A" "text:$TITLE_C" "ip:10.77.0.3,10.77.0.4" "$(mac dave)"
+check "the heart's never did, in 5 looks while it relayed $((($(at_heart) - R0) / 1000000)) MB" sh -c "cat '$STATE/memory'; [ ! -s '$STATE/memory' ]"
 # Closing the far end stops the sender as well. The relay must be idle before the next part counts lost pings.
 kill "$SINK"
 quiet() { local a; a=$(at_heart); sleep 0.3; [ $(($(at_heart) - a)) -lt 20000 ]; }
@@ -91,7 +95,7 @@ pester() { # STRANGER ADDRESS RECORDING VICTIM TARGET...
   stop_sniffing "$who"
   local sent; sent=$(in_capture "$who" "udp and src host $at")
   check "$sent packets left, and $victim refused $(($(refused "$victim") - before))" [ "$sent" -gt 1000 -a "$(refused "$victim")" -gt "$before" ]
-  check "not one packet came back" [ "$(in_capture "$who" "ip dst host $at")" = 0 ]
+  check "not one packet came back" sh -c "tcpdump -nr '$STATE/$who.pcap' 'ip dst host $at' 2>/dev/null | cut -c1-150; [ $(in_capture "$who" "ip dst host $at") = 0 ]"
 }
 pester mallory 198.51.100.66 internet heart 198.51.100.{1,2,11,12}:9797
 pester eve 192.168.11.66 athome alice 192.168.11.2:9797

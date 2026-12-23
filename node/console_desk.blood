@@ -465,7 +465,7 @@ pub fn Front.unproven(mut f: Front, errand: Errand, why: str) -> ConsoleReply {
 pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> ConsoleReply {
     if answer is .Some(_) { f.stranger = "" }
     if errand is .Whoami { user, role, more } { return who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
-    let .Some(a) = answer else { return sorry(503, "the node does not answer") }
+    let .Some(a) = answer else { return sorry(503, "the node at ${f.conf.node.host}:${f.conf.node.port} does not answer") }
     if a.0 == 401 {
         // It would tell the page that the login is over.
         f.note("the node does not take the token in ${f.token_from}")

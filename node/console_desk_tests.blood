@@ -166,7 +166,7 @@ test "the page hears about the node, and never a 401 that is not about its login
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
         defer std.r#test.TempDir.close(move t)?
         let f = set_up(t.join("c")?, "{}")?
-        assert said(f.told(.Api, .None)) == "503 {\"error\":\"the node does not answer\"}"
+        assert said(f.told(.Api, .None)) == "503 {\"error\":\"the node at 127.0.0.1:9797 does not answer\"}"
         assert said(f.told(.Api, .Some((404, "{\"error\":\"no\"}")))) == "404 {\"error\":\"no\"}"
         assert f.told(.Api, .Some((401, "{}"))).status == 502 && f.told(.Api, .Some((0, ""))).status == 502 && f.told(.Api, .Some((999, ""))).status == 502 && f.told(.Api, .Some((101, ""))).status == 502
         for (answer, up) in [(Option<(u16, str)>.None, false), (.Some((401, "")), false), (.Some((200, "{}")), true)] {
