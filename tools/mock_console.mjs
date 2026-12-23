@@ -57,7 +57,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   for (let i = 0; i < 2; i++) addMember(state, office, { creationTime: now - (i + 1) * 4 * minute, on: true });
   const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
   away.ip = office.range.at + 900;
-  addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
+  if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
   return state;
 }

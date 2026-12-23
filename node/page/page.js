@@ -562,11 +562,11 @@ function hostedView() {
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, hostedName()),
       h("p", { class: "soft" }, CONSOLE ? "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out." : "This machine decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
     hosted.length > 10 && h("div", { class: "fields" }, field("find", "find-net", "Find a network", { hint: `${list.length} of ${hosted.length} match.` })),
-    list.length > 0 && table(hostedName(), ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
+    list.length > 0 && h("div", { key: "nets", class: "sized" }, table(hostedName(), ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
       cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500)))),
       cell("Network ID", copied(n.id, "network ID")), cell("Range", code(n.subnet), sharing(n.subnet, n.id).length > 0 && h("p", { class: "clash" }, "Overlaps with another")),
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
-      cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets"),
+      cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, CONSOLE ? "No networks yet" : "You run no network yet"),
       h("p", {}, mayChange() ? "Make one below. It gets an ID that you send to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
     mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
@@ -588,7 +588,7 @@ function howIs(m) {
   if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
-  if (m.expected) return { kind: "off", word: "Expected", more: "has not come yet", at, rank: 0 };
+  if (m.expected) return { kind: "off", word: "Not here yet", more: "", at, rank: 0 };
   return { kind: "off", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
 }
 
@@ -678,7 +678,7 @@ function memberRows(n, m) {
         m.description && h("p", { class: "note soft" }, clean(m.description, 500))),
       h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address)),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
-      h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, " ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
+      h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
       h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
       h("td", { role: "cell", class: "act" }, h("button", { key: "more", id: more, type: "button", class: "small", "aria-expanded": shown ? "true" : "false", "aria-label": `More about ${who}`, onclick: toggle }, shown ? "Less" : "More")));
   };
@@ -828,7 +828,7 @@ function aboutPart(n) {
     }, "Saved.", [title, about, mtu]),
       h("div", { class: "fields" }, field(id, title, "Name of the network", { saved: n.name, hint: "Members see it." }),
         modern() && field(id, about, "Description", { saved: n.description, wide: true, hint: "Only people who control the network see it." }),
-        modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "Bytes in a packet, 1280 to 9000." })),
+        modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "1280 to 9000 bytes." })),
       submit(id, "Save", "Saving…", drafts.has(title) || drafts.has(about) || drafts.has(mtu))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
@@ -1098,7 +1098,7 @@ const suggestion = () => {
 /** A new password, which can be shown, because somebody may have to pass it on. */
 function newPassword(form, id, label, hint) {
   const seen = open.has(`${id}-seen`);
-  return h("div", { key: id, class: "stack" }, field(form, id, label, { secret: !seen, mono: seen, fill: "new-password", hint }),
+  return h("div", { key: id, class: "stack secret" }, field(form, id, label, { secret: !seen, mono: seen, fill: "new-password", hint }),
     h("div", { class: "row" }, h("div", { class: "tick" }, h("input", { type: "checkbox", id: `${id}-seen`, checked: seen, onchange: e => { if (e.target.checked) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); } }), h("label", { for: `${id}-seen` }, "Show it")),
       button("Suggest one", () => { drafts.set(id, suggestion()); open.add(`${id}-seen`); draw(); }, { id: `${id}-make`, class: "small" })));
 }

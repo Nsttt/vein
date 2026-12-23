@@ -1,5 +1,6 @@
 // Clicks through the control page as a person would, with two real nodes on this machine and a headless Chromium:
 //   node tools/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
+// Then once more as `vein console` serves it, with tools/mock_console.mjs behind it. ONLY=console leaves out the nodes.
 // CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
 // and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
@@ -7,6 +8,7 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSy
 import { tmpdir, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { consoleTests } from "./page_console.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../out/vein"));
 const SHOTS = process.env.SHOTS;
@@ -91,6 +93,7 @@ async function tab(b, url) {
     return r.result.value;
   };
   t.go = url => send("Page.navigate", { url });
+  t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
   t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, async () => (await t.text()).includes(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
   t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await t.text()).includes(what));
@@ -162,6 +165,13 @@ let count = 0;
 async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`); }
 
 async function main() {
+  const b = await browser();
+  if (process.env.ONLY !== "console") await nodeTests(b);
+  await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
+  console.log(`${count} passed`);
+}
+
+async function nodeTests(b) {
   const heart = start("ctl", "--port", "0", "--serve-heart");
   await running("ctl");
   const [address, key] = vein("ctl", "id").trim().split("\n").map(l => l.split(/\s+/)[1]);
@@ -169,7 +179,6 @@ async function main() {
   start("alice", "--port", "0");
   await running("alice");
   const alice = vein("alice", "id").split(/\s+/)[1];
-  const b = await browser();
   const link = dir => vein(dir, "ui", "link").trim();
   const token = readFileSync(join(work, "ctl", "authtoken.secret"), "utf8").trim();
 
@@ -476,7 +485,6 @@ async function main() {
   });
 
   assert.deepEqual([...c.complaints, ...a.complaints], [], "the browser complains about nothing");
-  console.log(`${count} passed`);
 }
 
 let code = 0;
