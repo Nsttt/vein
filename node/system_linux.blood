@@ -1,0 +1,262 @@
+/// Routes and DNS on Linux, through `ip` and `resolvectl`.
+///
+/// A route on the interface goes away with it. A route that keeps a peer's real address outside the tunnel sits on
+/// another interface and would stay, so ours carry a protocol number of their own, and a metric that names the
+/// interface they are for. That is how those of a run that crashed are found.
+namespace veind
+
+/// Not taken in rt_protos. The service's unit removes routes by it too.
+priv const LINUX_OUR_PROTO: str = "118"
+/// Above what DHCP and NetworkManager use, so that an equal route of the user's wins.
+priv const LINUX_METRIC_BASE: u64 = 5000
+
+/// One line of `ip route`, or one we want there.
+@derive(Eq)
+priv struct LinuxRoute {
+    to: vein.Cidr
+    /// As `ip` writes it: an address, or `inet6` and an address for IPv4 through IPv6. May be empty.
+    via: str
+    /// Empty for a route that refuses.
+    dev: str
+    src: str
+    onlink: bool
+    metric: u64
+    ours: bool
+}
+
+priv const LINUX_V4_MAPPED: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255]
+
+priv fn linux_is_v4(ip: [u8; 16]) -> bool {
+    for i in 0..12u64 { if ip[i] != LINUX_V4_MAPPED[i] { return false } }
+    true
+}
+
+priv fn linux_cidr_v4(c: vein.Cidr) -> bool { c.prefix >= 96 && linux_is_v4(c.ip) }
+
+/// An address the way `ip` writes it.
+priv fn linux_ip(ip: [u8; 16]) -> str {
+    if linux_is_v4(ip) { std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]).text() }
+    else { std.sys.Ipv6Addr.from_octets(ip).text() }
+}
+
+priv fn linux_cidr(c: vein.Cidr) -> str {
+    if linux_cidr_v4(c) { "${linux_ip(c.ip)}/${c.prefix - 96}" } else { "${linux_ip(c.ip)}/${c.prefix}" }
+}
+
+priv fn linux_read_ip(text: str) -> Option<[u8; 16]> {
+    let .Some(e) = endpoint_of(text, 0) else { return .None }
+    .Some(e.ip)
+}
+
+/// `c` without the bits after its prefix. The kernel refuses those.
+priv fn linux_masked(c: vein.Cidr) -> vein.Cidr {
+    let m = c
+    if m.prefix > 128 { m.prefix = 128 }
+    for i in 0..16u64 {
+        let from = i * 8
+        let keep = m.prefix.to_u64().saturating_sub(from)
+        if keep == 0 { m.ip[i] = 0 } else if keep < 8 { m.ip[i] = m.ip[i] & ((0xff00u16 >> keep.to_u16()) & 0xff).to_u8() }
+    }
+    m
+}
+
+priv fn linux_covers(c: vein.Cidr, ip: [u8; 16]) -> bool {
+    linux_cidr_v4(c) == linux_is_v4(ip) && linux_masked(vein.Cidr { ip, prefix: c.prefix }).ip == c.ip
+}
+
+/// What `ip -o route show` printed. Lines that send no packets anywhere are left out, except our own.
+priv fn linux_listed_routes(text: str, v6: bool) -> Vec<LinuxRoute> {
+    let list: Vec<LinuxRoute> = []
+    for line in text.lines() {
+        let words: Vec<str> = []
+        for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        let refuses = words.len() > 1 && words[0] == "unreachable"
+        let at: u64 = if refuses { 1 } else { 0 }
+        if at >= words.len() { continue }
+        let .Some(to) = linux_target(words[at], v6) else { continue }
+        let r = LinuxRoute { to, via: "", dev: "", src: "", onlink: false, metric: 0, ours: false }
+        let usable = true
+        for i in at + 1..words.len() {
+            let next: str = if i + 1 < words.len() { words[i + 1].clone() } else { "" }
+            match words[i] {
+                // Of several next hops the first will do.
+                "via" => {
+                    if r.via.is_empty() {
+                        r.via = if next == "inet6" && i + 2 < words.len() { "inet6 ${words[i + 2]}" } else { move next }
+                    }
+                }
+                "dev" => { if r.dev.is_empty() { r.dev = move next } }
+                "src" => { r.src = move next }
+                "metric" => { r.metric = std.num.parse_u64(next) ?? 0 }
+                "proto" => { r.ours = next == LINUX_OUR_PROTO }
+                "onlink" => { r.onlink = true }
+                // Only for some sources, or through an interface without a cable.
+                "from" | "dead" => { usable = false }
+                _ => {}
+            }
+        }
+        if refuses { if !r.ours { continue }; r.dev = "" }
+        if usable { list.push(move r) }
+    }
+    list
+}
+
+priv fn linux_target(word: str, v6: bool) -> Option<vein.Cidr> {
+    if word == "default" { return .Some(if v6 { vein.Cidr { ip: [0; 16], prefix: 0 } } else { vein.Cidr { ip: vein.Endpoint.v4(0, 0, 0, 0, 0).ip, prefix: 96 } }) }
+    let slash = word.find("/") ?? word.len()
+    let ip = linux_read_ip(word[..slash])?
+    let full: u64 = if v6 { 128 } else { 32 }
+    let prefix = if slash < word.len() { std.num.parse_u64(word[slash + 1..]) ?? 999 } else { full }
+    if prefix > full || linux_is_v4(ip) == v6 { return .None }
+    .Some(vein.Cidr { ip, prefix: (if v6 { prefix } else { prefix + 96 }).to_u8() })
+}
+
+/// The arguments that add or remove `r`.
+priv fn linux_route_words(verb: str, r: LinuxRoute) -> str {
+    let s = "${if linux_cidr_v4(r.to) { "-4" } else { "-6" }} route $verb ${if r.dev.is_empty() { "unreachable " } else { "" }}${linux_cidr(r.to)}"
+    if !r.via.is_empty() { s.push(" via ${r.via}") }
+    if !r.dev.is_empty() { s.push(" dev ${r.dev}") }
+    if !r.src.is_empty() { s.push(" src ${r.src}") }
+    if r.onlink { s.push(" onlink") }
+    s.push(" proto $LINUX_OUR_PROTO metric ${r.metric}")
+    s
+}
+
+/// The routes of `c` that go into interface `dev`.
+priv fn linux_tunnel_routes(c: LinkConfig, dev: str, metric: u64) -> Vec<LinuxRoute> {
+    let list: Vec<LinuxRoute> = []
+    for r in c.routes {
+        // We are the way there ourselves.
+        if r.via is .Some(v) && (v == c.v6 || (linux_is_v4(v) && linux_own_v4(c, v))) { continue }
+        let to = linux_masked(r.target)
+        let via = match r.via {
+            .Some(v) => if linux_cidr_v4(to) && !linux_is_v4(v) { "inet6 ${linux_ip(v)}" } else { linux_ip(v) }
+            .None => ""
+        }
+        for half in linux_halves(to) {
+            let s = LinuxRoute { to: half, via: via.clone(), dev: dev.clone(), src: "", onlink: false, metric, ours: true }
+            if !list.contains(s) { list.push(move s) }
+        }
+    }
+    list
+}
+
+priv fn linux_own_v4(c: LinkConfig, ip: [u8; 16]) -> bool {
+    let .Some(a) = c.v4 else { return false }
+    std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]).bits() == a.0
+}
+
+/// A default route as two halves, which win over the user's own one without touching it.
+priv fn linux_halves(to: vein.Cidr) -> Vec<vein.Cidr> {
+    let v4 = linux_cidr_v4(to)
+    if to.prefix != (if v4 { 96 } else { 0 }) { return [to] }
+    let low = vein.Cidr { ip: to.ip, prefix: to.prefix + 1 }
+    let high = low
+    if v4 { high.ip[12] = 128 } else { high.ip[0] = 128 }
+    [low, high]
+}
+
+/// Whether packets to `ip` can leave the machine by a route at all.
+priv fn linux_routable(ip: [u8; 16]) -> bool {
+    if linux_is_v4(ip) { return !(ip[12] == 0 || ip[12] == 127 || ip[12] >= 224 || (ip[12] == 169 && ip[13] == 254)) }
+    if ip[0] == 0 || ip[0] == 255 { return false }
+    !(ip[0] == 0xfe && ip[1] & 0xc0 == 0x80)
+}
+
+/// Host routes that keep the tunnel's own packets out of `tunnel`: each goes where `have` sent that address before.
+priv fn linux_outer_routes(underlay: Vec<vein.Endpoint>, tunnel: Vec<LinuxRoute>, have: Vec<LinuxRoute>, metric: u64) -> Vec<LinuxRoute> {
+    let list: Vec<LinuxRoute> = []
+    for e in underlay {
+        if !linux_routable(e.ip) || list.any({ r => r.to.ip == e.ip }) { continue }
+        let best: Option<u64> = .None
+        for i in 0..have.len() {
+            // A tunnel must not run through another one of ours.
+            if have[i].ours || have[i].dev.starts_with("vein") || !linux_covers(have[i].to, e.ip) { continue }
+            if best is .Some(b) && (have[b].to.prefix > have[i].to.prefix
+                || (have[b].to.prefix == have[i].to.prefix && have[b].metric <= have[i].metric)) { continue }
+            best = .Some(i)
+        }
+        let taken = false
+        for t in tunnel { if linux_covers(t.to, e.ip) && (best is .None || (best is .Some(b) && have[b].to.prefix <= t.to.prefix)) { taken = true } }
+        if !taken { continue }
+        let r = LinuxRoute { to: vein.Cidr { ip: e.ip, prefix: 128 }, via: "", dev: "", src: "", onlink: false, metric, ours: true }
+        // With no way there it is refused, or it would go round through the tunnel for ever.
+        if best is .Some(b) {
+            r.via = have[b].via.clone()
+            r.dev = have[b].dev.clone()
+            r.src = have[b].src.clone()
+            r.onlink = have[b].onlink
+        }
+        list.push(move r)
+    }
+    list
+}
+
+/// The number and the whole line of each interface in `ip -o link show`.
+priv fn linux_listed_links(text: str) -> Vec<(u64, str)> {
+    let list: Vec<(u64, str)> = []
+    for line in text.lines() {
+        let colon = line.find(":") ?? 0
+        let number = std.num.parse_u64(line[..colon]) ?? 0
+        if number != 0 { list.push((number, line.clone())) }
+    }
+    list
+}
+
+priv fn linux_routes() -> Vec<LinuxRoute> needs { std.sys.Process } fails { TapError } {
+    let list = linux_listed_routes(ip("-4 -o route show table main")?, false)
+    list.append_move(linux_listed_routes(ip("-6 -o route show table main")?, true))
+    list
+}
+
+/// Makes our routes for interface `dev` the ones `c` asks for. `metric` is its own, and `links` are all interfaces.
+priv fn linux_set_routes(c: LinkConfig, dev: str, metric: u64, links: Vec<(u64, str)>) needs { std.sys.Process } fails { TapError } {
+    let have = linux_routes()?
+    let tunnel = linux_tunnel_routes(c, dev, metric)
+    let outer = linux_outer_routes(c.underlay, tunnel, have, metric)
+    // These first, and nothing without them: the tunnel would swallow its own packets.
+    for r in outer { if !have.contains(r) { let _ = ip(linux_route_words("replace", r))? } }
+    let failed: Option<TapError> = .None
+    for r in tunnel {
+        if have.contains(r) { continue }
+        // One bad route must not cost the others.
+        if (try ip(linux_route_words("replace", r))) is .Err(e) { failed = .Some(e) }
+    }
+    for pass in 0..2u64 {
+        for r in have {
+            // Out of the tunnel first, then what kept packets out of it.
+            if !r.ours || (r.dev == dev) != (pass == 0) { continue }
+            let stale = if r.metric == metric { !tunnel.any({ w => w.to == r.to }) && !outer.any({ w => w.to == r.to }) }
+                else { !links.any({ l => l.0 + LINUX_METRIC_BASE == r.metric }) }
+            if stale { let _ = try ip(linux_route_words("del", r)) }
+        }
+    }
+    if move failed is .Some(e) { fail e }
+}
+
+/// Removes the routes with `metric` that did not go away with the interface.
+priv fn linux_drop_routes(metric: u64) needs { std.sys.Process } {
+    let left: Vec<LinuxRoute> = linux_routes() ?? []
+    for r in left { if r.ours && r.metric == metric { let _ = try ip(linux_route_words("del", r)) } }
+}
+
+/// Whether `domain` can be given to resolvectl. The root domain would take over every lookup.
+priv fn linux_domain_ok(domain: str) -> bool {
+    let some = false
+    for i in 0..domain.len() {
+        let c = domain.byte(i)
+        let word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        if word { some = true } else if !(c == '-' || c == '_' || c == '.') { return false }
+    }
+    some
+}
+
+/// Has systemd-resolved ask the servers of `want` about its domain, and nothing else. `.None` takes that back.
+priv fn linux_set_dns(dev: str, want: Option<vein.Dns>) needs { std.sys.Process } fails { TapError } {
+    let .Some(d) = want else { let _ = linux_run("resolvectl", "revert $dev")?; return }
+    if !linux_domain_ok(d.domain) { fail TapError.Link { command: "resolvectl domain", reason: "\"${shown(d.domain)}\" is not a domain that a network may answer for" } }
+    // The tilde: use the servers for this domain, but do not add it to short names. Before the servers, which would
+    // be asked about everything while they have no domain.
+    let _ = linux_run("resolvectl", "domain $dev ~${d.domain}")?
+    let _ = linux_run("resolvectl", "dns $dev ${std.text.join([linux_ip(s) for s in d.servers], " ")}")?
+}

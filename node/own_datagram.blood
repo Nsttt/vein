@@ -1,0 +1,26 @@
+/// Keeps the tunnel out of itself.
+namespace veind
+
+priv fn u16_at(b: [u8], at: u64) -> u16 { b[at].to_u16() << 8 | b[at + 1].to_u16() }
+
+/// Whether `frame`, from an interface with address `mac`, holds a datagram this node sent from UDP `port`. That
+/// happens when a route into the network covers a peer's real address. Sealed and sent again it would come back
+/// once more, for ever and as fast as the machine can.
+pub fn own_datagram(frame: [u8], mac: vein.Mac, port: u16) -> bool {
+    if frame.len() < 42 { return false }
+    // Behind a bridge other machines may use the same port, with their own addresses.
+    for i in 0..6u64 { if frame[6 + i] != mac.b[i] { return false } }
+    let kind = u16_at(frame, 12)
+    let udp: u64 = 0
+    if kind == 0x0800 {
+        if frame[23] != 17 || u16_at(frame, 20) & 0x1fff != 0 { return false }
+        udp = 14 + (frame[14] & 15).to_u64() * 4
+    } else if kind == 0x86dd {
+        if frame.len() < 66 { return false }
+        if frame[20] == 17 { udp = 54 }
+        // The first fragment of a datagram that was too long for the interface.
+        else if frame[20] == 44 && frame[54] == 17 && u16_at(frame, 56) & 0xfff8 == 0 { udp = 62 }
+        else { return false }
+    } else { return false }
+    udp + 2 <= frame.len() && u16_at(frame, udp) == port
+}

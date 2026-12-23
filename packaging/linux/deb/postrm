@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+  if command -v deb-systemd-helper >/dev/null; then deb-systemd-helper purge vein.service >/dev/null || true; fi
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl reset-failed vein.service 2>/dev/null || true
+  fi
+fi
+# The identity goes only when the user says so.
+if [ "$1" = purge ]; then rm -rf /var/lib/vein; fi

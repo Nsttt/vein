@@ -1,0 +1,52 @@
+namespace veind
+
+priv const OWN_MAC: vein.Mac = vein.Mac { b: [2, 1, 2, 3, 4, 5] }
+
+/// A frame from `OWN_MAC` with `head` after the Ethernet header.
+priv fn own_frame(kind: u16, head: [u8]) -> Vec<u8> {
+    let f: Vec<u8> = [9, 9, 9, 9, 9, 9, 2, 1, 2, 3, 4, 5, (kind >> 8).to_u8(), (kind & 255).to_u8()]
+    for b in head { f.push(b) }
+    while f.len() < 80 { f.push(0) }
+    f
+}
+
+// UDP from port 9797 (0x2645) to 53, over IPv4 without and with options, and IPv6 whole and as a first fragment.
+priv const OWN_V4: [u8; 24] = [0x45, 0, 0, 40, 0, 1, 0x20, 0, 64, 17, 0, 0, 10, 77, 0, 2, 198, 18, 0, 1, 0x26, 0x45, 0, 53]
+priv const OWN_V4_LONG: [u8; 28] = [0x46, 0, 0, 40, 0, 1, 0, 0, 64, 17, 0, 0, 10, 77, 0, 2, 198, 18, 0, 1, 1, 1, 1, 1, 0x26, 0x45, 0, 53]
+priv const OWN_V6: [u8; 8] = [0x60, 0, 0, 0, 0, 20, 17, 64]
+priv const OWN_V6_PART: [u8; 8] = [0x60, 0, 0, 0, 0, 20, 44, 64]
+
+test "own_datagram knows this node's packets in every shape the kernel makes" {
+    let v4 = own_frame(0x0800, OWN_V4)
+    assert own_datagram(v4, OWN_MAC, 9797)
+    assert own_datagram(own_frame(0x0800, OWN_V4_LONG), OWN_MAC, 9797)
+    let v6 = own_frame(0x86dd, OWN_V6)
+    v6[54] = 0x26; v6[55] = 0x45
+    assert own_datagram(v6, OWN_MAC, 9797)
+    let part = own_frame(0x86dd, OWN_V6_PART)
+    part[54] = 17; part[57] = 1; part[62] = 0x26; part[63] = 0x45
+    assert own_datagram(part, OWN_MAC, 9797)
+}
+
+test "own_datagram leaves all other frames alone" {
+    let v4 = own_frame(0x0800, OWN_V4)
+    assert !own_datagram(v4, OWN_MAC, 9798)
+    assert !own_datagram(v4, vein.Mac { b: [2, 1, 2, 3, 4, 6] }, 9797)
+    assert !own_datagram(own_frame(0x0806, OWN_V4), OWN_MAC, 9797)
+    let tcp = v4.clone()
+    tcp[23] = 6
+    assert !own_datagram(tcp, OWN_MAC, 9797)
+    let later = v4.clone()
+    later[21] = 100
+    assert !own_datagram(later, OWN_MAC, 9797)
+    assert !own_datagram(own_frame(0x86dd, OWN_V6), OWN_MAC, 9797)
+}
+
+test "own_datagram survives a frame cut anywhere" {
+    for f in [own_frame(0x0800, OWN_V4), own_frame(0x86dd, OWN_V6), own_frame(0x86dd, OWN_V6_PART)] {
+        let whole = f.clone()
+        whole[14] = whole[14] | 15
+        for n in 0..=whole.len() { let _ = own_datagram(whole.view_of()[..n], OWN_MAC, 0) }
+    }
+    assert !own_datagram([], OWN_MAC, 0)
+}

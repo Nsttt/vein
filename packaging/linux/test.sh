@@ -1,0 +1,110 @@
+#!/bin/bash
+# Installs, upgrades, reboots, kills and removes what build.sh made, in a container that runs systemd as a machine does.
+#   packaging/linux/test.sh        needs docker and out/linux
+set -u
+here=$(cd "$(dirname "$0")/../.." && pwd)
+box=vein-package-test
+docker build -q -t vein-systemd - >/dev/null <<'END' || exit 1
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv systemd-resolved dbus iproute2 procps && rm -rf /var/lib/apt/lists/* /usr/sbin/policy-rc.d
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
+END
+docker rm -f $box >/dev/null 2>&1
+trap 'docker rm -f $box >/dev/null 2>&1' EXIT
+docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp --name $box vein-systemd >/dev/null || exit 1
+
+passed=0 failed=0
+in_box() { docker exec $box bash -c "$1"; }
+check() { # DESCRIPTION SCRIPT
+  local said
+  if said=$(in_box "$2" 2>&1); then passed=$((passed + 1)); echo "ok    $1"
+  else failed=$((failed + 1)); echo "FAIL  $1"; tail -n 8 <<<"$said" | sed 's/^/      /'; fi
+}
+wait_for() { # SECONDS SCRIPT
+  for ((i = 0; i < $1 * 5; i++)); do in_box "$2" >/dev/null 2>&1 && return; sleep 0.2; done
+  echo "FAIL  gave up waiting for: $2"; failed=$((failed + 1))
+}
+# Everything an install could leave behind: files, and what the kernel and the resolver were told. Cached and logged
+# things change by themselves.
+snapshot() {
+  in_box "find /etc /usr /var/lib /opt -xdev ! -path '/var/lib/dpkg/*' ! -path '/var/lib/systemd/*' ! -path '*/__pycache__*' | sort
+    find /var/lib/systemd/deb-systemd-helper-* 2>/dev/null; ip -o link show | sed 's/ qdisc.*//; s/@if[0-9]*//'
+    ip route show table all; ip -6 route show table all; ip rule; ip -6 rule; resolvectl status --no-pager
+    systemctl list-unit-files --no-pager | grep vein; ls -d /run/systemd/resolve/netif/* 2>/dev/null; dpkg -l | grep -w vein" >"$1"
+}
+before=$(mktemp) after=$(mktemp)
+unchanged() {
+  snapshot "$after"
+  if diff "$before" "$after" >/dev/null; then passed=$((passed + 1)); echo "ok    $1"
+  else failed=$((failed + 1)); echo "FAIL  $1"; diff "$before" "$after" | head -n 20 | sed 's/^/      /'; fi
+}
+
+running='[ "$(systemctl is-active vein)" = active ] && vein status'
+up='ip -4 addr show dev vein0 | grep -q 10.9.0.1/24'
+same='[ "$(vein id)" = "$(cat /root/id)" ]'
+start_network='vein join $(vein net new home 10.9.0.0/24 open) && vein id >/root/id'
+kill_it='p=$(systemctl show vein -p MainPID --value); kill -9 $p; ip route add 203.0.113.9 dev lo proto 118; echo $p >/root/pid'
+back='p=$(systemctl show vein -p MainPID --value); [ $p != 0 ] && [ $p != $(cat /root/pid) ] && '
+
+boot() { wait_for 30 'systemctl is-system-running | grep -qE "running|degraded"'; }
+boot
+arch=$(in_box 'dpkg --print-architecture')
+docker cp -q "$here/out/linux/." $box:/root/pkg || exit 1
+snapshot "$before"
+
+echo "== the .deb"
+check "installs" "dpkg -i /root/pkg/vein_*_$arch.deb"
+wait_for 5 "$running"
+check "runs at once and at boot" "$running && systemctl is-enabled vein"
+check "vein service status agrees" 'vein service status | grep -qi running'
+check "makes a network and joins it" "$start_network"
+wait_for 5 "$up"
+check "nobody else can read the state" '[ "$(stat -c %a /var/lib/vein)" = 700 ]'
+check "killed" "$kill_it"
+wait_for 8 "$back $up"
+check "a killed node comes back, still joined" "$back $up && $same"
+check "and what it left in the route table is gone" '[ -z "$(ip route show proto 118)" ]'
+docker restart -t 20 $box >/dev/null; boot
+wait_for 10 "$up"
+check "still joined after a reboot, as the same node" "$up && $same"
+check "a new version installs" "cd /root && dpkg-deb -R pkg/vein_*_$arch.deb new && sed -i 's/^Version: .*/&.1/' new/DEBIAN/control &&
+  dpkg-deb -b new new.deb && systemctl show vein -p MainPID --value >/root/pid && dpkg -i new.deb"
+wait_for 5 "$back $up"
+check "the upgrade restarted it, still joined" "$back $up && $same"
+check "an upgrade leaves a service the user turned off alone" "systemctl disable --now vein && dpkg -i /root/new.deb &&
+  ! systemctl is-active vein && ! systemctl is-enabled vein"
+in_box 'systemctl enable --now vein' >/dev/null 2>&1
+check "removes" 'dpkg -r vein && ! systemctl is-active vein && ! ip link show vein0 && ! [ -e /usr/bin/vein ]'
+check "the identity stays" '[ -s /var/lib/vein/identity ]'
+check "installs again as the same node" "dpkg -i /root/new.deb && sleep 1 && $same && systemctl is-enabled vein"
+wait_for 5 "$up"
+check "purges" 'dpkg -P vein && ! [ -e /var/lib/vein ]'
+unchanged "nothing is left behind"
+
+echo "== install.sh"
+sh_in="cd /root/vein-*-linux-$arch && ./install.sh"
+check "installs" "tar -C /root -xzf /root/pkg/vein-*-linux-$arch.tar.gz && $sh_in"
+check "runs at once and at boot" "$running && systemctl is-enabled vein"
+check "makes a network and joins it" "$start_network"
+check "killed" "$kill_it"
+wait_for 8 "$back $up"
+check "a killed node comes back, still joined" "$back $up && $same"
+docker restart -t 20 $box >/dev/null; boot
+wait_for 10 "$up"
+check "still joined after a reboot, as the same node" "$up && $same"
+check "installing again restarts it, still joined" "systemctl show vein -p MainPID --value >/root/pid && $sh_in && sleep 1 && $back $up && $same"
+check "stops and starts" 'vein service stop && ! systemctl is-active vein && vein service start && systemctl is-active vein'
+check "the package takes over from it" "dpkg -i /root/pkg/vein_*_$arch.deb && sleep 1 && $same && [ ! -e /etc/systemd/system/vein.service ] &&
+  systemctl show vein -p ExecStart | grep -q /usr/bin/vein"
+check "install.sh does not touch a package" "! ($sh_in uninstall)"
+check "back to install.sh, as the same node" "dpkg -r vein && rm -f /usr/local/bin/vein && $sh_in && $same"
+check "uninstalls" "$sh_in uninstall && ! systemctl is-active vein && ! ip link show vein0 && ! [ -e /usr/local/bin/vein ]"
+check "the identity stays" '[ -s /var/lib/vein/identity ]'
+check "purges" "$sh_in purge && ! [ -e /var/lib/vein ]"
+in_box 'dpkg -P vein' >/dev/null 2>&1
+unchanged "nothing is left behind"
+
+rm -f "$before" "$after"
+echo "$passed passed, $failed failed"
+[ $failed = 0 ]

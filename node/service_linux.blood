@@ -1,8 +1,196 @@
 /// Vein as a service of systemd.
 namespace veind
 
-priv fn linux_service_install(_exe: str, _dir: str) fails { ServiceError } { fail .Unsupported }
-priv fn linux_service_uninstall() fails { ServiceError } { fail .Unsupported }
-priv fn linux_service_start() fails { ServiceError } { fail .Unsupported }
-priv fn linux_service_stop() fails { ServiceError } { fail .Unsupported }
-priv fn linux_service_state() -> ServiceState fails { ServiceError } { fail .Unsupported }
+priv const LINUX_UNIT_FILE: str = "/etc/systemd/system/vein.service"
+/// Where the .deb and .rpm of a distribution put it.
+priv const LINUX_PACKAGED_UNIT: str = "/usr/lib/systemd/system/vein.service"
+priv const LINUX_UNIT_MARK: str = "# Written by vein service install."
+
+/// The unit, with places for the program, the state directory, and how systemd grants the latter.
+/// packaging/linux/build.sh reads it from here too.
+priv const LINUX_UNIT: str = """
+[Unit]
+Description=Vein virtual Ethernet switch
+Wants=network-online.target
+After=network-online.target systemd-resolved.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart="@EXE@" --dir "@DIR@" up
+# A node that was killed leaves the host routes to its peers behind.
+ExecStopPost=-ip -4 route flush proto 118
+ExecStopPost=-ip -6 route flush proto 118
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+@STATE@
+UMask=0077
+
+# It makes interfaces, addresses and routes, and serves UDP. It needs nothing else.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ReadWritePaths=-/proc/sys/net
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+/// The unit that runs `exe` with its state in `dir`.
+priv fn linux_unit_text(exe: str, dir: str) -> str {
+    // Given as StateDirectory, systemd makes it. Any other has to exist when the service starts.
+    let name = dir.replace("/var/lib/", "")
+    let state = if dir == "/var/lib/$name" && !name.contains("/") { "StateDirectory=$name\nStateDirectoryMode=0700" }
+        else { "ReadWritePaths=\"$dir\"" }
+    "$LINUX_UNIT_MARK\n${LINUX_UNIT.replace("@EXE@", exe).replace("@DIR@", dir).replace("@STATE@", state)}"
+}
+
+/// Whether a unit file can name `path`: absolute, and nothing systemd gives a meaning to.
+priv fn linux_path_ok(path: str) -> bool {
+    if !path.starts_with("/") { return false }
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if c < ' ' || c == 127 || c == '"' || c == '\\' || c == '%' || c == '$' || c == '@' { return false }
+    }
+    true
+}
+
+/// Runs systemctl and returns what it printed.
+priv fn systemctl(step: str, args: str) -> str needs { Native } fails { ServiceError } {
+    let cmd = std.sys.command("systemctl")
+    for a in args.split(" ") { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 60 * vein.SECOND)
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        e => fail ServiceError.Failed { step: step.clone(), reason: "systemctl: ${e.kind.message()}" }
+    }
+    if out.status != std.sys.Exit.Code(0) {
+        let said = out.stderr.trim()
+        fail ServiceError.Failed { step: step.clone(), reason: if said.is_empty() { "systemctl $args: exit status ${out.status}" } else { said } }
+    }
+    out.stdout
+}
+
+priv fn linux_exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// Fails unless systemd runs this machine.
+priv fn linux_need_systemd() needs { Native } fails { ServiceError } {
+    // Its own test, sd_booted(3).
+    if !linux_exists("/run/systemd/system") { fail .Unsupported }
+}
+
+/// The same, for root only.
+priv fn linux_need_root() needs { Native } fails { ServiceError } {
+    linux_need_systemd()?
+    if std.os.current_euid() != .Some(0) { fail .Denied }
+}
+
+/// Whether the unit file is one we wrote. False when there is none.
+priv fn linux_own_unit() -> bool needs { Native } {
+    let text: str = std.sys.Fs.read_text(LINUX_UNIT_FILE) ?? ""
+    text.starts_with(LINUX_UNIT_MARK)
+}
+
+priv fn linux_service_install(exe: str, dir: str) needs { Native } fails { ServiceError } {
+    linux_need_root()?
+    let step = "install the service"
+    for p in [exe.clone(), dir.clone()] {
+        if !linux_path_ok(p) { fail ServiceError.Failed { step, reason: "systemd needs a full path without quotes, \\, %, $$ or @, not ${shown(p)}" } }
+    }
+    if exe.starts_with("/tmp/") || exe.starts_with("/var/tmp/") {
+        fail ServiceError.Failed { step, reason: "$exe will not last: put it in /usr/local/bin first" }
+    }
+    if linux_exists(LINUX_UNIT_FILE) && !linux_own_unit() { fail ServiceError.Failed { step, reason: "$LINUX_UNIT_FILE is there and is not ours: move it away first" } }
+    // A package brings its own unit, for its own program.
+    if !(linux_exists(LINUX_PACKAGED_UNIT) && exe == "/usr/bin/vein" && dir == "/var/lib/vein") {
+        try {
+            open_dir(dir)?
+            std.os.save_atomic(LINUX_UNIT_FILE, linux_unit_text(exe, dir))?
+            let fd = std.os.open(LINUX_UNIT_FILE, std.os.O_RDONLY, 0)?
+            defer std.os.close_quiet(move fd)
+            std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 420)?
+        } catch {
+            StateError { message } => fail ServiceError.Failed { step, reason: message }
+            std.os.Errno { code } => fail ServiceError.Failed { step, reason: "$LINUX_UNIT_FILE: ${(std.os.Errno { code }).message()}" }
+        }
+    } else if linux_own_unit() { linux_remove_unit(step)? }
+    let _ = systemctl(step, "daemon-reload")?
+    let _ = systemctl(step, "enable --quiet vein.service")?
+    // Not start: a new version of the program, or another directory, must take over from the old.
+    let _ = systemctl(step, "restart vein.service")?
+    linux_expect_running()?
+}
+
+/// A program that stops at once has still been started, as systemd sees it.
+priv fn linux_expect_running() needs { Native } fails { ServiceError } {
+    std.sys.Clock.sleep(std.time.millis(500))
+    if linux_service_state()? != .Running {
+        fail ServiceError.Failed { step: "keep the service running", reason: "it stops again: journalctl -u vein says why" }
+    }
+}
+
+priv fn linux_remove_unit(step: str) needs { Native } fails { ServiceError } {
+    try { std.sys.Fs.remove(LINUX_UNIT_FILE)? } catch {
+        e => fail ServiceError.Failed { step: step.clone(), reason: "$LINUX_UNIT_FILE: ${e.kind}" }
+    }
+}
+
+priv fn linux_service_uninstall() needs { Native } fails { ServiceError } {
+    linux_need_root()?
+    if linux_service_state()? is .Missing { return }
+    let step = "remove the service"
+    let _ = systemctl(step, "disable --quiet --now vein.service")?
+    if linux_own_unit() { linux_remove_unit(step)? }
+    let _ = systemctl(step, "daemon-reload")?
+    // Only there if it failed before.
+    let _ = try systemctl(step, "reset-failed vein.service")
+}
+
+priv fn linux_need_installed(step: str) needs { Native } fails { ServiceError } {
+    linux_need_root()?
+    if linux_service_state()? is .Missing { fail ServiceError.Failed { step: step.clone(), reason: "it is not installed: vein service install" } }
+}
+
+priv fn linux_service_start() needs { Native } fails { ServiceError } {
+    let step = "start the service"
+    linux_need_installed(step)?
+    let _ = systemctl(step, "start vein.service")?
+    linux_expect_running()?
+}
+
+priv fn linux_service_stop() needs { Native } fails { ServiceError } {
+    let step = "stop the service"
+    linux_need_installed(step)?
+    let _ = systemctl(step, "stop vein.service")?
+}
+
+priv fn linux_service_state() -> ServiceState needs { Native } fails { ServiceError } {
+    linux_need_systemd()?
+    linux_unit_state(systemctl("ask about the service", "show vein.service --property=LoadState,ActiveState")?)
+}
+
+/// Reads what `systemctl show` printed. One that waits to be started again counts as stopped.
+priv fn linux_unit_state(text: str) -> ServiceState {
+    let lines = text.lines()
+    if lines.contains("LoadState=not-found") { return .Missing }
+    if lines.contains("ActiveState=active") { .Running } else { .Stopped }
+}
