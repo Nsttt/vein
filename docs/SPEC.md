@@ -571,6 +571,9 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   the controller opens, and everything else is closed to it.
 - `gate.blood` is the second listener of the local API, for `apiListen` in `vein.conf`. It checks the address of the other side
   before it reads anything, and tries again every 5 seconds while it cannot listen.
+- `proof.blood` is how a node shows that it knows a token without a word about it: `GET /proof`. `console_link.blood` is the
+  console's side: it finds the node, by name if it has to, and believes a proof for one second. The token goes out in a
+  second connection after that. The file says what the proof cannot stop.
 - `page.blood` serves the control page, which is written in `node/page/`. `tools/page.sh` puts those files into
   `page_files.blood`, and `tools/test.sh` checks that they are the same. `vein ui` (`browser.blood`) opens the page with the
   token behind the `#` of the address, where no request carries it. The page moves it to `sessionStorage`, takes it out of

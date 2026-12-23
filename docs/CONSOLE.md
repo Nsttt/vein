@@ -18,13 +18,25 @@ docker compose -f packaging/container/compose.yaml up -d
 docker compose -f packaging/container/compose.yaml logs console
 ```
 
-The log has the password of the user `admin`. Open `http://localhost:9798`. Commands go to the node in the container:
+The log has the password of the user `admin`. Open `http://localhost:9798` or `http://127.0.0.1:9798`. Commands go to the
+node in the container:
 
 ```sh
 docker compose -f packaging/container/compose.yaml exec node vein artery init 203.0.113.7:9797
 ```
 
 The volume `node` holds the identity of the controller. Without it the networks cannot be changed any more, so keep a copy.
+
+These variables may be in the environment or in a file `.env` beside `compose.yaml`: `VEIN_PORT` and `VEIN_CONSOLE_PORT` for
+other ports of this machine, and `VEIN_CONSOLE_HOSTS=vein.example.com,nas` for other names that people type to get here. The
+last one, like the other `VEIN_` variables of the console below, only goes into the first `console.conf`. Later the file counts,
+which is in the volume `console`. To put one of your own there:
+
+```sh
+docker compose -f packaging/container/compose.yaml run --rm -T --entrypoint sh console \
+  -c 'cat >/var/lib/vein-console/console.conf' <console.conf
+docker compose -f packaging/container/compose.yaml restart console
+```
 
 **For a node that runs outside of the container,** start the console alone. On Linux:
 
@@ -39,7 +51,15 @@ docker run -d --name vein-console --network host --user vein-console -e CREDENTI
 sudo install -m 400 -o 9798 /var/lib/vein/controllertoken.secret /etc/vein-console-token
 ```
 
-On a Mac or on Windows, leave out `--network host` and add `-p 127.0.0.1:9798:9798 -e VEIN_NODE=host.docker.internal:9797`.
+On a Mac or on Windows, leave out `--network host` and add this:
+
+```
+-p 127.0.0.1:9798:9798 -e VEIN_CONSOLE_LISTEN=0.0.0.0:9798 -e VEIN_NODE=host.docker.internal:9797
+```
+
+A node in another container has to listen for the console there: `apiListen` and `allowManagementFrom` in its `vein.conf`, as
+[API.md](API.md#from-another-machine-or-a-container) says. Then `VEIN_NODE` is the name of that container with the port of
+`apiListen`.
 
 ### As a service on Linux
 
@@ -86,8 +106,19 @@ vein.example.com {
 { "hosts": ["vein.example.com"], "https": "proxy" }
 ```
 
-**With HTTPS of its own.** The console makes a certificate that no browser knows, so the first visit has a warning. Or give it
-a certificate you have:
+nginx talks HTTP/1.0 to what is behind it unless you say otherwise, and the console does not:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:9798;
+    proxy_http_version 1.1;
+}
+```
+
+**With HTTPS of its own.** The console makes a certificate that no browser knows, so the first visit has a warning. The log has
+the SHA-256 fingerprint of the certificate, to compare with what the browser shows. It is in `self-signed.pem` in the directory
+of the console, for whoever wants to tell a browser to trust it. It lasts a year and is made again in time, or when `hosts`
+changes. Or give the console a certificate you have:
 
 ```json
 { "listen": ["0.0.0.0:9798"], "hosts": ["192.168.1.5"], "https": "self-signed" }
@@ -102,18 +133,30 @@ Blood's TLS is young and nobody has audited it. On the open internet, use a web 
 ## console.conf
 
 It is in the directory of the console: `/var/lib/vein-console` on Linux, `/Library/Application Support/Vein Console` on macOS and
-`C:\ProgramData\Vein Console` on Windows. `--console-dir` names another. Every key may be left out. Restart the console after a
+`C:\ProgramData\Vein Console` on Windows. `--console-dir` or the variable `VEIN_CONSOLE_DIR` names another. Every key may be left out. Restart the console after a
 change. A mistake in it stops the console, and it says what is wrong.
 
 | key | default | |
 |---|---|---|
 | `listen` | `["127.0.0.1:9798"]` | where to listen, up to 8 |
-| `hosts` | `[]` | names or addresses people type to get here. `localhost`, `127.0.0.1` and those in `listen` always work |
+| `hosts` | `[]` | names or addresses people type to get here, up to 32, with or without a port. `localhost`, `127.0.0.1` and those in `listen` always work |
 | `https` | `"off"` | `"off"`, `"proxy"`, `"self-signed"`, or a certificate and its key |
 | `plainHttp` | `false` | allows `"off"` on an address other machines can reach |
-| `node` | `"127.0.0.1:9797"` | the API of the node |
-| `token` | | a file with the token. Left out, the console looks for `token` in its own directory, then for `controllertoken.secret` of the node |
+| `node` | `"127.0.0.1:9797"` | the API of the node: an address or a name, with the port. A name is looked up again when the node is no longer there |
+| `token` | | a file with the token |
 | `ui` | | a directory with a page of your own |
+
+A path that does not start at the root is from the directory of the console on. A port in `hosts` matters with `"proxy"`, when
+people type one that the web server in front does not pass on.
+
+Without `token`, the console takes the first of these that is there:
+
+1. `token` in the directory that `$CREDENTIALS_DIRECTORY` names. systemd sets that, and so does the container.
+2. `token` in the directory of the console.
+3. `controllertoken.secret` in the state directory of the node.
+4. `authtoken.secret` there, if the node is older than the other one. This can also make the machine join networks.
+
+It reads the file at each request, and the log says which one it was.
 
 ## Users
 
@@ -125,7 +168,8 @@ vein console user list
 ```
 
 An admin can do everything, also with other users. A viewer can look and change nothing but their own password. A new
-password ends every session of that user. After several wrong passwords the console makes people wait.
+password ends every session of that user, except the one in which they changed it themselves. After several wrong passwords the
+console makes people wait. A restart of the console ends all sessions.
 
 Passwords are kept as Argon2id hashes in `users.json`.
 
@@ -158,10 +202,15 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
 
 - `/api/PATH` is what [API.md](API.md) has at `/PATH`. The console sends the token. The page never sees it.
 - An answer of 401 means the login is over: go to `/console/login?to=/`.
-- `GET /console/session` says who is here: `{"user": "admin", "role": "admin"}`. `POST /console/logout` ends it.
+- `GET /console/session` says who is here: `{"user": "admin", "role": "admin", "node": true, "version": "0.1.0"}`. `node` is
+  whether the node answers, and `version` that of the console. `POST /console/logout` ends the session.
+- An answer of 502 or 503 means that the console could not ask the node, and says why.
 - A path without a file and without a dot in its last part gets your `index.html`, so routers of single-page apps work.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
+- A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
 - A viewer gets 403 for every change.
+
+To work on a page without a node, `node tools/mock_console.mjs --ui DIR` plays a console with made-up data.
 
 Names come from other machines. Put them into a page as text, never as HTML.
 
@@ -170,3 +219,10 @@ Names come from other machines. Put them into a page as text, never as HTML.
 The console is a program of its own that needs no rights. The node runs as root and moves packets, so it never sees a
 password or a request from the network. The console has the token for the controller only: somebody who breaks into it can
 change your networks, but not this machine.
+
+Before the node gets the token it has to prove that it knows it, at least once a second. So a program that takes the port of a
+node that is off gets nothing. The proof has the port in it, and the console has to reach the node at the port on which it
+listens. A machine that takes the *address* of a node on another machine could still pass everything on to the real one, and
+read along, since this is plain HTTP. Keep that way inside one machine, between containers, or in a Vein network.
+
+A node from before there was such a proof does not get the token. The page and the log then say that it needs an update.
