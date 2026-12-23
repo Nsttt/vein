@@ -1,0 +1,645 @@
+"""Drives the app as a person does, against two real nodes: test.sh runs this as root in a container. A stand-in for the tray of a
+desktop reads the icon and the menu over D-Bus and clicks. The windows are read and used the way a screen reader does that."""
+
+import json
+import multiprocessing
+import os
+import pwd
+import re
+import signal
+import subprocess
+import sys
+import time
+import traceback
+import warnings
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, Gio, GLib
+
+USER = "ann"
+APP = os.environ.get("APP", "/usr/bin/vein-app")
+VEIN = os.environ.get("VEIN_PROGRAM", "/usr/bin/vein")
+SHOTS = os.environ.get("SHOTS")
+WORK = "/srv/vein"
+HOME = f"/home/{USER}"
+WATCHER = "org.kde.StatusNotifierWatcher"
+ITEM = "org.kde.StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
+children = []
+passed = 0
+# The old names for reading windows are the only ones that Debian 12 has.
+warnings.simplefilter("ignore")
+
+
+def until(what, ask, seconds=20):
+    """Waits for `ask` to give something, and lets the stand-ins answer meanwhile."""
+    end = time.monotonic() + seconds
+    why = None
+    while True:
+        while GLib.MainContext.default().iteration(False):
+            pass
+        try:
+            got = ask()
+            if got:
+                return got
+            why = None
+        except (GLib.Error, AssertionError, LookupError) as e:
+            why = e
+        if time.monotonic() > end:
+            raise AssertionError(f"waited for: {what}" + (f": {why}" if why else ""))
+        time.sleep(0.05)
+
+
+def check(name):
+    def run(f):
+        global passed
+        start = time.monotonic()
+        f()
+        passed += 1
+        print(f"ok    {name} ({time.monotonic() - start:.1f} s)", flush=True)
+    return run
+
+
+class Administrator:
+    """The nodes and their administrator are root, and everything else here is the person at the desk. So this stays behind in a
+    process of its own before the rest gives up its rights."""
+
+    def __init__(self):
+        self.nodes = {}
+        self.here, there = multiprocessing.Pipe()
+        if os.fork() == 0:
+            self.here.close()
+            while True:
+                try:
+                    what, words = there.recv()
+                except EOFError:
+                    for node in self.nodes.values():
+                        node.kill()
+                    os._exit(0)
+                try:
+                    there.send((True, getattr(self, "do_" + what)(*words)))
+                except Exception as e:
+                    there.send((False, f"{what} {words}: {e}"))
+        there.close()
+
+    def __getattr__(self, what):
+        def ask(*words):
+            self.here.send((what, words))
+            good, answer = self.here.recv()
+            assert good, answer
+            return answer
+        return ask
+
+    def do_vein(self, where, *words):
+        ran = subprocess.run([VEIN, "--dir", f"{WORK}/{where}", *words], capture_output=True, text=True, timeout=30, cwd=WORK)
+        if ran.returncode:
+            raise RuntimeError(ran.stderr)
+        return ran.stdout.strip()
+
+    def do_start(self, where, *words):
+        os.makedirs(WORK, exist_ok=True)
+        log = open(f"/tmp/{where}.log", "a+")
+        node = self.nodes[where] = subprocess.Popen([VEIN, "--dir", f"{WORK}/{where}", "up", "--port", "0", *words], stderr=log, stdout=log)
+        for _ in range(200):
+            if node.poll() is not None:
+                break
+            if subprocess.run([VEIN, "--dir", f"{WORK}/{where}", "status"], capture_output=True).returncode == 0:
+                return
+            time.sleep(0.05)
+        raise RuntimeError(open(log.name).read())
+
+    def do_kill(self, where):
+        self.nodes[where].kill()
+        self.nodes[where].wait()
+
+    def do_port(self, where):
+        return open(f"{WORK}/{where}/port").read().strip()
+
+    def do_use_artery(self, of):
+        os.rename(f"{WORK}/{of}.artery", f"{WORK}/ctl/arteries.d/{of}.artery")
+
+
+class Desktop:
+    """A tray that somebody else could have written: it keeps the list, and takes everything from the item and its menu."""
+
+    XML = f"""<node><interface name="{WATCHER}"><method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
+      <property name="IsStatusNotifierHostRegistered" type="b" access="read"/><property name="ProtocolVersion" type="i" access="read"/>
+      <signal name="StatusNotifierHostRegistered"/></interface></node>"""
+
+    def __init__(self, bus):
+        self.bus, self.items, self.signals, self.host = bus, [], [], True
+        self.id = self.name = 0
+        bus.signal_subscribe(None, None, None, None, None, Gio.DBusSignalFlags.NONE, self.heard)
+
+    def heard(self, bus, sender, path, interface, signal, words):
+        if interface in (ITEM, MENU):
+            self.signals.append(signal)
+
+    def start(self, host=True):
+        self.items, self.host = [], host
+        self.id = self.bus.register_object("/StatusNotifierWatcher", Gio.DBusNodeInfo.new_for_xml(self.XML).interfaces[0], self.call, self.get, None)
+        self.name = Gio.bus_own_name_on_connection(self.bus, WATCHER, Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def stop(self):
+        Gio.bus_unown_name(self.name)
+        self.bus.unregister_object(self.id)
+        self.items = []
+
+    def draw(self):
+        self.host = True
+        self.bus.emit_signal(None, "/StatusNotifierWatcher", WATCHER, "StatusNotifierHostRegistered", None)
+
+    def call(self, bus, sender, path, interface, method, words, call):
+        self.items.append(words.unpack()[0])
+        call.return_value(None)
+
+    def get(self, bus, sender, path, interface, name):
+        return GLib.Variant("b", self.host) if name.startswith("Is") else GLib.Variant("i", 0)
+
+    def ask(self, path, interface, method, words, back):
+        return self.bus.call_sync(self.items[-1], path, interface, method, words, GLib.VariantType(back), Gio.DBusCallFlags.NONE, 5000, None).unpack()
+
+    @property
+    def item(self):
+        return self.ask("/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (ITEM,)), "(a{sv})")[0]
+
+    @property
+    def menu(self):
+        """Every entry as {"path / to / it": (number, properties)}, with the label as a person sees it."""
+        found = {}
+
+        def walk(entry, above):
+            number, facts, below = entry
+            name = above + re.sub("_(.)", r"\1", facts.get("label", ""))
+            if number and facts.get("type") != "separator":
+                found[name] = (number, facts)
+            for each in below:
+                walk(each, name + " / " if number else "")
+        walk(self.ask(self.item["Menu"], MENU, "GetLayout", GLib.Variant("(iias)", (0, -1, [])), "(u(ia{sv}av))")[1], "")
+        return found
+
+    def click(self, entry):
+        number, facts = self.menu[entry]
+        assert facts.get("enabled", True), f"{entry} cannot be clicked"
+        self.ask(self.item["Menu"], MENU, "Event", GLib.Variant("(isvu)", (number, "clicked", GLib.Variant("i", 0), 0)), "()")
+
+
+def tree(node, depth=0):
+    if node is None:
+        return
+    yield node
+    for i in range(node.get_child_count() if depth < 30 else 0):
+        try:
+            yield from tree(node.get_child_at_index(i), depth + 1)
+        except GLib.Error:
+            pass
+
+
+def visible(node):
+    return node.get_state_set().contains(Atspi.StateType.VISIBLE)
+
+
+def tops():
+    """The windows of the app."""
+    desktop = Atspi.get_desktop(0)
+    desktop.clear_cache()
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        if app and "vein" in (app.get_name() or "").lower():
+            app.clear_cache()
+            yield from (w for w in (app.get_child_at_index(k) for k in range(app.get_child_count())) if w and visible(w))
+
+
+def windows():
+    return len(list(tops()))
+
+
+def on_screen():
+    """All that a screen reader can get at."""
+    for window in tops():
+        yield from (node for node in tree(window) if visible(node))
+
+
+def words():
+    found = []
+    for node in on_screen():
+        found.append(node.get_name() or "")
+        text = node.get_text_iface()
+        if text:
+            found.append(Atspi.Text.get_text(text, 0, -1))
+    return "\n".join(found)
+
+
+def find(role, name=None):
+    for node in on_screen():
+        if node.get_role_name() in role and (name is None or node.get_name() == name):
+            return node
+    raise LookupError(f"no {role[0]} {name} in:\n" + "\n".join(f"{n.get_role_name()} {n.get_name()}" for n in on_screen()))
+
+
+BUTTON, CHECK, FIELD = ("button", "push button"), ("check box",), ("text", "entry", "editable text")
+
+
+def press(name, role=BUTTON):
+    until(f"the button {name}", lambda: find(role, name))
+    find(role, name).get_action_iface().do_action(0)
+
+
+def space(name):
+    """Goes to a field with the Tab key alone, and presses the space bar."""
+    for _ in range(60):
+        if any(n.get_name() == name and n.get_state_set().contains(Atspi.StateType.FOCUSED) for n in on_screen()):
+            key("space")
+            return
+        key("Tab")
+        time.sleep(0.05)
+    raise AssertionError(f"Tab does not lead to {name}")
+
+
+def says(text):
+    return until(f"the window says {text!r}", lambda: text in words() or (_ for _ in ()).throw(AssertionError(words())))
+
+
+def write(text):
+    field = until("a field", lambda: find(FIELD)).get_editable_text_iface()
+    field.set_text_contents(text)
+
+
+def key(*names):
+    subprocess.run(["xdotool", "key", *names], check=True)
+
+
+def shot(name):
+    if SHOTS:
+        time.sleep(0.6)
+        subprocess.run(["import", "-window", "root", f"{SHOTS}/{name}.png"])
+
+
+def clipboard():
+    return subprocess.run(["timeout", "2", "xclip", "-o", "-selection", "clipboard"], capture_output=True, text=True).stdout
+
+
+def put_clipboard(text):
+    subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def app(*words):
+    # Its log is only of interest when something fails.
+    log = open("/tmp/app.log", "a")
+    child = subprocess.Popen([APP, *words], env={**os.environ, "VEIN": VEIN, "VEIN_DIR": f"{WORK}/node", "GTK_A11Y": "atspi"}, stdout=log, stderr=log)
+    children.append(child)
+    return child
+
+
+def ends(child, seconds=10):
+    until("the app ends", lambda: child.poll() is not None, seconds)
+    return child.returncode
+
+
+def stop(child):
+    if child.poll() is None:
+        child.send_signal(signal.SIGTERM)
+        assert ends(child) == 0
+
+
+# A name that is markup, a format string, the mark for a key in a menu, and long.
+NAME = "<b>lab_1</b> %s {0} & friends of the house"
+
+
+def main():
+    root = Administrator()
+    who = pwd.getpwnam(USER)
+    os.setgroups([])
+    os.setgid(who.pw_gid)
+    os.setuid(who.pw_uid)
+    os.environ.update(HOME=HOME, USER=USER)
+    vein = root.vein
+    root.start("ctl", "--serve-heart")
+    me = vein("ctl", "id").split()[1]
+    home, lab = vein("ctl", "net", "new", "home", "10.77.0.0/24"), vein("ctl", "net", "new", NAME, "10.78.0.0/24", "open")
+    vein("ctl", "artery", "init", f"127.0.0.1:{root.port('ctl')}")
+    vein("ctl", "artery", "sign", "artery.json")
+    root.use_artery(me)
+    vein("ctl", "graft", me)
+    invites = {n["name"]: n["invite"] for n in json.loads(vein("ctl", "net", "list", "--json"))}
+    root.start("node")
+    address = vein("node", "id").split()[1]
+
+    @check("a program that is missing, old or hangs, and lines that make no sense")
+    def _():
+        sys.path.insert(0, os.path.dirname(os.path.realpath(APP)))
+        import node as part
+
+        part.SILENCE, part.PAUSE, part.COMMAND_LIMIT = 1, 1, 1
+
+        def fake(script):
+            with open("/tmp/fake", "w") as f:
+                f.write("#!/bin/sh\n" + script)
+            os.chmod("/tmp/fake", 0o755)
+            heard = []
+            node = part.Node("/tmp/fake", heard.append)
+            node.watch(True)
+            return node, lambda: [h.line for h in heard]
+
+        one, heard = fake('echo x >>/tmp/starts; echo \'{"state":"on","line":"Con\\u202e\\nnected","new":[1]}\'; echo nonsense; echo "[]"; exec sleep 30')
+        until("it is killed and started again", lambda: len(open("/tmp/starts").readlines()) == 3)
+        assert heard() == ["Con? nected"], heard()
+        one.watch(False)
+        for script, line in (("exit 2", "Vein does not answer"), ("exec sleep 30", "Vein does not answer")):
+            one, heard = fake(script)
+            until("it says so", lambda: heard() == [line])
+            one.watch(False)
+        missing, said = part.Node("/nowhere/vein", lambda s: said.append(s.line)), []
+        missing.watch(True)
+        assert said == ["Vein is not installed"]
+        missing.watch(False)
+        for script, why in (("echo 'vein: no permission\n' >&2; exit 1", "No permission"), ("exit 1", "Vein stopped without saying why."), ("exec sleep 30", "Vein did not answer in time. Try again."), ("exit 0", None)):
+            one, _ = fake(script)
+            one.watch(False)
+            said = []
+            one.run(["join", "x"], said.append)
+            until("an answer", lambda: said)
+            assert said == [why], said
+        one, _ = fake('[ "$2" = "a b;\\$(id)" ] || exit 1')
+        one.watch(False)
+        said = []
+        one.run(["join", "a b;$(id)"], said.append)
+        assert until("an answer", lambda: said) == [None]
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    Atspi.init()
+    desk = Desktop(bus)
+    entry = lambda name: until(f"the menu has {name}", lambda: name in desk.menu)
+    icon = lambda name, line: until(f"the icon is {name} and says {line}", lambda: (desk.item["IconName"], desk.item["ToolTip"][2]) == (name, line) or (_ for _ in ()).throw(AssertionError(str(desk.item["IconName"]) + str(desk.item["ToolTip"][2:]))))
+
+    @check("at login somebody who may not use Vein sees nothing")
+    def _():
+        desk.start()
+        child = app("--at-login")
+        assert ends(child) == 0 and not desk.items and windows() == 0
+        desk.stop()
+
+    @check("started by hand it says why, also without a tray, and closing the window ends it")
+    def _():
+        child = app()
+        says("You may not use Vein yet")
+        says(f"sudo vein app allow {USER}")
+        shot("denied")
+        key("ctrl+w")
+        assert ends(child) == 0
+
+    vein("node", "app", "allow", USER)
+
+    run = None
+
+    @check("at login it waits for a tray, and for one that draws it")
+    def _():
+        nonlocal run
+        run = app("--at-login")
+        time.sleep(1)
+        assert run.poll() is None and windows() == 0
+        desk.start(host=False)
+        until("it comes", lambda: desk.items)
+        desk.draw()
+        icon("vein.App-off", "Vein: Not on a network yet")
+        assert desk.item["Status"] == "Active" and desk.item["ItemIsMenu"] and "Not on a network" in desk.item["IconAccessibleDesc"]
+        assert list(desk.menu)[0] == "Not on a network yet" and list(desk.menu)[-4:] == ["Join a network…", "Copy the address of this machine", "Open the page of your networks", "Quit"]
+        assert windows() == 0
+
+    @check("a second start opens the window of the first, and one at login does not")
+    def _():
+        assert ends(app("--at-login")) == 0
+        time.sleep(0.5)
+        assert windows() == 0
+        assert ends(app()) == 0
+        says("Not on a network yet")
+        says(f"This machine is {address}")
+        assert windows() == 1
+        key("ctrl+w")
+        until("it closes", lambda: windows() == 0)
+        assert run.poll() is None
+
+    @check("a bad invite: the window says so and keeps the text. A good one is there already, and Enter joins")
+    def _():
+        desk.click("Join a network…")
+        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        write("vein1/nonsense")
+        press("Join")
+        says("A part of this invite is missing")
+        assert "vein1/nonsense" in words()
+        write("--dir /tmp")
+        press("Join")
+        says("This is neither an invite nor the ID of a network")
+        shot("join-error")
+        key("Escape")
+        until("Escape closes it", lambda: windows() == 0)
+        put_clipboard(f"  {invites['home']}\n")
+        desk.click("Join a network…")
+        says(invites["home"])
+        desk.click("Join a network…")
+        time.sleep(0.5)
+        assert windows() == 1
+        shot("join")
+        key("Return")
+        says("Waiting for approval")
+        until("only the main window", lambda: windows() == 1)
+        icon("vein.App-attention", "Vein: Connected")
+        assert desk.item["Status"] == "NeedsAttention" and desk.item["ToolTip"][3] == "One network needs attention"
+        shot("waiting")
+        top = f"{home}: Waiting for approval"
+        assert any(address in e for e in desk.menu if e.startswith(top + " / "))
+
+    @check("once approved, it is connected, and copies its addresses")
+    def _():
+        vein("ctl", "net", "allow", "home", address)
+        entry("home: 10.77.0.1")
+        icon("vein.App", "Vein: Connected")
+        assert desk.item["Status"] == "Active" and desk.item["ToolTip"][3] == ""
+        put_clipboard("else")
+        desk.click("home: 10.77.0.1 / Copy 10.77.0.1")
+        until("it is copied", lambda: clipboard() == "10.77.0.1")
+        desk.click("Copy the address of this machine")
+        until("it is copied", lambda: clipboard() == address)
+        until("the window has a button", lambda: find(BUTTON, "Copy 10.77.0.1"))
+        press("Copy 10.77.0.1")
+        until("it is copied", lambda: clipboard() == "10.77.0.1")
+        shot("connected")
+
+    allowed = lambda setting: vein("node", "get", home, setting)
+    before = "home: 10.77.0.1 / "
+
+    @check("the settings, from the menu: the two that let others at the traffic ask first")
+    def _():
+        desk.signals.clear()
+        for setting, label, start in (("allowDNS", "Look up names of the network", 0), ("allowGlobal", "Also use ranges on the public internet", 0), ("allowDefault", "Send all internet traffic through the network", 0), ("allowManaged", "Set an address and routes in private ranges", 1)):
+            assert desk.menu[before + label][1]["toggle-state"] == start, label
+            desk.click(before + label)
+            if setting in ("allowGlobal", "allowDefault"):
+                says("This counts for everybody who uses this machine.")
+                until("a question", lambda: windows() == 2)
+                if setting == "allowDefault":
+                    shot("question")
+                key("Escape")
+                until("no question", lambda: windows() == 1)
+                assert desk.menu[before + label][1]["toggle-state"] == 0 and allowed(setting) in ("0", "false", f"{setting}=0")
+                desk.click(before + label)
+                press("Allow" if setting == "allowGlobal" else "Send all traffic")
+            if setting == "allowManaged":
+                # It keeps the IPv6 address that it made itself.
+                other = until("the IPv4 address goes", lambda: [e for e in desk.menu if e.startswith("home: fd") and e.endswith(label)])[0]
+                desk.click(other)
+                entry("home: 10.77.0.1")
+            else:
+                until(f"{label} is on", lambda: desk.menu[before + label][1]["toggle-state"] == 1)
+        assert "ItemsPropertiesUpdated" in desk.signals
+        # Turning them off asks nothing.
+        desk.click(before + "Send all internet traffic through the network")
+        until("it is off", lambda: desk.menu[before + "Send all internet traffic through the network"][1]["toggle-state"] == 0)
+
+    @check("the settings, from the window")
+    def _():
+        space("What it may do to this machine")
+        label = "Send all internet traffic through the network"
+        space(label)
+        shot("settings-question")
+        press("Cancel")
+        checked = lambda: until("the mark", lambda: find(CHECK, label)).get_state_set().contains(Atspi.StateType.CHECKED)
+        until("the mark goes back", lambda: not checked())
+        space("Look up names of the network")
+        until("it is off", lambda: desk.menu[before + "Look up names of the network"][1]["toggle-state"] == 0)
+        shot("settings")
+
+    @check("the name of a network is text and nothing else")
+    def _():
+        desk.click("Join a network…")
+        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        write(lab)
+        press("Join")
+        shown = NAME[:39].rstrip() + "…"
+        entry(f"{shown}: 10.78.0.1")
+        says(shown)
+        shot("two-networks")
+        desk.click(f"{shown}: 10.78.0.1 / Leave…")
+        says(f"Leave “{shown}”?")
+        shot("leave")
+        press("Cancel")
+        until("only the main window", lambda: windows() == 1)
+        assert f"{shown}: 10.78.0.1" in desk.menu
+        press(f"Leave {shown}…")
+        press("Leave")
+        until("it is gone", lambda: not any(e.startswith(shown) for e in desk.menu))
+
+    @check("the page of the networks: asks once, takes no other kind of address, and can be changed")
+    def _():
+        assert "Change the address of the page…" not in desk.menu
+        desk.click("Open the page of your networks")
+        says("Where is the page of your networks?")
+        # GTK before 4.20 does not tell a screen reader's library what is in a field of one line, so this one is used by keys.
+        def typed():
+            key("ctrl+a", "ctrl+c")
+            time.sleep(0.1)
+            return clipboard()
+
+        def write(text):
+            key("ctrl+a")
+            subprocess.run(["xdotool", "type", "--delay", "1", text], check=True)
+
+        until("it suggests one", lambda: typed() == "http://localhost:9798")
+        for bad in ("file:///etc/passwd", "localhost:9798", "javascript:alert(1)", "http://", "http://a b/"):
+            write(bad)
+            key("Return")
+            says("An address starts with http:// or https://")
+            assert typed() == bad
+        shot("page")
+        write("http://localhost:9798/first")
+        key("Return")
+        opened = lambda: open(f"{HOME}/opened").read().split() if os.path.exists(f"{HOME}/opened") else []
+        until("only the main window", lambda: windows() == 1)
+        until("the browser opens it", lambda: opened() == ["http://localhost:9798/first"])
+        desk.click("Open the page of your networks")
+        until("and again", lambda: len(opened()) == 2)
+        desk.click("Change the address of the page…")
+        until("it knows the one from before", lambda: typed() == "http://localhost:9798/first")
+        write("https://vein.example/")
+        press("Save")
+        until("it is kept", lambda: open(f"{HOME}/.config/vein-app/page").read() == "https://vein.example/\n")
+        until("only the main window", lambda: windows() == 1)
+
+    @check("the node stops and comes back")
+    def _():
+        root.kill("node")
+        icon("vein.App-off", "Vein: Vein is not running")
+        says("sudo vein service start")
+        shot("off")
+        desk.click("Join a network…")
+        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        write(home)
+        press("Join")
+        until("it says why", lambda: "node" in words())
+        key("Escape")
+        root.start("node")
+        entry("home: 10.77.0.1")
+        icon("vein.App", "Vein: Connected")
+
+    @check("a watch that dies is started again, without a word")
+    def _():
+        desk.signals.clear()
+        old = subprocess.run(["pgrep", "-u", USER, "-f", "watch"], capture_output=True, text=True).stdout.split()
+        assert len(old) == 1, old
+        os.kill(int(old[0]), signal.SIGKILL)
+        until("another", lambda: subprocess.run(["pgrep", "-u", USER, "-f", "watch"], capture_output=True, text=True).stdout.split() not in ([], old))
+        time.sleep(0.5)
+        assert not desk.signals, desk.signals
+
+    @check("the panel restarts: the icon comes back. Without a tray, closing the window ends it")
+    def _():
+        desk.stop()
+        time.sleep(0.3)
+        desk.start()
+        icon("vein.App", "Vein: Connected")
+        desk.stop()
+        time.sleep(0.5)
+        assert run.poll() is None
+        key("ctrl+w")
+        assert ends(run) == 0
+
+    @check("Quit ends it, and the machine stays on its network. Nobody asks the node any more")
+    def _():
+        desk.start()
+        child = app("--at-login")
+        until("it comes", lambda: desk.items)
+        icon("vein.App", "Vein: Connected")
+        desk.click("Quit")
+        assert ends(child) == 0
+        assert "10.77.0.1" in vein("node", "networks")
+        until("no watch", lambda: not subprocess.run(["pgrep", "-u", USER, "-f", "watch"], capture_output=True).stdout)
+
+    @check("who is no longer allowed sees that in the tray")
+    def _():
+        child = app("--at-login")
+        until("it comes", lambda: desk.items)
+        icon("vein.App", "Vein: Connected")
+        vein("node", "app", "forbid", USER)
+        icon("vein.App-off", "Vein: You may not use Vein yet")
+        stop(child)
+
+    said = open("/tmp/app.log").read()
+    bad = [l for l in said.splitlines() if re.search("Traceback|Error|CRITICAL|WARNING", l)]
+    assert not bad, said
+    print(f"{passed} passed", flush=True)
+
+
+try:
+    main()
+    code = 0
+except BaseException as e:
+    shot("failed")
+    print(f"FAIL  {type(e).__name__}: {e}\n--- what the app said:\n{open('/tmp/app.log').read()[-3000:] if os.path.exists('/tmp/app.log') else ''}", flush=True)
+    traceback.print_exc()
+    code = 1
+for c in children:
+    if c.poll() is None:
+        c.kill()
+os._exit(code)

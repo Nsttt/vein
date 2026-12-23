@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vein
+Comment=Join networks of your own machines, and see whether this one is connected
+Exec=@BIN@/vein-app
+TryExec=@BIN@/vein-app
+Icon=vein.App
+Categories=Network;
+Keywords=VPN;network;join;invite;
+StartupNotify=true
+StartupWMClass=vein.App
