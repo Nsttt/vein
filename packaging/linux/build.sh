@@ -1,5 +1,6 @@
 #!/bin/bash
-# Builds the Linux packages into out/linux: a .deb, and a .tar.gz with install.sh for every other distribution.
+# Builds the Linux packages into out/linux: a .deb, one more for the app in the tray, and a .tar.gz with install.sh and the app
+# for every other distribution.
 #   packaging/linux/build.sh [arm64] [amd64]     both when none is named
 # Needs blood and clang, and for the other processor its libc and libgcc, as lab/Dockerfile has them. Anywhere but on
 # Linux it runs in the lab container, and needs BLOOD_LINUX as lab/docker.sh does.
@@ -79,6 +80,10 @@ END
   install -m 755 "$work/vein-$arch" "$work/$name/vein"
   install -m 755 packaging/linux/install.sh "$work/$name/"
   install -m 644 README.md THIRD-PARTY.md docs/CONSOLE.md docs/API.md "$work/$name/"
+  cp -R app/linux "$work/$name/app"
+  # Not the tests, nor what the tar of a Mac puts beside a file.
+  rm -f "$work/$name"/app/test* "$work/$name"/app/._*
   tar -C "$work" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
   echo "built $out/$name.tar.gz"
 done
+packaging/linux/app/build.sh
