@@ -246,7 +246,10 @@ priv fn attend(
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
         events.clear()
-        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
+        // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without.
+        if std.sys.Poll.wait(mut poll, mut events, .Some(0))? == 0 {
+            let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
+        }
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
             if e.token.raw == TOKEN_API && !accept_client(api, mut clients, mut poll) {
