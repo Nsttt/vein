@@ -1,4 +1,4 @@
 #!/bin/sh
 set -e
-# An upgrade restarts it when the new program is in place, so the network is away for a moment only.
-if [ "$1" = remove ] && [ -d /run/systemd/system ]; then deb-systemd-invoke stop vein.service || true; fi
+# An upgrade restarts them when the new program is in place, so the network is away for a moment only.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then deb-systemd-invoke stop vein-console.service vein.service || true; fi

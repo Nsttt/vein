@@ -148,6 +148,9 @@ themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and a
 `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
 without it nobody can change the network any more.
 
+**A web page with a login,** for everybody who may approve machines: `sudo vein console install` on the controller, if that is a
+Linux machine. [docs/CONSOLE.md](docs/CONSOLE.md) has the rest, also for Docker.
+
 ### The local API
 
 A running node answers HTTP on `127.0.0.1`, on the port it uses for UDP. The commands use it, and so can you:
@@ -225,6 +228,8 @@ system needs in files of its own.
   `node tools/console_test.mjs`. It needs Node.js 22 and takes half a minute.
 - `packaging/container/test.sh` builds the container image, logs in with the password from the log, joins a second container to a
   network, restarts everything, and looks at what the console may do.
+- `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges the Linux packages, node and console, in a container
+  that runs systemd, and looks for what is left behind.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a

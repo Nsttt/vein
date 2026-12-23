@@ -1,0 +1,197 @@
+/// `vein console install`: the console as a service of systemd.
+///
+/// It runs as a user that systemd makes up for it, who owns /var/lib/vein-console and may do nothing else. The token of
+/// the node belongs to root, so systemd reads it and hands a copy over at each start. A node takes a new token when it
+/// starts, and then the console starts again too: `PartOf` and the second `WantedBy` see to that.
+namespace veind
+
+/// What systemd calls the console.
+priv const CONSOLE_UNIT_NAME: str = "vein-console.service"
+/// The first line of its file if we wrote it.
+priv const CONSOLE_UNIT_MARK: str = "# Written by vein console install."
+/// The first systemd with `LoadCredential`.
+priv const CONSOLE_SYSTEMD_LEAST: u64 = 247
+/// How long to wait for a node that is only starting. The unit tries again every two seconds.
+priv const CONSOLE_PATIENCE: u64 = 6 * vein.SECOND
+
+/// The unit, with places for the program and the state directory of the node. packaging/linux/build.sh reads it from here
+/// too.
+priv const CONSOLE_UNIT: str = """
+[Unit]
+Description=Vein console, a web page with a login
+Wants=vein.service
+After=network.target vein.service
+PartOf=vein.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart="@EXE@" console
+# This fails until the node has made the file, and then the next try works.
+LoadCredential=token:@NODE@/controllertoken.secret
+Restart=always
+RestartSec=2
+TimeoutStopSec=15
+User=vein-console
+DynamicUser=yes
+StateDirectory=vein-console
+StateDirectoryMode=0700
+UMask=0077
+
+# It serves TCP and writes its own directory. It needs nothing else.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths="-@NODE@"
+PrivateTmp=yes
+PrivateDevices=yes
+DevicePolicy=closed
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target vein.service
+"""
+
+/// The unit that runs the console of `exe`, for the node that keeps its state in `node_dir`.
+priv fn console_unit_text(exe: str, node_dir: str) -> str {
+    "$CONSOLE_UNIT_MARK\n${CONSOLE_UNIT.replace("@EXE@", exe).replace("@NODE@", node_dir)}"
+}
+
+/// Runs `vein console install` or `uninstall`, and answers what to print. `named` is what --console-dir says.
+pub fn run_console_service(verb: str, named: Option<str>, node_dir: str) -> str needs { Native } fails { CommandError } {
+    let elsewhere = "the console is a service on Linux with systemd only. Here it runs in a container or in a terminal: see docs/CONSOLE.md"
+    if std.os.target() is .MacOs | .Windows { fail CommandError { message: elsewhere } }
+    let dir = default_console_dir()
+    // systemd gives the user of the service this directory and no other.
+    if (named ?? dir) != dir { fail CommandError { message: "the service keeps its files in $dir: --console-dir is for a console that you start yourself" } }
+    try {
+        if verb == "uninstall" {
+            linux_uninstall_unit(CONSOLE_UNIT_NAME, CONSOLE_UNIT_MARK)?
+            return "uninstalled: $dir still has the users and settings\n"
+        }
+        linux_need_root()?
+        // What would stop the console stops us, before anything has changed.
+        let conf = load_console_conf(dir)?
+        let _ = load_users(dir)?
+        let exe = std.os.self_path() catch { std.os.Errno { code } => fail CommandError { message: "cannot find this program's file: ${(std.os.Errno { code }).message()}" } }
+        let waits = console_service_install(exe, node_dir)?
+        console_news(conf, make_first_admin(dir)?, waits)
+    } catch {
+        ServiceError.Unsupported => fail CommandError { message: elsewhere }
+        CommandError { message } => fail CommandError { message }
+        StateError { message } => fail CommandError { message }
+        BadText { message } => fail CommandError { message }
+        e => fail CommandError { message: e.message() }
+    }
+}
+
+/// What to tell somebody who has installed the service: with the password of a new admin, and the file of the node that it
+/// waits for.
+priv fn console_news(c: ConsoleConf, password: Option<str>, waits: Option<str>) -> str {
+    let out = "installed and started: ${console_address(c)}\n"
+    if password is .Some(p) { out.push("user: admin\npassword: $p\n") } else { out.push("the users are those from before\n") }
+    if waits is .Some(file) { out.push("it waits for the node: there is no $file yet. vein service install starts one\n") }
+    out
+}
+
+/// Where to point a browser, on this machine unless the settings name another place.
+priv fn console_address(c: ConsoleConf) -> str {
+    let host = if c.hosts.is_empty() { "" } else { c.hosts[0].name.clone() }
+    if c.https is .Proxy && !host.is_empty() { return "https://$host${if c.hosts[0].port is .Some(p) { ":$p" } else { "" }}" }
+    let at = c.listen[0]
+    let any = at.ip == [0; 16] || at.ip == (vein.Endpoint.v4(0, 0, 0, 0, 0)).ip
+    let name = if !any { ip_site(at.ip) } else if host.is_empty() { "127.0.0.1" } else { host }
+    "${scheme_of(c.https)}://$name:${at.port}"
+}
+
+/// Makes the user `admin` in `dir` if there are no users, and answers the password.
+priv fn make_first_admin(dir: str) -> Option<str> needs { Native } fails { CommandError, StateError, BadText } {
+    open_console_dir(dir)?
+    if !load_users(dir)?.is_empty() { return .None }
+    let password = made_password() catch { _ => fail CommandError { message: "the system has no randomness" } }
+    let _ = change_users(dir, .Add { name: "admin", role: .Admin, password: new_hash(password)? })?
+    .Some(password)
+}
+
+/// Installs and starts the service. Answers the file that is missing if it has to wait for the node.
+priv fn console_service_install(program: str, node: str) -> Option<str> needs { Native } fails { ServiceError } {
+    let step = "install the service"
+    let version = systemd_version(systemctl(step, "--version")?)
+    if version < CONSOLE_SYSTEMD_LEAST { fail ServiceError.Failed { step, reason: "this needs systemd $CONSOLE_SYSTEMD_LEAST or later, and here is $version. Run it in a container or in a terminal: see docs/CONSOLE.md" } }
+    let exe = linux_service_program(step, program)?
+    if hidden_from_others(exe) is .Some(at) {
+        fail ServiceError.Failed { step, reason: "the console runs as a user of its own, who cannot get to $at: put the program in /usr/local/bin first" }
+    }
+    let node_dir = console_node_dir(step, node)?
+    linux_spare_unit(step, CONSOLE_UNIT_NAME, CONSOLE_UNIT_MARK)?
+    // As for the node, a package brings its own.
+    if !(linux_exists(linux_packaged_unit(CONSOLE_UNIT_NAME)) && exe == "/usr/bin/vein" && node_dir == "/var/lib/vein") {
+        linux_write_unit(step, CONSOLE_UNIT_NAME, console_unit_text(exe, node_dir))?
+    } else if linux_own_unit(CONSOLE_UNIT_NAME, CONSOLE_UNIT_MARK) { linux_remove_unit(step, CONSOLE_UNIT_NAME)? }
+    let token = std.path.join(node_dir, CONTROLLER_TOKEN)
+    let early = !linux_exists(token)
+    let _ = systemctl(step, "daemon-reload")?
+    let _ = systemctl(step, "enable --quiet $CONSOLE_UNIT_NAME")?
+    let started = try systemctl(step, "restart $CONSOLE_UNIT_NAME")
+    if early {
+        // This may have started the node too.
+        let end = std.sys.Clock.now() + CONSOLE_PATIENCE
+        while linux_state_of(CONSOLE_UNIT_NAME)? != .Running && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(200)) }
+        if !linux_exists(token) { return .Some(token) }
+    } else if started is .Err(e) { fail e.clone() }
+    linux_expect_running(CONSOLE_UNIT_NAME)?
+    .None
+}
+
+/// The state directory of the node without links in it, where root will read the token. The usual one may still come.
+priv fn console_node_dir(step: str, node: str) -> str needs { Native } fails { ServiceError } {
+    if !linux_exists(node) {
+        if node != default_dir() { fail ServiceError.Failed { step: step.clone(), reason: "there is no node in $node" } }
+        return node.clone()
+    }
+    let dir = guarded_path(node, false) catch { e => fail ServiceError.Failed { step: step.clone(), reason: e.message.clone() } }
+    linux_need_plain_path(step, dir)?
+    // systemd 257 takes such a path for LoadCredential and then cannot start the service.
+    if dir.contains(" ") { fail ServiceError.Failed { step: step.clone(), reason: "systemd cannot take the token from a directory with a space in its name: $dir" } }
+    dir
+}
+
+/// The first part of `path` that keeps other users away from it, seen from the end.
+priv fn hidden_from_others(path: str) -> Option<str> needs { std.os.Libc } {
+    // The unit has `ProtectHome`.
+    for home in ["/home", "/root", "/run/user"] { if path.starts_with("$home/") { return .Some(home.clone()) } }
+    let at = path.clone()
+    while at != "/" && !at.is_empty() {
+        // One that cannot be looked at keeps us away already.
+        let st = std.os.lstat(at) catch { _ => return .Some(at) }
+        if std.sys.stat_mode(st) & 1 == 0 { return .Some(at) }
+        at = std.path.parent(at) ?? ""
+    }
+    .None
+}
+
+/// Reads `systemctl --version`, which starts with "systemd 257 (257.1-1)". 0 when it says something else.
+priv fn systemd_version(text: str) -> u64 {
+    let words = text.replace("\n", " ").split(" ")
+    if words.len() < 2 || words[0] != "systemd" { return 0 }
+    std.num.parse_u64(words[1]) ?? 0
+}

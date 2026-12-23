@@ -634,6 +634,9 @@ or by renaming a directory above it. On Windows nobody else may add files beside
 libraries from there. The packages use `/usr/bin`, `/usr/local/bin` and `C:\Program Files\Vein`. On macOS it
 is `/Library/Vein` with links in `/usr/local/bin`, since Homebrew for Intel gives that directory to a user.
 
+`vein console install` refuses the same, since root reads the token there and hands a copy to the console. The console itself is
+a user without rights: see `node/console_service.blood`.
+
 Tools of the system are run from the system's directories only, whatever the `PATH` says.
 
 ## 8. House rules

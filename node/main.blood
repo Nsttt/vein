@@ -61,6 +61,8 @@ Control a network from the node that made it
                                    whether broadcasts other than ARP pass (on)
 
 A web page with a login, for the networks this node controls
+  vein console install             run it from now on, on Linux with systemd: prints its address and the first password
+  vein console uninstall           stop that. The users and settings stay
   vein console                     run it here, until Ctrl-C: http://127.0.0.1:9798
   vein console user add NAME [viewer]
                                    asks for a password. An admin may do everything, a viewer may only look
@@ -189,7 +191,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let named = std.sys.Env.var("VEIN_CONSOLE_DIR") ?? ""
             let own = console_dir ?? (if named.is_empty() { default_console_dir() } else { named })
             if words.len() == 1 { return run_console(own, dir) }
-            std.sys.Stdio.write_out(run_console_user(own, words)?)?
+            std.sys.Stdio.write_out(if words[1] == "user" { run_console_user(own, words)? } else { run_console_service(words[1], console_dir, dir)? })?
             return 0
         }
         if words[0] == "up" || by_manager {

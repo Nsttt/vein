@@ -1,18 +1,33 @@
 #!/bin/sh
 set -e
+# A unit that `vein service install` or `vein console install` wrote hides the one of this package. It goes, unless it runs
+# the program of this package with a state directory of its own.
+stale() { # UNIT
+  own=/etc/systemd/system/$1
+  [ -f "$own" ] && head -n 1 "$own" | grep -q '^# Written by vein ' && ! grep -q '^ExecStart="/usr/bin/vein"' "$own"
+}
 if [ "$1" = configure ]; then
-  # One that `vein service install` wrote would hide the unit of this package.
-  own=/etc/systemd/system/vein.service
-  if [ -f $own ] && head -n 1 $own | grep -q '^# Written by vein service install'; then rm -f $own; fi
+  if stale vein.service; then rm -f /etc/systemd/system/vein.service; fi
   # Enabled when it is new, and left as the user has it when not.
   if deb-systemd-helper --quiet was-enabled vein.service; then
     deb-systemd-helper enable vein.service >/dev/null || true
   else
     deb-systemd-helper update-state vein.service >/dev/null || true
   fi
+  # The console is off until somebody runs `vein console install`. One from before this package stays on.
+  if stale vein-console.service; then
+    on=$(systemctl is-enabled vein-console.service 2>/dev/null || true)
+    systemctl --quiet disable vein-console.service || true
+    rm -f /etc/systemd/system/vein-console.service
+    if [ "$on" = enabled ]; then deb-systemd-helper enable vein-console.service >/dev/null || true; fi
+  fi
+  # So that a purge knows its links.
+  deb-systemd-helper update-state vein-console.service >/dev/null || true
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     # Not one the user turned off: deb-systemd-invoke looks.
     deb-systemd-invoke restart vein.service || true
+    # The console restarts with the node. This is for one that runs without it.
+    if systemctl --quiet is-active vein-console.service; then deb-systemd-invoke restart vein-console.service || true; fi
   fi
 fi
