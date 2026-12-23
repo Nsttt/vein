@@ -34,5 +34,6 @@ $key.Close()
 [Environment]::SetEnvironmentVariable('VEIN_INSTALL', $null, 'Machine')
 
 Remove-Item $to -Recurse -Force
-if ($Purge) { Remove-Item "$env:ProgramData\Vein" -Recurse -Force -ErrorAction SilentlyContinue }
+# rd removes a link and leaves alone what it leads to. If Vein was never installed, any user could have put one there.
+if ($Purge -and (Test-Path "$env:ProgramData\Vein")) { & "$env:SystemRoot\System32\cmd.exe" /d /c rd /s /q "$env:ProgramData\Vein" }
 Write-Host 'Vein is gone.'

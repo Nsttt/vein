@@ -2,6 +2,8 @@
 # Removes Vein from this Mac: sudo vein-uninstall [--purge]
 # It keeps the node's identity and networks, so that a new installation is the same node. --purge deletes them too.
 set -u
+# sudo on a Mac keeps the PATH of the user, and anything could be in there.
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 state="/Library/Application Support/Vein"
 [ "$(id -u)" = 0 ] || { echo "run this as root: sudo vein-uninstall" >&2; exit 1; }
 case "${1:-}" in "" | --purge) ;; *) echo "usage: sudo vein-uninstall [--purge]" >&2; exit 2 ;; esac
