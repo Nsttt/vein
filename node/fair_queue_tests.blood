@@ -33,7 +33,7 @@ test "a few small frames do not wait behind many large ones of another conversat
     let small: u64 = 0
     for s in seen { if s == 54 { small += 1 } }
     assert small == 3
-    assert q.len() == 500 - 4 - 2 && q.lost() == 0
+    assert q.count == 500 - 4 - 2 && q.lost == 0
 }
 
 test "two greedy conversations get the same share of bytes, whatever the size of their frames" {
@@ -55,7 +55,7 @@ test "with no room left the greediest conversation loses, from its oldest frame 
     let buf: [u8; 2048] = [0; 2048]
     q.push(numbered(2, 7, 60), 0)
     for i in 0..FAIR_FRAMES + 9 { q.push(numbered(1, i, 1000), 0) }
-    assert q.len() == FAIR_FRAMES && q.lost() == 10
+    assert q.count == FAIR_FRAMES && q.lost == 10
     assert q.pop(0, mut buf) == .Some(60) && serial_of(buf[0..60]) == 7
     assert q.pop(0, mut buf) == .Some(1000) && serial_of(buf[0..1000]) == 10
 }
@@ -67,23 +67,23 @@ test "a burst passes whole, and a standing queue is cut back to a few millisecon
     for i in 0..300u64 { q.push(numbered(1, i, 1334), 0) }
     // 20 frames leave each millisecond, and none come: gone in 15 ms.
     let now: u64 = 0
-    while q.len() > 0 { now += ms; for _i in 0..20u64 { let _ = q.pop(now, mut buf) } }
-    assert q.lost() == 0
+    while q.count > 0 { now += ms; for _i in 0..20u64 { let _ = q.pop(now, mut buf) } }
+    assert q.lost == 0
     // A sender that keeps up to `window` frames on the way, and halves it when one is lost, at most once in 20 ms.
     let window: u64 = 600
     let sent: u64 = 0
     let calm: u64 = 0
-    let lost = q.lost()
+    let lost = q.lost
     let longest: u64 = 0
     for t in 0..3000u64 {
         now += ms
-        while q.len() < window && window > 0 { q.push(numbered(1, sent, 1334), now); sent += 1 }
+        while q.count < window && window > 0 { q.push(numbered(1, sent, 1334), now); sent += 1 }
         for _i in 0..20u64 { let _ = q.pop(now, mut buf) }
-        if q.lost() != lost {
-            lost = q.lost()
+        if q.lost != lost {
+            lost = q.lost
             if now > calm { window = std.num.max(window / 2, 4); calm = now + 20 * ms }
         } else if t % 20 == 0 { window += 1 }
-        if t > 1500 { longest = std.num.max(longest, q.len()) }
+        if t > 1500 { longest = std.num.max(longest, q.count) }
     }
     // 600 frames would be 30 ms. The target is 5, and TCP saws around it.
     assert longest < 200
@@ -111,10 +111,10 @@ test "nothing is lost, repeated or put out of order within a conversation" {
             next[serial >> 32] += 1
             inside -= 1
         } else { assert inside == 0 }
-        assert q.len() == inside
+        assert q.count == inside
     }
     while q.pop(0, mut buf) is .Some(len) { next[serial_of(buf[0..len]) >> 32] += 1 }
-    assert sent == next && q.lost() == 0 && q.len() == 0
+    assert sent == next && q.lost == 0 && q.count == 0
 }
 
 test "any bytes at all can wait in it" {
@@ -122,7 +122,7 @@ test "any bytes at all can wait in it" {
     let buf: [u8; 2048] = [0; 2048]
     q.push([], 0)
     q.push(Vec.zeroed_u8(2049), 0)
-    assert q.len() == 0 && q.pop(0, mut buf) is .None
+    assert q.count == 0 && q.pop(0, mut buf) is .None
     for len in 1..80u64 {
         for kind in [[8u8, 0], [0x86, 0xdd], [0, 0]] {
             for fill in [0u8, 6, 17, 0x4f, 0xff] {

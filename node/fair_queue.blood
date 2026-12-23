@@ -54,6 +54,7 @@ pub struct FairQueue {
     /// Lanes that have just begun, and the others.
     priv fresh: Chain
     priv steady: Chain
+    /// Frames that wait, and frames it dropped.
     priv count: u64
     priv lost: u64
 }
@@ -77,12 +78,6 @@ pub fn FairQueue.clear(mut q: FairQueue) {
     q.steady = Chain {}
     q.count = 0
 }
-
-/// How many frames wait.
-pub fn FairQueue.len(q: FairQueue) -> u64 { q.count }
-
-/// How many frames it has dropped.
-pub fn FairQueue.lost(q: FairQueue) -> u64 { q.lost }
 
 /// The lane of a frame: the same for all frames of one TCP or UDP conversation.
 priv fn lane_of(f: [u8]) -> u64 {
