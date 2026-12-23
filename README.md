@@ -148,9 +148,6 @@ themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and a
 `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
 without it nobody can change the network any more.
 
-**A web page with a login,** for everybody who may approve machines: `sudo vein console install` on the controller, if that is a
-Linux machine. [docs/CONSOLE.md](docs/CONSOLE.md) has the rest, also for Docker.
-
 ### The local API
 
 A running node answers HTTP on `127.0.0.1`, on the port it uses for UDP. The commands use it, and so can you:
