@@ -478,7 +478,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     const own = await startMock({ ui: join(import.meta.dirname, "../examples/ui") }), n = own.state.networks[0];
     const u = await visit(own, "/");
     await u.sees("Sign in to the console");
-    assert.equal(await u.path(), "/console/login?to=%2F");
+    assert.equal(await u.path(), "/console/login");
     await signIn(u, "admin");
     const text = what => until(what, async () => (await u.eval("document.body.innerText")).includes(what));
     await text("office");

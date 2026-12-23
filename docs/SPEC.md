@@ -555,8 +555,9 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   `page_files.blood`, and `tools/test.sh` checks that they are the same. `vein ui` (`browser.blood`) opens the page with the
   token behind the `#` of the address, where no request carries it. The page moves it to `sessionStorage`, takes it out of
   the address, and sends it only to a node that has just proved that it knows it. Its policy lets it load and ask nothing but
-  this node. Names from the network become text nodes and nothing else. `tools/page_test.mjs` clicks through it with
-  two real nodes.
+  this node. Names from the network become text nodes and nothing else. The console serves the same page with
+  `data-mode="console"`: then a cookie stands in for the token and the API is at `/api/`. `tools/page_test.mjs` clicks through
+  it with two real nodes, and then as the console serves it, with `tools/mock_console.mjs` behind it.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.

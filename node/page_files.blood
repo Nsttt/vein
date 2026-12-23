@@ -1001,7 +1001,7 @@ function moreRow(n, m, how) {
       m.ipv6 && fact("IPv6 address", copied(m.ipv6, "IPv6 address")),
       how.at && fact(how.kind === "off" ? "Was last at" : "Is at", code(how.at)),
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from ${CONSOLE ? "the controller" : "here"}`)),
-      fact(m.expected ? "Let in" : "First asked", when(m.creationTime)),
+      m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", clean(m.description, 500))),
@@ -1010,7 +1010,7 @@ function moreRow(n, m, how) {
         h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, wide: true, hint: "Only people who control the network see it." })), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
       h("div", { class: "row" },
-        careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
+        !m.expected && careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
           () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who),
         careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
           () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who))]));
@@ -1383,7 +1383,9 @@ const onLoginPath = () => /\/login$/.test(location.pathname);
 
 /** Where the login was asked for, if that is a place on this site. Anybody can put anything into a link. */
 function wayBack() {
-  const to = new URLSearchParams(location.search).get("to") || "";
+  const to = new URLSearchParams(location.search).get("to");
+  // The console sends people here from its front, which is a page of their own or leads back to this one.
+  if (to === null) return location.hash ? "" : new URL("../", location.href).href;
   if (!/^\/(?![/\\])[\x21-\x7e]*$/.test(to)) return "";
   const at = new URL(to, location.origin);
   // As a whole address, because a path may start with two slashes once its dots are worked out.
