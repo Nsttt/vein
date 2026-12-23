@@ -1,0 +1,77 @@
+namespace veind
+
+test "our page says that the console serves it, and finds its files" {
+    let .Some(page) = console_page("/console/") else { assert false; return }
+    let html = std.bytes.to_str(page.body)?
+    assert html.contains("data-mode=\"console\"") && !html.contains("data-mode=\"node\"") && !html.contains("\"/page.js\"") && !html.contains("\"/page.css\"") && page.kind == "text/html; charset=utf-8"
+    assert page.more == PAGE_GUARD && page.more.contains("script-src 'self'") && page.more.contains("no-store")
+    assert console_page("/console/login") is .Some(l) && l.body == page.body
+    for (path, kind) in [("/console/page.js", "text/javascript"), ("/console/page.css", "text/css"), ("/console/icon.svg", "image/svg+xml")] { assert console_page(path) is .Some(f) && f.kind.starts_with(kind) }
+    for bad in ["/console/x", "/console/..", "/console/page.js/", "/console//", "/console/login/"] { assert console_page(bad) is .None }
+}
+
+test "the mode is put in, however the page has it" {
+    assert for_console("<!doctype html>\n<html lang=\"en\">x") == "<!doctype html>\n<html data-mode=\"console\" lang=\"en\">x"
+    assert for_console("<html lang=\"en\" data-mode=\"node\">") == "<html lang=\"en\" data-mode=\"console\">"
+    assert for_console("<html data-mode=\"console\">") == "<html data-mode=\"console\">"
+    assert for_console("") == "" && for_console("<html") == "<html data-mode=\"console\""
+    assert for_console("<link href=\"/page.css\"><link href=\"page.css\">") == "<link href=\"/console/page.css\"><link href=\"page.css\">"
+}
+
+test "a path means parts of names, or nothing" {
+    assert file_parts("/") == .Some([""]) && file_parts("/a/b.js") == .Some(["a", "b.js"]) && file_parts("/a/") == .Some(["a", ""]) && file_parts("/a%20b/%C3%A9") == .Some(["a b", "é"])
+    let deep: str = ""
+    for _i in 0..40 { deep.push("/a") }
+    for bad in ["", "a", "/..", "/../a", "/a/../b", "/%2e%2e/a", "/.env", "/.git/config", "/a/.b", "/a//b", "//", "/a%2f..%2fb", "/a\\b", "/a%5c..", "/c:", "/a%00", "/a%00.html", "/a.", "/a%20", "/a%", "/a%zz", "/%ff", "/a%0a", deep] {
+        assert file_parts(bad) is .None
+    }
+}
+
+priv fn text_of(r: ConsoleReply) -> str { std.bytes.to_str(r.body) ?? "?" }
+
+test "files of a page of your own come from its directory and nowhere else" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein-ui")?
+        defer std.r#test.TempDir.close(move t)?
+        let root = t.join("ui")?
+        std.sys.Fs.make_dir_all(t.join("ui/sub")?)?
+        std.sys.Fs.make_dir_all(t.join("ui/.git")?)?
+        std.sys.Fs.make_dir_all(t.join("ui-other")?)?
+        for (name, text) in [("ui/index.html", "home"), ("ui/app.js", "js"), ("ui/data.bin", "bin"), ("ui/a b.txt", "blank"), ("ui/sub/index.html", "sub"), ("ui/.env", "secret"), ("ui/.git/config", "secret"), ("ui-other/x.txt", "secret"), ("out.txt", "secret")] {
+            std.sys.Fs.write(t.join(name)?, std.bytes.of_str(text))?
+        }
+        for (link, to) in [("ui/out.txt", "out.txt"), ("ui/out", "ui-other"), ("ui/near.js", "ui/app.js"), ("ui/env.txt", "ui/.env"), ("ui/gone.txt", "nothing")] { std.sys.Fs.symlink(t.join(to)?, t.join(link)?)? }
+        for (path, text) in [("/", "home"), ("/index.html", "home"), ("/app.js", "js"), ("/near.js", "js"), ("/a%20b.txt", "blank"), ("/sub/", "sub"), ("/networks/abc", "home"), ("/sub", "home"), ("/networks/", "home")] {
+            let r = own_file(root, path, .None)
+            assert r.status == 200 && text_of(r) == text
+        }
+        for bad in ["/missing.js", "/out.txt", "/out/x.txt", "/env.txt", "/gone.txt", "/.env", "/.git/config", "/../out.txt", "/%2e%2e/out.txt", "/..%2fout.txt", "/sub/../../out.txt", "/app.js/x.js"] {
+            let r = own_file(root, bad, .None)
+            assert r.status == 404 && !text_of(r).contains("secret")
+        }
+        // A directory whose name starts the same is another one.
+        assert !text_of(own_file(root, "/../ui-other/x.txt", .None)).contains("secret") && !text_of(own_file(root, "/out/x", .None)).contains("secret")
+        assert own_file(t.join("ui-other")?, "/", .None).status == 404 && own_file(t.join("none")?, "/", .None).status == 404
+    }
+}
+
+test "files say their type, their policy and their version" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("vein-ui")?
+        defer std.r#test.TempDir.close(move t)?
+        for name in ["index.html", "a.js", "a.css", "a.svg", "a.json", "a.png", "a.woff2", "a.wasm", "a.odd"] { std.sys.Fs.write(t.join(name)?, std.bytes.of_str(name))? }
+        for (path, kind) in [("/", "text/html; charset=utf-8"), ("/a.js", "text/javascript; charset=utf-8"), ("/a.css", "text/css; charset=utf-8"), ("/a.svg", "image/svg+xml; charset=utf-8"), ("/a.json", "application/json; charset=utf-8"),
+            ("/a.png", "image/png"), ("/a.woff2", "font/woff2"), ("/a.wasm", "application/wasm"), ("/a.odd", "application/octet-stream")] {
+            let r = own_file(t.path(), path, .None)
+            assert r.kind == kind && r.more.contains("default-src 'self'") && r.more.contains("frame-ancestors 'none'") && r.more.contains("Cache-Control: no-cache") && r.more.contains("nosniff")
+        }
+        let first = own_file(t.path(), "/a.js", .None).more
+        let tag: str = first[6..first.find("\r")?].clone()
+        assert first.starts_with("ETag: \"") && own_file(t.path(), "/a.js", .Some(tag.clone())).status == 304 && own_file(t.path(), "/a.js", .Some("W/$tag")).status == 304
+        assert own_file(t.path(), "/a.css", .Some(tag.clone())).status == 200
+        std.sys.Fs.write(t.join("a.js")?, std.bytes.of_str("longer than before"))?
+        assert own_file(t.path(), "/a.js", .Some(tag.clone())).status == 200
+        std.sys.Fs.write(t.join("big.bin")?, Vec.filled(16_777_217, 0u8))?
+        assert own_file(t.path(), "/big.bin", .None).status == 500
+    }
+}

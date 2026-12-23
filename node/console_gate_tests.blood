@@ -1,0 +1,88 @@
+namespace veind
+
+priv fn asked(host: str, more: str) -> RequestHead fails { Refusal } { read_head("POST /console/login HTTP/1.1\r\nHost: $host\r\n$more\r\n")? }
+
+priv fn conf_of(text: str) -> ConsoleConf fails { BadText } { read_console_conf(text)? }
+
+test "only names on the list get in" {
+    let names = site_names(conf_of("{ \"listen\": [\"127.0.0.1:9798\", \"10.77.0.1:9798\"], \"plainHttp\": true, \"hosts\": [\"vein.example.com\", \"fd00::7\"] }")?)
+    for good in ["127.0.0.1", "127.0.0.1:9798", "localhost:9798", "LOCALHOST", "[::1]:9798", "10.77.0.1:9798", "10.77.0.1", "Vein.Example.com:443", "vein.example.com", "[fd00:0::7]"] { admit_site(asked(good, "")?, names)? }
+    for bad in ["evil.example", "127.0.0.1.evil.example", "vein.example.com.evil.example", "xvein.example.com", "10.77.0.2", "", "0.0.0.0:9798", "127.0.0.1@evil.example", "localhost:x", "vein.example.com."] {
+        assert (try admit_site(asked(bad, "")?, names)) is .Err(e) && e.status == 403 && e.message.contains("\"hosts\"")
+    }
+    assert (try admit_site(read_head("GET / HTTP/1.1\r\n\r\n")?, names)) is .Err(e) && e.status == 400
+}
+
+test "a change has to come from a page of ours" {
+    let off = conf_of("{}")?
+    let proxy = conf_of("{ \"hosts\": [\"vein.example.com\", \"nas:8443\"], \"https\": \"proxy\" }")?
+    let own = conf_of("{ \"https\": \"self-signed\" }")?
+    let confs: Vec<ConsoleConf> = [off.clone(), move proxy, move own]
+    for (which, host, origin) in [(0u64, "127.0.0.1:9798", "http://127.0.0.1:9798"), (0, "localhost", "http://localhost"), (0, "localhost:80", "http://localhost"),
+        (1, "vein.example.com", "https://vein.example.com"), (1, "127.0.0.1:9798", "https://vein.example.com"), (1, "127.0.0.1:9798", "https://nas:8443"), (1, "localhost:9798", "http://localhost:9798"),
+        (2, "127.0.0.1:9798", "https://127.0.0.1:9798")] {
+        assert is_from_us(asked(host, "Origin: $origin\r\n")?, confs[which])
+    }
+    for (which, host, origin) in [(0u64, "127.0.0.1:9798", "http://127.0.0.1:8080"), (0, "127.0.0.1:9798", "https://127.0.0.1:9798"), (0, "127.0.0.1:9798", "http://localhost:9798"), (0, "127.0.0.1:9798", "null"), (0, "127.0.0.1:9798", ""),
+        (0, "127.0.0.1:9798", "http://evil.example"), (0, "127.0.0.1:9798", "http://127.0.0.1:9798.evil.example"), (0, "127.0.0.1:9798", "http://127.0.0.1:9798/"), (0, "127.0.0.1:9798", "file://127.0.0.1:9798"),
+        (1, "vein.example.com", "http://vein.example.com"), (1, "127.0.0.1:9798", "https://evil.example"), (1, "127.0.0.1:9798", "https://nas"), (2, "127.0.0.1:9798", "http://127.0.0.1:9798")] {
+        assert !is_from_us(asked(host, "Origin: $origin\r\n")?, confs[which])
+    }
+    assert !is_from_us(asked("127.0.0.1:9798", "")?, off)
+    assert is_from_us(asked("127.0.0.1:9798", "Sec-Fetch-Site: same-origin\r\n")?, off)
+    for site in ["cross-site", "same-site", "none", "", "Same-Origin", "same-origin, cross-site"] { assert !is_from_us(asked("127.0.0.1:9798", "Origin: http://127.0.0.1:9798\r\nSec-Fetch-Site: $site\r\n")?, off) }
+}
+
+test "the cookie is kept from scripts, other sites and plain HTTP" {
+    assert cookie_line(.Off, "ab", 9) == "Set-Cookie: vein-console=ab; Path=/; Max-Age=9; HttpOnly; SameSite=Strict\r\n"
+    for https in [Https.Proxy, Https.SelfSigned, Https.Files { certificate: "", key: "" }] {
+        assert cookie_line(https, "ab", 9) == "Set-Cookie: __Host-vein-console=ab; Path=/; Max-Age=9; HttpOnly; SameSite=Strict; Secure\r\n"
+    }
+}
+
+test "cookie_ids takes our cookie out of any others" {
+    let id = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+    assert cookie_ids(asked("a", "")?, .Off).is_empty()
+    for good in ["vein-console=$id", "a=b; vein-console=$id", "vein-console=$id;x", " ; ;vein-console=$id ; vein-console=short"] { assert cookie_ids(asked("a", "Cookie: $good\r\n")?, .Off) == [id.clone()] }
+    for bad in ["", ";", "=", "vein-console=", "vein-console=$id$id", "xvein-console=$id", "vein-console =$id", "__Host-vein-console=$id", "VEIN-CONSOLE=$id"] { assert cookie_ids(asked("a", "Cookie: $bad\r\n")?, .Off).is_empty() }
+    assert cookie_ids(asked("a", "Cookie: vein-console=$id\r\n")?, .Proxy).is_empty()
+    let many: str = ""
+    for _i in 0..50 { many.push("vein-console=$id;") }
+    assert cookie_ids(asked("a", "Cookie: $many\r\n")?, .Off).len() == 4
+    // Two headers could mean two things.
+    assert (try asked("a", "Cookie: a=b\r\nCookie: a=b\r\n")).is_err()
+}
+
+test "nobody is sent away from here after a login" {
+    for good in ["/", "/a", "/a/b?c=d&e", "/a//b", "/%2f%2fevil.example"] { assert is_local_path(good) }
+    for bad in ["", "a", "//evil.example", "/\\evil.example", "\\\\evil.example", "https://evil.example", "/\t/evil.example", "/a b", "/a\r\nSet-Cookie: x", "javascript:alert(1)", "/a\\b"] { assert !is_local_path(bad) }
+    assert login_place("/") == "/console/login" && login_place("//evil.example") == "/console/login"
+    assert login_place("/a?b=c&d#") == "/console/login?to=%2Fa%3Fb%3Dc%26d%23"
+    assert login_target("to=%2Fa%3Fb") == .Some("/a?b") && login_target("x=1&to=/a") == .Some("/a") && login_target("") is .None && login_target("tom=/a") is .None
+    assert login_target("to=%2F%2Fevil.example") == .Some("//evil.example") && login_target("to=%zz") == .Some("") && login_target("to=%ff") == .Some("")
+}
+
+test "only paths that the node could have are passed on" {
+    for good in ["/status", "/controller/network/abc/member/x-1_2"] { assert is_node_path(good) }
+    let long = "/"
+    for _i in 0..256 { long.push("a") }
+    for bad in ["", "/", "status", "//status", "/a//b", "/a/", "/a/../b", "/a.b", "/a%2fb", "/a?b", "/a#b", "/a b", "/a\r\nX: y", "/é", "/a\\b", long] { assert !is_node_path(bad) }
+}
+
+test "the node gets our words and the body, and nothing else" {
+    let r = node_request("POST", "/controller/network", vein.Endpoint.v4(127, 0, 0, 1, 9797), "secret", b"{\"a\":1}")
+    assert r.to_str()? == "POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: secret\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
+    let h = read_head(r.view_range(0, head_end(r, 0) ?? 0))?
+    admit(h, "secret", 9797)?
+}
+
+test "answers say what they are and close" {
+    let out = std.bytes.Bytes.new()
+    put_reply(mut out, wait_reply(7, "wait \"now\""))
+    let text = out.to_str()?
+    assert text.starts_with("HTTP/1.1 429 Too Many Requests\r\n") && text.contains("\r\nRetry-After: 7\r\n") && text.contains("\r\nConnection: close\r\n\r\n{\"error\":\"wait \\\"now\\\"\"}")
+    assert read_answer(out) == .Some((429, "{\"error\":\"wait \\\"now\\\"\"}"))
+    let bare = std.bytes.Bytes.new()
+    put_reply(mut bare, ConsoleReply { status: 304, body: [] })
+    assert !bare.to_str()?.contains("Content-Length")
+}

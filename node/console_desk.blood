@@ -266,7 +266,7 @@ priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict n
 }
 
 /// Asks the node whether it is there, and then says who somebody is.
-priv fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
+pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
     let token = try f.token()
     let .Ok(t) = token else { return .Say { reply: who_reply(user, role, more, false) } }
     .Ask { request: node_request("GET", "/status", f.conf.node, t, b""), errand: .Whoami { user: user.clone(), role, more: more.clone() } }

@@ -1,0 +1,101 @@
+namespace veind
+
+priv const HOUR: u64 = 3600 * vein.SECOND
+
+test "a session is found by its cookie, and only that" {
+    let s = Sessions.new()
+    s.start("aa", "ann", "h1", 1)
+    s.start("bb", "bob", "h2", 1)
+    assert s.find(["aa"], 2) is .Some(i) && (s.at(i) is .Some(o) && o.user == "ann" && o.stamp == "h1")
+    assert s.find(["junk", "", "bb"], 2) is .Some(k) && (s.at(k) is .Some(o) && o.user == "bob")
+    assert s.find([], 2) is .None && s.find(["AA", "a", "aab"], 2) is .None && s.at(9) is .None
+    s.end(["aa", "zz"])
+    assert s.count() == 1 && s.find(["aa"], 2) is .None && s.find(["bb"], 2) is .Some(_)
+    s.touch(7, 9)
+    s.renew(7, "x")
+}
+
+test "a session ends after half a day of silence, and after a week whatever happens" {
+    let s = Sessions.new()
+    s.start("aa", "ann", "h", 0)
+    assert s.find(["aa"], 12 * HOUR - 1) is .Some(_) && s.find(["aa"], 12 * HOUR) is .None
+    for h in 1..168u64 { let i = s.find(["aa"], h * HOUR); assert i is .Some(_); s.touch(i ?? 0, h * HOUR) }
+    assert s.find(["aa"], 168 * HOUR) is .None
+    s.sweep(168 * HOUR, [("ann", "h")])
+    assert s.count() == 0
+}
+
+test "sessions go with the password or the user they were made for" {
+    let s = Sessions.new()
+    s.start("a", "ann", "old", 0)
+    s.start("b", "ann", "new", 0)
+    s.start("c", "bob", "b", 0)
+    s.sweep(1, [("ann", "new"), ("eve", "b")])
+    assert s.count() == 1 && s.find(["b"], 1) is .Some(_)
+    s.renew(0, "newer")
+    s.sweep(1, [("ann", "newer")])
+    assert s.count() == 1
+}
+
+test "one user has at most sixteen sessions, and a new one ends the quietest" {
+    let s = Sessions.new()
+    s.start("other", "bob", "h", 0)
+    for i in 0..16u64 { s.start("s$i", "ann", "h", i) }
+    assert s.count() == 17
+    let first = s.find(["s0"], 20)
+    s.touch(first ?? 99, 20)
+    s.start("s16", "ann", "h", 21)
+    assert s.count() == 17 && s.find(["s1"], 22) is .None && s.find(["s0"], 22) is .Some(_) && s.find(["s16"], 22) is .Some(_) && s.find(["other"], 22) is .Some(_)
+}
+
+priv fn waits(mut t: Throttle, name: str, now: u64) -> u64 { t.enter(name, now) ?? 0 }
+
+test "the first wrong passwords are free, and then each one costs twice as long" {
+    let t = Throttle.new([7; 32])
+    for _i in 0..5 { assert waits(mut t, "ann", 0) == 0 }
+    let now: u64 = 0
+    for want in [1u64, 2, 4, 8, 16, 32, 60, 60, 60] {
+        assert waits(mut t, "ann", now) == want
+        assert waits(mut t, "ann", now + want * vein.SECOND - 1) == 1
+        now += want * vein.SECOND
+        assert waits(mut t, "ann", now) == 0
+    }
+}
+
+test "tries at the same moment do not get around the wait" {
+    let t = Throttle.new([7; 32])
+    let through: u64 = 0
+    for _i in 0..1000 { if t.enter("ann", 5) is .None { through += 1 } }
+    assert through == 5
+}
+
+test "a right password clears the name, and time forgives" {
+    let t = Throttle.new([7; 32])
+    for _i in 0..5 { let _ = t.enter("ann", 0) }
+    assert waits(mut t, "ann", 0) == 1
+    t.right("ann")
+    assert waits(mut t, "ann", 0) == 0
+    for _i in 0..4 { let _ = t.enter("ann", 0) }
+    assert waits(mut t, "ann", 0) == 1
+    // Two halvings leave one.
+    assert waits(mut t, "ann", 600 * vein.SECOND) == 0 && waits(mut t, "ann", 600 * vein.SECOND) == 0
+    // A clock that has run for centuries traps nowhere.
+    assert waits(mut t, "ann", std.u64.MAX / 2) == 0
+}
+
+test "many names together wait too, and take no more memory than one" {
+    let t = Throttle.new([7; 32])
+    let through: u64 = 0
+    for i in 0..5000u64 { if t.enter("name$i", 0) is .None { through += 1 } }
+    assert through == 30 && t.slots.len() == GUESS_SLOTS
+    // Never longer than four seconds, so a crowd slows people down but does not lock them out.
+    let now: u64 = 0
+    for i in 0..50u64 { let w = t.enter("other$i", now) ?? 0; assert w <= 4; now += w * vein.SECOND }
+}
+
+test "a name of any length gets a counter" {
+    let t = Throttle.new([0; 32])
+    let long: str = ""
+    for _i in 0..5000 { long.push("x") }
+    assert t.enter("", 0) is .None && t.enter(long, 0) is .None && t.enter("\u{0}", 0) is .None
+}
