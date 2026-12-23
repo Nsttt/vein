@@ -691,9 +691,8 @@ priv fn move_call(mut c: Call, id: u64, mut poll: std.sys.Poller) -> Said needs 
             if c.answer.len() > NODE_ANSWER_MOST { return .Gone }
             continue
         }
-        if got is .Err(e) && e.kind is .WouldBlock { return .Waits }
         // Hung up, politely or not. Whether that was all shows when somebody reads it.
-        return .Done
+        return if got is .Err(e) && e.kind is .WouldBlock { .Waits } else { .Done }
     }
     .Waits
 }
