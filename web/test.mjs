@@ -87,7 +87,7 @@ step("the first packets go through the root, which cannot open them", () => {
   assert.ok(d.sample.tried >= 12, "the root holds two keys for each of its six clients");
   assert.equal(d.sample.opened, 0, "and none of those keys opens the packet");
   const frame = Buffer.from(d.sample.frame, "hex");
-  assert.equal(frame.subarray(42).toString(), "hello from vein, over a simulated internet. 0123456789");
+  assert.equal(frame.subarray(42).toString(), "hello from vein, over a simulated internet. 0123456789ab");
   assert.ok(!Buffer.from(d.sample.sealed, "hex").includes("hello from vein"));
 });
 step("hole punching finds a direct path and the root drops out", () => {

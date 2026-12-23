@@ -1,0 +1,8 @@
+/// Vein as a service of launchd.
+namespace veind
+
+priv fn mac_service_install(_exe: str, _dir: str) fails { ServiceError } { fail .Unsupported }
+priv fn mac_service_uninstall() fails { ServiceError } { fail .Unsupported }
+priv fn mac_service_start() fails { ServiceError } { fail .Unsupported }
+priv fn mac_service_stop() fails { ServiceError } { fail .Unsupported }
+priv fn mac_service_state() -> ServiceState fails { ServiceError } { fail .Unsupported }

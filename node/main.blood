@@ -63,7 +63,7 @@ priv fn parse_endpoint(text: str) -> Option<vein.Endpoint> {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
+    provide { Native } {
         try { start(std.os.args())? } catch {
             Usage { message } => { std.sys.Stdio.eprintln("vein: $message"); 2 }
             StateError { message } => { std.sys.Stdio.eprintln("vein: $message"); 1 }
@@ -73,7 +73,7 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } fails { Usage, StateError, std.sys.IoError } {
+priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, StateError, std.sys.IoError } {
     let dir = std.sys.Env.var("VEIN_DIR") ?? ""
     if dir.is_empty() { dir = "/var/lib/vein" }
     let port = DEFAULT_PORT

@@ -41,7 +41,7 @@ pub struct BatchHeader {
 
 /// The C calls behind `Udp`. `memset` over zero bytes changes nothing and returns its
 /// argument, which is how a buffer's address is read without `std.Unsafe`.
-@target(os: "linux", os: "macos")
+@target(os: "linux", os: "macos", os: "windows")
 pub shareable extern service UdpSys {
     @target(os: "linux")
     fn recvmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32, timeout: u64) -> i32 fails { std.os.Errno } = "recvmmsg";
@@ -275,12 +275,15 @@ priv const DEFAULT_HOPS: i32 = 64
 
 /// The socket is IPv6, and takes the IPv4 setting for its IPv4 packets.
 priv fn set_hops(u: Udp, hops: i32) -> bool needs { std.os.Libc } {
-    let linux = std.os.target() is .Linux
-    let raw = u.fd()
-    let value = std.os.SockOpt { value: hops }
-    // IP_TTL in IPPROTO_IP, then IPV6_UNICAST_HOPS in IPPROTO_IPV6.
-    (try std.os.Libc.setsockopt(raw, 0, if linux { 2 } else { 4 }, value, 4)) is .Ok
-        && (try std.os.Libc.setsockopt(raw, 41, if linux { 16 } else { 4 }, value, 4)) is .Ok
+    if std.os.target() is .Linux | .MacOs {
+        let linux = std.os.target() is .Linux
+        let raw = u.fd()
+        let value = std.os.SockOpt { value: hops }
+        // IP_TTL in IPPROTO_IP, then IPV6_UNICAST_HOPS in IPPROTO_IPV6.
+        return (try std.os.Libc.setsockopt(raw, 0, if linux { 2 } else { 4 }, value, 4)) is .Ok
+            && (try std.os.Libc.setsockopt(raw, 41, if linux { 16 } else { 4 }, value, 4)) is .Ok
+    }
+    false
 }
 
 priv fn drop_packets(mut u: Udp, count: u64, code: i32) {

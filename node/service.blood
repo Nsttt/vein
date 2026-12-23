@@ -1,0 +1,67 @@
+/// Running at boot, the way each system wants it.
+namespace veind
+
+pub enum ServiceError {
+    Unsupported
+    /// Needs root, or an elevated prompt on Windows.
+    Denied
+    Failed { step: str, reason: str }
+}
+
+pub fn ServiceError.message(e: ServiceError) -> str {
+    match e {
+        .Unsupported => "this system has no service manager we know"
+        .Denied => if std.os.target() is .Windows { "run this from an elevated prompt (Run as administrator)" } else { "run this as root" }
+        .Failed { step, reason } => "cannot $step: $reason"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum ServiceState { Missing, Stopped, Running }
+
+/// Installs `exe` as a service that keeps its state in `dir`, starts it, and has it start at boot.
+pub fn service_install(exe: str, dir: str) needs { Native } fails { ServiceError } {
+    match std.os.target() {
+        .Linux => linux_service_install(exe, dir)?
+        .MacOs => mac_service_install(exe, dir)?
+        .Windows => windows_service_install(exe, dir)?
+        .Wasm => fail .Unsupported
+    }
+}
+
+/// Stops and removes the service. The state directory stays.
+pub fn service_uninstall() needs { Native } fails { ServiceError } {
+    match std.os.target() {
+        .Linux => linux_service_uninstall()?
+        .MacOs => mac_service_uninstall()?
+        .Windows => windows_service_uninstall()?
+        .Wasm => fail .Unsupported
+    }
+}
+
+pub fn service_start() needs { Native } fails { ServiceError } {
+    match std.os.target() {
+        .Linux => linux_service_start()?
+        .MacOs => mac_service_start()?
+        .Windows => windows_service_start()?
+        .Wasm => fail .Unsupported
+    }
+}
+
+pub fn service_stop() needs { Native } fails { ServiceError } {
+    match std.os.target() {
+        .Linux => linux_service_stop()?
+        .MacOs => mac_service_stop()?
+        .Windows => windows_service_stop()?
+        .Wasm => fail .Unsupported
+    }
+}
+
+pub fn service_state() -> ServiceState needs { Native } fails { ServiceError } {
+    match std.os.target() {
+        .Linux => linux_service_state()?
+        .MacOs => mac_service_state()?
+        .Windows => windows_service_state()?
+        .Wasm => fail .Unsupported
+    }
+}

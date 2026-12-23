@@ -1,0 +1,33 @@
+/// The macOS switch port.
+namespace veind
+
+/// The C calls this needs beyond `std.os.Libc`.
+@target(os: "linux", os: "macos", os: "windows")
+pub shareable extern service MacSys {
+    @target(os: "macos")
+    fn getppid() -> i32 = "getppid";
+}
+
+pub linear struct MacTap {
+    priv name: str
+}
+
+pub fn MacTap.open(_name: str) -> MacTap fails { TapError } { fail .Unsupported }
+
+pub fn MacTap.read(mut _t: MacTap, mut _buf: [u8]) -> Option<u64> { .None }
+
+pub fn MacTap.write(mut _t: MacTap, _frame: [u8]) -> bool { false }
+
+pub fn MacTap.alive(_t: MacTap) -> bool { false }
+
+pub fn MacTap.name(t: MacTap) -> str { t.name.clone() }
+
+pub fn MacTap.watch(mut _t: MacTap, mut _poll: std.sys.Poller, _token: std.sys.Token) fails { std.sys.IoError } {
+    fail std.sys.io_of(std.os.ENOTSUP, "")
+}
+
+pub fn MacTap.unwatch(mut _t: MacTap, mut _poll: std.sys.Poller) {}
+
+pub fn MacTap.configure(mut _t: MacTap, _c: LinkConfig) fails { TapError } { fail .Unsupported }
+
+pub fn MacTap.close(move t: MacTap) { let MacTap { .. } = move t }

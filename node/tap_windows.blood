@@ -1,0 +1,33 @@
+/// The Windows switch port.
+namespace veind
+
+/// The C calls this needs beyond `std.os.Libc`.
+@target(os: "linux", os: "macos", os: "windows")
+pub shareable extern service WinSys {
+    @target(os: "windows")
+    fn last_error() -> i32 = "GetLastError";
+}
+
+pub linear struct WindowsTap {
+    priv name: str
+}
+
+pub fn WindowsTap.open(_name: str) -> WindowsTap fails { TapError } { fail .Unsupported }
+
+pub fn WindowsTap.read(mut _t: WindowsTap, mut _buf: [u8]) -> Option<u64> { .None }
+
+pub fn WindowsTap.write(mut _t: WindowsTap, _frame: [u8]) -> bool { false }
+
+pub fn WindowsTap.alive(_t: WindowsTap) -> bool { false }
+
+pub fn WindowsTap.name(t: WindowsTap) -> str { t.name.clone() }
+
+pub fn WindowsTap.watch(mut _t: WindowsTap, mut _poll: std.sys.Poller, _token: std.sys.Token) fails { std.sys.IoError } {
+    fail std.sys.io_of(std.os.ENOTSUP, "")
+}
+
+pub fn WindowsTap.unwatch(mut _t: WindowsTap, mut _poll: std.sys.Poller) {}
+
+pub fn WindowsTap.configure(mut _t: WindowsTap, _c: LinkConfig) fails { TapError } { fail .Unsupported }
+
+pub fn WindowsTap.close(move t: WindowsTap) { let WindowsTap { .. } = move t }

@@ -94,7 +94,7 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
 }
 
 /// Runs until a signal asks it to stop. Returns the exit status.
-pub fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
+pub fn run(o: Options) -> u8 needs { Native } {
     try { serve(o)?; 0 } catch {
         StateError { message } => { log(message); 1 }
         UdpError { step, port, code } => { log((UdpError { step, port, code }).message()); 1 }
@@ -103,7 +103,7 @@ pub fn run(o: Options) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     }
 }
 
-priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
+priv fn serve(o: Options) needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
@@ -199,7 +199,7 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
                 continue
             } else if e.token.raw >= TOKEN_TAP {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
-                pump_tap(net, ports, mut buffer, mut n, mut out)
+                pump_tap(net, mut ports, mut buffer, mut n, mut out)
                 if e.error || e.hangup { check_tap(net, mut d, mut ports, mut poll, now.mono) }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
@@ -207,14 +207,14 @@ priv fn serve(o: Options) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys }
     }
 }
 
-priv fn pump_tap(net: u32, ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
-    needs { std.os.Libc, std.sys.Clock } {
+priv fn pump_tap(net: u32, mut ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n: vein.Node, mut out: vein.Outbox)
+    needs { Native } {
     let now = read_clock()
-    for p in ports {
-        if p.net != net { continue }
-        for _i in 0..TAP_BURST {
+    for i in 0..ports.len_linear() {
+        if ports[i].net != net { continue }
+        for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
-            let .Some(len) = p.tap.read(mut room) else { return }
+            let .Some(len) = ports[i].tap.read(mut room) else { return }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }
@@ -224,7 +224,7 @@ priv fn pump_tap(net: u32, ports: Vec<Port>, mut buffer: std.bytes.Bytes, mut n:
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
     mut d: Desk, mut n: vein.Node, mut udp: Udp, mut ports: Vec<Port>, mut poll: std.sys.Poller, mut out: vein.Outbox,
-) needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
+) needs { Native } {
     // First, so that no member hears of a revision a crash could take back.
     for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
     for p in out.datagrams {
@@ -232,7 +232,7 @@ priv fn act(
     }
     udp.flush()
     for f in out.deliveries {
-        for p in ports { if p.net == f.net { let _ = p.tap.write(out.frame(f)) } }
+        for i in 0..ports.len_linear() { if ports[i].net == f.net { let _ = ports[i].tap.write(out.frame(f)) } }
     }
     for e in out.events {
         match e {
@@ -277,7 +277,7 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 
 /// Tries again what failed before: interfaces that are missing or half set up, and saves.
 priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
-    needs { std.sys.Host, std.os.Libc, TapSys } {
+    needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
     for w in n.network_infos() {
@@ -290,7 +290,7 @@ priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never
 /// rests again, and make it anew soon.
 priv fn check_tap(net: u32, mut d: Desk, mut ports: Vec<Port>, mut poll: std.sys.Poller, now: u64)
-    needs { std.sys.Host, TapSys } {
+    needs { Native } {
     for i in 0..ports.len_linear() {
         if ports[i].net != net { continue }
         if ports[i].tap.alive() { return }
@@ -312,7 +312,7 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
 
 /// Creates or updates the interface of network `id`.
 priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller)
-    needs { std.sys.Host, std.os.Libc, TapSys } {
+    needs { Native } {
     let .Some(l) = link_at(d.links, id) else { return }
     let name = d.links[l].name.clone()
     for w in n.network_infos() {
@@ -326,9 +326,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
         try {
             if at is .None {
                 let tap = Tap.open(name)?
-                let watched = try std.sys.Poll.register(
-                    mut poll, tap.fd(), std.sys.Token { raw: TOKEN_TAP + w.number.to_u64() }, std.sys.Interest.of(.Readable),
-                )
+                let watched = try tap.watch(mut poll, std.sys.Token { raw: TOKEN_TAP + w.number.to_u64() })
                 if watched is .Err(e) {
                     Tap.close(move tap)
                     note_problem(mut d, id, "cannot watch it: ${e.kind}")
@@ -339,7 +337,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
             }
             if at is .Some(i) { ports[i].ready = false }
             let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
-            configure_link(name, id.mac(n.address()), setup.mtu, v4, id.v6(n.address()))?
+            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], dns: .None })?
             if at is .Some(i) { ports[i].setup = setup; ports[i].ready = true }
             note_problem(mut d, id, "")
             log("network ${shown(c.name)} ($id) is up on $name${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}")
@@ -348,10 +346,10 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
     }
 }
 
-priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { std.sys.Host } {
+priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
     for i in 0..ports.len_linear() {
         if ports[i].id != id { continue }
-        let _ = try std.sys.Poll.deregister(mut poll, ports[i].tap.fd())
+        ports[i].tap.unwatch(mut poll)
         let gone = ports.try_remove(i)
         if move gone is .Some(p) {
             let Port { tap, .. } = move p
@@ -361,7 +359,7 @@ priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) ne
     }
 }
 
-priv fn close_ports(move ports: Vec<Port>) needs { std.sys.Fs } {
+priv fn close_ports(move ports: Vec<Port>) needs { Native } {
     Vec.drain_with(move ports) { move p =>
         let Port { tap, .. } = move p
         Tap.close(move tap)

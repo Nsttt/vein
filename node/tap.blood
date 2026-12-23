@@ -1,20 +1,21 @@
-/// A Linux TAP interface: the switch port the kernel sees. Each read or write is one Ethernet frame.
+/// The switch port the operating system sees: an Ethernet interface whose frames this program reads and writes.
+/// Each system has its own file. This one picks.
 namespace veind
 
-/// `struct ifreq`: a 16-byte name, then a union whose first 2 bytes are the flags here.
-@derive(Copy)
-@repr(C)
-pub struct IfReq {
-    pub name: [u8; 16]
-    pub flags: u16
-    pub rest: [u8; 22]
-}
+/// Everything a node needs from the system it runs on.
+pub bundle Native = { std.sys.Host, std.os.Libc, TapSys, UdpSys, MacSys, WinSys }
 
-/// The one C call `Tap` needs beyond `std.os.Libc`.
-@target(os: "linux", os: "macos")
-pub shareable extern service TapSys {
-    @target(os: "linux")
-    fn ioctl_ifreq(fd: i32, request: u64, ...mut value: IfReq) -> i32 fails { std.os.Errno } = "ioctl";
+/// How an interface should be set up. Applying the same one twice changes nothing.
+pub struct LinkConfig {
+    pub mac: vein.Mac
+    pub mtu: u16
+    /// Address in host byte order, and prefix length.
+    pub v4: Option<(u32, u8)>
+    /// Gets a /48.
+    pub v6: [u8; 16]
+    /// Already filtered by what the user allows.
+    pub routes: Vec<vein.IpRoute>
+    pub dns: Option<vein.Dns>
 }
 
 /// Why a TAP interface could not be opened or configured.
@@ -38,7 +39,7 @@ pub enum TapError {
 /// One line for a person: what failed, why, and what to do about the usual causes.
 pub fn TapError.message(e: TapError) -> str {
     match e {
-        .Unsupported => "TAP interfaces need Linux",
+        .Unsupported => "this system has no Ethernet interface we can use",
         .BadName { name } => "\"$name\" is not a usable interface name: use 1 to 15 letters, digits, '-', '_' or '.', starting with a letter or digit",
         .BadMtu { mtu } => "MTU $mtu is out of range: use 1280 to 65521",
         .Device { code } => {
@@ -59,11 +60,6 @@ pub fn TapError.message(e: TapError) -> str {
 
 impl Show for TapError { fn show(x: Self, mut s: str) { s.push(x.message()) } }
 
-/// An open TAP interface. The kernel removes the interface when this closes.
-pub linear struct Tap {
-    priv fd: std.os.Fd
-}
-
 /// Stricter than the kernel: no `%` (it would pick a number), and nothing `ip` could take for
 /// an option or a keyword separator.
 priv fn check_name(name: str) fails { TapError } {
@@ -76,171 +72,108 @@ priv fn check_name(name: str) fails { TapError } {
     if !ok { fail TapError.BadName { name: name.clone() } }
 }
 
-priv fn attach(fd: std.os.Fd, name: str) needs { std.os.Libc, TapSys } fails { TapError } {
-    if std.os.target() is .Linux {
-        // IFF_TAP | IFF_NO_PI: whole Ethernet frames with nothing in front.
-        let req = IfReq { name: [0; 16], flags: 0x1002, rest: [0; 22] }
-        for i in 0..name.len() { req.name[i] = name.byte(i) }
-        let raw = std.os.Fd.borrow(fd).raw_fd()
-        try {
-            // TUNSETIFF.
-            let _ = TapSys.ioctl_ifreq(raw, 0x400454ca, mut req)?
-            std.os.fcntl_nonblocking(raw, true)?
-        } catch {
-            std.os.Errno { code } => fail TapError.Attach { name: name.clone(), code },
-        }
-    } else {
-        fail .Unsupported
-    }
+/// An open interface. It goes away when this closes. Exactly one of the lists has one entry: a list, because
+/// Blood can change what is inside one in place and cannot do that for an enum.
+pub linear struct Tap {
+    priv linux: Vec<LinuxTap>
+    priv mac: Vec<MacTap>
+    priv windows: Vec<WindowsTap>
 }
 
-/// Creates the TAP interface `name`, or attaches to a persistent one, in non-blocking mode.
-/// It is down and has no address until `configure_link`.
-pub fn Tap.open(name: str) -> Tap needs { std.sys.Fs, std.os.Libc, TapSys } fails { TapError } {
-    if !(std.os.target() is .Linux) { fail .Unsupported }
-    check_name(name)?
-    let fd = try { std.sys.Fs.open("/dev/net/tun", .ReadWrite)? } catch {
-        e => fail TapError.Device { code: device_code(e.kind) },
-    }
-    try { attach(fd, name)? } catch {
-        e => { std.sys.Fs.close_quiet(move fd); fail e },
-    }
-    Tap { fd }
-}
-
-priv fn device_code(kind: std.sys.IoKind) -> i32 {
-    match kind {
-        .NotFound => std.os.ENOENT,
-        .Denied => std.os.EACCES,
-        .Other { code } => code,
-        _ => std.os.EIO,
-    }
-}
-
-/// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. A frame
-/// longer than `buf` is cut, so give it the MTU plus 18 bytes (Ethernet header and a VLAN tag).
-pub fn Tap.read(t: Tap, mut buf: [u8]) -> Option<u64> needs { std.os.Libc } {
-    let fd = t.fd()
-    loop {
-        let failed: i32 = try {
-            return .Some(std.os.Libc.read(fd, mut buf)?.to_u64())
-        } catch { std.os.Errno { code } => code }
-        if failed != std.os.EINTR { return .None }
-    }
-}
-
-/// Hands one frame to the kernel. False when it refused: the interface is down or gone, its
-/// queue is full, or the frame is shorter than an Ethernet header.
-pub fn Tap.write(t: Tap, frame: [u8]) -> bool needs { std.os.Libc } {
-    let fd = t.fd()
-    loop {
-        let failed: i32 = try {
-            return std.os.Libc.write(fd, frame)?.to_u64() == frame.len
-        } catch { std.os.Errno { code } => code }
-        if failed != std.os.EINTR { return false }
-    }
-}
-
-/// Whether the interface still exists. Ask when a poller reports an error on the descriptor:
-/// a deleted interface looks idle to `read`.
-pub fn Tap.alive(t: Tap) -> bool needs { TapSys } {
-    if std.os.target() is .Linux {
-        let req = IfReq { name: [0; 16], flags: 0, rest: [0; 22] }
-        // TUNGETIFF.
-        (try TapSys.ioctl_ifreq(t.fd(), 0x800454d2, mut req)).is_ok()
-    } else {
-        false
-    }
-}
-
-/// The descriptor, for a poller. It stays owned by `t`.
-pub fn Tap.fd(t: Tap) -> i32 { std.os.Fd.borrow(t.fd).raw_fd() }
-
-/// Closes the interface. The kernel then removes it, unless it was made persistent.
-pub fn Tap.close(move t: Tap) needs { std.sys.Fs } {
-    let Tap { fd } = move t
-    std.sys.Fs.close_quiet(move fd)
-}
-
-/// Runs `ip` with space-separated `args` and returns what it printed.
-priv fn ip(args: str) -> str needs { std.sys.Process } fails { TapError } {
-    let cmd = std.sys.command("ip")
-    for a in args.split(" ") { std.sys.arg(mut cmd, a) }
-    // Far more than it takes; a stuck netlink lock must not hang the daemon for ever.
-    std.sys.timeout(mut cmd, 10_000_000_000)
-    let out = try { std.sys.Process.run_status(cmd)? } catch {
-        e => fail TapError.Link { command: "ip $args", reason: e.kind.message() },
-    }
-    if out.status != std.sys.Exit.Code(0) {
-        let said = out.stderr.trim()
-        fail TapError.Link { command: "ip $args", reason: if said.is_empty() { "exit status ${out.status}" } else { said } }
-    }
-    out.stdout
-}
-
-/// The global addresses in `ip -o addr show` output, each as `inet A/P` or `inet6 A/P`.
-priv fn listed_addresses(text: str) -> Vec<str> {
-    let found: Vec<str> = []
-    for line in text.lines() {
-        if !line.contains(" scope global") { continue }
-        let words: Vec<str> = []
-        for w in line.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
-        for i in 1..words.len() {
-            if words[i - 1] == "inet" || words[i - 1] == "inet6" {
-                found.push("${words[i - 1]} ${words[i]}")
-                break
-            }
+/// Creates the interface. `name` is what we would like to call it, and [[Tap.name]] is what the system made of it.
+/// It is down and has no address until [[Tap.configure]].
+pub fn Tap.open(name: str) -> Tap needs { Native } fails { TapError } {
+    let linux = Vec.new_linear<LinuxTap>()
+    let mac = Vec.new_linear<MacTap>()
+    let windows = Vec.new_linear<WindowsTap>()
+    let made = try {
+        match std.os.target() {
+            .Linux => linux.push_linear(LinuxTap.open(name)?)
+            .MacOs => mac.push_linear(MacTap.open(name)?)
+            .Windows => windows.push_linear(WindowsTap.open(name)?)
+            .Wasm => fail TapError.Unsupported
         }
     }
-    found
+    let t = Tap { linux: move linux, mac: move mac, windows: move windows }
+    if made is .Err(e) { Tap.close(move t); fail e }
+    move t
 }
 
-/// Writes one of the interface's IPv6 settings. `/proc` files must be written in place, which
-/// `std.sys.write_text` does not do.
-priv fn set_ipv6(name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
-    let done = try {
-        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/$key", .ReadWrite)?
-        defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, value)?
+/// What the system calls the interface.
+pub fn Tap.name(t: Tap) -> str {
+    match std.os.target() {
+        .Linux => t.linux[0].name()
+        .MacOs => t.mac[0].name()
+        .Windows => t.windows[0].name()
+        .Wasm => ""
     }
-    done.is_ok()
 }
 
-/// Makes the kernel ignore router advertisements on `name`. By default one from any member would give this
-/// machine an address and a default route.
-priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
-    if set_ipv6(name, "accept_ra", "0") { return }
-    // `/proc/sys` is read-only in many containers. That is fine if the setting is off already, or if the kernel
-    // has no IPv6 and so no such file.
-    let now: Option<str> = try std.sys.Fs.read_text("/proc/sys/net/ipv6/conf/$name/accept_ra")
-    if now is .Some(v) && v.trim() != "0" { fail TapError.Routers { name: name.clone() } }
+/// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. Never waits. Give `buf` the
+/// MTU plus 18 bytes (Ethernet header and a VLAN tag).
+pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Native } {
+    match std.os.target() {
+        .Linux => t.linux[0].read(mut buf)
+        .MacOs => t.mac[0].read(mut buf)
+        .Windows => t.windows[0].read(mut buf)
+        .Wasm => .None
+    }
 }
 
-/// Sets the MAC, MTU and addresses of interface `name` and brings it up. `v4` is an address in
-/// host byte order and its prefix length; `v6` gets a /48. Safe to repeat: other global
-/// addresses on the interface are removed, so a changed address replaces the old one.
-pub fn configure_link(name: str, mac: vein.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])
-    needs { std.sys.Fs, std.sys.Process } fails { TapError } {
-    if !(std.os.target() is .Linux) { fail .Unsupported }
-    check_name(name)?
-    if mtu < 1280 || mtu > 65521 { fail TapError.BadMtu { mtu } }
-    // Before the link comes up: an advertisement may be the first frame.
-    refuse_routers(name)?
-    let _ = ip("link set dev $name address ${mac.text()} mtu $mtu up")?
-    // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
-    let _ = set_ipv6(name, "disable_ipv6", "0")
-    let v6_text = "${std.sys.Ipv6Addr.from_octets(v6).text()}/48"
-    let wanted: Vec<str> = ["inet6 $v6_text"]
-    if v4 is .Some(a) { wanted.push("inet ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}") }
-    // Old addresses go first: removing a primary address also removes its secondaries.
-    let have = listed_addresses(ip("-o addr show dev $name")?)
-    for a in have {
-        if !wanted.contains(a) { let _ = ip("addr del ${a.replace("inet6 ", "").replace("inet ", "")} dev $name")? }
+/// Hands one frame to the system. False when it refused.
+pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Native } {
+    match std.os.target() {
+        .Linux => t.linux[0].write(frame)
+        .MacOs => t.mac[0].write(frame)
+        .Windows => t.windows[0].write(frame)
+        .Wasm => false
     }
-    if v4 is .Some(a) {
-        let brd = if a.1 < 31 { " brd +" } else { "" }
-        let _ = ip("addr replace ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}$brd dev $name")?
+}
+
+/// Whether the interface still exists. A deleted one looks idle to `read`.
+pub fn Tap.alive(t: Tap) -> bool needs { Native } {
+    match std.os.target() {
+        .Linux => t.linux[0].alive()
+        .MacOs => t.mac[0].alive()
+        .Windows => t.windows[0].alive()
+        .Wasm => false
     }
-    // Addresses are derived from keys, so duplicate detection would only delay the first packet.
-    let _ = ip("addr replace $v6_text dev $name nodad")?
+}
+
+/// Has `poll` report `token` when a frame is ready.
+pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) needs { Native } fails { std.sys.IoError } {
+    match std.os.target() {
+        .Linux => t.linux[0].watch(mut poll, token)?
+        .MacOs => t.mac[0].watch(mut poll, token)?
+        .Windows => t.windows[0].watch(mut poll, token)?
+        .Wasm => ()
+    }
+}
+
+/// Stops the reports of [[Tap.watch]].
+pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { Native } {
+    match std.os.target() {
+        .Linux => t.linux[0].unwatch(mut poll)
+        .MacOs => t.mac[0].unwatch(mut poll)
+        .Windows => t.windows[0].unwatch(mut poll)
+        .Wasm => ()
+    }
+}
+
+/// Sets everything in `c` and brings the interface up. Safe to repeat: what an earlier call set and this one does
+/// not name is removed.
+pub fn Tap.configure(mut t: Tap, c: LinkConfig) needs { Native } fails { TapError } {
+    match std.os.target() {
+        .Linux => t.linux[0].configure(c)?
+        .MacOs => t.mac[0].configure(c)?
+        .Windows => t.windows[0].configure(c)?
+        .Wasm => ()
+    }
+}
+
+pub fn Tap.close(move t: Tap) needs { Native } {
+    let Tap { linux, mac, windows } = move t
+    Vec.drain_with(move linux) { move x => LinuxTap.close(move x) }
+    Vec.drain_with(move mac) { move x => MacTap.close(move x) }
+    Vec.drain_with(move windows) { move x => WindowsTap.close(move x) }
 }
