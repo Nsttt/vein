@@ -8,6 +8,10 @@
 /// - When there is none left it asks the Windows thread pool to watch the event of the read that will be filled
 ///   next. The pool then calls [[tap_ready]] once, which sends the byte.
 ///
+/// The driver keeps up to 4 MB of frames that nobody has read, in one line, and drops none. So the node takes them out
+/// faster than it can use them, and they wait in a [[FairQueue]] instead. Otherwise the acknowledgements of a download
+/// stand behind an upload for tens of milliseconds, and the download starves.
+///
 /// Nothing is shared with that thread. It gets one number, the socket, by value, and it makes one system call. The
 /// socket outlives it, because `close` waits for the pool to be done with it first. The frames lie in memory that
 /// Windows allocated and Blood never sees, only copies from, and which is freed when no read or write is left.
@@ -256,6 +260,8 @@ pub shareable extern service WinSys {
 }
 
 priv const READS: u64 = 64
+/// Frames taken from the driver for each one the node uses, so that its line stays empty.
+priv const TAKE: u64 = 4
 /// The driver holds a written frame until the network stack is done with it, which can take a while.
 priv const WRITES: u64 = 192
 /// Half a page, so no buffer crosses one.
@@ -284,6 +290,8 @@ pub linear struct WindowsTap {
     priv device: u64
     priv mac: [u8; 6]
     priv memory: u64
+    /// Frames taken from the driver that the node has not used yet.
+    priv queue: FairQueue
     /// The read that is filled next, and the write slot to try first.
     priv next_read: u64
     priv next_write: u64
@@ -337,7 +345,7 @@ pub fn WindowsTap.open(name: str) -> WindowsTap needs { std.sys.Net, WinSys } fa
         fail move e
     }
     WindowsTap {
-        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, mac: [0; 6], memory: 0, next_read: 0,
+        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, mac: [0; 6], memory: 0, queue: FairQueue.new(), next_read: 0,
         next_write: 0, events: [], busy: Vec.filled(READS + WRITES, false), dead: false, system: WindowsLink.new(name),
     }
 }
@@ -374,28 +382,39 @@ priv fn arm(t: WindowsTap) needs { WinSys } {
 
 /// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. Call it when the poller says
 /// so, and until it answers `.None` or the poller is asked again.
-pub fn WindowsTap.read(mut t: WindowsTap, mut buf: [u8]) -> Option<u64> needs { WinSys } {
+pub fn WindowsTap.read(mut t: WindowsTap, mut buf: [u8]) -> Option<u64> needs { std.sys.Clock, WinSys } {
     if !(std.os.target() is .Windows) { return .None }
-    while t.device != 0 && !t.dead {
-        let slot = t.next_read
-        let got: u32 = 0
-        let code: u32 = 0
-        if WinSys.overlap_result(t.device, win_at(overlap_at(t, slot)), mut got, 0) == 0 { code = WinSys.last_error() }
-        if code == IO_INCOMPLETE {
-            // First silence the bell, then arm it: a frame that comes in between rings it again.
-            let byte = WinByte { value: 0 }
-            let _ = WinSys.hush(t.bell_socket, mut byte, 1, 0)
-            arm(t)
-            return .None
-        }
-        if code != 0 && code != MORE_DATA { t.dead = true; break }
-        let len = std.num.min(std.num.min(got.to_u64(), SLOT), buf.len)
-        if code == 0 && len > 0 { WinSys.copy_out(mut buf, win_at(buffer_at(t, slot)), len) }
-        start_read(mut t, slot)
-        t.next_read = (slot + 1) % READS
-        if code == 0 && len > 0 { return .Some(len) }
+    if t.device == 0 || t.dead { return .None }
+    let now = std.sys.Clock.now()
+    let dry = false
+    for _i in 0..TAKE { if !take_frame(mut t, mut buf, now) { dry = true; break } }
+    let next = t.queue.pop(now, mut buf)
+    if next is .None && dry && !t.dead {
+        // First silence the bell, then arm it: a frame that comes in between rings it again.
+        let byte = WinByte { value: 0 }
+        let _ = WinSys.hush(t.bell_socket, mut byte, 1, 0)
+        arm(t)
     }
-    .None
+    next
+}
+
+/// Moves one frame from the driver to the queue, by way of `buf`. False when the driver has none.
+priv fn take_frame(mut t: WindowsTap, mut buf: [u8], now: u64) -> bool needs { WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let slot = t.next_read
+    let got: u32 = 0
+    let code: u32 = 0
+    if WinSys.overlap_result(t.device, win_at(overlap_at(t, slot)), mut got, 0) == 0 { code = WinSys.last_error() }
+    if code == IO_INCOMPLETE { return false }
+    if code != 0 && code != MORE_DATA { t.dead = true; return false }
+    let len = std.num.min(std.num.min(got.to_u64(), SLOT), buf.len)
+    if code == 0 && len > 0 {
+        WinSys.copy_out(mut buf, win_at(buffer_at(t, slot)), len)
+        t.queue.push(buf[0..len], now)
+    }
+    start_read(mut t, slot)
+    t.next_read = (slot + 1) % READS
+    !t.dead
 }
 
 /// Hands one frame to the driver. False when it is too long or too short for it, or when the network stack has not
@@ -539,6 +558,7 @@ priv fn WindowsTap.detach(mut t: WindowsTap) needs { WinSys } {
     t.memory = 0
     for e in t.events { let _ = WinSys.close_handle(e) }
     t.events.clear()
+    t.queue.clear()
 }
 
 /// Closes and removes the adapter, and everything that was set for it.

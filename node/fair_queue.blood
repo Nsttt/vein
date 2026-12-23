@@ -1,0 +1,241 @@
+/// Frames that wait for this node, in one lane per conversation, after FQ-CoDel (RFC 8290).
+///
+/// A driver that queues without end makes every conversation wait behind the greediest one: the few bytes that
+/// acknowledge a download then arrive after megabytes of an upload, and the download starves. Here the lanes take
+/// turns, one that has just begun goes first, and a lane that has a standing queue loses a frame now and then, which
+/// is how its sender learns to slow down.
+namespace veind
+
+/// Frames one queue holds.
+pub const FAIR_FRAMES: u64 = 1024
+/// The longest frame it takes.
+pub const FAIR_FRAME_MAX: u64 = 2048
+priv const LANES: u64 = 256
+/// What a lane may send per turn: one full frame.
+priv const TURN: i64 = 1514
+/// The wait CoDel accepts, and how long it lets a longer one last before it drops.
+priv const FAIR_TARGET: u64 = 5_000_000
+priv const FAIR_INTERVAL: u64 = 100_000_000
+/// "None" in a chain.
+priv const NIL: u32 = 0xffff_ffff
+
+/// A chain of frames or of lanes: its first and last member.
+@derive(Copy)
+priv struct Chain {
+    first: u32 = NIL
+    last: u32 = NIL
+}
+
+@derive(Copy)
+priv struct Lane {
+    frames: Chain = Chain {}
+    bytes: u64 = 0
+    credit: i64 = 0
+    /// The lane after this one in its chain.
+    next: u32 = NIL
+    /// It is in one of the two chains.
+    listed: bool = false
+    /// CoDel: when the wait will have been too long for a whole interval, or 0.
+    patience: u64 = 0
+    dropping: bool = false
+    drop_next: u64 = 0
+    drops: u64 = 0
+}
+
+/// Frames in lanes.
+pub struct FairQueue {
+    priv data: Vec<u8>
+    priv lens: Vec<u32>
+    priv came: Vec<u64>
+    /// The frame after each one, in its lane or among the free ones.
+    priv links: Vec<u32>
+    priv free: u32
+    priv lanes: Vec<Lane>
+    /// Lanes that have just begun, and the others.
+    priv fresh: Chain
+    priv steady: Chain
+    priv count: u64
+    priv lost: u64
+}
+
+/// An empty queue. It allocates everything it will ever need.
+pub fn FairQueue.new() -> FairQueue {
+    let q = FairQueue {
+        data: Vec.zeroed_u8(FAIR_FRAMES * FAIR_FRAME_MAX), lens: Vec.filled(FAIR_FRAMES, 0u32), came: Vec.filled(FAIR_FRAMES, 0u64),
+        links: Vec.filled(FAIR_FRAMES, NIL), free: NIL, lanes: Vec.filled(LANES, Lane {}), fresh: Chain {}, steady: Chain {}, count: 0, lost: 0,
+    }
+    q.clear()
+    q
+}
+
+/// Forgets every frame.
+pub fn FairQueue.clear(mut q: FairQueue) {
+    for i in 0..FAIR_FRAMES { q.links[i] = if i + 1 < FAIR_FRAMES { (i + 1).to_u32() } else { NIL } }
+    for i in 0..LANES { q.lanes[i] = Lane {} }
+    q.free = 0
+    q.fresh = Chain {}
+    q.steady = Chain {}
+    q.count = 0
+}
+
+/// How many frames wait.
+pub fn FairQueue.len(q: FairQueue) -> u64 { q.count }
+
+/// How many frames it has dropped.
+pub fn FairQueue.lost(q: FairQueue) -> u64 { q.lost }
+
+/// The lane of a frame: the same for all frames of one TCP or UDP conversation.
+priv fn lane_of(f: [u8]) -> u64 {
+    // FNV-1a. Only programs on this machine choose what goes in, and a clash only makes two of them share.
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    let mix_from: u64 = 0
+    let mix_to = std.num.min(f.len, 14)
+    let ports: u64 = 0
+    if f.len >= 34 && f[12] == 8 && f[13] == 0 {
+        mix_from = 26
+        mix_to = 34
+        h = (h ^ f[23].to_u64()).wrapping_mul(0x100_0000_01b3)
+        // Fragments have no ports, except the first, and it should stay with the others.
+        if (f[23] == 6 || f[23] == 17) && f[20] & 0x3f == 0 && f[21] == 0 { ports = 14 + (f[14] & 15).to_u64() * 4 }
+    } else if f.len >= 54 && f[12] == 0x86 && f[13] == 0xdd {
+        mix_from = 22
+        mix_to = 54
+        h = (h ^ f[20].to_u64()).wrapping_mul(0x100_0000_01b3)
+        if f[20] == 6 || f[20] == 17 { ports = 54 }
+    }
+    for i in mix_from..mix_to { h = (h ^ f[i].to_u64()).wrapping_mul(0x100_0000_01b3) }
+    if ports != 0 && ports + 4 <= f.len { for i in ports..ports + 4 { h = (h ^ f[i].to_u64()).wrapping_mul(0x100_0000_01b3) } }
+    (h ^ (h >> 32)) % LANES
+}
+
+/// Takes in a frame at time `now`. When there is no room, the lane that holds the most loses its oldest frame.
+pub fn FairQueue.push(mut q: FairQueue, frame: [u8], now: u64) {
+    if frame.len == 0 || frame.len > FAIR_FRAME_MAX { return }
+    if q.free == NIL {
+        let fattest: u64 = 0
+        for i in 1..LANES { if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = i } }
+        let gone = take_first(mut q, fattest)
+        discard(mut q, gone)
+    }
+    let slot = q.free
+    let at = slot.to_u64()
+    q.free = q.links[at]
+    q.links[at] = NIL
+    q.data.copy_from_slice(at * FAIR_FRAME_MAX, frame, 0, frame.len)
+    q.lens[at] = frame.len.to_u32()
+    q.came[at] = now
+    q.count += 1
+    let l = lane_of(frame)
+    if q.lanes[l].frames.last == NIL { q.lanes[l].frames.first = slot } else { q.links[q.lanes[l].frames.last.to_u64()] = slot }
+    q.lanes[l].frames.last = slot
+    q.lanes[l].bytes += frame.len
+    if !q.lanes[l].listed {
+        q.lanes[l].listed = true
+        q.lanes[l].credit = TURN
+        q.fresh = chained(mut q.lanes, q.fresh, l)
+    }
+}
+
+/// `c` with lane `l` at its end.
+priv fn chained(mut lanes: Vec<Lane>, c: Chain, l: u64) -> Chain {
+    lanes[l].next = NIL
+    if c.last == NIL { return Chain { first: l.to_u32(), last: l.to_u32() } }
+    lanes[c.last.to_u64()].next = l.to_u32()
+    Chain { first: c.first, last: l.to_u32() }
+}
+
+/// `c` without its first lane.
+priv fn unchained(lanes: Vec<Lane>, c: Chain) -> Chain {
+    let next = lanes[c.first.to_u64()].next
+    Chain { first: next, last: if next == NIL { NIL } else { c.last } }
+}
+
+/// Takes the oldest frame out of lane `l`, or `NIL`. Its slot is not free yet.
+priv fn take_first(mut q: FairQueue, l: u64) -> u32 {
+    let slot = q.lanes[l].frames.first
+    if slot == NIL { return NIL }
+    let at = slot.to_u64()
+    q.lanes[l].frames.first = q.links[at]
+    if q.links[at] == NIL { q.lanes[l].frames.last = NIL }
+    q.lanes[l].bytes -= q.lens[at].to_u64()
+    q.count -= 1
+    slot
+}
+
+priv fn give_back(mut q: FairQueue, slot: u32) {
+    if slot == NIL { return }
+    q.links[slot.to_u64()] = q.free
+    q.free = slot
+}
+
+priv fn discard(mut q: FairQueue, slot: u32) {
+    if slot != NIL { q.lost = q.lost.wrapping_add(1) }
+    give_back(mut q, slot)
+}
+
+/// Copies the frame whose turn it is into `buf`, and returns its length. `.None` when no frame waits.
+pub fn FairQueue.pop(mut q: FairQueue, now: u64, mut buf: [u8]) -> Option<u64> {
+    while q.count > 0 {
+        let new = q.fresh.first != NIL
+        let chain = if new { q.fresh } else { q.steady }
+        // Every lane with frames is in a chain.
+        if chain.first == NIL { return .None }
+        let l = chain.first.to_u64()
+        let spent = q.lanes[l].credit <= 0
+        let slot = if spent { NIL } else { next_frame_of(mut q, l, now) }
+        if slot != NIL {
+            let at = slot.to_u64()
+            let len = q.lens[at].to_u64()
+            q.lanes[l].credit -= len.to_i64()
+            let given = std.num.min(len, buf.len)
+            let _ = std.slice.copy_bytes(mut buf, q.data.view_of()[at * FAIR_FRAME_MAX..at * FAIR_FRAME_MAX + given])
+            give_back(mut q, slot)
+            return .Some(given)
+        }
+        let rest = unchained(q.lanes, chain)
+        if new { q.fresh = rest } else { q.steady = rest }
+        if spent { q.lanes[l].credit += TURN }
+        // An empty lane waits out one round before it may be new again, or it could always be first.
+        if spent || new { q.steady = chained(mut q.lanes, q.steady, l) } else { q.lanes[l].listed = false }
+    }
+    .None
+}
+
+/// Whether CoDel would rather lose frame `slot`, the oldest of lane `l`.
+priv fn is_late(mut q: FairQueue, l: u64, slot: u32, now: u64) -> bool {
+    // The last frame of a lane is never too much.
+    if slot == NIL || now.saturating_sub(q.came[slot.to_u64()]) < FAIR_TARGET || q.lanes[l].bytes <= TURN.to_u64() {
+        q.lanes[l].patience = 0
+        return false
+    }
+    if q.lanes[l].patience == 0 { q.lanes[l].patience = now + FAIR_INTERVAL; return false }
+    now >= q.lanes[l].patience
+}
+
+/// When to drop again after `drops` in a row: sooner each time.
+priv fn drop_after(from: u64, drops: u64) -> u64 { from + FAIR_INTERVAL * 1024 / std.num.max(std.u64.isqrt(drops * 1_048_576), 1) }
+
+/// The next frame of lane `l` that CoDel lets through, or `NIL`.
+priv fn next_frame_of(mut q: FairQueue, l: u64, now: u64) -> u32 {
+    let slot = take_first(mut q, l)
+    let late = is_late(mut q, l, slot, now)
+    if q.lanes[l].dropping {
+        if !late { q.lanes[l].dropping = false }
+        while q.lanes[l].dropping && now >= q.lanes[l].drop_next {
+            discard(mut q, slot)
+            q.lanes[l].drops += 1
+            slot = take_first(mut q, l)
+            if is_late(mut q, l, slot, now) { q.lanes[l].drop_next = drop_after(q.lanes[l].drop_next, q.lanes[l].drops) } else { q.lanes[l].dropping = false }
+        }
+    } else if late {
+        discard(mut q, slot)
+        slot = take_first(mut q, l)
+        let _ = is_late(mut q, l, slot, now)
+        q.lanes[l].dropping = true
+        // If it stopped only a moment ago, it goes on nearly where it was.
+        let recent = now.saturating_sub(q.lanes[l].drop_next) < 16 * FAIR_INTERVAL
+        q.lanes[l].drops = if recent && q.lanes[l].drops > 2 { q.lanes[l].drops - 2 } else { 1 }
+        q.lanes[l].drop_next = drop_after(now, q.lanes[l].drops)
+    }
+    slot
+}

@@ -1,0 +1,153 @@
+/// The queue between the Windows driver and the node.
+namespace veind
+
+/// An IPv4 frame of conversation `flow`, with a serial number at its end.
+priv fn numbered(flow: u8, serial: u64, len: u64) -> Vec<u8> {
+    let f = Vec.zeroed_u8(std.num.max(len, 50))
+    f[12] = 8
+    f[14] = 0x45
+    f[23] = 6
+    f[26] = 10
+    f[30] = 10
+    f[35] = flow
+    let end = f.len()
+    for i in 0..8u64 { f[end - 1 - i] = (serial >> (8 * i) & 255).to_u8() }
+    f
+}
+
+priv fn serial_of(f: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in f.len - 8..f.len { n = n << 8 | f[i].to_u64() }
+    n
+}
+
+test "a few small frames do not wait behind many large ones of another conversation" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    for i in 0..500u64 { q.push(numbered(1, i, 1334), 0) }
+    // The large ones have had a turn by now.
+    for i in 0..4u64 { assert q.pop(0, mut buf) == .Some(1334) && serial_of(buf[0..1334]) == i }
+    for i in 0..3u64 { q.push(numbered(2, i, 54), 0) }
+    let seen: Vec<u64> = []
+    for _i in 0..5u64 { seen.push(q.pop(0, mut buf) ?? 0) }
+    let small: u64 = 0
+    for s in seen { if s == 54 { small += 1 } }
+    assert small == 3
+    assert q.len() == 500 - 4 - 2 && q.lost() == 0
+}
+
+test "two greedy conversations get the same share of bytes, whatever the size of their frames" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    for i in 0..200u64 { q.push(numbered(1, i, 1400), 0) }
+    for i in 0..800u64 { q.push(numbered(2, i, 350), 0) }
+    let big: u64 = 0
+    let small: u64 = 0
+    while big + small < 200_000 {
+        let len = q.pop(0, mut buf) ?? 0
+        if len == 1400 { big += len } else { small += len }
+    }
+    assert std.num.max(big, small) - std.num.min(big, small) <= 2 * 1514
+}
+
+test "with no room left the greediest conversation loses, from its oldest frame on" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    q.push(numbered(2, 7, 60), 0)
+    for i in 0..FAIR_FRAMES + 9 { q.push(numbered(1, i, 1000), 0) }
+    assert q.len() == FAIR_FRAMES && q.lost() == 10
+    assert q.pop(0, mut buf) == .Some(60) && serial_of(buf[0..60]) == 7
+    assert q.pop(0, mut buf) == .Some(1000) && serial_of(buf[0..1000]) == 10
+}
+
+test "a burst passes whole, and a standing queue is cut back to a few milliseconds" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    let ms: u64 = 1_000_000
+    for i in 0..300u64 { q.push(numbered(1, i, 1334), 0) }
+    // 20 frames leave each millisecond, and none come: gone in 15 ms.
+    let now: u64 = 0
+    while q.len() > 0 { now += ms; for _i in 0..20u64 { let _ = q.pop(now, mut buf) } }
+    assert q.lost() == 0
+    // A sender that keeps up to `window` frames on the way, and halves it when one is lost, at most once in 20 ms.
+    let window: u64 = 600
+    let sent: u64 = 0
+    let calm: u64 = 0
+    let lost = q.lost()
+    let longest: u64 = 0
+    for t in 0..3000u64 {
+        now += ms
+        while q.len() < window && window > 0 { q.push(numbered(1, sent, 1334), now); sent += 1 }
+        for _i in 0..20u64 { let _ = q.pop(now, mut buf) }
+        if q.lost() != lost {
+            lost = q.lost()
+            if now > calm { window = std.num.max(window / 2, 4); calm = now + 20 * ms }
+        } else if t % 20 == 0 { window += 1 }
+        if t > 1500 { longest = std.num.max(longest, q.len()) }
+    }
+    // 600 frames would be 30 ms. The target is 5, and TCP saws around it.
+    assert longest < 200
+}
+
+test "nothing is lost, repeated or put out of order within a conversation" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    let rng: u64 = 0x1234_5678_9abc_def1
+    let sent: Vec<u64> = Vec.filled(8, 0u64)
+    let next: Vec<u64> = Vec.filled(8, 0u64)
+    let inside: u64 = 0
+    for _round in 0..60_000u64 {
+        rng ^= rng << 13
+        rng ^= rng >> 7
+        rng ^= rng << 17
+        let flow = rng >> 20 & 7
+        if rng >> 40 & 1 == 0 && inside < FAIR_FRAMES {
+            q.push(numbered(flow.to_u8(), flow << 32 | sent[flow], 50 + (rng >> 44 & 1023)), 0)
+            sent[flow] += 1
+            inside += 1
+        } else if q.pop(0, mut buf) is .Some(len) {
+            let serial = serial_of(buf[0..len])
+            assert serial & 0xffff_ffff == next[serial >> 32]
+            next[serial >> 32] += 1
+            inside -= 1
+        } else { assert inside == 0 }
+        assert q.len() == inside
+    }
+    while q.pop(0, mut buf) is .Some(len) { next[serial_of(buf[0..len]) >> 32] += 1 }
+    assert sent == next && q.lost() == 0 && q.len() == 0
+}
+
+test "any bytes at all can wait in it" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    q.push([], 0)
+    q.push(Vec.zeroed_u8(2049), 0)
+    assert q.len() == 0 && q.pop(0, mut buf) is .None
+    for len in 1..80u64 {
+        for kind in [[8u8, 0], [0x86, 0xdd], [0, 0]] {
+            for fill in [0u8, 6, 17, 0x4f, 0xff] {
+                let f = Vec.filled(len, fill)
+                if len > 13 { f[12] = kind[0]; f[13] = kind[1] }
+                q.push(f, 0)
+                assert q.pop(0, mut buf) == .Some(len)
+            }
+        }
+    }
+    // Room for less than the frame: what fits.
+    q.push(numbered(1, 1, 1000), 0)
+    let little: [u8; 10] = [0; 10]
+    assert q.pop(0, mut little) == .Some(10)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn pass(mut q: FairQueue, frame: [u8], mut buf: [u8]) -> u64 {
+    let sum: u64 = 0
+    for i in 0..3000u64 { q.push(frame, i); if i > 1500 { sum += q.pop(i, mut buf) ?? 0 } }
+    sum
+}
+
+test "a warm queue allocates nothing" {
+    let q = FairQueue.new()
+    let buf: [u8; 2048] = [0; 2048]
+    assert pass(mut q, numbered(3, 0, 1334), mut buf) == 1499 * 1334
+}
