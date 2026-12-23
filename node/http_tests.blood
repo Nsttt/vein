@@ -99,7 +99,7 @@ test "the page needs no token, and only our own page may have it" {
     get.host = .Some("localhost:9797")
     get.origin = .Some("http://evil.example")
     assert (try admit_local(get, 9797)).is_err()
-    for path in ["/", "/page.css", "/page.js", "/icon.svg"] {
+    for path in ["/", "/page.css", "/page.js", "/icon.svg", "/mark.svg", "/mono.woff2", "/mono-bold.woff2", "/narrow.woff2"] {
         assert page_file("GET", path) is .Some(f) && f.text.len() > 100
         assert page_file("POST", path) is .None
     }

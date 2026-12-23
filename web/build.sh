@@ -14,9 +14,12 @@ fi
 mkdir -p out
 blood build web --target wasm32-unknown-unknown --emit cdylib -o out/vein.wasm
 gzip -9 -n -c out/vein.wasm | base64 | tr -d '\n' > out/engine.b64
-awk -v engine=out/engine.b64 '
-    { at = index($0, "@ENGINE@") }
-    at { getline text < engine; print substr($0, 1, at - 1) text substr($0, at + 8); next }
+base64 < node/page/mono.woff2 | tr -d '\n' > out/mono.b64
+base64 < node/page/narrow.woff2 | tr -d '\n' > out/narrow.b64
+awk '
+    BEGIN { file["ENGINE"] = "out/engine.b64"; file["MONO"] = "out/mono.b64"; file["NARROW"] = "out/narrow.b64" }
+    # Files of base64, each in its place. No line has two.
+    { for (name in file) if (at = index($0, "@" name "@")) { getline text < file[name]; $0 = substr($0, 1, at - 1) text substr($0, at + length(name) + 2); break } }
     { print }
 ' web/page.html > out/fragment.html
 {
@@ -26,5 +29,5 @@ awk -v engine=out/engine.b64 '
     awk '/^<div class="page">/ { print "</head>\n<body>" } { print }' out/fragment.html
     printf '</body>\n</html>\n'
 } > web/index.html
-rm out/engine.b64
+rm out/engine.b64 out/mono.b64 out/narrow.b64
 wc -c out/vein.wasm web/index.html

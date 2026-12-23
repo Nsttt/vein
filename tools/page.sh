@@ -3,8 +3,11 @@
 cd "$(dirname "$0")/.." || exit 1
 make() {
   printf '%s\n' '/// The files of node/page/, as tools/page.sh put them here. Change those and run it again.' 'namespace veind'
-  for f in HTML:index.html CSS:page.css JS:page.js ICON:icon.svg; do
+  for f in HTML:index.html CSS:page.css JS:page.js ICON:icon.svg MARK:mark.svg; do
     printf '\npriv const PAGE_%s: str = r###"' "${f%%:*}"; cat "node/page/${f##*:}"; printf '"###\n'
+  done
+  for f in MONO:mono BOLD:mono-bold NARROW:narrow; do
+    printf '\npriv const PAGE_%s: str = "%s"\n' "${f%%:*}" "$(base64 <"node/page/${f##*:}.woff2" | tr -d '\n')"
   done
 }
 grep -l '"###' node/page/* && { echo '"### would end the text early'; exit 1; }

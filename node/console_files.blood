@@ -15,8 +15,8 @@ priv const OWN_GUARD: str = "Content-Security-Policy: default-src 'self'; img-sr
 pub fn console_page(path: str) -> Option<ConsoleReply> {
     let name: str = if path == "/console/login" { "/" } else { path[8..].clone() }
     let f = page_file("GET", name)?
-    let text = if name == "/" { for_console(f.text) } else { f.text.clone() }
-    .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body: std.bytes.of_str(text) })
+    let body = if name == "/" { std.bytes.of_str(for_console(f.text)) } else { f.bytes() }
+    .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body })
 }
 
 /// The page as the console serves it: it says so in `data-mode`, and its files are under `/console/`.
