@@ -216,7 +216,10 @@ priv fn install_with(manager: u64, exe: str, dir: str) needs { Native } fails { 
     }
     let _ = tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=$SERVICE"])
     // Peers that find us directly are let in, wherever this machine is.
-    let _ = tool("netsh.exe", ["advfirewall", "firewall", "add", "rule", "name=$SERVICE", "dir=in", "action=allow", "protocol=udp", "program=$exe", "enable=yes"])
+    // TCP is for nodes that cannot send UDP, and only a root listens for those.
+    for p in ["udp", "tcp"] {
+        let _ = tool("netsh.exe", ["advfirewall", "firewall", "add", "rule", "name=$SERVICE", "dir=in", "action=allow", "protocol=$p", "program=$exe", "enable=yes"])
+    }
     let started = try { start_it(service)? }
     let _ = WinSys.close_service(service)
     if started is .Err(e) { fail e }

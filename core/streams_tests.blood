@@ -1,0 +1,263 @@
+/// The choice between UDP and TCP, in the simulator. Hosts and gateways are those of sim_tests.blood.
+namespace vein.sim
+
+/// `count` members of a [[lab]] that may use TCP, behind gateways that can be punched.
+fn walled(seed: u64, count: u64) -> Lab {
+    let kinds: Vec<Nat> = Vec.filled(count, Nat.PortRestricted)
+    let l = lab(seed, kinds)
+    for m in l.members { l.w.hosts[m.to_u64()].tcp = true }
+    l
+}
+
+fn set_udp(mut l: Lab, m: u64, on: bool) { l.w.hosts[l.members[m].to_u64()].udp = on }
+
+fn on_tcp(l: Lab, m: u64) -> bool { l.w.hosts[l.members[m].to_u64()].node.on_tcp() }
+
+/// Chatters for ten seconds and answers how many of the 50 frames each way arrived at the worse end.
+fn heard_both(mut l: Lab, mark: u8) -> u64 {
+    chatter(mut l, 0, 1, 50, mark)
+    std.num.min(got(l, 0, mark), got(l, 1, mark))
+}
+
+test "nobody opens a connection while UDP works" {
+    let l = walled(1, 2)
+    for _k in 0..60u64 {
+        l.w.run(5 * vein.SECOND)
+        for m in l.members { assert l.w.pipes_of(m) == 0 }
+    }
+    assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+}
+
+test "a node that never had UDP joins over TCP, and is relayed" {
+    for seed in 0..5u64 {
+        let l = walled(10 + seed, 2)
+        set_udp(mut l, 0, false)
+        l.w.run(15 * vein.SECOND)
+        assert members_up(l) == 2 && on_tcp(l, 0) && !on_tcp(l, 1)
+        assert l.w.pipes_of(l.members[0]) == 1 && l.w.pipes_of(l.members[1]) == 0
+        assert heard_both(mut l, 1) >= 49 && !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
+        // For longer than any session lives, and with silence between.
+        l.w.run(300 * vein.SECOND)
+        assert heard_both(mut l, 2) >= 49 && l.w.pipes_of(l.members[0]) == 1
+    }
+}
+
+test "both ends on TCP reach each other, and find each other when UDP is allowed" {
+    for seed in 0..5u64 {
+        let l = walled(20 + seed, 2)
+        set_udp(mut l, 0, false)
+        set_udp(mut l, 1, false)
+        l.w.run(15 * vein.SECOND)
+        assert heard_both(mut l, 1) >= 49 && on_tcp(l, 0) && on_tcp(l, 1)
+        // By now the pair has given up on a direct path and tries every five minutes.
+        chatter(mut l, 0, 1, 1500, 2)
+        set_udp(mut l, 0, true)
+        set_udp(mut l, 1, true)
+        assert heard_both(mut l, 3) >= 49
+        assert !on_tcp(l, 0) && !on_tcp(l, 1)
+        assert heard_both(mut l, 4) >= 49 && path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
+        l.w.run(5 * vein.SECOND)
+        for m in l.members { assert l.w.pipes_of(m) == 0 }
+    }
+}
+
+test "a direct pair that loses UDP goes on over TCP within fifteen seconds" {
+    for seed in 0..5u64 {
+        let l = walled(30 + seed, 2)
+        l.w.run(5 * vein.SECOND)
+        assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+        l.w.run(seed * 1300 * vein.MILLI)
+        set_udp(mut l, 0, false)
+        chatter(mut l, 0, 1, 75, 2)
+        assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
+    }
+}
+
+test "a root that restarts is found again over TCP" {
+    let l = walled(40, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    l.w.reboot(ROOT)
+    chatter(mut l, 0, 1, 75, 2)
+    assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
+    // Gone without a word: no end of the connection arrives.
+    l.w.hosts[ROOT.to_u64()].online = false
+    l.w.run(60 * vein.SECOND)
+    assert l.w.pipes_of(l.members[0]) == 0
+    l.w.hosts[ROOT.to_u64()].online = true
+    chatter(mut l, 0, 1, 100, 4)
+    assert heard_both(mut l, 5) >= 49
+}
+
+/// Member 1 sends 5 frames a second to member 0, which says nothing itself. Answers how many arrived.
+fn listen(mut l: Lab, rounds: u64, mark: u8) -> u64 {
+    for _r in 0..rounds {
+        let f = frame_to(l, 1, mac_of(l, 0), mark)
+        l.w.send_frame(l.members[1], 0, f)
+        l.w.run(200 * vein.MILLI)
+    }
+    got(l, 0, mark)
+}
+
+test "a listener gets everything while UDP only gets out, and while it returns" {
+    let l = walled(50, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    // Now its probes reach the root, and nothing comes back.
+    set_udp(mut l, 0, true)
+    l.w.cut(ROOT, l.members[0], 1000)
+    l.w.cut(l.members[1], l.members[0], 1000)
+    assert listen(mut l, 300, 2) >= 299 && on_tcp(l, 0)
+    l.w.cut(ROOT, l.members[0], 0)
+    assert listen(mut l, 300, 3) >= 299 && !on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 0
+}
+
+test "UDP that only gets in is no UDP either" {
+    let l = walled(52, 2)
+    l.w.run(5 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+    l.w.cut(l.members[0], ROOT, 1000)
+    l.w.cut(l.members[0], l.members[1], 1000)
+    chatter(mut l, 0, 1, 100, 2)
+    assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
+}
+
+test "a relapse right after UDP returned costs four seconds" {
+    let l = walled(55, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    set_udp(mut l, 0, true)
+    while on_tcp(l, 0) { l.w.run(100 * vein.MILLI) }
+    set_udp(mut l, 0, false)
+    l.w.run(5500 * vein.MILLI)
+    assert on_tcp(l, 0) && l.w.pipes_of(l.members[0]) == 1
+    assert heard_both(mut l, 2) >= 49
+}
+
+test "the root still reaches a silent client when its connection closes" {
+    let l = walled(56, 2)
+    set_udp(mut l, 0, false)
+    l.w.run(15 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    l.w.run(90 * vein.SECOND)
+    set_udp(mut l, 0, true)
+    l.w.cut(l.members[1], l.members[0], 1000)
+    while l.w.pipes_of(l.members[0]) == 1 { l.w.run(100 * vein.MILLI) }
+    assert listen(mut l, 5, 2) == 5
+}
+
+test "UDP that comes and goes costs little" {
+    for seed in 0..5u64 {
+        let l = walled(60 + seed, 2)
+        l.w.run(5 * vein.SECOND)
+        let up = false
+        for _k in 0..20u64 {
+            set_udp(mut l, 0, up)
+            up = !up
+            chatter(mut l, 0, 1, 100, 2)
+        }
+        // 2000 frames each way. Each of the ten losses of UDP may cost up to ten seconds, which is 50 frames.
+        assert got(l, 0, 2) >= 1500 && got(l, 1, 2) >= 1500
+    }
+}
+
+test "a moon is fetched from its seed over TCP by a node that knows nobody else" {
+    let s = sky(70, 0)
+    let alone = s.l.w.add_host(.None, false, 20 * vein.MILLI)
+    s.l.w.hosts[alone.to_u64()].udp = false
+    s.l.w.hosts[alone.to_u64()].tcp = true
+    s.l.w.orbit(alone, s.moon, s.moon, true)
+    s.l.w.run(20 * vein.SECOND)
+    assert moon_version(s, alone) == 1 && role_at(s, alone, s.moon) == .Some(.Moon)
+    // The seed is a root now, with the same connection.
+    s.l.w.run(120 * vein.SECOND)
+    assert role_at(s, alone, s.moon) == .Some(.Moon) && s.l.w.pipes_of(alone) == 1
+    let id = s.l.w.hosts[s.moon.to_u64()].node.address()
+    s.l.w.with_node(alone) { mut n, now, mut _out => let _ = n.deorbit(id, now) }
+    s.l.w.run(vein.SECOND)
+    assert s.l.w.pipes_of(alone) == 0
+}
+
+test "one root over UDP is enough to leave TCP alone" {
+    let l = walled(80, 2)
+    let dead = l.w.add_host(.None, true, 10 * vein.MILLI)
+    for m in l.members.clone() { l.w.introduce(m, dead) }
+    l.w.hosts[dead.to_u64()].online = false
+    l.w.run(60 * vein.SECOND)
+    for m in l.members { assert l.w.pipes_of(m) == 0 }
+    assert heard_both(mut l, 1) >= 49
+}
+
+test "nobody outside can name a connection" {
+    let l = walled(90, 2)
+    l.w.run(5 * vein.SECOND)
+    let made_up = vein.stream_endpoint(vein.Endpoint.v4(198, 51, 100, 1, 9797), 1)
+    assert made_up.is_stream() && !vein.Endpoint.v4(1, 0, 0, 0, 1).is_stream()
+    let key = l.w.hosts[ROOT.to_u64()].node.identity.public
+    let i = l.members[0].to_u64()
+    let now = l.w.clock()
+    // By hand, in a world, for a moon, as an address of our own, or from a peer.
+    let n = vein.Node.new(vein.Identity.from_secret(mut [7; 64]), vein.Drbg.new(mut [7; 32]), false, now)
+    n.add_root(key, made_up)
+    n.orbit_at(key.addr(), key, made_up, now)
+    assert n.peer_infos(now).is_empty() && n.world_infos().is_empty()
+    let w = vein.World { kind: .Moon, id: key.addr(), timestamp: 1, next: key.ed, roots: [vein.WorldRoot { key, endpoints: [made_up] }] }
+    assert (try w.sign([7; 32])).is_err()
+    n.set_local([made_up])
+    assert n.local.is_empty()
+    // A datagram with such a sender is not even looked at.
+    let refused = l.w.hosts[i].node.refused
+    let bad: Vec<u8> = Vec.filled(148, 0u8)
+    bad[0] = 1
+    let sent = l.w.hosts[i].sent
+    l.w.with_node(l.members[0]) { mut n, now, mut out => n.on_datagram(made_up, bad, now, mut out) }
+    assert l.w.hosts[i].node.refused == refused && l.w.hosts[i].sent == sent
+    l.w.with_node(l.members[0]) { mut n, now, mut out => n.on_stream(made_up, bad, now, mut out) }
+    assert l.w.hosts[i].node.refused == refused + 1
+}
+
+test "an interface the user wants left alone carries nothing either way" {
+    let l = lab(95, [])
+    let g = l.w.add_gateway(.Symmetric)
+    for _i in 0..2u64 {
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
+        l.w.introduce(h, ROOT)
+        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
+        l.members.push(h)
+    }
+    let lan = vein.Cidr { ip: vein.Endpoint.v4(192, 168, g.to_u8(), 0, 0).ip, prefix: 120 }
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([lan])
+    l.w.log_hops = true
+    l.w.run(5 * vein.SECOND)
+    let before = l.w.hosts[l.members[0].to_u64()].node.refused
+    assert heard_both(mut l, 1) >= 49 && !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
+    assert l.w.hops.any({ h => h.from == l.members[1] && h.lan }) && !l.w.hops.any({ h => h.from == l.members[0] && h.lan })
+    // Not even looked at.
+    let bad: Vec<u8> = Vec.filled(148, 0u8)
+    bad[0] = 1
+    let from = vein.Endpoint.v4(192, 168, g.to_u8(), 77, 1)
+    l.w.with_node(l.members[0]) { mut n, now, mut out => n.on_datagram(from, bad, now, mut out) }
+    assert l.w.hosts[l.members[0].to_u64()].node.refused == before
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([])
+    chatter(mut l, 0, 1, 1600, 2)
+    assert path_is_direct(l, 0, 1)
+}
+
+namespace vein
+
+test "a stream keeps the address that limits are counted by" {
+    let a = stream_endpoint(Endpoint.v4(192, 0, 2, 9, 1000), 1)
+    let b = stream_endpoint(Endpoint.v4(192, 0, 2, 9, 2000), 2)
+    let c = stream_endpoint(Endpoint.v4(192, 0, 2, 10, 1000), 1)
+    assert a.ip == b.ip && a != b && a.ip != c.ip
+    assert source_of(.Direct(a)).ip == a.ip && source_of(.Direct(a)).ip != source_of(.Direct(c)).ip
+    assert !may_probe(a) && !may_be_root(a)
+    let six = Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 1, 0, 2, 9, 9, 9, 9, 9, 9, 9, 9], port: 1 }
+    let other = six
+    other.ip[15] = 1
+    assert stream_endpoint(six, 3).ip == stream_endpoint(other, 4).ip
+    assert stream_endpoint(six, 3).ip == [1, 0, 0, 0, 0, 0, 0, 0, 0x20, 1, 0xd, 0xb8, 0, 1, 0, 2]
+}

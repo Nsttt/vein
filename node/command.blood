@@ -129,13 +129,13 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
 
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, roots ${s.roots_online} of ${s.roots}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}\n"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, roots ${s.roots_online} of ${s.roots}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
     table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "PATH"], [
         [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}",
-            if !p.paths.is_empty() { "direct ${p.paths[0].address}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
+            if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
     ])
 }
 

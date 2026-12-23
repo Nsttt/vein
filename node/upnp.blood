@@ -1,0 +1,244 @@
+/// What the mapper says to a UPnP router, and how it reads the answers: SSDP to find it, a description in XML, and SOAP to
+/// change it (UPnP Device Architecture 1.1 and WANIPConnection).
+///
+/// Any machine on the LAN can answer SSDP, and routers send all kinds of things. So a URL has to name the router itself,
+/// lengths are limited, and what does not read is refused. Nothing here traps, and nothing from the router is repeated
+/// to it without a check.
+namespace veind
+
+/// Longest answer to an HTTP request. Descriptions have a few kilobytes.
+pub const WEB_MAX: u64 = 131_072
+
+priv const SSDP_GROUP: str = "239.255.255.250:1900"
+
+/// Where SSDP questions go beside the router.
+pub fn ssdp_group() -> vein.Endpoint { vein.Endpoint.v4(239, 255, 255, 250, 1900) }
+
+/// The services that can map a port, best first. The router's text is only compared with these.
+priv const WAN_SERVICES: [str; 3] = [
+    "urn:schemas-upnp-org:service:WANIPConnection:2", "urn:schemas-upnp-org:service:WANIPConnection:1", "urn:schemas-upnp-org:service:WANPPPConnection:1",
+]
+
+/// The question for routers of version `version`, 1 or 2.
+pub fn ssdp_question(version: u64) -> str {
+    "M-SEARCH * HTTP/1.1\r\nHOST: $SSDP_GROUP\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:$version\r\n\r\n"
+}
+
+/// An http URL on an IPv4 address.
+@derive(Eq)
+pub struct WebPlace {
+    pub at: vein.Endpoint
+    /// Starts with a slash. Only visible ASCII.
+    pub path: str
+}
+
+/// Reads http://A.B.C.D[:PORT][/PATH].
+pub fn read_url(text: str) -> Option<WebPlace> {
+    if text.len() > 1024 || !text.starts_with("http://") { return .None }
+    for i in 0..text.len() { if text.byte(i) <= 32 || text.byte(i) >= 127 { return .None } }
+    let rest: view str = text[7..]
+    let slash = rest.find("/") ?? rest.len()
+    let host: view str = rest[..slash]
+    let colon = host.find(":") ?? host.len()
+    let port: u64 = if colon < host.len() { std.num.parse_u64(host[colon + 1..]) ?? 0 } else { 80 }
+    if port == 0 || port > 65535 { return .None }
+    let at = endpoint_of(host[..colon], port.to_u16())?
+    if !at.is_v4() { return .None }
+    let path: view str = rest[slash..]
+    .Some(WebPlace { at, path: if path.is_empty() { "/" } else { path.to_owned() } })
+}
+
+/// Reads a URL from a description that was at `base`. It may be only a path.
+pub fn resolve_url(base: WebPlace, text: str) -> Option<WebPlace> {
+    if text.starts_with("http://") { return read_url(text) }
+    if text.is_empty() || text.contains("://") || text.starts_with("//") { return .None }
+    let at = "${ip_text(base.at.ip)}:${base.at.port}"
+    if text.starts_with("/") { return read_url("http://$at$text") }
+    let end: u64 = 0
+    for i in 0..base.path.len() { if base.path.byte(i) == '/' { end = i + 1 } }
+    read_url("http://$at${base.path[..end]}$text")
+}
+
+/// The LOCATION of an answer to [[ssdp_question]].
+pub fn read_ssdp(bytes: [u8]) -> Option<WebPlace> {
+    if bytes.len() > 2048 { return .None }
+    let text = (try std.bytes.to_str(bytes)).ok()?
+    if !text.starts_with("HTTP/1.1 200") { return .None }
+    for line in text.lines() {
+        let colon = line.find(":") ?? 0
+        if colon > 0 && same_word(line[..colon], "location") { return read_url(line[colon + 1..].trim()) }
+    }
+    .None
+}
+
+priv fn same_word(a: str, b: str) -> bool {
+    let bytes: [u8] = a
+    same_name(bytes, b)
+}
+
+/// What has arrived of an answer.
+pub enum WebReply {
+    /// There is more to come.
+    More
+    Bad
+    Done { status: u16, body: str }
+}
+
+/// Reads an HTTP answer. `ended` says that the other side has hung up.
+pub fn read_web(bytes: [u8], ended: bool) -> WebReply {
+    if bytes.len() > WEB_MAX { return .Bad }
+    let unfinished: WebReply = if ended { .Bad } else { .More }
+    let .Some(end) = head_end(bytes, 0) else { return unfinished }
+    let head = std.bytes.to_str(bytes[..end]) ?? ""
+    let lines = head.lines()
+    if lines.is_empty() || lines[0].len() < 12 || !(lines[0].starts_with("HTTP/1.1 ") || lines[0].starts_with("HTTP/1.0 ")) { return .Bad }
+    let status: u16 = 0
+    for i in 9..12u64 {
+        let c = lines[0].byte(i)
+        if c < '0' || c > '9' { return .Bad }
+        status = status * 10 + (c - '0').to_u16()
+    }
+    let length: Option<u64> = .None
+    let chunked = false
+    for i in 1..lines.len() {
+        let colon = lines[i].find(":") ?? 0
+        if colon == 0 { continue }
+        let value = lines[i][colon + 1..].trim()
+        if same_word(lines[i][..colon], "content-length") {
+            let n = std.num.parse_u64(value) ?? std.u64.MAX
+            if n > WEB_MAX || length is .Some(_) { return .Bad }
+            length = .Some(n)
+        }
+        if same_word(lines[i][..colon], "transfer-encoding") {
+            if !same_word(value, "chunked") { return .Bad }
+            chunked = true
+        }
+    }
+    let rest = bytes[end..]
+    let whole = std.bytes.Bytes.new()
+    if chunked {
+        match join_chunks(rest, mut whole) {
+            .Some(true) => {}
+            .Some(false) => return unfinished
+            .None => return .Bad
+        }
+    } else if length is .Some(n) {
+        if rest.len() < n { return unfinished }
+        whole.push_bytes(rest[..n])
+    } else {
+        if !ended { return .More }
+        whole.push_bytes(rest)
+    }
+    let body = try whole.to_str()
+    if move body is .Ok(text) { .Done { status, body: text } } else { .Bad }
+}
+
+/// Puts the chunks in `bytes` together. False when the last one has not come, `.None` when they make no sense.
+priv fn join_chunks(bytes: [u8], mut out: std.bytes.Bytes) -> Option<bool> {
+    let at: u64 = 0
+    loop {
+        let size: u64 = 0
+        let digits: u64 = 0
+        while at < bytes.len() && std.enc.hex_nibble(bytes[at]) is .Some(d) {
+            size = size * 16 + d.to_u64()
+            digits += 1
+            at += 1
+            if digits > 6 { return .None }
+        }
+        // An extension after the size means nothing to us.
+        while at < bytes.len() && bytes[at] != '\r' && bytes[at] != '\n' { at += 1 }
+        if at + 1 >= bytes.len() { return .Some(false) }
+        if digits == 0 || bytes[at] != '\r' || bytes[at + 1] != '\n' { return .None }
+        at += 2
+        if size == 0 { return .Some(true) }
+        if at + size + 2 > bytes.len() { return .Some(false) }
+        out.push_bytes(bytes[at..at + size])
+        if bytes[at + size] != '\r' || bytes[at + size + 1] != '\n' { return .None }
+        at += size + 2
+        continue
+    }
+}
+
+/// Where the first element called `name` is in `doc` from `from` on: where its content starts and ends, and where it is
+/// over. A prefix such as `u:` does not matter. Elements of one name inside each other do not occur here.
+priv fn element(doc: [u8], name: str, from: u64) -> Option<(u64, u64, u64)> {
+    let start = find_tag(doc, name, from, false)?
+    let end = find_tag(doc, name, start.1, true)?
+    .Some((start.1, end.0, end.1))
+}
+
+/// The next tag that opens (or closes) `name`: where it starts, and what is behind it.
+priv fn find_tag(doc: [u8], name: str, from: u64, closing: bool) -> Option<(u64, u64)> {
+    let i = from
+    while i < doc.len() {
+        if doc[i] != '<' { i += 1; continue }
+        let start = i
+        i += 1
+        if closing { if i < doc.len() && doc[i] == '/' { i += 1 } else { continue } }
+        let word = i
+        while i < doc.len() && doc[i] != '>' && doc[i] != '<' && doc[i] != '/' && doc[i] > 32 {
+            if doc[i] == ':' { word = i + 1 }
+            i += 1
+        }
+        let hit = doc[word..i].eq(name)
+        while i < doc.len() && doc[i] != '>' && doc[i] != '<' { i += 1 }
+        // One that is empty, as in <a/>, holds nothing for us.
+        if hit && i < doc.len() && doc[i] == '>' && doc[i - 1] != '/' { return .Some((start, i + 1)) }
+    }
+    .None
+}
+
+/// The text in the first element called `name`, or `.None` when there is none or it holds more than text.
+pub fn element_text(doc: str, name: str) -> Option<str> {
+    let bytes: [u8] = doc
+    let place = element(bytes, name, 0)?
+    let inside = bytes[place.0..place.1]
+    for c in inside { if c == '<' { return .None } }
+    let text = (try std.bytes.to_str(inside)).ok()?
+    .Some(text.trim().replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&"))
+}
+
+/// A service of the router that maps ports. `kind` is its place in WAN_SERVICES.
+@derive(Eq)
+pub struct WanService {
+    pub kind: u64
+    pub place: WebPlace
+}
+
+/// The services in the description `doc`, which was at `from`, best first. All have to be on the router itself.
+pub fn read_description(doc: str, from: WebPlace) -> Vec<WanService> {
+    let base = from.clone()
+    if element_text(doc, "URLBase") is .Some(text) && read_url(text) is .Some(b) && b.at.ip == from.at.ip { base = b.clone() }
+    let found: Vec<WanService> = []
+    let bytes: [u8] = doc
+    let at: u64 = 0
+    while element(bytes, "service", at) is .Some(s) {
+        at = s.2
+        let inside = std.bytes.to_str(bytes[s.0..s.1]) ?? ""
+        let .Some(kind) = element_text(inside, "serviceType") else { continue }
+        let .Some(control) = element_text(inside, "controlURL") else { continue }
+        for k in 0..WAN_SERVICES.len() {
+            if kind != WAN_SERVICES[k] { continue }
+            if resolve_url(base, control) is .Some(p) && p.at.ip == from.at.ip && found.len() < 4 { found.push(WanService { kind: k, place: p.clone() }) }
+        }
+    }
+    found.sort_by { a, b => a.kind.cmp(b.kind) }
+    found
+}
+
+/// A GET for `p`.
+pub fn web_get(p: WebPlace) -> str {
+    "GET ${p.path} HTTP/1.1\r\nHost: ${endpoint_text(p.at)}\r\nConnection: close\r\nUser-Agent: Vein/$VERSION UPnP/1.1\r\n\r\n"
+}
+
+/// A call of `action` with `args`, which are our own numbers and words.
+pub fn soap_call(s: WanService, action: str, args: Vec<(str, str)>) -> str {
+    let kind = WAN_SERVICES[s.kind]
+    let body = "<?xml version=\"1.0\"?>\r\n<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:$action xmlns:u=\"$kind\">"
+    for a in args { body.push("<${a.0}>${a.1}</${a.0}>") }
+    body.push("</u:$action></s:Body></s:Envelope>\r\n")
+    "POST ${s.place.path} HTTP/1.1\r\nHost: ${endpoint_text(s.place.at)}\r\nConnection: close\r\nUser-Agent: Vein/$VERSION UPnP/1.1\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nSOAPAction: \"$kind#$action\"\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+}
+
+/// The error number in the answer to a call that failed, or 0.
+pub fn soap_error(body: str) -> u64 { std.num.parse_u64(element_text(body, "errorCode") ?? "") ?? 0 }

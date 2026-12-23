@@ -1,0 +1,518 @@
+/// Packets over TCP: a root listens for nodes that cannot send UDP, and such a node connects to its roots.
+///
+/// A packet in a connection is its length as u16be and then what a UDP datagram would hold. The engine knows a
+/// connection only by a made-up endpoint: see core/streams.blood, which also decides when to connect.
+///
+/// Nothing here waits. Strangers can connect to a root, so everything they can make it hold has a limit: connections
+/// in all and from one address, the time to show a key, silence, and packets they do not read. A connection that is
+/// full drops packets, as a full link does.
+namespace veind
+
+/// The longest packet either way, as for UDP.
+priv const FRAME_MAX: u64 = 2048
+/// Bytes that wait for one connection to take them.
+priv const PIPE_QUEUE: u64 = 131_072
+/// What the system may hold beside that. It would let one grow to megabytes.
+priv const PIPE_KERNEL: i32 = 262_144
+/// Connections from others at one time, if the system gives us that many descriptors.
+priv const MAX_PIPES: u64 = 512
+/// Descriptors to leave for everything else.
+priv const SPARE_FDS: u64 = 96
+/// The same from one IPv4 address or IPv6 /64. A whole office may be behind it.
+priv const MAX_PIPES_EACH: u64 = 32
+/// How long a stranger has to open a session. A client has one within two round trips.
+priv const PROOF_TIME: u64 = 10 * vein.SECOND
+/// A client sends something every 20 s.
+priv const PIPE_IDLE: u64 = 60 * vein.SECOND
+/// How long the other end may take nothing of what waits for it.
+priv const PIPE_STALL: u64 = 20 * vein.SECOND
+priv const PROOF_EVERY: u64 = 5 * vein.SECOND
+/// How long one attempt to connect may take, and how soon the next place is tried beside it.
+priv const DIAL_TIME: u64 = 6 * vein.SECOND
+priv const DIAL_GAP: u64 = vein.SECOND
+/// A connection that held this long led to the root. The next attempt starts with its place.
+priv const DIAL_GOOD: u64 = 15 * vein.SECOND
+/// How long to rest after every place was tried: this, then twice as long, up to a minute.
+priv const DIAL_REST: u64 = 5 * vein.SECOND
+/// The port that is open even where little else is.
+priv const HTTPS: u16 = 443
+priv const DOORS_EVERY: u64 = 5 * vein.SECOND
+/// Connections taken from one listener before the node looks at anything else.
+priv const KNOCKS: u64 = 16
+
+/// Where poll tokens of connections and of listeners start. Their descriptor is added.
+pub const TOKEN_PIPE: u64 = 1 << 33
+/// See [[TOKEN_PIPE]].
+pub const TOKEN_DOOR: u64 = 1 << 34
+
+/// One listening socket.
+priv linear struct Door {
+    fd: std.os.Fd
+    at: vein.Endpoint
+}
+
+/// One connection.
+priv linear struct Pipe {
+    fd: std.os.Fd
+    /// What the engine calls it, and where the other end really is.
+    id: vein.Endpoint
+    at: vein.Endpoint
+    /// The root we connected to, by its X25519 key. `.None` for a client of ours.
+    root: Option<[u8; 32]>
+    connecting: bool
+    /// The start of a packet whose rest has not come.
+    rest: std.bytes.Bytes
+    out: std.bytes.Bytes
+    sent: u64
+    /// The system's buffer is full, and the poller says when it is not.
+    waiting: bool
+    since: u64
+    heard: u64
+    /// When it last took bytes, or when they began to wait.
+    moved: u64
+}
+
+/// Attempts to connect to one root.
+@derive(Copy)
+priv struct Dialer {
+    root: [u8; 32]
+    /// Counts the places tried. It goes round.
+    step: u64
+    next: u64
+    rest: u64
+}
+
+/// All connections of a node, and what it listens on.
+pub linear struct Streams {
+    priv port: u16
+    priv extra: Vec<u16>
+    priv on: bool
+    /// The node was a root when we last looked.
+    priv serves: bool
+    priv room: u64
+    priv doors: Vec<Door>
+    priv pipes: Vec<Pipe>
+    priv dialers: Vec<Dialer>
+    priv count: u16
+    priv now: u64
+    priv next_doors: u64
+    priv next_proof: u64
+    /// Why a port has no listener, or empty.
+    priv problem: str
+    priv scratch: std.bytes.Bytes
+    priv spans: Vec<(u64, u64)>
+}
+
+/// Starts with nothing open. As a root the node listens on `port` and on `extra`. With `on` false it neither listens nor
+/// connects.
+pub fn Streams.new(port: u16, extra: Vec<u16>, on: bool) -> Streams needs { std.os.Libc } {
+    Streams {
+        port, extra: extra.clone(), on, serves: false, room: std.num.min(MAX_PIPES, std.os.nofile_soft_limit().saturating_sub(SPARE_FDS)),
+        doors: Vec.new_linear<Door>(), pipes: Vec.new_linear<Pipe>(), dialers: [],
+        count: 0, now: 0, next_doors: 0, next_proof: 0, problem: "", scratch: std.bytes.Bytes.new(), spans: [],
+    }
+}
+
+/// Closes everything.
+pub fn Streams.close(move s: Streams) needs { std.sys.Net } {
+    let Streams { doors, pipes, .. } = move s
+    Vec.drain_with(move doors) { move d => let Door { fd, .. } = move d; std.sys.Net.close_quiet(move fd) }
+    Vec.drain_with(move pipes) { move p => let Pipe { fd, .. } = move p; std.sys.Net.close_quiet(move fd) }
+}
+
+/// Why a root does not listen where it should, or empty.
+pub fn Streams.problem(s: Streams) -> str { s.problem.clone() }
+
+/// The made-up and the true endpoint of every connection.
+pub fn Streams.places(s: Streams) -> Vec<(vein.Endpoint, vein.Endpoint)> {
+    let list: Vec<(vein.Endpoint, vein.Endpoint)> = []
+    for i in 0..s.pipes.len_linear() { list.push((s.pipes[i].id, s.pipes[i].at)) }
+    list
+}
+
+/// Finds whole packets in `bytes` and notes where each starts and ends. Answers how many bytes they take, or `.None` for a
+/// length nobody sends: then nothing after it means anything.
+priv fn split_frames(bytes: [u8], mut spans: Vec<(u64, u64)>) -> Option<u64> {
+    let at: u64 = 0
+    while at + 2 <= bytes.len() {
+        let len = bytes[at].to_u64() << 8 | bytes[at + 1].to_u64()
+        if len == 0 || len > FRAME_MAX { return .None }
+        if at + 2 + len > bytes.len() { break }
+        spans.push((at + 2, at + 2 + len))
+        at += 2 + len
+    }
+    .Some(at)
+}
+
+// ---- Opening and closing ----
+
+priv fn pipe_fd(p: Pipe) -> i32 { std.os.Fd.borrow(p.fd).raw_fd() }
+
+priv fn pipe_at(s: Streams, raw: i32) -> Option<u64> {
+    for i in 0..s.pipes.len_linear() { if pipe_fd(s.pipes[i]) == raw { return .Some(i) } }
+    .None
+}
+
+priv fn drop_pipe(mut s: Streams, i: u64, mut n: vein.Node, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = s.pipes.try_remove(i)
+    if move gone is .Some(p) {
+        let _ = try std.sys.Poll.deregister(mut poll, pipe_fd(p))
+        if p.root is .Some(key) {
+            if !p.connecting { n.stream_closed(p.id) }
+            if s.now >= p.since + DIAL_GOOD && !p.connecting {
+                for k in 0..s.dialers.len() {
+                    if s.dialers[k].root != key { continue }
+                    // It has moved on to the place after this one.
+                    s.dialers[k].step = s.dialers[k].step.saturating_sub(1)
+                    s.dialers[k].next = s.now
+                    s.dialers[k].rest = 0
+                }
+            }
+        } else { n.stream_closed(p.id) }
+        let Pipe { fd, .. } = move p
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// A made-up endpoint that no connection has.
+priv fn free_id(mut s: Streams, at: vein.Endpoint) -> vein.Endpoint {
+    loop {
+        s.count = if s.count == 65535 { 1 } else { s.count + 1 }
+        let id = vein.stream_endpoint(at, s.count)
+        let taken = false
+        for i in 0..s.pipes.len_linear() { if s.pipes[i].id == id { taken = true } }
+        // There are fewer connections than numbers.
+        if !taken { break id }
+        continue
+    }
+}
+
+/// Has the poller watch a new connection and keeps it.
+priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, root: Option<[u8; 32]>, connecting: bool, mut poll: std.sys.Poller)
+    needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
+    let _ = option_set(fd, std.os.SOL_SOCKET, std.os.SO_SNDBUF, PIPE_KERNEL)
+    let raw = std.os.Fd.borrow(fd).raw_fd()
+    let interest = std.sys.Interest.of(if connecting { .Writable } else { .Readable })
+    if (try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }, interest)) is .Err(_) {
+        std.sys.Net.close_quiet(move fd)
+        return
+    }
+    let id = free_id(mut s, at)
+    s.pipes.push_linear(Pipe {
+        fd: move fd, id, at, root, connecting, rest: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), sent: 0, waiting: false,
+        since: s.now, heard: s.now, moved: s.now,
+    })
+}
+
+// ---- Listening ----
+
+/// Where a root should listen. A listener for every address at once would be simplest, and the local API has 127.0.0.1
+/// on our port already. Linux and macOS prefer the narrower one. Windows refuses, so there each address gets its own.
+priv fn wanted_doors(s: Streams) -> Vec<vein.Endpoint> needs { std.sys.Net } {
+    let ports: Vec<u16> = [s.port]
+    for p in s.extra { if !ports.contains(p) { ports.push(p) } }
+    let list = [vein.Endpoint { ip: [0; 16], port: p } for p in ports]
+    if !(std.os.target() is .Windows) { return list }
+    let own: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
+    for p in ports { for a in own { if a.octets()[0] != 127 || p != s.port { list.push(v4_endpoint(a.octets(), p)) } } }
+    list
+}
+
+/// Listens where a root should, and nowhere else. A port that is taken is tried again.
+priv fn mind_doors(mut s: Streams, mut poll: std.sys.Poller) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
+    let wanted: Vec<vein.Endpoint> = if s.serves && s.on { wanted_doors(s) } else { [] }
+    let i: u64 = 0
+    while i < s.doors.len_linear() { if wanted.contains(s.doors[i].at) { i += 1 } else { close_door(mut s, i, mut poll) } }
+    let problem: str = ""
+    for w in wanted {
+        if has_door(s, w) { continue }
+        let trouble = add_door(mut s, w, mut poll)
+        if !trouble.is_empty() { problem = move trouble }
+    }
+    if problem != s.problem && !problem.is_empty() { log(problem) }
+    s.problem = move problem
+}
+
+priv fn has_door(s: Streams, at: vein.Endpoint) -> bool {
+    for k in 0..s.doors.len_linear() { if s.doors[k].at == at { return true } }
+    false
+}
+
+/// Listens at `at` too, and answers why that did not work, or nothing.
+priv fn add_door(mut s: Streams, at: vein.Endpoint, mut poll: std.sys.Poller) -> str needs { std.sys.Net, std.sys.Poll } {
+    try {
+        let fd = open_door(at)?
+        let raw = std.os.Fd.borrow(fd).raw_fd()
+        s.doors.push_linear(Door { fd: move fd, at })
+        std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: TOKEN_DOOR + raw.to_u64() }, std.sys.Interest.of(.Readable))?
+        ""
+    } catch { e => "cannot listen on TCP port ${at.port}, which nodes without UDP need: ${e.kind}" }
+}
+
+priv fn is_code(kind: std.sys.IoKind, code: i32) -> bool { kind is .Other(c) && c == code }
+
+priv fn open_door(at: vein.Endpoint) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    // The local API is on the same port, and Linux lets two sockets listen there only if both agree to it.
+    let options = std.sys.ListenOptions { reuse_port: std.os.target() is .Linux, backlog: 64 }
+    let fd = try { std.sys.Net.listen(socket_addr(at), options)? } catch {
+        // It may be a machine without IPv6.
+        e => {
+            if at.ip != [0; 16] || is_code(e.kind, std.os.EADDRINUSE) || e.kind is .Denied { fail e }
+            std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, at.port), options)?
+        }
+    }
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true)?
+    fd
+}
+
+priv fn close_door(mut s: Streams, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = s.doors.try_remove(i)
+    if move gone is .Some(d) {
+        let Door { fd, .. } = move d
+        let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(fd).raw_fd())
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+/// The connection that has to go for a new one from `at`: `.Some(index)`, or `.None` when the new one has to. Whoever has
+/// the most from one address gives up its quietest, so a crowd only pushes out itself.
+priv fn victim(s: Streams, at: vein.Endpoint) -> Option<u64> {
+    let own = vein.stream_endpoint(at, 0).ip
+    let counts: Vec<([u8; 16], u64)> = [(own, 1)]
+    for i in 0..s.pipes.len_linear() {
+        if s.pipes[i].root is .Some(_) { continue }
+        let ip = s.pipes[i].id.ip
+        if counts.find_index({ c => c.0 == ip }) is .Some(k) { counts[k] = (ip, counts[k].1 + 1) } else { counts.push((ip, 1)) }
+    }
+    let most = counts[0]
+    for c in counts { if c.1 > most.1 { most = c } }
+    if most.0 == own { return .None }
+    let worst: Option<u64> = .None
+    for i in 0..s.pipes.len_linear() {
+        if s.pipes[i].root is .Some(_) || s.pipes[i].id.ip != most.0 { continue }
+        if worst is .Some(w) && s.pipes[w].heard <= s.pipes[i].heard { continue }
+        worst = .Some(i)
+    }
+    worst
+}
+
+/// Takes the connections that wait at the listener with descriptor `raw`.
+pub fn Streams.knock(mut s: Streams, raw: i32, mut n: vein.Node, mut poll: std.sys.Poller, now: u64) needs { Native } {
+    s.now = now
+    for d in 0..s.doors.len_linear() {
+        if std.os.Fd.borrow(s.doors[d].fd).raw_fd() != raw { continue }
+        for _k in 0..KNOCKS {
+            let taken = try std.sys.Net.accept_nonblocking(s.doors[d].fd)
+            let none = taken is .Err(e) && e.kind is .WouldBlock
+            let hopeless = taken is .Err(e) && !none && !is_code(e.kind, std.os.ECONNABORTED)
+            if move taken is .Ok(fd) { greet(mut s, move fd, mut n, mut poll) }
+            if none { return }
+            // Out of descriptors, most likely. Left open it would wake us at once, for ever.
+            if hopeless { close_door(mut s, d, mut poll); s.next_doors = now + vein.SECOND; return }
+        }
+        return
+    }
+}
+
+/// Keeps a new connection, if there is room for it.
+priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: std.sys.Poller) needs { Native } {
+    let .Some(at) = far_end(fd) else { std.sys.Net.close_quiet(move fd); return }
+    let ip = vein.stream_endpoint(at, 0).ip
+    let all: u64 = 0
+    let same: u64 = 0
+    for i in 0..s.pipes.len_linear() {
+        if s.pipes[i].root is .Some(_) { continue }
+        all += 1
+        if s.pipes[i].id.ip == ip { same += 1 }
+    }
+    if same >= MAX_PIPES_EACH { std.sys.Net.close_quiet(move fd); return }
+    if all >= s.room {
+        let .Some(v) = victim(s, at) else { std.sys.Net.close_quiet(move fd); return }
+        drop_pipe(mut s, v, mut n, mut poll)
+    }
+    add_pipe(mut s, move fd, at, .None, false, mut poll)
+}
+
+// ---- Connecting ----
+
+/// The places to try for a root, in order: each of its own, and the same address at port 443.
+priv fn dial_places(homes: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
+    let list: Vec<vein.Endpoint> = []
+    for h in homes {
+        for e in [h, vein.Endpoint { port: HTTPS, ..h }] { if !list.contains(e) { list.push(e) } }
+    }
+    list
+}
+
+/// Starts connecting to the roots that the engine wants.
+priv fn dial(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
+    let wants = if s.on { n.streams_wanted(now) } else { [] }
+    let keep: Vec<[u8; 32]> = [w.root for w in wants]
+    for i in 0..s.pipes.len_linear() { if s.pipes[i].root is .Some(key) { keep.push(key) } }
+    s.dialers.retain({ d => keep.contains(d.root) })
+    for w in wants {
+        let k = s.dialers.find_index({ d => d.root == w.root }) ?? s.dialers.len()
+        if k == s.dialers.len() { s.dialers.push(Dialer { root: w.root, step: 0, next: 0, rest: 0 }) }
+        if s.dialers[k].next > now.mono { continue }
+        let places = dial_places(w.homes)
+        let at = places[s.dialers[k].step % places.len()]
+        s.dialers[k].step += 1
+        s.dialers[k].next = now.mono + DIAL_GAP
+        if s.dialers[k].step % places.len() == 0 {
+            s.dialers[k].rest = std.num.clamp(s.dialers[k].rest * 2, DIAL_REST, 60 * vein.SECOND)
+            s.dialers[k].next = now.mono + s.dialers[k].rest
+        }
+        let begun = try std.sys.Net.connect_start(socket_addr(at))
+        match move begun {
+            .Ok(.Connected { fd }) => {
+                add_pipe(mut s, move fd, at, .Some(w.root), false, mut poll)
+                welcome(mut s, s.pipes.len_linear(), mut n, mut poll, now)
+            }
+            .Ok(.InProgress { fd }) => add_pipe(mut s, move fd, at, .Some(w.root), true, mut poll)
+            .Err(_) => {}
+        }
+    }
+}
+
+/// Connection `count - 1` reached its root's machine. The engine gets it, unless another was faster.
+priv fn welcome(mut s: Streams, count: u64, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
+    if count == 0 || count > s.pipes.len_linear() { return }
+    let i = count - 1
+    let .Some(key) = s.pipes[i].root else { return }
+    s.pipes[i].since = now.mono
+    s.pipes[i].heard = now.mono
+    if !n.stream_opened(key, s.pipes[i].id, now) {
+        // Ours, and still unknown to the engine.
+        s.pipes[i].connecting = true
+        drop_pipe(mut s, i, mut n, mut poll)
+        return
+    }
+    let k: u64 = 0
+    while k < s.pipes.len_linear() {
+        if s.pipes[k].connecting && s.pipes[k].root == .Some(key) { drop_pipe(mut s, k, mut n, mut poll) } else { k += 1 }
+    }
+}
+
+// ---- Moving packets ----
+
+/// Descriptor `raw` is ready. Hands what came in to the engine.
+pub fn Streams.ready(mut s: Streams, raw: i32, e: std.sys.PollEvent, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now, mut out: vein.Outbox)
+    needs { Native } {
+    s.now = now.mono
+    let .Some(i) = pipe_at(s, raw) else { return }
+    if s.pipes[i].connecting {
+        let good = (try std.sys.Net.connect_finish(s.pipes[i].fd)) is .Ok(_)
+        if !good { drop_pipe(mut s, i, mut n, mut poll); return }
+        // The event may be about an older connection with this descriptor. This one is not through yet.
+        if far_end(s.pipes[i].fd) is .None {
+            if e.hangup || e.error { drop_pipe(mut s, i, mut n, mut poll) }
+            return
+        }
+        let token = std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }
+        if (try std.sys.Poll.modify(mut poll, raw, token, std.sys.Interest.of(.Readable))) is .Err(_) { drop_pipe(mut s, i, mut n, mut poll); return }
+        s.pipes[i].connecting = false
+        welcome(mut s, i + 1, mut n, mut poll, now)
+        return
+    }
+    if e.writable && s.pipes[i].waiting && !push_out(mut s, i, mut poll) { drop_pipe(mut s, i, mut n, mut poll); return }
+    if (e.readable || e.hangup || e.error) && !pull_in(mut s, i, mut n, now, mut out) { drop_pipe(mut s, i, mut n, mut poll) }
+}
+
+/// Reads once from connection `i`. False when it is over.
+priv fn pull_in(mut s: Streams, i: u64, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> bool needs { std.sys.Net } {
+    // One buffer for all: a connection keeps only the start of a packet, so many of them stay cheap.
+    let bytes = std.mem.take(mut s.scratch)
+    bytes.clear()
+    bytes.push_bytes(s.pipes[i].rest)
+    let got = try std.sys.Net.recv_upto(s.pipes[i].fd, mut bytes, 65_536)
+    let good = (got is .Ok(count) && count > 0) || (got is .Err(e) && e.kind is .WouldBlock)
+    s.spans.clear()
+    if good {
+        if split_frames(bytes, mut s.spans) is .Some(used) {
+            for f in s.spans { n.on_stream(s.pipes[i].id, bytes.view_range(f.0, f.1), now, mut out) }
+            if !s.spans.is_empty() { s.pipes[i].heard = now.mono }
+            s.pipes[i].rest.clear()
+            s.pipes[i].rest.push_bytes(bytes.view_range(used, bytes.len()))
+        } else { good = false }
+    }
+    s.scratch = move bytes
+    good
+}
+
+/// Queues `packet` for the connection that `to` stands for. Without one, or with too much waiting, it is dropped.
+pub fn Streams.queue(mut s: Streams, to: vein.Endpoint, packet: [u8]) {
+    if packet.len() == 0 || packet.len() > FRAME_MAX { return }
+    for i in 0..s.pipes.len_linear() {
+        if s.pipes[i].id != to { continue }
+        let waits = s.pipes[i].out.len() - s.pipes[i].sent
+        if s.pipes[i].connecting || waits + 2 + packet.len() > PIPE_QUEUE { return }
+        if waits == 0 { s.pipes[i].moved = s.now }
+        s.pipes[i].out.push_u16_be(packet.len().to_u16())
+        s.pipes[i].out.push_bytes(packet)
+        return
+    }
+}
+
+/// Sends what is queued, as far as each connection takes it.
+pub fn Streams.flush(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let i: u64 = 0
+    while i < s.pipes.len_linear() {
+        let idle = s.pipes[i].waiting || s.pipes[i].out.len() == s.pipes[i].sent
+        if idle || push_out(mut s, i, mut poll) { i += 1 } else { drop_pipe(mut s, i, mut n, mut poll) }
+    }
+}
+
+/// Writes to connection `i` until all is gone or the system's buffer is full. False when it is over.
+priv fn push_out(mut s: Streams, i: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+    let full = false
+    while s.pipes[i].sent < s.pipes[i].out.len() {
+        let gone = try std.sys.Net.send_from(s.pipes[i].fd, s.pipes[i].out, s.pipes[i].sent)
+        if gone is .Ok(count) && count > 0 { s.pipes[i].sent += count; s.pipes[i].moved = s.now; continue }
+        if !(gone is .Err(e) && e.kind is .WouldBlock) { return false }
+        full = true
+        break
+    }
+    if full { s.pipes[i].out.consume(s.pipes[i].sent) }
+        // A burst should not cost memory for ever.
+        else if s.pipes[i].out.len() > 16_384 { s.pipes[i].out = std.bytes.Bytes.new() } else { s.pipes[i].out.clear() }
+    s.pipes[i].sent = 0
+    if full == s.pipes[i].waiting { return true }
+    s.pipes[i].waiting = full
+    let raw = pipe_fd(s.pipes[i])
+    let interest = std.sys.Interest.of(.Readable)
+    if full { interest = interest.with(.Writable) }
+    (try std.sys.Poll.modify(mut poll, raw, std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }, interest)) is .Ok(_)
+}
+
+// ---- Time ----
+
+/// Whether connection `i` has had its time. `used` are the connections that clients have proven, or `.None` when nobody
+/// looked.
+priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint>>, now: vein.Now) -> bool {
+    let p = s.pipes[i]
+    let t = now.mono
+    if p.connecting { return p.since + DIAL_TIME <= t }
+    if p.sent < p.out.len() && p.moved + PIPE_STALL <= t { return true }
+    if p.root is .Some(_) { return !n.stream_needed(p.id, now) }
+    if p.heard + PIPE_IDLE <= t { return true }
+    if used is .Some(list) { p.since + PROOF_TIME <= t && !list.contains(p.id) } else { false }
+}
+
+/// Runs every timer: call it about ten times a second.
+pub fn Streams.tick(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
+    s.now = now.mono
+    if now.mono >= s.next_doors || s.serves != n.is_root() {
+        s.serves = n.is_root()
+        s.next_doors = now.mono + DOORS_EVERY
+        mind_doors(mut s, mut poll)
+    }
+    let used: Option<Vec<vein.Endpoint>> = .None
+    if now.mono >= s.next_proof {
+        s.next_proof = now.mono + PROOF_EVERY
+        if s.pipes.len_linear() > 0 { used = .Some(n.streams_in_use()) }
+    }
+    let i: u64 = 0
+    while i < s.pipes.len_linear() { if is_over(s, i, n, used, now) { drop_pipe(mut s, i, mut n, mut poll) } else { i += 1 } }
+    dial(mut s, mut n, mut poll, now)
+}

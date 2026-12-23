@@ -1,0 +1,78 @@
+/// The addresses of this machine with the interface each is on, for the ones its owner wants us to leave alone.
+namespace veind
+
+/// One address of one interface. IPv4 is mapped, and then its prefix is 96 more.
+@derive(Eq)
+pub struct NicAddress {
+    pub name: str
+    pub ip: [u8; 16]
+    pub prefix: u8
+}
+
+/// Every address of this machine, or what can be found out.
+pub fn nic_addresses() -> Vec<NicAddress> needs { Native } {
+    match std.os.target() {
+        .Linux => read_ip_addr(ip("-o addr show") ?? "")
+        .MacOs => {
+            let all = read_links(kernel_table(3))
+            let list: Vec<NicAddress> = []
+            for a in all.addresses {
+                for l in all.links { if l.index == a.link { list.push(NicAddress { name: l.name.clone(), ip: a.ip, prefix: a.prefix }) } }
+            }
+            list
+        }
+        .Windows => {
+            let list: Vec<NicAddress> = []
+            for a in all_addresses() {
+                list.push(NicAddress { name: windows_alias(a.luid), ip: octets(a.at), prefix: if a.at.family == V6 { a.prefix } else { a.prefix + 96 } })
+            }
+            list
+        }
+        .Wasm => []
+    }
+}
+
+/// What Windows calls the adapter with `luid`, such as "Ethernet 2".
+priv fn windows_alias(luid: u64) -> str needs { WinSys } {
+    if !(std.os.target() is .Windows) { return "" }
+    let units: [u16; 260] = [0; 260]
+    if WinSys.alias_of_luid(WinLuid { value: luid }, mut units, 257) != 0 { return "" }
+    std.sys.utf16_slice_to_utf8(units) ?? ""
+}
+
+/// Reads `ip -o addr show`: "2: eth0    inet 192.0.2.7/24 brd 192.0.2.255 scope global eth0 ...".
+priv fn read_ip_addr(text: str) -> Vec<NicAddress> {
+    let list: Vec<NicAddress> = []
+    for line in text.lines() {
+        let words: Vec<str> = []
+        for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        if words.len() < 4 || (words[2] != "inet" && words[2] != "inet6") { continue }
+        // A tunnel has "inet OURS peer THEIRS/32". Without a prefix it is one address.
+        let slash = words[3].find("/") ?? words[3].len()
+        let .Some(e) = endpoint_of(words[3][..slash], 0) else { continue }
+        let base: u64 = if e.is_v4() { 96 } else { 0 }
+        let prefix: u64 = if slash < words[3].len() { std.num.parse_u64(words[3][slash + 1..]) ?? 999 } else { 128 - base }
+        if prefix > 128 - base { continue }
+        // The interface at the other end of a pair is written after an @.
+        let end = words[1].find("@") ?? words[1].len()
+        let name: view str = words[1][..end]
+        list.push(NicAddress { name: name.to_owned(), ip: e.ip, prefix: (base + prefix).to_u8() })
+    }
+    list
+}
+
+/// The addresses on interfaces whose name starts with one of `prefixes`.
+pub fn addresses_on(all: Vec<NicAddress>, prefixes: Vec<str>) -> Vec<NicAddress> {
+    all.filter({ a => prefixes.any({ p => a.name.starts_with(p) }) })
+}
+
+/// The subnets those addresses are in. Link-local ones are left out, since every interface has the same.
+pub fn subnets_of(some: Vec<NicAddress>) -> Vec<vein.Cidr> {
+    let list: Vec<vein.Cidr> = []
+    for a in some {
+        let v4 = (vein.Endpoint { ip: a.ip, port: 0 }).is_v4()
+        if (v4 && a.ip[12] == 169 && a.ip[13] == 254) || (!v4 && a.ip[0] == 0xfe && a.ip[1] & 0xc0 == 0x80) { continue }
+        list.push(linux_masked(vein.Cidr { ip: a.ip, prefix: a.prefix }))
+    }
+    list
+}

@@ -1,0 +1,51 @@
+/// The two ends of a connected socket.
+namespace veind
+
+/// Reads the name of socket `fd`: its own address, or the one it is connected to when `far`.
+priv fn socket_name(fd: std.os.Fd, far: bool) -> Option<vein.Endpoint> needs { std.os.Libc, UdpSys } {
+    if std.os.target() is .Windows {
+        let name: [u8; 128] = [0; 128]
+        let len = WinLength { value: 128 }
+        let socket = windows_socket(fd)
+        let code = if far { UdpSys.far_name(socket, mut name, mut len) } else { UdpSys.near_name(socket, mut name, mut len) }
+        return if code == 0 { read_windows_name(name) } else { .None }
+    }
+    if std.os.target() is .Linux | .MacOs {
+        let name = std.os.sockaddr_in(0, 0)
+        let len = std.os.SockLen { len: 128 }
+        let raw = std.os.Fd.borrow(fd).raw_fd()
+        let got = if far { try std.os.Libc.getpeername(raw, mut name, mut len) } else { try std.os.Libc.getsockname(raw, mut name, mut len) }
+        if got is .Err(_) { return .None }
+        let read = try std.os.sockaddr_decode(name, len.len)
+        return match read {
+            .Ok(.V4 { ip, port }) => .Some(v4_endpoint(ip.octets(), port))
+            .Ok(.V6 { ip, port, .. }) => .Some(vein.Endpoint { ip: ip.octets(), port })
+            .Err(_) => .None
+        }
+    }
+    .None
+}
+
+priv fn v4_endpoint(o: [u8; 4], port: u16) -> vein.Endpoint { vein.Endpoint.v4(o[0], o[1], o[2], o[3], port) }
+
+/// `sockaddr_in` or `sockaddr_in6` as Windows writes them: the family is little-endian, the port is not.
+priv fn read_windows_name(name: [u8; 128]) -> Option<vein.Endpoint> {
+    let port = (name[2].to_u16() << 8) | name[3].to_u16()
+    if name[0] == 2 { return .Some(vein.Endpoint.v4(name[4], name[5], name[6], name[7], port)) }
+    if name[0] != 23 { return .None }
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = name[8 + i] }
+    .Some(vein.Endpoint { ip, port })
+}
+
+/// Our own end of `fd`.
+pub fn near_end(fd: std.os.Fd) -> Option<vein.Endpoint> needs { std.os.Libc, UdpSys } { socket_name(fd, false) }
+
+/// The other end of `fd`.
+pub fn far_end(fd: std.os.Fd) -> Option<vein.Endpoint> needs { std.os.Libc, UdpSys } { socket_name(fd, true) }
+
+/// `e` for a socket call. An IPv4 address goes to an IPv4 socket.
+pub fn socket_addr(e: vein.Endpoint) -> std.sys.SocketAddr {
+    if e.is_v4() { return std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_octets([e.ip[12], e.ip[13], e.ip[14], e.ip[15]]), e.port) }
+    std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(e.ip), e.port)
+}

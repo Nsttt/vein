@@ -1,0 +1,70 @@
+/// Which router leads out of here. Only IPv4, since only IPv4 has address translation to open.
+namespace veind
+
+/// The router that the machine's IPv4 default route names, as each system tells it. One that lies in `ignored` does not
+/// count.
+pub fn default_gateway(ignored: Vec<vein.Cidr>) -> Option<vein.Endpoint> needs { Native } {
+    let found: Option<vein.Endpoint> = match std.os.target() {
+        .Linux => linux_gateway(std.sys.Fs.read_text("/proc/net/route") ?? "", ignored)
+        .MacOs => mac_gateway(read_routes(kernel_table(1)), ignored)
+        .Windows => windows_gateway(ignored)
+        .Wasm => .None
+    }
+    found
+}
+
+/// Reads /proc/net/route. Its addresses are the kernel's own bytes, shown as one little-endian number in hex.
+priv fn linux_gateway(text: str, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoint> {
+    let best: Option<vein.Endpoint> = .None
+    let cost: u64 = 0
+    for line in text.lines() {
+        let words = line.trim().split("\t")
+        // Interface, target, gateway, flags, references, use, metric, mask.
+        if words.len() < 8 || words[0].starts_with("vein") { continue }
+        let .Some(target) = linux_hex(words[1].trim()) else { continue }
+        let .Some(via) = linux_hex(words[2].trim()) else { continue }
+        let .Some(mask) = linux_hex(words[7].trim()) else { continue }
+        if target != 0 || mask != 0 || via == 0 { continue }
+        let at = vein.Endpoint.v4((via & 255).to_u8(), (via >> 8 & 255).to_u8(), (via >> 16 & 255).to_u8(), (via >> 24).to_u8(), 0)
+        let metric = std.num.parse_u64(words[6].trim()) ?? std.u64.MAX
+        if ignored.any({ c => c.contains(at.ip) }) || (best is .Some(_) && cost <= metric) { continue }
+        best = .Some(at)
+        cost = metric
+    }
+    best
+}
+
+/// Exactly eight hex digits.
+priv fn linux_hex(text: str) -> Option<u32> {
+    if text.len() != 8 { return .None }
+    let n: u32 = 0
+    for i in 0..8u64 {
+        let .Some(d) = std.enc.hex_nibble(text.byte(i)) else { return .None }
+        n = n << 4 | d.to_u32()
+    }
+    .Some(n)
+}
+
+priv fn mac_gateway(routes: Vec<MacRoute>, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoint> {
+    for r in routes {
+        if r.prefix != 96 || r.ip != mac_mapped(0, 0, 0, 0) || r.reject { continue }
+        if r.via is .Some(ip) && is_mapped(ip) && ip != r.ip && !ignored.any({ c => c.contains(ip) }) { return .Some(vein.Endpoint { ip, port: 0 }) }
+    }
+    .None
+}
+
+priv fn windows_gateway(ignored: Vec<vein.Cidr>) -> Option<vein.Endpoint> needs { WinSys } {
+    let best: Option<vein.Endpoint> = .None
+    let cost: u64 = 0
+    for r in all_routes() {
+        if r.target.family != V4 || r.prefix != 0 || r.via.family != V4 || r.via.v4 == [0; 4] || is_ours(r.luid) { continue }
+        let at = vein.Endpoint { ip: octets(r.via), port: 0 }
+        if ignored.any({ c => c.contains(at.ip) }) { continue }
+        let .Some(i) = interface_of(r.luid, V4) else { continue }
+        let metric = r.metric.to_u64() + i.metric.to_u64()
+        if i.connected == 0 || (best is .Some(_) && cost <= metric) { continue }
+        best = .Some(at)
+        cost = metric
+    }
+    best
+}

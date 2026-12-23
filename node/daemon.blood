@@ -9,6 +9,8 @@ pub struct Options {
     pub is_root: bool
     /// Public addresses the operator says reach this node.
     pub advertise: Vec<vein.Endpoint>
+    /// The rest of vein.conf.
+    pub conf: Conf
     /// On Windows, an event that asks the node to stop, or 0. A service gets no signals there.
     pub stop: u64 = 0
 }
@@ -19,7 +21,8 @@ priv const TOKEN_SIGNAL: u64 = 3
 priv const TOKEN_FITTER: u64 = 4
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
-priv const TOKEN_LINK: u64 = 1 << 33
+/// Above those of [[Streams]].
+priv const TOKEN_LINK: u64 = 1 << 35
 priv const TICK_NS: u64 = 100_000_000
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
@@ -66,6 +69,13 @@ pub struct Desk {
     pub needed: vein.Underlay
     /// The machine's own network.
     priv outside: vein.Underlay
+    /// The made-up and the true endpoint of each TCP connection, as of the last request.
+    pub pipes: Vec<(vein.Endpoint, vein.Endpoint)>
+    /// What the user should know: settings that are not in force, ports that are taken.
+    pub problems: Vec<str>
+    /// How the router maps our port, in a phrase, and our address there.
+    pub mapping: str
+    pub mapped: Option<vein.Endpoint>
     priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
@@ -77,7 +87,8 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] }, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -94,16 +105,17 @@ priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio, std.sys.Cl
 }
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
-/// must not run through itself.
-priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
+/// must not run through itself. So are those in `not`, and `known` come first.
+priv fn local_endpoints(n: vein.Node, port: u16, known: Vec<vein.Endpoint>, not: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     let ours: Vec<u32> = []
     for w in n.network_infos() {
         if n.config(w.number) is .Some(c) { for m in c.members { if m.key == n.identity.public { ours.push(m.v4) } } }
     }
-    let list = advertise.clone()
+    let list = known.clone()
     let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
     for a in found {
         let o = a.octets()
+        if not.any({ x => x.ip == v4_endpoint(o, 0).ip }) { continue }
         if o[0] != 127 && !ours.contains(a.addr) && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
     }
     list
@@ -111,9 +123,15 @@ priv fn local_endpoints(n: vein.Node, port: u16, advertise: Vec<vein.Endpoint>) 
 
 /// Notes this machine's addresses, for peers and for what networks may take.
 /// True when they are not what they were.
-priv fn look_around(mut d: Desk, mut n: vein.Node, advertise: Vec<vein.Endpoint>) -> bool needs { Native } {
+priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, o: Options) -> bool needs { Native } {
+    let not: Vec<NicAddress> = if o.conf.ignored.is_empty() { [] } else { addresses_on(nic_addresses(), o.conf.ignored) }
+    let ignored = subnets_of(not)
+    mapper.set_ignored(ignored)
+    n.set_ignored(move ignored)
+    let known = o.advertise.clone()
+    if d.mapped is .Some(e) { known.push(e) }
     d.outside = look_outside()
-    let now = local_endpoints(n, d.port, advertise)
+    let now = local_endpoints(n, d.port, known, not)
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
@@ -147,6 +165,9 @@ priv fn serve(o: Options) needs { Native }
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
     std.mem.volatile_zero_slice(mut entropy)
+    let map_nonce: [u8; 12] = [0; 12]
+    let draw = std.sys.Random.bytes(12)?
+    for i in 0..12u64 { map_nonce[i] = draw[i] }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_root, read_clock())
     let out = vein.Outbox.new()
     let orbits = load_worlds(o.dir, mut n, read_clock())?
@@ -174,11 +195,16 @@ priv fn serve(o: Options) needs { Native }
     defer close_clients(move clients)
     let finder = Finder.new(o.roots.clone(), mut n)
     defer Finder.close(move finder)
+    let streams = Streams.new(udp.local_port(), o.conf.tcp_ports, o.conf.tcp_fallback)
+    defer Streams.close(move streams)
+    let mapper = Mapper.new(o.conf.port_mapping, udp.local_port(), map_nonce)
+    defer Mapper.close(move mapper)
     let d = Desk.new(o.dir, udp.local_port(), move links)
     d.permits = move permits
     d.orbits = move orbits
     d.root_places = finder.places()
-    let _ = look_around(mut d, mut n, o.advertise)
+    if !o.conf.problem.is_empty() { log(o.conf.problem) }
+    let _ = look_around(mut d, mut n, mut mapper, o)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
     defer { let _ = try withdraw_port(o.dir) }
@@ -191,7 +217,7 @@ priv fn serve(o: Options) needs { Native }
     let ended = scope {
         let fitter = fork { fit_loop(jobs, done, bell) }
         let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0 }
-        let ended = try { attend(o, token, done, signals, api, mut d, mut n, mut udp, mut ports, mut clients, mut finder, mut poll, mut out)? }
+        let ended = try { attend(o, token, done, signals, api, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()
@@ -206,9 +232,9 @@ priv fn serve(o: Options) needs { Native }
 /// Does everything there is to do, until something asks the node to stop.
 priv fn attend(
     o: Options, token: str, done: std.sync.Channel<Done>, signals: std.sys.SignalWatcher, api: std.os.Fd, mut d: Desk, mut n: vein.Node,
-    mut udp: Udp, mut ports: Ports, mut clients: Vec<Client>, mut finder: Finder, mut poll: std.sys.Poller, mut out: vein.Outbox,
+    mut udp: Udp, mut streams: Streams, mut mapper: Mapper, mut ports: Ports, mut clients: Vec<Client>, mut finder: Finder, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } fails { std.sys.IoError } {
-    act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+    act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
     let api_fd = std.os.Fd.borrow(api).raw_fd()
     let readable = std.sys.Interest.of(.Readable)
     let buffer = std.bytes.Bytes.zeroed(FRAME_ROOM + vein.HEADROOM + vein.TAILROOM)
@@ -226,9 +252,12 @@ priv fn attend(
                 log("stopping")
                 return
             }
+            mapper.tick(now.mono)
+            d.mapping = mapper.text()
+            if mapper.place() != d.mapped { d.mapped = mapper.place(); next_local = 0 }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
-                if look_around(mut d, mut n, o.advertise) { udp.renew_links() }
+                if look_around(mut d, mut n, mut mapper, o) { udp.renew_links() }
                 // On Windows only the service writes to the file.
                 if !(std.os.target() is .Windows) || o.stop != 0 { turn_log(o.dir) }
                 // The way out may have changed with the network the machine is on.
@@ -246,7 +275,10 @@ priv fn attend(
             d.needed = machine_needs(d.local, root_addresses(d, n), d.outside)
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono) }
             n.tick(now, mut out)
-            act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+            streams.tick(mut n, mut poll, now)
+            d.problems = []
+            for p in [o.conf.problem.clone(), streams.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
+            act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()
         // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without.
@@ -269,12 +301,17 @@ priv fn attend(
                 let count = if e.token.raw == TOKEN_UDP { udp.receive() } else { udp.receive_link((e.token.raw - TOKEN_LINK).to_i32()) }
                 for i in 0..count { n.on_datagram(udp.source(i), udp.datagram(i), now, mut out) }
             }
-            if e.token.raw >= TOKEN_CLIENT && e.token.raw < TOKEN_LINK {
+            if e.token.raw >= TOKEN_DOOR && e.token.raw < TOKEN_LINK {
+                streams.knock((e.token.raw - TOKEN_DOOR).to_i32(), mut n, mut poll, now.mono)
+            } else if e.token.raw >= TOKEN_PIPE && e.token.raw < TOKEN_DOOR {
+                streams.ready((e.token.raw - TOKEN_PIPE).to_i32(), e, mut n, mut poll, read_clock(), mut out)
+            } else if e.token.raw >= TOKEN_CLIENT && e.token.raw < TOKEN_PIPE {
                 let raw = (e.token.raw - TOKEN_CLIENT).to_i32()
                 let before = ports.asked
+                d.pipes = streams.places()
                 hear_client(raw, token, mut clients, mut d, mut n, mut out)
                 // The answer goes out last, so a script finds the interface gone when `leave` returns.
-                act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+                act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
                 answer_client(raw, mut clients, mut poll)
                 continue
@@ -284,7 +321,7 @@ priv fn attend(
                 // Windows wakes us without these flags when an adapter goes away.
                 if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }
-            act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
+            act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
         }
     }
 }
@@ -313,15 +350,17 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
 
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
-    mut d: Desk, mut n: vein.Node, mut udp: Udp, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
+    mut d: Desk, mut n: vein.Node, mut udp: Udp, mut streams: Streams, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } {
     // First, so that no member hears of a revision a crash could take back.
     for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
     for p in out.datagrams {
-        if p.short { udp.send_short(p.to, out.datagram(p), vein.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
+        if p.to.is_stream() { streams.queue(p.to, out.datagram(p)) }
+            else if p.short { udp.send_short(p.to, out.datagram(p), vein.SHORT_HOPS) } else { udp.queue(p.to, out.datagram(p)) }
     }
     udp.flush()
     udp.tend(mut poll, TOKEN_LINK)
+    streams.flush(mut n, mut poll)
     for f in out.deliveries {
         for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
     }
@@ -416,7 +455,7 @@ priv fn root_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
 /// Addresses our own packets go to. They must not go through a network that takes over the default route.
 priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
     let list = root_addresses(d, n)
-    for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) { list.push(e) } }
+    for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) && !e.is_stream() { list.push(e) } }
     list.sort()
     let i: u64 = 1
     while i < list.len() { if list[i - 1] == list[i] { let _ = try list.remove(i) } else { i += 1 } }
@@ -565,7 +604,8 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
         let udp = Udp.open(port)?
         let at = udp.local_port()
         let got = try {
-            let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { backlog: MAX_CLIENTS.to_i32() })?
+            // As a root we may listen on this port for others too: see open_door.
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { reuse_port: std.os.target() is .Linux, backlog: MAX_CLIENTS.to_i32() })?
             errdefer std.sys.Net.close_quiet(move fd)
             std.sys.Net.set_nonblocking(fd, true)?
             fd

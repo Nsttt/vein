@@ -1,0 +1,87 @@
+/// The messages of PCP (RFC 6887) and of NAT-PMP (RFC 6886), which it replaced. Both ask a router on port 5351 to send a
+/// port of its public address to us.
+///
+/// The router is not to be trusted with more than that, so an answer counts only if every field is as the RFC has it, and
+/// nothing here traps.
+namespace veind
+
+/// Where a router listens for both.
+pub const PCP_PORT: u16 = 5351
+
+priv const UDP_PROTOCOL: u8 = 17
+
+/// What a router says to a PCP request.
+@derive(Copy, Eq)
+pub enum PcpReply {
+    /// `at` is ours for `seconds`.
+    Mapped { at: vein.Endpoint, seconds: u32 }
+    Refused { code: u8 }
+    /// It speaks another version, which means NAT-PMP.
+    OtherVersion
+}
+
+/// Appends a PCP request: send UDP port `port` of `me` (IPv4-mapped) to us for `seconds`, from `wish` if that is free.
+/// With 0 seconds it takes the mapping away.
+pub fn put_pcp_map(mut out: std.bytes.Bytes, nonce: [u8; 12], me: [u8; 16], port: u16, wish: vein.Endpoint, seconds: u32) {
+    // Version 2, opcode MAP.
+    out.push_bytes([2, 1, 0, 0])
+    out.push_u32_be(seconds)
+    out.push_bytes(me)
+    out.push_bytes(nonce)
+    out.push_bytes([UDP_PROTOCOL, 0, 0, 0])
+    out.push_u16_be(port)
+    out.push_u16_be(wish.port)
+    out.push_bytes(wish.ip)
+}
+
+/// Reads an answer to [[put_pcp_map]]. `.None` for anything that is not one.
+pub fn read_pcp_map(bytes: [u8], nonce: [u8; 12], port: u16) -> Option<PcpReply> {
+    if bytes.len() < 4 { return .None }
+    // A NAT-PMP router answers in its own version, with result 1.
+    if bytes[0] == 0 && bytes[1] >= 128 && bytes[2] == 0 && bytes[3] == 1 { return .Some(.OtherVersion) }
+    if bytes.len() < 24 || bytes.len() > 1100 || bytes.len() % 4 != 0 || bytes[1] != 0x81 { return .None }
+    if bytes[0] != 2 { return if bytes[3] == 1 { .Some(.OtherVersion) } else { .None } }
+    // An error may leave out the rest, but whose request it is about can only be told from there.
+    if bytes.len() < 60 || !bytes[24..36].eq(nonce) || bytes[36] != UDP_PROTOCOL || be16_at(bytes, 40) != port { return .None }
+    if bytes[3] == 1 { return .Some(.OtherVersion) }
+    if bytes[3] != 0 { return .Some(.Refused { code: bytes[3] }) }
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = bytes[44 + i] }
+    .Some(.Mapped { at: vein.Endpoint { ip, port: be16_at(bytes, 42) }, seconds: std.bytes.load_u32_be(bytes, 4) })
+}
+
+/// What a router says to a NAT-PMP request.
+@derive(Copy, Eq)
+pub enum PmpReply {
+    /// Its public address, IPv4-mapped.
+    Address([u8; 16])
+    Mapped { inside: u16, outside: u16, seconds: u32 }
+    Refused { code: u16 }
+}
+
+/// Appends the question for the router's public address.
+pub fn put_pmp_address(mut out: std.bytes.Bytes) { out.push_bytes([0, 0]) }
+
+/// Appends a NAT-PMP request, with the meaning of [[put_pcp_map]].
+pub fn put_pmp_map(mut out: std.bytes.Bytes, port: u16, wish: u16, seconds: u32) {
+    // Version 0, opcode 1: UDP.
+    out.push_bytes([0, 1, 0, 0])
+    out.push_u16_be(port)
+    out.push_u16_be(wish)
+    out.push_u32_be(seconds)
+}
+
+/// Reads an answer to one of the two NAT-PMP requests. `.None` for anything that is not one.
+pub fn read_pmp(bytes: [u8]) -> Option<PmpReply> {
+    if bytes.len() < 8 || bytes[0] != 0 || (bytes[1] != 128 && bytes[1] != 129) { return .None }
+    let code = be16_at(bytes, 2)
+    if code != 0 { return .Some(.Refused { code }) }
+    if bytes[1] == 128 {
+        if bytes.len() != 12 { return .None }
+        return .Some(.Address(vein.Endpoint.v4(bytes[8], bytes[9], bytes[10], bytes[11], 0).ip))
+    }
+    if bytes.len() != 16 { return .None }
+    .Some(.Mapped { inside: be16_at(bytes, 8), outside: be16_at(bytes, 10), seconds: std.bytes.load_u32_be(bytes, 12) })
+}
+
+priv fn be16_at(b: [u8], at: u64) -> u16 { b[at].to_u16() << 8 | b[at + 1].to_u16() }

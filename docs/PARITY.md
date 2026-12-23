@@ -122,7 +122,26 @@ Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portD
     vein up                            runs in the foreground
 
 Files in the state directory: `identity`, `authtoken.secret`, `planet`, `moons.d/ID.moon`, `orbits.json`, `roots`, `networks/`, `hosted/`,
-`local.json`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+
+### vein.conf
+
+Settings of this machine, for a node that runs as a service. JSON, read at the start. Every key may be left out.
+
+| key | default | |
+|---|---|---|
+| `port` | 9797 | UDP port, and TCP port of the local API. 0 picks one |
+| `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a port forward made by hand |
+| `tcpFallback` | `true` | talk to roots over TCP where UDP is blocked, and as a root listen for nodes that do |
+| `tcpPorts` | `[]` | where a root listens on TCP beside its own port. Give it 443 if nothing else there needs it |
+| `portMapping` | `true` | ask the router to send the port to us |
+| `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
+
+`--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
+starts, with all defaults, and `vein status` shows the problem.
+
+GET /status has more for this: `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint` and
+`problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems
 

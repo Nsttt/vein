@@ -62,6 +62,24 @@ pub fn Endpoint.is_v4(e: Endpoint) -> bool {
     e.ip[10] == 255 && e.ip[11] == 255
 }
 
+/// The range 100::/64, which the internet discards (RFC 6666). Endpoints in it stand for TCP connections of this machine
+/// and mean nothing elsewhere, so none is taken from a peer, a world or the user.
+priv const STREAM_RANGE: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]
+
+/// Whether `e` stands for a TCP connection.
+pub fn Endpoint.is_stream(e: Endpoint) -> bool {
+    for i in 0..8u64 { if e.ip[i] != STREAM_RANGE[i] { return false } }
+    true
+}
+
+/// The endpoint that stands for connection `number` with the machine at `at`. It keeps the IPv4 address or the IPv6 /64 of
+/// that machine, so limits for each address still count.
+pub fn stream_endpoint(at: Endpoint, number: u16) -> Endpoint {
+    let e = Endpoint { ip: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], port: number }
+    if at.is_v4() { for i in 12..16u64 { e.ip[i] = at.ip[i] } } else { for i in 0..8u64 { e.ip[8 + i] = at.ip[i] } }
+    e
+}
+
 /// Crockford base32, lower case: no i, l, o or u.
 priv const DIGITS: [u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz"
 

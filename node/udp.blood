@@ -90,6 +90,10 @@ pub shareable extern service UdpSys {
     @target(os: "windows")
     fn send_to(socket: u64, @ptr data: [u8], len: i32, flags: i32, @ptr name: [u8], name_len: i32) -> i32 = "sendto";
     @target(os: "windows")
+    fn near_name(socket: u64, @ptr mut name: [u8], mut name_len: WinLength) -> i32 = "getsockname";
+    @target(os: "windows")
+    fn far_name(socket: u64, @ptr mut name: [u8], mut name_len: WinLength) -> i32 = "getpeername";
+    @target(os: "windows")
     fn send_message(socket: u64, message: WinMessage, flags: u32, mut sent: u32, overlap: Option<WinAt>, done: Option<WinAt>) -> i32 = "WSASendMsg";
     fn address_pieces(@ptr mut of: [WinPiece], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
     fn address_words(@ptr mut of: [u64], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";

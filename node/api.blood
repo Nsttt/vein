@@ -40,7 +40,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     match parts[0] {
         "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(status_view(n, d, now)) }
-        "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, now)) }
+        "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, d, now)) }
         "network" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(network_views(n, d)) }
         "network" if parts.len() == 2 => {
             let id = parse_network(parts[1])?
@@ -81,14 +81,19 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, port: d.port, clock: now.wall / vein.MILLI,
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, problems: d.problems.clone(),
     }
 }
 
-priv fn peer_views(n: vein.Node, now: vein.Now) -> Vec<PeerView> {
+priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
     let rows: Vec<PeerView> = []
     for p in n.peer_infos(now) {
         let paths: Vec<PathView> = []
-        if p.path is .Some(.Direct(e)) { paths.push(PathView { address: endpoint_text(e), active: true, preferred: true }) }
+        if p.path is .Some(.Direct(e)) {
+            // The endpoint of a connection is made up. People want the true one.
+            let at = if d.pipes.find_index({ x => x.0 == e }) is .Some(k) { d.pipes[k].1 } else { e }
+            paths.push(PathView { address: endpoint_text(at), active: true, preferred: true, tcp: e.is_stream() })
+        }
         rows.push(PeerView {
             address: if p.addr is .Some(a) { a.text() } else { "" },
             role: match p.role { .Planet => "PLANET", .Moon => "MOON", .Root => "ROOT", _ => "LEAF" },

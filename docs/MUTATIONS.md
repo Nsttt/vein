@@ -41,6 +41,9 @@ E66 survived at first, because the controller repeats its announcement. The test
 run again with it. What only an operating system can show is not in here: the labs, `packaging/linux/test.sh`, and by hand
 on Windows and macOS.
 
+Eleven more, K01 to K11, came with TCP. They were run by themselves, together with E30 and E52, whose text had changed, and
+all were caught. The table does not have them yet.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
