@@ -868,14 +868,14 @@ function graftStep(sudo) {
 /** How to make an artery. It is done on the command line, because its key belongs into a safe place and not into a browser. */
 function arterySteps() {
   const step = (text, line, hint, id) => h("li", {}, h("p", {}, text), id ? command(id, line) : h("pre", { tabindex: "0", "aria-label": "Command" }, line), hint && h("p", { class: "hint" }, hint));
-  return h("details", { key: "artery", class: "stack", open: open.has("artery"), ontoggle: e => { if (e.target.open) open.add("artery"); else open.delete("artery"); } }, h("summary", {}, "How to make an artery"),
-    h("p", {}, `Do this on a Linux server with a public address and Vein on it, with port ${status.port} open for UDP and TCP. ${CONSOLE ? "The controller" : "This machine"} can be that server.`),
+  return h("details", { key: "artery", class: "how", open: open.has("artery"), ontoggle: e => { if (e.target.open) open.add("artery"); else open.delete("artery"); } }, h("summary", {}, "How to make an artery"),
+    h("p", {}, `Do this on a Linux server that has a public address and runs Vein. Its port has to be open for UDP and TCP. That is 9797, unless its vein.conf has another. ${CONSOLE ? "The controller" : "This machine"} can be that server.`),
     h("ol", { class: "steps" },
-      step("Make the artery. Put the public address of the server here.", `sudo vein artery init PUBLIC-ADDRESS:${status.port}`, ["It writes ", h("code", {}, "artery.json"), ", the only key that can change the artery. Copy that file to a safe place and delete it here when you are done."]),
+      step("Make the artery. Put the public address of the server here.", "sudo vein artery init PUBLIC-ADDRESS:9797", ["It writes ", h("code", {}, "artery.json"), ", the only key that can change the artery. Copy that file to a safe place and delete it here when you are done."]),
       step("Sign it. This prints the ID of the artery, and the command for all other machines.", "sudo vein artery sign artery.json", null, "copy-artery-sign"),
       step("Put the signed file where the server looks for it.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move"),
       step("Let the server use it, with the ID that you got.", "sudo vein graft ID"),
-      step(`If ${CONSOLE ? "the controller" : "this machine"} is not that server, graft it too, with the command that signing printed.`, `sudo vein graft ID KEY@PUBLIC-ADDRESS:${status.port}`, "This page goes on by itself after that.")),
+      step(`If ${CONSOLE ? "the controller" : "this machine"} is not that server, graft it too, with the command that signing printed.`, "sudo vein graft ID KEY@PUBLIC-ADDRESS:9797", "This page goes on by itself after that.")),
     h("p", { class: "hint" }, "If Vein runs in a container there, first open a shell in it with ", h("code", {}, "docker compose exec -w /var/lib/vein node bash"), ", and leave out sudo. Then artery.json is on the volume, until you have copied it."));
 }
 
@@ -943,7 +943,7 @@ function aboutPart(n) {
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
       who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out."),
-      asking === free && question(free, "Anyone with the network ID", `${wait ? `${plural(wait, "machine waits", "machines wait")} for approval now, and ${wait === 1 ? "gets" : "get"} in at once, like` : "Nobody waits for approval now. At once this lets in"} every machine that has the ID. Whoever came in stays a member when you switch back.`, "Open the network", "Opening it…", openUp),
+      asking === free && question(free, "Anyone with the network ID", `${wait ? `${plural(wait, "machine waits", "machines wait")} for approval now, and ${wait === 1 ? "gets" : "get"} in at once, like every other that has the ID.` : "Nobody waits for approval now, but every machine that has the ID gets in at once."} Whoever came in stays a member when you switch back.`, "Open the network", "Opening it…", openUp),
       came && h("div", { key: "came", class: "notice", role: "status" }, h("p", {}, h("strong", {}, `${plural(came.length, "machine", "machines")} became ${came.length === 1 ? "a member" : "members"} while the network was open: `),
         came.slice(0, 20).map((a, i) => { const m = members.get(n.id)?.list.find(x => x.address === a); return [i > 0 && ", ", m && seen(m.name) ? [named(m.name), " ", code(a)] : code(a)]; }), came.length > 20 && ` and ${came.length - 20} more`, ". Each stays in until you put it out."),
         h("div", { class: "row" }, button("Close", () => { cameIn.delete(n.id); focusNext = `ask-${n.id}`; draw(); }, { id: `came-${n.id}`, about: "this notice" })))),
@@ -1284,7 +1284,7 @@ function userRow(u, last) {
   const id = `user-${u.name}`, pass = `pass-${u.name}`, gone = `gone-${u.name}`, me = u.name === session.user, shown = clean(u.name);
   const role = u.role === "admin" ? "viewer" : "admin", set = body => askConsole("POST", userPath(u.name), body), turn = `role-${u.name}`;
   const change = () => run(turn, () => set({ role }), `${shown} is ${role === "admin" ? "an admin" : "a viewer"} now.`, [], turn);
-  const [turnButton, turnAsks] = last ? [] : role === "admin" ? careful(turn, "Make admin", `${shown} can then change every network, and add and remove users, also you.`, "Make an admin", "Changing it…", change, `of ${shown}`)
+  const [turnButton, turnAsks] = last ? [] : role === "admin" ? careful(turn, "Make admin", `${shown} can then change every network, and add and remove users, including you.`, "Make an admin", "Changing it…", change, `of ${shown}`)
     : me ? careful(turn, "Make viewer", "This is you. You can change nothing after that, and only another admin can undo it.", "Make me a viewer", "Changing it…", change, `of ${shown}`)
       : [button("Make viewer", change, { id: turn, about: `of ${shown}`, busy: busy.has(turn) }), errorLine(turn)];
   const [goneButton, goneAsks] = last ? [] : careful(gone, "Remove", me ? "This is you. You are signed out at once, and only another admin can let you back." : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`, "Remove the user", "Removing…",

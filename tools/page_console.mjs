@@ -556,6 +556,13 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     assert.equal(m.state.users.get("grace").role, "viewer");
     await v.click("Make an admin");
     await until("grace is an admin", () => m.state.users.get("grace").role === "admin");
+    // Many strangers cannot hide the one that asked last.
+    const crowd = Array.from({ length: 120 }, (_, i) => m.addMember(n, { on: true, creationTime: Date.now() + i }));
+    await v.click("Networks");
+    await v.click("office");
+    await v.sees("These are the first 100 of 120 to ask.");
+    await v.click("Show all");
+    await until("the last one", async () => (await order()).at(-1) === crowd.at(-1).address);
     await m.close();
   });
 

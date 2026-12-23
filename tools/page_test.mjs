@@ -375,7 +375,7 @@ async function nodeTests(b) {
     await c.click("Save names");
     await c.click("Pass broadcasts to all members");
     await c.click("Anyone with the network ID");
-    await c.sees("Nobody waits for approval now.");
+    await c.sees("Nobody waits for approval now, but");
     await c.click("Open the network");
     const now = () => JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });

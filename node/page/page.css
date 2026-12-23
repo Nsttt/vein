@@ -153,7 +153,9 @@ button.small { min-height: 1.75rem; padding: 0 0.5rem; font-size: 0.875rem; bord
 button.small:hover, button.small[aria-expanded="true"] { background: var(--tint); color: var(--ink); }
 button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .ask { background: var(--wash); padding: 0.75rem 1rem; }
-.side .ask { grid-column: 1 / -1; }
+.ask.stack { gap: 0.625rem; }
+/* Below the button that it belongs to, also where the parts change their order. */
+.side .ask { grid-column: 1 / -1; order: 1; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; justify-items: start; }
 .fields { display: flex; flex-wrap: wrap; gap: 0.875rem; align-items: start; width: 100%; }
 .field { display: grid; gap: 0.25rem; flex: 0 1 16rem; min-width: 0; }
@@ -187,6 +189,7 @@ details[open] > summary { margin-bottom: 0.75rem; }
 .systems { gap: 0.5rem 1.25rem; }
 .pick { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 1.75rem; }
 .pick input { width: 1.125rem; height: 1.125rem; margin: 0; }
+.how > * + * { margin-top: 0.75rem; }
 .steps { margin: 0; padding: 0 0 0 1.375rem; display: grid; gap: 0.875rem; }
 .steps li { padding-left: 0.25rem; }
 .steps li::marker { color: var(--accent); }
