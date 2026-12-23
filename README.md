@@ -139,7 +139,8 @@ A running node answers HTTP on `127.0.0.1`, on the port it uses for UDP. The com
 curl -H "X-Vein-Auth: $(cat /var/lib/vein/authtoken.secret)" http://127.0.0.1:9797/network
 ```
 
-[docs/PARITY.md](docs/PARITY.md) lists the paths. The names in the JSON are ZeroTier's where they mean the same.
+[docs/PARITY.md](docs/PARITY.md) lists the paths. Most names in the JSON are ZeroTier's where they mean
+the same. Hearts, arteries and the aorta have Vein's names.
 
 ## Build
 
@@ -158,7 +159,7 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
 ## How it works
 
 ```
-                 heart                      introduces nodes, and forwards
+                 heart                     introduces nodes, and forwards
                .      .                    packets it cannot read
              .          .
         [router]      [router]

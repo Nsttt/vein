@@ -1,4 +1,4 @@
-/// What the local API says, as JSON. The names are ZeroTier's where the meaning is the same. The command line reads
+/// What the local API says, as JSON. Most names are ZeroTier's where the meaning is the same. The command line reads
 /// the same shapes back.
 namespace veind
 

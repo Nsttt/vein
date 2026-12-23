@@ -114,24 +114,24 @@ priv fn hmac(key: [u8; 32], a: [u8], b: [u8]) -> [u8; 32] {
 
 // KDF1 of section 5.4: `chain` becomes the first output.
 priv fn kdf1(mut chain: [u8; 32], input: [u8]) {
-    let heart = hmac(chain, input, b"")
-    chain = hmac(heart, b"\x01", b"")
-    std.mem.volatile_zero(mut heart)
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    std.mem.volatile_zero(mut root)
 }
 
 priv fn kdf2(mut chain: [u8; 32], input: [u8], mut second: [u8; 32]) {
-    let heart = hmac(chain, input, b"")
-    chain = hmac(heart, b"\x01", b"")
-    second = hmac(heart, chain, b"\x02")
-    std.mem.volatile_zero(mut heart)
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    second = hmac(root, chain, b"\x02")
+    std.mem.volatile_zero(mut root)
 }
 
 priv fn kdf3(mut chain: [u8; 32], input: [u8], mut second: [u8; 32], mut third: [u8; 32]) {
-    let heart = hmac(chain, input, b"")
-    chain = hmac(heart, b"\x01", b"")
-    second = hmac(heart, chain, b"\x02")
-    third = hmac(heart, second, b"\x03")
-    std.mem.volatile_zero(mut heart)
+    let root = hmac(chain, input, b"")
+    chain = hmac(root, b"\x01", b"")
+    second = hmac(root, chain, b"\x02")
+    third = hmac(root, second, b"\x03")
+    std.mem.volatile_zero(mut root)
 }
 
 /// BLAKE2s-128 in keyed mode: the paper's MAC. Every key here is a 16 or 32-byte array.

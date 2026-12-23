@@ -111,8 +111,9 @@ Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC
 `vein page v1 PORT N`, in hex. The page checks that before it sends the token, since any program can take the port of a node
 that stopped.
 
-Field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `latency`,
-`paths`, `allowManaged`, `authorized`, `activeBridge`, ...).
+Most field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `latency`,
+`paths`, `allowManaged`, `authorized`, `activeBridge`, ...). An artery has `hearts` where a moon has `roots`, and the
+roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
 ## 4. The command line
 

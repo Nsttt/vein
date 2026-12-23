@@ -881,7 +881,7 @@ function arteriesView() {
           return h("tr", { key: r.address, role: "row" }, cell("", code(r.address)), cell("Where", r.stableEndpoints.map(e => h("div", {}, code(e)))),
             cell("Answers", r.address === status.address ? "This machine" : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
         })),
-        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine no longer grafts the artery.", [], "graft-id"), `artery ${m.id}`)));
+        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`)));
     }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs hearts for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
   ];
 }
