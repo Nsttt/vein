@@ -6,7 +6,8 @@ namespace veind
 
 /// Clients at one time.
 pub const MAX_CLIENTS: u64 = 32
-/// Places that guests may hold while they read an answer.
+/// Places that guests may hold while they read an answer. The other 8 are for the owner, and for those who have yet to
+/// send their request. When programs connect without end, that many have to come before a new one is pushed out.
 priv const MAX_GUESTS: u64 = 24
 
 /// What counts about one client.

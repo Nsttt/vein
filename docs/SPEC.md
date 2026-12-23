@@ -245,14 +245,24 @@ The operator can decide before an applicant asks. `expect` writes down an addres
 Nothing is signed then, because a config lists keys, but the IPv4 address and the MAC are kept from everybody else. The first key
 that hashes to that address is a member at once. People who are expected count toward the 1024 members. `set_ignored` is the
 opposite: that applicant is told ACCESS_DENIED, also by an open network, and no newcomer pushes it out of the list. Letting
-it in clears that.
+it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
+config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
+
+When the operator deletes a network, `Node.unhost` sends NET_STATUS 3 to everybody it has a session with, and repeats it like an
+announcement. They take the network down and stay joined. Whoever asks later gets the same answer. A controller without
+networks that is no heart answers no strangers, so a member that was away then never hears it. The controller's own
+membership goes down in the same step, and is not loaded again from its file.
+
+A controller that joins its own network asks itself instead of sending anything. When it is not on the list any more, it asks
+again like everybody else.
 
 The controller notes when a member last sent NET_HELLO or NET_GET, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason.
 
 A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
 forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
-counts on is never given out by itself, or the next stranger would become the router.
+counts on is never given out by itself, or the next stranger would become the router. The search for a free one walks the
+sorted list of what is taken, not the subnet, which can have 16 million addresses.
 
 A new revision is one more than the last, or the controller's clock in Unix milliseconds if that is higher. So
 revisions keep rising even when a controller loses its saved state or gets an old copy of it back. The controller
@@ -267,7 +277,8 @@ DNS that also means:
   covers every member, and machines behind a bridge. It does not depend on who is a member, so a gateway can always be
   put out.
 - A target inside the network's own subnet or /48 holds no member's address, except that of the member that is its `via`.
-  A wider target may, because the subnet is narrower and wins.
+  A wider target may, because the subnet is narrower and wins. The controller refuses a target that is the subnet or the /48
+  itself: it is always there, and with it in the config nobody could have an address.
 - The domain has labels of 1 to 63 letters, digits, `-` and `_`, none of which starts or ends with `-`, and at most 253
   bytes. The servers are addresses one machine can have.
 
@@ -526,6 +537,11 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Hosted.unexpect(mut h, who: Addr) -> bool
     pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
     pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
+    pub fn Hosted.touch(mut h, wall: u64)                                   // counts a change. Call it before you save one
+    // In engine.blood:
+    pub fn Node.announce(mut n, h: u64, now: Now, mut out: Outbox)          // tell everyone about a new revision
+    pub fn Node.unhost(mut n, h: u64, now: Now, mut out: Outbox)            // stop hosting a network, and tell everyone
+    pub fn Node.ask_again(mut n, id: NetId)                                 // this node was taken off the list of its own network
 
 ### core/rules.blood and core/l2.blood, `namespace vein.l2`
 
@@ -587,8 +603,12 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client, a DNS server or a program it
   started. (It does wait for the disk when a network changes.) The local API is in API.md and PARITY.md section 3. It
-  has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token
-  makes room. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
+  has room for 32 clients. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
+- `places.blood` decides who gets those places. When all are taken, the client that has kept the node waiting longest without
+  showing a token makes room. Guests are clients with the controller token and all that come through the gate. While they
+  read an answer they get 24 places, and one more pushes out the one that has been reading longest. So the owner of the
+  machine gets in, however many of them do not read. A program on the same machine that asks for long lists without a
+  pause can still keep the node busy.
 - `fitter.blood` is the second thread. It makes, sets up and removes interfaces, one job after the other, because that
   runs programs and can take seconds. The daemon sends it a job and gets an answer through the poller. It remembers for
   each network whether its interface is `Working`, `Ready`, `Failed` or `Leaving`, and never has two jobs for one

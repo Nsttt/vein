@@ -69,7 +69,7 @@ your token as the key. The console does this. A node from before `/proof` answer
 ## Requests and answers
 
 `PUT` is the same as `POST`. A POST changes only the fields it names. A field it does not know is an error, so send what
-you change and not the whole object.
+you change and not the whole object. `null` is the same as leaving the field out, except for `dns`, which it turns off.
 
 Every answer is JSON. One that failed has a status of 400 or more and says why, in words for people:
 
@@ -79,13 +79,25 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 
 | status | |
 |---|---|
-| 400 | the request makes no sense, or breaks a limit |
+| 400 | the request makes no sense, breaks a limit, or wants an IPv4 address that is taken |
 | 401 | no token, or a wrong one |
 | 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
 | 404 | no such path, network or member |
 | 405 | the path does not take this method |
-| 409 | it clashes with something that is there |
+| 409 | the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. For an artery: this node can hold no more |
+| 411 | the body has no `Content-Length` |
+| 413 | the body is over 262144 bytes |
+| 431 | the headers are over 8192 bytes |
 | 500 | it could not be saved, and nothing changed |
+| 503 | all 32 places for clients are taken. Try again in a moment |
+| 505 | it is not HTTP/1.1 |
+
+Send the whole request within 5 seconds, and read the answer within 30. Clients with the token of the controller, and all
+that come from other machines, have 24 of the places while they read. If there are more, the one that has been reading
+longest is cut off.
+
+A name has to have something to see in it. Names and descriptions with control characters, marks that turn the direction of
+text, or characters without width are refused with 400. A description may have line breaks and tabs.
 
 Times are Unix milliseconds, and 0 means never or unknown. An address of a node has 16 characters and an ID of a network 20,
 from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the controller.
@@ -124,12 +136,18 @@ DELETE answers `{"result": true}`.
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
-| `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is not in it |
-| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off |
+| `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
+| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off, whatever `servers` says, and so does `null` |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `creationTime` | time | | |
-| `revision` | number | | rises with every change |
+| `revision` | number | | rises with every change that members see |
+| `changes` | number | | rises with every change that is saved, also with those members do not see: a description, `private`, and who is expected, waiting or ignored. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
+
+DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
+stay joined and show `REQUESTING_CONFIGURATION` until somebody leaves the network there. A member that is off hears of it
+when it comes back, but only if this node still controls another network or is a heart. Otherwise this node answers no
+strangers, and that member keeps the last settings it got until it leaves.
 
 The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
 `creationTime` together, or in `description`.
@@ -141,7 +159,7 @@ The ID of a network that was deleted is not given out again soon, but it can be.
 | `id`, `address` | text | | the address of the node, twice |
 | `nwid` | text | | |
 | `identity` | text | | its public key, or empty while it is only expected |
-| `name` | text | yes | up to 63 bytes. Every member sees it |
+| `name` | text | yes | up to 63 bytes, or empty for none. Every member sees it |
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
 | `authorized` | bool | yes | it is in |
 | `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
@@ -161,7 +179,8 @@ curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://12
 ```
 
 To let a machine in before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
-its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`.
+its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`. If it comes and cannot
+be let in after all, `problems` in `/status` says so.
 
 `"authorized": false` puts a member out, and it keeps its name and address for when you let it back. DELETE forgets it. In a
 private network it can then ask again, and in one that is open it comes straight back.
