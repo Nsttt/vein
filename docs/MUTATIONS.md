@@ -19,6 +19,7 @@ status is 0 when the only survivors are the ones marked equivalent.
 | after the engine was hardened | 251 | 86 | 83 | 3 | 0 |
 | with planets and moons | 283 | 121 | 110 | 11 | 0 |
 | with the checks against other users, web pages and hostile networks | 416 | 153 | 150 | 3 | 0 |
+| with TCP, the control page and the queue for Windows | 480 | 169 | 166 | 3 | 0 |
 
 The suspicion was right. The modules with their own tests (`l2`, `rules`, `session`, `noise`, `wire`, `netconf`) caught
 every mutant except N01. The engine was only tested through the simulator with honest nodes, and missed 32 of 35. The
@@ -36,13 +37,13 @@ job, and the table says which one is left.
 The run with planets and moons was made while 39 tests with pinned vectors failed because of the change of name, and did
 not count those. Eight mutants of `l2` and `netconf` survived it for that reason only. They are caught again.
 
-The last run added 32 mutants: 6 for routes, 2 for changes that a controller makes too fast, and the first 24 for `node/`.
+The run before the last added 32 mutants: 6 for routes, 2 for changes that a controller makes too fast, and the first 24 for `node/`.
 E66 survived at first, because the controller repeats its announcement. The test now takes that away, and E65 and E66 were
 run again with it. What only an operating system can show is not in here: the labs, `packaging/linux/test.sh`, and by hand
 on Windows and macOS.
 
-Eleven more, K01 to K11, came with TCP. They were run by themselves, together with E30 and E52, whose text had changed, and
-all were caught. The table does not have them yet.
+The run after that added 16: K01 to K11 for TCP, A08 and A09 for the control page, and Q01 to Q03 for the queue behind the
+Windows driver. Q02 survived at first, so there is a new test that keeps the pieces of one packet together.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
@@ -59,7 +60,8 @@ All of these are fixed now.
 ## Every mutant
 
 E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, P: worlds, M: simulated internet, T: routes,
-G: files and programs of other users, A: the local API and text, H: what a network may take.
+G: files and programs of other users, A: the local API and text, H: what a network may take,
+K: TCP connections, Q: the queue behind the Windows driver.
 "(+n)" means that n more tests fail.
 
 | id | file | mutant | first run | now | caught by |
@@ -89,7 +91,7 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | E16 | engine.blood | relay for others without being a root | survived | caught | only a root may relay, and only to a node that chose it |
 | E17 | engine.blood | take endpoints from peers that share no network | survived | caught | endpoints are traded only with peers of a shared network |
 | E18 | engine.blood | probe multicast and loopback addresses | survived | caught | a peer cannot aim our probes at groups, ourselves or the network itself |
-| E19 | engine.blood | probe addresses inside our own network | survived | caught | a peer cannot aim our probes at groups, ourselves or the network itself |
+| E19 | engine.blood | probe addresses inside our own network | survived | caught | a peer cannot aim our probes at groups, ourselves or the network itself (+1) |
 | E20 | engine.blood | never rekey with a member | survived | survived | The timer renews the same session within a tenth of a second. |
 | E21 | engine.blood | never rekey with a root | survived | caught | sessions with members and roots are renewed before they are 145 seconds old |
 | E22 | engine.blood | never send a keepalive | survived | caught | a peer that only listens keeps the session alive |
@@ -100,7 +102,7 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | E27 | engine.blood | never expire a direct path | caught | caught | a root answers a client where it last spoke, for 45 seconds |
 | E28 | engine.blood | send on a direct path that has expired | survived | caught | a root answers a client where it last spoke, for 45 seconds |
 | E29 | engine.blood | leave a path for one that is no faster | survived | caught | traffic moves to a path only if it is a fifth faster |
-| E30 | engine.blood | a root keeps the first address of a client | survived | caught | a root follows a client that moves (+2) |
+| E30 | engine.blood | a root keeps the first address of a client | survived | caught | a root follows a client that moves (+4) |
 | E31 | engine.blood | never ask again for a lost config chunk | caught | caught | sim.a network forms and carries frames at 20% loss with reordering and duplicates |
 | E32 | engine.blood | send unknown unicast to every member, not to bridges | survived | caught | unknown unicast goes to bridges and broadcast to everyone |
 | E33 | engine.blood | forward broadcasts from wire to wire | survived | caught | a broadcast from the wire goes to the TAP and nowhere else |
@@ -142,7 +144,7 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | P05 | world.blood | replace a world by one of another name | - | caught | a world is replaced only by a later version that the promised key signed (+1) |
 | P06 | world.blood | accept one root twice | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
 | P07 | world.blood | accept one endpoint twice | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
-| P08 | world.blood | accept roots at multicast addresses | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
+| P08 | world.blood | accept roots at multicast addresses | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer (+1) |
 | P09 | world.blood | accept bytes after the last root | - | caught | a world survives no truncation, extension or changed byte (+1) |
 | P10 | world.blood | accept version 0, which means none | - | caught | a signed world with one thing wrong is refused, by the reader and by the signer |
 | L01 | l2.blood | let members use any source MAC | caught | caught | l2.a switch that forwards from wire to wire is caught (+2) |
@@ -173,8 +175,8 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | S03 | session.blood | never expire a session by age | caught | caught | session.a session ends at exactly 180 seconds |
 | S04 | session.blood | both sides ask to rekey | caught | caught | session.only the initiator asks for a new handshake at 120 seconds |
 | S05 | session.blood | a window one counter too wide | caught | caught | session.no order of arrival gets a counter accepted twice (+2) |
-| M01 | sim.blood | a symmetric NAT maps like a cone | caught | caught | sim.a Linux gateway without a firewall relays to a symmetric NAT (+9) |
-| M02 | sim.blood | a NAT lets in everything | caught | caught | sim.a member that changes networks is direct again soon after its old path dies (+9) |
+| M01 | sim.blood | a symmetric NAT maps like a cone | caught | caught | sim.a Linux gateway without a firewall relays to a symmetric NAT (+10) |
+| M02 | sim.blood | a NAT lets in everything | caught | caught | sim.a member that changes networks is direct again soon after its old path dies (+10) |
 | M03 | sim.blood | a port-restricted NAT filters by address only | caught | caught | sim.gateways filter as RFC 4787 names them (+2) |
 | M04 | sim.blood | an address-restricted NAT filters by port too | caught | caught | sim.address-restricted hosts reach every NAT (+2) |
 | M05 | sim.blood | an expired NAT mapping still lets packets in | survived | caught | sim.a gateway forgets a mapping after 60 idle seconds |
@@ -196,7 +198,7 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | G01 | guard.blood | trust a program that belongs to somebody else | - | caught | what others may write by mode |
 | G02 | guard.blood | trust the sticky bit on a file | - | caught | what others may write by mode |
 | G03 | guard.blood | forget that a group may write | - | caught | what others may write by mode |
-| G04 | guard.blood | look at the program and not at the directories above it | - | caught | a program that others could replace is refused, however deep the hole |
+| G04 | guard.blood | look at the program and not at the directories above it | - | caught | a node whose UDP is lost gets a session over TCP and keeps it (+1) |
 | G05 | guard_windows.blood | trust a directory that somebody else made | - | caught | a state directory is ours only if nobody else made it or can open it |
 | G06 | guard_windows.blood | take a missing access list for a closed one | - | caught | a state directory is ours only if nobody else made it or can open it |
 | G07 | guard_windows.blood | ignore rights we do not know | - | caught | rights are read as numbers and as letters, and unknown ones count as all |
@@ -204,8 +206,8 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | G09 | guard_windows.blood | ignore entries with a condition | - | caught | a state directory is ours only if nobody else made it or can open it |
 | G10 | state.blood | believe an identity in a directory that everybody can write in | - | caught | a state directory that others could write in is not trusted |
 | G11 | tap_linux.blood | run what the user's PATH calls ip | - | caught | tools of the system are found without the PATH and the settings of whoever started us |
-| A01 | http.blood | answer a page whose name was made to point here | - | caught | admit wants the token, a local Host and no foreign Origin |
-| A02 | http.blood | answer a page of another origin | - | caught | admit wants the token, a local Host and no foreign Origin |
+| A01 | http.blood | answer a page whose name was made to point here | - | caught | admit wants the token, a local Host and no foreign Origin (+1) |
+| A02 | http.blood | answer a page of another origin | - | caught | admit wants the token, a local Host and no foreign Origin (+1) |
 | A03 | http.blood | let in everybody when there is no token | - | caught | admit wants the token, a local Host and no foreign Origin |
 | A04 | http.blood | take the last of two headers with one name | - | caught | read_head refuses what is unusual |
 | A05 | http.blood | ignore Transfer-Encoding | - | caught | read_head refuses what is unusual |
@@ -217,3 +219,19 @@ G: files and programs of other users, A: the local API and text, H: what a netwo
 | H04 | lan.blood | forget the gateways | - | caught | Linux: the subnets, gateways and name servers that are not ours |
 | H05 | settings.blood | protect the guess instead of the subnet | - | caught | a subnet the system tells replaces the guess |
 | H06 | settings.blood | protect nothing around an address whose subnet is unknown | - | caught | a network cannot take the machine's router, its LAN or a root (+1) |
+| K01 | streams.blood | follow a client to UDP as soon as it tries it | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns |
+| K02 | streams.blood | tell peers nothing when UDP works again | - | caught | sim.both ends on TCP reach each other, and find each other when UDP is allowed |
+| K03 | streams.blood | keep a connection on which the root is silent | - | caught | sim.a root that restarts is found again over TCP |
+| K04 | streams.blood | stay on UDP when it fails again | - | caught | sim.a relapse right after UDP returned costs four seconds |
+| K05 | streams.blood | take an answer over TCP for one over UDP | - | caught | sim.UDP that comes and goes costs little (+9) |
+| K06 | streams.blood | connect although one root answers over UDP | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns (+4) |
+| K07 | engine.blood | let a datagram claim to come from a connection | - | caught | sim.nobody outside can name a connection |
+| K08 | engine.blood | probe a made-up endpoint a peer names | - | caught | a stream keeps the address that limits are counted by (+1) |
+| K09 | engine.blood | count all connections as one address | - | caught | a stream keeps the address that limits are counted by |
+| K10 | engine.blood | send to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
+| K11 | engine.blood | listen to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
+| A08 | page.blood | prove nothing about the port in the proof of the token | - | caught | an answer with the page allows nothing from outside, and proves the token without saying it |
+| A09 | http.blood | let any host name ask for the page | - | caught | admit wants the token, a local Host and no foreign Origin |
+| Q01 | fair_queue.blood | drop from the first lane instead of the fattest | - | caught | a warm queue allocates nothing (+1) |
+| Q02 | fair_queue.blood | put fragments in lanes by bytes that are not ports | - | caught | the pieces of one packet stay together, whatever they carry where ports would be |
+| Q03 | fair_queue.blood | forget the lane of the ports | - | caught | a few small frames do not wait behind many large ones of another conversation (+5) |
