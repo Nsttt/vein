@@ -146,6 +146,7 @@ priv fn status_words(n: NetworkView) -> str {
         "AUTHORIZATION_PENDING" => "waiting for authorization"
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
+        "PORT_STARTING" => "coming up"
         "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
         _ => shown(n.status)
     }

@@ -127,6 +127,8 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
             v.port_error = d.links[l].problem.clone()
+            // The interface comes a moment after the configuration, on Windows a second or two.
+            if w.state is .Ok && d.links[l].device.is_empty() { v.status = "PORT_STARTING" }
             if w.state is .Ok && !v.port_error.is_empty() { v.status = "PORT_ERROR" }
         }
         if n.config(w.number) is .Some(c) {

@@ -115,6 +115,9 @@ test "a member's own network shows its addresses and settings" {
         let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
         assert status(mut b, "POST /network/$net", "") == 200
         b.n.tick(NOW, mut b.out)
+        // The configuration is here, and the interface is still to come.
+        assert view<NetworkView>(mut b, "GET /network/$net", "")?.status == "PORT_STARTING"
+        b.d.links[0].device = "vein0"
         let v = view<NetworkView>(mut b, "GET /network/$net", "")?
         let id = vein.NetId.parse(net)?
         assert v.status == "OK" && v.name == "lab" && v.members == 1 && v.mtu == 1320 && v.mac == id.mac(b.n.address()).text()

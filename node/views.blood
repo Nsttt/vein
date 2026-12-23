@@ -82,7 +82,8 @@ pub struct NetworkView {
     pub nwid: str
     pub name: str
     pub mac: str
-    /// OK, REQUESTING_CONFIGURATION, AUTHORIZATION_PENDING, ACCESS_DENIED or PORT_ERROR.
+    /// OK, REQUESTING_CONFIGURATION, AUTHORIZATION_PENDING, ACCESS_DENIED, PORT_ERROR, or PORT_STARTING while the
+    /// interface is made.
     pub status: str
     pub mtu: u16
     pub bridge: bool
