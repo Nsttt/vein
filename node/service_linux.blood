@@ -77,7 +77,7 @@ priv fn linux_path_ok(path: str) -> bool {
 
 /// Runs systemctl and returns what it printed.
 priv fn systemctl(step: str, args: str) -> str needs { Native } fails { ServiceError } {
-    let cmd = std.sys.command("systemctl")
+    let cmd = linux_command("systemctl")
     for a in args.split(" ") { std.sys.arg(mut cmd, a) }
     std.sys.timeout(mut cmd, 60 * vein.SECOND)
     let out = try { std.sys.Process.run_status(cmd)? } catch {

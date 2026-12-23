@@ -910,8 +910,8 @@ test "a controller that never stops changing its network does not keep a member 
         l.w.run(300 * MILLI)
         if config_at(l.w, LAB_A).revision != before { ups += 1 }
     }
-    // Twelve at once, then one every five seconds.
-    assert ups >= 12 && ups <= 25
+    // Forty at once, then one every five seconds.
+    assert ups >= 40 && ups <= 53
     // The last change arrives all the same.
     l.w.run(10 * SECOND)
     assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision

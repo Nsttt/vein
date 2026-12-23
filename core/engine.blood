@@ -93,10 +93,10 @@ priv const SEED_RENEW: u64 = 30 * SECOND
 priv const PROOF_COST: u64 = SECOND
 priv const PROOF_BURST: u64 = 32 * PROOF_COST
 
-/// Changes of one network: 12 at once, then one every 5 seconds. Each has the system set up an interface again, which
+/// Changes of one network: 40 at once, then one every 5 seconds. Each has the system set up an interface again, which
 /// holds up every other network.
 priv const CHANGE_COST: u64 = 5 * SECOND
-priv const CHANGE_BURST: u64 = 12 * CHANGE_COST
+priv const CHANGE_BURST: u64 = 40 * CHANGE_COST
 
 /// A datagram to send: `Outbox.datagram` has its bytes.
 @derive(Copy)
