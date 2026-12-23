@@ -13,7 +13,7 @@ back_within() { # SECONDS FROM ADDRESS
   echo "      back after $(( ($(date +%s%N) - start) / 1000000 )) ms"
 }
 timed() { check "$@"; grep 'back after' "$STATE/last"; }
-revision() { vein_in "$1" networks --json | grep -o '"revision":[0-9]*' | cut -d: -f2; }
+revision() { vein_in "$1" networks --json | grep -o '"netconfRevision":[0-9]*' | cut -d: -f2; }
 
 check "alice and bob are direct" wait_for 15 bash -c "$(declare -f path_is vein_in in_ns ns address_of); LAB=$LAB VEIN=$VEIN STATE=$STATE; ip netns exec $LAB-alice ping -c1 -W1 10.77.0.2 >/dev/null; path_is alice bob direct"
 timed "carol reaches bob through the root" back_within 10 carol 10.77.0.2

@@ -11,7 +11,7 @@ pub struct Options {
 }
 
 priv const TOKEN_UDP: u64 = 1
-priv const TOKEN_CONTROL: u64 = 2
+priv const TOKEN_API: u64 = 2
 priv const TOKEN_SIGNAL: u64 = 3
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
@@ -19,22 +19,16 @@ priv const TICK_NS: u64 = 100_000_000
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
 priv const FRAME_ROOM: u64 = 9216
-/// Clients of the control socket at one time, and what one may send and how long it may dawdle.
-priv const MAX_CLIENTS: u64 = 16
-priv const MAX_REQUEST: u64 = 262_144
-priv const CLIENT_PATIENCE: u64 = 5 * vein.SECOND
+/// Clients of the local API at one time.
+priv const MAX_CLIENTS: u64 = 32
+/// How long a client may take to send its request, to read its answer, and to hang up after it was cut short.
+priv const ASK_TIME: u64 = 5 * vein.SECOND
+priv const ANSWER_TIME: u64 = 30 * vein.SECOND
+priv const LEAVE_TIME: u64 = 2 * vein.SECOND
 /// How often to try again to make a missing interface, or to save what could not be saved.
 priv const MEND_EVERY: u64 = 5 * vein.SECOND
 /// Log lines per second about peers. Strangers can cause those, and must not fill the disk.
 priv const LOG_LINES: u64 = 20
-
-/// How the interface was last set up, so an unchanged config leaves it alone.
-@derive(Copy, Eq)
-priv struct LinkSetup {
-    mtu: u16
-    v4: u32
-    v4_prefix: u8
-}
 
 priv linear struct Port {
     net: u32
@@ -48,9 +42,14 @@ priv linear struct Port {
 /// What the running node keeps beside [[vein.Node]].
 pub struct Desk {
     pub dir: str
+    /// Where the local API listens.
+    pub port: u16
     pub links: Vec<Link>
-    /// How many roots are configured.
-    pub roots: u64
+    pub permits: Vec<Permit>
+    pub orbits: Vec<Orbit>
+    /// Configured roots whose address is not known yet, and where the others are.
+    pub roots_unfound: u64
+    pub root_places: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
     priv next_mend: u64
@@ -58,15 +57,18 @@ pub struct Desk {
     priv lines: u64
 }
 
-/// A desk with nothing on it.
-pub fn Desk.new(dir: str, move links: Vec<Link>, roots: u64) -> Desk {
-    Desk { dir: dir.clone(), links: move links, roots, unsaved: [], next_mend: 0, second: 0, lines: 0 }
+/// A desk with nothing on it but the networks the node has joined.
+pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
+    Desk {
+        dir: dir.clone(), port, links: move links, permits: [], orbits: [], roots_unfound: 0, root_places: [], unsaved: [], next_mend: 0, second: 0, lines: 0,
+    }
 }
 
 priv fn read_clock() -> vein.Now needs { std.sys.Clock } {
     vein.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
 }
 
+/// Writes one line to the log.
 pub fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("vein: $text") }
 
 /// Whether one more line about peers may be logged this second. Says so when it starts to hold them back.
@@ -111,34 +113,36 @@ priv fn serve(o: Options) needs { Native }
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
     let identity = load_identity(o.dir)?
+    let token = make_token(o.dir)?
+    let permits = load_permits(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
     std.mem.volatile_zero_slice(mut entropy)
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_root, read_clock())
     let out = vein.Outbox.new()
+    let orbits = load_worlds(o.dir, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
-    if o.roots.is_empty() && !o.is_root { log("no root is configured: this node can only use networks it hosts itself. Add --root, or a line in ${o.dir}/roots") }
+    if o.roots.is_empty() && !n.is_root() && n.world_infos().is_empty() {
+        log("no root is configured: this node can only use networks it hosts itself. Orbit a moon, add --root, or put a line in ${std.path.join(o.dir, "roots")}")
+    }
 
-    let udp = Udp.open(o.port)?
+    let Doors { udp, api } = open_doors(o.port)?
     defer Udp.close(move udp)
-    let path = std.path.join(o.dir, "control.sock")
-    // We hold the lock, so whoever made this socket is gone.
-    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
-    let control = std.sys.Unix.listen(path, 8)?
-    defer { let _ = try std.sys.Fs.remove(path) }
-    defer std.sys.Net.close_quiet(move control)
-    std.sys.Net.set_nonblocking(control, true)?
+    defer std.sys.Net.close_quiet(move api)
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer close_signals(move signals)
 
     let poll = std.sys.Poll.open()?
     let readable = std.sys.Interest.of(.Readable)
-    let control_fd = std.os.Fd.borrow(control).raw_fd()
+    let api_fd = std.os.Fd.borrow(api).raw_fd()
     std.sys.Poll.register(mut poll, udp.fd(), std.sys.Token { raw: TOKEN_UDP }, readable)?
-    std.sys.Poll.register(mut poll, control_fd, std.sys.Token { raw: TOKEN_CONTROL }, readable)?
+    std.sys.Poll.register(mut poll, api_fd, std.sys.Token { raw: TOKEN_API }, readable)?
+    // Windows has nothing to watch here, so the timer asks.
+    let ask_signals = true
     if std.sys.Signals.poll_fd(signals) is .Some(fd) {
         std.sys.Poll.register(mut poll, fd.raw_fd(), std.sys.Token { raw: TOKEN_SIGNAL }, readable)?
+        ask_signals = false
     }
 
     let ports = Vec.new_linear<Port>()
@@ -147,9 +151,14 @@ priv fn serve(o: Options) needs { Native }
     defer close_clients(move clients)
     let finder = Finder.new(o.roots.clone(), mut n)
     defer Finder.close(move finder)
-    let d = Desk.new(o.dir, move links, finder.count())
+    let d = Desk.new(o.dir, udp.local_port(), move links)
+    d.permits = move permits
+    d.orbits = move orbits
     n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
-    log("address ${n.address()}, UDP port ${udp.local_port()}${if o.is_root { ", serving as a root" } else { "" }}")
+    let sign = publish_port(o.dir, udp.local_port())?
+    defer std.os.close_quiet(move sign)
+    defer { let _ = try withdraw_port(o.dir) }
+    log("address ${n.address()}, port ${udp.local_port()}${if n.is_root() { ", serving as a root" } else { "" }}")
     act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
 
     let buffer = std.bytes.Bytes.zeroed(FRAME_ROOM + vein.HEADROOM + vein.TAILROOM)
@@ -162,16 +171,22 @@ priv fn serve(o: Options) needs { Native }
         let now = read_clock()
         if now.mono >= next_tick {
             next_tick = now.mono + TICK_NS
+            if ask_signals && (try std.sys.Signals.try_recv(signals)) is .Ok(.Some(_)) { log("stopping"); return }
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
                 n.set_local(local_endpoints(n, udp.local_port(), o.advertise))
+                // The way out may have changed with the network the machine is on.
+                for i in 0..ports.len_linear() { if !ports[i].setup.underlay.is_empty() { ports[i].ready = false } }
             }
             if deaf_until != 0 && now.mono >= deaf_until {
                 deaf_until = 0
-                let _ = try std.sys.Poll.register(mut poll, control_fd, std.sys.Token { raw: TOKEN_CONTROL }, readable)
+                let _ = try std.sys.Poll.register(mut poll, api_fd, std.sys.Token { raw: TOKEN_API }, readable)
             }
             drop_stalled(mut clients, mut poll, now.mono)
+            finder.follow(d.orbits)
             finder.tick(mut n, now)
+            d.roots_unfound = finder.unfound()
+            d.root_places = finder.places()
             if now.mono >= d.next_mend { mend(mut d, n, mut ports, mut poll, now.mono) }
             n.tick(now, mut out)
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
@@ -180,9 +195,9 @@ priv fn serve(o: Options) needs { Native }
         let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
-            if e.token.raw == TOKEN_CONTROL && !accept_client(control, mut clients, mut poll) {
+            if e.token.raw == TOKEN_API && !accept_client(api, mut clients, mut poll) {
                 // Left registered it would wake us at once, for ever.
-                let _ = try std.sys.Poll.deregister(mut poll, control_fd)
+                let _ = try std.sys.Poll.deregister(mut poll, api_fd)
                 deaf_until = now.mono + vein.SECOND
             }
             if e.token.raw == TOKEN_UDP {
@@ -192,8 +207,8 @@ priv fn serve(o: Options) needs { Native }
             }
             if e.token.raw >= TOKEN_CLIENT {
                 let raw = (e.token.raw - TOKEN_CLIENT).to_i32()
-                hear_client(raw, mut clients, mut d, mut n, mut out)
-                // The answer goes out last, so a script finds the interface there when `join` returns.
+                hear_client(raw, token, mut clients, mut d, mut n, mut out)
+                // The answer goes out last, so a script finds the interface gone when `leave` returns.
                 act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
                 answer_client(raw, mut clients, mut poll)
                 continue
@@ -204,6 +219,32 @@ priv fn serve(o: Options) needs { Native }
             }
             act(mut d, mut n, mut udp, mut ports, mut poll, mut out)
         }
+    }
+}
+
+/// The two sockets of a node: UDP for peers, and TCP on the same port for programs on this machine.
+priv linear struct Doors {
+    udp: Udp
+    api: std.os.Fd
+}
+
+priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpError } {
+    let tries: u64 = 0
+    loop {
+        let udp = Udp.open(port)?
+        let at = udp.local_port()
+        let got = try {
+            let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(at), std.sys.ListenOptions { backlog: MAX_CLIENTS.to_i32() })?
+            errdefer std.sys.Net.close_quiet(move fd)
+            std.sys.Net.set_nonblocking(fd, true)?
+            fd
+        }
+        let problem: str = if got is .Err(e) { "${e.kind}" } else { "" }
+        if move got is .Ok(api) { return Doors { udp: move udp, api: move api } }
+        Udp.close(move udp)
+        // The system picked a port, and somebody has the other half of it.
+        if port == 0 && tries < 20 { tries += 1; continue }
+        fail StateError { message: "TCP port $at on 127.0.0.1: $problem" }
     }
 }
 
@@ -237,7 +278,11 @@ priv fn act(
     for e in out.events {
         match e {
             .PeerUp(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is up") } }
-            .PathDirect(a, at) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is direct at ${endpoint_text(at)}") } }
+            .PathDirect(a, at) => {
+                // Before the new path is swallowed by a network that has the default route.
+                if d.permits.any({ p => p.allow.default }) { d.next_mend = 0 }
+                if may_log(mut d, std.sys.Clock.now()) { log("$a is direct at ${endpoint_text(at)}") }
+            }
             .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
                 raise(mut d, n, id, mut ports, mut poll)
@@ -246,10 +291,15 @@ priv fn act(
             .NetworkDown(id) => {
                 log("network $id is down")
                 lower(id, mut ports, mut poll)
+                if link_at(d.links, id) is .Some(l) { d.links[l].device = "" }
                 // A network we left has no file any more. One that dropped us keeps an empty one.
                 store_joined(d, n, id)
             }
             .HostedChanged(_) => {}
+            .WorldChanged(kind, id) => {
+                log("${if kind is .Planet { "the planet" } else { "moon $id" }} ${if n.world_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
+                if (try store_world(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }
+            }
         }
     }
     out.clear()
@@ -283,7 +333,8 @@ priv fn mend(mut d: Desk, n: vein.Node, mut ports: Vec<Port>, mut poll: std.sys.
     for w in n.network_infos() {
         let fine = false
         for p in ports { if p.net == w.number && p.ready { fine = true } }
-        if w.up && !fine { raise(mut d, n, w.id, mut ports, mut poll) }
+        // The addresses to keep out of its way change all the time.
+        if w.up && (!fine || permit_of(d.permits, w.id).default) { raise(mut d, n, w.id, mut ports, mut poll) }
     }
 }
 
@@ -296,6 +347,7 @@ priv fn check_tap(net: u32, mut d: Desk, mut ports: Vec<Port>, mut poll: std.sys
         if ports[i].tap.alive() { return }
         let id = ports[i].id
         lower(id, mut ports, mut poll)
+        if link_at(d.links, id) is .Some(l) { d.links[l].device = "" }
         note_problem(mut d, id, "it was deleted")
         d.next_mend = now + vein.SECOND
         return
@@ -310,6 +362,17 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
     d.links[l].problem = problem.clone()
 }
 
+/// Addresses our own packets go to. They must not go through a network that takes over the default route.
+priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
+    let list = d.root_places.clone()
+    for w in n.world_infos() { for r in w.roots { for e in r.endpoints { list.push(e) } } }
+    for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) { list.push(e) } }
+    list.sort()
+    let i: u64 = 1
+    while i < list.len() { if list[i - 1] == list[i] { let _ = try list.remove(i) } else { i += 1 } }
+    list
+}
+
 /// Creates or updates the interface of network `id`.
 priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller)
     needs { Native } {
@@ -320,9 +383,10 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
         let at: Option<u64> = .None
         for i in 0..ports.len_linear() { if ports[i].id == id { at = .Some(i) } }
         let .Some(c) = n.config(w.number) else { return }
-        let setup = LinkSetup { mtu: c.mtu, v4: 0, v4_prefix: c.v4_prefix }
-        for m in c.members { if m.key == n.identity.public { setup.v4 = m.v4 } }
+        let setup = link_setup(c, permit_of(d.permits, id), n.identity.public, outside(d, n))
         if at is .Some(i) && ports[i].ready && ports[i].setup == setup { return }
+        // A repeat that only refreshes host routes is no news.
+        let news = if at is .Some(i) { !same_link(ports[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
         try {
             if at is .None {
                 let tap = Tap.open(name)?
@@ -332,19 +396,26 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
                     note_problem(mut d, id, "cannot watch it: ${e.kind}")
                     return
                 }
-                ports.push_linear(Port { net: w.number, id, tap: move tap, setup, ready: false })
+                d.links[l].device = tap.name()
+                ports.push_linear(Port { net: w.number, id, tap: move tap, setup: setup.clone(), ready: false })
                 at = .Some(ports.len_linear() - 1)
             }
             if at is .Some(i) { ports[i].ready = false }
             let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
-            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], dns: .None })?
-            if at is .Some(i) { ports[i].setup = setup; ports[i].ready = true }
+            ports[at ?? 0].tap.configure(LinkConfig {
+                mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
+                routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.underlay.clone(),
+            })?
             note_problem(mut d, id, "")
-            log("network ${shown(c.name)} ($id) is up on $name${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}")
+            if news { log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}") }
+            if at is .Some(i) { ports[i].setup = move setup; ports[i].ready = true }
         } catch { e => note_problem(mut d, id, e.message()) }
         return
     }
 }
+
+/// Whether two setups differ at most in the addresses to keep outside.
+priv fn same_link(a: LinkSetup, b: LinkSetup) -> bool { a == LinkSetup { underlay: a.underlay.clone(), ..b.clone() } }
 
 priv fn lower(id: vein.NetId, mut ports: Vec<Port>, mut poll: std.sys.Poller) needs { Native } {
     for i in 0..ports.len_linear() {
@@ -370,26 +441,35 @@ priv fn close_signals(move w: std.sys.SignalWatcher) needs { std.sys.Signals } {
     let _ = try std.sys.Signals.close(move w)
 }
 
-// ---- Control socket ----
+// ---- Clients of the local API ----
 
-/// A command as the client sends it, on one line of JSON.
-@derive(std.Json)
-pub struct Request {
-    pub words: Vec<str>
-    pub json: bool
+/// What a client is doing.
+@derive(Copy, Eq)
+priv enum Stage {
+    /// Its request is not whole.
+    Asking
+    /// It has an answer to read.
+    Answering
+    /// It was refused before it had sent everything. What it still sends is thrown away for a moment, because
+    /// closing now could take back the answer.
+    Leaving
 }
 
-/// A client that has connected and not had all of its answer.
+/// One program on this machine that has connected.
 priv linear struct Client {
     fd: std.os.Fd
+    stage: Stage
+    /// What has arrived, and how much of it was searched for the end of the head.
     inbox: std.bytes.Bytes
-    /// The answer, once there is one, and how much of it has gone out.
+    searched: u64
+    /// Once the head is here and was let in.
+    head: Option<RequestHead>
     outbox: std.bytes.Bytes
     sent: u64
-    /// Hung up, or done with.
-    over: bool
-    /// When it last got somewhere.
-    since: u64
+    /// It may still be sending.
+    cut_short: bool
+    /// When it has to be done with its stage. Bytes that trickle in do not move this.
+    until: u64
 }
 
 priv fn raw_of(c: Client) -> i32 { std.os.Fd.borrow(c.fd).raw_fd() }
@@ -400,63 +480,87 @@ priv fn drop_client(move c: Client, mut poll: std.sys.Poller) needs { std.sys.Ne
     std.sys.Net.close_quiet(move fd)
 }
 
-/// Closes a client that cannot be served, and tells it why if that takes no waiting.
-priv fn turn_away(move fd: std.os.Fd, why: str) needs { std.sys.Net } {
-    if (try std.sys.Net.set_nonblocking(fd, true)) is .Ok {
-        let _ = try std.sys.Net.send(fd, std.json.encode(Answer { code: 1, text: "vein: $why\n" }))
-    }
-    std.sys.Net.close_quiet(move fd)
+/// Drops client `i`.
+priv fn drop_at(i: u64, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = clients.try_remove(i)
+    if move gone is .Some(c) { drop_client(move c, mut poll) }
 }
 
-/// Takes one waiting client, if it runs as root or as the same user as the node. False when the system would not
-/// hand it over: the client still waits, and asking again at once would not help.
+/// The client that loses its place when there are too many: the one that has kept us waiting longest. One that
+/// showed the token and waits for its answer stays, so programs without the token cannot lock out the others.
+priv fn least_wanted(clients: Vec<Client>) -> Option<u64> {
+    let worst: Option<u64> = .None
+    for i in 0..clients.len_linear() {
+        if clients[i].stage is .Answering && !clients[i].cut_short { continue }
+        if worst is .Some(w) && clients[w].until <= clients[i].until { continue }
+        worst = .Some(i)
+    }
+    worst
+}
+
+/// Takes one waiting client. False when the system would not hand it over: the client still waits, and asking again
+/// at once would not help.
 priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: std.sys.Poller) -> bool
-    needs { std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock } {
-    let taken = try std.sys.Unix.accept(listener)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let taken = try std.sys.Net.accept_nonblocking(listener)
     let hopeless = taken is .Err(e) && !(e.kind is .WouldBlock)
     if move taken is .Ok(fd) {
         let raw = std.os.Fd.borrow(fd).raw_fd()
-        let uid: Option<u32> = if (try std.sys.Unix.peer(fd)) is .Ok(p) { .Some(p.uid()) } else { .None }
-        if uid != .Some(0) && (uid is .None || uid != std.os.current_euid()) {
-            turn_away(move fd, "only root and the user that runs the node may give it commands")
-        } else if clients.len_linear() >= MAX_CLIENTS {
-            turn_away(move fd, "the node is busy with other commands: try again")
-        } else if (try std.sys.Net.set_nonblocking(fd, true)) is .Ok
-            && (try std.sys.Poll.register(
-                mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Readable),
-            )) is .Ok {
+        if clients.len_linear() >= MAX_CLIENTS { if least_wanted(clients) is .Some(i) { drop_at(i, mut clients, mut poll) } }
+        if clients.len_linear() >= MAX_CLIENTS {
+            let busy = std.bytes.Bytes.new()
+            put_answer(mut busy, 503, std.json.encode(ErrorView { error: "the node is busy with other programs: try again" }))
+            let _ = try std.sys.Net.send_from(fd, busy, 0)
+            std.sys.Net.close_quiet(move fd)
+        } else if (try std.sys.Poll.register(
+            mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Readable),
+        )) is .Ok {
             clients.push_linear(Client {
-                fd: move fd, inbox: std.bytes.Bytes.new(), outbox: std.bytes.Bytes.new(), sent: 0, over: false,
-                since: std.sys.Clock.now(),
+                fd: move fd, stage: .Asking, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
+                outbox: std.bytes.Bytes.new(), sent: 0, cut_short: false, until: std.sys.Clock.now() + ASK_TIME,
             })
         } else { std.sys.Net.close_quiet(move fd) }
     }
     !hopeless
 }
 
-/// Reads from the client with descriptor `raw`, and runs its command once the line is whole.
-priv fn hear_client(raw: i32, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
+/// Whether the request in the inbox of `c` is whole. Checks the head once, as soon as it is there: who may not ask
+/// need not send a body.
+priv fn is_whole(mut c: Client, token: str, port: u16) -> bool fails { Refusal } {
+    if c.head is .None {
+        let end = head_end(c.inbox, c.searched)
+        if (end ?? c.inbox.len()) > HEAD_MAX { fail Refusal { status: 431, message: "the head of the request is too long" } }
+        let .Some(e) = end else { c.searched = c.inbox.len().saturating_sub(3); return false }
+        let h = read_head(c.inbox.view_range(0, e))?
+        admit(h, token, port)?
+        c.head = .Some(move h)
+    }
+    let .Some(h) = c.head else { return false }
+    c.inbox.len() >= h.head_len + h.body_len
+}
+
+/// Reads from the client with descriptor `raw`, and runs its request once that is whole.
+priv fn hear_client(raw: i32, token: str, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     for i in 0..clients.len_linear() {
-        if raw_of(clients[i]) != raw || !clients[i].outbox.is_empty() { continue }
+        if raw_of(clients[i]) != raw || clients[i].stage is .Answering { continue }
+        let leaving = clients[i].stage is .Leaving
         let inbox = std.mem.take(mut clients[i].inbox)
         let got = try std.sys.Net.recv_upto(clients[i].fd, mut inbox, 65_536)
-        if got is .Err(e) && e.kind is .WouldBlock { clients[i].inbox = move inbox; return }
-        let len = inbox.len()
-        let whole = len > 0 && inbox.view_of()[len - 1] == '\n'
-        if whole {
-            let answer = try {
-                let r = std.json.decode<Request>(inbox.to_str()?)?
-                execute(r.words, r.json, mut d, mut n, read_clock(), mut out)
-            } catch { _ => Answer { code: 2, text: "vein: malformed request\n" } }
-            clients[i].outbox.push_str(std.json.encode(answer))
-        } else if len >= MAX_REQUEST {
-            clients[i].outbox.push_str(std.json.encode(Answer { code: 1, text: "vein: the command is too long\n" }))
-        } else if got is .Ok(count) && count > 0 {
-            clients[i].inbox = move inbox
-            return
-        } else { clients[i].over = true }
-        clients[i].since = std.sys.Clock.now()
+        // Hung up, or as good as.
+        let over = (got is .Err(e) && !(e.kind is .WouldBlock)) || got == .Ok(0)
+        if over { clients[i].until = 0; return }
+        if leaving { return }
+        clients[i].inbox = move inbox
+        let reply = try {
+            if !is_whole(mut clients[i], token, d.port)? { return }
+            let .Some(h) = clients[i].head else { return }
+            serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), mut d, mut n, read_clock(), mut out)
+        } catch { r => { clients[i].cut_short = true; error_reply(r) } }
+        put_answer(mut clients[i].outbox, reply.status, reply.body)
+        clients[i].inbox = std.bytes.Bytes.new()
+        clients[i].stage = .Answering
+        clients[i].until = std.sys.Clock.now() + ANSWER_TIME
         return
     }
 }
@@ -464,73 +568,39 @@ priv fn hear_client(raw: i32, mut clients: Vec<Client>, mut d: Desk, mut n: vein
 /// Sends the client what it still has to get. One that does not read keeps its answer and stops nobody.
 priv fn answer_client(raw: i32, mut clients: Vec<Client>, mut poll: std.sys.Poller)
     needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let token = std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }
     for i in 0..clients.len_linear() {
         if raw_of(clients[i]) != raw { continue }
-        while !clients[i].over && clients[i].sent < clients[i].outbox.len() {
-            let gone = try std.sys.Net.send_from(clients[i].fd, clients[i].outbox, clients[i].sent)
-            if gone is .Ok(count) && count > 0 {
-                clients[i].sent += count
-                clients[i].since = std.sys.Clock.now()
-            } else if gone is .Err(e) && e.kind is .WouldBlock {
-                let waits = try std.sys.Poll.modify(
-                    mut poll, raw, std.sys.Token { raw: TOKEN_CLIENT + raw.to_u64() }, std.sys.Interest.of(.Writable),
-                )
-                if waits is .Ok(_) { return }
-                clients[i].over = true
-            } else { clients[i].over = true }
+        if !(clients[i].stage is .Answering) {
+            if clients[i].until == 0 { drop_at(i, mut clients, mut poll) }
+            return
         }
-        // Still asking.
-        if !clients[i].over && clients[i].outbox.is_empty() { return }
-        let done = clients.try_remove(i)
-        if move done is .Some(c) { drop_client(move c, mut poll) }
+        while clients[i].sent < clients[i].outbox.len() {
+            let gone = try std.sys.Net.send_from(clients[i].fd, clients[i].outbox, clients[i].sent)
+            if gone is .Ok(count) && count > 0 { clients[i].sent += count; continue }
+            let waits = gone is .Err(e) && e.kind is .WouldBlock
+            if !waits || (try std.sys.Poll.modify(mut poll, raw, token, std.sys.Interest.of(.Writable))) is .Err(_) { drop_at(i, mut clients, mut poll) }
+            return
+        }
+        let stays = clients[i].cut_short && (try std.sys.Net.shutdown_write(clients[i].fd)) is .Ok(_)
+            && (try std.sys.Poll.modify(mut poll, raw, token, std.sys.Interest.of(.Readable))) is .Ok(_)
+        if !stays { drop_at(i, mut clients, mut poll); return }
+        clients[i].stage = .Leaving
+        clients[i].outbox = std.bytes.Bytes.new()
+        clients[i].until = std.sys.Clock.now() + LEAVE_TIME
         return
     }
 }
 
-/// Drops clients that have got nowhere for five seconds.
+/// Drops clients whose time is up.
 priv fn drop_stalled(mut clients: Vec<Client>, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll } {
     let i: u64 = 0
-    while i < clients.len_linear() {
-        if clients[i].since + CLIENT_PATIENCE > now { i += 1; continue }
-        let gone = clients.try_remove(i)
-        if move gone is .Some(c) { drop_client(move c, mut poll) }
-    }
+    while i < clients.len_linear() { if clients[i].until > now { i += 1 } else { drop_at(i, mut clients, mut poll) } }
 }
 
 priv fn close_clients(move clients: Vec<Client>) needs { std.sys.Net } {
     Vec.drain_with(move clients) { move c =>
         let Client { fd, .. } = move c
         std.sys.Net.close_quiet(move fd)
-    }
-}
-
-/// Why no node could be asked, for the person at the other end.
-priv fn unreachable(dir: str, e: std.sys.IoError) -> str {
-    match e.kind {
-        .NotFound => "no node is running in $dir (start one with vein up)"
-        .Other { code } if code == std.os.ECONNREFUSED => "no node is running in $dir (start one with vein up)"
-        .Denied => "no permission to talk to the node in $dir: use root, or the user that runs it"
-        _ => "cannot reach the node in $dir: ${e.kind}"
-    }
-}
-
-/// Sends one command to the node running in `dir`.
-pub fn ask(dir: str, r: Request) -> Answer needs { std.sys.Unix, std.sys.Net, std.sys.Clock, std.os.Libc } {
-    let reply = std.bytes.Bytes.new()
-    let failed: str = try {
-        let fd = std.sys.Unix.connect(std.path.join(dir, "control.sock"))?
-        defer std.sys.Net.close_quiet(move fd)
-        // A node that turns us away may close before it has read this. It has said why by then.
-        let _ = try std.sys.Net.send(fd, "${std.json.encode(r)}\n")
-        let end = std.sys.Clock.now() + 30 * vein.SECOND
-        while std.sys.Clock.now() < end {
-            let got = try std.sys.read_fd_within(std.os.Fd.borrow(fd).raw_fd(), "", mut reply, end.saturating_sub(std.sys.Clock.now()), false)
-            if got is .Err(_) || got == .Ok(0) { break }
-        }
-        if reply.is_empty() { "the node in $dir did not answer" } else { "" }
-    } catch { e => unreachable(dir, e) }
-    if !failed.is_empty() { return Answer { code: 1, text: "vein: $failed\n" } }
-    try { std.json.decode<Answer>(reply.to_str()?)? } catch {
-        _ => Answer { code: 1, text: "vein: the node in $dir gave half an answer\n" }
     }
 }

@@ -1,0 +1,218 @@
+/// What the local API says, as JSON. The names are ZeroTier's where the meaning is the same. The command line reads
+/// the same shapes back.
+namespace veind
+
+/// GET /status.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct StatusView {
+    pub address: str
+    /// The key that others name this node by.
+    pub public_identity: str
+    pub version: str
+    /// A root answers, or this node is one.
+    pub online: bool
+    /// This node serves as a root.
+    pub is_root: bool
+    pub roots: u64
+    pub roots_online: u64
+    /// Peers of our networks, by how they are reached.
+    pub direct: u64
+    pub relayed: u64
+    pub networks: u64
+    /// Packets that were not for us, or false.
+    pub refused: u64
+    pub port: u16
+    /// Unix time in milliseconds.
+    pub clock: u64
+}
+
+/// One way to reach a peer.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PathView {
+    /// IP:PORT.
+    pub address: str
+    pub active: bool
+    pub preferred: bool
+}
+
+/// One element of GET /peer.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PeerView {
+    pub address: str
+    /// PLANET, MOON or ROOT for roots, LEAF for everyone else.
+    pub role: str
+    /// It shares a network with us.
+    pub member: bool
+    pub online: bool
+    /// The last round trip in milliseconds, or -1.
+    pub latency: f64
+    /// Traffic goes through a root.
+    pub relayed: bool
+    pub paths: Vec<PathView>
+    /// Unix time in milliseconds, or 0.
+    pub last_receive: u64
+    pub rx_bytes: u64
+    pub tx_bytes: u64
+}
+
+/// A route of a network. Without `via` the target is on the network itself.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields)
+pub struct RouteView {
+    pub target: str
+    pub via: Option<str>
+}
+
+/// The name servers of a network. No domain means none.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields)
+pub struct DnsView {
+    pub domain: str
+    pub servers: Vec<str>
+}
+
+/// One element of GET /network: a network this node has joined.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct NetworkView {
+    pub id: str
+    pub nwid: str
+    pub name: str
+    pub mac: str
+    /// OK, REQUESTING_CONFIGURATION, AUTHORIZATION_PENDING, ACCESS_DENIED or PORT_ERROR.
+    pub status: str
+    pub mtu: u16
+    pub bridge: bool
+    pub netconf_revision: u64
+    pub port_device_name: str
+    /// Why there is no interface, or empty.
+    pub port_error: str
+    pub allow_managed: bool
+    pub allow_global: bool
+    pub allow_default: bool
+    @std.Json(rename: "allowDNS")
+    pub allow_dns: bool
+    pub assigned_addresses: Vec<str>
+    pub routes: Vec<RouteView>
+    pub dns: DnsView
+    pub members: u64
+    /// Frames the switch refused.
+    pub dropped: u64
+}
+
+/// One root of a moon.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MoonRootView {
+    pub address: str
+    pub identity: str
+    pub stable_endpoints: Vec<str>
+}
+
+/// One element of GET /moon.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MoonView {
+    pub id: str
+    /// Unix time in milliseconds of the version in force, or 0.
+    pub timestamp: u64
+    /// It has not arrived yet.
+    pub waiting: bool
+    /// The node to get it from, if one was named.
+    pub seed: Option<str>
+    pub roots: Vec<MoonRootView>
+}
+
+/// One element of GET /controller/network: a network this node controls.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HostedView {
+    pub id: str
+    pub nwid: str
+    pub name: str
+    /// Members need approval.
+    pub private: bool
+    pub subnet: str
+    pub mtu: u16
+    pub revision: u64
+    /// One rule per line, as `vein net rules` writes them.
+    pub rules: Vec<str>
+    pub routes: Vec<RouteView>
+    pub dns: DnsView
+    pub authorized_members: u64
+    /// Authorized or not.
+    pub total_members: u64
+}
+
+/// One element of GET /controller/network/ID/member.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MemberView {
+    pub id: str
+    pub address: str
+    pub nwid: str
+    pub identity: str
+    pub name: str
+    pub authorized: bool
+    pub active_bridge: bool
+    pub ip_assignments: Vec<str>
+    /// When it first asked to join, in Unix milliseconds.
+    pub creation_time: u64
+}
+
+/// The body of POST /network/ID.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct JoinBody {
+    pub allow_managed: Option<bool>
+    pub allow_global: Option<bool>
+    pub allow_default: Option<bool>
+    @std.Json(rename: "allowDNS")
+    pub allow_dns: Option<bool>
+}
+
+/// The body of POST /moon/ID.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct OrbitBody {
+    /// ADDRESS or KEY@HOST:PORT.
+    pub seed: Option<str>
+}
+
+/// The body of POST /controller/network and /controller/network/ID. The subnet is chosen once, with the network.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct HostBody {
+    pub name: Option<str>
+    pub private: Option<bool>
+    pub subnet: Option<str>
+    pub rules: Option<Vec<str>>
+    pub routes: Option<Vec<RouteView>>
+    pub dns: Option<DnsView>
+}
+
+/// The body of POST /controller/network/ID/member/ADDRESS.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+pub struct MemberBody {
+    pub name: Option<str>
+    pub authorized: Option<bool>
+    pub active_bridge: Option<bool>
+    /// One IPv4 address, or none to have one picked.
+    pub ip_assignments: Option<Vec<str>>
+}
+
+/// What a request that failed says.
+@derive(std.Json)
+pub struct ErrorView {
+    pub error: str
+}
+
+/// What a DELETE that worked says.
+@derive(std.Json)
+pub struct DoneView {
+    pub result: bool
+}

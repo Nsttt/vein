@@ -20,8 +20,8 @@ rules() { # TEXT MACHINE...
   WANT=$(vein_in ctl net list --json | jq -r ".[] | select(.id == \"$NET\") | .revision")
   for m in "$@"; do wait_for 5 has_revision "$m" "$WANT" || return 1; done
 }
-has_revision() { [ "$(network_says "$1" revision)" = "$2" ]; }
-WANT=$(network_says alice revision)
+has_revision() { [ "$(network_says "$1" netconfRevision)" = "$2" ]; }
+WANT=$(network_says alice netconfRevision)
 wait_for 5 has_revision bob "$WANT"
 
 check "without rules, port 22 answers" says_hello alice 10.77.0.2:22

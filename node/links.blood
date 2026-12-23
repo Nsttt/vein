@@ -8,6 +8,8 @@ pub struct Link {
     pub name: str
     /// Why the interface is missing, or empty.
     pub problem: str
+    /// What the system calls the interface, or empty while there is none.
+    pub device: str = ""
 }
 
 /// Whether `name` is one this program gives out.

@@ -1,0 +1,238 @@
+namespace veind
+
+priv const NOW: vein.Now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+
+priv struct Bench {
+    n: vein.Node
+    d: Desk
+    out: vein.Outbox
+}
+
+priv fn bench(dir: str) -> Bench { Bench { n: node(1), d: Desk.new(dir, 9797, []), out: vein.Outbox.new() } }
+
+/// Sends METHOD PATH and a body.
+priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+    let words = line.split(" ")
+    serve_request(words[0], words[1], body, mut b.d, mut b.n, NOW, mut b.out)
+}
+
+/// The same, when only the status matters.
+priv fn status(mut b: Bench, line: str, body: str) -> u16 needs { std.sys.Fs, std.os.Libc } { say(mut b, line, body).status }
+
+priv fn view<T: std.Json>(mut b: Bench, line: str, body: str) -> T needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let r = say(mut b, line, body)
+    std.json.decode<T>(r.body)?
+}
+
+test "paths and methods that mean nothing are refused" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let who = identity(2).public.addr().text()
+        for bad in ["GET /", "GET //", "GET /frob", "GET /status/", "GET /status/x", "GET /status?a", "GET /moon/", "GET /controller", "GET /controller/net",
+            "GET /network/../status", "GET /%2e", "DELETE /moon/$who", "GET /moon/$who"] {
+            let s = status(mut b, bad, "")
+            assert s == 404 || s == 400
+        }
+        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /moon", "DELETE /controller/network", "PUT /status",
+            "OPTIONS /network", "HEAD /status"] { assert status(mut b, bad, "") == 405 }
+        for bad in ["GET /network/xyz", "POST /network/xyz", "DELETE /network/xyz", "POST /moon/xyz", "POST /controller/network/xyz"] { assert status(mut b, bad, "{}") == 400 }
+        assert say(mut b, "GET /frob", "").body == "{\"error\":\"no such path\"}"
+        assert b.d.links.is_empty() && b.d.orbits.is_empty() && b.n.hosted.is_empty() && b.out.events.is_empty()
+    }
+}
+
+test "no body traps, and a setting nobody knows is not ignored" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let who = identity(2).public
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
+        let paths = ["/network/$net", "/moon/${who.addr()}", "/controller/network", "/controller/network/$net", "/controller/network/$net/member/${who.addr()}"]
+        let deep: str = ""
+        for _i in 0..5000u64 { deep.push("[") }
+        for path in paths {
+            for bad in ["[]", "null", "1", "\"x\"", "{", "{\"name\":", "{\"frob\":1}", "{}{}", "{\"name\":1,\"authorized\":1,\"seed\":1,\"allowDNS\":1}", deep.clone(), "{\"rules\":$deep"] {
+                assert status(mut b, "POST $path", bad) == 400
+            }
+            assert serve_request("POST", path, [0xff, 0xfe, 0], mut b.d, mut b.n, NOW, mut b.out).status == 400
+        }
+        assert b.d.links.is_empty() && b.d.orbits.is_empty() && b.n.hosted.len() == 1 && b.n.hosted[0].name == "lab"
+    }
+}
+
+test "joining picks the lowest free interface, and leaving frees it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let ids = [vein.NetId { controller: identity(9).public.addr(), number: i.to_u16() }.text() for i in 1..=3]
+        assert view<NetworkView>(mut b, "POST /network/${ids[0]}", "")?.port_device_name == "vein0"
+        assert view<NetworkView>(mut b, "POST /network/${ids[1]}", "{}")?.port_device_name == "vein1"
+        // Joining again changes nothing.
+        assert view<NetworkView>(mut b, "POST /network/${ids[1]}", "")?.port_device_name == "vein1" && b.d.links.len() == 2
+        assert status(mut b, "DELETE /network/${ids[0]}", "") == 200
+        assert b.out.events.contains(vein.Event.NetworkDown(vein.NetId.parse(ids[0])?))
+        assert status(mut b, "DELETE /network/${ids[0]}", "") == 404 && status(mut b, "GET /network/${ids[0]}", "") == 404
+        assert view<NetworkView>(mut b, "POST /network/${ids[2]}", "")?.port_device_name == "vein0"
+        let again = node(1)
+        let links = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert links.len() == 2 && links[link_at(links, vein.NetId.parse(ids[1])?) ?? 9].name == "vein1"
+        b.d.links[0].problem = "it was deleted"
+        let v = view<NetworkView>(mut b, "GET /network/${ids[1]}", "")?
+        assert v.status == "REQUESTING_CONFIGURATION" && v.port_error == "it was deleted"
+    }
+}
+
+test "what a network may do is kept, and forgotten when it is left" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+        let v = view<NetworkView>(mut b, "POST /network/$id", "")?
+        assert v.allow_managed && !v.allow_global && !v.allow_default && !v.allow_dns
+        assert !std.sys.Fs.exists(t.join("local.json")?)?
+        let w = view<NetworkView>(mut b, "POST /network/$id", "{\"allowDefault\":true,\"allowDNS\":true}")?
+        assert w.allow_managed && !w.allow_global && w.allow_default && w.allow_dns
+        // One setting leaves the others alone.
+        assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowManaged\":false}")?.allow_default
+        let kept = permit_of(load_permits(t.path())?, id)
+        assert !kept.managed && !kept.global && kept.default && kept.dns
+        assert status(mut b, "DELETE /network/$id", "") == 200 && load_permits(t.path())?.is_empty()
+        assert view<NetworkView>(mut b, "POST /network/$id", "")?.allow_managed
+    }
+}
+
+test "a member's own network shows its addresses and settings" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let v = view<NetworkView>(mut b, "GET /network/$net", "")?
+        let id = vein.NetId.parse(net)?
+        assert v.status == "OK" && v.name == "lab" && v.members == 1 && v.mtu == 1320 && v.mac == id.mac(b.n.address()).text()
+        assert v.assigned_addresses == ["10.77.0.1/24", "${ip_text(id.v6(b.n.address()))}/48"]
+        b.out.clear()
+        // The interface has to follow a change, so the daemon hears of it.
+        assert view<NetworkView>(mut b, "POST /network/$net", "{\"allowManaged\":false}")?.assigned_addresses.len() == 1
+        assert b.out.events == [vein.Event.NetworkUp(id)]
+        let s = view<StatusView>(mut b, "GET /status", "")?
+        assert s.address == b.n.address().text() && s.networks == 1 && s.port == 9797 && !s.online && s.roots == 0
+        assert say(mut b, "GET /network", "").body.contains("\"allowDNS\":false") && say(mut b, "GET /peer", "").body == "[]"
+    }
+}
+
+test "a change that cannot be saved is taken back" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        assert status(mut b, "POST /controller/network/$id", "{\"rules\":[\"drop\"]}") == 200
+        let who = identity(2).public
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
+        let revision = b.n.hosted[0].revision
+        // A file where a directory must be makes every save fail, for root too.
+        b.d.dir = t.join("blocked")?
+        std.sys.write_text(b.d.dir, "")?
+        b.out.clear()
+        assert status(mut b, "POST /controller/network/$id", "{\"rules\":[\"accept\"],\"name\":\"other\"}") == 500
+        assert status(mut b, "POST /controller/network", "{\"name\":\"more\",\"subnet\":\"10.78.0.0/24\"}") == 500
+        assert status(mut b, "POST /controller/network/$id/member/${who.addr()}", "{\"authorized\":true}") == 500
+        assert status(mut b, "POST /network/$id", "") == 500 && status(mut b, "POST /network/$id", "{\"allowDNS\":true}") == 500
+        assert status(mut b, "POST /moon/${who.addr()}", "{\"seed\":\"${who.addr()}\"}") == 500
+        assert b.n.hosted.len() == 1 && b.n.hosted[0].revision == revision && b.d.links.is_empty() && b.d.permits.is_empty() && b.d.orbits.is_empty()
+        let h = view<HostedView>(mut b, "GET /controller/network/$id", "")?
+        assert h.rules == ["drop"] && h.name == "lab" && h.authorized_members == 0
+        assert b.n.world_infos().is_empty() && b.out.events.is_empty() && b.out.datagrams.is_empty()
+    }
+}
+
+test "hosted networks and their members change through the API" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        for bad in ["{\"name\":\"lab\",\"subnet\":\"10.0.0.0/7\"}", "{\"name\":\"\",\"subnet\":\"10.0.0.0/8\"}", "{\"subnet\":\"10.0.0.0/8\"}", "{\"name\":\"lab\"}", "{}",
+            "{\"name\":\"a\\u001b\",\"subnet\":\"10.0.0.0/8\"}", "{\"name\":\"lab\",\"subnet\":\"10.0.0.0/8\",\"rules\":[\"drop everything\"]}"] {
+            assert status(mut b, "POST /controller/network", bad) == 400
+        }
+        assert b.n.hosted.is_empty() && !std.sys.Fs.exists(t.join("hosted")?)?
+        let lab = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.9/24\",\"rules\":[\"drop tcp dport 23\"]}")?
+        assert lab.private && lab.subnet == "10.77.0.0/24" && lab.rules == ["drop tcp dport 23"] && lab.total_members == 0
+        let path = "/controller/network/${lab.id}"
+        assert say(mut b, "POST $path", "{\"rules\":[\"accept arp\",\"drop everything\"]}").body.contains("line 2:")
+        assert status(mut b, "POST $path", "{\"subnet\":\"10.1.0.0/24\"}") == 400
+        let new = view<HostedView>(mut b, "POST $path", "{\"routes\":[{\"target\":\"192.168.5.1/24\",\"via\":\"10.77.0.2\"}],\"dns\":{\"domain\":\"lab.example\",\"servers\":[\"10.77.0.1\"]},\"private\":false}")?
+        assert new.routes == [RouteView { target: "192.168.5.0/24", via: .Some("10.77.0.2") }] && new.dns.domain == "lab.example" && !new.private
+        assert new.revision > lab.revision && new.rules == lab.rules
+        // What is saved comes back.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert hosted_view(again.hosted[0]).routes == new.routes && hosted_view(again.hosted[0]).dns == new.dns && again.hosted[0].open
+        assert view<HostedView>(mut b, "POST $path", "{\"private\":true,\"dns\":{\"domain\":\"\",\"servers\":[]},\"routes\":[]}")?.dns.servers.is_empty()
+
+        let who = identity(2).public
+        let member = "$path/member/${who.addr()}"
+        assert say(mut b, "POST $member", "{\"authorized\":true}").body == "{\"error\":\"no such member: it has to ask to join first\"}"
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
+        assert status(mut b, "POST $member", "{\"ipAssignments\":[\"10.77.0.7\"]}") == 400
+        for bad in ["10.78.0.1", "10.77.0.0", "10.77.0.255", "0.0.0.0", "x", "::1"] {
+            assert status(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"$bad\"]}") == 400
+        }
+        assert status(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"10.77.0.7\",\"10.77.0.8\"]}") == 400
+        assert !b.n.hosted[0].is_member(who)
+        let m = view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"10.77.0.7\"],\"name\":\"bob\",\"activeBridge\":true}")?
+        assert m.address == who.addr().text() && m.name == "bob" && m.active_bridge && m.authorized && m.ip_assignments == ["10.77.0.7"] && m.creation_time == 1_800_000_000_000
+        // One setting leaves the others alone.
+        let r = view<MemberView>(mut b, "POST $member", "{\"name\":\"rob\"}")?
+        assert r.active_bridge && r.authorized && r.ip_assignments == ["10.77.0.7"]
+        assert view<Vec<MemberView>>(mut b, "GET $path/member", "")?.len() == 1 && view<HostedView>(mut b, "GET $path", "")?.authorized_members == 1
+        assert !view<MemberView>(mut b, "POST $member", "{\"authorized\":false}")?.authorized && !b.n.hosted[0].is_member(who)
+        assert status(mut b, "DELETE $member", "") == 200 && b.n.hosted[0].applicants.is_empty() && status(mut b, "GET $member", "") == 404
+        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
+        assert status(mut b, "DELETE $path", "") == 200 && b.n.hosted.is_empty() && status(mut b, "GET $path", "") == 404
+        let empty = node(1)
+        let _ = load_networks(t.path(), mut empty, NOW, mut b.out)?
+        assert empty.hosted.is_empty()
+    }
+}
+
+test "a moon comes from its file or from a seed, and stays gone when it is left" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let root = identity(5).public
+        let id = root.addr()
+        assert say(mut b, "POST /moon/$id", "").body.contains("there is no moons.d/$id.moon") && b.d.orbits.is_empty()
+        for bad in ["x", "$id@", "${root.text()}@host", "${root.text()}@host:0", "@"] { assert status(mut b, "POST /moon/$id", "{\"seed\":\"$bad\"}") == 400 }
+        let v = view<MoonView>(mut b, "POST /moon/$id", "{\"seed\":\"$id\"}")?
+        assert v.waiting && v.seed == .Some(id.text()) && v.roots.is_empty()
+        assert load_worlds(t.path(), mut b.n, NOW)?.len() == 1
+        // Now somebody puts the file there.
+        std.os.mkdir(t.join("moons.d")?, 448)?
+        let file = t.join("moons.d/$id.moon")?
+        std.os.save_atomic(file, "nonsense")?
+        assert status(mut b, "POST /moon/$id", "") == 500
+        std.os.save_atomic(file, signed_moon(identity(6).public, 7)?)?
+        assert say(mut b, "POST /moon/$id", "").body.contains("another world")
+        std.os.save_atomic(file, signed_moon(root, 7)?)?
+        let w = view<MoonView>(mut b, "POST /moon/$id", "")?
+        assert !w.waiting && w.timestamp == 7 && w.roots.len() == 1 && w.roots[0].identity == root.text() && w.roots[0].stable_endpoints == ["192.0.2.1:9797"]
+        let again = node(1)
+        assert load_worlds(t.path(), mut again, NOW)?.len() == 1 && again.world_infos().len() == 1
+        assert view<StatusView>(mut b, "GET /status", "")?.roots == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"MOON\"")
+        assert status(mut b, "DELETE /moon/$id", "") == 200 && say(mut b, "GET /moon", "").body == "[]" && !std.sys.Fs.exists(file)?
+        assert status(mut b, "DELETE /moon/$id", "") == 404
+        let gone = node(1)
+        assert load_worlds(t.path(), mut gone, NOW)?.is_empty() && gone.world_infos().is_empty()
+    }
+}

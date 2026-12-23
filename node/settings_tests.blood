@@ -1,0 +1,50 @@
+namespace veind
+
+priv fn a_config(v4: u32) -> vein.NetConfig {
+    let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+    vein.NetConfig {
+        id, revision: 1, issued_at: 1, mtu: 1320, v4_net: v4 & 0xffff_ff00, v4_prefix: 24, name: "lab", rules: [],
+        members: [vein.Member { key: identity(1).public, v4, bridge: false, name: "" }],
+        routes: [vein.IpRoute { target: parse_cidr("192.168.9.0/24") ?? vein.Cidr { ip: [0; 16], prefix: 0 }, via: .None }],
+        dns: .Some(vein.Dns { domain: "lab", servers: [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 10, 0, 0, 1]] }),
+    }
+}
+
+test "a network sets only what it may" {
+    let me = identity(1).public
+    let outside: Vec<vein.Endpoint> = [vein.Endpoint.v4(192, 0, 2, 1, 1)]
+    let c = a_config(0x0a4d_0005)
+    let plain = link_setup(c, vein.Allow {}, me, outside)
+    assert plain.v4 == 0x0a4d_0005 && plain.v4_prefix == 24 && plain.mtu == 1320 && plain.dns is .None && plain.underlay.is_empty() && plain.routes.len() == 1
+    let none = link_setup(c, vein.Allow { managed: false, default: true }, me, outside)
+    assert none.v4 == 0 && none.routes.is_empty() && none.underlay.is_empty()
+    let all = link_setup(c, vein.Allow { default: true, dns: true }, me, outside)
+    assert all.dns is .Some(_) && all.underlay == outside
+    // Somebody who is not in the list has no address.
+    assert link_setup(c, vein.Allow {}, identity(3).public, []).v4 == 0
+}
+
+test "an address outside the private ranges needs allowGlobal" {
+    let me = identity(1).public
+    for (ip, private) in [(0x0a00_0001u32, true), (0x0b00_0001, false), (0xac10_0001, true), (0xac1f_ff01, true), (0xac20_0001, false), (0xc0a8_0101, true),
+        (0xc0a9_0101, false), (0x6440_0001, true), (0x647f_0001, true), (0x6480_0001, false), (0xa9fe_0101, true), (0x0808_0808, false)] {
+        assert (link_setup(a_config(ip), vein.Allow {}, me, []).v4 == ip) == private
+        assert link_setup(a_config(ip), vein.Allow { global: true }, me, []).v4 == ip
+    }
+}
+
+test "local.json takes hand-written settings and names mistakes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert load_permits(t.path())?.is_empty()
+        let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+        std.sys.write_text(t.join("local.json")?, "{ \"networks\": [ { \"nwid\": \"$id\", \"allowDNS\": true } ] }\n")?
+        let a = permit_of(load_permits(t.path())?, id)
+        assert a.managed && !a.global && !a.default && a.dns
+        for bad in ["", "{}x", "[]", "{\"networks\":[{\"nwid\":\"x\"}]}", "{\"networks\":[{\"nwid\":\"$id\",\"allowDns\":true}]}", "{\"networks\":[{\"nwid\":\"$id\"},{\"nwid\":\"$id\"}]}"] {
+            std.sys.write_text(t.join("local.json")?, bad)?
+            assert (try load_permits(t.path())) is .Err(e) && e.message.starts_with(t.join("local.json")?)
+        }
+    }
+}

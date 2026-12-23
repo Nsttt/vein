@@ -111,9 +111,30 @@ rm -r /tmp/demo rules.txt
 If a node has a port forward, or sits behind the same router as its root, tell the others where to reach it with
 `--advertise IP:PORT`. A root that sees a node from inside cannot tell anyone how it looks from outside.
 
-`vein help` lists every command. `--json` gives output for scripts. A node runs in the foreground and keeps its
-key and networks in `/var/lib/vein`, or in `--dir`. Keep a copy of the controller's directory: without it nobody
-can change the network any more.
+`vein help` lists every command. `--json` gives output for scripts. `vein up` runs a node in the foreground, and
+`vein service install` has the system run it. It keeps its key and networks in `/var/lib/vein` on Linux,
+`/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows, or in `--dir`. Keep a copy of the
+controller's directory: without it nobody can change the network any more.
+
+What a network may do to your machine is up to you. It may set addresses and routes in private ranges, and nothing
+else until you allow it: `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`.
+
+### Your own roots: a moon
+
+On a machine with a public address, `vein moon init HOST:9797` writes `moon.json` and `vein moon sign moon.json` makes
+`ID.moon` from it. Put that into `moons.d` in the state directory there and run `vein orbit ID`. Other nodes get the
+moon from that machine with `vein orbit ID KEY@HOST:9797`, where `vein id` prints the key. Keep `moon.json` safe: it
+holds the key that can change the moon.
+
+### The local API
+
+A running node answers HTTP on `127.0.0.1`, on the port it uses for UDP. The commands use it, and so can you:
+
+```sh
+curl -H "X-Vein-Auth: $(cat /var/lib/vein/authtoken.secret)" http://127.0.0.1:9797/network
+```
+
+[docs/PARITY.md](docs/PARITY.md) lists the paths. The names in the JSON are ZeroTier's where they mean the same.
 
 ## How it works
 
@@ -155,7 +176,7 @@ The code in `core/` does no I/O. Packets and the time go in, packets come out. `
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
   brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
-  middle of changes, fills the disk, deletes interfaces, and misuses the control socket. `lab/all.sh` runs twelve of
+  middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/all.sh` runs twelve of
   them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.

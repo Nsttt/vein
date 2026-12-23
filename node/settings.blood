@@ -1,0 +1,83 @@
+/// What the user of this machine lets each network do: DIR/local.json.
+namespace veind
+
+/// One network in the file. Settings that are not named have their safe value.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct SettingsRow {
+    nwid: str
+    allow_managed: bool = true
+    allow_global: bool = false
+    allow_default: bool = false
+    @std.Json(rename: "allowDNS")
+    allow_dns: bool = false
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct SettingsFile {
+    networks: Vec<SettingsRow>
+}
+
+/// What one network may do.
+pub struct Permit {
+    pub net: vein.NetId
+    pub allow: vein.Allow
+}
+
+/// What network `id` may do.
+pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
+    for p in permits { if p.net == id { return p.allow.clone() } }
+    vein.Allow {}
+}
+
+/// Reads DIR/local.json. People edit it, so a mistake in it stops the start and says where.
+pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "local.json")
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let file = std.json.decode<SettingsFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    let list: Vec<Permit> = []
+    for r in file.networks {
+        let net = parse_network(r.nwid) catch { e => fail StateError { message: "$path: ${e.message}" } }
+        if list.any({ p => p.net == net }) { fail StateError { message: "$path: network $net is there twice" } }
+        list.push(Permit { net, allow: vein.Allow {
+            managed: r.allow_managed, global: r.allow_global, default: r.allow_default, dns: r.allow_dns,
+        } })
+    }
+    list
+}
+
+pub fn save_permits(dir: str, permits: Vec<Permit>) needs { std.os.Libc } fails { StateError } {
+    let file = SettingsFile { networks: [SettingsRow {
+        nwid: p.net.text(), allow_managed: p.allow.managed, allow_global: p.allow.global,
+        allow_default: p.allow.default, allow_dns: p.allow.dns,
+    } for p in permits] }
+    write_file(std.path.join(dir, "local.json"), std.json.encode(file))?
+}
+
+/// Whether `ip` is in a range that no public server has: 10/8, 172.16/12, 192.168/16, 100.64/10 and 169.254/16.
+priv fn is_private_v4(ip: u32) -> bool {
+    ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 || ip >> 22 == 0x191 || ip >> 16 == 0xa9fe
+}
+
+/// How an interface was last set up, so that a change that does not concern it leaves it alone.
+@derive(Eq)
+pub struct LinkSetup {
+    pub mtu: u16
+    /// 0 for no IPv4 address.
+    pub v4: u32
+    pub v4_prefix: u8
+    pub routes: Vec<vein.IpRoute>
+    pub dns: Option<vein.Dns>
+    pub underlay: Vec<vein.Endpoint>
+}
+
+/// What config `c` and the permission `a` make of the interface of member `me`. `outside` are the addresses that
+/// carry our own packets. They matter only when the network takes over the default route.
+pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, outside: Vec<vein.Endpoint>) -> LinkSetup {
+    let s = LinkSetup { mtu: c.mtu, v4: 0, v4_prefix: c.v4_prefix, routes: vein.allowed_routes(c, a), dns: .None, underlay: [] }
+    for m in c.members { if m.key == me && a.managed && (a.global || is_private_v4(m.v4)) { s.v4 = m.v4 } }
+    if a.dns { s.dns = c.dns.clone() }
+    if a.managed && a.default { s.underlay = outside.clone() }
+    s
+}

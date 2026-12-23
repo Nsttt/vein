@@ -1,0 +1,30 @@
+namespace veind
+
+test "a drafted moon signs, and the node it starts from is its root" {
+    let me = identity(5).public
+    let seed: [u8; 32] = [9; 32]
+    let d = std.json.decode<Draft>(draft_moon(me, ["192.0.2.1:9797"], mut seed)?)?
+    assert d.id == me.addr().text() && d.world_type == "moon" && d.signing_key == d.updates_must_be_signed_by && seed == [0; 32]
+    let places: Vec<Vec<vein.Endpoint>> = [[vein.Endpoint.v4(192, 0, 2, 1, 9797)]]
+    let signed = sign_draft(d, places, 1234)?
+    let w = vein.open_world(signed)?
+    assert w.kind is .Moon && w.id == me.addr() && w.timestamp == 1234 && w.roots.len() == 1 && w.roots[0].key == me && w.roots[0].endpoints == places[0]
+    // The next version has to come from the same key.
+    assert !vein.replaces(w, sign_draft(d, places, 1234)?) && vein.replaces(w, sign_draft(d, places, 1235)?)
+    let other = std.json.decode<Draft>(draft_moon(me, [], mut [3; 32])?)?
+    assert !vein.replaces(w, sign_draft(other, places, 1235)?)
+}
+
+test "sign_draft says what is wrong with a moon.json" {
+    let me = identity(5).public
+    let d = std.json.decode<Draft>(draft_moon(me, [], mut [9; 32])?)?
+    let at = vein.Endpoint.v4(192, 0, 2, 1, 9797)
+    assert (try sign_draft(d, [[]], 1)) is .Err(e) && e.message.contains("${me.addr()} has no address")
+    for bad in [Draft { world_type: "planet", ..d.clone() }, Draft { id: "x", ..d.clone() }, Draft { signing_key_secret: "00", ..d.clone() }, Draft { signing_key_secret: "zz", ..d.clone() },
+        Draft { signing_key: std.enc.hex_str(Vec.filled(32, 1u8)), ..d.clone() }, Draft { updates_must_be_signed_by: "", ..d.clone() },
+        Draft { roots: [DraftRoot { identity: "x", stable_endpoints: [] }], ..d.clone() }] {
+        assert (try sign_draft(bad, [[at]], 1)).is_err()
+    }
+    assert (try sign_draft(Draft { roots: [], ..d.clone() }, [], 1)).is_err()
+    for bad in ["host", "host:", ":1", "host:0", "host:65536", ""] { assert (try draft_moon(me, [bad.clone()], mut [9; 32])).is_err() }
+}

@@ -4,10 +4,14 @@
 ///     DIR/roots             one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
-///     DIR/control.sock      where the running node takes commands
+///     DIR/authtoken.secret  what a program has to send to use the local API
+///     DIR/port              the port of the running node, locked while it listens
+///     DIR/lock              locked while a node runs
 ///
-/// DIR has mode 0700, and a running node holds a lock on it. Every file is written beside its name, flushed to
-/// the disk and renamed, so a crash leaves the old file or the new one.
+/// See worlds.blood for the planet and moons, and settings.blood for local.json.
+///
+/// DIR has mode 0700. On Windows only administrators, the system and whoever owns DIR can open it. Every file is
+/// written beside its name, flushed to the disk and renamed, so a crash leaves the old file or the new one.
 namespace veind
 
 /// A file that is missing something, or holds something it should not.
@@ -48,6 +52,8 @@ priv struct HostedFile {
     applicants: Vec<ApplicantFile>
     revision: u64
     signed: str
+    routes: Vec<RouteView> = []
+    dns: Option<DnsView>
 }
 
 /// A root server to use.
@@ -75,9 +81,24 @@ priv fn flush_dir(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(if path.is_empty() { "." } else { path }))
 }
 
+/// Where a node keeps its files if nobody says otherwise.
+pub fn default_dir() -> str {
+    match std.os.target() {
+        .MacOs => "/Library/Application Support/Vein"
+        .Windows => "C:\\ProgramData\\Vein"
+        _ => "/var/lib/vein"
+    }
+}
+
 /// Creates the state directory, or takes away what other users may do in it.
-pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+pub fn open_dir(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.os.Libc } fails { StateError } {
     try {
+        if std.os.target() is .Windows {
+            if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
+            if !is_ours(dir)? { fail StateError { message: "$dir: it holds other files: use an empty directory" } }
+            close_to_others(dir)?
+            return
+        }
         let parent = std.path.parent(dir) ?? ""
         if !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
         make_private(dir)?
@@ -85,9 +106,7 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError }
         defer std.os.close_quiet(move fd)
         let mode = std.sys.stat_mode(fd.fstat()?)
         if mode & 63 == 0 { return }
-        // `--dir /tmp` must not lock everybody else out of /tmp.
-        let ours = std.sys.Fs.exists(std.path.join(dir, "identity"))? || std.sys.Fs.list(dir)?.is_empty()
-        if !ours { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
+        if !is_ours(dir)? { fail StateError { message: "$dir: other users can read it and it holds other files: use an empty directory, or chmod 700 it" } }
         std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 448)?
     } catch {
         StateError { message } => fail StateError { message }
@@ -96,46 +115,112 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc } fails { StateError }
     }
 }
 
+/// Whether `dir` is empty or already has a node in it. `--dir /tmp` must not lock everybody else out of /tmp.
+priv fn is_ours(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(std.path.join(dir, "identity"))? || std.sys.Fs.list(dir)?.is_empty()
+}
+
+/// Leaves `dir` and all that is made in it to administrators, the system and the owner. Blood has no call for
+/// Windows permissions, so the system's own tool sets them.
+priv fn close_to_others(dir: str) needs { std.sys.Process, std.sys.Env } fails { StateError } {
+    // Without rights to do so, the owner stays the user that runs this. That is who must get in then.
+    let _ = try icacls([dir.clone(), "/setowner", "*S-1-5-32-544", "/Q"])
+    // The system, administrators and the owner, for files and directories below too.
+    icacls([dir.clone(), "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-3-4:(OI)(CI)F", "/Q"])?
+}
+
+priv fn icacls(args: Vec<str>) needs { std.sys.Process, std.sys.Env } fails { StateError } {
+    let cmd = std.sys.command("${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\System32\\icacls.exe")
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 30 * vein.SECOND)
+    let out = std.sys.Process.run_status(cmd) catch { e => fail StateError { message: "${args[0]}: cannot set its permissions: ${e.kind}" } }
+    if out.status != std.sys.Exit.Code(0) {
+        fail StateError { message: "${args[0]}: cannot set its permissions: ${out.stderr.trim()}" }
+    }
+}
+
 /// Claims `dir` for one running node, until the answer closes or the process ends, however it ends.
 pub fn lock_dir(dir: str) -> std.os.Fd needs { std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, "lock")
+    std.os.lock_file(path) catch {
+        std.os.Errno { code } if code == std.os.EAGAIN => fail StateError { message: "another node is already running in $dir" }
+        std.os.Errno { code } => fail os_message(code, path)
+    }
+}
+
+/// Says that a node listens on `port`, until the answer closes or the process ends. The lock is what makes the file
+/// true: after a crash it is still there, and somebody else may have the port.
+pub fn publish_port(dir: str, port: u16) -> std.os.Fd needs { std.sys.Clock, std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, "port")
+    write_file(path, "$port")?
+    let tries: u64 = 0
+    loop {
+        let got = try std.os.lock_file(path)
+        let code: i32 = if got is .Err(e) { e.code } else { 0 }
+        if move got is .Ok(fd) { return fd }
+        // A client that looks at it holds it for a moment.
+        if code != std.os.EAGAIN || tries >= 50 { fail os_message(code, path) }
+        tries += 1
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+}
+
+/// Removes what [[publish_port]] wrote.
+pub fn withdraw_port(dir: str) needs { std.sys.Fs } fails { StateError } { remove_file(std.path.join(dir, "port"))? }
+
+/// The port of the node that runs in `dir`, or `.None` when none does.
+pub fn running_port(dir: str) -> Option<u16> needs { std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, "port")
     try {
-        let fd = std.os.open(dir, std.os.O_RDONLY | std.os.o_directory(), 0)?
-        let locked = try std.os.flock(fd, .ExclusiveNonBlocking)
-        if locked is .Err(e) {
-            std.os.close_quiet(move fd)
-            if e.code == std.os.EAGAIN { fail StateError { message: "another node is already running in $dir" } }
-            fail os_message(e.code, dir)
-        }
-        fd
+        let fd = std.os.open(path, std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move fd)
+        let free = try std.os.flock(fd, .SharedNonBlocking)
+        if free is .Ok(_) { return .None }
+        if free is .Err(e) && e.code != std.os.EAGAIN { fail os_message(e.code, path) }
+        let digits: [u8; 8] = [0; 8]
+        let len = std.os.read(fd, mut digits)?
+        let port = std.num.parse_u64(std.bytes.to_str(digits[..len]) ?? "") ?? 0
+        if port == 0 || port > 65535 { fail StateError { message: "$path: not a port" } }
+        .Some(port.to_u16())
     } catch {
         StateError { message } => fail StateError { message }
-        std.os.Errno { code } => fail os_message(code, dir)
+        std.os.Errno { code } if code == std.os.ENOENT => .None
+        std.os.Errno { code } if code == std.os.EACCES || code == std.os.EPERM => fail StateError {
+            message: "no permission to talk to the node in $dir: ${if std.os.target() is .Windows { "use an elevated prompt (Run as administrator)" } else { "use root, or the user that runs it" }}"
+        }
+        std.os.Errno { code } => fail os_message(code, path)
     }
 }
 
 /// Reads KEY@HOST:PORT.
 pub fn RootLine.parse(text: str) -> RootLine fails { StateError } {
-    let bad = StateError { message: "\"$text\" is not KEY@HOST:PORT" }
+    let bad = StateError { message: "\"${shown(text)}\" is not KEY@HOST:PORT" }
     let at = text.find("@") ?? text.len()
-    let colon = text.len()
-    for i in at..text.len() { if text.byte(i) == ':' { colon = i } }
-    if at == text.len() || colon == text.len() || colon <= at + 1 { fail move bad }
+    if at == text.len() { fail move bad }
     let key = try { vein.Public.parse(text[0..at])? } catch { _ => fail move bad }
-    let port = try { std.num.parse_u64(text[colon + 1..])? } catch { _ => fail move bad }
-    if port == 0 || port > 65535 { fail move bad }
-    // [v6]:port
-    let bracketed = text.byte(at + 1) == '[' && text.byte(colon - 1) == ']'
-    let host: view str = if bracketed { text[at + 2..colon - 1] } else { text[at + 1..colon] }
-    if host.is_empty() || host.contains("[") || host.contains("]") || host.contains(" ") { fail move bad }
-    RootLine { key, host: host.to_owned(), port: port.to_u16() }
+    let .Some(place) = split_host_port(text[at + 1..]) else { fail move bad }
+    RootLine { key, host: place.0.clone(), port: place.1 }
 }
 
-/// Writes a new secret to `path`, unless another process gets there first: `vein id` and `vein up` may both
-/// find no identity, and must end up with the same one.
-priv fn make_identity(dir: str, path: str) needs { std.sys.Fs, std.sys.Random, std.os.Libc }
+/// Reads HOST:PORT, where HOST may be an IPv6 address in brackets.
+pub fn split_host_port(text: str) -> Option<(str, u16)> {
+    let colon = text.len()
+    for i in 0..text.len() { if text.byte(i) == ':' { colon = i } }
+    if colon == text.len() || colon == 0 { return .None }
+    let port = std.num.parse_u64(text[colon + 1..]) ?? 0
+    if port == 0 || port > 65535 { return .None }
+    let bracketed = text.byte(0) == '[' && text.byte(colon - 1) == ']' && colon > 1
+    let host: view str = if bracketed { text[1..colon - 1] } else { text[0..colon] }
+    if host.is_empty() || host.contains("[") || host.contains("]") || host.contains(" ") { return .None }
+    .Some((host.to_owned(), port.to_u16()))
+}
+
+/// Writes `count` random bytes to `path` in hex, unless another process gets there first: `vein id` and `vein up`
+/// may both find no identity, and must end up with the same one.
+priv fn make_secret(dir: str, path: str, count: u64) needs { std.sys.Fs, std.sys.Random, std.os.Libc }
     fails { StateError, std.sys.IoError, std.os.Errno } {
-    let fresh = std.sys.Random.bytes(64)?
-    let text: Vec<u8> = Vec.with_capacity(128)
+    let fresh = std.sys.Random.bytes(count)?
+    let text: Vec<u8> = Vec.with_capacity(2 * count)
     for b in fresh {
         text.push(std.enc.hex_digit_lower((b >> 4).to_u64()))
         text.push(std.enc.hex_digit_lower((b & 15).to_u64()))
@@ -157,7 +242,7 @@ pub fn load_identity(dir: str) -> vein.Identity
     needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "identity")
     try {
-        if !std.sys.Fs.exists(path)? { make_identity(dir, path)? }
+        if !std.sys.Fs.exists(path)? { make_secret(dir, path, 64)? }
         let text = std.sys.Fs.read(path)?
         let secret: [u8; 64] = [0; 64]
         let good = read_secret(text, mut secret)
@@ -183,13 +268,32 @@ priv fn read_secret(text: [u8], mut secret: [u8; 64]) -> bool {
     true
 }
 
+/// Reads DIR/authtoken.secret. Whoever knows it can use the local API.
+pub fn load_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "authtoken.secret")
+    let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path is missing: restart the node to make a new one" } }
+    let token = text.trim()
+    let good = token.len() >= 16 && token.len() <= 128
+    for i in 0..token.len() { if token.byte(i) <= 32 || token.byte(i) >= 127 { good = false } }
+    if !good { fail StateError { message: "$path: expected 16 to 128 letters and digits: remove it to get a new one" } }
+    token
+}
+
+/// Like [[load_token]], making a token first if there is none.
+pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, "authtoken.secret")
+    try { if !std.sys.Fs.exists(path)? { make_secret(dir, path, 24)? } } catch {
+        StateError { message } => fail StateError { message }
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+        std.os.Errno { code } => fail os_message(code, path)
+    }
+    load_token(dir)?
+}
+
 /// Reads DIR/roots. A missing file means no roots.
 pub fn load_roots(dir: str) -> Vec<RootLine> needs { std.sys.Fs } fails { StateError } {
     let path = std.path.join(dir, "roots")
-    let text = try { if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" } } catch {
-        std.sys.IoError { kind, path } => fail io_message(kind, path)
-        std.Malformed { .. } => fail StateError { message: "$path: not UTF-8" }
-    }
+    let text = read_if_there(path)? ?? ""
     let list: Vec<RootLine> = []
     let number: u64 = 0
     for line in text.lines() {
@@ -204,19 +308,37 @@ pub fn load_roots(dir: str) -> Vec<RootLine> needs { std.sys.Fs } fails { StateE
 priv fn save(dir: str, kind: str, id: vein.NetId, text: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let folder = std.path.join(dir, kind)
     make_private(folder)?
-    let path = std.path.join(folder, "${id.text()}.json")
-    try { std.os.save_atomic(path, text)? } catch { std.os.Errno { code } => fail os_message(code, path) }
+    write_file(std.path.join(folder, "${id.text()}.json"), text)?
+}
+
+/// Replaces the file at `path`, for its owner only.
+priv fn write_file(path: str, bytes: [u8]) needs { std.os.Libc } fails { StateError } {
+    try { std.os.save_atomic(path, bytes)? } catch { std.os.Errno { code } => fail os_message(code, path) }
+}
+
+/// Removes the file at `path`, if it is there.
+priv fn remove_file(path: str) needs { std.sys.Fs } fails { StateError } {
+    try {
+        if !std.sys.Fs.exists(path)? { return }
+        std.sys.Fs.remove(path)?
+        flush_dir(std.path.parent(path) ?? ".")
+    } catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
+}
+
+priv fn read_bytes_if_there(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } fails { StateError } {
+    try { if std.sys.Fs.exists(path)? { .Some(std.sys.Fs.read(path)?) } else { .None } } catch {
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+    }
+}
+
+priv fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { StateError } {
+    let .Some(bytes) = read_bytes_if_there(path)? else { return .None }
+    .Some(std.bytes.to_str(bytes) catch { _ => fail StateError { message: "$path: not UTF-8" } })
 }
 
 /// Forgets a saved network. `kind` is "networks" or "hosted".
 pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { StateError } {
-    try {
-        let folder = std.path.join(dir, kind)
-        let path = std.path.join(folder, "${id.text()}.json")
-        if !std.sys.Fs.exists(path)? { return }
-        std.sys.Fs.remove(path)?
-        flush_dir(folder)
-    } catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
+    remove_file(std.path.join(std.path.join(dir, kind), "${id.text()}.json"))?
 }
 
 /// Saves a joined network and the name of its interface.
@@ -234,16 +356,17 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
+        routes: route_views(h.routes), dns: if h.dns is .Some(_) { .Some(dns_view(h.dns)) } else { .None },
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
 
-priv fn json_files(dir: str, kind: str) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
-    let folder = std.path.join(dir, kind)
+/// The files in `folder` whose name ends with `ending`, sorted. None when there is no such folder.
+priv fn files_in(folder: str, ending: str) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
     try {
         if !std.sys.Fs.exists(folder)? { return [] }
         let names: Vec<str> = []
-        for e in std.sys.Fs.list(folder)? { if e.name.ends_with(".json") { names.push(std.path.join(folder, e.name)) } }
+        for e in std.sys.Fs.list(folder)? { if e.name.ends_with(ending) { names.push(std.path.join(folder, e.name)) } }
         names.sort()
         names
     } catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
@@ -274,6 +397,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
         }
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
+        h.routes = read_routes(f.routes)?
+        if f.dns is .Some(d) { h.dns = read_dns(d)? }
         for a in f.applicants {
             let key = vein.Public.parse(a.key)?
             h.applicants.push(vein.Applicant {
@@ -293,9 +418,9 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
 /// because nobody else has it.
 pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
-    for path in json_files(dir, "hosted")? { n.hosted.push(read_hosted(path, n.identity.public)?) }
+    for path in files_in(std.path.join(dir, "hosted"), ".json")? { n.hosted.push(read_hosted(path, n.identity.public)?) }
     let links: Vec<Link> = []
-    for path in json_files(dir, "networks")? {
+    for path in files_in(std.path.join(dir, "networks"), ".json")? {
         let text = read_file(path)?
         try {
             let f = std.json.decode<JoinedFile>(text)?

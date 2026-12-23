@@ -1,0 +1,152 @@
+/// Addresses, ranges and names as people write them.
+namespace veind
+
+/// Something typed or sent to us that does not mean what it should.
+pub struct BadText {
+    pub message: str
+}
+
+/// `text` fit for a terminal and a log line. Names come from other machines, and may hold escape codes.
+pub fn shown(text: str) -> str {
+    let out: str = ""
+    let count: u64 = 0
+    for c in text.chars() {
+        if count == 80 { out.push("..."); break }
+        count += 1
+        // C0, DEL, C1, and the marks that reorder text.
+        if c < 32 || (c >= 127 && c < 160) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029 {
+            out.push("?")
+        } else { std.text.push_scalar(mut out, c) }
+    }
+    out
+}
+
+pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
+
+/// An IPv4-mapped or IPv6 address.
+pub fn ip_text(ip: [u8; 16]) -> str {
+    if (vein.Endpoint { ip, port: 0 }).is_v4() { return v4_text(std.bytes.load_u32_be(ip, 12)) }
+    std.sys.Ipv6Addr.from_octets(ip).text()
+}
+
+pub fn endpoint_text(e: vein.Endpoint) -> str {
+    if e.is_v4() { "${ip_text(e.ip)}:${e.port}" } else { "[${ip_text(e.ip)}]:${e.port}" }
+}
+
+/// An address range the way people write it.
+pub fn cidr_text(c: vein.Cidr) -> str {
+    let v4 = c.prefix >= 96 && (vein.Endpoint { ip: c.ip, port: 0 }).is_v4()
+    "${ip_text(c.ip)}/${if v4 { c.prefix - 96 } else { c.prefix }}"
+}
+
+/// Reads an IPv4 or IPv6 address, IPv4 as IPv4-mapped.
+pub fn parse_ip(text: str) -> [u8; 16] fails { BadText } {
+    let e = endpoint_of(text, 0)
+    let .Some(at) = e else { fail BadText { message: "\"${shown(text)}\" is not an IP address" } }
+    at.ip
+}
+
+/// Reads an IPv4 address in host byte order.
+pub fn parse_v4(text: str) -> u32 fails { BadText } {
+    let ip = endpoint_of(text, 0)
+    if ip is .Some(e) && e.is_v4() { return std.bytes.load_u32_be(e.ip, 12) }
+    fail BadText { message: "\"${shown(text)}\" is not an IPv4 address" }
+}
+
+/// Reads IP/PREFIX. Bits after the prefix are dropped, so 10.1.2.3/24 means 10.1.2.0/24.
+pub fn parse_cidr(text: str) -> vein.Cidr fails { BadText } {
+    let slash = text.find("/") ?? text.len()
+    let ip = parse_ip(text[0..slash])?
+    let base: u64 = if (vein.Endpoint { ip, port: 0 }).is_v4() { 96 } else { 0 }
+    let prefix: u64 = if slash < text.len() { std.num.parse_u64(text[slash + 1..]) ?? 999 } else { 999 }
+    if prefix > 128 - base { fail BadText { message: "\"${shown(text)}\" is not a range such as 10.1.2.0/24" } }
+    let bits = base + prefix
+    for i in 0..16u64 {
+        let keep = bits.saturating_sub(i * 8)
+        if keep < 8 { ip[i] &= (0xff00u32 >> keep.to_u32()).to_u8() }
+    }
+    vein.Cidr { ip, prefix: bits.to_u8() }
+}
+
+/// Reads A.B.C.D/N as a subnet people can use.
+pub fn parse_subnet(text: str) -> (u32, u8) fails { BadText } {
+    let slash = text.find("/") ?? text.len()
+    let prefix = if slash < text.len() { std.num.parse_u64(text[slash + 1..]) ?? 0 } else { 0 }
+    if prefix < 8 || prefix > 30 { fail BadText { message: "write the subnet as 10.1.2.0/24, with a prefix from /8 to /30" } }
+    let base = parse_v4(text[0..slash])?
+    let first = base >> 24
+    // Nothing would route these, and 0 means "no subnet" in a config.
+    if first == 0 || first == 127 || first >= 224 { fail BadText { message: "${v4_text(base)} is not in a range machines can have" } }
+    (base, prefix.to_u8())
+}
+
+/// Reads a node address.
+pub fn parse_address(text: str) -> vein.Addr fails { BadText } {
+    vein.Addr.parse(text) catch { _ => fail BadText { message: "\"${shown(text)}\" is not a node address (16 characters)" } }
+}
+
+/// Reads a network id.
+pub fn parse_network(text: str) -> vein.NetId fails { BadText } {
+    vein.NetId.parse(text) catch { _ => fail BadText { message: "\"${shown(text)}\" is not a network id (20 characters)" } }
+}
+
+/// Refuses a name for a network or a member that others could not show.
+pub fn check_label(name: str) fails { BadText } {
+    if name.is_empty() || name.len() > 63 || shown(name) != name { fail BadText { message: "a name has 1 to 63 bytes and no control characters" } }
+}
+
+/// Refuses what is not a DNS domain such as `lab.example`.
+pub fn check_domain(name: str) fails { BadText } {
+    let bad = BadText { message: "\"${shown(name)}\" is not a domain name" }
+    if name.is_empty() || name.len() > 63 { fail move bad }
+    let label: u64 = 0
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        // System tools take the domain as an argument, so it may not look like an option or a second word.
+        if !letter && (label == 0 || (c != '-' && c != '.')) { fail move bad }
+        label = if c == '.' { 0 } else { label + 1 }
+    }
+    if label == 0 { fail move bad }
+}
+
+/// Routes as the API and the files write them.
+pub fn route_views(routes: Vec<vein.IpRoute>) -> Vec<RouteView> {
+    let list: Vec<RouteView> = []
+    for r in routes {
+        let via: Option<str> = if r.via is .Some(ip) { .Some(ip_text(ip)) } else { .None }
+        list.push(RouteView { target: cidr_text(r.target), via })
+    }
+    list
+}
+
+/// The inverse of [[route_views]].
+pub fn read_routes(rows: Vec<RouteView>) -> Vec<vein.IpRoute> fails { BadText } {
+    if rows.len() > MAX_ROUTES { fail BadText { message: "at most $MAX_ROUTES routes" } }
+    let list: Vec<vein.IpRoute> = []
+    for r in rows {
+        let target = parse_cidr(r.target)?
+        if list.any({ o => o.target == target }) { fail BadText { message: "there are two routes to ${cidr_text(target)}" } }
+        let via: Option<[u8; 16]> = if r.via is .Some(v) { .Some(parse_ip(v)?) } else { .None }
+        list.push(vein.IpRoute { target, via })
+    }
+    list
+}
+
+pub fn dns_view(d: Option<vein.Dns>) -> DnsView {
+    if d is .Some(x) { DnsView { domain: x.domain.clone(), servers: [ip_text(s) for s in x.servers] } } else { DnsView { domain: "", servers: [] } }
+}
+
+/// The inverse of [[dns_view]].
+pub fn read_dns(d: DnsView) -> Option<vein.Dns> fails { BadText } {
+    if d.domain.is_empty() && d.servers.is_empty() { return .None }
+    check_domain(d.domain)?
+    if d.servers.is_empty() || d.servers.len() > MAX_DNS_SERVERS { fail BadText { message: "name 1 to $MAX_DNS_SERVERS name servers" } }
+    let servers: Vec<[u8; 16]> = []
+    for s in d.servers { servers.push(parse_ip(s)?) }
+    .Some(vein.Dns { domain: d.domain.clone(), servers })
+}
+
+/// Limits of the config format.
+priv const MAX_ROUTES: u64 = 128
+priv const MAX_DNS_SERVERS: u64 = 4
