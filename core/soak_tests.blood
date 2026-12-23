@@ -11,6 +11,8 @@ struct Soak {
     /// Hosts that may be members, including the controller or a root when they joined.
     people: Vec<u32>
     gateways: u32
+    /// The roots come from a planet, in every second run, and this is its version. Otherwise 0, and they are set by hand.
+    planet: u64
     /// What happened, to explain a failure.
     story: Vec<str>
 }
@@ -33,25 +35,33 @@ fn somewhere(mut s: Soak) -> Option<u32> {
     .Some(s.w.add_gateway(kind))
 }
 
+fn planet_of(s: Soak, roots: Vec<u32>) -> Vec<u8> { s.w.sign_world(.Planet, s.roots[0], s.planet, roots, 40) }
+
+fn meet_roots(mut s: Soak, h: u32) {
+    if s.planet == 0 { for r in s.roots { s.w.introduce(h, r) }; return }
+    let _ = s.w.give_world(h, planet_of(s, s.roots))
+}
+
 fn add_person(mut s: Soak) {
     let gateway = somewhere(mut s)
     let delay = (1 + pick(mut s, 80)) * vein.MILLI
     let h = s.w.add_host(gateway, false, delay)
-    for r in s.roots { s.w.introduce(h, r) }
+    meet_roots(mut s, h)
     for id in s.nets { let _ = s.w.hosts[h.to_u64()].node.join(id) }
     s.people.push(h)
 }
 
 fn build_soak(seed: u64) -> Soak {
-    let s = Soak { w: World.new(seed * 104_729 + 17), nets: [], roots: [], controller: 0, people: [], gateways: 0, story: [] }
+    let s = Soak { w: World.new(seed * 104_729 + 17), nets: [], roots: [], controller: 0, people: [], gateways: 0, planet: seed % 2, story: [] }
     s.w.skip(BEGIN)
     for _r in 0..1 + pick(mut s, 3) {
         let delay = (1 + pick(mut s, 60)) * vein.MILLI
-        s.roots.push(s.w.add_host(.None, true, delay))
+        s.roots.push(s.w.add_host(.None, s.planet == 0, delay))
     }
     let place: Option<u32> = if pick(mut s, 3) == 0 { somewhere(mut s) } else { .None }
     s.controller = s.w.add_host(place, false, 15 * vein.MILLI)
-    for r in s.roots { s.w.introduce(s.controller, r) }
+    meet_roots(mut s, s.controller)
+    if s.planet != 0 { for r in s.roots.clone() { meet_roots(mut s, r) } }
     let now = s.w.clock()
     for k in 0..1 + pick(mut s, 2) {
         let id = s.w.hosts[s.controller.to_u64()].node.host("n$k", 0x0a4d_0000 + (k.to_u32() << 8), 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
@@ -92,7 +102,7 @@ fn trouble(mut s: Soak) {
     let any = pick(mut s, all).to_u32()
     let k = pick(mut s, s.nets.len())
     let id = s.nets[k]
-    match pick(mut s, 16) {
+    match pick(mut s, if s.planet == 0 { 16 } else { 18 }) {
         0 => { s.w.loss = pick(mut s, 400); s.w.jitter = pick(mut s, 50) * vein.MILLI; note(mut s, "loss ${s.w.loss}") }
         1 => { s.w.duplicate = pick(mut s, 200) }
         2 | 3 => {
@@ -134,6 +144,14 @@ fn trouble(mut s: Soak) {
         14 => {
             s.w.hosts[any.to_u64()].wall_error = (pick(mut s, 7200).to_i64() - 3600) * 1_000_000_000
             note(mut s, "clock of $any off by ${s.w.hosts[any.to_u64()].wall_error / 1_000_000_000} s")
+        }
+        16 | 17 => {
+            // The planet loses its other roots or gets them back, and only the first one hears of it.
+            s.planet += 1
+            let listed: Vec<u32> = [s.roots[0]]
+            for r in 1..s.roots.len() { if pick(mut s, 2) == 0 { listed.push(s.roots[r]) } }
+            note(mut s, "planet ${s.planet} has ${listed.len()} roots")
+            let _ = s.w.give_world(s.roots[0], planet_of(s, listed))
         }
         _ => if s.people.len() < 8 { add_person(mut s); note(mut s, "a new member") }
     }

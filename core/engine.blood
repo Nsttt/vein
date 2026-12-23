@@ -1138,6 +1138,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         }
         .ProbeAck { txid, seen } => on_probe_ack(mut n, i, txid, seen, now, mut out)
         .Endpoints { raw } => {
+            // A root does not probe, but a member that does not know it as a root can still come to it directly.
+            if n.is_root && n.peers[at].shared && !n.peers[at].root && n.peers[at].endpoints_sent + 2 * SECOND < now.mono {
+                offer_endpoints(mut n, i, now, mut out)
+            }
             if !punches(n, i) { return }
             let before = std.mem.take(mut n.peers[at].candidates)
             for k in 0..MAX_CANDIDATES {
@@ -1912,7 +1916,8 @@ priv fn on_world(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) {
     let x = n.peers[i.to_u64()].x
     if n.orbits[k].world.is_empty() {
         let .Some(seed) = n.orbits[k].seed else { return }
-        if n.peers[i.to_u64()].addr != .Some(seed) || !r.world.roots.any({ w => w.key.x == x && w.key.addr() == seed }) { return }
+        // The session proves `x`, and the seed's address both of its keys.
+        if !r.world.roots.any({ w => w.key.x == x && w.key.addr() == seed }) { return }
     } else {
         if !n.orbits[k].world[0].roots.any({ w => w.key.x == x }) || !follows(n.orbits[k].world[0], r) { return }
     }

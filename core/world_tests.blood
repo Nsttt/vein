@@ -457,6 +457,22 @@ test "a root that sends bad signatures is soon not worth checking" {
     assert moon_at(r, 1) == .Some(11)
 }
 
+test "a cookie is used at the endpoint that asked for it" {
+    let r = wide_rig(1, 1)
+    let w = World {
+        kind: .Moon, id: MOON, timestamp: 5, next: signing_key(51)
+        roots: [WorldRoot { key: r.nodes[2].identity.public, endpoints: [rig_endpoint(2), Endpoint.v4(198, 51, 100, 88, 1)] }]
+    }
+    assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, w.sign([51; 32])?)
+    for _k in 0..3u64 {
+        // Node 2 is under load, so it wants a cookie before it answers.
+        r.nodes[2].second = (r.now.mono + 100 * MILLI) / SECOND
+        r.nodes[2].handshakes = 1000
+        pass(mut r, 100 * MILLI, [1])
+    }
+    assert usable(r.nodes[1], r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].current, r.now.mono)
+}
+
 test "there is one planet, and at most fifteen moons" {
     let r = wide_rig(1, 1)
     assert give(mut r, 1, world_of(r, .Planet, MOON, 10, [0], 50, 50))

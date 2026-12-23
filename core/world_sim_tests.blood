@@ -232,3 +232,16 @@ test "a root that is a root of the moon as well leads to its seed" {
     assert role_at(s, s.l.members[0], s.moon) is .None && role_at(s, s.l.members[0], ROOT) == .Some(.Planet)
     assert talk(mut s, 1, 45)
 }
+
+test "a member that becomes the root of a moon stays direct for members that do not orbit it" {
+    let s = sky(10, 1)
+    let g = s.l.w.add_gateway(.PortRestricted)
+    s.l.w.move_host(s.l.members[0], .Some(g))
+    let _ = s.l.w.hosts[s.moon.to_u64()].node.join(s.l.net)
+    s.l.members.push(s.moon)
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && path_is_direct(s.l, 0, 1) && role_at(s, s.l.members[0], s.moon) == .Some(.Member)
+    s.l.w.reset_gateway(g)
+    let _ = talk(mut s, 2, 0)
+    assert talk(mut s, 3, 45) && path_is_direct(s.l, 0, 1)
+}
