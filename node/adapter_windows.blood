@@ -214,12 +214,14 @@ priv fn set_up_device(list: u64, mut device: WinDevice, name: str, mac: str) -> 
     let reboot: i32 = 0
     if WinSys.install_device(0, list, device, .None, 0, mut reboot) == 0 {
         let code = WinSys.last_error()
-        // ERROR_NO_DRIVER_SELECTED, ERROR_NO_COMPAT_DRIVERS and ERROR_NO_MORE_ITEMS.
-        let missing = code == 0xe000_0203 || code == 0xe000_0228 || code == 259
-        fail TapError.Link {
-            command: "install the adapter $name",
-            reason: if missing { "the TAP driver is not installed: run the installer of Vein" } else { windows_message(code) },
+        let reason = match code {
+            // ERROR_NO_DRIVER_SELECTED, ERROR_NO_COMPAT_DRIVERS and ERROR_NO_MORE_ITEMS.
+            0xe000_0203 | 0xe000_0228 | 259 => "the TAP driver is not installed: run the installer of Vein"
+            // ERROR_DEVICE_INSTALLER_NOT_READY, seen while Windows starts. The node tries again.
+            0xe000_0246 => "Windows cannot install devices yet"
+            _ => windows_message(code)
         }
+        fail TapError.Link { command: "install the adapter $name", reason }
     }
     let made = WinSys.open_driver_key(list, device, 1, 0, 2, KEY_READ)
     let guid: str = if made == std.u64.MAX { "" } else { get_text(made, "NetCfgInstanceId") }

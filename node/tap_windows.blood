@@ -310,8 +310,13 @@ pub fn windows_message(code: u32) -> str needs { WinSys } {
         let said: str = if len == 0 || len > 512 { "" } else { std.sys.utf16_slice_to_utf8(text[0..len]) ?? "" }
         if !said.trim().is_empty() { return "${said.trim()} (error $code)" }
     }
-    "error $code"
+    // Codes without a text are looked up in hex.
+    let hex: str = ""
+    for i in 0..8u32 { hex.push("0123456789abcdef"[nibble(code, i)..nibble(code, i) + 1]) }
+    "error 0x$hex"
 }
+
+priv fn nibble(code: u32, i: u32) -> u64 { (code >> (28 - 4 * i) & 15).to_u64() }
 
 priv fn link_error(what: str, code: u32) -> TapError needs { WinSys } {
     .Link { command: what.clone(), reason: windows_message(code) }
@@ -474,7 +479,11 @@ priv fn attach_adapter(mut t: WindowsTap, mac: vein.Mac) needs { WinSys } fails 
     for i in 0..READS + WRITES { t.busy[i] = false }
     for i in 0..READS {
         let event = WinSys.create_event(.None, 1, 0, .None)
-        if event == 0 { t.detach(); fail link_error("CreateEvent", WinSys.last_error()) }
+        if event == 0 {
+            let e = link_error("CreateEvent", WinSys.last_error())
+            t.detach()
+            fail move e
+        }
         t.events.push(event)
         WinSys.put_overlap(win_at(overlap_at(t, i)), WinOverlap { status: 0, count: 0, offset: 0, event }, OVERLAP_SIZE)
     }
