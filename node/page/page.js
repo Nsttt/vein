@@ -583,7 +583,7 @@ function createForm() {
     const made = await ask("POST", "/controller/network", { name, subnet: typed("new-range", range).trim(), private: true, ...about && { description: about } });
     if (full() && with_) await adopt(made.id);
     await go(`#hosted/${made.id}`);
-  }, "The network is there. Send its ID to the machines that should join.", ["new-name", "new-about", "new-range", "new-self"], "title"),
+  }, "The network is there. Give its invite to the machines that should join.", ["new-name", "new-about", "new-range", "new-self"], "title"),
     h("div", { class: "fields" },
       field("new", "new-name", "Name", { example: "home", hint: "Members see it." }),
       field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." }),
@@ -606,7 +606,7 @@ function hostedView() {
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
       cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
-      h("p", {}, mayChange() ? "Make one below. It gets an ID that you send to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
+      h("p", {}, mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
     mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
   ];
 }
@@ -670,7 +670,7 @@ function waitingPart(n, list) {
   // Who asks last comes last, or anybody who knows the ID could move the rows under a pointer.
   const wait = list.filter(isWaiting).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)), whole = `waiting-all-${n.id}`, shown = open.has(whole) ? wait : wait.slice(0, 100);
   if (!wait.length) return n.private && h("section", { key: "wait" }, h("h2", { id: "waiting", tabindex: "-1" }, "Nobody is waiting"),
-    h("p", { class: "soft" }, mayChange() ? "When a machine joins with the ID above, it appears here until you let it in." : "When a machine joins with the ID above, it appears here until an admin lets it in."));
+    h("p", { class: "soft" }, mayChange() ? "When a machine joins with the invite, it appears here until you let it in." : "When a machine joins with the invite, it appears here until an admin lets it in."));
   const row = m => {
     const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
     return h("tr", { key: m.address, role: "row" },
@@ -782,7 +782,7 @@ function membersPart(n, list) {
     shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
     word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address or note."),
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
-    !all.length && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. Send the network ID to a machine, join there, and let it in here." : "No members yet. Send the network ID to a machine and join there.")),
+    !all.length && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them.")),
     full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
       button(busy.has(self) ? "Joining…" : "Put it on the network", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
 }
