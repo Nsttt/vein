@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputil
 ARG TARGETARCH
 COPY vein-$TARGETARCH /usr/bin/vein
 COPY entrypoint.sh /usr/bin/vein-entrypoint
+COPY THIRD-PARTY.md /usr/share/doc/vein/THIRD-PARTY.md
 VOLUME ["/var/lib/vein", "/var/lib/vein-console"]
 EXPOSE 9797/udp 9797/tcp 9798/tcp
 ENTRYPOINT ["vein-entrypoint"]

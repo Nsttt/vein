@@ -96,7 +96,7 @@ priv struct Question {
     request: std.bytes.Bytes
     token: str
     step: Step
-    /// When the step has to be over.
+    /// When the step has to be over. For `.Asking`, when it has to be connected.
     until: u64
     /// Where it was sent to last, and what for a proof was asked with, and when.
     at: vein.Endpoint
@@ -472,9 +472,11 @@ priv fn drop_late(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u
         if i >= hall.guests.len_linear() { continue }
         let over = hall.guests[i].until <= now
         if !(hall.guests[i].stage is .Calling) { if over { drop_guest(mut hall, i, mut poll) }; continue }
-        if !over && hall.guests[i].question.until > now { continue }
-        // Nobody at all was there, or somebody who had no proof.
+        // Nobody at all is there, or somebody who has no proof.
         let absent = hall.guests[i].question.step is .Proving || is_connecting(hall.guests[i])
+        // Once the node has the question it may think about it.
+        let thinks = hall.guests[i].question.step is .Asking && !absent
+        if !over && (thinks || hall.guests[i].question.until > now) { continue }
         let more = absent && hall.link.failed(hall.guests[i].question.at)
         if more && !over { ask_node(mut f, mut hall, i, mut poll, now) } else { excuse(mut f, mut hall, i, mut poll, now) }
     }
@@ -707,7 +709,7 @@ priv fn ask_node(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller,
             return
         }
         hall.guests[i].question.at = at
-        if hall.link.is_known(at, hall.guests[i].question.token, now) { if send_question(mut hall, i, mut poll) { return } } else {
+        if hall.link.is_known(at, hall.guests[i].question.token, now) { if send_question(mut hall, i, mut poll, now) { return } } else {
             let draw = std.sys.Random.bytes(32) catch { _ => { excuse(mut f, mut hall, i, mut poll, now); return } }
             hall.guests[i].question.nonce = std.enc.hex_str(draw)
             hall.guests[i].question.since = now
@@ -721,9 +723,9 @@ priv fn ask_node(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller,
 }
 
 /// Sends the question of guest `i`, with the token in it, to where the proof came from.
-priv fn send_question(mut hall: Hall, i: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
+priv fn send_question(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) -> bool needs { std.sys.Net, std.sys.Poll } {
     hall.guests[i].question.step = .Asking
-    hall.guests[i].question.until = hall.guests[i].until
+    hall.guests[i].question.until = now + PROVE_TIME
     let at = hall.guests[i].question.at
     let request = hall.guests[i].question.request.clone()
     call_node(mut hall, i, at, move request, NODE_ANSWER_MOST, mut poll)
@@ -789,7 +791,7 @@ priv fn hear_node(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Polle
         if trouble is .None {
             hall.link.meet(hall.guests[i].question.at, hall.guests[i].question.token, hall.guests[i].question.since)
             end_call(mut hall.guests[i], mut poll)
-            if send_question(mut hall, i, mut poll) { return }
+            if send_question(mut hall, i, mut poll, now) { return }
         }
         hall.guests[i].question.why = trouble ?? ""
     }

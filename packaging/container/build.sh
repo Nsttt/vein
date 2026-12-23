@@ -7,13 +7,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 tag=${1:-vein}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-for arch in amd64 arm64; do
+if [ -n "${PLATFORMS:-}" ]; then archs=$(sed 's/,/ /g; s|linux/||g' <<<"$PLATFORMS"); else archs=$(docker version -f '{{.Server.Arch}}'); fi
+for arch in $archs; do
   pack=$(ls "$root"/out/linux/vein-*-linux-$arch.tar.gz 2>/dev/null | tail -1)
-  [ -n "$pack" ] || { echo "out/linux has no vein for $arch: run packaging/linux/build.sh first" >&2; exit 1; }
+  [ -n "$pack" ] || { echo "out/linux has no vein for $arch: run packaging/linux/build.sh $arch first" >&2; exit 1; }
+  # GNU tar wants to be told that this is a pattern.
   tar -C "$work" --strip-components=1 -xzf "$pack" --wildcards '*/vein' 2>/dev/null || tar -C "$work" --strip-components=1 -xzf "$pack" '*/vein'
   mv "$work/vein" "$work/vein-$arch"; chmod 755 "$work/vein-$arch"
 done
-install -m 644 "$here/Dockerfile" "$work/Dockerfile"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
+install -m 644 "$here/Dockerfile" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
 if [ -n "${PLATFORMS:-}" ]; then
   docker buildx build --platform "$PLATFORMS" -t "$tag" --output "type=oci,dest=${OUT:?name the archive to write in OUT}" "$work"
 else docker build -t "$tag" "$work"; fi
