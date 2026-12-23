@@ -1,0 +1,3 @@
+#!/bin/bash
+# Starts the new program now and at every boot. An older one that runs is stopped first.
+exec /usr/local/bin/vein service install

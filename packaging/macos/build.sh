@@ -1,0 +1,35 @@
+#!/bin/bash
+# Makes an installer package for macOS 15 or later on Apple silicon: packaging/macos/build.sh [VERSION]
+# The result is out/vein-VERSION.pkg. It is not signed, so the Finder refuses it: install it with
+#   sudo installer -pkg out/vein-VERSION.pkg -target /
+# VEIN names a program that is built already. Without it, this builds one.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+version=${1:-$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$repo/node/package.blood")}
+[[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "\"$version\" is not a version like 1.2.3" >&2; exit 2; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mkdir -p "$work/root/usr/local/bin" "$repo/out"
+if [ -n "${VEIN:-}" ]; then cp "$VEIN" "$work/root/usr/local/bin/vein"
+else (cd "$repo" && blood build veind.main -o "$work/root/usr/local/bin/vein"); fi
+cp "$here/uninstall.sh" "$work/root/usr/local/bin/vein-uninstall"
+chmod 755 "$work/root/usr/local/bin/"*
+
+pkgbuild --quiet --root "$work/root" --scripts "$here/scripts" --identifier vein.pkg --version "$version" \
+  --ownership recommended --install-location / "$work/vein.pkg"
+cat >"$work/distribution.xml" <<XML
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>Vein</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+  <allowed-os-versions><os-version min="15.0"/></allowed-os-versions>
+  <choices-outline><line choice="vein"/></choices-outline>
+  <choice id="vein" title="Vein"><pkg-ref id="vein.pkg"/></choice>
+  <pkg-ref id="vein.pkg" version="$version">vein.pkg</pkg-ref>
+</installer-gui-script>
+XML
+productbuild --quiet --distribution "$work/distribution.xml" --package-path "$work" "$repo/out/vein-$version.pkg"
+echo "out/vein-$version.pkg"

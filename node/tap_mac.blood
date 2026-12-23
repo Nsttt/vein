@@ -149,8 +149,9 @@ priv fn bring_up(name: str) -> i32 needs { std.os.Libc, MacSys } {
     ask_link(AF_INET.to_i32(), 0x80206910, mut a)
 }
 
-/// Starts IPv6 on `name`, without the search for duplicates of its addresses: they are derived from keys, and it would
-/// only delay the first packet.
+/// Starts IPv6 on `name`. It does not look for duplicates of its addresses: they are derived from keys, and that would
+/// only delay the first packet. And it refuses router advertisements: by default one from any member would give this
+/// machine an address and a default route.
 priv fn start_ipv6(name: str) -> i32 needs { std.os.Libc, MacSys } {
     // SIOCPROTOATTACH_IN6. It has IPv6 already when this is not the first time.
     let a = arg_for(name, [])
@@ -162,6 +163,10 @@ priv fn start_ipv6(name: str) -> i32 needs { std.os.Libc, MacSys } {
     if code != 0 { return code }
     a.b[37] = a.b[37] & 0xfd
     code = ask_link(AF_INET6.to_i32(), 0xc0486957, mut a)
+    if code != 0 { return code }
+    // SIOCAUTOCONF_STOP. It is off until somebody turns it on.
+    a = arg_for(name, [])
+    code = ask_link(AF_INET6.to_i32(), 0xc1206985, mut a)
     if code != 0 { return code }
     // SIOCLL_START gives it a link-local address.
     a = arg_for(name, [])
@@ -528,7 +533,7 @@ pub fn MacTap.configure(mut t: MacTap, c: LinkConfig) needs { std.sys.Process, s
     if first is .Some(e) { fail e }
 }
 
-/// Router advertisements need no setting: macOS takes them only on interfaces that were told to autoconfigure.
+/// Adds the missing addresses, and removes those that `c` does not name.
 priv fn set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
     let wanted: Vec<MacAddress> = [MacAddress { link, ip: c.v6, prefix: 48 }]
     if c.v4 is .Some(a) { wanted.push(MacAddress { link, ip: mapped_bits(a.0), prefix: 96 + std.num.min(a.1, 32) }) }

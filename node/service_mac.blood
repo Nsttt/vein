@@ -4,8 +4,8 @@ namespace veind
 /// What launchd calls the service, and its file in /Library/LaunchDaemons.
 priv const MAC_LABEL: str = "vein.daemon"
 priv const MAC_PLIST: str = "/Library/LaunchDaemons/vein.daemon.plist"
-/// How long the node gets to say goodbye to its peers and remove its interfaces.
-priv const MAC_PATIENCE: u64 = 20 * vein.SECOND
+/// Longer than the `ExitTimeOut` below, after which launchd kills the node.
+priv const MAC_PATIENCE: u64 = 25 * vein.SECOND
 
 priv fn xml_text(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
 
@@ -27,6 +27,7 @@ priv fn mac_plist(exe: str, dir: str) -> str {
       </array>
       <key>RunAtLoad</key><true/>
       <key>KeepAlive</key><true/>
+      <key>ExitTimeOut</key><integer>20</integer>
       <key>ProcessType</key><string>Interactive</string>
       <key>StandardErrorPath</key><string>${xml_text(std.path.join(dir, "vein.log"))}</string>
     </dict>
@@ -87,7 +88,7 @@ priv fn mac_load() needs { Native } fails { ServiceError } {
 priv fn mac_unload() needs { Native } fails { ServiceError } {
     if !mac_loaded()? { return }
     let (_, said) = launchctl(["bootout", "system/$MAC_LABEL"])?
-    let end = std.sys.Clock.now() + MAC_PATIENCE + 5 * vein.SECOND
+    let end = std.sys.Clock.now() + MAC_PATIENCE
     while mac_loaded()? {
         if std.sys.Clock.now() > end { fail ServiceError.Failed { step: "stop the service", reason: said } }
         std.sys.Clock.sleep(std.time.millis(100))
