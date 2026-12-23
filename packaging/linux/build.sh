@@ -30,14 +30,16 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
 [ -d .blood ] || blood pkg fetch
 
-# The unit has one source, the program itself, which writes the same one for `vein service install`.
-unit() {
-  sed -n '/^priv const LINUX_UNIT: /,/^"""$/p' node/service_linux.blood | sed '1,2{/^priv const/d;}; $d' |
-    sed 's|@EXE@|/usr/bin/vein|; s|@DIR@|/var/lib/vein|; s|@STATE@|StateDirectory=vein\nStateDirectoryMode=0700|'
+# The units have one source, the program itself, which writes the same ones for `vein service install` and `vein console
+# install`.
+unit() { # FILE CONSTANT NAME LINE
+  sed -n "/^priv const $2: /,/^\"\"\"\$/p" "$1" | sed '1,2{/^priv const/d;}; $d' |
+    sed 's|@EXE@|/usr/bin/vein|; s|@DIR@|/var/lib/vein|; s|@NODE@|/var/lib/vein|; s|@STATE@|StateDirectory=vein\nStateDirectoryMode=0700|' >"$work/$3"
+  grep -qxF "$4" "$work/$3" && ! grep -q '@' <(grep -v SystemCallFilter "$work/$3") ||
+    { echo "$1 no longer has the unit where this script looks" >&2; exit 1; }
 }
-unit >"$work/vein.service"
-grep -q '^ExecStart="/usr/bin/vein" --dir "/var/lib/vein" up$' "$work/vein.service" && ! grep -q '@' <(grep -v SystemCallFilter "$work/vein.service") ||
-  { echo "node/service_linux.blood no longer has the unit where this script looks" >&2; exit 1; }
+unit node/service_linux.blood LINUX_UNIT vein.service 'ExecStart="/usr/bin/vein" --dir "/var/lib/vein" up'
+unit node/console_service.blood CONSOLE_UNIT vein-console.service 'LoadCredential=token:/var/lib/vein/controllertoken.secret'
 
 for arch in "$@"; do
   case $arch in arm64) target=aarch64-unknown-linux-gnu ;; amd64) target=x86_64-unknown-linux-gnu ;; esac
@@ -49,8 +51,8 @@ for arch in "$@"; do
   root=$work/deb-$arch
   mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/systemd/system" "$root/usr/share/doc/vein"
   install -m 755 "$work/vein-$arch" "$root/usr/bin/vein"
-  install -m 644 "$work/vein.service" "$root/usr/lib/systemd/system/vein.service"
-  install -m 644 README.md docs/SPEC.md "$root/usr/share/doc/vein/"
+  install -m 644 "$work/vein.service" "$work/vein-console.service" "$root/usr/lib/systemd/system/"
+  install -m 644 README.md docs/SPEC.md docs/CONSOLE.md "$root/usr/share/doc/vein/"
   install -m 755 packaging/linux/deb/{postinst,prerm,postrm} "$root/DEBIAN/"
   chmod -R u=rwX,go=rX "$root"
   cat >"$root/DEBIAN/control" <<END
@@ -66,6 +68,9 @@ Installed-Size: $(du -k -s --exclude=DEBIAN "$root" | cut -f1)
 Description: virtual Ethernet switch across the internet
  Vein joins machines anywhere into one encrypted Ethernet network, directly
  between them where it can. The service starts at boot and stays joined.
+ .
+ The console is a web page with a login for the networks that this machine
+ controls. It is off until you run: vein console install
 END
   dpkg-deb --root-owner-group -Zxz --build "$root" "$out/vein_${version}_$arch.deb"
 
@@ -73,7 +78,7 @@ END
   mkdir -p "$work/$name"
   install -m 755 "$work/vein-$arch" "$work/$name/vein"
   install -m 755 packaging/linux/install.sh "$work/$name/"
-  install -m 644 README.md "$work/$name/"
+  install -m 644 README.md docs/CONSOLE.md "$work/$name/"
   tar -C "$work" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
   echo "built $out/$name.tar.gz"
 done

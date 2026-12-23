@@ -170,6 +170,8 @@ priv fn console_node_dir(step: str, node: str) -> str needs { Native } fails { S
     }
     let dir = guarded_path(node, false) catch { e => fail ServiceError.Failed { step: step.clone(), reason: e.message.clone() } }
     linux_need_plain_path(step, dir)?
+    // systemd 257 takes such a path for LoadCredential and then cannot start the service.
+    if dir.contains(" ") { fail ServiceError.Failed { step: step.clone(), reason: "systemd cannot take the token from a directory with a space in its name: $dir" } }
     dir
 }
 

@@ -6,9 +6,9 @@ test "the unit of the console names the program and where the token is" {
     assert usual.contains("ExecStart=\"/usr/bin/vein\" console")
     assert usual.contains("LoadCredential=token:/var/lib/vein/controllertoken.secret")
     assert usual.contains("InaccessiblePaths=\"-/var/lib/vein\"")
-    let other = console_unit_text("/opt/my vein", "/srv/v x").lines()
+    let other = console_unit_text("/opt/my vein", "/srv/node").lines()
     assert other.contains("ExecStart=\"/opt/my vein\" console")
-    assert other.contains("LoadCredential=token:/srv/v x/controllertoken.secret")
+    assert other.contains("LoadCredential=token:/srv/node/controllertoken.secret")
     for l in other { assert !l.contains("@EXE@") && !l.contains("@NODE@") }
 }
 
