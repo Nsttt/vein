@@ -21,6 +21,12 @@ pub shareable extern service TapSys {
 pub linear struct LinuxTap {
     priv fd: std.os.Fd
     priv name: str
+    /// The metric of our routes, once there may be some on other interfaces, or 0.
+    priv metric: u64
+    /// The DNS settings in force.
+    priv dns: Option<vein.Dns>
+    /// We said that DNS does not work.
+    priv told: bool
 }
 
 priv fn attach(fd: std.os.Fd, name: str) needs { std.os.Libc, TapSys } fails { TapError } {
@@ -52,7 +58,7 @@ pub fn LinuxTap.open(name: str) -> LinuxTap needs { std.sys.Fs, std.os.Libc, Tap
     try { attach(fd, name)? } catch {
         e => { std.sys.Fs.close_quiet(move fd); fail e },
     }
-    LinuxTap { fd, name: name.clone() }
+    LinuxTap { fd, name: name.clone(), metric: 0, dns: .None, told: false }
 }
 
 priv fn device_code(kind: std.sys.IoKind) -> i32 {
@@ -103,24 +109,28 @@ pub fn LinuxTap.alive(t: LinuxTap) -> bool needs { TapSys } {
 /// The descriptor, for a poller. It stays owned by `t`.
 pub fn LinuxTap.fd(t: LinuxTap) -> i32 { std.os.Fd.borrow(t.fd).raw_fd() }
 
-/// Closes the interface. The kernel then removes it, unless it was made persistent.
-pub fn LinuxTap.close(move t: LinuxTap) needs { std.sys.Fs } {
-    let LinuxTap { fd, .. } = move t
+/// Closes the interface. The kernel then removes it and its routes, unless it was made persistent.
+pub fn LinuxTap.close(move t: LinuxTap) needs { std.sys.Fs, std.sys.Process } {
+    let LinuxTap { fd, metric, .. } = move t
     std.sys.Fs.close_quiet(move fd)
+    if metric != 0 { linux_drop_routes(metric) }
 }
 
 /// Runs `ip` with space-separated `args` and returns what it printed.
-priv fn ip(args: str) -> str needs { std.sys.Process } fails { TapError } {
-    let cmd = std.sys.command("ip")
+priv fn ip(args: str) -> str needs { std.sys.Process } fails { TapError } { linux_run("ip", args)? }
+
+/// Runs `program` with space-separated `args` and returns what it printed.
+priv fn linux_run(program: str, args: str) -> str needs { std.sys.Process } fails { TapError } {
+    let cmd = std.sys.command(program)
     for a in args.split(" ") { std.sys.arg(mut cmd, a) }
     // Far more than it takes; a stuck netlink lock must not hang the daemon for ever.
     std.sys.timeout(mut cmd, 10_000_000_000)
     let out = try { std.sys.Process.run_status(cmd)? } catch {
-        e => fail TapError.Link { command: "ip $args", reason: e.kind.message() },
+        e => fail TapError.Link { command: "$program $args", reason: e.kind.message() },
     }
     if out.status != std.sys.Exit.Code(0) {
         let said = out.stderr.trim()
-        fail TapError.Link { command: "ip $args", reason: if said.is_empty() { "exit status ${out.status}" } else { said } }
+        fail TapError.Link { command: "$program $args", reason: if said.is_empty() { "exit status ${out.status}" } else { said } }
     }
     out.stdout
 }
@@ -163,36 +173,59 @@ priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
     if now is .Some(v) && v.trim() != "0" { fail TapError.Routers { name: name.clone() } }
 }
 
-/// Sets the MAC, MTU and addresses and brings the interface up. Safe to repeat: other global addresses on the
-/// interface are removed, so a changed address replaces the old one.
-pub fn LinuxTap.configure(mut t: LinuxTap, c: LinkConfig) needs { std.sys.Fs, std.sys.Process } fails { TapError } {
+/// Sets everything in `c` and brings the interface up. Safe to repeat, and cheap when nothing changed. Repeat it
+/// when the machine may have moved to another network: the host routes for `underlay` follow the user's own routes.
+pub fn LinuxTap.configure(mut t: LinuxTap, c: LinkConfig) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { TapError } {
     let name = t.name.clone()
-    let mac = c.mac
-    let mtu = c.mtu
-    let v4 = c.v4
-    let v6 = c.v6
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?
-    if mtu < 1280 || mtu > 65521 { fail TapError.BadMtu { mtu } }
+    if c.mtu < 1280 || c.mtu > 65521 { fail TapError.BadMtu { mtu: c.mtu } }
     // Before the link comes up: an advertisement may be the first frame.
     refuse_routers(name)?
-    let _ = ip("link set dev $name address ${mac.text()} mtu $mtu up")?
+    let links = linux_listed_links(ip("-o link show")?)
+    let index: u64 = 0
+    let line: str = ""
+    for l in links { if l.1.contains(": $name: ") { index = l.0; line = l.1.clone() } }
+    // Setting even the same MAC again would make the kernel forget every neighbor.
+    if !(line.contains(",UP") && line.contains(" mtu ${c.mtu} ") && line.contains(" link/ether ${c.mac.text()} ")) {
+        let _ = ip("link set dev $name address ${c.mac.text()} mtu ${c.mtu} up")?
+    }
     // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
     let _ = set_ipv6(name, "disable_ipv6", "0")
-    let v6_text = "${std.sys.Ipv6Addr.from_octets(v6).text()}/48"
-    let wanted: Vec<str> = ["inet6 $v6_text"]
-    if v4 is .Some(a) { wanted.push("inet ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}") }
+    linux_set_addresses(name, c)?
+    if !c.routes.is_empty() { t.metric = LINUX_METRIC_BASE + index }
+    linux_set_names(mut t, c.dns)
+    linux_set_routes(c, name, LINUX_METRIC_BASE + index, links)?
+}
+
+/// Gives the interface the addresses in `c`, and takes away others.
+priv fn linux_set_addresses(name: str, c: LinkConfig) needs { std.sys.Process } fails { TapError } {
+    let v6 = "${std.sys.Ipv6Addr.from_octets(c.v6).text()}/48"
+    let v4: str = if c.v4 is .Some(a) { "${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}" } else { "" }
     // Old addresses go first: removing a primary address also removes its secondaries.
     let have = listed_addresses(ip("-o addr show dev $name")?)
+    let kept: Vec<str> = []
     for a in have {
-        if !wanted.contains(a) { let _ = ip("addr del ${a.replace("inet6 ", "").replace("inet ", "")} dev $name")? }
+        if a == "inet6 $v6" || a == "inet $v4" { kept.push(a.clone()); continue }
+        let _ = ip("addr del ${a.replace("inet6 ", "").replace("inet ", "")} dev $name")?
     }
-    if v4 is .Some(a) {
+    if c.v4 is .Some(a) && !kept.contains("inet $v4") {
         let brd = if a.1 < 31 { " brd +" } else { "" }
-        let _ = ip("addr replace ${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}$brd dev $name")?
+        let _ = ip("addr replace $v4$brd dev $name")?
     }
     // Addresses are derived from keys, so duplicate detection would only delay the first packet.
-    let _ = ip("addr replace $v6_text dev $name nodad")?
+    if !kept.contains("inet6 $v6") { let _ = ip("addr replace $v6 dev $name nodad")? }
+}
+
+/// Applies `want`. A machine without systemd-resolved does without: names are not worth losing the network for.
+priv fn linux_set_names(mut t: LinuxTap, want: Option<vein.Dns>) needs { std.sys.Process, std.sys.Stdio } {
+    if t.dns == want { return }
+    let done = try linux_set_dns(t.name, want)
+    if done is .Ok(_) { t.dns = want.clone(); t.told = false; return }
+    if done is .Err(e) && !t.told {
+        log("${t.name}: the network's name servers are not used, because systemd-resolved did not take them: ${e.message()}")
+        t.told = true
+    }
 }
 
 /// Has `poll` report `token` when a frame is ready.

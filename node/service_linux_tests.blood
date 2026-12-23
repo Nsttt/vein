@@ -1,0 +1,25 @@
+namespace veind
+
+test "the unit names the program and lets it write its state, wherever that is" {
+    let usual = linux_unit_text("/usr/bin/vein", "/var/lib/vein").lines()
+    assert usual[0] == "# Written by vein service install."
+    assert usual.contains("ExecStart=\"/usr/bin/vein\" --dir \"/var/lib/vein\" up")
+    assert usual.contains("StateDirectory=vein")
+    let other = linux_unit_text("/opt/my vein", "/srv/v x").lines()
+    assert other.contains("ExecStart=\"/opt/my vein\" --dir \"/srv/v x\" up")
+    assert other.contains("ReadWritePaths=\"/srv/v x\"")
+    assert !linux_unit_text("/a", "/var/lib/a/b").contains("StateDirectory")
+    for l in other { assert !l.contains("@EXE@") && !l.contains("@DIR@") && !l.contains("@STATE@") }
+}
+
+test "paths that systemd would read as something else are refused" {
+    for good in ["/usr/bin/vein", "/opt/my vein", "/srv/é"] { assert linux_path_ok(good) }
+    for bad in ["", "vein", "/a\"b", "/a%n", "/a$$b", "/a\\b", "/a\nb", "/@DIR@"] { assert !linux_path_ok(bad) }
+}
+
+test "linux_unit_state reads systemctl show" {
+    assert linux_unit_state("LoadState=not-found\nActiveState=inactive\n") == .Missing
+    assert linux_unit_state("LoadState=loaded\nActiveState=active\n") == .Running
+    assert linux_unit_state("ActiveState=activating\nLoadState=loaded\n") == .Stopped
+    assert linux_unit_state("LoadState=loaded\nActiveState=failed\n") == .Stopped
+}
