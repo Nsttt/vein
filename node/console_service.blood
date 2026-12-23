@@ -78,11 +78,11 @@ priv fn console_unit_text(exe: str, node_dir: str) -> str {
 
 /// Runs `vein console install` or `uninstall`, and answers what to print. `named` is what --console-dir says.
 pub fn run_console_service(verb: str, named: Option<str>, node_dir: str) -> str needs { Native } fails { CommandError } {
+    let elsewhere = "the console is a service on Linux with systemd only. Here it runs in a container or in a terminal: see docs/CONSOLE.md"
+    if std.os.target() is .MacOs | .Windows { fail CommandError { message: elsewhere } }
     let dir = default_console_dir()
     // systemd gives the user of the service this directory and no other.
-    if named is .Some(d) && d != dir { fail CommandError { message: "the service keeps its files in $dir: --console-dir is for a console that you start yourself" } }
-    let elsewhere = "the console is a service on Linux with systemd only. Here it runs in a container or in a terminal: see docs/CONSOLE.md"
-    if std.os.target() is .Linux {} else { fail CommandError { message: elsewhere } }
+    if (named ?? dir) != dir { fail CommandError { message: "the service keeps its files in $dir: --console-dir is for a console that you start yourself" } }
     try {
         if verb == "uninstall" {
             linux_uninstall_unit(CONSOLE_UNIT_NAME, CONSOLE_UNIT_MARK)?
@@ -181,8 +181,9 @@ priv fn hidden_from_others(path: str) -> Option<str> needs { std.os.Libc } {
     for home in ["/home", "/root", "/run/user"] { if path.starts_with("$home/") { return .Some(home.clone()) } }
     let at = path.clone()
     while at != "/" && !at.is_empty() {
-        let seen = try std.os.lstat(at)
-        if seen is .Ok(st) && std.sys.stat_mode(st) & 1 == 0 { return .Some(at) }
+        // One that cannot be looked at keeps us away already.
+        let st = std.os.lstat(at) catch { _ => return .Some(at) }
+        if std.sys.stat_mode(st) & 1 == 0 { return .Some(at) }
         at = std.path.parent(at) ?? ""
     }
     .None

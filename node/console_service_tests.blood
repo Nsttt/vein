@@ -79,7 +79,8 @@ test "without systemd both commands say where the console runs instead" {
             let said = try run_console_service(verb, .None, default_dir())
             assert said is .Err(e) && e.message.contains("in a container or in a terminal: see docs/CONSOLE.md")
             let odd = try run_console_service(verb, .Some("/srv/console"), default_dir())
-            assert odd is .Err(e) && e.message.contains("--console-dir is for a console that you start yourself")
+            let want = if std.os.target() is .Linux { "--console-dir is for a console that you start yourself" } else { "in a container or in a terminal" }
+            assert odd is .Err(e) && e.message.contains(want)
         }
     }
 }
