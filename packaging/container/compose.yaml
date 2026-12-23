@@ -1,0 +1,44 @@
+# A node that controls networks, and its console:
+#
+#   docker compose up -d
+#   docker compose logs console        the first password
+#
+# Then open http://localhost:9798. Commands go to the node: docker compose exec node vein status
+name: vein
+services:
+  node:
+    image: vein
+    restart: unless-stopped
+    ports:
+      - "9797:9797/udp"
+      - "9797:9797/tcp"
+      # The console shares the network of this container. Take 127.0.0.1 away only with HTTPS in front: see docs/CONSOLE.md.
+      - "127.0.0.1:9798:9798/tcp"
+    # Only to be a member of a network itself. A controller or a heart does without these two.
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    # Or a member could pose as a router. The node cannot set this itself in here, and makes no interface without it.
+    sysctls:
+      net.ipv6.conf.default.accept_ra: "0"
+    volumes:
+      - node:/var/lib/vein
+      - token:/run/vein
+  console:
+    image: vein
+    command: console
+    user: vein-console
+    restart: unless-stopped
+    depends_on: [node]
+    network_mode: "service:node"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    environment:
+      CREDENTIALS_DIRECTORY: /run/vein
+    volumes:
+      - console:/var/lib/vein-console
+      - token:/run/vein:ro
+volumes:
+  node:
+  console:
+  token:

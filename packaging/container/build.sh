@@ -1,0 +1,19 @@
+#!/bin/bash
+# Builds the container image from the programs in out/linux: packaging/container/build.sh [TAG]
+# It is for the processor of this machine. PLATFORMS=linux/amd64,linux/arm64 with OUT=FILE.tar makes one for both, as an
+# OCI archive.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+tag=${1:-vein}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+for arch in amd64 arm64; do
+  pack=$(ls "$root"/out/linux/vein-*-linux-$arch.tar.gz 2>/dev/null | tail -1)
+  [ -n "$pack" ] || { echo "out/linux has no vein for $arch: run packaging/linux/build.sh first" >&2; exit 1; }
+  tar -C "$work" --strip-components=1 -xzf "$pack" --wildcards '*/vein' 2>/dev/null || tar -C "$work" --strip-components=1 -xzf "$pack" '*/vein'
+  mv "$work/vein" "$work/vein-$arch"; chmod 755 "$work/vein-$arch"
+done
+install -m 644 "$here/Dockerfile" "$work/Dockerfile"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
+if [ -n "${PLATFORMS:-}" ]; then
+  docker buildx build --platform "$PLATFORMS" -t "$tag" --output "type=oci,dest=${OUT:?name the archive to write in OUT}" "$work"
+else docker build -t "$tag" "$work"; fi
