@@ -83,7 +83,7 @@ test "nobody reads the copy of somebody else, even if that is open" {
         defer std.test.TempDir.close_quiet(move t)
         let dir = std.path.join(std.path.resolve(t.path())?, "node")
         let _ = run_app(dir, ["app", "allow", me()])?
-        write_file(std.path.join(app_dir(dir), "0000.json"), "{\"user\":\"x\",\"token\":\"another token of another user\"}")?
+        write_file(std.path.join(app_dir(dir), "0000.json"), "{\"user\":\"x\",\"token\":\"another-token-of-another-user\"}")?
         assert find_ticket(dir) is .Some(k) && k.token == read_token(std.path.join(dir, USER_TOKEN))?
         // However somebody types the directory, it is the same one.
         assert find_ticket("$dir/") is .Some(_) && app_dir("$dir//") == app_dir(dir) && app_dir("${default_dir()}/") == app_dir(default_dir())

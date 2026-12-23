@@ -240,7 +240,7 @@ check "another user cannot" no setpriv --reuid 1234 --regid 1234 --clear-groups 
 check "it says how the machine is" says ONLINE as_user status
 check "and watch does, for the app" says '"state":"on"' sh -c "timeout 2 ip netns exec $(ns ctl) setpriv --reuid 65534 --regid 65534 --clear-groups /tmp/$LAB-bin --dir '$STATE/ctl' watch; true"
 check "it cannot use the networks we control" says 'takes an administrator' as_user net list
-check "nor take away an artery" says 'takes an administrator' as_user sever "$(address_of ctl)"
+check "nor see the peers" says 'takes an administrator' as_user peers
 check "the token opens as little by curl" says '} 403' plain ctl /controller/network -H "X-Vein-Auth: $(sed 's/.*"token":"\([^"]*\)".*/\1/' "$ctl_app/65534.json")"
 expect "take it back" 0 "can no longer" ctl app forbid nobody
 check "and it is" says 'vein app allow USER' as_user status

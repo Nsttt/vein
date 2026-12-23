@@ -13,9 +13,11 @@ STOPSIGNAL SIGRTMIN+3
 # As on a machine. systemd leaves this alone in a container, and then a service does not see its credentials.
 CMD ["/bin/sh", "-c", "mount --make-rshared / && exec /sbin/init"]
 END
-docker rm -f $box >/dev/null 2>&1
-trap 'docker rm -f $box >/dev/null 2>&1' EXIT
-docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp --name $box vein-systemd >/dev/null || exit 1
+clean() { docker rm -f $box >/dev/null 2>&1; docker network rm $box >/dev/null 2>&1; }
+clean; trap clean EXIT
+# Alone on its network, or it could get another address when it restarts.
+docker network create $box >/dev/null || exit 1
+docker run -d --network $box --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp --name $box vein-systemd >/dev/null || exit 1
 
 passed=0 failed=0
 in_box() { docker exec $box bash -c "$1"; }
