@@ -91,6 +91,23 @@ rules. The node serves the page itself, to this machine only, and the page loads
 machine without a desktop, forward its port with `ssh -L 9797:127.0.0.1:9797 HOST` and open what `vein ui link` prints
 there. Show that link to nobody: it gives control of the node.
 
+### The console, and a UI of your own
+
+`vein console` is a page with a login for the networks that a controller runs, as ztncui is for ZeroTier. Several people can have
+an account, and it works from other machines. The easiest way to run it, together with a node, is a container:
+
+```sh
+packaging/linux/build.sh && packaging/container/build.sh
+docker compose -f packaging/container/compose.yaml up -d
+docker compose -f packaging/container/compose.yaml logs console      # the password of admin
+```
+
+Then open `http://localhost:9798`. [docs/CONSOLE.md](docs/CONSOLE.md) has the ways without a container, HTTPS, and the settings.
+
+You can put a page of your own in its place. The console does the login and holds the token, so plain HTML and JavaScript
+are enough: [examples/ui](examples/ui) is one to start from, and [docs/API.md](docs/API.md) has the calls, also for a program
+that talks to the node itself. `node tools/mock_console.mjs --ui examples/ui` shows it with made-up data, without a node.
+
 ## More you can do
 
 **What a network may do to your machine** is up to you. It may set addresses and routes in private ranges, and nothing
@@ -139,7 +156,7 @@ A running node answers HTTP on `127.0.0.1`, on the port it uses for UDP. The com
 curl -H "X-Vein-Auth: $(cat /var/lib/vein/authtoken.secret)" http://127.0.0.1:9797/network
 ```
 
-[docs/PARITY.md](docs/PARITY.md) lists the paths. Most names in the JSON are ZeroTier's where they mean
+[docs/API.md](docs/API.md) describes it, and [docs/PARITY.md](docs/PARITY.md) lists the paths. Most names in the JSON are ZeroTier's where they mean
 the same. Hearts, arteries and the aorta have Vein's names.
 
 ## Build
@@ -206,6 +223,8 @@ system needs in files of its own.
 - `tools/console_test.mjs` runs a real node and real consoles, and treats them as browsers and attackers would: logins, other
   sites, slow and idle connections, paths that lead out of a directory. Build `out/vein` first, then run
   `node tools/console_test.mjs`. It needs Node.js 22 and takes half a minute.
+- `packaging/container/test.sh` builds the container image, logs in with the password from the log, joins a second container to a
+  network, restarts everything, and looks at what the console may do.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a
@@ -228,9 +247,10 @@ What is different:
 
 - Sessions are WireGuard's, so a key that leaks later does not open old traffic. ZeroTier 1.x does not promise that.
 - Addresses have 80 bits instead of 40.
-- There are no public hearts and no company service. You run a heart and a controller yourself.
+- There are no public hearts, and no company runs a controller for you. You run both yourself.
 - Members get the full member list with keys, signed. ZeroTier gives each member a certificate of its own.
-- The control page is part of the program.
+- The control page and the console with its login are part of the program. ZeroTier's are a website of the company or programs
+  from others.
 
 What ZeroTier has and this does not:
 
@@ -259,3 +279,6 @@ What ZeroTier has and this does not:
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - Nodes on one LAN find each other over IPv4 only.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
+- The console manages the networks of one controller. It cannot join or leave networks: `vein ui` and the commands do that.
+  Users are admins or viewers of all networks, not of single ones.
+- The console's own HTTPS is young code that nobody has audited. On the open internet, put a web server in front.

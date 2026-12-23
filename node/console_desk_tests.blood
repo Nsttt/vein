@@ -35,7 +35,7 @@ priv fn full_answer(mut f: Front, line: str, more: str, body: str, now: u64) -> 
     if v is .Hash { job, errand } { v = f.hashed(errand, do_hash(job), "192.0.2.1", now) }
     match v {
         .Say { reply } => reply.clone()
-        .Ask { request, errand } => if errand is .Whoami { .. } { f.told(errand, .Some((200, "{}"))) } else { ConsoleReply { status: 299, body: request.view_of().to_vec() } }
+        .Ask { request, errand, .. } => if errand is .Whoami { .. } { f.told(errand, .Some((200, "{}"))) } else { ConsoleReply { status: 299, body: request.view_of().to_vec() } }
         .Hash { .. } => sorry(500, "hashes again")
     }
 }
@@ -172,6 +172,13 @@ test "the page hears about the node, and never a 401 that is not about its login
         for (answer, up) in [(Option<(u16, str)>.None, false), (.Some((401, "")), false), (.Some((200, "{}")), true)] {
             assert said(f.told(.Whoami { user: "ann", role: .Admin, more: "X: y\r\n" }, answer)).contains("\"node\":$up")
         }
+        // Somebody else in the place of the node. The page hears why, and the log once.
+        f.news.clear()
+        for _i in 0..3 { assert said(f.unproven(.Api, "not \"it\"")) == "502 {\"error\":\"not \\\"it\\\"\"}" }
+        assert said(f.unproven(.Whoami { user: "ann", role: .Admin, more: "" }, "not \"it\"")).contains("\"node\":false") && f.news == ["not \"it\""]
+        let _ = f.told(.Api, .Some((200, "{}")))
+        let _ = f.unproven(.Api, "not \"it\"")
+        assert f.news.len() == 2
         // Without a token there is nothing to ask the node with.
         let ann = log_in(mut f, "ann", 1)?
         std.sys.Fs.remove(std.path.join(f.dir, "token"))?

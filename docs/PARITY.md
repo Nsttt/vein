@@ -115,6 +115,10 @@ Origin like the rest. With `X-Vein-Nonce: N` the answer has `X-Vein-Proof`: HMAC
 `vein page v1 PORT N`, in hex. The page checks that before it sends the token, since any program can take the port of a node
 that stopped.
 
+`GET /proof` does the same for other programs, on both listeners and for both tokens. It needs no token, and `X-Vein-Nonce`
+has to be 64 hex digits. The answer is `{"port": PORT, "proofs": [CONTROLLER, FULL]}`: HMAC-SHA256 with each token over
+`vein api v1 PORT N`, in hex, where PORT is the TCP port that was asked. The console wants this before it sends its token.
+
 Most field names follow ZeroTier's JSON where the meaning is the same (`nwid`, `portDeviceName`, `assignedAddresses`, `latency`,
 `paths`, `allowManaged`, `authorized`, `activeBridge`, ...). An artery has `hearts` where a moon has `roots`, and the
 roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.

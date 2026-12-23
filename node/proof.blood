@@ -1,0 +1,63 @@
+/// How a node shows a program that it knows a token before the program sends that token. When a node is off, any
+/// program can take its port, and on another machine its address.
+///
+/// `GET /proof` with `X-Vein-Nonce: NONCE`, 64 hex digits that were never used before, needs no token. The answer has
+/// one proof for each token that the node takes, always all of them and in the same order. Whoever knows none of the
+/// tokens learns nothing from it, and whoever knows one learns that it is right and nothing about the other.
+///
+/// The TCP port that was asked is in each proof, so a program that passes the question on to a node at another port gets
+/// an answer that nobody believes. Two things this cannot stop. A machine that has taken the address of the node can
+/// pass the question on to the node at its new address, if the port is the same and the node answers that machine. And
+/// whoever takes the port just after the proof gets what comes next: the console believes a proof for a second. HTTPS
+/// with a certificate would stop both.
+namespace veind
+
+/// Digits of a nonce.
+priv const NONCE_LEN: u64 = 64
+
+@derive(std.Json)
+priv struct ProofView { port: u64, proofs: Vec<str> }
+
+/// What an answer to `GET /proof` says to somebody who knows a token.
+@derive(Copy, Eq, Show)
+pub enum Proven {
+    Yes
+    /// It knows the token, and was asked at this port of its own. We asked at another one.
+    Elsewhere { port: u16 }
+    No
+}
+
+/// Shows that we know `token`. It starts with other words than [[page_proof]], so neither can stand in for the other.
+priv fn api_proof(token: str, port: u16, nonce: str) -> str {
+    if token.is_empty() { "" } else { std.enc.hex_str(std.crypto.hmac_sha256(token, "vein api v1 $port $nonce")) }
+}
+
+/// Whether `text` is a nonce as we want it. Nobody may choose the words that we sign.
+priv fn is_nonce(text: str) -> bool {
+    if text.len() != NONCE_LEN { return false }
+    for i in 0..text.len() { let c = text.byte(i); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false } }
+    true
+}
+
+/// Whether a request asks for a proof, which takes no token.
+pub fn asks_proof(h: RequestHead) -> bool { h.method == "GET" && h.path == "/proof" }
+
+/// The answer of a node with `tokens` that was asked at `port`.
+pub fn proof_text(tokens: Tokens, port: u16, nonce: Option<str>) -> str fails { Refusal } {
+    let n = nonce ?? ""
+    if !is_nonce(n) { fail refusal(400, "send 64 hex digits in the X-Vein-Nonce header, new ones every time") }
+    std.json.encode(ProofView { port: port.to_u64(), proofs: [api_proof(tokens.controller, port, n), api_proof(tokens.full, port, n)] })
+}
+
+/// Reads `text`, which may come from anybody, as the answer to `nonce` at `port`.
+pub fn check_proof(text: str, token: str, port: u16, nonce: str) -> Proven {
+    let read = try std.json.decode<ProofView>(text)
+    let .Ok(v) = read else { return .No }
+    if token.is_empty() || v.port == 0 || v.port > 65535 || v.proofs.len() > 8 { return .No }
+    let at = v.port.to_u16()
+    let want = api_proof(token, at, nonce)
+    let right = false
+    for p in v.proofs { if std.crypto.ct_eq(p, want) { right = true } }
+    if !right { return .No }
+    if at == port { .Yes } else { .Elsewhere { port: at } }
+}

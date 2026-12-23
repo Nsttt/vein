@@ -578,6 +578,24 @@ mutant('A13', 'node/gate', 'answer every machine that connects',
 mutant('A14', 'node/api', 'forget to save that a member was deleted',
        '        if !out.events.contains(vein.Event.HostedChanged(id)) { out.events.push(vein.Event.HostedChanged(id)) }\n',
        '')
+mutant('A15', 'node/proof', 'leave the port out of the proof for programs',
+       '"vein api v1 $port $nonce"',
+       '"vein api v1 $nonce"')
+mutant('A16', 'node/proof', 'sign whatever somebody sends as a nonce',
+       '    if !is_nonce(n) { fail',
+       '    if n.is_empty() { fail')
+mutant('A17', 'node/proof', 'take the node at another port for the one that was asked',
+       'if at == port { .Yes } else { .Elsewhere { port: at } }',
+       'if at == port || right { .Yes } else { .Elsewhere { port: at } }')
+mutant('A18', 'node/console_link', 'believe a proof for ever',
+       ' && now < k.since + PROOF_GOOD',
+       ' && k.since <= now')
+mutant('A19', 'node/console_link', 'give the token to a node that proves nothing',
+       'if a.0 == 401 || a.0 == 404 { return .Some(old) }',
+       'if a.0 == 401 || a.0 == 404 { return .None }')
+mutant('A20', 'node/console_link', 'keep a proof for an address that failed',
+       '    l.known = .None\n    if l.fixed',
+       '    if l.fixed')
 mutant('Q01', 'node/fair_queue', 'drop from the first lane instead of the fattest',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = i }',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = 0 }')

@@ -54,6 +54,18 @@ This is off unless `vein.conf` has both of these:
 they need a token too. It is plain HTTP, so use it over the Vein network, between containers, or on a network you trust. A
 request with an `Origin` is refused here.
 
+### Who gets your token
+
+When the node is off, any program on its machine can take its port, and gets the token if you send it. To be sure, ask for a
+proof first: `GET /proof` with `X-Vein-Nonce: N`, where N is 64 random hex digits, new each time. It needs no token.
+
+```json
+{ "port": 9797, "proofs": ["...", "..."] }
+```
+
+It is the node if the port is the one you asked and one of the proofs is HMAC-SHA256 over `vein api v1 PORT N`, in hex, with
+your token as the key. The console does this. A node from before `/proof` answers 401.
+
 ## Requests and answers
 
 `PUT` is the same as `POST`. A POST changes only the fields it names. A field it does not know is an error, so send what

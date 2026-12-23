@@ -130,15 +130,16 @@ pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.s
     }
 }
 
-priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } { f.asking.push_linear(start_lookup(f.seats[f.seat].line.host)?) }
+
+/// Starts the other copy, which finds the addresses of `host` and ends.
+pub fn start_lookup(host: str) -> std.sys.IoChild needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     // The link itself, not what it reads: that works even after the program file was replaced.
     let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
     std.sys.arg(mut cmd, "resolve")
-    std.sys.arg(mut cmd, f.seats[f.seat].line.host)
+    std.sys.arg(mut cmd, host)
     std.sys.timeout(mut cmd, 60 * vein.SECOND)
-    f.asking.push_linear(std.sys.spawn_io(cmd, std.sys.SpawnOptions {
-        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true,
-    })?)
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
 }
 
 /// Uses the answer that came for seat `f.seat`.

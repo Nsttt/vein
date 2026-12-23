@@ -5,7 +5,7 @@ priv fn conf_problem(text: str) -> str { try { let _ = read_console_conf(text)?;
 test "console.conf may be empty, and then only this machine gets in" {
     let c = read_console_conf("{}")?
     assert c.listen == [vein.Endpoint.v4(127, 0, 0, 1, 9798)] && c.hosts.is_empty() && c.https is .Off
-    assert endpoint_text(c.node) == "127.0.0.1:9797" && c.token is .None && c.ui is .None
+    assert c.node.text() == "127.0.0.1:9797" && c.token is .None && c.ui is .None
     assert site_names(c) == ["localhost", "127.0.0.1", "[::1]"]
 }
 
@@ -18,7 +18,7 @@ test "console.conf takes everything that its guide shows" {
     assert own.https is .SelfSigned && !site_names(own).contains("0.0.0.0")
     let files = read_console_conf("{ \"listen\": [\"[::]:9798\"], \"https\": { \"certificate\": \"/etc/vein/cert.pem\", \"key\": \"key.pem\" }, \"token\": \"t\", \"ui\": \"u\", \"node\": \"localhost:97\" }")?
     assert files.https == .Files { certificate: "/etc/vein/cert.pem", key: "key.pem" }
-    assert files.token == .Some("t") && files.ui == .Some("u") && files.node.port == 97 && !site_names(files).contains("[::]")
+    assert files.token == .Some("t") && files.ui == .Some("u") && files.node == NodePlace { host: "127.0.0.1", port: 97 } && !site_names(files).contains("[::]")
 }
 
 test "a mistake in console.conf names the key" {
@@ -30,7 +30,7 @@ test "a mistake in console.conf names the key" {
         ("{ \"hosts\": [\"https://vein.example\"] }", "hosts: "), ("{ \"hosts\": [\"vein.example/ui\"] }", "hosts: "), ("{ \"hosts\": {} }", "hosts: "), ("{ \"hosts\": [\"*\"] }", "hosts: "),
         ("{ \"https\": true }", "https: "), ("{ \"https\": \"on\" }", "https: "), ("{ \"https\": {} }", "https: "), ("{ \"https\": { \"certificate\": \"a\" } }", "https: "),
         ("{ \"https\": { \"certificate\": \"a\", \"key\": 1 } }", "https: key: "), ("{ \"https\": { \"certificate\": \"a\", \"key\": \"b\", \"c\": \"d\" } }", "https: "),
-        ("{ \"plainHttp\": 1 }", "plainHttp: "), ("{ \"node\": \"node.example:9797\" }", "node: "), ("{ \"node\": \"127.0.0.1:0\" }", "node: "), ("{ \"token\": \"\" }", "token: "),
+        ("{ \"plainHttp\": 1 }", "plainHttp: "), ("{ \"node\": \"127.0.0.1:0\" }", "node: "), ("{ \"token\": \"\" }", "token: "),
         ("{ \"token\": null }", "token: "), ("{ \"ui\": [\"a\"] }", "ui: "), ("{ \"ui\": \"a\\u0000b\" }", "ui: "), ("{ \"ui\": \"a\", \"ui\": \"b\" }", "ui: "),
         ("{ \"port\": 1 }", "\"port\" is not a setting"), ("{ \"plainhttp\": true }", "\"plainhttp\" is not a setting"),
     ] { assert conf_problem(text).starts_with(key) }
@@ -56,6 +56,20 @@ test "read_site knows names, both kinds of address, and ports" {
     let long: str = ""
     for _i in 0..263 { long.push("a") }
     assert read_site(long) is .None
+}
+
+test "the node may have a name, and nothing that only looks like one" {
+    for (text, host, port) in [("127.0.0.1:9797", "127.0.0.1", 9797u16), ("LocalHost:1", "127.0.0.1", 1), ("host.docker.internal:9799", "host.docker.internal", 9799), ("Node:9797", "node", 9797),
+        ("[::1]:9797", "::1", 9797), ("vein_node-1:9797", "vein_node-1", 9797), ("7.example:9797", "7.example", 9797)] {
+        let p = read_console_conf("{ \"node\": \"$text\" }")?.node
+        assert p == NodePlace { host: host.clone(), port }
+    }
+    assert (NodePlace { host: "::1", port: 7 }).text() == "[::1]:7" && (NodePlace { host: "a", port: 7 }).text() == "a:7"
+    let long: str = ""
+    for _i in 0..64 { long.push("a") }
+    for bad in ["node", "node:", "node:0", "node:65536", ":9797", "http://node:9797", "node/x:9797", "300.1.1.1:9797", "10.1:9797", "1:9797", "-v:9797", "a.-b:9797", "a..b:9797", "node.:9797", ".node:9797", "no de:9797", "::1:9797", "[node]:9797", "[::1]", "$long:9797", "é:1"] {
+        assert conf_problem("{ \"node\": \"$bad\" }").starts_with("node: ")
+    }
 }
 
 test "a path may be longer than a line of the log" {

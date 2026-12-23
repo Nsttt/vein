@@ -248,3 +248,9 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | A12 | api.blood | let the controller token change this machine | - | caught | PUT is POST, and the versions and rights are said |
 | A13 | gate.blood | answer every machine that connects | - | caught | the gate waits for its address, and answers no one it does not know |
 | A14 | api.blood | forget to save that a member was deleted | - | caught | a machine nobody wants to hear of does not wait, and letting it in clears that |
+| A15 | proof.blood | leave the port out of the proof for programs | - | caught | a proof is an HMAC over the port and the nonce, and there is one for each token (+1) |
+| A16 | proof.blood | sign whatever somebody sends as a nonce | - | caught | only a nonce of the right form is signed |
+| A17 | proof.blood | take the node at another port for the one that was asked | - | caught | check_proof believes whoever knows the token, at the port that was asked (+1) |
+| A18 | console_link.blood | believe a proof for ever | - | caught | a proof counts for one second, one place and one token |
+| A19 | console_link.blood | give the token to a node that proves nothing | - | caught | proof_trouble says why somebody is not the node |
+| A20 | console_link.blood | keep a proof for an address that failed | - | caught | a proof counts for one second, one place and one token |

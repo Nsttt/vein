@@ -4,37 +4,67 @@
 #   docker compose logs console        the first password
 #
 # Then open http://localhost:9798. Commands go to the node: docker compose exec node vein status
+#
+# These can be set in the environment, or in a file .env beside this one:
+#   VEIN_PORT, VEIN_CONSOLE_PORT       other ports of this machine than 9797 and 9798
+#   VEIN_CONSOLE_HOSTS                 other names that people type to get to the console, for its first start
+#   VEIN_IMAGE                         the image, if it is not called vein
 name: vein
 services:
-  node:
-    image: vein
+  # Holds the network of the other two and does nothing else. If it were the node's own, the console would lose it whenever
+  # the node restarts.
+  net:
+    image: ${VEIN_IMAGE:-vein}
+    entrypoint: ["sleep", "infinity"]
+    init: true
     restart: unless-stopped
+    user: vein-console
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    networks:
+      default:
+        aliases: [node]
     ports:
-      - "9797:9797/udp"
-      - "9797:9797/tcp"
-      # The console shares the network of this container. Take 127.0.0.1 away only with HTTPS in front: see docs/CONSOLE.md.
-      - "127.0.0.1:9798:9798/tcp"
-    # Only to be a member of a network itself. A controller or a heart does without these two.
-    cap_add: [NET_ADMIN]
-    devices: ["/dev/net/tun"]
+      - "${VEIN_PORT:-9797}:9797/udp"
+      - "${VEIN_PORT:-9797}:9797/tcp"
+      # The console. Take 127.0.0.1 away only with HTTPS in front: see docs/CONSOLE.md.
+      - "127.0.0.1:${VEIN_CONSOLE_PORT:-9798}:9798/tcp"
     # Or a member could pose as a router. The node cannot set this itself in here, and makes no interface without it.
     sysctls:
       net.ipv6.conf.default.accept_ra: "0"
+  node:
+    image: ${VEIN_IMAGE:-vein}
+    restart: unless-stopped
+    depends_on: &after_net
+      net:
+        condition: service_started
+        # So that `docker compose restart` starts this one again after the network, and not at the same time.
+        restart: true
+    network_mode: "service:net"
+    # Only to be a member of a network itself. A controller or a heart does without these two.
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
     volumes:
       - node:/var/lib/vein
       - token:/run/vein
   console:
-    image: vein
+    image: ${VEIN_IMAGE:-vein}
     command: console
     user: vein-console
     restart: unless-stopped
-    depends_on: [node]
-    network_mode: "service:node"
+    depends_on:
+      <<: *after_net
+      node:
+        condition: service_started
+    network_mode: "service:net"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true
     environment:
       CREDENTIALS_DIRECTORY: /run/vein
+      VEIN_CONSOLE_LISTEN: 0.0.0.0:9798
+      VEIN_CONSOLE_HOSTS: ${VEIN_CONSOLE_HOSTS:-}
     volumes:
       - console:/var/lib/vein-console
       - token:/run/vein:ro
