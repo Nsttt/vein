@@ -10,12 +10,12 @@ test "our page says that the console serves it, and finds its files" {
     for bad in ["/console/x", "/console/..", "/console/page.js/", "/console//", "/console/login/"] { assert console_page(bad) is .None }
 }
 
-test "the mode is put in, however the page has it" {
-    assert for_console("<!doctype html>\n<html lang=\"en\">x") == "<!doctype html>\n<html data-mode=\"console\" lang=\"en\">x"
-    assert for_console("<html lang=\"en\" data-mode=\"node\">") == "<html lang=\"en\" data-mode=\"console\">"
-    assert for_console("<html data-mode=\"console\">") == "<html data-mode=\"console\">"
-    assert for_console("") == "" && for_console("<html") == "<html data-mode=\"console\""
-    assert for_console("<link href=\"/page.css\"><link href=\"page.css\">") == "<link href=\"/console/page.css\"><link href=\"page.css\">"
+test "the page of the console has its files and no others, and they allow nothing from outside" {
+    for path in ["/console/", "/console/login", "/console/page.css", "/console/page.js", "/console/icon.svg", "/console/mark.svg", "/console/mono.woff2", "/console/mono-bold.woff2", "/console/narrow.woff2"] {
+        let .Some(r) = console_page(path) else { assert false; return }
+        assert r.status == 200 && r.body.len() > 100 && r.more.contains("Content-Security-Policy: default-src 'none'; script-src 'self';") && !r.more.contains("unsafe") && r.more.contains("frame-ancestors 'none'")
+    }
+    for path in ["/console/x", "/console//", "/console/?a", "/console/index.html", "/console/page.js/", "/console/authtoken.secret"] { assert console_page(path) is .None }
 }
 
 test "a path means parts of names, or nothing" {

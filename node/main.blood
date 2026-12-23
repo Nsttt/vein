@@ -17,8 +17,6 @@ Run a node
   vein id                          address, and the KEY others use to name this node as a heart
 
 Use the running node
-  vein ui                          opens the control page in the browser, which does all of what follows
-  vein ui link                     prints its address instead. Whoever has that controls the node
   vein status
   vein peers
   vein networks
@@ -67,10 +65,7 @@ Control a network from the node that made it
   vein net broadcast NETWORK on|off
                                    whether broadcasts other than ARP pass (on)
 
-A web page with a login, for the networks this node controls
-  vein console install             run it from now on, on Linux with systemd: prints its address and the first password
-  vein console uninstall           stop that. The users and settings stay
-  vein console                     run it here, until Ctrl-C: http://127.0.0.1:9798
+The page with a login runs in a container: see docs/CONSOLE.md. In there these say who may use it
   vein console user add NAME [viewer]
                                    asks for a password. An admin may do everything, a viewer may only look
   vein console user password NAME
@@ -205,7 +200,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let named = std.sys.Env.var("VEIN_CONSOLE_DIR") ?? ""
             let own = console_dir ?? (if named.is_empty() { default_console_dir() } else { named })
             if words.len() == 1 { return run_console(own, dir, ui) }
-            std.sys.Stdio.write_out(if words[1] == "user" { run_console_user(own, words)? } else { run_console_service(words[1], console_dir, dir)? })?
+            std.sys.Stdio.write_out(run_console_user(own, words)?)?
             return 0
         }
         if words[0] == "watch" { run_watch(dir)?; return 0 }

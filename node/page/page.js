@@ -1,16 +1,14 @@
-// The control page of a Vein node. It keeps no state of its own but what somebody is typing: every two seconds it asks
-// the node, and draws again what has changed.
+// The page of the console, for people who manage networks. It keeps no state of its own but what somebody is typing: every two
+// seconds it asks the node, and draws again what has changed.
 //
-// It is served in two places, and data-mode on <html> says where. `vein ui` opens it from the node itself, with a token
-// ("node"). `vein console` has it at /console/, behind a login ("console"). Then a cookie stands in for the token, the
-// API is at /api/, and a viewer sees everything but cannot change it.
+// The console has it at /console/, behind a login, and passes on at /api/ what it asks of the node. A viewer sees everything but
+// cannot change it.
 //
 // Names, domains and messages come from other machines. They only ever become text nodes and values of fields, and
 // `clean` takes out what could reorder or hide text.
 "use strict";
 (() => {
 const EVERY = 2000;
-const CONSOLE = document.documentElement.dataset.mode === "console";
 const app = document.getElementById("app"), note = document.getElementById("note");
 
 // ---- Drawing: a description of the page, and the least that makes the document match it ----
@@ -83,7 +81,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---- What the page knows ----
 
-let token = "", problem = "", heard = false, epoch = 0, focusNext = "", noteTimer = 0;
+let problem = "", heard = false, epoch = 0, focusNext = "", noteTimer = 0;
 let status = null, networks = [], peers = [], arteries = [], hosted = [];
 let peersAt = -Infinity, peerAt = new Map(); // address -> peer
 let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
@@ -101,20 +99,6 @@ const opened = new Map();             // network id -> who was in it when this p
 const cameIn = new Map();             // network id -> who had come in when it was closed again
 let demoted = null;                   // what an admin was typing when they became a viewer: [{ what, text }]
 
-const store = {
-  get() { try { return sessionStorage.getItem("token") || ""; } catch { return ""; } },
-  set(t) { try { if (t) sessionStorage.setItem("token", t); else sessionStorage.removeItem("token"); } catch { /* Then it lasts until a reload. */ } },
-};
-
-/** Takes the token out of the address, before anybody can see or copy it. */
-function takeToken() {
-  if (!location.hash.startsWith("#token=")) return;
-  try { token = decodeURIComponent(location.hash.slice(7)); } catch { token = ""; }
-  history.replaceState(null, "", "/");
-  store.set(token);
-}
-if (!CONSOLE) { takeToken(); if (!token) token = store.get(); }
-
 /** What this browser remembers of how somebody likes the page. */
 const liking = {
   get(name) { try { return localStorage.getItem(`vein-${name}`) || ""; } catch { return ""; } },
@@ -126,55 +110,36 @@ let session = null, sessionAt = -Infinity, users = null, usersAt = -Infinity, lo
 
 /** The token may do everything, and not only what the controller does. Older nodes have no other. */
 const full = () => status !== null && status.access !== "controller";
-const mayChange = () => !CONSOLE || (session !== null && session.role === "admin");
+const mayChange = () => session !== null && session.role === "admin";
 /** The node has descriptions, last seen, ignoring and the rest. */
 const modern = () => status.apiVersion >= 1;
-const HERE = CONSOLE ? "The controller" : "This machine";
+const HERE = "The controller";
 
 // ---- Asking the node ----
 
 class Lost extends Error {}
 class Stranger extends Error {}
 
-let provenAt = -Infinity;
-const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
-
-/** Makes sure that who answers knows the token, before we send it. Any program can take the port of a node that stopped. */
-async function prove() {
-  if (performance.now() - provenAt < 1000) return;
-  if (!crypto.subtle) throw new Stranger("This browser cannot check who answers here. Use a current one, and open the page at 127.0.0.1.");
-  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
-  const asked = token;
-  const answer = await reach("/icon.svg", { headers: { "X-Vein-Nonce": nonce } });
-  const text = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", text.encode(asked), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const right = hex(await crypto.subtle.sign("HMAC", key, text.encode(`vein page v1 ${location.port || 80} ${nonce}`)));
-  if (answer.headers.get("X-Vein-Proof") !== right) throw new Stranger("");
-  provenAt = performance.now();
-}
-
 async function reach(path, options) {
   try {
-    return await fetch(path, { cache: "no-store", credentials: CONSOLE ? "same-origin" : "omit", redirect: "error", signal: AbortSignal.timeout(10000), ...options });
-  } catch { provenAt = -Infinity; throw new Lost(); }
-}
-
-async function ask(method, path, body) {
-  if (!CONSOLE) await prove();
-  return answerOf(await reach(CONSOLE ? `../api${path}` : path, { method, headers: CONSOLE ? {} : { "X-Vein-Auth": token }, body: body === undefined ? undefined : JSON.stringify(body) }));
+    return await fetch(path, { cache: "no-store", credentials: "same-origin", redirect: "error", signal: AbortSignal.timeout(10000), ...options });
+  } catch { throw new Lost(); }
 }
 
 /** Asks the console itself. Its paths are beside the page. */
 const askConsole = async (method, path, body) => answerOf(await reach(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }));
 
+/** Asks the node, through the console. */
+const ask = async (method, path, body) => askConsole(method, `../api${path}`, body);
+
 async function answerOf(r) {
-  if (r.status === 401) throw new Stranger("");
+  if (r.status === 401) throw new Stranger();
   let answer;
   try { answer = await r.json(); } catch { throw new Lost(); }
   // The console is there, and says why it has nothing from the node.
-  if (CONSOLE && [502, 503, 504].includes(r.status)) { lostSays = String(answer.error || ""); throw new Lost("node"); }
+  if ([502, 503, 504].includes(r.status)) { lostSays = String(answer.error || ""); throw new Lost("node"); }
   // Somebody may have made a viewer of this user.
-  if (CONSOLE && r.status === 403) sessionAt = -Infinity;
+  if (r.status === 403) sessionAt = -Infinity;
   if (!r.ok) throw new Error(answer.error || `The answer has the status ${r.status}.`);
   return answer;
 }
@@ -183,11 +148,11 @@ async function answerOf(r) {
 const shownNetwork = () => { const m = /^#hosted\/([0-9a-z]{20})$/.exec(location.hash); return m ? m[1] : ""; };
 
 function fail(e) {
-  if (e instanceof Stranger) { problem = CONSOLE ? "login" : "stranger"; strangerSays = e.message; sessionAt = -Infinity; }
-  else if (e instanceof Lost) problem = CONSOLE && e.message !== "node" ? "gone" : "lost";
+  if (e instanceof Stranger) { problem = "login"; sessionAt = -Infinity; }
+  else if (e instanceof Lost) problem = e.message !== "node" ? "gone" : "lost";
   else say(sentence(e.message));
 }
-let strangerSays = "", lostSays = "";
+let lostSays = "";
 
 /** The new list, with the old objects where they say the same, so that `once` sees what is new. */
 function renew(old, list, key) {
@@ -216,10 +181,9 @@ async function refreshConsole(fresh) {
 }
 
 async function refresh() {
-  if (!CONSOLE && !token) { draw(); return; }
   const started = ++epoch, fresh = () => started === epoch;
   try {
-    if (CONSOLE) await refreshConsole(fresh);
+    await refreshConsole(fresh);
     if (!fresh()) return;
     const s = await ask("GET", "/status"), all = s.access !== "controller";
     // A long list of peers is asked for less often.
@@ -292,7 +256,7 @@ async function run(form, work, done, fields = [], focus = "") {
   } catch (e) {
     if (e instanceof Lost || e instanceof Stranger) {
       fail(e);
-      errors.set(form, { text: CONSOLE && e instanceof Stranger ? "Your login had ended, so this was not done. Try again." : `The ${CONSOLE && e.message !== "node" ? "console" : "node"} did not answer, so this may not have been done. Try again when it is back.` });
+      errors.set(form, { text: e instanceof Stranger ? "Your login had ended, so this was not done. Try again." : `The ${e.message !== "node" ? "console" : "node"} did not answer, so this may not have been done. Try again when it is back.` });
     } else {
       const m = /^line (\d+): (.*)$/s.exec(e.message);
       const field = e.field || (fields.length === 1 ? fields[0] : "");
@@ -326,7 +290,7 @@ const keep = (id, saved) => e => {
 };
 
 /** What nobody would miss: searches, choices, and passwords, which are not kept anywhere. */
-const LOOSE = /^(find-|login-|token-|sure-|own-|pass-|user-password$|user-role$|new-self$)/;
+const LOOSE = /^(find-|login-|sure-|own-|pass-|user-password$|user-role$|new-self$)/;
 const unsaved = () => [...drafts.keys()].filter(id => !LOOSE.test(id));
 const losing = () => unsaved().length > 0 || (demoted !== null && demoted.length > 0);
 
@@ -558,7 +522,7 @@ function joinedItem(n) {
 
 function networksView() {
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"), h("p", { class: "soft" }, CONSOLE ? "Networks the controller has joined itself. Machines on the same network reach each other wherever they are." : "Networks this machine has joined. Machines on the same network reach each other wherever they are.")),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"), h("p", { class: "soft" }, "Networks the controller has joined itself. Machines on the same network reach each other wherever they are.")),
     mayChange() && form("join", () => run("join", async () => { const id = networkId(typed("join-id"), "join-id"); await ask("POST", `/network/${id}`, {}); return id; }, () => "Joined. The network appears below.", ["join-id"], "join-id"),
       h("div", { class: "fields" }, field("join", "join-id", "Join a network by its ID", { mono: true, wide: true, hint: "20 characters. You get it from whoever runs the network." })),
       submit("join", "Join", "Joining…")),
@@ -572,7 +536,6 @@ function networksView() {
 // ---- Networks this node controls ----
 
 const memberPath = (net, who) => `/controller/network/${net}/member/${who}`;
-const hostedName = () => CONSOLE || !full() ? "Networks" : "Networks you run";
 
 /** The addresses that `10.1.2.0/24` stands for, or null. */
 function cidr(text) {
@@ -626,7 +589,7 @@ function createForm() {
       field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." }),
       modern() && field("new", "new-about", "Description", { lines: true, hint: "Only you see it. You can leave it empty." })),
     clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
-    full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, CONSOLE ? "Put the controller on it too" : "Put this machine on it too")),
+    full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, "Put the controller on it too")),
     submit("new", "Make the network", "Making it…"));
 }
 
@@ -634,15 +597,15 @@ function hostedView() {
   const word = tidy(typed("find-net")), collate = names.compare;
   const list = hosted.filter(n => !word || `${n.name} ${n.id} ${n.subnet} ${n.description || ""}`.toLowerCase().includes(word)).sort((a, b) => collate(a.name, b.name));
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, hostedName()),
-      h("p", { class: "soft" }, CONSOLE ? "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out." : "This machine decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"),
+      h("p", { class: "soft" }, "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
     hosted.length > 10 && h("div", { class: "fields" }, field("find", "find-net", "Find a network", { hint: `${list.length} of ${hosted.length} match.` })),
-    list.length > 0 && h("div", { key: "nets", class: "sized" }, table(hostedName(), ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
+    list.length > 0 && h("div", { key: "nets", class: "sized" }, table("Networks", ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
       cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500, true)))),
       cell("Network ID", copied(n.id, "network ID")), cell("Range", code(n.subnet), sharing(n.subnet, n.id).length > 0 && h("p", { class: "clash" }, "Overlaps with another")),
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
       cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
-    !hosted.length && h("div", { class: "blank" }, h("h2", {}, CONSOLE ? "No networks yet" : "You run no network yet"),
+    !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
       h("p", {}, mayChange() ? "Make one below. It gets an ID that you send to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
     mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
   ];
@@ -741,7 +704,7 @@ function moreRow(n, m, how) {
       m.ipAssignments.length > 0 && fact("IPv4 address", copied(m.ipAssignments[0], "IPv4 address")),
       m.ipv6 && fact("IPv6 address", copied(m.ipv6, "IPv6 address")),
       how.at && fact(how.kind === "off" ? "Was last at" : "Is at", code(how.at)),
-      p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from ${CONSOLE ? "the controller" : "here"}`)),
+      p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from the controller`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
@@ -821,7 +784,7 @@ function membersPart(n, list) {
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
     !all.length && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. Send the network ID to a machine, join there, and let it in here." : "No members yet. Send the network ID to a machine and join there.")),
     full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
-      button(busy.has(self) ? "Joining…" : CONSOLE ? "Put it on the network" : "Put this machine on it", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
+      button(busy.has(self) ? "Joining…" : "Put it on the network", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
 }
 
 /** Who was put out or is ignored, out of the way, and how to take that back. */
@@ -1063,7 +1026,7 @@ function deletePart(n) {
 
 function networkView(id) {
   const n = hosted.find(x => x.id === id), m = members.get(id);
-  const back = h("p", {}, h("a", { href: "#hosted" }, CONSOLE ? "All networks" : "All networks you run"));
+  const back = h("p", {}, h("a", { href: "#hosted" }, "All networks"));
   if (!n) return [back, h("div", { class: "blank" }, h("h1", { id: "title", tabindex: "-1" }, "This network is not here"), h("p", {}, `${HERE} does not run a network with this ID. It may have been deleted.`))];
   const list = m ? m.list : null, on = list ? list.filter(x => x.authorized && howIs(x).rank >= 2e15).length : 0, clash = sharing(n.subnet, id);
   const glance = (name, ...value) => h("div", { key: name }, h("dt", {}, name), h("dd", {}, value));
@@ -1094,7 +1057,7 @@ function peersView() {
   const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Peers"),
-      h("p", { class: "soft" }, `${CONSOLE ? "Machines the controller talks to." : "Machines this one talks to."} A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot read it.`)),
+      h("p", { class: "soft" }, "Machines the controller talks to. A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot read it.")),
     h("section", {}, h("h2", {}, "Machines"), others.length ? table("Machines", head, rows(others, false))
       : h("div", { class: "blank" }, h("p", {}, !full() ? "The controller talks to no other machine now." : networks.some(n => n.status === "OK") ? "Nobody else is on your networks yet. Send a network ID to another machine and join there." : "Other machines appear here once this one is on a network with them."),
         full() && !networks.length && h("a", { href: "#networks" }, "Join a network"))),
@@ -1137,12 +1100,12 @@ function machineView() {
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, HERE), online()),
     h("dl", { class: "facts" },
-      fact("Address", copied(status.address, `address of ${CONSOLE ? "the controller" : "this machine"}`), h("p", { class: "hint" }, CONSOLE ? "The ID of every network it runs starts with it." : "Whoever runs a network lets this machine in by it.")),
+      fact("Address", copied(status.address, "address of the controller"), h("p", { class: "hint" }, "The ID of every network it runs starts with it.")),
       fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use it as a heart: KEY@HOST:PORT.")),
       fact("Hearts", status.isHeart ? `${HERE} is a heart. ` : "", status.hearts ? `${status.heartsOnline} of ${status.hearts} answer` : status.isHeart ? "" : "None"),
       fact("Members reached", `${status.direct} directly, ${status.relayed} through a heart`),
-      fact("Port", `${status.port}, UDP. Other machines reach ${CONSOLE ? "it" : "this one"} better if the router forwards it.`),
-      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to ${CONSOLE ? "the controller" : "this machine"}.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
+      fact("Port", `${status.port}, UDP. Other machines reach it better if the router forwards it.`),
+      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to the controller.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
       status.tcpFallbackActive && fact("UDP", `Blocked here. ${HERE} reaches its hearts over TCP, which is slower.`),
       fact("Version", status.version)),
   ];
@@ -1262,7 +1225,7 @@ function loginView() {
       field("login", "login-user", "Name", { saved: session ? session.user : "", fill: "username", wide: true }),
       field("login", "login-password", "Password", { secret: true, fill: "current-password", wide: true }),
       left > 0 ? h("button", { key: "submit", type: "submit", "aria-disabled": "true" }, `Wait ${left < 100 ? plural(left, "second", "seconds") : plural(Math.ceil(left / 60), "minute", "minutes")}`) : submit("login", "Sign in", "Signing in…")),
-    h("p", { class: "hint" }, "An admin of this console can give you a name or a new password. On the machine itself, ", h("code", {}, "vein console user password NAME"), " does it."));
+    h("p", { class: "hint" }, "An admin of this console can give you a name or a new password. Where the container runs, ", h("code", {}, "docker compose exec console vein console user password NAME"), " does it."));
 }
 
 async function signOut() {
@@ -1362,33 +1325,20 @@ function accountView() {
 
 // ---- The page around them ----
 
-const WINDOWS = /Win/.test(navigator.platform);
-const COMMAND = WINDOWS ? "vein ui" : "sudo vein ui";
-
-function door() {
-  const strange = problem === "stranger" && token;
-  return h("div", { class: "door" }, strange ? h("p", { class: "brand" }, "Vein") : BRAND(), h("h1", { id: "title", tabindex: "-1" }, strange ? "This page has lost its access" : "Open this page from the command line"),
-    strange && h("p", { class: "notice bad", role: "alert" }, strangerSays || "The program that answers here does not know the token of this page. Either the node has a new token, or it stopped and another program took its port."),
-    h("p", {}, "Only somebody who may control this machine can use the page. Run this", WINDOWS && " in a prompt that you opened with “Run as administrator”", ", and it opens with access:"),
-    h("pre", {}, COMMAND),
-    form("token", () => { const t = typed("token-text").trim(); if (!t) { errors.set("token", { text: "Paste the token first." }); focusNext = "token-text"; draw(); return; } token = t; store.set(t); drafts.delete("token-text"); problem = ""; heard = false; provenAt = -Infinity; poll(); draw(); },
-      h("div", { class: "fields" }, field("token", "token-text", "Or paste the token", { secret: true, wide: true, hint: "It is in the file authtoken.secret in the node's directory." })), submit("token", "Continue", "Continue")));
-}
-
 const waitingNow = () => hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
 
 /** The views that this token and this user have, the first of them for the start. */
 function places() {
   const count = n => n > 0 && h("span", { class: "count" }, String(n)), waiting = waitingNow();
-  const run_ = { id: "hosted", label: hostedName(), count: waiting ? h("span", { class: "count new" }, `${waiting} waiting`) : count(hosted.length), view: () => shownNetwork() ? networkView(shownNetwork()) : hostedView() };
-  const joined = full() && { id: "networks", label: CONSOLE ? "Networks it is on" : "Networks", count: count(networks.length), view: networksView };
+  const run_ = { id: "hosted", label: "Networks", count: waiting ? h("span", { class: "count new" }, `${waiting} waiting`) : count(hosted.length), view: () => shownNetwork() ? networkView(shownNetwork()) : hostedView() };
+  const joined = full() && { id: "networks", label: "Networks it is on", count: count(networks.length), view: networksView };
   return [
-    ...CONSOLE ? [run_, joined] : [joined, run_],
+    run_, joined,
     { id: "peers", label: "Peers", count: count(peers.filter(p => p.online).length), view: peersView },
     full() && { id: "arteries", label: "Arteries", count: count(arteries.length), view: arteriesView },
     { id: "machine", label: HERE, view: machineView },
-    CONSOLE && mayChange() && { id: "users", label: "Users", view: usersView, alone: true },
-    CONSOLE && { id: "account", label: "Your account", view: accountView, alone: true },
+    mayChange() && { id: "users", label: "Users", view: usersView, alone: true },
+    { id: "account", label: "Your account", view: accountView, alone: true },
   ].filter(Boolean);
 }
 const viewName = () => location.hash.slice(1).split("/")[0];
@@ -1398,7 +1348,7 @@ function troubles() {
   // It may name the address where it looked for the node.
   const says = /does not answer/.test(lostSays) ? sentence(clean(lostSays)) : "The node does not answer.";
   if (problem === "lost" && lostSays && !/does not answer/.test(lostSays)) return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "Nothing comes from the node. "), sentence(clean(lostSays))));
-  if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, says, " "), status ? "What you see is from before. " : "", CONSOLE ? "On the controller, start it with " : "Start it with ", h("code", {}, !CONSOLE && WINDOWS ? "vein service start" : "sudo vein service start"), CONSOLE ? [". If it runs already, ", h("code", {}, "node"), " in console.conf has to name its address and port"] : "", ". The page goes on by itself when it is back."));
+  if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, says, " "), status ? "What you see is from before. " : "", "Where the container runs, ", h("code", {}, "docker compose logs node"), " says why. If the node is not in the container, start it with ", h("code", {}, "sudo vein service start"), ", and ", h("code", {}, "node"), " in console.conf has to name its address and port. The page goes on by itself when it is back."));
   return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }
 
@@ -1411,23 +1361,22 @@ const demotion = () => demoted && h("div", { key: "demoted", class: "notice", ro
 function frame() {
   const all = places(), at = all.find(p => p.id === viewName()) || all[0];
   // Without a draft there is nothing to ask about.
-  const [out, outAsks] = !CONSOLE ? [] : losing() ? careful("sign-out", "Sign out", ["You have typed something that is not saved. It is gone when you sign out: ", [...new Set([...unsaved().map(fullLabel), ...(demoted || []).map(d => d.what)])].join("; "), "."], "Sign out anyway", "Signing out…", signOut, undefined, { class: "small" }) : [button("Sign out", signOut, { id: "sign-out", class: "small" })];
+  const [out, outAsks] = losing() ? careful("sign-out", "Sign out", ["You have typed something that is not saved. It is gone when you sign out: ", [...new Set([...unsaved().map(fullLabel), ...(demoted || []).map(d => d.what)])].join("; "), "."], "Sign out anyway", "Signing out…", signOut, undefined, { class: "small" }) : [button("Sign out", signOut, { id: "sign-out", class: "small" })];
   return h("div", { class: "frame" },
     h("header", { class: "side" }, h("div", {},
       h("div", { class: "me" }, BRAND(), status ? online() : state("off", "No answer yet"),
-        status && h("span", { class: "own" }, h("span", { class: "unseen" }, `Address of ${CONSOLE ? "the controller" : "this machine"} `), h("code", { class: "soft" }, status.address))),
+        status && h("span", { class: "own" }, h("span", { class: "unseen" }, `Address of the controller `), h("code", { class: "soft" }, status.address))),
       h("nav", { "aria-label": "Parts of this page" }, h("ul", {}, all.map(p => h("li", { key: p.id }, h("a", { href: `#${p.id}`, "aria-current": p === at ? "page" : undefined }, p.label, p.count))))),
-      CONSOLE && h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), out), outAsks)),
+      h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), out), outAsks)),
     h("main", { id: "content", tabindex: "-1" }, troubles(), demotion(),
       status || at.alone ? at.view() : [h("h1", { id: "title", tabindex: "-1" }, at.label), h("p", { class: "soft" }, problem ? "There is nothing to show until it answers." : "Asking the node…")]));
 }
 
 function page() {
-  if (!CONSOLE && (!token || problem === "stranger")) return door();
-  if (CONSOLE && problem === "login") return loginView();
-  if (CONSOLE ? session : status) return frame();
+  if (problem === "login") return loginView();
+  if (session) return frame();
   return h("div", { class: "door" }, BRAND(),
-    h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : CONSOLE ? "Asking the console…" : "Asking the node…"));
+    h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : "Asking the console…"));
 }
 
 const stay = e => e.preventDefault();
@@ -1442,7 +1391,7 @@ function draw() {
   if (stripe) stripe.style.top = `${8 + 22 * (stripe.dataset.line - 1)}px`;
   // A row that moved has lost the focus.
   if (had && had !== document.body && had.isConnected && document.activeElement !== had) had.focus({ preventScroll: true });
-  const waiting = waitingNow(), inside = CONSOLE ? session && problem !== "login" : token;
+  const waiting = waitingNow(), inside = session && problem !== "login";
   document.title = waiting && inside ? `(${waiting}) Vein` : "Vein";
   if (focusNext) {
     const target = document.getElementById(focusNext);
@@ -1494,7 +1443,6 @@ addEventListener("click", e => {
 }, true);
 
 addEventListener("hashchange", () => {
-  if (!CONSOLE && location.hash.startsWith("#token=")) { takeToken(); problem = ""; status = null; provenAt = -Infinity; }
   asking = ""; made.clear(); focusNext = "title"; note.textContent = "";
   // Who goes by a link leaves the field first, which saves it. The Back button does not.
   const left = [...cells].filter(id => drafts.has(id) && document.getElementById(id));

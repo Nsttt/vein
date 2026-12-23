@@ -9,8 +9,6 @@ test "a proof is an HMAC over the port and the nonce, and there is one for each 
     let three = Tokens { full: "right", controller: "less", user: "least" }
     let all = proof_text(three, 9797, .Some(FRESH))?
     for token in ["right", "less", "least"] { assert check_proof(all, token, 9797, FRESH) == .Yes }
-    // Not what the page gets for the same words.
-    assert page_proof("right", 9797, FRESH) != api_proof("right", 9797, FRESH) && !text.contains(page_proof("right", 9797, FRESH))
     // A token that is not there proves nothing.
     assert proof_text(Tokens { full: "right", controller: "" }, 9797, .Some(FRESH))?.contains("\"proofs\":[\"\",")
 }
@@ -48,16 +46,16 @@ test "who asks for a proof needs no token, and still may not be a web page" {
     let tokens = Tokens { full: "right", controller: "less" }
     let h = read_head("GET /proof HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Nonce: $FRESH\r\n\r\n")?
     assert asks_proof(h) && h.nonce == .Some(FRESH)
-    admit_proof(h, false, 9797)?
-    admit_proof(h, true, 9797)?
+    admit_proof(h, false)?
+    admit_proof(h, true)?
     h.host = .Some("evil.example")
-    assert (try admit_proof(h, false, 9797)).is_err() && (try admit_proof(h, true, 9797)).is_ok()
+    assert (try admit_proof(h, false)).is_err() && (try admit_proof(h, true)).is_ok()
     h.host = .Some("localhost")
     h.origin = .Some("http://evil.example")
-    for remote in [true, false] { assert (try admit_proof(h, remote, 9797)) is .Err(r) && r.status == 403 }
+    for remote in [true, false] { assert (try admit_proof(h, remote)) is .Err(r) && r.status == 403 }
     h.origin = .None
     h.body_len = 1
-    for remote in [true, false] { assert (try admit_proof(h, remote, 9797)) is .Err(r) && r.status == 400 }
+    for remote in [true, false] { assert (try admit_proof(h, remote)) is .Err(r) && r.status == 400 }
     for line in ["POST /proof", "GET /proof/", "GET /proof?x", "GET /status"] { assert !asks_proof(read_head("$line HTTP/1.1\r\nHost: localhost\r\n\r\n")?) }
-    assert (try admit(read_head("POST /proof HTTP/1.1\r\nHost: localhost\r\n\r\n")?, tokens, 1)) is .Err(r) && r.status == 401
+    assert (try admit(read_head("POST /proof HTTP/1.1\r\nHost: localhost\r\n\r\n")?, tokens)) is .Err(r) && r.status == 401
 }

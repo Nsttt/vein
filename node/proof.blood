@@ -27,7 +27,7 @@ pub enum Proven {
     No
 }
 
-/// Shows that we know `token`. It starts with other words than [[page_proof]], so neither can stand in for the other.
+/// Shows that we know `token`.
 priv fn api_proof(token: str, port: u16, nonce: str) -> str {
     if token.is_empty() { "" } else { std.enc.hex_str(std.crypto.hmac_sha256(token, "vein api v1 $port $nonce")) }
 }

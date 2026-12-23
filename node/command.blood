@@ -41,7 +41,6 @@ priv fn form_of(name: str) -> Option<Form> {
     let (least, most, json, usage): (u64, u64, bool, str) = match name {
         "up" => (1, 1, false, "up [--heart KEY@HOST:PORT]... [--port N] [--serve-heart]")
         "id" => (1, 1, true, "id")
-        "ui" => (1, 2, false, "ui [link]")
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
@@ -72,7 +71,6 @@ priv fn form_of(name: str) -> Option<Form> {
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "console" => (1, 1, false, "console [--console-dir DIR]")
-        "console install" | "console uninstall" => (2, 2, false, name.clone())
         "console user" => (3, 3, false, "console user add|password|remove|list")
         "console user add" => (4, 5, false, "console user add NAME [viewer]")
         "console user password" => (4, 4, false, "console user password NAME")
@@ -95,7 +93,6 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let name = name_of(words)
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
-        "ui" => words.len() == 2 && words[1] != "link"
         "console user add" => words.len() == 5 && words[4] != "viewer"
         "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
@@ -236,7 +233,6 @@ priv fn read_view<T: std.Json>(text: str) -> T fails { CommandError } {
 pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
     try {
         match name_of(words) {
-            "ui" => run_ui(dir, words.len() == 2)?
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
             "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
@@ -280,16 +276,6 @@ priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails 
     let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?
     if !here.any({ a => a.id == i.artery.text() && !a.waiting }) { let _ = fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))? }
     i.net
-}
-
-/// Opens the control page of the running node, or only answers where it is.
-priv fn run_ui(dir: str, only_link: bool) -> str needs { Native } fails { CommandError } {
-    let door = find_node(dir) catch { e => fail CommandError { message: e.message } }
-    let port = door.port
-    let link = page_link(port, door.token)
-    if only_link { return "$link\n" }
-    open_browser(link) catch { e => fail CommandError { message: "${e.message}: open this yourself, and show it to nobody:\n$link" } }
-    "opened http://127.0.0.1:$port/ in the browser\n"
 }
 
 priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError, BadText } {

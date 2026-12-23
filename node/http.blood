@@ -151,13 +151,11 @@ pub fn is_local_host(host: str) -> bool {
     name == "127.0.0.1" || same_name(bytes, "localhost")
 }
 
-/// Lets in programs on this machine and our own page, and no web page of somebody else.
-pub fn admit_local(h: RequestHead, port: u16) fails { Refusal } {
+/// Lets in programs on this machine, and no web page.
+pub fn admit_local(h: RequestHead) fails { Refusal } {
     let local = if h.host is .Some(host) { is_local_host(host) } else { false }
     if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }
-    if h.origin is .Some(o) && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {
-        fail refusal(403, "web pages of other origins may not use this")
-    }
+    admit_far(h)?
 }
 
 /// What a token is good for.
@@ -179,8 +177,8 @@ pub struct Tokens {
 }
 
 /// Decides who may ask the node anything: whoever [[admit_local]] lets in and can read a token.
-pub fn admit(h: RequestHead, tokens: Tokens, port: u16) -> Access fails { Refusal } {
-    admit_local(h, port)?
+pub fn admit(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
+    admit_local(h)?
     access_of(h, tokens)?
 }
 
@@ -198,8 +196,8 @@ priv fn admit_far(h: RequestHead) fails { Refusal } {
 
 /// Decides who may ask for a proof: the same programs as above, but without a token. `remote` says that the request came
 /// in through the listener for other machines.
-pub fn admit_proof(h: RequestHead, remote: bool, port: u16) fails { Refusal } {
-    if remote { admit_far(h)? } else { admit_local(h, port)? }
+pub fn admit_proof(h: RequestHead, remote: bool) fails { Refusal } {
+    if remote { admit_far(h)? } else { admit_local(h)? }
     if h.body_len > 0 { fail refusal(400, "this takes no body") }
 }
 
