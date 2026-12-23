@@ -1,0 +1,89 @@
+namespace veind
+
+priv fn head_of(text: str) -> RequestHead fails { Refusal } { read_head(text)? }
+
+priv fn status_of(text: str) -> u16 {
+    try { let _ = read_head(text)?; 200 } catch { r => r.status }
+}
+
+test "read_head takes what curl sends" {
+    let h = head_of("POST /network/abc HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nUser-Agent: curl/8.7.1\r\nAccept: */*\r\nx-vein-AUTH:  secret \r\nContent-Length: 12\r\n\r\n")?
+    assert h.method == "POST" && h.path == "/network/abc" && h.body_len == 12
+    assert h.host == .Some("127.0.0.1:9797") && h.token == .Some("secret") && h.origin is .None
+    assert head_of("GET / HTTP/1.1\r\n\r\n")?.host is .None
+}
+
+test "read_head refuses what is unusual" {
+    for bad in ["\r\n\r\n", "GET\r\n\r\n", "GET /\r\n\r\n", "get / HTTP/1.1\r\n\r\n", "GET  / HTTP/1.1\r\n\r\n",
+        "GET http://x/ HTTP/1.1\r\n\r\n", "GET /\t HTTP/1.1\r\n\r\n", "GET /é HTTP/1.1\r\n\r\n",
+        "GET / HTTP/1.1\r\n folded: x\r\n\r\n", "GET / HTTP/1.1\r\nHost : x\r\n\r\n", "GET / HTTP/1.1\r\n: x\r\n\r\n", "GET / HTTP/1.1\r\nnothing\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: a\nX: b\r\n\r\n", "GET / HTTP/1.1\r\nHost: a\rb\r\n\r\n", "GET / HTTP/1.1\r\nX: a\x00\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: a\r\nhost: b\r\n\r\n", "GET / HTTP/1.1\r\nOrigin: a\r\nOrigin: a\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length: +1\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 1, 1\r\n\r\n", "GET / HTTP/1.1\r\nContent-Length:\r\n\r\n",
+        "GET / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n"] {
+        assert status_of(bad) == 400
+    }
+    for other in ["HTTP/1.0", "HTTP/2.0", "HTTP/1.1 ", "b HTTP/1.1"] { assert status_of("GET / $other\r\n\r\n") == 505 }
+    assert status_of("GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n") == 411
+    assert status_of("GET / HTTP/1.1\r\nContent-Length: 262144\r\n\r\n") == 200
+    assert status_of("GET / HTTP/1.1\r\nContent-Length: 262145\r\n\r\n") == 413
+    assert (try read_head([0xff, 0xfe, 0, 1])).is_err() && (try read_head([])).is_err()
+}
+
+test "no cut or changed byte of a head traps" {
+    let good: Vec<u8> = std.bytes.of_str("POST /network/a HTTP/1.1\r\nHost: localhost\r\nX-Vein-Auth: t\r\nContent-Length: 2\r\n\r\n")
+    for cut in 0..good.len() { let _ = try read_head(good.view_of()[..cut]); let _ = head_end(good.view_of()[..cut], 0) }
+    for i in 0..good.len() {
+        for b in [0u8, '\r', '\n', ' ', ':', 127, 255] {
+            let bent = good.clone()
+            bent[i] = b
+            let _ = try read_head(bent)
+        }
+    }
+    assert head_end(good, 0) == .Some(good.len()) && head_end(good, good.len() - 4) == .Some(good.len())
+    assert head_end(good, good.len()) is .None && head_end([], 0) is .None && head_end([], 9) is .None
+}
+
+test "is_local_host knows this machine's two names" {
+    for good in ["127.0.0.1", "127.0.0.1:9797", "localhost", "LocalHost:1"] { assert is_local_host(good) }
+    for bad in ["", ":", "127.0.0.1:", "127.0.0.1:x", "127.0.0.1:1:2", "127.0.0.2", "evil.example", "localhost.evil.example", "evil.example:9797",
+        "127.0.0.1.evil.example", "[::1]:9797", "localhost ", "127.0.0.1@evil"] { assert !is_local_host(bad) }
+}
+
+priv fn verdict(host: str, origin: str, token: str) -> u16 {
+    let h = RequestHead { method: "GET", path: "/status", host: .Some(host.clone()), origin: .None, token: .None, head_len: 0, body_len: 0 }
+    if !origin.is_empty() { h.origin = .Some(origin.clone()) }
+    if !token.is_empty() { h.token = .Some(token.clone()) }
+    try { admit(h, "right", 9797)?; 200 } catch { r => r.status }
+}
+
+test "admit wants the token, a local Host and no foreign Origin" {
+    assert verdict("127.0.0.1:9797", "", "right") == 200
+    assert verdict("localhost", "http://localhost:9797", "right") == 200
+    assert verdict("127.0.0.1", "http://127.0.0.1:9797", "right") == 200
+    for bad in ["", "wrong", "righ", "rightt", "Right"] { assert verdict("127.0.0.1", "", bad) == 401 }
+    assert verdict("evil.example", "", "right") == 403
+    for bad in ["null", "http://localhost:3000", "https://localhost:9797", "http://127.0.0.1", "http://evil.example"] {
+        assert verdict("127.0.0.1", bad, "right") == 403
+    }
+    let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some(""), head_len: 0, body_len: 0 }
+    // A node without a token serves nobody.
+    assert (try admit(h, "", 9797)).is_err()
+    h.host = .None
+    h.token = .Some("right")
+    assert (try admit(h, "right", 9797)).is_err()
+}
+
+test "an answer reads back, and half of one does not" {
+    let out = std.bytes.Bytes.new()
+    put_answer(mut out, 404, "{\"error\":\"é\"}")
+    assert out.to_str()? == "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 14\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{\"error\":\"é\"}"
+    let read = read_answer(out)
+    assert read is .Some(r) && r.0 == 404 && r.1 == "{\"error\":\"é\"}"
+    for cut in 0..out.len() { assert read_answer(out.view_range(0, cut)) is .None }
+    let request = request_text("POST", "/moon/x", 7, "tok", "{}")
+    let h = read_head(request[..request.len() - 2])?
+    admit(h, "tok", 7)?
+    assert h.method == "POST" && h.path == "/moon/x" && h.body_len == 2
+}

@@ -427,7 +427,7 @@ priv fn next_frame(mut t: MacTap, mut buf: [u8]) -> Option<u64> {
         // `struct bpf_hdr`: 8 bytes of time, then how much was captured, how much there was, and where it starts.
         let caught = u32_at(t.inbox, t.at + 8).to_u64()
         let whole = u32_at(t.inbox, t.at + 12).to_u64()
-        let start = t.at + u16_at(t.inbox, t.at + 16).to_u64()
+        let start = t.at + mac_u16_at(t.inbox, t.at + 16).to_u64()
         t.at = (start + caught + 3) / 4 * 4
         if start + caught > t.filled { break }
         if caught < whole || caught == 0 { continue }
@@ -516,7 +516,7 @@ pub fn MacTap.configure(mut t: MacTap, c: LinkConfig) needs { std.sys.Process, s
     need("set MTU ${c.mtu} on $name", set_mtu(name, c.mtu.to_i32()))?
     need("bring $name up", bring_up(name))?
     need("start IPv6 on $name", start_ipv6(name))?
-    set_addresses(name, t.link, c)?
+    mac_set_addresses(name, t.link, c)?
     let first: Option<TapError> = .None
     let routed = try set_routes(mut t, c)
     if routed is .Err(e) { first = .Some(e) }
@@ -534,7 +534,7 @@ pub fn MacTap.configure(mut t: MacTap, c: LinkConfig) needs { std.sys.Process, s
 }
 
 /// Adds the missing addresses, and removes those that `c` does not name.
-priv fn set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
+priv fn mac_set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
     let wanted: Vec<MacAddress> = [MacAddress { link, ip: c.v6, prefix: 48 }]
     if c.v4 is .Some(a) { wanted.push(MacAddress { link, ip: mapped_bits(a.0), prefix: 96 + std.num.min(a.1, 32) }) }
     let have = read_links(kernel_table(3)).addresses

@@ -453,13 +453,20 @@ module, with tests beside it in `*_tests.blood`.
 ### The rest of node/, `namespace veind`
 
 - `main.blood` reads the command line. The exit status is 0 for done, 1 for failed and 2 for wrong usage.
-- `command.blood` runs the commands. It checks the words of a request again, since any process of the same user can
-  write to the control socket. A change to a hosted network is saved before members hear of it, and taken back if it
-  cannot be saved.
+- `command.blood` checks and runs the commands, and writes tables for people. `client.blood` asks the running node. It
+  sends the token only while a node holds the lock on `DIR/port`, so that a program which takes the port of a dead
+  node learns nothing.
+- `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
+  `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is
+  saved before members hear of it, and taken back if it cannot be saved.
+- `worlds.blood` keeps the planet, moons and orbits on disk. `moon_file.blood` makes and signs a moon. `settings.blood`
+  keeps what each network may do to this machine, and decides from that what its interface gets. It counts the /24
+  around each of the machine's own IPv4 addresses as its LAN, because no call tells the real size on every system.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client or a DNS
-  server. (It does wait for `ip`, and for the disk when a network changes.) The control socket takes one line of JSON, `{"words":[...],"json":bool}`, and answers
-  `{"code":N,"text":"..."}`. It serves root and the user that runs the node.
-- `roots.blood` looks up roots by name, in a second copy of the program because the system resolver blocks. A name
+  server. (It does wait for `ip`, and for the disk when a network changes.) The local API is in PARITY.md section 3. It
+  has room for 32 clients. When that is full, the one that has kept the node waiting longest without showing the token
+  makes room. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
+- `roots.blood` looks up roots, and seeds of moons, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a root that does not answer, is looked up again every 10 seconds.
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is

@@ -1,0 +1,196 @@
+/// The part of HTTP/1.1 that the local API speaks: one request, one answer, and the connection closes.
+///
+/// Anything unusual is refused and not guessed at, because any program on this machine can connect. Bodies come with
+/// a Content-Length, names appear once, and lines end in CRLF.
+namespace veind
+
+/// Longest request line and headers together, with the empty line.
+pub const HEAD_MAX: u64 = 8192
+/// Longest body. A full set of rules is far below this.
+pub const BODY_MAX: u64 = 262_144
+
+/// What a request says before its body.
+pub struct RequestHead {
+    pub method: str
+    pub path: str
+    pub host: Option<str>
+    pub origin: Option<str>
+    pub token: Option<str>
+    /// Bytes up to and with the empty line, and bytes of body after them.
+    pub head_len: u64
+    pub body_len: u64
+}
+
+/// Why a request gets no further.
+pub struct Refusal {
+    pub status: u16
+    pub message: str
+}
+
+priv fn refusal(status: u16, message: str) -> Refusal { Refusal { status, message: message.clone() } }
+
+/// Where the head in `bytes` ends, with the empty line, looking from `from` on. A caller that looked before can
+/// start three bytes before the end it saw then.
+pub fn head_end(bytes: [u8], from: u64) -> Option<u64> {
+    let i = from
+    while i + 4 <= bytes.len() {
+        if bytes[i] == '\r' && bytes[i + 1] == '\n' && bytes[i + 2] == '\r' && bytes[i + 3] == '\n' { return .Some(i + 4) }
+        i += 1
+    }
+    .None
+}
+
+/// Whether `c` may be in a header name.
+priv fn is_name_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+}
+
+priv fn small_letter(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+/// Whether `a` is the lower-case ASCII text `b`, in any case.
+priv fn same_name(a: [u8], b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if small_letter(a[i]) != b.byte(i) { return false } }
+    true
+}
+
+/// Puts a header we use into `slot`. A second one of the same name could mean something else to someone else.
+priv fn put_once(mut slot: Option<str>, value: [u8]) fails { Refusal } {
+    if slot is .Some(_) { fail refusal(400, "a header appears twice") }
+    slot = .Some(std.bytes.to_str(value) catch { _ => fail refusal(400, "a header is not text") })
+}
+
+/// Reads a whole head, as [[head_end]] found it.
+pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
+    let out = RequestHead { method: "", path: "", host: .None, origin: .None, token: .None, head_len: head.len(), body_len: 0 }
+    let length: Option<str> = .None
+    let start: u64 = 0
+    let first = true
+    // The last four bytes end the last line and are the empty one.
+    while start + 2 < head.len() {
+        let end = start
+        while end < head.len() && head[end] != '\r' { end += 1 }
+        if end + 1 >= head.len() || head[end + 1] != '\n' { fail refusal(400, "a line does not end in CRLF") }
+        let line = head[start..end]
+        for c in line { if (c < 32 && c != '\t') || c == 127 { fail refusal(400, "a control character in the head") } }
+        start = end + 2
+        if first {
+            first = false
+            let (method, path) = read_first_line(line)?
+            out.method = move method
+            out.path = move path
+            continue
+        }
+        let colon: u64 = 0
+        while colon < line.len() && is_name_byte(line[colon]) { colon += 1 }
+        if colon == 0 || colon == line.len() || line[colon] != ':' { fail refusal(400, "a header has no proper name") }
+        let name = line[..colon]
+        let from = colon + 1
+        let to = line.len()
+        while from < to && (line[from] == ' ' || line[from] == '\t') { from += 1 }
+        while to > from && (line[to - 1] == ' ' || line[to - 1] == '\t') { to -= 1 }
+        let value = line[from..to]
+        if same_name(name, "host") { put_once(mut out.host, value)? }
+        if same_name(name, "origin") { put_once(mut out.origin, value)? }
+        if same_name(name, "x-vein-auth") { put_once(mut out.token, value)? }
+        if same_name(name, "content-length") { put_once(mut length, value)? }
+        if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }
+    }
+    if first { fail refusal(400, "not an HTTP request") }
+    if length is .Some(text) {
+        let digits = !text.is_empty() && text.len() <= 9
+        for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { digits = false } }
+        if !digits { fail refusal(400, "Content-Length is not a number") }
+        out.body_len = std.num.parse_u64(text) ?? 0
+        if out.body_len > BODY_MAX { fail refusal(413, "the body is too long") }
+    }
+    out
+}
+
+priv fn read_first_line(line: [u8]) -> (str, str) fails { Refusal } {
+    let bad = refusal(400, "not an HTTP request")
+    let a: u64 = 0
+    while a < line.len() && line[a] >= 'A' && line[a] <= 'Z' { a += 1 }
+    if a == 0 || a == line.len() || line[a] != ' ' { fail move bad }
+    let b = a + 1
+    while b < line.len() && line[b] > 32 && line[b] < 127 { b += 1 }
+    if b == a + 1 || b == line.len() || line[b] != ' ' || line[a + 1] != '/' { fail move bad }
+    if !line[b + 1..].eq(b"HTTP/1.1") { fail refusal(505, "use HTTP/1.1") }
+    let method = std.bytes.to_str(line[..a]) catch { _ => fail move bad }
+    let path = std.bytes.to_str(line[a + 1..b]) catch { _ => fail move bad }
+    (method, path)
+}
+
+/// Whether a Host header names this machine from the inside. A page of another site that makes its name point here
+/// still sends that name.
+pub fn is_local_host(host: str) -> bool {
+    let colon = host.find(":") ?? host.len()
+    if colon < host.len() {
+        if colon + 1 == host.len() { return false }
+        for i in colon + 1..host.len() { if host.byte(i) < '0' || host.byte(i) > '9' { return false } }
+    }
+    let name: view str = host[0..colon]
+    let bytes: [u8] = name
+    name == "127.0.0.1" || same_name(bytes, "localhost")
+}
+
+/// Decides who may ask at all: programs on this machine that can read the token, and no web page of somebody else.
+pub fn admit(h: RequestHead, token: str, port: u16) fails { Refusal } {
+    let local = if h.host is .Some(host) { is_local_host(host) } else { false }
+    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }
+    if h.origin is .Some(o) && o != "http://127.0.0.1:$port" && o != "http://localhost:$port" {
+        fail refusal(403, "web pages of other origins may not use this")
+    }
+    let good = if h.token is .Some(t) { !token.is_empty() && std.crypto.ct_eq(t, token) } else { false }
+    if !good { fail refusal(401, "send the token from authtoken.secret in the X-Vein-Auth header") }
+}
+
+priv fn reason(status: u16) -> str {
+    match status {
+        200 => "OK"
+        400 => "Bad Request"
+        401 => "Unauthorized"
+        403 => "Forbidden"
+        404 => "Not Found"
+        405 => "Method Not Allowed"
+        409 => "Conflict"
+        411 => "Length Required"
+        413 => "Content Too Large"
+        431 => "Request Header Fields Too Large"
+        500 => "Internal Server Error"
+        503 => "Service Unavailable"
+        505 => "HTTP Version Not Supported"
+        _ => "Other"
+    }
+}
+
+/// Appends a whole answer with a JSON body.
+pub fn put_answer(mut out: std.bytes.Bytes, status: u16, body: str) {
+    out.push_str("HTTP/1.1 $status ${reason(status)}\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n")
+    out.push_str("Cache-Control: no-store\r\nConnection: close\r\n\r\n")
+    out.push_str(body)
+}
+
+/// Writes a whole request. The caller vouches for `method`, `path` and `token`: they go in as they are.
+pub fn request_text(method: str, path: str, port: u16, token: str, body: str) -> str {
+    "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Auth: $token\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+}
+
+/// The status and body of a whole answer, or `.None` when some of it is missing.
+pub fn read_answer(bytes: [u8]) -> Option<(u16, str)> {
+    let end = head_end(bytes, 0)?
+    if end < 16 || !bytes[..9].eq(b"HTTP/1.1 ") { return .None }
+    let status: u16 = 0
+    for i in 9..12u64 {
+        if bytes[i] < '0' || bytes[i] > '9' { return .None }
+        status = status * 10 + (bytes[i] - '0').to_u16()
+    }
+    let head = (try std.bytes.to_str(bytes[..end])).ok()?
+    let want: Option<u64> = .None
+    for line in head.lines() {
+        if line.starts_with("Content-Length: ") { want = (try std.num.parse_u64(line[16..].trim())).ok() }
+    }
+    if want != .Some(bytes.len() - end) { return .None }
+    let body = (try std.bytes.to_str(bytes[end..])).ok()?
+    .Some((status, body))
+}

@@ -1,124 +1,35 @@
 namespace veind
 
-priv const NOW: vein.Now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
-
-priv struct Bench {
-    n: vein.Node
-    d: Desk
-    out: vein.Outbox
-}
-
-priv fn bench(dir: str) -> Bench {
-    Bench { n: node(1), d: Desk.new(dir, [], 0), out: vein.Outbox.new() }
-}
-
-priv fn say(mut b: Bench, line: str) -> Answer needs { std.sys.Fs, std.os.Libc } {
-    let words: Vec<str> = []
-    let json = false
-    for w in line.split(" ") { if w == "--json" { json = true } else { words.push(w.clone()) } }
-    execute(words, json, mut b.d, mut b.n, NOW, mut b.out)
-}
-
 test "check_words knows every command, its length and its choices" {
-    for good in ["up", "id", "status", "peers", "networks", "join N", "leave N", "net new N S", "net new N S open", "net list",
-        "net members N", "net allow N M", "net allow N M I", "net deny N M", "net name N M X", "net bridge N M on",
-        "net bridge N M off", "net rules N", "net rules N TEXT"] {
+    for good in ["up", "id", "status", "info", "peers", "listpeers", "networks", "listnetworks", "moons", "listmoons", "join N", "leave N",
+        "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "orbit I", "orbit I S", "deorbit I", "moon init", "moon init a:1 b:2",
+        "moon sign moon.json", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net deny N M",
+        "net name N M X", "net bridge N M on", "net bridge N M off", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
+        "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status"] {
         assert (try check_words(good.split(" "), false)).is_ok()
     }
-    for bad in ["", "frob", "up now", "status x", "join", "join a b", "net", "net frob", "net new N", "net new N S opne",
-        "net list x", "net members", "net allow N", "net deny N M x", "net name N M", "net bridge N M", "net bridge N M yes",
-        "net rules", "net rules N a b", "resolve x", "help"] {
+    for bad in ["", "frob", "up now", "status x", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
+        "get N", "get N name", "orbit", "orbit a b c", "deorbit", "moon", "moon frob", "moon sign", "moon sign a b", "net", "net frob", "net new N", "net new N S opne",
+        "net list x", "net members", "net allow N", "net deny N M x", "net name N M", "net bridge N M", "net bridge N M yes", "net rules", "net rules N a b",
+        "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N", "net dns N D",
+        "net dns N D 1 2 3 4 5", "service", "service frob", "service install x", "resolve x", "help"] {
         assert (try check_words(bad.split(" "), false)).is_err()
     }
     assert (try check_words([], false)).is_err()
-    for has in ["id", "status", "peers", "networks", "net list", "net members N"] { assert (try check_words(has.split(" "), true)).is_ok() }
-    for lacks in ["up", "join N", "net rules N"] { assert (try check_words(lacks.split(" "), true)).is_err() }
-}
-
-test "shown takes terminal codes out of names" {
-    assert shown("lab é 日本") == "lab é 日本"
-    assert shown("a\x1b[31mb\nc\x7f") == "a?[31mb?c?"
-    assert shown("${std.text.from_utf8([0xe2, 0x80, 0xae]) ?? ""}x") == "?x"
-    let long: str = ""
-    for _i in 0..81u64 { long.push("x") }
-    assert shown(long).len() == 83 && shown(long).ends_with("xx...")
+    for has in ["id", "status", "peers", "networks", "moons", "listpeers", "net list", "net members N"] { assert (try check_words(has.split(" "), true)).is_ok() }
+    for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS"] { assert (try check_words(lacks.split(" "), true)).is_err() }
 }
 
 test "table lines up names that are not ASCII" {
     assert table(["A", "B"], [["é", "1"], ["abc", "2"]]) == "A    B\né    1\nabc  2\n"
 }
 
-test "endpoint_text writes both kinds of address" {
-    assert endpoint_text(vein.Endpoint.v4(192, 0, 2, 7, 9797)) == "192.0.2.7:9797"
-    assert endpoint_text(vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 80 }) == "[2001:db8::1]:80"
-}
-
-test "joining picks the lowest free interface, and leaving frees it" {
-    provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("vein")?
-        defer std.test.TempDir.close_quiet(move t)
-        let b = bench(t.path())
-        let ids = [vein.NetId { controller: identity(9).public.addr(), number: i.to_u16() }.text() for i in 1..=3]
-        assert say(mut b, "join ${ids[0]}").text == "joined ${ids[0]} on vein0\n"
-        assert say(mut b, "join ${ids[1]}").text == "joined ${ids[1]} on vein1\n"
-        assert say(mut b, "join ${ids[1]}").code == 1
-        assert say(mut b, "leave ${ids[0]}").code == 0
-        assert b.out.events.contains(vein.Event.NetworkDown(vein.NetId.parse(ids[0])?))
-        assert say(mut b, "leave ${ids[0]}").code == 1
-        assert say(mut b, "join ${ids[2]}").text == "joined ${ids[2]} on vein0\n"
-        let again = node(1)
-        let links = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert links.len() == 2 && links[link_at(links, vein.NetId.parse(ids[1])?) ?? 9].name == "vein1"
-        b.d.links[0].problem = "it was deleted"
-        assert say(mut b, "networks").text.contains("no interface: it was deleted")
-        assert say(mut b, "networks --json").text.contains("\"error\":\"it was deleted\"")
-    }
-}
-
-test "a change that cannot be saved is taken back" {
-    provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("vein")?
-        defer std.test.TempDir.close_quiet(move t)
-        let b = bench(t.path())
-        let id = say(mut b, "net new lab 10.77.0.0/24").text.trim()
-        assert say(mut b, "net rules lab drop").text == "ok\n"
-        let revision = b.n.hosted[0].revision
-        // A file where a directory must be makes every save fail, for root too.
-        b.d.dir = t.join("blocked")?
-        std.sys.write_text(b.d.dir, "")?
-        b.out.clear()
-        assert say(mut b, "net rules lab accept").code == 1
-        assert say(mut b, "net new more 10.78.0.0/24").code == 1
-        assert say(mut b, "join $id").code == 1
-        assert b.n.hosted.len() == 1 && b.n.hosted[0].revision == revision && b.d.links.is_empty()
-        assert say(mut b, "net rules lab").text == "drop\n"
-        assert b.out.events.is_empty() && b.out.datagrams.is_empty()
-    }
-}
-
-test "net commands say what is wrong" {
-    provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("vein")?
-        defer std.test.TempDir.close_quiet(move t)
-        let b = bench(t.path())
-        for bad in ["10.0.0.0", "10.0.0.0/", "10.0.0.0/7", "10.0.0.0/31", "10.0.0.0/x", "10.0.0/24", "::1/24", "0.1.2.3/8",
-            "127.0.0.0/8", "224.0.0.0/8", "255.0.0.0/8", "/24", ""] {
-            assert say(mut b, "net new lab $bad").code == 1
-        }
-        assert b.n.hosted.is_empty()
-        assert say(mut b, "net new lab 10.77.0.9/24").code == 0
-        assert say(mut b, "net new lab 10.78.0.0/24 open").code == 0
-        assert say(mut b, "net list").text.contains("10.77.0.0/24")
-        assert say(mut b, "net rules lab").text == "vein: more than one network is called \"lab\": use its id\n"
-        let id = b.n.hosted[0].id
-        let who = identity(2).public
-        assert say(mut b, "net allow $id ${who.addr()}").text == "vein: no such member: it has to ask to join first\n"
-        assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
-        for bad in ["10.78.0.1", "10.77.0.0", "10.77.0.255", "0.0.0.0", "x"] { assert say(mut b, "net allow $id ${who.addr()} $bad").code == 1 }
-        assert say(mut b, "net allow $id ${who.addr()} 10.77.0.7").text == "ok\n"
-        assert say(mut b, "net name $id ${who.addr()} bob").code == 0 && say(mut b, "net bridge $id ${who.addr()} on").code == 0
-        assert say(mut b, "net members $id --json").text
-            == "[{\"address\":\"${who.addr()}\",\"name\":\"bob\",\"ip\":\"10.77.0.7\",\"authorized\":true,\"bridge\":true}]\n"
-        assert say(mut b, "net deny $id ${who.addr()}").code == 0 && !b.n.hosted[0].is_member(who)
-    }
+test "people get one line of status, and see what is wrong with a network" {
+    let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: false, is_root: false, roots: 1, roots_online: 0, direct: 2, relayed: 3,
+        networks: 4, refused: 0, port: 9797, clock: 0 }
+    assert status_text(s) == "200 info abc 0.1.0 OFFLINE, roots 0 of 1, peers 2 direct and 3 relayed, networks 4\n"
+    let n = NetworkView { id: "n", nwid: "n", name: "a\x1b[2Jb", mac: "02:00:00:00:00:01", status: "PORT_ERROR", mtu: 1320, bridge: false, netconf_revision: 1,
+        port_device_name: "vein0", port_error: "it was deleted", allow_managed: true, allow_global: false, allow_default: false, allow_dns: false,
+        assigned_addresses: ["10.0.0.1/24", "fd00::1/48"], routes: [], dns: dns_view(.None), members: 1, dropped: 0 }
+    assert networks_text([n]).ends_with("n        a?[2Jb  02:00:00:00:00:01  vein0      10.0.0.1/24,fd00::1/48  no interface: it was deleted\n")
 }

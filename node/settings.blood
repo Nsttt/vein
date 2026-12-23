@@ -1,0 +1,120 @@
+/// What the user of this machine lets each network do: DIR/local.json.
+namespace veind
+
+/// One network in the file. Settings that are not named have their safe value.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct SettingsRow {
+    nwid: str
+    allow_managed: bool = true
+    allow_global: bool = false
+    allow_default: bool = false
+    @std.Json(rename: "allowDNS")
+    allow_dns: bool = false
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct SettingsFile {
+    networks: Vec<SettingsRow>
+}
+
+/// What one network may do.
+pub struct Permit {
+    pub net: vein.NetId
+    pub allow: vein.Allow
+}
+
+/// What network `id` may do.
+pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
+    for p in permits { if p.net == id { return p.allow } }
+    vein.Allow {}
+}
+
+/// Reads DIR/local.json. People edit it, so a mistake in it stops the start and says where.
+pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "local.json")
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let file = std.json.decode<SettingsFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    let list: Vec<Permit> = []
+    for r in file.networks {
+        let net = parse_network(r.nwid) catch { e => fail StateError { message: "$path: ${e.message}" } }
+        if list.any({ p => p.net == net }) { fail StateError { message: "$path: network $net is there twice" } }
+        list.push(Permit { net, allow: vein.Allow {
+            managed: r.allow_managed, global: r.allow_global, default: r.allow_default, dns: r.allow_dns,
+        } })
+    }
+    list
+}
+
+pub fn save_permits(dir: str, permits: Vec<Permit>) needs { std.os.Libc } fails { StateError } {
+    let file = SettingsFile { networks: [SettingsRow {
+        nwid: p.net.text(), allow_managed: p.allow.managed, allow_global: p.allow.global,
+        allow_default: p.allow.default, allow_dns: p.allow.dns,
+    } for p in permits] }
+    write_file(std.path.join(dir, "local.json"), std.json.encode(file))?
+}
+
+/// How an interface was last set up, so that a change that does not concern it leaves it alone.
+@derive(Eq)
+pub struct LinkSetup {
+    pub mtu: u16
+    /// 0 for no IPv4 address.
+    pub v4: u32
+    pub v4_prefix: u8
+    /// The network gives this machine an IPv4 address that it may not have here.
+    pub withheld: bool
+    pub routes: Vec<vein.IpRoute>
+    pub dns: Option<vein.Dns>
+    pub outside: Vec<vein.Endpoint>
+}
+
+/// What config `c` and the permission `a` make of the interface of member `me`. `machine` is what the network must
+/// leave alone. `outside` are the addresses that carry our own packets. They matter only when the network takes over
+/// the default route.
+pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, machine: vein.Underlay, outside: Vec<vein.Endpoint>) -> LinkSetup {
+    let s = LinkSetup {
+        mtu: c.mtu, v4: 0, v4_prefix: c.v4_prefix, withheld: false, routes: vein.safe_routes(c, a, me.addr(), machine), dns: .None, outside: [],
+    }
+    for m in c.members {
+        if m.key != me || m.v4 == 0 || !a.managed { continue }
+        if vein.safe_subnet(c, a, machine) { s.v4 = m.v4 } else { s.withheld = true }
+    }
+    if a.dns { s.dns = c.dns.clone() }
+    if a.managed && a.default { s.outside = outside.clone() }
+    s
+}
+
+/// What no network may take from this machine: its own addresses `own`, the /24 around each, and the roots. The system
+/// does not tell us in one way how large its subnets are, or where its router and name server are. In most they are
+/// in that /24.
+pub fn machine_needs(own: Vec<vein.Endpoint>, roots: Vec<vein.Endpoint>) -> vein.Underlay {
+    let u = vein.Underlay { hosts: [e.ip for e in own], links: [] }
+    for r in roots { u.hosts.push(r.ip) }
+    for e in own {
+        let around = e.ip
+        around[15] = 0
+        if e.is_v4() { u.links.push(vein.Cidr { ip: around, prefix: 120 }) }
+    }
+    u
+}
+
+/// The setup of each network that is up, in the order they were joined. No network may take what is in `spared`, or
+/// what one before it has.
+pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: vein.Underlay, outside: Vec<vein.Endpoint>) -> Vec<(vein.NetId, LinkSetup)> {
+    let list: Vec<(vein.NetId, LinkSetup)> = []
+    let machine = spared.clone()
+    let infos = n.network_infos()
+    for l in links {
+        let .Some(k) = infos.find_index({ w => w.id == l.net && w.up }) else { continue }
+        let .Some(c) = n.config(infos[k].number) else { continue }
+        let s = link_setup(c, permit_of(permits, l.net), n.identity.public, machine, outside)
+        if s.v4 != 0 { machine.links.push(vein.Cidr { ip: vein.Endpoint.v4((c.v4_net >> 24).to_u8(), (c.v4_net >> 16).to_u8(), (c.v4_net >> 8).to_u8(), c.v4_net.to_u8(), 0).ip, prefix: 96 + c.v4_prefix }) }
+        for r in s.routes {
+            // A route for all traffic claims nothing: every other one is narrower and wins.
+            if r.target.prefix > 97 || (r.target.prefix > 1 && r.target.ip[0] != 0) { machine.links.push(r.target) }
+        }
+        list.push((l.net, move s))
+    }
+    list
+}

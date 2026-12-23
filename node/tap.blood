@@ -18,8 +18,6 @@ pub struct LinkConfig {
     /// Addresses that must keep using the old default route: roots and direct peers.
     pub underlay: Vec<vein.Endpoint>
     pub dns: Option<vein.Dns>
-    /// Addresses that must keep using the old default route: roots and direct peers.
-    pub underlay: Vec<vein.Endpoint>
 }
 
 /// Why a TAP interface could not be opened or configured.

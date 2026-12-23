@@ -1,0 +1,403 @@
+/// The local API: what each method and path does to the running node.
+///
+/// Nothing here waits for anybody. A change is saved before it is made, and taken back if it cannot be saved.
+namespace veind
+
+/// What a request is answered with.
+pub struct Reply {
+    pub status: u16
+    pub body: str
+}
+
+priv fn no_such(what: str) -> Refusal { Refusal { status: 404, message: "no such $what" } }
+
+priv fn done() -> str { std.json.encode(DoneView { result: true }) }
+
+/// The answer to a request that failed.
+pub fn error_reply(r: Refusal) -> Reply { Reply { status: r.status, body: std.json.encode(ErrorView { error: r.message.clone() }) } }
+
+/// Runs one request that [[admit]] let in.
+pub fn serve_request(method: str, path: str, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Reply
+    needs { std.sys.Fs, std.os.Libc } {
+    try {
+        if method != "GET" && method != "POST" && method != "DELETE" { fail Refusal { status: 405, message: "use GET, POST or DELETE" } }
+        // The path starts with a slash, so the first part is empty.
+        let parts = path.split("/")
+        let _ = try parts.remove(0)
+        Reply { status: 200, body: route(method, parts, body, mut d, mut n, now, mut out)? }
+    } catch {
+        Refusal { status, message } => error_reply(Refusal { status, message })
+        BadText { message } => error_reply(Refusal { status: 400, message })
+        std.json.Bad { .. } => error_reply(Refusal { status: 400, message: "the body is not what this takes" })
+        StateError { message } => error_reply(Refusal { status: 500, message })
+    }
+}
+
+priv fn route(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
+    let get = method == "GET"
+    let post = method == "POST"
+    let wrong = Refusal { status: 405, message: "$method does not go with this path" }
+    match parts[0] {
+        "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(status_view(n, d, now)) }
+        "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, now)) }
+        "network" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(network_views(n, d)) }
+        "network" if parts.len() == 2 => {
+            let id = parse_network(parts[1])?
+            if post { join_network(id, read_body<JoinBody>(body)?, mut d, mut n, mut out)? }
+            if !get && !post { leave_network(id, mut d, mut n, now, mut out)?; return done() }
+            for v in network_views(n, d) { if v.id == parts[1] { return std.json.encode(v) } }
+            fail Refusal { status: 404, message: "this node has not joined $id" }
+        }
+        "moon" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(moon_views(n)) }
+        "moon" if parts.len() == 2 => {
+            let id = parse_address(parts[1])?
+            if post { orbit_moon(id, read_body<OrbitBody>(body)?.seed ?? "", mut d, mut n, now)? }
+            if !get && !post { leave_moon(id, mut d, mut n, now)?; return done() }
+            for v in moon_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
+            fail Refusal { status: 404, message: "this node does not orbit $id" }
+        }
+        "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
+        _ => fail no_such("path")
+    }
+}
+
+/// Reads a JSON body. None at all means one that sets nothing.
+priv fn read_body<T: std.Json>(body: [u8]) -> T fails { Refusal, std.json.Bad } {
+    if body.is_empty() { return std.json.decode<T>("{}")? }
+    std.json.decode_bytes<T>(body) catch { b => fail Refusal { status: 400, message: "the body is not what this takes: ${b.format()}" } }
+}
+
+// ---- This node ----
+
+priv fn serves_as_root(r: vein.PeerRole) -> bool { r is .Planet | .Moon | .Root }
+
+priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
+    let peers = n.peer_infos(now)
+    let online = peers.filter({ p => serves_as_root(p.role) && p.up }).len()
+    StatusView {
+        address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_root(),
+        is_root: n.is_root(), roots: peers.filter({ p => serves_as_root(p.role) }).len() + d.roots_unfound, roots_online: online,
+        direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
+        relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
+        networks: n.network_infos().len(), refused: n.refused, port: d.port, clock: now.wall / vein.MILLI,
+    }
+}
+
+priv fn peer_views(n: vein.Node, now: vein.Now) -> Vec<PeerView> {
+    let rows: Vec<PeerView> = []
+    for p in n.peer_infos(now) {
+        let paths: Vec<PathView> = []
+        if p.path is .Some(.Direct(e)) { paths.push(PathView { address: endpoint_text(e), active: true, preferred: true }) }
+        rows.push(PeerView {
+            address: if p.addr is .Some(a) { a.text() } else { "" },
+            role: match p.role { .Planet => "PLANET", .Moon => "MOON", .Root => "ROOT", _ => "LEAF" },
+            member: p.shared, online: p.up,
+            latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
+            relayed: p.path is .Some(.Relay { .. }), paths,
+            last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
+            rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
+        })
+    }
+    rows
+}
+
+// ---- Networks ----
+
+/// Why a network that is up gives this machine no IPv4 address.
+pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), or this machine needs it for a root, its own network or another one"
+
+priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
+    let rows: Vec<NetworkView> = []
+    let setups = all_setups(d.links, d.permits, n, d.needed, [])
+    for w in n.network_infos() {
+        let allow = permit_of(d.permits, w.id)
+        let v = NetworkView {
+            id: w.id.text(), nwid: w.id.text(), name: "", mac: w.id.mac(n.address()).text(),
+            status: match w.state {
+                .Ok => "OK"
+                .Pending => "AUTHORIZATION_PENDING"
+                .Denied => "ACCESS_DENIED"
+                .Unknown => "REQUESTING_CONFIGURATION"
+            },
+            mtu: 0, bridge: false, netconf_revision: 0, port_device_name: "", port_error: "",
+            allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
+            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.dropped,
+        }
+        if link_at(d.links, w.id) is .Some(l) {
+            v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
+            v.port_error = d.links[l].problem.clone()
+            if w.state is .Ok && !v.port_error.is_empty() { v.status = "PORT_ERROR" }
+        }
+        if n.config(w.number) is .Some(c) {
+            v.name = c.name.clone()
+            v.mtu = c.mtu
+            v.netconf_revision = c.revision
+            v.members = c.members.len()
+            for m in c.members { if m.key == n.identity.public { v.bridge = m.bridge } }
+            v.dns = dns_view(c.dns)
+            // What the interface has, not all that the network would like to set.
+            if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
+                if setups[k].1.v4 != 0 { v.assigned_addresses.push("${v4_text(setups[k].1.v4)}/${c.v4_prefix}") }
+                v.routes = route_views(setups[k].1.routes)
+                if setups[k].1.withheld && v.port_error.is_empty() { v.port_error = WITHHELD }
+            }
+            v.assigned_addresses.push("${ip_text(w.id.v6(n.address()))}/48")
+        }
+        rows.push(move v)
+    }
+    rows
+}
+
+/// Joins network `id`, or changes what it may do here.
+priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
+    needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let was = permit_of(d.permits, id)
+    let new = vein.Allow {
+        managed: b.allow_managed ?? was.managed, global: b.allow_global ?? was.global,
+        default: b.allow_default ?? was.default, dns: b.allow_dns ?? was.dns,
+    }
+    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns {
+        let next = d.permits.clone()
+        next.retain({ p => p.net != id })
+        next.push(Permit { net: id, allow: move new })
+        save_permits(d.dir, next)?
+        d.permits = move next
+        // Has the interface set up again, if there is one.
+        if n.network_infos().any({ w => w.id == id && w.up }) { out.events.push(vein.Event.NetworkUp(id)) }
+    }
+    if link_at(d.links, id) is .Some(_) { return }
+    let name = free_name(d.links)
+    save_joined(d.dir, n, id, name)?
+    let _ = n.join(id)
+    d.links.push(Link { net: id, name, problem: "" })
+}
+
+priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+    let .Some(l) = link_at(d.links, id) else { fail Refusal { status: 404, message: "this node has not joined $id" } }
+    if d.permits.any({ p => p.net == id }) {
+        // Joined again, it starts with the safe settings.
+        let next = d.permits.clone()
+        next.retain({ p => p.net != id })
+        save_permits(d.dir, next)?
+        d.permits = move next
+    }
+    forget(d.dir, "networks", id)?
+    n.leave(id, now)
+    let _ = try d.links.remove(l)
+    out.events.push(vein.Event.NetworkDown(id))
+}
+
+// ---- Moons ----
+
+priv fn moon_views(n: vein.Node) -> Vec<MoonView> {
+    let rows: Vec<MoonView> = []
+    for w in n.world_infos() {
+        if !(w.kind is .Moon) { continue }
+        let roots: Vec<MoonRootView> = []
+        for r in w.roots {
+            roots.push(MoonRootView { address: r.key.addr().text(), identity: r.key.text(), stable_endpoints: [endpoint_text(e) for e in r.endpoints] })
+        }
+        let seed: Option<str> = if w.seed is .Some(a) { .Some(a.text()) } else { .None }
+        rows.push(MoonView { id: w.id.text(), timestamp: w.timestamp, waiting: w.waiting, seed, roots })
+    }
+    rows
+}
+
+priv fn orbit_moon(id: vein.Addr, seed: str, mut d: Desk, mut n: vein.Node, now: vein.Now)
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
+    let from = parse_seed(seed)?
+    let held = n.world_infos().any({ w => w.kind is .Moon && w.id == id && !w.waiting })
+    let file = read_moon(d.dir, id)?
+    if from is .None && file is .None && !held {
+        fail Refusal { status: 400, message: "there is no moons.d/$id.moon: put it there, or name a node to get the moon from" }
+    }
+    let next = d.orbits.clone()
+    next.retain({ o => o.id != id.text() })
+    next.push(Orbit { id: id.text(), seed: seed.clone() })
+    save_orbits(d.dir, next)?
+    d.orbits = move next
+    // False when a version as new is in force already.
+    if file is .Some(signed) { let _ = n.add_world(signed, now) }
+    begin_orbit(mut n, id, from, now)
+    if n.world_infos().any({ w => w.kind is .Moon && w.id == id }) { return }
+    d.orbits.retain({ o => o.id != id.text() })
+    save_orbits(d.dir, d.orbits)?
+    fail Refusal { status: 409, message: "this node orbits as many moons as it can" }
+}
+
+priv fn leave_moon(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+    if !n.world_infos().any({ w => w.kind is .Moon && w.id == id }) { fail Refusal { status: 404, message: "this node does not orbit $id" } }
+    let next = d.orbits.clone()
+    next.retain({ o => o.id != id.text() })
+    save_orbits(d.dir, next)?
+    d.orbits = move next
+    // Or it would be back after the next start.
+    forget_moon(d.dir, id)?
+    let _ = n.deorbit(id, now)
+}
+
+// ---- Hosted networks ----
+
+priv fn hosted_view(h: vein.Hosted) -> HostedView {
+    HostedView {
+        id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
+        mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), dns: dns_view(h.dns),
+        authorized_members: h.applicants.filter({ a => a.authorized }).len(), total_members: h.applicants.len(),
+    }
+}
+
+priv fn member_view(id: vein.NetId, a: vein.Applicant) -> MemberView {
+    MemberView {
+        id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
+        active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
+    }
+}
+
+priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
+    let get = method == "GET"
+    let post = method == "POST"
+    let wrong = Refusal { status: 405, message: "$method does not go with this path" }
+    if parts.len() == 2 {
+        if get { return std.json.encode([hosted_view(h) for h in n.hosted]) }
+        if !post { fail move wrong }
+        let h = create_network(read_body<HostBody>(body)?, d, mut n, now)?
+        return std.json.encode(hosted_view(n.hosted[h]))
+    }
+    let id = parse_network(parts[2])?
+    let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
+    if parts.len() == 3 {
+        if post {
+            change_hosted(h, .Settings { body: read_body<HostBody>(body)? }, d.dir, mut n, now, mut out)?
+        }
+        if !get && !post {
+            forget(d.dir, "hosted", id)?
+            let _ = try n.hosted.remove(h)
+            d.unsaved.retain({ u => u != id })
+            return done()
+        }
+        return std.json.encode(hosted_view(n.hosted[h]))
+    }
+    if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
+    if parts.len() == 4 {
+        if !get { fail move wrong }
+        return std.json.encode([member_view(id, a) for a in n.hosted[h].applicants])
+    }
+    let who = parse_address(parts[4])?
+    if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .None { fail host_refusal(.NoMember) }
+    if post {
+        change_hosted(h, .Member { who, body: read_body<MemberBody>(body)? }, d.dir, mut n, now, mut out)?
+    }
+    if !get && !post {
+        change_hosted(h, .Dismiss { who }, d.dir, mut n, now, mut out)?
+        // It has been told by now, so it can go from the list. HostedChanged saves that.
+        if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].applicants.try_remove(a) }
+        return done()
+    }
+    for a in n.hosted[h].applicants { if a.addr == who { return std.json.encode(member_view(id, a)) } }
+    fail host_refusal(.NoMember)
+}
+
+priv fn host_refusal(e: vein.HostError) -> Refusal {
+    let (status, message): (u16, str) = match e {
+        .NoNetwork => (404, "no such network")
+        .NoMember => (404, "no such member: it has to ask to join first")
+        .Full => (409, "the network is full")
+        .BadAddress => (400, "that address is outside the subnet, reserved or taken")
+        .BadSettings => (400, "the network would break a limit")
+        .TooManyRules => (400, "at most ${vein.MAX_RULES} rules")
+        .Clash => (409, "it has the same key or MAC address as another member")
+        .BadRoute => (400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address")
+        .BadDns => (400, "name a domain, and 1 to 4 name servers that can exist")
+    }
+    Refusal { status, message }
+}
+
+/// Makes a network and answers where it is in `n.hosted`.
+priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) -> u64
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
+    let name = b.name ?? ""
+    check_label(name)?
+    let (base, prefix) = parse_subnet(b.subnet ?? "")?
+    let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
+    let last = n.hosted.len() - 1
+    try {
+        if b.rules is .Some(_) || b.routes is .Some(_) || b.dns is .Some(_) {
+            let rest = HostBody { subnet: .None, ..b.clone() }
+            change_settings(mut n.hosted[last], rest, n.identity, now.wall)?
+        }
+        save_hosted(d.dir, n.hosted[last])?
+    } catch { e => { n.hosted.truncate(last); fail e } }
+    last
+}
+
+/// A change to a hosted network.
+priv enum Change {
+    Settings { body: HostBody }
+    Member { who: vein.Addr, body: MemberBody }
+    Dismiss { who: vein.Addr }
+}
+
+/// Makes a change to hosted network `h`. Members hear of it only once it is on the disk. Otherwise a crash could
+/// take back a revision they hold, and they would ignore the next one.
+priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
+    let before = n.hosted[h].clone()
+    try {
+        match change {
+            .Settings { body } => change_settings(mut n.hosted[h], body, n.identity, now.wall)?
+            .Member { who, body } => change_member(mut n.hosted[h], who, body, n.identity, now.wall)?
+            .Dismiss { who } => {
+                if n.hosted[h].applicants.any({ a => a.addr == who && a.authorized }) {
+                    n.hosted[h].deauthorize(who, n.identity, now.wall) catch { e => fail host_refusal(e) }
+                }
+            }
+        }
+        if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
+        save_hosted(dir, n.hosted[h])?
+    } catch {
+        e => { n.hosted[h] = move before; fail e }
+    }
+    n.announce(h, now, mut out)
+}
+
+/// Applies POST /controller/network/ID.
+priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
+    if b.subnet is .Some(_) { fail Refusal { status: 400, message: "the subnet of a network cannot be changed" } }
+    if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
+    if b.private is .Some(p) { h.set_open(!p) }
+    if b.rules is .Some(lines) {
+        let rules = vein.l2.parse_rules(std.text.join(lines, "\n")) catch {
+            vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
+        }
+        h.set_rules(move rules, me, wall) catch { e => fail host_refusal(e) }
+    }
+    if b.routes is .Some(rows) {
+        let routes = routes_from(rows)?
+        h.set_routes(move routes, me, wall) catch { e => fail host_refusal(e) }
+    }
+    if b.dns is .Some(row) {
+        let dns = dns_from(row)?
+        h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
+    }
+}
+
+/// Applies POST /controller/network/ID/member/ADDRESS.
+priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
+    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { fail host_refusal(.NoMember) }
+    let ip: u32 = 0
+    if b.ip_assignments is .Some(list) {
+        if list.len() > 1 { fail Refusal { status: 400, message: "a member has one IPv4 address" } }
+        if !list.is_empty() { ip = parse_v4(list[0])?; if ip == 0 { fail host_refusal(.BadAddress) } }
+    }
+    let wanted = b.authorized ?? h.applicants[a].authorized
+    if ip != 0 && !wanted { fail Refusal { status: 400, message: "only an authorized member has an address" } }
+    if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
+    if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
+    if b.name is .None && b.active_bridge is .None { return }
+    if b.name is .Some(name) { check_label(name)? }
+    let name = b.name ?? h.applicants[a].name.clone()
+    h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
+}

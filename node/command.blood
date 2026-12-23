@@ -1,29 +1,37 @@
-/// The commands a running node takes over its control socket.
+/// The commands of `vein`, as questions to the local API and answers for people.
 namespace veind
-
-/// What a command answers: text for a person or a script, and an exit status: 0 done, 1 failed, 2 wrong usage.
-@derive(std.Json)
-pub struct Answer {
-    pub code: u8
-    pub text: str
-}
-
-priv struct CommandError {
-    message: str
-}
 
 /// A command that is spelled wrong, as opposed to one that cannot be done.
 pub struct Usage {
     pub message: str
 }
 
-/// The shape of one command: its first words, how many words it may have in all, and whether it has JSON.
+/// A command that could not be done.
+pub struct CommandError {
+    pub message: str
+}
+
+/// The shape of one command: how many words it may have in all, and whether it has JSON.
 priv struct Form {
-    name: str
     least: u64
     most: u64
     json: bool
     usage: str
+}
+
+/// More words than anybody types.
+priv const MANY: u64 = 64
+
+/// The first words of a command, with one name for each that has several.
+priv fn name_of(words: Vec<str>) -> str {
+    match words[0] {
+        "net" | "moon" | "service" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "info" => "status"
+        "listpeers" => "peers"
+        "listnetworks" => "networks"
+        "listmoons" => "moons"
+        _ => words[0].clone()
+    }
 }
 
 priv fn form_of(name: str) -> Option<Form> {
@@ -33,8 +41,17 @@ priv fn form_of(name: str) -> Option<Form> {
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
+        "moons" => (1, 1, true, "moons")
         "join" => (2, 2, false, "join NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
+        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
+        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS")
+        "orbit" => (2, 3, false, "orbit ID [SEED]")
+        "deorbit" => (2, 2, false, "deorbit ID")
+        "moon" => (2, 2, false, "moon init|sign")
+        "moon init" => (2, MANY, false, "moon init [HOST:PORT]...")
+        "moon sign" => (3, 3, false, "moon sign moon.json")
+        "net" => (2, 2, false, "net new|list|members|allow|deny|name|bridge|rules|route|dns")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net members" => (3, 3, true, "net members NETWORK")
@@ -43,149 +60,43 @@ priv fn form_of(name: str) -> Option<Form> {
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
+        "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
+        "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
+        "service" => (2, 2, false, "service install|uninstall|start|stop|status")
+        "service install" | "service uninstall" | "service start" | "service stop" | "service status" => (2, 2, false, name.clone())
         _ => return .None
     }
-    .Some(Form { name: name.clone(), least, most, json, usage })
+    .Some(Form { least, most, json, usage })
 }
 
-/// Checks a command before anything acts on it. The client calls it first, and the node again.
+/// Checks a command before anything acts on it.
 pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     if words.is_empty() { fail Usage { message: "no command: try vein help" } }
-    if words[0] == "net" && words.len() == 1 { fail Usage { message: "usage: vein net new|list|members|allow|deny|name|bridge|rules" } }
-    let name = if words[0] == "net" { "net ${words[1]}" } else { words[0].clone() }
+    let name = name_of(words)
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
-    let odd = (name == "net new" && words.len() == 5 && words[4] != "open")
-        || (name == "net bridge" && words.len() == 5 && words[4] != "on" && words[4] != "off")
+    let odd = match name {
+        "net new" => words.len() == 5 && words[4] != "open"
+        "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
+        "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
+        "net dns" => words.len() == 4 && words[3] != "off"
+        "set" => words.len() == 3 && read_setting(words[2]) is .None
+        "get" => words.len() == 3 && !is_setting(words[2])
+        _ => false
+    }
     if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: vein ${f.usage}" } }
     if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
-/// `text` fit for a terminal and a log line. Names come from other machines, and may hold escape codes.
-pub fn shown(text: str) -> str {
-    let out: str = ""
-    let count: u64 = 0
-    for c in text.chars() {
-        if count == 80 { out.push("..."); break }
-        count += 1
-        // C0, DEL, C1, and the marks that reorder text.
-        if c < 32 || (c >= 127 && c < 160) || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0x2028 || c == 0x2029 {
-            out.push("?")
-        } else { std.text.push_scalar(mut out, c) }
-    }
-    out
-}
+priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" }
 
-@derive(std.Json)
-priv struct StatusRow {
-    address: str
-    roots_up: u64
-    roots: u64
-    direct: u64
-    relayed: u64
-    networks: u64
-    refused: u64
-}
-
-@derive(std.Json)
-priv struct HostedRow {
-    id: str
-    name: str
-    subnet: str
-    members: u64
-    open: bool
-    revision: u64
-}
-
-@derive(std.Json)
-priv struct PeerRow {
-    address: str
-    role: str
-    up: bool
-    path: str
-    rtt_ms: f64
-    rx_bytes: u64
-    tx_bytes: u64
-}
-
-@derive(std.Json)
-priv struct NetworkRow {
-    id: str
-    name: str
-    interface: str
-    state: str
-    address: str
-    ipv6: str
-    members: u64
-    revision: u64
-    dropped: u64
-    /// Why there is no interface, or empty.
-    error: str
-}
-
-@derive(std.Json)
-priv struct MemberRow {
-    address: str
-    name: str
-    ip: str
-    authorized: bool
-    bridge: bool
-}
-
-pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
-
-priv fn v6_text(ip: [u8; 16]) -> str { std.sys.Ipv6Addr.from_octets(ip).text() }
-
-pub fn endpoint_text(e: vein.Endpoint) -> str {
-    if e.is_v4() { return "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}" }
-    "[${v6_text(e.ip)}]:${e.port}"
-}
-
-priv fn parse_v4(text: str) -> u32 fails { CommandError } {
-    try {
-        match std.sys.IpAddr.parse_bytes(text)? {
-            .V4(a) => a.addr
-            .V6(_) => fail CommandError { message: "\"${shown(text)}\" is not an IPv4 address" }
-        }
-    } catch {
-        CommandError { message } => fail CommandError { message }
-        std.Malformed { .. } => fail CommandError { message: "\"${shown(text)}\" is not an IPv4 address" }
-    }
-}
-
-priv fn parse_member(text: str) -> vein.Addr fails { CommandError } {
-    try { vein.Addr.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a node address (16 characters)" } }
-}
-
-priv fn parse_network(text: str) -> vein.NetId fails { CommandError } {
-    try { vein.NetId.parse(text)? } catch { _ => fail CommandError { message: "\"${shown(text)}\" is not a network id (20 characters)" } }
-}
-
-/// Accepts a full network id, or the name of a network this node hosts.
-priv fn hosted_index(n: vein.Node, text: str) -> u64 fails { CommandError } {
-    let found: Option<u64> = .None
-    for i in 0..n.hosted.len() {
-        if n.hosted[i].id.text() == text { return i }
-        if n.hosted[i].name == text {
-            if found is .Some(_) { fail CommandError { message: "more than one network is called \"${shown(text)}\": use its id" } }
-            found = .Some(i)
-        }
-    }
-    let .Some(i) = found else { fail CommandError { message: "this node does not host \"${shown(text)}\"" } }
-    i
-}
-
-priv fn host_message(e: vein.HostError) -> CommandError {
-    CommandError { message: match e {
-        .NoNetwork => "no such network"
-        .NoMember => "no such member: it has to ask to join first"
-        .Full => "the network is full"
-        .BadAddress => "that address is outside the subnet, reserved or taken"
-        .BadSettings => "bad settings: use a subnet from /8 to /30 and names of at most 63 bytes"
-        .TooManyRules => "at most 256 rules"
-        .Clash => "it has the same key or MAC address as another member"
-        .BadRoute => "bad route: use at most 128 different ranges, with a gateway inside the network, that take no member's address"
-        .BadDns => "bad DNS settings: use a domain name and 1 to 4 server addresses"
-    } }
+/// Reads NAME=VALUE for one of the settings of a joined network.
+priv fn read_setting(text: str) -> Option<(str, bool)> {
+    let at = (try text.find("=")).ok()?
+    let name: view str = text[0..at]
+    let value: view str = text[at + 1..]
+    if !is_setting(name) { return .None }
+    let on = match value { "1" | "true" => true, "0" | "false" => false, _ => return .None }
+    .Some((name.to_owned(), on))
 }
 
 /// How many characters `text` has. Close enough to columns for a table.
@@ -213,216 +124,227 @@ priv fn push_row(mut out: str, row: Vec<str>, widths: Vec<u64>) {
     out.push("\n")
 }
 
-priv fn path_text(p: Option<vein.Route>) -> str {
-    match p {
-        .None => "-"
-        .Some(.Direct(e)) => "direct ${endpoint_text(e)}"
-        .Some(.Relay { .. }) => "relayed"
-    }
-}
-
 priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 
-priv fn state_text(s: vein.NetState) -> str {
-    match s {
-        .Ok => "ok"
-        .Pending => "waiting for authorization"
-        .Denied => "denied"
-        .Unknown => "looking for the controller"
-    }
+priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
+
+priv fn status_text(s: StatusView) -> str {
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, roots ${s.roots_online} of ${s.roots}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}\n"
 }
 
-priv fn show_peers(n: vein.Node, now: vein.Now, json: bool) -> str {
-    let rows: Vec<PeerRow> = []
-    for p in n.peer_infos(now) {
-        rows.push(PeerRow {
-            address: if p.addr is .Some(a) { a.text() } else { "?" },
-            role: if p.root { "root" } else if p.shared { "member" } else { "other" },
-            up: p.up, path: path_text(p.path), rtt_ms: (p.rtt_ns / 1000).to_f64() / 1000.0,
-            rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
-        })
-    }
-    if json { return "${std.json.encode(rows)}\n" }
-    table(["ADDRESS", "ROLE", "UP", "RTT MS", "RECEIVED", "SENT", "PATH"], [
-        [r.address.clone(), r.role.clone(), yes(r.up), "${r.rtt_ms}", "${r.rx_bytes}", "${r.tx_bytes}", r.path.clone()] for r in rows
+priv fn peers_text(peers: Vec<PeerView>) -> str {
+    table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "PATH"], [
+        [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}",
+            if !p.paths.is_empty() { "direct ${p.paths[0].address}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
     ])
 }
 
-priv fn show_status(n: vein.Node, d: Desk, now: vein.Now, json: bool) -> str {
-    let peers = n.peer_infos(now)
-    let row = StatusRow {
-        address: n.address().text()
-        roots_up: peers.filter({ p => p.root && p.up }).len()
-        roots: d.roots
-        direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len()
-        relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len()
-        networks: n.network_infos().len()
-        refused: n.refused
+/// What a network's status means, and what to do about it.
+priv fn status_words(n: NetworkView) -> str {
+    match n.status {
+        "OK" => if n.port_error.is_empty() { "ok" } else { "ok, but ${shown_line(n.port_error)}" }
+        "AUTHORIZATION_PENDING" => "waiting for authorization"
+        "ACCESS_DENIED" => "denied"
+        "REQUESTING_CONFIGURATION" => "looking for the controller"
+        "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
+        _ => shown(n.status)
     }
-    if json { return "${std.json.encode(row)}\n" }
-    "address   ${row.address}\nroots up  ${row.roots_up} of ${row.roots}\npeers     ${row.direct} direct, ${row.relayed} relayed\nnetworks  ${row.networks}\nrefused   ${row.refused} packets\n"
 }
 
-priv fn show_networks(n: vein.Node, links: Vec<Link>, json: bool) -> str {
-    let rows: Vec<NetworkRow> = []
-    for w in n.network_infos() {
-        let row = NetworkRow {
-            id: w.id.text(), name: "", interface: "-", state: state_text(w.state), address: "-",
-            ipv6: v6_text(w.id.v6(n.address())), members: 0, revision: 0, dropped: w.dropped, error: "",
-        }
-        if link_at(links, w.id) is .Some(l) { row.interface = links[l].name.clone(); row.error = links[l].problem.clone() }
-        if n.config(w.number) is .Some(c) {
-            row.name = c.name.clone()
-            row.members = c.members.len()
-            row.revision = c.revision
-            for m in c.members {
-                if m.key == n.identity.public && m.v4 != 0 { row.address = "${v4_text(m.v4)}/${c.v4_prefix}" }
-            }
-        }
-        rows.push(move row)
-    }
-    if json { return "${std.json.encode(rows)}\n" }
-    table(["NETWORK", "NAME", "INTERFACE", "ADDRESS", "MEMBERS", "STATE"], [
-        [r.id.clone(), shown(r.name), r.interface.clone(), r.address.clone(), "${r.members}",
-            if r.error.is_empty() { r.state.clone() } else { "no interface: ${r.error}" }] for r in rows
+priv fn networks_text(networks: Vec<NetworkView>) -> str {
+    table(["NETWORK", "NAME", "MAC", "INTERFACE", "ADDRESSES", "STATUS"], [
+        [n.nwid.clone(), or_dash(n.name), n.mac.clone(), or_dash(n.port_device_name),
+            or_dash(std.text.join(n.assigned_addresses, ",")), status_words(n)] for n in networks
     ])
 }
 
-priv fn show_members(h: vein.Hosted, json: bool) -> str {
-    let rows = [MemberRow {
-        address: a.addr.text(), name: a.name.clone(), ip: if a.v4 == 0 { "-" } else { v4_text(a.v4) },
-        authorized: a.authorized, bridge: a.bridge,
-    } for a in h.applicants]
-    if json { return "${std.json.encode(rows)}\n" }
-    table(["ADDRESS", "NAME", "IP", "AUTHORIZED", "BRIDGE"], [
-        [r.address.clone(), shown(r.name), r.ip.clone(), yes(r.authorized), yes(r.bridge)] for r in rows
+priv fn moons_text(moons: Vec<MoonView>) -> str {
+    table(["MOON", "STATUS", "SEED", "ROOTS"], [
+        [m.id.clone(), if m.waiting { "waiting" } else { "ok" }, if m.seed is .Some(s) { s.clone() } else { "-" },
+            or_dash(std.text.join([r.address.clone() for r in m.roots], ","))] for m in moons
     ])
 }
 
-priv fn show_hosted(n: vein.Node, json: bool) -> str {
-    let rows = [HostedRow {
-        id: h.id.text(), name: h.name.clone(), subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
-        members: h.applicants.filter({ a => a.authorized }).len(), open: h.open, revision: h.revision,
-    } for h in n.hosted]
-    if json { return "${std.json.encode(rows)}\n" }
+priv fn hosted_text(networks: Vec<HostedView>) -> str {
     table(["NETWORK", "NAME", "SUBNET", "MEMBERS", "ACCESS"], [
-        [r.id.clone(), shown(r.name), r.subnet.clone(), "${r.members}", if r.open { "open" } else { "by approval" }] for r in rows
+        [h.nwid.clone(), shown(h.name), h.subnet.clone(), "${h.authorized_members}", if h.private { "by approval" } else { "open" }] for h in networks
     ])
 }
 
-/// Runs one command. `words` leaves out the program name and the options the client handled.
-pub fn execute(words: Vec<str>, json: bool, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Answer
-    needs { std.sys.Fs, std.os.Libc } {
+priv fn members_text(members: Vec<MemberView>) -> str {
+    table(["ADDRESS", "NAME", "IP", "AUTHORIZED", "BRIDGE"], [
+        [m.address.clone(), shown(m.name), or_dash(std.text.join(m.ip_assignments, ",")), yes(m.authorized), yes(m.active_bridge)] for m in members
+    ])
+}
+
+/// The JSON the node answers, if it did what was asked.
+priv fn fetch(dir: str, method: str, path: str, body: str) -> str needs { Native } fails { CommandError } {
+    let (status, text) = ask(dir, method, path, body) catch { e => fail CommandError { message: e.message } }
+    if status == 200 { return text }
+    let said = try std.json.decode<ErrorView>(text)
+    fail CommandError { message: if said is .Ok(e) { shown_line(e.error) } else { "the node answered with status $status" } }
+}
+
+/// Like [[shown]], for a whole message.
+priv fn shown_line(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    for part in text.split(" ") { if at > 0 { out.push(" ") }; out.push(shown(part)); at += 1 }
+    out
+}
+
+/// Reads one of our own answers.
+priv fn read_view<T: std.Json>(text: str) -> T fails { CommandError } {
+    std.json.decode<T>(text) catch { b => fail CommandError { message: "cannot read what the node says: ${b.format()}" } }
+}
+
+/// Runs a command that the running node or the service manager carries out, and answers what to print. `words` leaves
+/// out the program name and the options, and [[check_words]] has passed them.
+pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
     try {
-        check_words(words, json)?
-        Answer { code: 0, text: run_command(words, json, mut d, mut n, now, mut out)? }
+        match name_of(words) {
+            "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
+            "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
+            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
+            "moons" => { let t = fetch(dir, "GET", "/moon", "")?; if json { "$t\n" } else { moons_text(read_view<Vec<MoonView>>(t)?) } }
+            "join" => {
+                let id = parse_network(words[1])?
+                let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", "")?)?
+                "joined $id on ${v.port_device_name}\n"
+            }
+            "leave" => {
+                let id = parse_network(words[1])?
+                let _ = fetch(dir, "DELETE", "/network/$id", "")?
+                "left $id\n"
+            }
+            "set" | "get" => run_setting(dir, words)?
+            "orbit" => {
+                let id = parse_address(words[1])?
+                let seed: Option<str> = if words.len() > 2 { .Some(words[2].clone()) } else { .None }
+                let v = read_view<MoonView>(fetch(dir, "POST", "/moon/$id", std.json.encode(OrbitBody { seed }))?)?
+                if v.waiting { "orbiting $id: waiting for the moon\n" } else { "orbiting $id\n" }
+            }
+            "deorbit" => {
+                let id = parse_address(words[1])?
+                let _ = fetch(dir, "DELETE", "/moon/$id", "")?
+                "no longer orbiting $id\n"
+            }
+            "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
+            _ => run_net(dir, words, json)?
+        }
     } catch {
-        Usage { message } => Answer { code: 2, text: "vein: $message\n" }
-        CommandError { message } => Answer { code: 1, text: "vein: $message\n" }
-        StateError { message } => Answer { code: 1, text: "vein: $message\n" }
+        CommandError { message } => fail CommandError { message }
+        BadText { message } => fail CommandError { message }
+        StateError { message } => fail CommandError { message }
     }
 }
 
-priv fn run_command(words: Vec<str>, json: bool, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
-    needs { std.sys.Fs, std.os.Libc } fails { CommandError, StateError } {
-    match words[0] {
-        "status" => show_status(n, d, now, json)
-        "peers" => show_peers(n, now, json)
-        "networks" => show_networks(n, d.links, json)
-        "join" => {
-            let id = parse_network(words[1])?
-            if link_at(d.links, id) is .Some(l) { fail CommandError { message: "already joined $id on ${d.links[l].name}" } }
-            let name = free_name(d.links)
-            save_joined(d.dir, n, id, name)?
-            let _ = n.join(id)
-            d.links.push(Link { net: id, name: name.clone(), problem: "" })
-            "joined $id on $name\n"
+priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError, BadText } {
+    let id = parse_network(words[1])?
+    let v = read_view<NetworkView>(fetch(dir, "GET", "/network/$id", "")?)?
+    if words[0] == "get" {
+        let on = match words[2] {
+            "allowManaged" => v.allow_managed
+            "allowGlobal" => v.allow_global
+            "allowDefault" => v.allow_default
+            _ => v.allow_dns
         }
-        "leave" => {
-            let id = parse_network(words[1])?
-            let .Some(l) = link_at(d.links, id) else { fail CommandError { message: "this node has not joined $id" } }
-            forget(d.dir, "networks", id)?
-            n.leave(id, now)
-            let _ = try d.links.remove(l)
-            out.events.push(vein.Event.NetworkDown(id))
-            "left $id\n"
+        return if on { "1\n" } else { "0\n" }
+    }
+    let (name, on) = read_setting(words[2]) ?? ("", false)
+    let _ = fetch(dir, "POST", "/network/$id", "{\"$name\":$on}")?
+    "$name is ${if on { "1" } else { "0" }} for $id\n"
+}
+
+priv fn run_service(dir: str, verb: str) -> str needs { Native } fails { CommandError, StateError } {
+    try {
+        match verb {
+            "install" => {
+                open_dir(dir)?
+                let me = load_identity(dir)?
+                let exe = std.os.self_path() catch { std.os.Errno { code } => fail CommandError { message: "cannot find this program's file: ${(std.os.Errno { code }).message()}" } }
+                service_install(exe, dir)?
+                "installed and started: node ${me.public.addr()}, state in $dir\n"
+            }
+            "uninstall" => { service_uninstall()?; "uninstalled: the state directory is still there\n" }
+            "start" => { service_start()?; "started\n" }
+            "stop" => { service_stop()?; "stopped\n" }
+            _ => match service_state()? { .Missing => "not installed\n", .Stopped => "stopped\n", .Running => "running\n" }
         }
-        "net" => run_net(words, json, d.dir, mut n, now, mut out)?
-        // The client runs these itself.
-        _ => fail CommandError { message: "\"${shown(words[0])}\" is not for a running node" }
+    } catch {
+        CommandError { message } => fail CommandError { message }
+        StateError { message } => fail StateError { message }
+        e => fail CommandError { message: e.message() }
     }
 }
 
-/// Reads A.B.C.D/N as a subnet people can use.
-priv fn parse_subnet(text: str) -> (u32, u8) fails { CommandError } {
-    let slash = text.find("/") ?? text.len()
-    let prefix = if slash < text.len() { std.num.parse_u64(text[slash + 1..]) ?? 0 } else { 0 }
-    if prefix < 8 || prefix > 30 { fail CommandError { message: "write the subnet as 10.1.2.0/24, with a prefix from /8 to /30" } }
-    let base = parse_v4(text[0..slash])?
-    let first = base >> 24
-    // Nothing would route these, and 0 means "no subnet" in a config.
-    if first == 0 || first == 127 || first >= 224 { fail CommandError { message: "${v4_text(base)} is not in a range machines can have" } }
-    (base, prefix.to_u8())
+/// The id of a network that the node in `dir` hosts, given as an id or by its name.
+priv fn hosted_id(dir: str, text: str) -> str needs { Native } fails { CommandError } {
+    if (try vein.NetId.parse(text)) is .Ok(id) { return id.text() }
+    let found: Vec<str> = []
+    for h in read_view<Vec<HostedView>>(fetch(dir, "GET", "/controller/network", "")?)? { if h.name == text { found.push(h.nwid.clone()) } }
+    if found.len() > 1 { fail CommandError { message: "more than one network is called \"${shown(text)}\": use its id" } }
+    if found.is_empty() { fail CommandError { message: "this node does not host \"${shown(text)}\"" } }
+    found[0].clone()
 }
 
-priv fn check_label(name: str) fails { CommandError } {
-    if name.is_empty() || name.len() > 63 || shown(name) != name { fail CommandError { message: "a name has 1 to 63 bytes and no control characters" } }
-}
-
-priv fn run_net(words: Vec<str>, json: bool, dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
-    needs { std.sys.Fs, std.os.Libc } fails { CommandError, StateError } {
+priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
+    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None }
+    if words[1] == "list" {
+        let t = fetch(dir, "GET", "/controller/network", "")?
+        return if json { "$t\n" } else { hosted_text(read_view<Vec<HostedView>>(t)?) }
+    }
     if words[1] == "new" {
-        check_label(words[2])?
-        let (base, prefix) = parse_subnet(words[3])?
-        let id = try { n.host(words[2], base, prefix, words.len() > 4, now)? } catch { e => fail host_message(e) }
-        let last = n.hosted.len() - 1
-        try { save_hosted(dir, n.hosted[last])? } catch { e => { n.hosted.truncate(last); fail e } }
-        return "$id\n"
+        let b = HostBody { name: .Some(words[2].clone()), subnet: .Some(words[3].clone()), private: .Some(words.len() == 4), ..empty }
+        return "${read_view<HostedView>(fetch(dir, "POST", "/controller/network", std.json.encode(b))?)?.nwid}\n"
     }
-    if words[1] == "list" { return show_hosted(n, json) }
-    let h = hosted_index(n, words[2])?
-    if words[1] == "members" { return show_members(n.hosted[h], json) }
-    if words[1] == "rules" && words.len() == 3 { return std.text.join(["${vein.l2.rule_text(r)}\n" for r in n.hosted[h].rules], "") }
-    // Members hear of a change only once it is on the disk. Otherwise a crash could take back a revision they
-    // hold, and they would ignore the next one.
-    let before = n.hosted[h].clone()
-    try {
-        change_net(words, mut n.hosted[h], n.identity, now.wall)?
-        if n.hosted[h].signed.is_empty() { fail CommandError { message: "the network would break a limit" } }
-        save_hosted(dir, n.hosted[h])?
-    } catch {
-        e => { n.hosted[h] = move before; fail e }
-    }
-    n.announce(h, now, mut out)
-    "ok\n"
-}
-
-/// Applies one of the commands that change a hosted network.
-priv fn change_net(words: Vec<str>, mut h: vein.Hosted, me: vein.Identity, wall: u64) fails { CommandError } {
-    if words[1] == "rules" {
-        let rules = try { vein.l2.parse_rules(words[3])? } catch {
-            vein.l2.RuleError { line, message } => fail CommandError { message: "line $line: $message" }
-        }
-        try { h.set_rules(move rules, me, wall)? } catch { e => fail host_message(e) }
-        return
-    }
-    let who = parse_member(words[3])?
-    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { fail host_message(.NoMember) }
+    let id = hosted_id(dir, words[2])?
+    let path = "/controller/network/$id"
     match words[1] {
-        "allow" => {
-            let ip: u32 = if words.len() > 4 { parse_v4(words[4])? } else { 0 }
-            if ip == 0 && words.len() > 4 { fail host_message(.BadAddress) }
-            try { h.authorize(who, ip, me, wall)? } catch { e => fail host_message(e) }
+        "members" => {
+            let t = fetch(dir, "GET", "$path/member", "")?
+            return if json { "$t\n" } else { members_text(read_view<Vec<MemberView>>(t)?) }
         }
-        "deny" => { try { h.deauthorize(who, me, wall)? } catch { e => fail host_message(e) } }
-        "bridge" => {
-            let name = h.applicants[a].name.clone()
-            try { h.set_member(who, words[4] == "on", name, me, wall)? } catch { e => fail host_message(e) }
+        "rules" => {
+            if words.len() == 3 { return std.text.join(["$r\n" for r in read_view<HostedView>(fetch(dir, "GET", path, "")?)?.rules], "") }
+            let text = std.sys.Fs.read_text(words[3]) catch {
+                std.sys.IoError { kind, path } => fail CommandError { message: "$path: $kind" }
+                std.Malformed { .. } => fail CommandError { message: "${words[3]}: not UTF-8" }
+            }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { rules: .Some(text.lines()), ..empty }))?
         }
-        "name" => {
-            check_label(words[4])?
-            try { h.set_member(who, h.applicants[a].bridge, words[4], me, wall)? } catch { e => fail host_message(e) }
+        "route" => {
+            let target = parse_cidr(words[4])?
+            let routes = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.routes.clone()
+            let before = routes.len()
+            routes.retain({ r => r.target != cidr_text(target) })
+            if words[3] == "del" && routes.len() == before { fail CommandError { message: "there is no route to ${cidr_text(target)}" } }
+            if words[3] == "add" {
+                let via: Option<str> = if words.len() == 7 { .Some(ip_text(parse_ip(words[6])?)) } else { .None }
+                routes.push(RouteView { target: cidr_text(target), via })
+            }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { routes: .Some(move routes), ..empty }))?
         }
-        _ => fail CommandError { message: "unknown command \"net ${shown(words[1])}\": try vein help" }
+        "dns" => {
+            let servers: Vec<str> = []
+            for i in 4..words.len() { servers.push(words[i].clone()) }
+            let dns = DnsView { domain: if words.len() == 4 { "" } else { words[3].clone() }, servers }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { dns: .Some(move dns), ..empty }))?
+        }
+        _ => {
+            let who = parse_address(words[3])?
+            let b = MemberBody { name: .None, authorized: .None, active_bridge: .None, ip_assignments: .None }
+            match words[1] {
+                "allow" => {
+                    b.authorized = .Some(true)
+                    if words.len() > 4 { b.ip_assignments = .Some([v4_text(parse_v4(words[4])?)]) }
+                }
+                "deny" => b.authorized = .Some(false)
+                "bridge" => b.active_bridge = .Some(words[4] == "on")
+                _ => b.name = .Some(words[4].clone())
+            }
+            let _ = fetch(dir, "POST", "$path/member/$who", std.json.encode(b))?
+        }
     }
+    "ok\n"
 }

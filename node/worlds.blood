@@ -1,0 +1,101 @@
+/// The planet and moons a node keeps on disk.
+///
+///     DIR/planet           the signed list of the roots everybody uses, if there is one
+///     DIR/moons.d/ID.moon  a moon, as its owner signed it. Put one here, then `vein orbit ID` or restart
+///     DIR/orbits.json      the moons somebody asked for, and where to get each
+namespace veind
+
+/// A moon somebody asked for.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Orbit {
+    pub id: str
+    /// ADDRESS, KEY@HOST:PORT, or empty.
+    pub seed: str = ""
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct OrbitsFile {
+    orbits: Vec<Orbit>
+}
+
+/// Where a moon comes from.
+pub enum Seed {
+    /// The file, or nowhere yet.
+    None
+    /// A node that the roots know.
+    Node(vein.Addr)
+    /// A node at an address we were told.
+    At { line: RootLine }
+}
+
+/// Reads ADDRESS or KEY@HOST:PORT.
+pub fn parse_seed(text: str) -> Seed fails { BadText } {
+    if text.is_empty() { return .None }
+    if !text.contains("@") { return .Node(parse_address(text)?) }
+    .At { line: RootLine.parse(text) catch { e => fail BadText { message: e.message } } }
+}
+
+/// Tells the node to get moon `id`, from the start of the program or from a command. A seed named by a DNS name is
+/// also looked up by the [[Finder]].
+pub fn begin_orbit(mut n: vein.Node, id: vein.Addr, seed: Seed, now: vein.Now) {
+    match seed {
+        .None => n.orbit(id, .None, now)
+        .Node(a) => n.orbit(id, .Some(a), now)
+        .At { line } => {
+            if endpoint_of(line.host, line.port) is .Some(e) { n.orbit_at(id, line.key, e, now) } else { n.orbit(id, .Some(line.key.addr()), now) }
+        }
+    }
+}
+
+priv fn moon_path(dir: str, id: vein.Addr) -> str { std.path.join(std.path.join(dir, "moons.d"), "${id.text()}.moon") }
+
+/// The file of moon `id`, if somebody put it there. It has to be that moon.
+pub fn read_moon(dir: str, id: vein.Addr) -> Option<Vec<u8>> needs { std.sys.Fs } fails { StateError } {
+    let path = moon_path(dir, id)
+    let .Some(signed) = read_bytes_if_there(path)? else { return .None }
+    let w = vein.open_world(signed) catch { _ => fail StateError { message: "$path: not a signed moon" } }
+    if !(w.kind is .Moon) || w.id != id { fail StateError { message: "$path: this is another world" } }
+    .Some(move signed)
+}
+
+/// Saves the world that is in force, or removes the file of one that is gone.
+pub fn store_world(dir: str, n: vein.Node, kind: vein.WorldType, id: vein.Addr) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let path = if kind is .Planet { std.path.join(dir, "planet") } else { moon_path(dir, id) }
+    if n.world_blob(kind, id) is .Some(signed) {
+        if kind is .Moon { make_private(std.path.join(dir, "moons.d"))? }
+        write_file(path, signed)?
+    } else { remove_file(path)? }
+}
+
+/// Removes the file of moon `id`.
+pub fn forget_moon(dir: str, id: vein.Addr) needs { std.sys.Fs } fails { StateError } { remove_file(moon_path(dir, id))? }
+
+pub fn save_orbits(dir: str, orbits: Vec<Orbit>) needs { std.os.Libc } fails { StateError } {
+    write_file(std.path.join(dir, "orbits.json"), std.json.encode(OrbitsFile { orbits: orbits.clone() }))?
+}
+
+/// Gives a new node its planet and moons, and answers which moons were asked for. A damaged moon is reported and
+/// skipped, since its other roots may still send it. A damaged planet or `orbits.json` is an error.
+pub fn load_worlds(dir: str, mut n: vein.Node, now: vein.Now) -> Vec<Orbit> needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
+    let path = std.path.join(dir, "planet")
+    if read_bytes_if_there(path)? is .Some(signed) {
+        let good = if (try vein.open_world(signed)) is .Ok(w) { w.kind is .Planet } else { false }
+        if !good || !n.add_world(signed, now) { fail StateError { message: "$path: not a signed planet" } }
+    }
+    for path in files_in(std.path.join(dir, "moons.d"), ".moon")? {
+        let signed = read_bytes_if_there(path)? ?? []
+        let good = if (try vein.open_world(signed)) is .Ok(w) { w.kind is .Moon } else { false }
+        if !good || !n.add_world(signed, now) { std.sys.Stdio.eprintln("vein: $path: not a moon this node can use: skipped") }
+    }
+    let path = std.path.join(dir, "orbits.json")
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let file = std.json.decode<OrbitsFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    for o in file.orbits {
+        try { begin_orbit(mut n, parse_address(o.id)?, parse_seed(o.seed)?, now) } catch {
+            BadText { message } => fail StateError { message: "$path: $message" }
+        }
+    }
+    file.orbits
+}

@@ -1,0 +1,53 @@
+namespace veind
+
+test "shown takes terminal codes out of names" {
+    assert shown("lab é 日本") == "lab é 日本"
+    assert shown("a\x1b[31mb\nc\x7f") == "a?[31mb?c?"
+    assert shown("${std.text.from_utf8([0xe2, 0x80, 0xae]) ?? ""}x") == "?x"
+    let long: str = ""
+    for _i in 0..81u64 { long.push("x") }
+    assert shown(long).len() == 83 && shown(long).ends_with("xx...")
+}
+
+test "endpoint_text writes both kinds of address" {
+    assert endpoint_text(vein.Endpoint.v4(192, 0, 2, 7, 9797)) == "192.0.2.7:9797"
+    assert endpoint_text(vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 80 }) == "[2001:db8::1]:80"
+}
+
+test "ranges read and write the way people do" {
+    for (text, want) in [("10.1.2.3/24", "10.1.2.0/24"), ("0.0.0.0/0", "0.0.0.0/0"), ("255.255.255.255/1", "128.0.0.0/1"), ("10.0.0.1/32", "10.0.0.1/32"),
+        ("172.31.255.1/12", "172.16.0.0/12"), ("::/0", "::/0"), ("2001:db8:ffff::1/33", "2001:db8:8000::/33"), ("fd00::1/128", "fd00::1/128"), ("ffff::/1", "8000::/1")] {
+        assert cidr_text(parse_cidr(text)?) == want
+    }
+    // An IPv6 range that happens to hold the IPv4-mapped addresses is still IPv6.
+    assert cidr_text(vein.Cidr { ip: [0; 16], prefix: 0 }) == "::/0"
+    for bad in ["", "/", "10.0.0.0", "10.0.0.0/", "10.0.0.0/33", "10.0.0.0/x", "10.0.0.0/-1", "10.0.0/8", "::/129", "x/8", "10.0.0.0/8/8", "10.0.0.0/99999999999999999999"] {
+        assert (try parse_cidr(bad)).is_err()
+    }
+}
+
+test "a subnet has a size and a place that machines can use" {
+    assert parse_subnet("10.77.0.9/24")? == (0x0a4d_0009, 24)
+    for bad in ["10.0.0.0", "10.0.0.0/", "10.0.0.0/7", "10.0.0.0/31", "10.0.0.0/x", "10.0.0/24", "::1/24", "0.1.2.3/8", "127.0.0.0/8", "224.0.0.0/8",
+        "255.0.0.0/8", "/24", ""] { assert (try parse_subnet(bad)).is_err() }
+}
+
+test "check_domain takes domains and nothing a tool could take for something else" {
+    for good in ["lab", "lab.example", "a-b.c1", "1.2"] { check_domain(good)? }
+    for bad in ["", ".", "-x", "a..b", ".a", "a.", "a b", "a;b", "a/b", "a\nb", "é", "--all", "a.-b"] { assert (try check_domain(bad)).is_err() }
+}
+
+test "routes and name servers survive the trip through JSON" {
+    let rows: Vec<RouteView> = [RouteView { target: "192.168.5.0/24", via: .Some("10.77.0.2") }, RouteView { target: "::/0", via: .None }]
+    let routes = routes_from(rows)?
+    assert routes.len() == 2 && routes[0].target.prefix == 120 && routes[1].via is .None
+    assert route_views(routes) == rows
+    assert std.json.encode(rows) == "[{\"target\":\"192.168.5.0/24\",\"via\":\"10.77.0.2\"},{\"target\":\"::/0\",\"via\":null}]"
+    // The same range twice, spelled in two ways.
+    assert (try routes_from([RouteView { target: "10.0.0.0/8", via: .None }, RouteView { target: "10.9.9.9/8", via: .None }])).is_err()
+    let d = DnsView { domain: "lab.example", servers: ["10.77.0.1", "fd00::1"] }
+    assert dns_view(dns_from(d)?) == d
+    assert dns_from(DnsView { domain: "", servers: [] })? is .None
+    for bad in [DnsView { domain: "lab", servers: [] }, DnsView { domain: "", servers: ["10.0.0.1"] }, DnsView { domain: "lab", servers: ["x"] },
+        DnsView { domain: "lab", servers: ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"] }] { assert (try dns_from(bad)).is_err() }
+}

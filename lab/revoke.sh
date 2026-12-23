@@ -25,8 +25,10 @@ refute "bob cannot reach her" pings bob 10.77.0.1
 tr -d '[]' <"$STATE/ping" | awk -v start="$START" '/ time=/ { last = $1 } END { printf "      her last reply came %.2f s after the command\n", (last > start ? last - start : 0); exit !(last - start < 1) }' >"$STATE/timing"
 check "she went quiet in under a second" [ $? = 0 ]
 cat "$STATE/timing"
-refute "bob no longer lists her as a peer" bash -c "'$VEIN' --dir '$STATE/bob' peers | grep $ALICE"
-check "she is told why" bash -c "'$VEIN' --dir '$STATE/alice' networks | grep 'waiting for authorization'"
+listed() { local want=$1; shift; vein_in "$@" >"$STATE/list" || return 1; grep "$want" "$STATE/list"; }
+check "bob still answers" listed ADDRESS bob peers
+refute "bob no longer lists her as a peer" listed "$ALICE" bob peers
+check "she is told why" listed 'waiting for authorization' alice networks
 crash alice; node alice --root "$ROOT"
 wait_for 5 vein_in alice status
 sleep 3

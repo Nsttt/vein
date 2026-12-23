@@ -85,6 +85,47 @@ test "load_identity makes one secret, keeps it, and refuses a damaged file" {
     }
 }
 
+test "a token is made once, and an unusable one is refused" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert (try load_token(t.path())).is_err()
+        let token = make_token(t.path())?
+        assert token.len() == 48 && make_token(t.path())? == token && load_token(t.path())? == token
+        let path = t.join("authtoken.secret")?
+        assert mode_of(path)? == 384
+        std.sys.write_text(path, "  0123456789abcdef\r\n")?
+        assert load_token(t.path())? == "0123456789abcdef"
+        // A line break would end the header it goes into.
+        for bad in ["", "short", "0123456789 abcdef", "0123456789\nabcdef", "0123456789abcdef\u{e9}"] {
+            std.sys.write_text(path, bad)?
+            assert (try make_token(t.path())).is_err()
+        }
+    }
+}
+
+test "running_port believes the file only while a node holds it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert running_port(t.path())? is .None
+        let sign = publish_port(t.path(), 9797)?
+        let while_held: Option<u16> = running_port(t.path()) ?? .None
+        std.os.close_quiet(move sign)
+        assert while_held == .Some(9797)
+        // As after a crash.
+        assert std.sys.Fs.exists(t.join("port")?)? && running_port(t.path())? is .None
+        withdraw_port(t.path())?
+        withdraw_port(t.path())?
+        assert !std.sys.Fs.exists(t.join("port")?)?
+    }
+}
+
+test "split_host_port reads names and both kinds of address" {
+    assert split_host_port("moon.example:1") == .Some(("moon.example", 1)) && split_host_port("[2001:db8::1]:65535") == .Some(("2001:db8::1", 65535))
+    for bad in ["", ":", ":1", "a:", "a:0", "a:65536", "a:x", "[]:1", "[:1", "]:1", "[a:1", "a]:1", "a b:1", "a"] { assert split_host_port(bad) is .None }
+}
+
 test "load_roots skips comments and names the bad line" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

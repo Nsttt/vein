@@ -56,8 +56,8 @@ test "only our own interfaces are recognized" {
 
 test "what must be undone after a crash survives being written down" {
     let hosts = [
-        MacRoute { ip: mapped(8, 8, 8, 8), prefix: 128, via: .Some(mapped(192, 168, 64, 1)), link: 6, reject: false },
-        MacRoute { ip: mapped(192, 168, 64, 7), prefix: 128, via: .None, link: 6, reject: false },
+        MacRoute { ip: mac_mapped(8, 8, 8, 8), prefix: 128, via: .Some(mac_mapped(192, 168, 64, 1)), link: 6, reject: false },
+        MacRoute { ip: mac_mapped(192, 168, 64, 7), prefix: 128, via: .None, link: 6, reject: false },
         // A link-local gateway keeps the interface number inside.
         MacRoute { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], prefix: 128,
             via: .Some([0xfe, 0x80, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]), link: 6, reject: false },

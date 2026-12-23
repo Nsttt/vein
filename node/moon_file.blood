@@ -1,0 +1,110 @@
+/// Making a moon: `moon.json`, which its owner edits and keeps secret, and the signed ID.moon that nodes read.
+namespace veind
+
+/// One root in moon.json.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct DraftRoot {
+    identity: str
+    stable_endpoints: Vec<str>
+}
+
+/// moon.json. Keys are in hex. Whoever has the secret can change the roots of the moon.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct Draft {
+    id: str
+    world_type: str
+    roots: Vec<DraftRoot>
+    signing_key: str
+    signing_key_secret: str
+    /// The signing key of the next version. Another one here hands the moon over.
+    updates_must_be_signed_by: str
+}
+
+/// The text of a moon.json with node `me` as its first root, reached at `places`, and signing key `seed`.
+priv fn draft_moon(me: vein.Public, places: Vec<str>, mut seed: [u8; 32]) -> str fails { BadText } {
+    for p in places { if split_host_port(p) is .None { fail BadText { message: "\"${shown(p)}\" is not HOST:PORT" } } }
+    let key = std.enc.hex_str(std.crypto.ed25519_public_slice(seed))
+    let d = Draft {
+        id: me.addr().text(), world_type: "moon", roots: [DraftRoot { identity: me.text(), stable_endpoints: places.clone() }],
+        signing_key: key.clone(), signing_key_secret: std.enc.hex_str(seed), updates_must_be_signed_by: key,
+    }
+    std.mem.volatile_zero(mut seed)
+    let text = std.json.encode(d)
+    "${std.json.format_pretty(text) ?? text}\n"
+}
+
+/// Signs what `text`, a moon.json, says, as the version of `wall` in Unix milliseconds. `places` has the endpoints
+/// of each root in it, in order.
+priv fn sign_draft(d: Draft, places: Vec<Vec<vein.Endpoint>>, wall: u64) -> Vec<u8> fails { BadText } {
+    if d.world_type != "moon" { fail BadText { message: "worldType has to be \"moon\"" } }
+    let id = parse_address(d.id)?
+    let seed = read_key(d.signing_key_secret, "signingKeySecret")?
+    if read_key(d.signing_key, "signingKey")? != std.crypto.ed25519_public_slice(seed) {
+        fail BadText { message: "signingKey does not belong to signingKeySecret" }
+    }
+    let next = read_key(d.updates_must_be_signed_by, "updatesMustBeSignedBy")?
+    let roots: Vec<vein.WorldRoot> = []
+    for i in 0..d.roots.len() {
+        let key = vein.Public.parse(d.roots[i].identity) catch { _ => fail BadText { message: "root ${i + 1}: its identity is not a key, as vein id prints it" } }
+        if places[i].is_empty() { fail BadText { message: "root ${key.addr()} has no address: add its public HOST:PORT to stableEndpoints" } }
+        roots.push(vein.WorldRoot { key, endpoints: places[i].clone() })
+    }
+    let w = vein.World { kind: .Moon, id, timestamp: wall, next, roots }
+    let signed = w.sign(seed) catch { _ => fail BadText {
+        message: "a moon has 1 to 4 different roots, each with 1 to 8 different public addresses"
+    } }
+    std.mem.volatile_zero(mut seed)
+    signed
+}
+
+priv fn read_key(hex: str, name: str) -> [u8; 32] fails { BadText } {
+    let out: [u8; 32] = [0; 32]
+    let bytes = std.enc.hex_decode_vec(hex) catch { _ => fail BadText { message: "$name is not 64 hex digits" } }
+    if bytes.len() != 32 { fail BadText { message: "$name is not 64 hex digits" } }
+    for i in 0..32u64 { out[i] = bytes[i] }
+    std.mem.volatile_zero_slice(mut bytes)
+    out
+}
+
+/// `vein moon init`: writes moon.json here and answers what to say.
+pub fn init_moon(dir: str, places: Vec<str>) -> str needs { Native } fails { StateError, BadText } {
+    open_dir(dir)?
+    let me = load_identity(dir)?
+    let path = "moon.json"
+    if read_bytes_if_there(path)? is .Some(_) { fail StateError { message: "moon.json is here already: it may hold the only key of a moon" } }
+    let fresh = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
+    let seed: [u8; 32] = [0; 32]
+    for i in 0..32u64 { seed[i] = fresh[i] }
+    std.mem.volatile_zero_slice(mut fresh)
+    write_file(path, draft_moon(me.public, places, mut seed)?)?
+    let more = if places.is_empty() { "Add the public HOST:PORT of this node to stableEndpoints" } else { "Add more roots if you like" }
+    "wrote moon.json for moon ${me.public.addr()}\n$more, then run vein moon sign moon.json\nKeep moon.json secret, and keep it: only its key can change the moon\n"
+}
+
+/// `vein moon sign`: writes ID.moon here and answers what to say.
+pub fn sign_moon(path: str) -> str needs { Native } fails { StateError, BadText } {
+    let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path: no such file (vein moon init makes one)" } }
+    let d = std.json.decode<Draft>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    let places: Vec<Vec<vein.Endpoint>> = []
+    for r in d.roots {
+        let list: Vec<vein.Endpoint> = []
+        for p in r.stable_endpoints { list.push(find_place(p)?) }
+        places.push(move list)
+    }
+    let signed = sign_draft(d, places, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)?
+    let file = "${d.id}.moon"
+    write_file(file, signed)?
+    let place = "${d.roots[0].identity}@${endpoint_text(places[0][0])}"
+    "wrote $file\nCopy it to moons.d in the state directory of each of its roots, and run there: vein orbit ${d.id}\nOther nodes get it from a root: vein orbit ${d.id} $place\n"
+}
+
+/// The endpoint HOST:PORT means now.
+priv fn find_place(text: str) -> vein.Endpoint needs { std.sys.Dns } fails { BadText } {
+    let .Some(place) = split_host_port(text) else { fail BadText { message: "\"${shown(text)}\" is not HOST:PORT" } }
+    if endpoint_of(place.0, place.1) is .Some(e) { return e }
+    let found: Vec<str> = std.sys.Dns.resolve(place.0) ?? []
+    for a in found { if endpoint_of(a, place.1) is .Some(e) { return e } }
+    fail BadText { message: "cannot find the address of ${shown(place.0)}" }
+}

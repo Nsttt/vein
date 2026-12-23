@@ -14,7 +14,7 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
         let n = node(1)
         let f = Finder.new([root(2, "192.0.2.1"), root(2, "192.0.2.2"), root(1, "192.0.2.3"), root(3, "two.example")], mut n)
         defer Finder.close(move f)
-        assert f.count() == 2
+        assert f.seats.len() == 2 && f.unfound() == 1
         assert n.peer_infos(NOW).filter({ p => p.root }).len() == 1
         f.seat = 1
         settle(mut f, mut n, NOW)
@@ -25,5 +25,34 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
             assert f.seats[1].at == .Some(vein.Endpoint.v4(192, 0, 2, want, 1))
         }
         assert n.peer_infos(NOW).filter({ p => p.root }).len() == 2
+        assert f.places() == [vein.Endpoint.v4(192, 0, 2, 1, 1), vein.Endpoint.v4(192, 0, 2, 8, 1)] && f.unfound() == 0
+    }
+}
+
+test "Finder looks up a seed that is a name, until nobody asks for its moon" {
+    provide { std.sys.Host } {
+        let n = node(1)
+        let f = Finder.new([], mut n)
+        defer Finder.close(move f)
+        let moon = identity(5).public.addr()
+        let named = Orbit { id: moon.text(), seed: "${identity(5).public.text()}@moon.example:07" }
+        let others: Vec<Orbit> = [Orbit { id: identity(6).public.addr().text(), seed: "" }, Orbit { id: identity(7).public.addr().text(), seed: moon.text() },
+            Orbit { id: identity(8).public.addr().text(), seed: "${identity(8).public.text()}@192.0.2.1:7" }, Orbit { id: "x", seed: "x" }]
+        f.follow(others)
+        assert f.seats.is_empty()
+        f.follow([named.clone(), others[0].clone()])
+        assert f.seats.len() == 1 && f.unfound() == 0 && f.places().is_empty()
+        f.seats[0].told = true
+        // The same seat, although the port is spelled in another way than we would.
+        f.follow([named.clone()])
+        assert f.seats.len() == 1 && f.seats[0].told
+        f.answer.push_str("192.0.2.8\n")
+        settle(mut f, mut n, NOW)
+        assert n.world_infos().any({ w => w.id == moon && w.waiting }) && f.seats[0].at is .Some(_)
+        // Another place for the same moon.
+        f.follow([Orbit { id: moon.text(), seed: "${identity(5).public.text()}@other.example:7" }])
+        assert f.seats.len() == 1 && f.seats[0].line.host == "other.example" && !f.seats[0].told
+        f.follow([])
+        assert f.seats.is_empty()
     }
 }

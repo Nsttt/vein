@@ -183,7 +183,7 @@ crash() {
 seconds() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(seconds)" 'BEGIN { printf "%.1f", b - a }'; }
 
-# One number from what a node says about its network: revision, dropped, members.
+# One number from what a node says about its network: netconfRevision, dropped, members.
 network_says() { vein_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut -d: -f2; } # NAME FIELD
 
 # Passes when every ping of COMMAND had an answer. Shows the summary line.

@@ -80,7 +80,7 @@ public mallory 66
 behind eve gw1 66
 background direct alice ping -D -i0.05 10.77.0.2; P1=$LAST_PID
 background relayed carol ping -D -i0.05 10.77.0.4; P2=$LAST_PID
-refused() { vein_in "$1" status | awk '/^refused/ {print $2}'; }
+refused() { vein_in "$1" status --json | grep -o '"refused":[0-9]*' | cut -d: -f2; }
 pester() { # STRANGER ADDRESS RECORDING VICTIM TARGET...
   local who=$1 at=$2 tape=$3 victim=$4 before; shift 4
   before=$(refused "$victim")

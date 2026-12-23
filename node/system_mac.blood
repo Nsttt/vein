@@ -90,10 +90,10 @@ priv struct MacLinks {
     addresses: Vec<MacAddress>
 }
 
-priv fn mapped(a: u8, b: u8, c: u8, d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d] }
+priv fn mac_mapped(a: u8, b: u8, c: u8, d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d] }
 
 priv fn mapped_bits(v4: u32) -> [u8; 16] {
-    mapped((v4 >> 24).to_u8(), ((v4 >> 16) & 255).to_u8(), ((v4 >> 8) & 255).to_u8(), (v4 & 255).to_u8())
+    mac_mapped((v4 >> 24).to_u8(), ((v4 >> 16) & 255).to_u8(), ((v4 >> 8) & 255).to_u8(), (v4 & 255).to_u8())
 }
 
 priv fn is_mapped(ip: [u8; 16]) -> bool {
@@ -133,9 +133,9 @@ priv fn network_of(ip: [u8; 16], prefix: u8) -> [u8; 16] {
 
 // ---- Reading the kernel's tables ----
 
-priv fn u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[at].to_u16() | (b[at + 1].to_u16() << 8) } }
+priv fn mac_u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[at].to_u16() | (b[at + 1].to_u16() << 8) } }
 
-priv fn u32_at(b: [u8], at: u64) -> u32 { u16_at(b, at).to_u32() | (u16_at(b, at + 2).to_u32() << 16) }
+priv fn u32_at(b: [u8], at: u64) -> u32 { mac_u16_at(b, at).to_u32() | (mac_u16_at(b, at + 2).to_u32() << 16) }
 
 /// Reads the routing table (`what` 1) or the interfaces and their addresses (`what` 3).
 priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
@@ -165,7 +165,7 @@ priv fn stride(b: [u8], at: u64) -> u64 {
 /// The address at `at`. Link-local ones keep the interface number the kernel puts inside.
 priv fn ip_at(b: [u8], at: u64) -> Option<[u8; 16]> {
     if at + 8 > b.len { return .None }
-    if b[at + 1] == AF_INET { return .Some(mapped(b[at + 4], b[at + 5], b[at + 6], b[at + 7])) }
+    if b[at + 1] == AF_INET { return .Some(mac_mapped(b[at + 4], b[at + 5], b[at + 6], b[at + 7])) }
     if b[at + 1] != AF_INET6 || at + 24 > b.len { return .None }
     let ip: [u8; 16] = [0; 16]
     for i in 0..16u64 { ip[i] = b[at + 8 + i] }
@@ -192,7 +192,7 @@ priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
     let found: Vec<MacRoute> = []
     let at: u64 = 0
     while at + ROUTE_HEADER <= table.len {
-        let len = u16_at(table, at).to_u64()
+        let len = mac_u16_at(table, at).to_u64()
         if len < ROUTE_HEADER || at + len > table.len { break }
         let flags = u32_at(table, at + 8)
         let addrs = u32_at(table, at + 12)
@@ -208,7 +208,7 @@ priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
                 }
                 let host = flags & RTF_HOST != 0 || addrs & 4 == 0
                 let prefix: u8 = if host { 128 } else { prefix_at(m, next, is_mapped(ip)) }
-                found.push(MacRoute { ip, prefix, via, link: u16_at(m, 4), reject: flags & RTF_REJECT != 0 })
+                found.push(MacRoute { ip, prefix, via, link: mac_u16_at(m, 4), reject: flags & RTF_REJECT != 0 })
             }
         }
         at += len
@@ -221,7 +221,7 @@ priv fn read_links(table: [u8]) -> MacLinks {
     let all = MacLinks { links: [], addresses: [] }
     let at: u64 = 0
     while at + 4 <= table.len {
-        let len = u16_at(table, at).to_u64()
+        let len = mac_u16_at(table, at).to_u64()
         if len < 4 || at + len > table.len { break }
         let m = table[at..at + len]
         if m[3] == RTM_IFINFO && len >= LINK_HEADER + 8 && m[LINK_HEADER + 1] == AF_LINK {
@@ -231,7 +231,7 @@ priv fn read_links(table: [u8]) -> MacLinks {
             if start + name_len + mac_len <= len {
                 let mac: [u8; 6] = [0; 6]
                 if mac_len == 6 { for i in 0..6u64 { mac[i] = m[start + name_len + i] } }
-                all.links.push(MacLink { name: std.bytes.to_str(m[start..start + name_len]) ?? "", index: u16_at(m, 12), mac })
+                all.links.push(MacLink { name: std.bytes.to_str(m[start..start + name_len]) ?? "", index: mac_u16_at(m, 12), mac })
             }
         }
         if m[3] == RTM_NEWADDR && len >= ADDR_HEADER {
@@ -247,7 +247,7 @@ priv fn read_links(table: [u8]) -> MacLinks {
             }
             if ip is .Some(a) && !is_link_local(a) {
                 let prefix: u8 = if mask_at is .Some(k) { prefix_at(m, k, is_mapped(a)) } else { 128 }
-                all.addresses.push(MacAddress { link: u16_at(m, 12), ip: a, prefix })
+                all.addresses.push(MacAddress { link: mac_u16_at(m, 12), ip: a, prefix })
             }
         }
         at += len
@@ -279,7 +279,7 @@ priv fn push_link(mut m: std.bytes.Bytes, link: u16) {
 
 priv fn mask_ip(prefix: u8, v4: bool) -> [u8; 16] {
     let all = network_of([255; 16], prefix)
-    if v4 { mapped(all[12], all[13], all[14], all[15]) } else { all }
+    if v4 { mac_mapped(all[12], all[13], all[14], all[15]) } else { all }
 }
 
 /// The message that adds or deletes `r`: `struct rt_msghdr`, then the destination, the gateway and the mask.
@@ -368,7 +368,7 @@ priv fn underlay_routes(table: [MacRoute], ours: [MacRoute], inner: Vec<u16>, en
         }
         if old is .Some(o) && o.prefix > tunnel { continue }
         let v4 = is_mapped(e.ip)
-        let loop_back = if v4 { mapped(127, 0, 0, 1) } else { std.sys.Ipv6Addr.LOCALHOST.octets() }
+        let loop_back = if v4 { mac_mapped(127, 0, 0, 1) } else { std.sys.Ipv6Addr.LOCALHOST.octets() }
         let one = if old is .Some(o) { MacRoute { ip: e.ip, prefix: 128, via: o.via, link: o.link, reject: o.reject } }
             else { MacRoute { ip: e.ip, prefix: 128, via: .Some(loop_back), link: 0, reject: true } }
         if !list.contains(one) { list.push(one) }

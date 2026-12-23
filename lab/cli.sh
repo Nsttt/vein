@@ -1,8 +1,8 @@
 #!/bin/bash
-# The program around the protocol: every command and its errors, saved state, crashes, bad clients of the control
-# socket, lost interfaces, root names that resolve late, and two networks on one node.
+# The program around the protocol: every command and its errors, saved state, crashes, the local API and its bad
+# clients, lost interfaces, moons, root names that resolve late, and two networks on one node.
 LAB=${LAB:-cli}; . "$(dirname "$0")/lib.sh"
-tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
+tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/etc/netns/$(ns solo)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
 trap tidy EXIT
 
 # Runs vein as NAME and checks its exit status, and that it says TEXT.
@@ -20,9 +20,14 @@ cpu() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 idle() { local a b; a=$(cpu "$1"); sleep 1; b=$(cpu "$1"); echo "$((b - a)) ticks of 100"; [ $((b - a)) -lt 20 ]; }
 stop() { local p; eval "p=\$PID_$1"; kill "-${2:-TERM}" "$p"; wait "$p" 2>/dev/null; }
 revision() { json ctl "[n['revision'] for n in j if n['id'] == '$NET'][0]" net list; }
-seen_revision() { json "$1" "[n['revision'] for n in j if n['id'] == '$NET'][0]" networks; }
+seen_revision() { json "$1" "[n['netconfRevision'] for n in j if n['nwid'] == '$NET'][0]" networks; }
 up_to_date() { [ "$(revision)" = "$(seen_revision "$1")" ]; }
 mode() { stat -c %a "$1"; }
+token() { cat "$STATE/$1/authtoken.secret"; }
+# Ask the API of NAME, without and with its token. They print the body, a space and the status.
+plain() { local n=$1 p=$2; shift 2; in_ns "$n" curl -s -m 10 -w ' %{http_code}' "$@" "http://127.0.0.1:$(cat "$STATE/$n/port")$p"; } # NAME PATH [curl arguments]
+api() { local n=$1 m=$2 p=$3; shift 3; plain "$n" "$p" -X "$m" -H "X-Vein-Auth: $(token "$n")" "$@"; } # NAME METHOD PATH [curl arguments]
+says() { local want=$1; shift; "$@" >"$STATE/said"; grep -qF -- "$want" "$STATE/said" || { cat "$STATE/said"; false; }; }
 
 echo "--- Files"
 internet; public root 1; public ctl 2; public solo 3
@@ -54,6 +59,8 @@ expect "an option of up elsewhere" 2 "--port only goes with vein up" solo status
 expect "a misspelt access word" 2 "usage: vein net new" solo net new n 10.1.0.0/24 opne
 expect "a misspelt switch" 2 "usage: vein net bridge" solo net bridge n m yes
 expect "JSON where there is none" 2 "has no --json" solo join x --json
+expect "a misspelt setting" 2 "usage: vein set" solo set x allowEverything=1
+expect "a route that is not one" 2 "usage: vein net route" solo net route n add 10.0.0.0/8 by 10.1.0.1
 
 echo "--- A controller and its commands"
 ROOT="$(key_of root)@198.51.100.1:9797"
@@ -64,6 +71,10 @@ expect "a second node in one directory" 1 "another node is already running" ctl 
 node solo; wait_for 5 vein_in solo status
 cp -r "$STATE/empty" "$STATE/ctl2"; ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl2" up >"$STATE/out" 2>&1
 check "a port in use" same "$? $(grep -c 'UDP port 9797: cannot bind: Address already in use' "$STATE/out")" "1 1"
+background squat root python3 -c 'import socket, time; s = socket.create_server(("127.0.0.1", 9798)); time.sleep(60)'
+wait_for 3 listening root 9798; ip netns exec "$(ns root)" "$VEIN" --dir "$STATE/ctl2" up --port 9798 >"$STATE/out" 2>&1
+check "a TCP port in use" same "$? $(grep -c 'TCP port 9798 on 127.0.0.1: Address already in use' "$STATE/out")" "1 1"
+check "the token is private" same "$(mode "$STATE/ctl/authtoken.secret")" 600
 expect "a bad subnet" 1 "write the subnet as" ctl net new n 10.1.0.0/33
 expect "an unusable subnet" 1 "not in a range" ctl net new n 0.0.0.0/8
 expect "a name with control characters" 1 "no control characters" ctl net new "$(printf 'a\033[31m')" 10.1.0.0/24
@@ -84,18 +95,27 @@ expect "leave what was not joined" 1 "has not joined" solo leave "$NET"
 echo "--- Two networks on one node"
 nat gw1 11; behind alice gw1 2; behind bob gw1 3
 member alice 1; member bob 2
-expect "join twice" 1 "already joined" alice join "$NET"
+expect "join twice" 0 "on vein0" alice join "$NET"
 vein_in alice join "$NET2" >/dev/null; vein_in bob join "$NET2" >/dev/null
 ip4() { in_ns "$1" ip -4 -o addr show dev "$2" 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
 has_ip() { [ -n "$(ip4 "$1" "$2")" ]; }
 check "the second network is up on both" wait_for 10 eval 'has_ip alice vein1 && has_ip bob vein1'
 check "ping on the first" in_ns alice ping -c2 -i0.2 -W3 10.77.0.2
 check "ping on the second" in_ns alice ping -c2 -i0.2 -W3 "$(ip4 bob vein1)"
-for c in id status peers networks; do check "JSON of $c" json alice "len(j)" $c; done
+for c in id status peers networks moons; do check "JSON of $c" json alice "len(j)" $c; done
 for c in "net list" "net members lab"; do check "JSON of $c" json ctl "len(j)" $c; done
-check "JSON names the state" same "$(json alice "[n['state'] + n['error'] for n in j]" networks)" "['ok', 'ok']"
+check "JSON names the state" same "$(json alice "[n['status'] + n['portError'] for n in j]" networks)" "['OK', 'OK']"
 expect "an address that is taken" 1 "taken" ctl net allow lab "$(address_of alice)" 10.77.0.2
 expect "an address outside" 1 "outside the subnet" ctl net allow lab "$(address_of alice)" 10.99.0.2
+v4() { in_ns alice ip -4 -o addr show dev vein0 | grep -q "inet 10.77.0.1/24"; }
+expect "forbid the network to set addresses" 0 "allowManaged is 0" alice set "$NET" allowManaged=0
+check "the address is gone when set returns" no v4
+stop alice; node alice --root "$ROOT"; wait_for 10 in_ns alice ip link show dev vein0 up
+check "and does not come back with a restart" no v4
+expect "get says so" 0 0 alice get "$NET" allowManaged
+vein_in alice set "$NET" allowManaged=1 >/dev/null
+check "allowed again, it is there when set returns" v4
+check "and it works" wait_for 10 in_ns alice ping -c1 -W1 10.77.0.2
 check "leave the first" vein_in alice leave "$NET"
 check "its interface is gone when leave returns" no in_ns alice ip link show vein0
 check "the second still works" in_ns alice ping -c2 -i0.2 -W3 "$(ip4 bob vein1)"
@@ -156,38 +176,91 @@ check "and networks shows it" sh -c "ip netns exec $(ns solo) '$VEIN' --dir /tmp
 sleep 6; check "it says it once" same "$(grep -c 'no vein0' "$STATE/nobody.log")" 1
 check "another user has no way in" sh -c "ip netns exec $(ns ctl) setpriv --reuid 65534 --regid 65534 --clear-groups /tmp/$LAB-bin --dir '$STATE/ctl' status 2>&1 | grep 'no permission'"
 
-echo "--- Bad clients of the control socket"
-SOCK=$STATE/ctl/control.sock
-talk() { timeout 20 python3 - "$SOCK" "$@"; }
+echo "--- The local API"
+check "status by curl" says '"address":"'"$(address_of ctl)"'"' api ctl GET /status
+check "a body that is not JSON" says ' 400' api ctl POST "/network/$NET" -d nonsense
+check "a setting nobody knows" says 'allowAll' api ctl POST "/network/$NET" -d '{"allowAll":true}'
+check "a path nobody knows" says ' 404' api ctl GET /nothing
+check "no token" says ' 401' plain ctl /status
+check "a web page elsewhere" says ' 403' api ctl GET /status -H 'Origin: http://evil.example'
+check "a name that was made to point here" says ' 403' api ctl GET /status -H 'Host: evil.example:9797'
+head -c 300000 /dev/zero | tr '\0' x >"$STATE/long"
+check "a body that is too long is told so" says 'too long"} 413' api ctl POST "/network/$NET" -H 'Expect:' --data-binary "@$STATE/long"
+check "it listens on this machine only" no in_ns alice curl -s -m 2 "http://198.51.100.2:9797/status"
+ROUTED='{"name":"api","subnet":"10.9.0.0/24","rules":["drop tcp dport 23"],"routes":[{"target":"10.8.0.0/24","via":"10.9.0.2"}],"dns":{"domain":"api.lab","servers":["10.9.0.1"]}}'
+API=$(api ctl POST /controller/network -d "$ROUTED" | grep -o '"nwid":"[^"]*"' | cut -d'"' -f4)
+expect "a network made with curl" 0 "10.9.0.0/24" ctl net list
+expect "with its rules" 0 "drop tcp dport 23" ctl net rules api
+expect "a route more" 0 ok ctl net route api add 10.7.0.0/16
+expect "a route less" 0 ok ctl net route api del 10.8.0.0/24
+expect "a route that is not there" 1 "no route to 10.6.0.0/16" ctl net route api del 10.6.0.0/16
+check "what is left" same "$(json ctl "[n['routes'] for n in j if n['name'] == 'api'][0]" net list)" "[{'target': '10.7.0.0/16', 'via': None}]"
+expect "no name servers" 0 ok ctl net dns api off
+expect "a route for the lab" 0 ok ctl net route lab add 192.168.50.0/24 via 10.77.0.2
+expect "name servers for it" 0 ok ctl net dns lab lab.example 10.77.0.2
+heard() { [ "$(json alice "[(n['routes'], n['dns']) for n in j if n['name'] == 'lab'][0]" networks)" = "$1" ]; }
+check "alice hears of both" wait_for 5 heard "([{'target': '192.168.50.0/24', 'via': '10.77.0.2'}], {'domain': 'lab.example', 'servers': ['10.77.0.2']})"
+vein_in ctl net route lab del 192.168.50.0/24 >/dev/null; vein_in ctl net dns lab off >/dev/null
+PUBLIC=$(vein_in ctl net new public 11.0.0.0/24 open); vein_in alice join "$PUBLIC" >/dev/null
+check "a public range is not taken" wait_for 10 says "ok, but its IPv4 range is not used" vein_in alice networks
+expect "unless it may" 0 "allowGlobal is 1" alice set "$PUBLIC" allowGlobal=1
+check "then the address is there" in_ns alice ip -4 addr show dev vein2 to 11.0.0.1 up
+vein_in alice leave "$PUBLIC" >/dev/null
+check "delete the network" says ' 200' api ctl DELETE "/controller/network/$API"
+check "and it is gone" says ' 404' api ctl GET "/controller/network/$API"
+
+echo "--- Bad clients of the local API"
+talk() { in_ns ctl timeout 20 python3 - "$(token ctl)" "$@"; }
 check "malformed requests get an answer" talk <<'P'
-import json, os, socket, sys
-for bad in [b"\n", b"{}\n", b"[" * 100000 + b"\n", b'{"words":[' + b"[" * 100000 + b"\n", b'{"words":1,"json":false}\n', b"\xff\xfe\x00\n",
-            b'{"words":[],"json":false}\n', b'{"words":["net"],"json":false}\n', b'{"words":["net","rules"],"json":false}\n',
-            b'{"words":["up"],"json":false}\n', b'{"words":["id"],"json":true}\n', b'{"words":["\\u0000"],"json":false}\n',
-            b"a" * 300000] + [os.urandom(200).replace(b"\n", b"") + b"\n" for _ in range(200)]:
-    s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(5)
+import os, socket, sys
+ok = b"X-Vein-Auth: " + sys.argv[1].encode() + b"\r\nHost: localhost\r\n"
+def body(b): return b"POST /controller/network HTTP/1.1\r\n" + ok + b"Content-Length: %d\r\n\r\n" % len(b) + b
+for bad in [b"\r\n\r\n", b"GET\r\n\r\n", b"GET / HTTP/1.0\r\n\r\n", b"GET /status HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", b"\x16\x03\x01\r\n\r\n",
+            b"a" * 300000, b"GET / HTTP/1.1\r\n" + b"X: y\r\n" * 3000 + b"\r\n", b"POST / HTTP/1.1\r\n" + ok + b"Content-Length: 99999999\r\n\r\n",
+            b"POST / HTTP/1.1\r\n" + ok + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            body(b"[" * 100000), body(b'{"rules":' + b"[" * 100000), body(b"\xff\xfe\x00"), body(b'{"name":"\\u0000","subnet":"10.0.0.0/8"}')] \
+          + [os.urandom(200).replace(b"\r", b"") + b"\r\n\r\n" for _ in range(200)]:
+    s = socket.create_connection(("127.0.0.1", 9797)); s.settimeout(5)
     try: s.sendall(bad)
-    except BrokenPipeError: pass
+    except (BrokenPipeError, ConnectionResetError): pass
     got = b""
     while True:
         try: more = s.recv(65536)
         except ConnectionResetError: break
         if not more: break
         got += more
-    assert json.loads(got)["code"] in (1, 2), (bad[:40], got)
+    assert got.startswith((b"HTTP/1.1 4", b"HTTP/1.1 505")) and b'{"error":"' in got, (bad[:40], got)
 P
 talk <<'P' &
-import socket, sys, time
-held = []
-for i in range(16):
-    s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.send(b'{"wor'); held.append(s)
-time.sleep(4)
+import socket, time
+held = [socket.create_connection(("127.0.0.1", 9797)) for i in range(200)]
+for s in held[::2]:
+    try: s.send(b"GET /sta")
+    except OSError: pass
+time.sleep(3)
 P
-IDLERS=$!; sleep 0.5
-expect "sixteen idle clients: the next is told to wait" 1 "busy with other commands" ctl status
+IDLERS=$!; sleep 1
+check "two hundred idle clients keep nobody out" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
 wait $IDLERS
-check "and served once they are gone" wait_for 7 vein_in ctl status
+check "one that sends a byte at a time is cut off after five seconds" talk <<'P'
+import socket, time
+s = socket.create_connection(("127.0.0.1", 9797)); start = time.time()
+try:
+    while time.time() - start < 9: s.send(b"G"); time.sleep(0.1)
+except OSError: pass
+assert 4 < time.time() - start < 7, time.time() - start
+P
+in_ns alice timeout 20 python3 -c '
+import socket, time
+end = time.time() + 3; n = 0
+while time.time() < end:
+    s = socket.create_connection(("127.0.0.1", 9797))
+    s.send(b"GET /status HTTP/1.1\r\nHost: localhost\r\nX-Vein-Auth: guess%d\r\n\r\n" % n); assert b" 401 " in s.recv(999); s.close(); n += 1
+print(n)' >"$STATE/guesses" & GUESSER=$!
+sleep 0.2; check "frames flow while a program guesses tokens" lossless in_ns alice ping -q -i0.01 -c200 -W1 10.77.0.2
+wait $GUESSER; check "which got $(cat "$STATE/guesses") answers meanwhile" [ "$(cat "$STATE/guesses")" -gt 100 ]
 # Two thousand applicants make an answer larger than a socket buffer.
+in_ns ctl sysctl -qw net.ipv4.tcp_wmem="4096 16384 65536"
 stop ctl
 python3 - "$STATE/ctl/hosted/$NET.json" <<'P'
 import json, os, sys
@@ -199,30 +272,65 @@ for i in range(2000): f["applicants"].append(dict(key=b32(os.urandom(31) + b"\x0
 json.dump(f, open(sys.argv[1], "w"))
 P
 node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
-talk "$NET" <<'P' &
+talk "$NET" "$STATE/len" <<'P' &
 import json, socket, sys, time
-s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
-s.sendall(json.dumps(dict(words=["net", "members", sys.argv[2]], json=True)).encode() + b"\n"); time.sleep(3)
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096); s.connect(("127.0.0.1", 9797))
+s.sendall(f"GET /controller/network/{sys.argv[2]}/member HTTP/1.1\r\nHost: localhost\r\nX-Vein-Auth: {sys.argv[1]}\r\n\r\n".encode()); time.sleep(3)
 got = b""
 while True:
     more = s.recv(65536)
     if not more: break
     got += more
-open(sys.argv[1] + ".len", "w").write(str(len(json.loads(json.loads(got)["text"]))))
+open(sys.argv[3], "w").write(str(len(json.loads(got.split(b"\r\n\r\n", 1)[1]))))
 P
 SLOW=$!; sleep 0.5
 check "a client that does not read holds up nobody" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
 wait $SLOW
-check "and still gets its whole answer" same "$(cat "$SOCK.len")" 2002
+check "and still gets its whole answer" same "$(cat "$STATE/len")" 2002
 prlimit --pid "$PID_ctl" --nofile=8:8
-timeout 5 python3 -c "
+in_ns ctl timeout 5 python3 -c "
 import socket, time
-c = [socket.socket(socket.AF_UNIX) for _ in range(6)]
-for s in c: s.connect('$SOCK')
+c = [socket.create_connection(('127.0.0.1', 9797)) for _ in range(6)]
 time.sleep(2.5)" & HOARD=$!
 sleep 0.3; check "running out of descriptors does not spin the node" idle "$PID_ctl"
 wait $HOARD; prlimit --pid "$PID_ctl" --nofile=1024:1024
 check "and it listens again" wait_for 7 vein_in ctl status
+stop solo KILL
+background thief solo python3 -c '
+import socket
+s = socket.create_server(("127.0.0.1", 9797)); s.settimeout(30); c, _ = s.accept(); print(c.recv(999), flush=True)'
+wait_for 3 listening solo 9797
+expect "whoever takes the port of a dead node" 1 "no node is running" solo status
+check "does not get its token" [ ! -s "$STATE/thief" ]
+kill $LAST_PID; wait $LAST_PID 2>/dev/null; node solo; wait_for 5 vein_in solo status
+
+echo "--- Moons"
+(cd "$STATE" && "$VEIN" --dir "$STATE/ctl" moon init 198.51.100.2:9797 && "$VEIN" --dir "$STATE/ctl" moon sign moon.json) >"$STATE/out"
+MOON=$(address_of ctl)
+check "the moon and its key are private files" same "$(mode "$STATE/moon.json") $(mode "$STATE/$MOON.moon")" "600 600"
+expect "a moon nobody has" 1 "there is no moons.d/$MOON.moon" bob orbit "$MOON"
+mkdir -p "$STATE/bob/moons.d"; cp "$STATE/$MOON.moon" "$STATE/bob/moons.d/"
+expect "orbit it from its file" 0 "orbiting $MOON" bob orbit "$MOON"
+expect "moons lists it" 0 "$MOON  ok" bob moons
+check "its root is one more root" says "of 2, peers" vein_in bob status
+expect "and peers says why" 0 "MOON" bob peers
+stop bob; node bob --root "$ROOT"
+check "after a restart too" wait_for 5 says "of 2, peers" vein_in bob status
+expect "leave the moon" 0 "no longer orbiting" bob deorbit "$MOON"
+check "its file is gone" [ ! -e "$STATE/bob/moons.d/$MOON.moon" ]
+expect "leave it twice" 1 "does not orbit" bob deorbit "$MOON"
+stop bob; node bob --root "$ROOT"; wait_for 5 vein_in bob status
+check "and it stays gone" same "$(json bob "len(j)" moons)" 0
+mkdir -p "$STATE/ctl/moons.d"; cp "$STATE/$MOON.moon" "$STATE/ctl/moons.d/"; vein_in ctl orbit "$MOON" >/dev/null
+check "the node the moon starts from is a root now" same "$(json ctl "j['isRoot']" status)" True
+expect "ask it for the moon" 0 "orbiting $MOON" bob orbit "$MOON" "$(key_of ctl)@198.51.100.2:9797"
+has_moon() { vein_in "$1" moons | grep -q "$MOON  ok" && cmp "$STATE/$MOON.moon" "$STATE/$1/moons.d/$MOON.moon"; }
+check "it comes, and is kept" wait_for 10 has_moon bob
+stop solo; mkdir -p "/etc/netns/$(ns solo)"; echo '198.51.100.2 moon.lab' >"/etc/netns/$(ns solo)/hosts"; node solo
+wait_for 5 vein_in solo status; vein_in solo orbit "$MOON" "$(key_of ctl)@moon.lab:9797" >/dev/null
+check "a node without roots gets it from a seed with a name" wait_for 10 has_moon solo
+expect "and has a root" 0 "ONLINE, roots 1 of 1" solo status
+vein_in bob deorbit "$MOON" >/dev/null
 
 echo "--- Crashes of the controller"
 before=$(revision); worst=ok
@@ -255,7 +363,7 @@ expect "a damaged hosted network is an error" 1 "not a saved network" full up --
 echo "--- Signals"
 for s in TERM INT HUP; do
   stop alice $s; code=$?
-  check "$s leaves no socket and no interface" eval '[ ! -e "$STATE/alice/control.sock" ] && ! in_ns alice ip link show vein0'
+  check "$s leaves no port and no interface" eval '[ ! -e "$STATE/alice/port" ] && ! in_ns alice ip link show vein0'
   node alice --root "$ROOT"; wait_for 5 vein_in alice status
 done
 stop alice KILL; node alice --root "$ROOT"
@@ -267,7 +375,7 @@ printf 'nameserver 198.51.100.99\noptions timeout:1 attempts:1\n' >"/etc/netns/$
 echo '127.0.0.1 localhost' >"/etc/netns/$(ns late)/hosts"
 node late --root "${ROOT%@*}@root.lab:9797"
 check "a node starts at once without its root" wait_for 1 vein_in late status
-expect "and says it has none" 0 "roots up  0 of 1" late status
+expect "and says it has none" 0 "roots 0 of 1" late status
 vein_in late join "$NET2" >/dev/null
 check "it says the name does not resolve" wait_for 5 grep -q 'cannot find root root.lab yet' "$STATE/late.log"
 expect "networks says what it waits for" 0 "looking for the controller" late networks
@@ -282,5 +390,5 @@ wait_for 12 looking; stop late
 check "and does not outlive one that stops" sh -c '[ -n "$1" ] && ! kill -0 "$1"' _ "$CHILD"
 in_ns root ip link set eth0 down; stop bob; node bob --root "$ROOT"
 check "with the root gone, a restarted node keeps its interfaces" wait_for 5 has_ip bob vein0
-expect "and says no root answers" 0 "roots up  0 of 1" bob status
+expect "and says no root answers" 0 "OFFLINE, roots 0 of 1" bob status
 complete
