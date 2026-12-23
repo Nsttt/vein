@@ -3,7 +3,7 @@ namespace veind
 test "check_words knows every command, its length and its choices" {
     for good in ["up", "id", "status", "info", "peers", "listpeers", "networks", "listnetworks", "moons", "listmoons", "join N", "leave N",
         "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "orbit I", "orbit I S", "deorbit I", "moon init", "moon init a:1 b:2",
-        "moon sign moon.json", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net deny N M",
+        "moon sign moon.json", "ui", "ui link", "net broadcast N on", "net broadcast N off", "net new N S", "net new N S open", "net list", "net members N", "net allow N M", "net allow N M I", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
         "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status"] {
         assert (try check_words(good.split(" "), false)).is_ok()
@@ -12,7 +12,7 @@ test "check_words knows every command, its length and its choices" {
         "get N", "get N name", "orbit", "orbit a b c", "deorbit", "moon", "moon frob", "moon sign", "moon sign a b", "net", "net frob", "net new N", "net new N S opne",
         "net list x", "net members", "net allow N", "net deny N M x", "net name N M", "net bridge N M", "net bridge N M yes", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N", "net dns N D",
-        "net dns N D 1 2 3 4 5", "service", "service frob", "service install x", "resolve x", "help"] {
+        "net dns N D 1 2 3 4 5", "ui x", "ui link x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "service", "service frob", "service install x", "resolve x", "help"] {
         assert (try check_words(bad.split(" "), false)).is_err()
     }
     assert (try check_words([], false)).is_err()
@@ -26,9 +26,9 @@ test "table lines up names that are not ASCII" {
 
 test "people get one line of status, and see what is wrong with a network" {
     let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: false, is_root: false, roots: 1, roots_online: 0, direct: 2, relayed: 3,
-        networks: 4, refused: 0, port: 9797, clock: 0 }
+        networks: 4, refused: 0, port: 9797, clock: 0, problems: [] }
     assert status_text(s) == "200 info abc 0.1.0 OFFLINE, roots 0 of 1, peers 2 direct and 3 relayed, networks 4\n"
-    let n = NetworkView { id: "n", nwid: "n", name: "a\x1b[2Jb", mac: "02:00:00:00:00:01", status: "PORT_ERROR", mtu: 1320, bridge: false, netconf_revision: 1,
+    let n = NetworkView { id: "n", nwid: "n", name: "a\x1b[2Jb", mac: "02:00:00:00:00:01", status: "PORT_ERROR", mtu: 1320, bridge: false, broadcast_enabled: true, netconf_revision: 1,
         port_device_name: "vein0", port_error: "it was deleted", allow_managed: true, allow_global: false, allow_default: false, allow_dns: false,
         assigned_addresses: ["10.0.0.1/24", "fd00::1/48"], routes: [], dns: dns_view(.None), members: 1, dropped: 0 }
     assert networks_text([n]).ends_with("n        a?[2Jb  02:00:00:00:00:01  vein0      10.0.0.1/24,fd00::1/48  no interface: it was deleted\n")

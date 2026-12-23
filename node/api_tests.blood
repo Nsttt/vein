@@ -125,6 +125,7 @@ test "a member's own network shows its addresses and settings" {
         assert b.out.events == [vein.Event.NetworkUp(id)]
         let s = view<StatusView>(mut b, "GET /status", "")?
         assert s.address == b.n.address().text() && s.networks == 1 && s.port == 9797 && !s.online && s.roots == 0
+        assert v.broadcast_enabled && s.problems.len() == 1 && s.problems[0].contains("knows no root")
         assert say(mut b, "GET /network", "").body.contains("\"allowDNS\":false") && say(mut b, "GET /peer", "").body == "[]"
     }
 }
@@ -173,10 +174,12 @@ test "hosted networks and their members change through the API" {
         let new = view<HostedView>(mut b, "POST $path", "{\"routes\":[{\"target\":\"192.168.5.1/24\",\"via\":\"10.77.0.2\"}],\"dns\":{\"domain\":\"lab.example\",\"servers\":[\"10.77.0.1\"]},\"private\":false}")?
         assert new.routes == [RouteView { target: "192.168.5.0/24", via: .Some("10.77.0.2") }] && new.dns.domain == "lab.example" && !new.private
         assert new.revision > lab.revision && new.rules == lab.rules
+        let quiet = view<HostedView>(mut b, "POST $path", "{\"enableBroadcast\":false}")?
+        assert lab.enable_broadcast && new.enable_broadcast && !quiet.enable_broadcast && quiet.revision > new.revision && !b.n.hosted[0].broadcast
         // What is saved comes back.
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert hosted_view(again.hosted[0]).routes == new.routes && hosted_view(again.hosted[0]).dns == new.dns && again.hosted[0].open
+        assert hosted_view(again.hosted[0]).routes == new.routes && hosted_view(again.hosted[0]).dns == new.dns && !again.hosted[0].broadcast && again.hosted[0].open
         assert view<HostedView>(mut b, "POST $path", "{\"private\":true,\"dns\":{\"domain\":\"\",\"servers\":[]},\"routes\":[]}")?.dns.servers.is_empty()
 
         let who = identity(2).public
@@ -188,7 +191,7 @@ test "hosted networks and their members change through the API" {
             assert status(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"$bad\"]}") == 400
         }
         assert status(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"10.77.0.7\",\"10.77.0.8\"]}") == 400
-        assert !b.n.hosted[0].is_member(who)
+        assert !b.n.hosted[0].is_member(who) && view<HostedView>(mut b, "GET $path", "")?.waiting_members == 1
         let m = view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"10.77.0.7\"],\"name\":\"bob\",\"activeBridge\":true}")?
         assert m.address == who.addr().text() && m.name == "bob" && m.active_bridge && m.authorized && m.ip_assignments == ["10.77.0.7"] && m.creation_time == 1_800_000_000_000
         // One setting leaves the others alone.
@@ -196,6 +199,8 @@ test "hosted networks and their members change through the API" {
         assert r.active_bridge && r.authorized && r.ip_assignments == ["10.77.0.7"]
         assert view<Vec<MemberView>>(mut b, "GET $path/member", "")?.len() == 1 && view<HostedView>(mut b, "GET $path", "")?.authorized_members == 1
         assert !view<MemberView>(mut b, "POST $member", "{\"authorized\":false}")?.authorized && !b.n.hosted[0].is_member(who)
+        // One that was put out no longer waits for a decision.
+        assert view<HostedView>(mut b, "GET $path", "")?.waiting_members == 0
         assert status(mut b, "DELETE $member", "") == 200 && b.n.hosted[0].applicants.is_empty() && status(mut b, "GET $member", "") == 404
         assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
         assert status(mut b, "DELETE $path", "") == 200 && b.n.hosted.is_empty() && status(mut b, "GET $path", "") == 404

@@ -10,13 +10,7 @@ pub struct AskError {
 /// of our own words, ids and addresses.
 pub fn ask(dir: str, method: str, path: str, body: str) -> (u16, str)
     needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc } fails { AskError } {
-    let (port, token) = try {
-        let .Some(port) = running_port(dir)? else { fail AskError { message: "no node is running in $dir (start one with vein up, or vein service install)" } }
-        (port, load_token(dir)?)
-    } catch {
-        AskError { message } => fail AskError { message }
-        StateError { message } => fail AskError { message }
-    }
+    let (port, token) = find_node(dir)?
     let reply = try { exchange(port, request_text(method, path, port, token, body))? } catch {
         std.sys.IoError { kind, .. } => fail AskError { message: "cannot reach the node in $dir on 127.0.0.1:$port: $kind" }
     }
@@ -24,6 +18,17 @@ pub fn ask(dir: str, method: str, path: str, body: str) -> (u16, str)
         fail AskError { message: if reply.is_empty() { "the node in $dir did not answer" } else { "the node in $dir gave half an answer" } }
     }
     answer
+}
+
+/// The port and the token of the node that runs in `dir`.
+pub fn find_node(dir: str) -> (u16, str) needs { std.sys.Fs, std.os.Libc } fails { AskError } {
+    try {
+        let .Some(port) = running_port(dir)? else { fail AskError { message: "no node is running in $dir (start one with vein up, or vein service install)" } }
+        (port, load_token(dir)?)
+    } catch {
+        AskError { message } => fail AskError { message }
+        StateError { message } => fail AskError { message }
+    }
 }
 
 /// Sends `request` to a port of this machine and reads until the other side hangs up. Gives up after half a minute.

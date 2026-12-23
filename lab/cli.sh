@@ -48,6 +48,7 @@ rm "$STATE/solo/roots"
 echo "--- Without a node"
 expect "help" 0 "vein net new" solo help
 expect "no node" 1 "no node is running" solo status
+expect "nor a page without one" 1 "no node is running" solo ui link
 expect "unknown command" 2 'unknown command "frob"' solo frob
 expect "unknown option" 2 "unknown option --frob" solo status --frob
 expect "missing argument" 2 "usage: vein join NETWORK" solo join
@@ -209,6 +210,23 @@ vein_in alice leave "$PUBLIC" >/dev/null
 check "delete the network" says ' 200' api ctl DELETE "/controller/network/$API"
 check "and it is gone" says ' 404' api ctl GET "/controller/network/$API"
 
+echo "--- The control page"
+check "anybody may have the page" says '<div id="app">' plain ctl /
+check "but nothing else" says ' 401' plain ctl /network
+check "nor change anything by its path" says ' 401' plain ctl / -X POST
+check "a name that was made to point here gets no page" says ' 403' plain ctl / -H 'Host: evil.example:9797'
+check "nor does a page of another site" says ' 403' plain ctl /page.js -H 'Origin: http://evil.example'
+check "it may load nothing from elsewhere" says "default-src 'none'" plain ctl / -D -
+check "and no body is read for it" says ' 400' plain ctl / -X GET -d x
+expect "its link has the token behind the #" 0 "http://127.0.0.1:9797/#token=$(token ctl)" ctl ui link
+expect "without a desktop it says what to do" 1 "there is no desktop here: open this yourself" ctl ui
+expect "stop broadcasts" 0 ok ctl net broadcast lab off
+check "and the members hear of it" wait_for 5 same "$(json ctl "[n['enableBroadcast'] for n in j if n['name'] == 'lab'][0]" net list)" False
+no_broadcast() { [ "$(json alice "[n['broadcastEnabled'] for n in j if n['name'] == 'lab'][0]" networks)" = False ]; }
+check "all of them" wait_for 5 no_broadcast
+vein_in ctl net broadcast lab on >/dev/null
+check "peers have the names and addresses of the network" says "'10.77.0.2'" json alice "[p['ipAssignments'] for p in j]" peers
+
 echo "--- Bad clients of the local API"
 talk() { in_ns ctl timeout 20 python3 - "$(token ctl)" "$@"; }
 check "malformed requests get an answer" talk <<'P'
@@ -241,6 +259,18 @@ time.sleep(3)
 P
 IDLERS=$!; sleep 1
 check "two hundred idle clients keep nobody out" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
+wait $IDLERS
+talk <<'P' &
+import socket, time
+held = []
+for i in range(200):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048); s.connect(("127.0.0.1", 9797)); held.append(s)
+    try: s.send(b"GET /page.js HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    except OSError: pass
+time.sleep(3)
+P
+IDLERS=$!; sleep 1
+check "nor do two hundred that ask for the page and do not read it" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" status
 wait $IDLERS
 check "one that sends a byte at a time is cut off after five seconds" talk <<'P'
 import socket, time
@@ -331,6 +361,20 @@ wait_for 5 vein_in solo status; vein_in solo orbit "$MOON" "$(key_of ctl)@moon.l
 check "a node without roots gets it from a seed with a name" wait_for 10 has_moon solo
 expect "and has a root" 0 "ONLINE, roots 1 of 1" solo status
 vein_in bob deorbit "$MOON" >/dev/null
+
+echo "--- A planet"
+planet() { (cd "$STATE" && "$VEIN" --dir "$STATE/ctl" moon "$@"); }
+planet init --planet 198.51.100.2:9797 >"$STATE/out"
+check "sign it" says "wrote planet" planet sign planet.json
+check "it can be signed again" says "wrote planet" planet sign planet.json
+cp "$STATE/planet.json" "$STATE/first.json"; rm "$STATE/planet.json"; planet init --planet 198.51.100.2:9797 >/dev/null
+check "but not by another key" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' moon sign planet.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
+stop ctl; stop solo; cp "$STATE/planet" "$STATE/ctl/planet"; cp "$STATE/planet" "$STATE/solo/planet"
+node ctl --root "$ROOT"; node solo; wait_for 5 vein_in ctl status; wait_for 5 vein_in solo status
+check "its root is a root of the planet" wait_for 10 says "PLANET" vein_in solo peers
+mv "$STATE/first.json" "$STATE/planet.json"; planet sign planet.json >/dev/null
+stop ctl; cp "$STATE/planet" "$STATE/ctl/planet"; node ctl --root "$ROOT"; wait_for 5 vein_in ctl status
+check "a new version spreads from its root" wait_for 30 cmp "$STATE/planet" "$STATE/solo/planet"
 
 echo "--- Crashes of the controller"
 before=$(revision); worst=ok

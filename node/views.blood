@@ -25,6 +25,8 @@ pub struct StatusView {
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
+    /// What is wrong with the node itself, in words.
+    pub problems: Vec<str>
 }
 
 /// One way to reach a peer.
@@ -46,6 +48,9 @@ pub struct PeerView {
     pub role: str
     /// It shares a network with us.
     pub member: bool
+    /// What a network we share calls it, or empty, and its IPv4 address in each of those.
+    pub name: str
+    pub ip_assignments: Vec<str>
     pub online: bool
     /// The last round trip in milliseconds, or -1.
     pub latency: f64
@@ -86,6 +91,8 @@ pub struct NetworkView {
     pub status: str
     pub mtu: u16
     pub bridge: bool
+    /// Ethernet broadcasts other than ARP pass.
+    pub broadcast_enabled: bool
     pub netconf_revision: u64
     pub port_device_name: str
     /// Why there is no interface, or empty.
@@ -142,7 +149,11 @@ pub struct HostedView {
     pub rules: Vec<str>
     pub routes: Vec<RouteView>
     pub dns: DnsView
+    /// Members may send Ethernet broadcasts other than ARP.
+    pub enable_broadcast: bool
     pub authorized_members: u64
+    /// Asked to join, and nobody has decided yet.
+    pub waiting_members: u64
     /// Authorized or not.
     pub total_members: u64
 }
@@ -192,6 +203,8 @@ pub struct HostBody {
     pub rules: Option<Vec<str>>
     pub routes: Option<Vec<RouteView>>
     pub dns: Option<DnsView>
+    @std.Json(rename: "enableBroadcast")
+    pub enable_broadcast: Option<bool>
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.
