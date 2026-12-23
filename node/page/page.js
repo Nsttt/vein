@@ -1,11 +1,16 @@
 // The control page of a Vein node. It keeps no state of its own but what somebody is typing: every two seconds it asks
 // the node, and draws again what has changed.
 //
+// It is served in two places, and data-mode on <html> says where. `vein ui` opens it from the node itself, with a token
+// ("node"). `vein console` has it at /console/, behind a login ("console"). Then a cookie stands in for the token, the
+// API is at /api/, and a viewer sees everything but cannot change it.
+//
 // Names, domains and messages come from other machines. They only ever become text nodes and values of fields, and
 // `clean` takes out what could reorder or hide text.
 "use strict";
 (() => {
 const EVERY = 2000;
+const CONSOLE = document.documentElement.dataset.mode === "console";
 const app = document.getElementById("app"), note = document.getElementById("note");
 
 // ---- Drawing: a description of the page, and the least that makes the document match it ----
@@ -13,6 +18,9 @@ const app = document.getElementById("app"), note = document.getElementById("note
 const h = (tag, props, ...kids) => ({ tag, props: props || {}, kids: kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false && k !== "") });
 
 function update(node, v) {
+  // `once` gives the same description again when nothing in it is new.
+  if (node.vnode === v) return;
+  node.vnode = v;
   const was = node.drawn || {};
   node.drawn = v.props;
   for (const name in { ...was, ...v.props }) {
@@ -20,6 +28,8 @@ function update(node, v) {
     if (name === "key") node.key = value;
     else if (name.startsWith("on")) {
       if (!was[name]) node.addEventListener(name.slice(2), e => { const f = node.drawn[name]; if (f) f(e); });
+    } else if (name === "value" && v.tag === "select") {
+      // It can only have a value once it has its options, below.
     } else if (name === "value" || name === "checked") {
       // Setting a field to what it has would move the cursor.
       if (value !== undefined && node[name] !== value) node[name] = value;
@@ -27,6 +37,7 @@ function update(node, v) {
     else if (was[name] !== value) node.setAttribute(name, value === true ? "" : value);
   }
   if (v.tag !== "textarea" && v.tag !== "input") patch(node, v.kids);
+  if (v.tag === "select" && node.value !== v.props.value) node.value = v.props.value;
 }
 
 function patch(parent, kids) {
@@ -47,10 +58,20 @@ function patch(parent, kids) {
   });
 }
 
+/** What `make` describes, made again only when one of `from` is new. A long list costs little that way. */
+const made = new Map();
+function once(key, from, make) {
+  const old = made.get(key);
+  if (old && old.from.every((x, i) => x === from[i])) return old.v;
+  const v = make();
+  made.set(key, { from, v });
+  return v;
+}
+
 /** Text from another machine, fit to be shown. */
-function clean(text) {
+function clean(text, most = 300) {
   const t = String(text).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "\ufffd");
-  return t.length > 300 ? t.slice(0, 300) + "…" : t;
+  return t.length > most ? t.slice(0, most) + "…" : t;
 }
 const sentence = t => t && t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".");
 const named = text => h("bdi", {}, clean(text));
@@ -61,10 +82,13 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 let token = "", problem = "", heard = false, epoch = 0, focusNext = "", noteTimer = 0;
 let status = null, networks = [], peers = [], arteries = [], hosted = [];
+let peersAt = -Infinity, peerAt = new Map(); // address -> peer
+let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
 const members = new Map();            // network id -> { mark, at, list }
 const drafts = new Map();             // field id -> what was typed
 const errors = new Map();             // form id -> { text, line }
 const busy = new Set(), open = new Set();
+const cells = new Set();              // values that are a field now, see `inPlace`
 let asking = "";                      // the button that waits for a yes
 
 const store = {
@@ -79,8 +103,23 @@ function takeToken() {
   history.replaceState(null, "", "/");
   store.set(token);
 }
-takeToken();
-if (!token) token = store.get();
+if (!CONSOLE) { takeToken(); if (!token) token = store.get(); }
+
+/** What this browser remembers of how somebody likes the page. */
+const liking = {
+  get(name) { try { return localStorage.getItem(`vein-${name}`) || ""; } catch { return ""; } },
+  set(name, value) { try { localStorage.setItem(`vein-${name}`, value); } catch { /* Then it lasts until a reload. */ } },
+};
+
+// Who is signed in to the console, and the users an admin sees there.
+let session = null, sessionAt = -Infinity, users = null, usersAt = -Infinity, loginSays = "", waitUntil = 0;
+
+/** The token may do everything, and not only what the controller does. Older nodes have no other. */
+const full = () => status !== null && status.access !== "controller";
+const mayChange = () => !CONSOLE || (session !== null && session.role === "admin");
+/** The node has descriptions, last seen, ignoring and the rest. */
+const modern = () => status.apiVersion >= 1;
+const HERE = CONSOLE ? "The controller" : "This machine";
 
 // ---- Asking the node ----
 
@@ -106,17 +145,26 @@ async function prove() {
 
 async function reach(path, options) {
   try {
-    return await fetch(path, { cache: "no-store", credentials: "omit", redirect: "error", signal: AbortSignal.timeout(10000), ...options });
+    return await fetch(path, { cache: "no-store", credentials: CONSOLE ? "same-origin" : "omit", redirect: "error", signal: AbortSignal.timeout(10000), ...options });
   } catch { provenAt = -Infinity; throw new Lost(); }
 }
 
 async function ask(method, path, body) {
-  await prove();
-  const r = await reach(path, { method, headers: { "X-Vein-Auth": token }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!CONSOLE) await prove();
+  return answerOf(await reach(CONSOLE ? `../api${path}` : path, { method, headers: CONSOLE ? {} : { "X-Vein-Auth": token }, body: body === undefined ? undefined : JSON.stringify(body) }));
+}
+
+/** Asks the console itself. Its paths are beside the page. */
+const askConsole = async (method, path, body) => answerOf(await reach(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }));
+
+async function answerOf(r) {
+  if (r.status === 401) throw new Stranger("");
+  if (CONSOLE && [502, 503, 504].includes(r.status)) throw new Lost("node");
   let answer;
   try { answer = await r.json(); } catch { throw new Lost(); }
-  if (r.status === 401) throw new Stranger("");
-  if (!r.ok) throw new Error(answer.error || `The node answered with status ${r.status}.`);
+  // Somebody may have made a viewer of this user.
+  if (CONSOLE && r.status === 403) sessionAt = -Infinity;
+  if (!r.ok) throw new Error(answer.error || `The answer has the status ${r.status}.`);
   return answer;
 }
 
@@ -124,31 +172,69 @@ async function ask(method, path, body) {
 const shownNetwork = () => { const m = /^#hosted\/([0-9a-z]{20})$/.exec(location.hash); return m ? m[1] : ""; };
 
 function fail(e) {
-  if (e instanceof Stranger) { problem = "stranger"; strangerSays = e.message; }
-  else if (e instanceof Lost) problem = "lost";
+  if (e instanceof Stranger) { problem = CONSOLE ? "login" : "stranger"; strangerSays = e.message; sessionAt = -Infinity; }
+  else if (e instanceof Lost) problem = CONSOLE && e.message !== "node" ? "gone" : "lost";
   else say(sentence(e.message));
 }
 let strangerSays = "";
 
+/** The new list, with the old objects where they say the same, so that `once` sees what is new. */
+function renew(old, list, key) {
+  const had = new Map(old.map(x => [x[key], x]));
+  return list.map(x => { const o = had.get(x[key]); return o && textOf(o) === textOf(x) ? o : x; });
+}
+const texts = new WeakMap();
+function textOf(x) {
+  let t = texts.get(x);
+  if (!t) texts.set(x, t = JSON.stringify(x));
+  return t;
+}
+const older = (at, ms) => performance.now() - at > ms;
+
+/** What the console says for itself, which it can do without the node. */
+async function refreshConsole(fresh) {
+  if (older(sessionAt, 60000)) {
+    const s = await askConsole("GET", "session");
+    if (!fresh()) return;
+    enter(s);
+  }
+  if (viewName() === "users" && mayChange() && older(usersAt, 10000)) {
+    const list = await askConsole("GET", "user");
+    if (fresh()) { users = list; usersAt = performance.now(); }
+  }
+}
+
 async function refresh() {
-  if (!token) { draw(); return; }
-  const started = ++epoch;
+  if (!CONSOLE && !token) { draw(); return; }
+  const started = ++epoch, fresh = () => started === epoch;
   try {
-    const s = await ask("GET", "/status");
-    const got = await Promise.all([ask("GET", "/network"), ask("GET", "/peer"), ask("GET", "/artery"), ask("GET", "/controller/network")]);
-    const id = shownNetwork(), net = got[3].find(n => n.id === id);
-    let list = null;
+    if (CONSOLE) await refreshConsole(fresh);
+    if (!fresh()) return;
+    const s = await ask("GET", "/status"), all = s.access !== "controller";
+    // A long list of peers is asked for less often.
+    const keepPeers = peers.length > 200 && !older(peersAt, 10000);
+    const got = await Promise.all([ask("GET", "/controller/network"), keepPeers ? peers : ask("GET", "/peer"), all ? ask("GET", "/network") : [], all ? ask("GET", "/artery") : []]);
+    const id = shownNetwork(), net = got[0].find(n => n.id === id);
+    let list = null, found = null;
     if (net) {
       // A thousand members make a long answer, so ask only when something is new, or it has been a while.
       const old = members.get(id), mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers}`;
-      if (!old || old.mark !== mark || performance.now() - old.at > 10000) list = { mark, at: performance.now(), list: await ask("GET", `/controller/network/${id}/member`) };
+      if (!old || old.mark !== mark || older(old.at, old.list.length > 200 ? 10000 : 4000)) {
+        const now = await ask("GET", `/controller/network/${id}/member`);
+        list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
+      }
+      if (s.apiVersion >= 1 && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
     }
     // Something was changed or asked meanwhile, and this may be from before it.
-    if (started !== epoch) return;
-    status = s; [networks, peers, arteries, hosted] = got;
+    if (!fresh()) return;
+    status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
+    if (!keepPeers) { peersAt = performance.now(); peerAt = new Map(peers.map(p => [p.address, p])); }
     if (list) members.set(id, list);
+    if (found) { ways = found; waysAt = performance.now(); }
+    // Before the API said it, the arteries of the node did.
+    if (!(s.apiVersion >= 1)) ways = all ? arteries.map(a => ({ id: a.id, seeds: a.hearts.flatMap(r => r.stableEndpoints.map(e => `${r.identity}@${e}`)) })) : null;
     problem = ""; heard = true;
-  } catch (e) { if (started !== epoch) return; fail(e); }
+  } catch (e) { if (!fresh()) return; fail(e); }
   draw();
 }
 
@@ -164,10 +250,12 @@ async function poll() {
   clearTimeout(timer);
   if (!document.hidden) await refresh();
   clearTimeout(timer);
-  timer = setTimeout(poll, EVERY);
+  // Nothing is new until somebody signs in.
+  if (problem !== "login") timer = setTimeout(poll, EVERY);
 }
 
-/** Carries out what a button or form asks for: once at a time, with its error beside it. */
+/** Carries out what a button or form asks for: once at a time, with its error beside it. `focus` says where to go on, and
+ * null that it stays where it is, also after an error. */
 async function run(form, work, done, fields = [], focus = "") {
   if (busy.has(form)) return;
   busy.add(form); errors.delete(form); epoch++; draw();
@@ -176,18 +264,19 @@ async function run(form, work, done, fields = [], focus = "") {
     for (const f of fields) drafts.delete(f);
     asking = "";
     for (const m of members.values()) m.mark = "";
+    usersAt = -Infinity;
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
-    focusNext = focus;
+    if (focus) focusNext = focus;
   } catch (e) {
     if (e instanceof Lost || e instanceof Stranger) {
       fail(e);
-      errors.set(form, { text: "The node did not answer, so this may not have been done. Try again when it is back." });
+      errors.set(form, { text: CONSOLE && e instanceof Stranger ? "Your login had ended, so this was not done. Try again." : `The ${CONSOLE && e.message !== "node" ? "console" : "node"} did not answer, so this may not have been done. Try again when it is back.` });
     } else {
       const m = /^line (\d+): (.*)$/s.exec(e.message);
       const field = e.field || (fields.length === 1 ? fields[0] : "");
       errors.set(form, { text: m ? m[2] : sentence(e.message), line: m ? Number(m[1]) : 0, field });
-      focusNext = field;
+      if (focus !== null) focusNext = field;
     }
   }
   busy.delete(form);
@@ -216,17 +305,17 @@ function errorLine(form) {
 function field(form, id, label, o = {}) {
   const saved = o.saved || "", e = errors.get(form);
   const about = [o.hint && `${id}-hint`, e && `${form}-error`].filter(Boolean).join(" ");
-  return h("div", { key: id, class: o.wide ? "field wide" : "field" },
+  return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
     h("input", {
-      id, type: o.secret ? "password" : "text", class: o.mono && "mono", value: typed(id, saved), placeholder: o.example, list: o.list, autocomplete: "off", spellcheck: "false", autocapitalize: "off",
+      id, type: o.secret ? "password" : "text", class: o.mono && "mono", value: typed(id, saved), placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
       "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved),
     }),
     o.hint && h("p", { class: "hint", id: `${id}-hint` }, o.hint));
 }
 
 const button = (label, press, o = {}) => h("button", {
-  key: o.id || label, id: o.id, type: "button", class: o.class, "aria-label": o.about ? `${label} ${o.about}` : undefined, "aria-disabled": o.busy ? "true" : undefined, onclick: press,
+  key: o.id || label, id: o.id, type: "button", class: o.class, "aria-label": o.about ? `${label} ${o.about}` : undefined, "aria-disabled": o.busy ? "true" : undefined, "aria-expanded": o.expanded === undefined ? undefined : String(o.expanded), onclick: press,
 }, label);
 // Where there are many forms, only one with something to send stands out.
 const submit = (form, label, while_, ready = true) => h("button", { key: "submit", type: "submit", class: ready ? "main" : undefined, "aria-disabled": busy.has(form) ? "true" : undefined }, busy.has(form) ? while_ : label);
@@ -258,11 +347,24 @@ function tick(id, label, hint, on, save, done, kind = "checkbox", group) {
     errors.has(id) && h("div", { class: "hint" }, errorLine(id)));
 }
 
-function copy(text, what) {
+function copy(text, what, id = `copy-${what.replace(/\W/g, "-")}-${text.slice(0, 24)}`) {
   return button("Copy", async () => {
-    try { await navigator.clipboard.writeText(text); say(`Copied the ${what}.`); }
+    try { await putOnClipboard(text); say(`Copied the ${what}.`); }
     catch { say(`This browser does not let the page copy. The ${what} is ${text}`); }
-  }, { id: `copy-${what.replace(/\W/g, "-")}-${text.slice(0, 24)}`, class: "small", about: `the ${what}` });
+  }, { id, class: "small", about: `the ${what}` });
+}
+
+/** Over plain HTTP from another machine a browser has only the old way. */
+async function putOnClipboard(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const area = document.createElement("textarea"), back = document.activeElement;
+  area.value = text; area.className = "unseen";
+  document.body.append(area);
+  area.select();
+  const done = document.execCommand("copy");
+  area.remove();
+  if (back) back.focus();
+  if (!done) throw new Error();
 }
 const copied = (text, what) => h("span", { key: text, class: "row" }, code(text), copy(text, what));
 
@@ -272,9 +374,16 @@ const fact = (name, ...value) => [h("dt", { key: `${name}-name` }, name), h("dd"
 function since(ms) {
   const s = Math.max(0, Math.round((status.clock - ms) / 1000));
   if (s < 60) return "just now";
-  if (s < 3600) return `${plural(Math.floor(s / 60), "minute", "minutes")} ago`;
-  if (s < 86400) return `${plural(Math.floor(s / 3600), "hour", "hours")} ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${plural(Math.floor(s / 86400), "day", "days")} ago`;
+}
+
+/** The same, with the whole date for who points at it. */
+function when(ms) {
+  if (!(ms > 0 && ms < 8e15)) return "–";
+  const d = new Date(ms);
+  return h("time", { datetime: d.toISOString(), title: d.toLocaleString() }, since(ms));
 }
 
 function amount(bytes) {
@@ -292,8 +401,8 @@ function pathOf(p, more) {
   return p.relayed ? h("span", {}, state("wait", "Through a heart"), more) : state("off", "No path yet");
 }
 
-const table = (label, head, rows) => h("table", { role: "table", "aria-label": label },
-  h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map(t => h("th", { scope: "col", role: "columnheader" }, t || h("span", { class: "unseen" }, "Actions"))))),
+const table = (label, head, rows, kind) => h("table", { role: "table", "aria-label": label, class: kind },
+  h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map(t => t.tag ? t : h("th", { scope: "col", role: "columnheader" }, t || h("span", { class: "unseen" }, "Actions"))))),
   h("tbody", { role: "rowgroup" }, rows));
 const cell = (label, ...kids) => h("td", { role: "cell", "data-label": label || undefined }, label ? h("div", {}, kids) : kids);
 
@@ -328,7 +437,7 @@ function networkState(n) {
 
 function networkHelp(n) {
   const own = hosted.find(x => x.id === n.id);
-  if (n.status === "AUTHORIZATION_PENDING" && own) return h("div", { class: "notice" },
+  if (n.status === "AUTHORIZATION_PENDING" && own && mayChange()) return h("div", { class: "notice" },
     h("p", {}, "You run this network from this machine, so you can let it in."),
     h("div", { class: "row" }, button("Let this machine in", () => run(`own-${n.id}`, () => ask("POST", memberPath(n.id, status.address), { authorized: true }), "This machine is on the network."), { class: "main", busy: busy.has(`own-${n.id}`) })), errorLine(`own-${n.id}`));
   if (n.status === "AUTHORIZATION_PENDING") return h("div", { class: "notice" },
@@ -367,15 +476,15 @@ function joinedItem(n) {
       n.portDeviceName && n.status === "OK" && fact("Interface", code(n.portDeviceName)),
       n.members > 0 && fact("Members", String(n.members)),
       n.routes.length > 0 && fact("Routes used", h("div", { class: "stack" }, n.routes.map(r => h("span", {}, code(r.target), r.via ? [" through ", code(r.via)] : " on the network"))))),
-    permissions(n),
-    h("div", { class: "row" }, careful(leave, "Leave", `This machine loses its connection to ${nameOf(n)}. To come back you need the network ID.`, "Leave the network", "Leaving…",
+    mayChange() && permissions(n),
+    mayChange() && h("div", { class: "row" }, careful(leave, "Leave", `This machine loses its connection to ${nameOf(n)}. To come back you need the network ID.`, "Leave the network", "Leaving…",
       () => run(leave, () => ask("DELETE", `/network/${n.id}`), `Left ${nameOf(n)}.`, [], "join-id"), nameOf(n))));
 }
 
 function networksView() {
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"), h("p", { class: "soft" }, "Networks this machine has joined. Machines on the same network reach each other wherever they are.")),
-    form("join", () => run("join", async () => { const id = networkId(typed("join-id"), "join-id"); await ask("POST", `/network/${id}`, {}); return id; }, () => "Joined. The network appears below.", ["join-id"], "join-id"),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"), h("p", { class: "soft" }, CONSOLE ? "Networks the controller has joined itself. Machines on the same network reach each other wherever they are." : "Networks this machine has joined. Machines on the same network reach each other wherever they are.")),
+    mayChange() && form("join", () => run("join", async () => { const id = networkId(typed("join-id"), "join-id"); await ask("POST", `/network/${id}`, {}); return id; }, () => "Joined. The network appears below.", ["join-id"], "join-id"),
       h("div", { class: "fields" }, field("join", "join-id", "Join a network by its ID", { mono: true, wide: true, hint: "20 characters. You get it from whoever runs the network." })),
       submit("join", "Join", "Joining…")),
     networks.length ? h("section", {}, h("h2", { class: "unseen" }, "Joined networks"), h("ul", { class: "items" }, networks.map(joinedItem)))
@@ -387,9 +496,36 @@ function networksView() {
 
 // ---- Networks this node controls ----
 
-const third = crypto.getRandomValues(new Uint8Array(2));
-const RANGE = `10.${third[0]}.${third[1]}.0/24`;
 const memberPath = (net, who) => `/controller/network/${net}/member/${who}`;
+const hostedName = () => CONSOLE || !full() ? "Networks" : "Networks you run";
+
+/** The addresses that `10.1.2.0/24` stands for, or null. */
+function cidr(text) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(String(text).trim());
+  if (!m || m.slice(1, 5).some(x => x > 255) || m[5] > 32) return null;
+  const size = 2 ** (32 - m[5]), at = m.slice(1, 5).reduce((n, x) => n * 256 + Number(x), 0);
+  return { at: at - at % size, size };
+}
+const overlap = (a, b) => a !== null && b !== null && a.at < b.at + b.size && b.at < a.at + a.size;
+
+/** Networks other than `id` whose range has addresses of this one. A machine on both could reach only one of them. */
+function sharing(range, id = "") {
+  const mine = cidr(range);
+  return mine === null ? [] : [...hosted.filter(n => n.id !== id && overlap(mine, cidr(n.subnet))),
+    ...networks.filter(n => n.id !== id && !hosted.some(x => x.id === n.id) && n.assignedAddresses.some(a => overlap(mine, cidr(a))))];
+}
+const listed = nets => nets.slice(0, 3).map((n, i) => [i > 0 && ", ", "“", labelOf(n), "”"]);
+
+let proposal = "";
+/** A private range that nothing we know of uses. */
+function freeRange() {
+  const taken = r => sharing(r).length > 0 || hosted.some(n => n.routes.some(x => !x.target.endsWith("/0") && overlap(cidr(r), cidr(x.target))));
+  for (let i = 0; !proposal || (i < 500 && taken(proposal)); i++) {
+    const [a, b] = crypto.getRandomValues(new Uint8Array(2));
+    proposal = `10.${a}.${b}.0/24`;
+  }
+  return proposal;
+}
 
 /** Joins a network of our own and lets this machine in, once the node has heard itself ask. */
 async function adopt(id) {
@@ -402,122 +538,314 @@ async function adopt(id) {
 }
 
 function createForm() {
-  const with_ = drafts.has("new-self") ? drafts.get("new-self") : true;
+  const with_ = drafts.has("new-self") ? drafts.get("new-self") : true, range = freeRange(), clash = sharing(typed("new-range", range));
   return form("new", () => run("new", async () => {
-    const name = typed("new-name").trim();
+    const name = typed("new-name").trim(), about = typed("new-about").trim();
     if (!name) throw wrong("Give the network a name.", "new-name");
-    const made = await ask("POST", "/controller/network", { name, subnet: typed("new-range", RANGE).trim(), private: true });
-    if (with_) await adopt(made.id);
+    const made = await ask("POST", "/controller/network", { name, subnet: typed("new-range", range).trim(), private: true, ...about && { description: about } });
+    if (full() && with_) await adopt(made.id);
     await go(`#hosted/${made.id}`);
-  }, "The network is there. Send its ID to the machines that should join.", ["new-name", "new-range", "new-self"], "title"),
+  }, "The network is there. Send its ID to the machines that should join.", ["new-name", "new-about", "new-range", "new-self"], "title"),
     h("div", { class: "fields" },
       field("new", "new-name", "Name", { example: "home", hint: "Members see it." }),
-      field("new", "new-range", "IPv4 range", { mono: true, saved: RANGE, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." })),
-    h("div", { class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, "Put this machine on it too")),
+      field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." }),
+      modern() && field("new", "new-about", "Description", { hint: "Only you see it. You can leave it empty." })),
+    clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
+    full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, CONSOLE ? "Put the controller on it too" : "Put this machine on it too")),
     submit("new", "Make the network", "Making it…"));
 }
 
 function hostedView() {
+  const word = tidy(typed("find-net")), collate = names.compare;
+  const list = hosted.filter(n => !word || `${n.name} ${n.id} ${n.subnet} ${n.description || ""}`.toLowerCase().includes(word)).sort((a, b) => collate(a.name, b.name));
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks you run"),
-      h("p", { class: "soft" }, "This machine decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
-    hosted.length > 0 && table("Networks you run", ["Name", "Network ID", "Range", "Members", "Who gets in"], hosted.map(n => h("tr", { key: n.id, role: "row" },
-      cell("", h("a", { href: `#hosted/${n.id}` }, labelOf(n))), cell("Network ID", code(n.id)), cell("Range", code(n.subnet)),
-      cell("Members", h("span", { class: "row" }, String(n.authorizedMembers), n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
-      cell("Who gets in", n.private ? "By approval" : "Anyone with the ID")))),
-    !hosted.length && h("div", { class: "blank" }, h("h2", {}, "You run no network yet"),
-      h("p", {}, "Make one below. It gets an ID that you send to other machines. Each of them asks to join, and you let it in here.")),
-    h("section", {}, h("h2", {}, "Make a network"), createForm()),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, hostedName()),
+      h("p", { class: "soft" }, CONSOLE ? "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out." : "This machine decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
+    hosted.length > 10 && h("div", { class: "fields" }, field("find", "find-net", "Find a network", { hint: `${list.length} of ${hosted.length} match.` })),
+    list.length > 0 && table(hostedName(), ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
+      cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500)))),
+      cell("Network ID", copied(n.id, "network ID")), cell("Range", code(n.subnet), sharing(n.subnet, n.id).length > 0 && h("p", { class: "clash" }, "Overlaps with another")),
+      cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
+      cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets"),
+    !hosted.length && h("div", { class: "blank" }, h("h2", {}, CONSOLE ? "No networks yet" : "You run no network yet"),
+      h("p", {}, mayChange() ? "Make one below. It gets an ID that you send to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
+    mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
   ];
 }
 
+// ---- The members of a network ----
+
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const whoIs = m => m.name ? clean(m.name) : m.address;
+const isWaiting = m => !m.authorized && !m.ignored && !m.ipAssignments.length;
+const isAway = m => !m.authorized && !isWaiting(m);
+
+/** How a member is doing: a word for it, where it is, and when it was last heard from. */
+function howIs(m) {
+  const p = peerAt.get(m.address), up = p && p.online, last = Math.max(m.lastSeen || 0, (p && p.lastReceive) || 0);
+  const at = (up && p.paths.length && p.paths[0].address) || m.physicalAddress || "";
+  if (m.address === status.address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
+  if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
+  if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
+  if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
+  if (m.expected) return { kind: "off", word: "Expected", more: "has not come yet", at, rank: 0 };
+  return { kind: "off", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
+}
+
+/** A value that becomes a field where it stands. Enter saves it, and so does leaving the field. Escape puts it back. */
+function inPlace(id, what, saved, shown, o, save) {
+  const e = errors.get(id);
+  if (!cells.has(id)) return h("button", {
+    key: "show", id: `${id}-show`, type: "button", class: o.mono ? "place mono" : "place", "aria-label": `${shown || o.none}, change ${what}`,
+    onclick: () => { cells.add(id); errors.delete(id); focusNext = id; draw(); },
+  }, shown ? h("bdi", {}, shown) : h("span", { class: "soft" }, o.none));
+  const end = back => { cells.delete(id); drafts.delete(id); errors.delete(id); if (back) focusNext = `${id}-show`; draw(); };
+  const send = byKey => {
+    const want = typed(id, saved).trim();
+    if (busy.has(id)) return;
+    if (want === saved) { end(byKey); return; }
+    // Who left the field is somewhere else by now, and stays there.
+    run(id, async () => { await save(want); cells.delete(id); }, "Saved.", [id], byKey ? `${id}-show` : null);
+  };
+  return h("div", { key: "field", class: "stack" },
+    h("label", { for: id, class: "unseen" }, sentence(what).slice(0, -1)),
+    h("input", {
+      id, type: "text", class: o.mono ? "place mono" : "place", value: typed(id, saved), autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-busy": busy.has(id) ? "true" : undefined,
+      "aria-describedby": e && `${id}-error`, "aria-invalid": e ? "true" : undefined, oninput: keep(id, saved),
+      onkeydown: k => { if (k.key === "Enter" && !k.isComposing) { k.preventDefault(); send(true); } else if (k.key === "Escape") { k.preventDefault(); end(true); } },
+      // Another window or our own drawing can take the focus too.
+      onblur: () => { if (!drawing && document.hasFocus() && cells.has(id)) send(false); },
+    }), errorLine(id));
+}
+
 function waitingPart(n, list) {
-  const wait = list.filter(m => !m.authorized && !m.ipAssignments.length);
+  const wait = list.filter(isWaiting).sort((a, b) => b.creationTime - a.creationTime);
   if (!wait.length) return n.private && h("section", { key: "wait" }, h("h2", { id: "waiting", tabindex: "-1" }, "Nobody is waiting"),
-    h("p", { class: "soft" }, "When a machine joins with the ID above, it appears here until you let it in."));
+    h("p", { class: "soft" }, mayChange() ? "When a machine joins with the ID above, it appears here until you let it in." : "When a machine joins with the ID above, it appears here until an admin lets it in."));
+  const row = m => {
+    const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
+    return h("tr", { key: m.address, role: "row" },
+      cell("", h("span", { class: "stack" }, m.name && named(m.name), code(m.address), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
+      mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
+        button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => ask("POST", path, { authorized: true }),
+          x => `Let ${m.address} in as ${x.ipAssignments[0]}. You can name it below.`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
+        // Older nodes can only forget that it asked.
+        "ignored" in m ? button("Ignore", () => run(id, () => ask("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting"), { about: m.address })
+          : button("Dismiss", () => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address })), errorLine(id)));
+  };
   return h("section", { key: "wait" },
     h("div", { class: "head" }, h("h2", { id: "waiting", tabindex: "-1" }, wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`),
       h("p", { class: "soft" }, "Anyone who has the ID can ask. Compare the address with the one that the machine itself shows.")),
-    table("Machines that wait for approval", ["Address", "Asked", ""], wait.slice(0, 100).map(m => h("tr", { key: m.address, role: "row" },
-      cell("", h("span", { class: "stack" }, code(m.address), m.address === status.address && h("span", { class: "soft" }, "This machine"))), cell("Asked", since(m.creationTime)),
-      h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
-        button(busy.has(`allow-${m.address}`) ? "Letting it in…" : "Allow", () => run(`allow-${m.address}`, () => ask("POST", memberPath(n.id, m.address), { authorized: true }),
-          x => `Let ${m.address} in as ${x.ipAssignments[0]}. You can name it below.`, [], "members"), { id: `allow-${m.address}`, class: "main", about: m.address, busy: busy.has(`allow-${m.address}`) }),
-        button("Dismiss", () => run(`allow-${m.address}`, () => ask("DELETE", memberPath(n.id, m.address)), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address })), errorLine(`allow-${m.address}`))))),
-    wait.length > 100 && h("p", { class: "soft" }, `These are the first 100 of ${wait.length}.`));
+    table("Machines that wait for approval", ["Address", "Asked", ...mayChange() ? [""] : []], wait.slice(0, 100).map(row)),
+    wait.length > 100 && h("p", { class: "soft" }, `These are the last 100 of ${wait.length} to ask.`));
+}
+
+/** What is known of a member and what can be done with it, in a row of its own below it. */
+function moreRow(n, m, how) {
+  const id = `more-${m.address}`, note = `note-${m.address}`, noteForm = `notes-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`, who = whoIs(m), path = memberPath(n.id, m.address);
+  const p = peerAt.get(m.address);
+  return h("tr", { key: id, class: "edit", role: "row" }, h("td", { colspan: "6", role: "cell" },
+    h("dl", { class: "facts" },
+      fact("Address", copied(m.address, "address")),
+      m.ipAssignments.length > 0 && fact("IPv4 address", copied(m.ipAssignments[0], "IPv4 address")),
+      m.ipv6 && fact("IPv6 address", copied(m.ipv6, "IPv6 address")),
+      how.at && fact(how.kind === "off" ? "Was last at" : "Is at", code(how.at)),
+      p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from ${CONSOLE ? "the controller" : "here"}`)),
+      fact(m.expected ? "Let in" : "First asked", when(m.creationTime)),
+      m.identity && fact("Key", code(m.identity)),
+      !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
+      !mayChange() && m.description && fact("Note", clean(m.description, 500))),
+    mayChange() && [
+      "description" in m && form(noteForm, () => run(noteForm, () => ask("POST", path, { description: typed(note, m.description).trim() }), "The note is saved.", [note]),
+        h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, wide: true, hint: "Only people who control the network see it." })), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
+      tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
+      h("div", { class: "row" },
+        careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
+          () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who),
+        careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
+          () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who))]));
 }
 
 function memberRows(n, m) {
-  const edit = `edit-${m.address}`, me = m.address === status.address, who = m.name ? clean(m.name) : m.address;
-  const p = peers.find(x => x.address === m.address);
-  const toggle = () => { if (open.has(edit)) open.delete(edit); else open.add(edit); focusNext = open.has(edit) ? `name-${m.address}` : edit; asking = ""; draw(); };
-  const row = h("tr", { key: m.address, role: "row" },
-    cell("", h("div", { class: "stack" }, m.name ? named(m.name) : h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, m.address))),
-    cell("IPv4 address", h("code", { class: "num" }, m.ipAssignments.join(", ") || "–")),
-    cell("Connection", !m.authorized ? state("bad", "Put out") : me ? state("good", "This machine") : p ? pathOf(p, p.latency >= 0 && ` in ${delay(p)}`) : state("off", "Not seen from here"),
-      m.activeBridge && h("p", { class: "soft" }, "Bridge")),
-    h("td", { class: "act", role: "cell" }, h("div", { class: "row" }, !m.authorized && button("Let back in", () => run(edit, () => ask("POST", memberPath(n.id, m.address), { authorized: true }), `${who} is back on the network.`, [], edit), { about: who }),
-      h("button", { key: "edit", id: edit, type: "button", "aria-expanded": open.has(edit) ? "true" : "false", "aria-label": `Edit ${who}`, onclick: toggle }, "Edit"))));
-  if (!open.has(edit)) return [row, errors.has(edit) && h("tr", { key: `${edit}-bad`, role: "row" }, h("td", { colspan: "4", role: "cell" }, errorLine(edit)))];
-  const name = `name-${m.address}`, ip = `ip-${m.address}`, bridge = `bridge-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`;
-  const bridged = drafts.has(bridge) ? drafts.get(bridge) : m.activeBridge;
-  const save = () => run(edit, async () => {
-    const change = {}, newName = typed(name, m.name).trim(), newIp = typed(ip, m.ipAssignments[0] || "").trim();
-    if (newName !== m.name) { if (!newName) throw wrong("Give it a name of 1 to 63 bytes.", name); change.name = newName; }
-    if (m.authorized && newIp !== (m.ipAssignments[0] || "")) { if (!newIp) throw wrong(`Type an address in ${n.subnet}.`, ip); change.ipAssignments = [newIp]; }
-    if (bridged !== m.activeBridge) change.activeBridge = bridged;
-    if (Object.keys(change).length) await ask("POST", memberPath(n.id, m.address), change);
-    open.delete(edit);
-  }, "Saved.", [name, ip, bridge], edit);
-  return [row, h("tr", { key: edit, class: "edit", role: "row" }, h("td", { colspan: "4", role: "cell" },
-    form(edit, save,
-      h("div", { class: "fields" }, field(edit, name, "Name", { saved: m.name, hint: "All members see it." }), m.authorized && field(edit, ip, "IPv4 address", { mono: true, saved: m.ipAssignments[0], hint: `Any free one in ${n.subnet}.` })),
-      h("div", { class: "tick" }, h("input", { type: "checkbox", id: bridge, checked: bridged, "aria-describedby": `${bridge}-hint`, onchange: e => { drafts.set(bridge, e.target.checked); draw(); } }), h("label", { for: bridge }, "Bridge"),
-        h("p", { class: "hint", id: `${bridge}-hint` }, "It may bring in machines behind it that do not run Vein, such as a whole LAN.")),
-      h("div", { class: "row" }, submit(edit, "Save", "Saving…"), button("Cancel", () => { for (const f of [name, ip, bridge]) drafts.delete(f); errors.delete(edit); toggle(); }))),
-    h("div", { class: "row" }, m.authorized && careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
-      () => run(out, async () => { await ask("POST", memberPath(n.id, m.address), { authorized: false }); open.delete(edit); }, `${who} is off the network.`, [], "members"), who),
-    careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
-      () => run(forget, async () => { await ask("DELETE", memberPath(n.id, m.address)); open.delete(edit); }, `${who} is forgotten.`, [], "members"), who))))];
+  const more = `more-${m.address}`, name = `name-${m.address}`, ip = `ip-${m.address}`, how = howIs(m), who = whoIs(m), edits = mayChange(), shown = open.has(more);
+  const make = () => {
+    const toggle = () => { if (open.has(more)) open.delete(more); else open.add(more); asking = ""; draw(); };
+    const save = change => ask("POST", memberPath(n.id, m.address), change), v4 = m.ipAssignments[0] || "";
+    return h("tr", { key: m.address, role: "row", class: shown ? "shown" : undefined },
+      h("td", { role: "cell", class: "m-name" },
+        edits ? inPlace(name, m.name ? "the name" : `the name of ${m.address}`, m.name, m.name && clean(m.name), { none: "No name" }, x => save({ name: x }))
+          : m.name ? named(m.name) : h("span", { class: "soft" }, "No name"),
+        m.description && h("p", { class: "note soft" }, clean(m.description, 500))),
+      h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address)),
+      h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
+      h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, " ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
+      h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
+      h("td", { role: "cell", class: "act" }, h("button", { key: "more", id: more, type: "button", class: "small", "aria-expanded": shown ? "true" : "false", "aria-label": `More about ${who}`, onclick: toggle }, shown ? "Less" : "More")));
+  };
+  // What somebody works on is drawn each time. All others only when they change.
+  const calm = !cells.has(name) && !cells.has(ip);
+  const row = calm ? once(more, [m, n.id, n.subnet, edits, shown, how.word, how.more, how.at], make) : make();
+  return shown ? [row, moreRow(n, m, how)] : [row];
 }
 
+const SORTS = [["name", "Name"], ["address", "Address"], ["ip", "IPv4 address"], ["seen", "Status"]];
+let sorting = liking.get("sort");
+if (!SORTS.some(([x]) => x === sorting.replace("-", ""))) sorting = "name";
+const sortBy = how => { sorting = how; liking.set("sort", how); draw(); };
+
+function inOrder(list) {
+  const by = sorting.replace("-", ""), up = sorting.startsWith("-") ? -1 : 1, rank = new Map();
+  if (by === "seen") for (const m of list) rank.set(m, howIs(m).rank);
+  if (by === "ip") for (const m of list) rank.set(m, (cidr(`${m.ipAssignments[0]}/32`) || { at: 2 ** 33 }).at);
+  const byName = (a, b) => !a.name !== !b.name ? (a.name ? -1 : 1) : names.compare(a.name, b.name);
+  return [...list].sort((a, b) => up * (by === "name" ? byName(a, b) : by === "address" ? 0 : by === "seen" ? rank.get(b) - rank.get(a) : rank.get(a) - rank.get(b)) || (a.address < b.address ? -1 : 1) * (by === "address" ? up : 1));
+}
+
+let placed = { key: "", at: new Map() };
+/** Sorted as the person wants it. Nothing jumps while they are typing in a row. */
+function arranged(key, list) {
+  if (placed.key === key && (cells.size || asking)) {
+    const at = m => placed.at.has(m.address) ? placed.at.get(m.address) : 1e9;
+    return [...list].sort((a, b) => at(a) - at(b));
+  }
+  const now = inOrder(list);
+  placed = { key, at: new Map(now.map((m, i) => [m.address, i])) };
+  return now;
+}
+
+const SOME = 200;
 function membersPart(n, list) {
-  const all = list.filter(m => m.authorized || m.ipAssignments.length), filter = `find-${n.id}`, word = tidy(typed(filter));
-  const found = word ? all.filter(m => `${m.name} ${m.address} ${m.ipAssignments}`.toLowerCase().includes(word)) : all;
-  const self = `self-${n.id}`, here = networks.some(x => x.id === n.id);
-  return h("section", { key: "members" }, h("h2", { id: "members", tabindex: "-1" }, "Members"),
-    all.length > 10 && h("div", { class: "fields" }, field("find", filter, "Find a member", { hint: `By name or address. ${found.length} of ${all.length} match.` })),
-    found.length > 0 && table("Members", ["Name", "IPv4 address", "Connection", ""], found.slice(0, 200).map(m => memberRows(n, m)).flat()),
-    found.length > 200 && h("p", { class: "soft" }, "These are the first 200. Use the field above to find others."),
+  const all = list.filter(m => m.authorized), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
+  const found = word ? all.filter(m => `${m.name} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
+  const rows = arranged(`${n.id} ${sorting} ${word}`, found), shown = open.has(whole) ? rows : rows.slice(0, SOME);
+  const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = sorting.replace("-", ""), down = sorting.startsWith("-");
+  const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
+    h("button", { type: "button", class: "sort", title: x === "seen" ? "Sort by when it was last seen" : `Sort by ${label === "Name" ? "name" : label}`, onclick: () => sortBy(x === by && !down ? `-${x}` : x) }, label)));
+  return h("section", { key: "members", class: "members" },
+    h("div", { class: "row apart tools" }, h("h2", { id: "members", tabindex: "-1" }, "Members"),
+      all.length > 1 && h("div", { class: "row order" }, h("label", { for: "sort-by" }, "Sort by"),
+        h("select", { id: "sort-by", value: sorting, onchange: e => sortBy(e.target.value) },
+          SORTS.flatMap(([x, label]) => [h("option", { key: x, value: x }, x === "seen" ? "Last seen" : label), h("option", { key: `-${x}`, value: `-${x}` }, x === "seen" ? "Last seen, longest ago first" : `${label}, backwards`)]))),
+      all.length > 5 && h("div", { class: "row find" }, h("label", { for: filter, class: "unseen" }, "Find a member"),
+        h("input", { id: filter, type: "search", placeholder: "Find by name, address or note", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: typed(filter), oninput: keep(filter, ""), "aria-describedby": `${filter}-found` }),
+        h("span", { id: `${filter}-found`, class: "soft num", role: "status" }, word ? `${found.length} of ${all.length}` : `${all.length}`))),
+    shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
+    word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address or note."),
+    rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
     !all.length && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. Send the network ID to a machine, join there, and let it in here." : "No members yet. Send the network ID to a machine and join there.")),
-    !here && h("div", { class: "row" }, h("p", { class: "soft" }, "This machine runs the network but is not on it."),
-      button(busy.has(self) ? "Joining…" : "Put this machine on it", () => run(self, () => adopt(n.id), "This machine is on the network."), { id: self, busy: busy.has(self) }), errorLine(self)));
+    full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
+      button(busy.has(self) ? "Joining…" : CONSOLE ? "Put it on the network" : "Put this machine on it", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
 }
 
-function accessPart(n) {
-  const path = `/controller/network/${n.id}`, title = `title-${n.id}`;
+/** Who was put out or is ignored, out of the way, and how to take that back. */
+function awayPart(n, list) {
+  const away = list.filter(isAway), id = `away-${n.id}`;
+  if (!away.length) return null;
+  const row = m => {
+    const back = `back-${m.address}`, forget = `forget-${m.address}`, path = memberPath(n.id, m.address), who = whoIs(m);
+    return h("tr", { key: m.address, role: "row" }, cell("", h("div", { class: "stack" }, m.name && named(m.name), h("code", { class: m.name ? "soft" : undefined }, m.address), m.description && h("p", { class: "note soft" }, clean(m.description, 500)))),
+      cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
+      mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
+        button(m.ignored ? "Let in" : "Let back in", () => run(back, () => ask("POST", path, { authorized: true, ...m.ignored && { ignored: false } }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
+        m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who }),
+        careful(forget, "Forget", `${who} loses its name and address here. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
+          () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who)), errorLine(back)));
+  };
+  return h("section", { key: "away" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },
+    h("summary", {}, `Put out and ignored (${away.length})`),
+    open.has(id) && table("Put out and ignored", ["Machine", "State", "Last seen", ...mayChange() ? [""] : []], away.slice(0, SOME).map(row)),
+    open.has(id) && away.length > SOME && h("p", { class: "soft" }, `These are the first ${SOME} of ${away.length}.`)));
+}
+
+// ---- A new machine ----
+
+const SYSTEMS = {
+  linux: { name: "Linux", install: "sudo apt install ./vein_*.deb", hint: "On Debian and Ubuntu. Elsewhere unpack the .tar.gz and run sudo ./install.sh.", sudo: "sudo " },
+  mac: { name: "macOS", install: "sudo installer -pkg vein-*.pkg -target /", hint: "In the Terminal.", sudo: "sudo " },
+  windows: { name: "Windows", install: "powershell -ExecutionPolicy Bypass -File install.ps1", hint: "Unpack the .zip first. All of this needs a PowerShell that you opened with “Run as administrator”.", sudo: "" },
+};
+let system = liking.get("system");
+if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
+
+/** People paste this into a shell as root, so it has to look exactly like what it should be. */
+const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
+const command = (id, text) => h("div", { class: "command" }, h("code", {}, text), copy(text, "command", id));
+
+function graftStep(sudo) {
+  if (ways === null) return h("p", {}, modern() ? "Asking the node how…" : "The node is too old to say how. Graft the new machine to the same artery as this controller.");
+  const good = ways.filter(w => ADDRESS.test(w.id)).map(w => ({ id: w.id, seed: w.seeds.find(isSeed) })).filter(w => w.seed);
+  if (!good.length) return h("div", { class: "notice" }, h("p", {}, h("strong", {}, "This controller is on no artery, so there is nothing to give the new machine here. "),
+    "It has to know a heart that the controller knows too. Without one the two never find each other. To make an artery, run ", h("code", {}, "vein artery init"), " on a machine with a public address, and graft the controller to it."));
+  return good.map((w, i) => h("div", { key: w.id, class: "stack" }, i > 0 && h("p", { class: "soft" }, "Or this one. One of them is enough."), command(`copy-graft-${w.id}`, `${sudo}vein graft ${w.id} ${w.seed}`)));
+}
+
+const greeted = new Set();
+const addId = n => `add-${n.id}`;
+function addPart(n, list) {
+  const id = addId(n), early = `early-${n.id}`, who = `early-address-${n.id}`, name = `early-name-${n.id}`, s = SYSTEMS[system];
+  // A network with nobody on it needs this first.
+  if (!greeted.has(n.id) && list) { greeted.add(n.id); if (!list.some(m => m.address !== status.address)) open.add(id); }
+  if (!open.has(id)) return null;
+  return h("section", { key: "add", id, class: "add" }, h("h2", { id: `${id}-title`, tabindex: "-1" }, "Add a machine"),
+    h("fieldset", { class: "row systems" }, h("legend", { class: "unseen" }, "System of the new machine"), Object.entries(SYSTEMS).map(([key, x]) => h("span", { key, class: "pick" },
+      h("input", { type: "radio", name: "system", id: `system-${key}`, checked: key === system, onchange: () => { system = key; liking.set("system", key); draw(); } }), h("label", { for: `system-${key}` }, x.name)))),
+    h("ol", { class: "steps" },
+      h("li", {}, h("p", {}, "Install Vein on it, if it is not there yet."), command("copy-install", s.install), h("p", { class: "hint" }, s.hint)),
+      h("li", {}, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)),
+      h("li", {}, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`)),
+      h("li", {}, h("p", {}, !n.private ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
+    mayChange() && modern() && n.private && form(early, () => run(early, async () => {
+      const at = tidy(typed(who)), called = typed(name).trim();
+      if (!ADDRESS.test(at)) throw wrong(!at ? "Type the address of the machine." : at.length === 20 ? "This is the ID of a network. The address of a machine has 16 characters." : at.length === 16 ? "This is not an address. They have digits and small letters, but no i, l, o or u." : `An address has 16 characters. This has ${at.length}.`, who);
+      if (list && list.some(m => m.address === at && m.authorized)) throw wrong("This machine is a member already.", who);
+      return ask("POST", memberPath(n.id, at), { authorized: true, ...called && { name: called } });
+    }, x => `${x.name ? clean(x.name) : x.address} can join now, and gets ${x.ipAssignments[0]}.`, [who, name], who),
+      h("h3", {}, "Or let it in before it asks"),
+      h("div", { class: "fields" }, field(early, who, "Address of the machine", { mono: true, hint: ["16 characters. The machine shows it with ", h("code", {}, "vein id"), "."] }), field(early, name, "Name for it", { hint: "All members see it. You can leave it empty." })),
+      submit(early, "Let it in", "Letting it in…", drafts.has(who))));
+}
+
+function addButton(n) {
+  const id = addId(n), on = open.has(id);
+  return button("Add a machine", () => { if (on) open.delete(id); else { open.add(id); focusNext = `${id}-title`; } draw(); }, { id: `${id}-button`, class: on ? undefined : "main", expanded: on });
+}
+
+// ---- The settings of a network ----
+
+function aboutPart(n) {
+  const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
   const who = (value, label, hint) => tick(`${value ? "ask" : "free"}-${n.id}`, label, hint, n.private === value, () => ask("POST", path, { private: value }), () => value ? "New machines now wait for approval." : "Anyone with the ID now gets in.", "radio", `access-${n.id}`);
+  if (!mayChange()) return h("section", { key: "access" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
+    fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
   return h("section", { key: "access" }, h("h2", {}, "Access and name"),
+    form(id, () => run(id, async () => {
+      const name = typed(title, n.name).trim(), change = {}, size = typed(mtu, String(n.mtu)).trim(), text = typed(about, n.description || "").trim();
+      if (!name) throw wrong("Give the network a name.", title);
+      if (name !== n.name) change.name = name;
+      if ("description" in n && text !== n.description) change.description = text;
+      if (size !== String(n.mtu)) { if (!/^\d{4}$/.test(size) || size < 1280 || size > 9000) throw wrong("The MTU goes from 1280 to 9000.", mtu); change.mtu = Number(size); }
+      if (Object.keys(change).length) await ask("POST", path, change);
+    }, "Saved.", [title, about, mtu]),
+      h("div", { class: "fields" }, field(id, title, "Name of the network", { saved: n.name, hint: "Members see it." }),
+        modern() && field(id, about, "Description", { saved: n.description, wide: true, hint: "Only people who control the network see it." }),
+        modern() && field(id, mtu, "MTU", { saved: String(n.mtu), digits: true, narrow: true, hint: "Bytes in a packet, 1280 to 9000." })),
+      submit(id, "Save", "Saving…", drafts.has(title) || drafts.has(about) || drafts.has(mtu))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
       who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out.")),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Broadcasts"),
       tick(`broadcast-${n.id}`, "Pass broadcasts to all members", "Some programs find each other with them, such as games and printers. Without them there is less traffic. Finding addresses with ARP always works.",
-        n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")),
-    form(`rename-${n.id}`, () => run(`rename-${n.id}`, async () => {
-      const name = typed(title, n.name).trim();
-      if (!name) throw wrong("Give the network a name.", title);
-      await ask("POST", path, { name });
-    }, "The network has its new name.", [title]), h("div", { class: "fields" }, field(`rename-${n.id}`, title, "Name of the network", { saved: n.name })), submit(`rename-${n.id}`, "Rename", "Renaming…", drafts.has(title))));
+        n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")));
 }
 
 function routesPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `route-${n.id}`, to = `to-${n.id}`, via = `via-${n.id}`;
+  if (!mayChange() && !n.routes.length) return null;
   return h("section", { key: "routes" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
       h("p", { class: "soft" }, "A route tells members which one of them leads to other addresses, such as the LAN of an office. Each member decides what it takes: public ranges and 0.0.0.0/0 only where its user allows them.")),
-    n.routes.length > 0 && table("Routes", ["To", "Through", ""], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? [code(r.via), memberAt(list, r.via)] : "The network itself"),
-      h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => ask("POST", path, { routes: n.routes.filter(x => x !== r) }), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
-    form(id, () => run(id, async () => {
+    n.routes.length > 0 && table("Routes", ["To", "Through", ...mayChange() ? [""] : []], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? [code(r.via), memberAt(list, r.via)] : "The network itself"),
+      mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => ask("POST", path, { routes: n.routes.filter(x => x !== r) }), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
+    mayChange() && form(id, () => run(id, async () => {
       const target = typed(to).trim(), through = typed(via).trim();
       if (!target) throw wrong("Type the range that the route leads to, such as 192.168.50.0/24.", to);
       await ask("POST", path, { routes: [...n.routes, { target, via: through || null }] });
@@ -531,6 +859,7 @@ const memberAt = (list, ip) => { const m = list.find(x => x.ipAssignments[0] ===
 
 function dnsPart(n) {
   const path = `/controller/network/${n.id}`, id = `dns-${n.id}`, domain = `domain-${n.id}`, servers = `servers-${n.id}`, off = `dnsoff-${n.id}`;
+  if (!mayChange()) return n.dns.domain && h("section", { key: "dns" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", code(n.dns.servers.join(", ")))));
   return h("section", { key: "dns" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "Members that allow it ask these name servers for everything under the domain, and nothing else.")),
     form(id, () => run(id, async () => {
       const d = typed(domain, n.dns.domain).trim(), s = typed(servers, n.dns.servers.join(", ")).split(/[\s,]+/).filter(Boolean);
@@ -555,6 +884,7 @@ const GRAMMAR = `accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp
 function rulesPart(n) {
   const path = `/controller/network/${n.id}`, id = `rules-${n.id}`, box = `text-${n.id}`, saved = n.rules.join("\n"), text = typed(box, saved);
   const count = text.split("\n").length, bad = errors.get(id), line = bad && bad.line && bad.line <= count ? bad.line : 0;
+  if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules" }, h("h2", {}, "Rules"), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
   const save = () => run(id, () => ask("POST", path, { rules: text.split("\n") }), r => r.rules.length ? `${plural(r.rules.length, "rule is", "rules are")} in force.` : "No rules: everything passes.", [box]).then(() => {
     const e = errors.get(id), area = document.getElementById(box);
     if (!e || !e.line || !area) return;
@@ -575,18 +905,39 @@ function rulesPart(n) {
       h("div", { class: "stack" }, h("pre", { tabindex: "0", "aria-label": "An example" }, RULES), h("p", {}, "All words that a rule may have, in this order. ", h("code", {}, "syn"), " fits the first packet of a TCP connection."), h("pre", { tabindex: "0", "aria-label": "The grammar" }, GRAMMAR))));
 }
 
+/** Deleting is for good, so it takes the name of the network and not only a second click. */
+function deletePart(n) {
+  const id = `delete-${n.id}`, sure = `sure-${n.id}`, stop = () => { asking = ""; drafts.delete(sure); errors.delete(id); focusNext = id; draw(); };
+  return h("section", { key: "end" }, h("h2", {}, "Delete the network"),
+    asking !== id ? h("div", { class: "row" }, button("Delete this network", () => { asking = id; errors.delete(id); focusNext = sure; draw(); }, { id }))
+      : h("div", { class: "ask", role: "group", "aria-label": "Delete this network", onkeydown: e => { if (e.key === "Escape") stop(); } },
+        form(id, () => run(id, async () => {
+          const said = typed(sure).trim();
+          if (said !== n.name.trim() && said !== clean(n.name).trim()) throw wrong(said ? "That is not the name of this network." : "Type the name of this network first.", sure);
+          await ask("DELETE", `/controller/network/${n.id}`);
+          await go("#hosted");
+        }, `${nameOf(n)} is deleted.`, [sure], "title"),
+          h("p", {}, "Nobody can be let into it or put out of it any more, and it does not come back. Members keep the last settings they got until they leave."),
+          h("div", { class: "fields" }, field(id, sure, "Name of the network to delete", { hint: ["Type ", h("strong", {}, named(n.name)), " to go on."] })),
+          h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Deleting…" : "Delete it for good"), button("Cancel", stop, { id: `${id}-no` })))));
+}
+
 function networkView(id) {
-  const n = hosted.find(x => x.id === id), m = members.get(id), gone = `delete-${id}`;
-  const back = h("p", {}, h("a", { href: "#hosted" }, "All networks you run"));
-  if (!n) return [back, h("div", { class: "blank" }, h("h1", { id: "title", tabindex: "-1" }, "This network is not here"), h("p", {}, "This machine does not run a network with this ID. It may have been deleted."))];
-  const list = m ? m.list : null;
+  const n = hosted.find(x => x.id === id), m = members.get(id);
+  const back = h("p", {}, h("a", { href: "#hosted" }, CONSOLE ? "All networks" : "All networks you run"));
+  if (!n) return [back, h("div", { class: "blank" }, h("h1", { id: "title", tabindex: "-1" }, "This network is not here"), h("p", {}, `${HERE} does not run a network with this ID. It may have been deleted.`))];
+  const list = m ? m.list : null, on = list ? list.filter(x => x.authorized && howIs(x).rank >= 2e15).length : 0, clash = sharing(n.subnet, id);
+  const glance = (name, ...value) => h("div", { key: name }, h("dt", {}, name), h("dd", {}, value));
+  // Before the button that says whether it is open.
+  const adding = addPart(n, list);
   return [
-    h("div", { class: "head" }, back, h("h1", { id: "title", tabindex: "-1" }, labelOf(n)), h("p", { class: "row" }, h("span", {}, "Network ID "), copied(n.id, "network ID")),
-      h("p", { class: "soft" }, "Send the ID to each machine that should join. The range is ", code(n.subnet), ".")),
-    list ? [waitingPart(n, list), membersPart(n, list)] : h("p", { class: "soft" }, "Asking for the members…"),
-    accessPart(n), routesPart(n, list || []), dnsPart(n), rulesPart(n),
-    h("section", { key: "end" }, h("h2", {}, "Delete the network"), h("div", { class: "row" }, careful(gone, "Delete this network", `Nobody can be let into ${nameOf(n)} or put out of it any more, and it does not come back. Members keep the last settings they got until they leave.`, "Delete it for good", "Deleting…",
-      () => run(gone, async () => { await ask("DELETE", `/controller/network/${id}`); await go("#hosted"); }, `${nameOf(n)} is deleted.`, [], "title")))),
+    h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft" }, clean(n.description, 500))),
+    h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
+      glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list ? `, ${on} online` : ""}`))),
+    clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
+    adding,
+    list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, "Asking for the members…"),
+    aboutPart(n), routesPart(n, list || []), dnsPart(n), rulesPart(n), mayChange() && deletePart(n),
   ];
 }
 
@@ -604,12 +955,12 @@ function peersView() {
   const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Peers"),
-      h("p", { class: "soft" }, "Machines this one talks to. A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot read it.")),
+      h("p", { class: "soft" }, `${CONSOLE ? "Machines the controller talks to." : "Machines this one talks to."} A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot read it.`)),
     h("section", {}, h("h2", {}, "Machines"), others.length ? table("Machines", head, rows(others, false))
-      : h("div", { class: "blank" }, h("p", {}, networks.some(n => n.status === "OK") ? "Nobody else is on your networks yet. Send a network ID to another machine and join there." : "Other machines appear here once this one is on a network with them."),
-        !networks.length && h("a", { href: "#networks" }, "Join a network"))),
+      : h("div", { class: "blank" }, h("p", {}, !full() ? "The controller talks to no other machine now." : networks.some(n => n.status === "OK") ? "Nobody else is on your networks yet. Send a network ID to another machine and join there." : "Other machines appear here once this one is on a network with them."),
+        full() && !networks.length && h("a", { href: "#networks" }, "Join a network"))),
     h("section", {}, h("h2", {}, "Hearts"), hearts.length ? table("Hearts", head, rows(hearts, true))
-      : h("div", { class: "blank" }, h("p", {}, status.isHeart ? "This machine is a heart itself, and knows no other." : "This machine knows no heart. Hearts are servers that introduce machines to each other, so it needs at least one."), !status.isHeart && h("a", { href: "#arteries" }, "Add hearts with an artery"))),
+      : h("div", { class: "blank" }, h("p", {}, status.isHeart ? `${HERE} is a heart itself, and knows no other.` : `${HERE} knows no heart. Hearts are servers that introduce machines to each other, so it needs at least one.`), !status.isHeart && full() && h("a", { href: "#arteries" }, "Add hearts with an artery"))),
   ];
 }
 
@@ -619,7 +970,7 @@ function arteriesView() {
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Arteries"),
       h("p", { class: "soft" }, "An artery is a list of hearts that somebody runs, perhaps you. Hearts are servers that introduce machines to each other. A machine grafted to an artery uses its hearts beside those it has.")),
-    form("graft", () => run("graft", async () => {
+    mayChange() && form("graft", () => run("graft", async () => {
       let id = tidy(typed("graft-id")), seed = typed("graft-seed").trim();
       if (!ADDRESS.test(id)) throw wrong(id ? `The ID of an artery has 16 characters. This ${id.length === 16 ? "has one that no ID has" : `has ${id.length}`}.` : "Type the ID of the artery.", "graft-id");
       return ask("POST", `/artery/${id}`, seed ? { seed } : {});
@@ -634,9 +985,9 @@ function arteriesView() {
         m.hearts.length > 0 && table(`Hearts of artery ${m.id}`, ["Heart", "Where", "Answers"], m.hearts.map(r => {
           const p = peers.find(x => x.address === r.address);
           return h("tr", { key: r.address, role: "row" }, cell("", code(r.address)), cell("Where", r.stableEndpoints.map(e => h("div", {}, code(e)))),
-            cell("Answers", r.address === status.address ? "This machine" : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
+            cell("Answers", r.address === status.address ? HERE : p && p.online ? h("span", { class: "num" }, `Yes, in ${delay(p)}`) : "Not now"));
         })),
-        h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`)));
+        mayChange() && h("div", { class: "row" }, careful(id, "Stop using it", "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.", "Stop using it", "Stopping…", () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"), `artery ${m.id}`)));
     }))) : h("div", { class: "blank" }, h("h2", {}, "No arteries"), h("p", {}, "If somebody runs hearts for you, they give you an ID and a place to get the artery from. To make an artery of your own, run ", h("code", {}, "vein artery init"), " on a machine with a public address.")),
   ];
 }
@@ -645,19 +996,172 @@ function arteriesView() {
 
 function machineView() {
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "This machine"), online()),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, HERE), online()),
     h("dl", { class: "facts" },
-      fact("Address", copied(status.address, "address of this machine"), h("p", { class: "hint" }, "Whoever runs a network lets this machine in by it.")),
-      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use this machine as a heart: KEY@HOST:PORT.")),
-      fact("Hearts", status.isHeart ? "This machine is a heart. " : "", status.hearts ? `${status.heartsOnline} of ${status.hearts} answer` : status.isHeart ? "" : "None"),
+      fact("Address", copied(status.address, `address of ${CONSOLE ? "the controller" : "this machine"}`), h("p", { class: "hint" }, CONSOLE ? "The ID of every network it runs starts with it." : "Whoever runs a network lets this machine in by it.")),
+      fact("Key", copied(status.publicIdentity, "key"), h("p", { class: "hint" }, "Others need it, with a public address and the port, to use it as a heart: KEY@HOST:PORT.")),
+      fact("Hearts", status.isHeart ? `${HERE} is a heart. ` : "", status.hearts ? `${status.heartsOnline} of ${status.hearts} answer` : status.isHeart ? "" : "None"),
       fact("Members reached", `${status.direct} directly, ${status.relayed} through a heart`),
-      fact("Port", `${status.port}, UDP. Other machines reach this one better if the router forwards it.`),
-      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to this machine.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
-      status.tcpFallbackActive && fact("UDP", "Blocked here. This machine reaches its hearts over TCP, which is slower."),
+      fact("Port", `${status.port}, UDP. Other machines reach ${CONSOLE ? "it" : "this one"} better if the router forwards it.`),
+      fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to ${CONSOLE ? "the controller" : "this machine"}.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
+      status.tcpFallbackActive && fact("UDP", `Blocked here. ${HERE} reaches its hearts over TCP, which is slower.`),
       fact("Version", status.version)),
   ];
 }
 const online = () => status.online ? state("good", status.isHeart ? "Online, serves as a heart" : "Online") : status.hearts ? state("bad", "Offline: no heart answers") : state("wait", "Has no heart");
+
+// ---- Who may use the console ----
+
+/** Takes in who is signed in, at the start and after a login. */
+function enter(s) {
+  // Somebody else does not get to see what the one before was typing.
+  if (session && session.user !== s.user) forgetAll();
+  session = s; sessionAt = performance.now(); loginSays = "";
+  if (problem === "login") problem = "";
+  if (!onLoginPath()) return;
+  const to = wayBack();
+  if (to) location.replace(to); else history.replaceState(null, "", `./${location.hash}`);
+}
+
+function forgetAll() {
+  status = null; users = null; networks = []; peers = []; arteries = []; hosted = []; peerAt = new Map(); ways = null; asking = "";
+  for (const x of [members, drafts, errors, open, cells, made, greeted]) x.clear();
+  peersAt = waysAt = usersAt = -Infinity;
+}
+
+const onLoginPath = () => /\/login$/.test(location.pathname);
+
+/** Where the login was asked for, if that is a place on this site. Anybody can put anything into a link. */
+function wayBack() {
+  const to = new URLSearchParams(location.search).get("to") || "";
+  if (!/^\/(?![/\\])[\x21-\x7e]*$/.test(to)) return "";
+  const at = new URL(to, location.origin);
+  // As a whole address, because a path may start with two slashes once its dots are worked out.
+  return at.origin === location.origin && !/\/login$/.test(at.pathname) ? at.href : "";
+}
+
+function signIn() {
+  if (waitUntil > performance.now()) return;
+  run("login", async () => {
+    const user = typed("login-user", session ? session.user : "").trim(), password = typed("login-password");
+    if (!user) throw wrong("Type your name.", "login-user");
+    if (!password) throw wrong("Type your password.", "login-password");
+    const r = await reach("login", { method: "POST", body: JSON.stringify({ user, password }) });
+    if (r.status === 429) {
+      const s = Number(r.headers.get("Retry-After"));
+      waitUntil = performance.now() + Math.min(Math.max(Number.isFinite(s) ? s : 0, 1), 3600) * 1000;
+      throw wrong("There were too many wrong passwords.", "login-password");
+    }
+    if (r.status === 401) throw wrong("The name or the password is wrong.", "login-password");
+    await answerOf(r);
+    drafts.delete("login-password");
+    problem = ""; sessionAt = -Infinity;
+  }, null, ["login-user", "login-password"], "title").then(poll);
+}
+
+let waitTimer = 0;
+function loginView() {
+  const left = Math.ceil((waitUntil - performance.now()) / 1000);
+  clearTimeout(waitTimer);
+  if (left > 0) waitTimer = setTimeout(draw, 1000);
+  return h("div", { class: "door login" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"), h("h1", { id: "title", tabindex: "-1" }, "Sign in to the console"),
+    loginSays ? h("p", { class: "notice", role: "status" }, loginSays) : session && h("p", { class: "notice", role: "status" }, "Your login has ended. What you were typing is still there when you sign in again."),
+    form("login", signIn,
+      field("login", "login-user", "Name", { saved: session ? session.user : "", fill: "username", wide: true }),
+      field("login", "login-password", "Password", { secret: true, fill: "current-password", wide: true }),
+      left > 0 ? h("button", { key: "submit", type: "submit", "aria-disabled": "true" }, `Wait ${left < 100 ? plural(left, "second", "seconds") : plural(Math.ceil(left / 60), "minute", "minutes")}`) : submit("login", "Sign in", "Signing in…")),
+    h("p", { class: "hint" }, "An admin of this console can give you a name or a new password. On the machine itself, ", h("code", {}, "vein console user password NAME"), " does it."));
+}
+
+async function signOut() {
+  try { await askConsole("POST", "logout"); } catch (e) { if (!(e instanceof Stranger)) { say("The console did not answer, so you are still signed in."); return; } }
+  epoch++;
+  forgetAll();
+  session = null; problem = "login"; loginSays = "You are signed out."; focusNext = "login-user";
+  draw();
+}
+
+const ROLE = { admin: "Admin", viewer: "Viewer" };
+const userPath = name => {
+  // A browser takes a path of dots for another path.
+  if (/^\.*$/.test(name)) throw wrong("Type a name with letters.", "user-name");
+  return `user/${encodeURIComponent(name)}`;
+};
+const LETTERS = "abcdefghjkmnpqrstvwxyz23456789";
+/** 80 bits, in letters that nobody takes for another. */
+const suggestion = () => {
+  const all = [];
+  while (all.length < 17) for (const x of crypto.getRandomValues(new Uint8Array(32))) if (x < 240 && all.length < 17) all.push(LETTERS[x % 30]);
+  return all.join("").replace(/^(.{6})(.{6})(.*)$/, "$1-$2-$3");
+};
+
+/** A new password, which can be shown, because somebody may have to pass it on. */
+function newPassword(form, id, label, hint) {
+  const seen = open.has(`${id}-seen`);
+  return h("div", { key: id, class: "stack" }, field(form, id, label, { secret: !seen, mono: seen, fill: "new-password", hint }),
+    h("div", { class: "row" }, h("div", { class: "tick" }, h("input", { type: "checkbox", id: `${id}-seen`, checked: seen, onchange: e => { if (e.target.checked) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); } }), h("label", { for: `${id}-seen` }, "Show it")),
+      button("Suggest one", () => { drafts.set(id, suggestion()); open.add(`${id}-seen`); draw(); }, { id: `${id}-make`, class: "small" })));
+}
+
+function userRow(u, last) {
+  const id = `user-${u.name}`, pass = `pass-${u.name}`, gone = `gone-${u.name}`, me = u.name === session.user, shown = clean(u.name);
+  const role = u.role === "admin" ? "viewer" : "admin", set = body => askConsole("POST", userPath(u.name), body);
+  const row = h("tr", { key: u.name, role: "row" }, cell("", h("span", { class: "row" }, named(u.name), me && h("span", { class: "soft" }, "You"))), cell("Role", ROLE[u.role] || clean(u.role)),
+    h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
+      me ? h("a", { href: "#account" }, "Change your password") : button("New password", () => { if (open.has(id)) open.delete(id); else { open.add(id); focusNext = pass; } draw(); }, { id, about: `for ${shown}`, expanded: open.has(id) }),
+      !last && button(role === "admin" ? "Make admin" : "Make viewer", () => run(id, () => set({ role }), `${shown} is ${role === "admin" ? "an admin" : "a viewer"} now.`), { id: `role-${u.name}`, about: `of ${shown}`, busy: busy.has(id) }),
+      !last && careful(gone, "Remove", me ? "This is you. You are signed out at once, and only another admin can let you back." : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`, "Remove the user", "Removing…",
+        () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"), shown)),
+      last && h("p", { class: "hint" }, "The only admin. Make another one before you remove this one or make it a viewer."), !open.has(id) && errorLine(id)));
+  if (!open.has(id)) return [row];
+  return [row, h("tr", { key: `${id}-edit`, class: "edit", role: "row" }, h("td", { colspan: "3", role: "cell" }, form(id, () => run(id, async () => {
+    if (!typed(pass)) throw wrong("Type a new password.", pass);
+    await set({ password: typed(pass) });
+    open.delete(id); open.delete(`${pass}-seen`);
+  }, `${shown} has a new password, and has to sign in with it.`, [pass], id), newPassword(id, pass, `New password for ${shown}`, "Every session of this user ends."), submit(id, "Set the password", "Setting it…", drafts.has(pass)))))];
+}
+
+function usersView() {
+  const head = h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Users"), h("p", { class: "soft" }, "Who may sign in here. An admin can do everything. A viewer sees everything, and can change nothing but their own password."));
+  if (!users) return [head, h("p", { class: "soft" }, "Asking for the users…")];
+  const admins = users.filter(u => u.role === "admin").length, role = drafts.has("user-role") ? drafts.get("user-role") : "viewer";
+  const pick = (value, hint) => h("div", { class: "tick" }, h("input", { type: "radio", name: "user-role", id: `user-role-${value}`, checked: role === value, "aria-describedby": `user-role-${value}-hint`, onchange: () => { drafts.set("user-role", value); draw(); } }),
+    h("label", { for: `user-role-${value}` }, ROLE[value]), h("p", { class: "hint", id: `user-role-${value}-hint` }, hint));
+  return [head,
+    h("section", {}, h("h2", { id: "users", tabindex: "-1", class: "unseen" }, "Who there is"), table("Users", ["Name", "Role", ""], [...users].sort((a, b) => names.compare(a.name, b.name)).map(u => userRow(u, u.role === "admin" && admins === 1)).flat(), "accounts")),
+    h("section", {}, h("h2", {}, "Add a user"), form("user", () => run("user", async () => {
+      const name = typed("user-name").trim(), password = typed("user-password");
+      if (!name) throw wrong("Give the user a name.", "user-name");
+      // The console would give that user a new password.
+      if (users.some(u => u.name === name)) throw wrong("There is a user with this name already.", "user-name");
+      if (!password) throw wrong("Type a password for the user.", "user-password");
+      await askConsole("POST", userPath(name), { password, role });
+      open.delete("user-password-seen");
+      return name;
+    }, name => `${clean(name)} can sign in now. Pass on the password in a safe way.`, ["user-name", "user-password", "user-role"], "user-name"),
+      h("div", { class: "fields" }, field("user", "user-name", "Name", {}), newPassword("user", "user-password", "Password", "They can change it when they are signed in.")),
+      h("fieldset", { class: "ticks" }, h("legend", {}, "Role"), pick("viewer", "Sees all networks and members."), pick("admin", "Can also change them, and the users.")),
+      submit("user", "Add the user", "Adding…", drafts.has("user-name")))),
+  ];
+}
+
+function accountView() {
+  return [
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Your account"), h("p", { class: "soft" }, "You are signed in as ", h("strong", {}, named(session.user)), session.role === "admin" ? ", an admin." : ", a viewer. You see everything, and an admin can change it.")),
+    h("section", {}, h("h2", {}, "Change your password"), form("own", () => run("own", async () => {
+      const now = typed("own-now"), next = typed("own-next");
+      if (!now) throw wrong("Type the password you have now.", "own-now");
+      if (!next) throw wrong("Type a new password.", "own-next");
+      if (next !== typed("own-again")) throw wrong("The two new passwords are not the same.", "own-again");
+      await askConsole("POST", userPath(session.user), { password: next, current: now });
+      sessionAt = -Infinity; loginSays = "Your password is changed. Sign in with the new one.";
+    }, "Your password is changed.", ["own-now", "own-next", "own-again"], "title").then(() => { if (problem !== "login") loginSays = ""; }),
+      field("own", "own-now", "Password you have now", { secret: true, fill: "current-password" }),
+      field("own", "own-next", "New password", { secret: true, fill: "new-password", hint: "It ends your sessions everywhere." }),
+      field("own", "own-again", "New password again", { secret: true, fill: "new-password" }),
+      submit("own", "Change the password", "Changing it…", drafts.has("own-next")))),
+  ];
+}
 
 // ---- The page around them ----
 
@@ -666,7 +1170,7 @@ const COMMAND = WINDOWS ? "vein ui" : "sudo vein ui";
 
 function door() {
   const strange = problem === "stranger" && token;
-  return h("div", { class: "door" }, h("p", { class: "brand" }, !strange && h("img", { src: "/icon.svg", alt: "" }), "Vein"), h("h1", { id: "title", tabindex: "-1" }, strange ? "This page has lost its access" : "Open this page from the command line"),
+  return h("div", { class: "door" }, h("p", { class: "brand" }, !strange && h("img", { src: "icon.svg", alt: "" }), "Vein"), h("h1", { id: "title", tabindex: "-1" }, strange ? "This page has lost its access" : "Open this page from the command line"),
     strange && h("p", { class: "notice bad", role: "alert" }, strangerSays || "The program that answers here does not know the token of this page. Either the node has a new token, or it stopped and another program took its port."),
     h("p", {}, "Only somebody who may control this machine can use the page. Run this", WINDOWS && " in a prompt that you opened with “Run as administrator”", ", and it opens with access:"),
     h("pre", {}, COMMAND),
@@ -674,44 +1178,72 @@ function door() {
       h("div", { class: "fields" }, field("token", "token-text", "Or paste the token", { secret: true, wide: true, hint: "It is in the file authtoken.secret in the node's directory." })), submit("token", "Continue", "Continue")));
 }
 
-function frame() {
-  const at = location.hash.slice(1).split("/")[0] || "networks", waiting = hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
-  const link = (name, label, count) => h("li", {}, h("a", { href: `#${name}`, "aria-current": at === name ? "page" : undefined }, label, count));
-  const count = n => n > 0 && h("span", { class: "count" }, String(n));
-  const views = { networks: networksView, hosted: () => shownNetwork() ? networkView(shownNetwork()) : hostedView(), peers: peersView, arteries: arteriesView, machine: machineView };
-  const trouble = status.problems;
-  return h("div", { class: "frame" },
-    h("header", { class: "side" }, h("div", {},
-      h("div", { class: "me" }, h("p", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), "Vein"), online(), h("span", { class: "own" }, h("span", { class: "unseen" }, "Address of this machine "), h("code", { class: "soft" }, status.address))),
-      h("nav", { "aria-label": "Parts of this page" }, h("ul", {},
-        link("networks", "Networks", count(networks.length)), link("hosted", "Networks you run", waiting ? h("span", { class: "count new" }, `${waiting} waiting`) : count(hosted.length)),
-        link("peers", "Peers", count(peers.filter(p => p.online).length)), link("arteries", "Arteries", count(arteries.length)), link("machine", "This machine"))))),
-    h("main", { id: "content", tabindex: "-1" },
-      problem === "lost" && h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), "What you see is from before. Start it with ", h("code", {}, WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back.")),
-      problem !== "lost" && trouble.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, trouble.map(t => h("li", {}, clean(t)))), !status.hearts && !status.isHeart && at !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries")),
-      (views[at] || networksView)()));
+const waitingNow = () => hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
+
+/** The views that this token and this user have, the first of them for the start. */
+function places() {
+  const count = n => n > 0 && h("span", { class: "count" }, String(n)), waiting = waitingNow();
+  const run_ = { id: "hosted", label: hostedName(), count: waiting ? h("span", { class: "count new" }, `${waiting} waiting`) : count(hosted.length), view: () => shownNetwork() ? networkView(shownNetwork()) : hostedView() };
+  const joined = full() && { id: "networks", label: CONSOLE ? "Networks it is on" : "Networks", count: count(networks.length), view: networksView };
+  return [
+    ...CONSOLE ? [run_, joined] : [joined, run_],
+    { id: "peers", label: "Peers", count: count(peers.filter(p => p.online).length), view: peersView },
+    full() && { id: "arteries", label: "Arteries", count: count(arteries.length), view: arteriesView },
+    { id: "machine", label: HERE, view: machineView },
+    CONSOLE && mayChange() && { id: "users", label: "Users", view: usersView, alone: true },
+    CONSOLE && { id: "account", label: "Your account", view: accountView, alone: true },
+  ].filter(Boolean);
+}
+const viewName = () => location.hash.slice(1).split("/")[0];
+
+function troubles() {
+  if (problem === "gone") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The console does not answer. "), "What you see is from before. The page goes on by itself when it is back."));
+  if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "The node does not answer. "), status ? "What you see is from before. " : "", CONSOLE ? "On the controller, start it with " : "Start it with ", h("code", {}, !CONSOLE && WINDOWS ? "vein service start" : "sudo vein service start"), ". The page goes on by itself when it is back."));
+  return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }
 
+function frame() {
+  const all = places(), at = all.find(p => p.id === viewName()) || all[0];
+  return h("div", { class: "frame" },
+    h("header", { class: "side" }, h("div", {},
+      h("div", { class: "me" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"), status ? online() : state("off", "No answer yet"),
+        status && h("span", { class: "own" }, h("span", { class: "unseen" }, `Address of ${CONSOLE ? "the controller" : "this machine"} `), h("code", { class: "soft" }, status.address))),
+      h("nav", { "aria-label": "Parts of this page" }, h("ul", {}, all.map(p => h("li", { key: p.id }, h("a", { href: `#${p.id}`, "aria-current": p === at ? "page" : undefined }, p.label, p.count))))),
+      CONSOLE && h("div", { class: "user" }, h("span", {}, h("span", { class: "soft" }, "Signed in as "), named(session.user)), button("Sign out", signOut, { id: "sign-out", class: "small" })))),
+    h("main", { id: "content", tabindex: "-1" }, troubles(),
+      status || at.alone ? at.view() : [h("h1", { id: "title", tabindex: "-1" }, at.label), h("p", { class: "soft" }, problem ? "There is nothing to show until it answers." : "Asking the node…")]));
+}
+
+function page() {
+  if (!CONSOLE && (!token || problem === "stranger")) return door();
+  if (CONSOLE && problem === "login") return loginView();
+  if (CONSOLE ? session : status) return frame();
+  return h("div", { class: "door" }, h("p", { class: "brand" }, h("img", { src: "icon.svg", alt: "" }), "Vein"),
+    h("p", { role: "status" }, problem ? `The ${problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : CONSOLE ? "Asking the console…" : "Asking the node…"));
+}
+
+let drawing = false;
 function draw() {
-  let page;
-  if (!token || problem === "stranger") page = door();
-  else if (status) page = frame();
-  else page = h("div", { class: "door" }, h("p", { class: "brand" }, h("img", { src: "/icon.svg", alt: "" }), "Vein"), h("p", { role: "status" }, problem === "lost" ? "The node does not answer. This page goes on by itself when it is back." : "Asking the node…"));
-  patch(app, [page]);
+  const had = document.activeElement;
+  drawing = true;
+  patch(app, [page()]);
   const stripe = document.querySelector(".stripe");
   if (stripe) stripe.style.top = `${8 + 22 * (stripe.dataset.line - 1)}px`;
-  const waiting = hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
-  document.title = waiting && token ? `(${waiting}) Vein` : "Vein";
+  // A row that moved has lost the focus.
+  if (had && had !== document.body && had.isConnected && document.activeElement !== had) had.focus({ preventScroll: true });
+  const waiting = waitingNow(), inside = CONSOLE ? session && problem !== "login" : token;
+  document.title = waiting && inside ? `(${waiting}) Vein` : "Vein";
   if (focusNext) {
     const target = document.getElementById(focusNext);
     focusNext = "";
-    if (target) target.focus();
+    if (target) { target.focus(); if (cells.has(target.id) || target.type === "password") target.select(); }
   }
+  drawing = false;
 }
 
 addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#token=")) { takeToken(); problem = ""; status = null; provenAt = -Infinity; }
-  asking = ""; errors.clear(); focusNext = "title"; note.textContent = "";
+  if (!CONSOLE && location.hash.startsWith("#token=")) { takeToken(); problem = ""; status = null; provenAt = -Infinity; }
+  asking = ""; errors.clear(); cells.clear(); made.clear(); focusNext = "title"; note.textContent = "";
   draw();
   // On a phone the list of places is wider than the screen.
   document.querySelector("nav [aria-current]")?.scrollIntoView({ inline: "nearest" });

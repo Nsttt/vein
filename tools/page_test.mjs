@@ -123,7 +123,7 @@ async function tab(b, url) {
 const AUDIT = `(() => {
   const bad = [], ids = new Set();
   for (const e of document.querySelectorAll("[id]")) { if (ids.has(e.id)) bad.push("two elements are called " + e.id); ids.add(e.id); }
-  for (const e of document.querySelectorAll("input, textarea")) if (!e.labels.length) bad.push("no label: " + e.id);
+  for (const e of document.querySelectorAll("input, textarea, select")) if (!e.labels.length) bad.push("no label: " + e.id);
   for (const e of document.querySelectorAll("button, a")) if (!(e.getAttribute("aria-label") || e.innerText).trim()) bad.push("no name: " + e.outerHTML);
   for (const e of document.querySelectorAll("[aria-describedby]")) for (const i of e.getAttribute("aria-describedby").split(" ")) if (i && !document.getElementById(i)) bad.push("described by nothing: " + i);
   if (document.querySelectorAll("h1").length !== 1) bad.push("not one h1");
@@ -286,18 +286,25 @@ async function main() {
   });
 
   await test("name a member and give it an address and a bridge", async () => {
-    await c.click(`Edit ${alice}`);
-    await c.type("Name", "alice \u202egnp.exe");
-    await c.click("Save");
+    await c.click(`No name, change the name of ${alice}`);
+    await c.type(`The name of ${alice}`, "alice \u202egnp.exe");
+    await c.key("Enter", 13);
     await c.sees("A name has 1 to 63 bytes and no control characters.");
-    await c.type("Name", "alice");
-    await c.type("IPv4 address", "10.99.0.1");
-    await c.click("Save");
+    await c.type(`The name of ${alice}`, "alice");
+    await c.key("Enter", 13);
+    await c.click("10.77.0.2, change the IPv4 address of alice");
+    await c.type("The IPv4 address of alice", "10.99.0.1");
+    await c.key("Enter", 13);
     await c.sees("That address is outside the subnet, reserved or taken.");
+    await c.click("More about alice");
+    await c.sees("It may bring in");
     await look(c, "member-edit");
-    await c.type("IPv4 address", "10.77.0.50");
+    await c.type("The IPv4 address of alice", "10.77.0.50");
+    await c.key("Enter", 13);
+    await c.sees("10.77.0.50");
     await c.click("Bridge");
-    await c.click("Save");
+    await until("it is a bridge", () => JSON.parse(vein("ctl", "net", "members", net.id, "--json")).some(m => m.activeBridge));
+    await c.click("More about alice");
     await c.lacks("It may bring in");
     const m = JSON.parse(vein("ctl", "net", "members", net.id, "--json")).find(m => m.address === alice);
     assert.deepEqual([m.name, m.ipAssignments, m.activeBridge, m.authorized], ["alice", ["10.77.0.50"], true, true]);
@@ -393,7 +400,7 @@ async function main() {
   });
 
   await test("put a member out, let it back, and leave", async () => {
-    await c.click("Edit alice in the attic");
+    await c.click("More about alice in the attic");
     await c.click("Put out alice in the attic");
     await c.sees("stays out, also from an open network");
     assert.equal(await c.eval("document.activeElement.innerText"), "Cancel");
@@ -401,6 +408,7 @@ async function main() {
     await c.lacks("stays out, also from an open network");
     await c.click("Put out alice in the attic");
     await c.click("Put it out");
+    await c.click("Put out and ignored (1)");
     await c.sees("Let back in");
     await a.sees("Waiting for approval");
     await c.click("Let back in alice in the attic");
@@ -413,7 +421,7 @@ async function main() {
   });
 
   await test("forget a member, which then has to ask again", async () => {
-    await c.click("Edit alice in the attic");
+    await c.click("More about alice in the attic");
     await c.click("Forget alice in the attic");
     await c.sees("it waits for approval again");
     await c.click("Forget it");
@@ -459,6 +467,10 @@ async function main() {
     start("ctl", "--port", String(node.spawnargs.at(-2)), "--serve-heart");
     await c.lacks("The node does not answer.");
     await c.click("Delete this network");
+    await c.type("Name of the network to delete", "hom");
+    await c.click("Delete it for good");
+    await c.sees("That is not the name of this network.");
+    await c.type("Name of the network to delete", "home");
     await c.click("Delete it for good");
     await c.sees("You run no network yet");
   });

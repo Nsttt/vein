@@ -1,0 +1,353 @@
+// Plays `vein console` and the node behind it, with made-up data, to work on the page or on a UI of your own:
+//   node tools/mock_console.mjs [--port 9898] [--members 1000] [--ui DIR] [--old] [--full]
+// Then open what it prints. The users are admin and viewer, and both have the password "open sesame".
+// --old plays a node from before the API had descriptions, last seen and the rest. --full gives the console the token
+// that may do everything. It takes the same fields as the real one and refuses all others. It is no console: it keeps
+// passwords as they are, and forgets everything when it stops.
+import { createServer } from "node:http";
+import { readFileSync, existsSync, statSync } from "node:fs";
+import { join, resolve, extname } from "node:path";
+import { randomBytes } from "node:crypto";
+import { parseArgs } from "node:util";
+
+const PAGE = join(import.meta.dirname, "../node/page");
+const LETTERS = "0123456789abcdefghjkmnpqrstvwxyz";
+const KINDS = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const TRUSTED = "; require-trusted-types-for 'script'; trusted-types 'none'";
+const NAMES = ["nas", "laptop of Ada", "print server", "camera hall", "camera yard", "build box", "phone of Grace", "router attic", "<img src=x onerror=alert(1)>", "backup", "desk 4", "музыка", "a rather long name that somebody gave to a small machine"];
+
+/** What a request that failed says. */
+class Refusal extends Error { constructor(status, message, headers = {}) { super(message); this.status = status; this.headers = headers; } }
+const refuse = (status, message, headers) => { throw new Refusal(status, message, headers); };
+
+// ---- Made-up data ----
+
+/** The same numbers in every run. */
+function dice(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
+
+const ipNumber = t => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t); return m && m.slice(1).every(x => x < 256) ? m.slice(1).reduce((n, x) => n * 256 + Number(x), 0) : -1; };
+const ipText = n => [24, 16, 8, 0].map(s => Math.floor(n / 2 ** s) % 256).join(".");
+function cidr(text) {
+  const [ip, bits, more] = String(text).split("/"), at = ipNumber(ip), n = Number(bits);
+  return at < 0 || !/^\d{1,2}$/.test(bits || "") || n > 32 || more !== undefined || at % 2 ** (32 - n) ? null : { at, size: 2 ** (32 - n) };
+}
+
+function makeState({ members = 12, access = "controller", old = false } = {}) {
+  const roll = dice(7), word = n => Array.from({ length: n }, () => LETTERS[Math.floor(roll() * 32)]).join("");
+  const state = {
+    old, access, down: false, asked: [], tries: new Map(), sessions: new Map(),
+    users: new Map([["admin", { password: "open sesame", role: "admin" }], ["viewer", { password: "open sesame", role: "viewer" }]]),
+    address: word(16), key: word(52), arteries: [], networks: [], joined: [], peers: new Map(), word, made: 0,
+  };
+  state.arteries = [{ id: word(16), seeds: [`${state.key}@192.0.2.10:9797`] }];
+  const now = Date.now(), minute = 60000, day = 86400000;
+  const office = addNetwork(state, "office", "10.77.0.0/22", { description: "Everything in the building. Ask Ada before you change routes.", creationTime: now - 90 * day });
+  for (let i = 0; i < members; i++) {
+    const m = addMember(state, office, { name: i === 5 ? "" : i < NAMES.length ? NAMES[i] : `machine ${i}`, authorized: true, creationTime: now - Math.floor(roll() * 80 * day) });
+    m.ip = office.range.at + 1 + i;
+    if (i === 0) m.description = "In the cellar, second shelf";
+    if (i === 7) m.activeBridge = true;
+    const how = i < 6 ? ["direct", "relayed", "direct", "online", "off", "direct"][i] : ["direct", "direct", "relayed", "off"][Math.floor(roll() * 4)];
+    m.on = how !== "off";
+    m.lastSeen = now - Math.floor(roll() * (i % 3 ? 5 * day : 50 * minute)) - 3 * minute;
+    m.physicalAddress = how === "direct" || how === "online" ? `198.51.100.${1 + i % 250}:${40000 + i}` : "";
+    if (how !== "online") state.peers.set(m.address, { how, latency: how === "off" ? -1 : 3 + roll() * 60 });
+  }
+  for (let i = 0; i < 2; i++) addMember(state, office, { creationTime: now - (i + 1) * 4 * minute, on: true });
+  const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
+  away.ip = office.range.at + 900;
+  addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
+  addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
+  return state;
+}
+
+function addNetwork(state, name, subnet, more = {}) {
+  const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1400, enableBroadcast: true, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  state.networks.push(n);
+  return n;
+}
+
+function addMember(state, n, more = {}) {
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", ...more };
+  n.members.push(m);
+  return m;
+}
+
+// ---- What the node says ----
+
+function networkView(state, n) {
+  const count = f => n.members.filter(f).length;
+  const v = {
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, creationTime: n.creationTime,
+    authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
+  };
+  if (state.old) { delete v.description; delete v.creationTime; }
+  return v;
+}
+
+function memberView(state, n, m) {
+  const v = {
+    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, expected: m.expected, activeBridge: m.activeBridge,
+    ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
+  };
+  if (state.old) for (const f of ["description", "ignored", "expected", "ipv6", "lastSeen", "online", "physicalAddress"]) delete v[f];
+  return v;
+}
+
+function statusView(state) {
+  const v = {
+    address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 1, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
+    tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [],
+  };
+  if (state.old) { delete v.apiVersion; delete v.access; }
+  return v;
+}
+
+function peerViews(state) {
+  const list = [{ address: state.arteries[0]?.id || state.word(16), role: "ARTERY", member: false, name: "", ipAssignments: [], online: true, latency: 18.2, relayed: false, paths: [{ address: "192.0.2.10:9797", active: true, preferred: true, tcp: false }], lastReceive: Date.now(), rxBytes: 48200, txBytes: 39100 }];
+  for (const [address, p] of state.peers) {
+    const m = state.networks.flatMap(n => n.members).find(m => m.address === address);
+    if (!m || !m.authorized) continue;
+    list.push({
+      address, role: "NODE", member: true, name: m.name, ipAssignments: m.ip ? [ipText(m.ip)] : [], online: p.how !== "off", latency: p.latency, relayed: p.how === "relayed",
+      paths: p.how === "direct" ? [{ address: m.physicalAddress, active: true, preferred: true, tcp: false }] : [], lastReceive: p.how === "off" ? 0 : Date.now(), rxBytes: 1000 + address.charCodeAt(3) * 9000, txBytes: 2000 + address.charCodeAt(5) * 7000,
+    });
+  }
+  return list;
+}
+
+// ---- What the node takes ----
+
+const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
+
+/** The fields of a body, all of them known and of their type. */
+function fields(body, shape) {
+  if (!TYPES.object(body)) refuse(400, "the body is not what this takes");
+  for (const [name, value] of Object.entries(body)) {
+    if (!Object.hasOwn(shape, name)) refuse(400, `the body is not what this takes: unknown field ${name}`);
+    if (!TYPES[shape[name]](value)) refuse(400, `the body is not what this takes: ${name} has the wrong type`);
+  }
+  return body;
+}
+
+const bytes = t => Buffer.byteLength(t);
+const plain = t => !/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/.test(t);
+function label(name, empty) { if ((!name && !empty) || bytes(name) > 63 || !plain(name)) refuse(400, "a name has 1 to 63 bytes and no control characters"); }
+function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))) refuse(400, "a description has up to 500 bytes and no control characters"); }
+
+function changeNetwork(state, n, body, made) {
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number" } };
+  const b = fields(body, shape), next = { ...n };
+  if ("subnet" in b && !made) refuse(400, "the subnet of a network cannot be changed");
+  if ("name" in b) { label(b.name); next.name = b.name; }
+  if ("description" in b) { remark(b.description); next.description = b.description; }
+  if ("private" in b) next.private = b.private;
+  if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
+  if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 9000) refuse(400, "the MTU goes from 1280 to 9000"); next.mtu = b.mtu; }
+  if ("rules" in b) {
+    next.rules = [];
+    b.rules.forEach((line, i) => {
+      const t = String(line).replace(/#.*/, "").trim();
+      if (t && !/^(accept|drop)( (arp|ipv4|ipv6|tcp|udp|icmp|icmp6|syn|(from|to|sport|dport|proto|ethertype) \S+))*$/.test(t)) refuse(400, `line ${i + 1}: this is not a rule`);
+      if (t) next.rules.push(t);
+    });
+  }
+  if ("routes" in b) {
+    for (const r of b.routes) {
+      if (r?.via === null) fields({ target: r.target }, { target: "text" }); else fields(r, { target: "text", via: "text" });
+      if (!cidr(r.target)) refuse(400, `"${r.target}" is not a range`);
+      if (b.routes.some(o => o !== r && o.target === r.target)) refuse(400, `there are two routes to ${r.target}`);
+      const via = r.via ? ipNumber(r.via) : n.range.at;
+      if (via < n.range.at || via >= n.range.at + n.range.size) refuse(400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address");
+    }
+    next.routes = b.routes.map(r => ({ target: r.target, via: r.via ?? null }));
+  }
+  if ("dns" in b) {
+    fields(b.dns, { domain: "text", servers: "list" });
+    if (b.dns.domain && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(b.dns.domain)) refuse(400, `"${b.dns.domain}" is not a domain name`);
+    if (!b.dns.domain !== !b.dns.servers.length || b.dns.servers.length > 4) refuse(400, "name a domain, and 1 to 4 name servers that can exist");
+    for (const s of b.dns.servers) if (ipNumber(s) < 0 && !s.includes(":")) refuse(400, `"${s}" is not an IP address`);
+    next.dns = b.dns;
+  }
+  Object.assign(n, next); n.revision++;
+}
+
+function freeIp(n) {
+  const used = new Set(n.members.map(m => m.ip));
+  for (let ip = n.range.at + 1; ip < n.range.at + n.range.size - 1; ip++) if (!used.has(ip)) return ip;
+  return refuse(409, "the network is full");
+}
+
+function changeMember(state, n, address, body) {
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag" } });
+  let m = n.members.find(m => m.address === address);
+  if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
+  const next = m ? { ...m } : { ip: 0 };
+  if ("name" in b) { label(b.name, !state.old); next.name = b.name; }
+  if ("description" in b) { remark(b.description); next.description = b.description; }
+  if ("activeBridge" in b) next.activeBridge = b.activeBridge;
+  if ("authorized" in b) next.authorized = b.authorized;
+  if ("ignored" in b) { next.ignored = b.ignored; if (b.ignored) next.authorized = false; }
+  if (next.authorized) next.ignored = false;
+  if ("ipAssignments" in b && b.ipAssignments.length) {
+    if (b.ipAssignments.length > 1) refuse(400, "a member has one IPv4 address");
+    const ip = ipNumber(b.ipAssignments[0]);
+    if (!next.authorized) refuse(400, "only an authorized member has an address");
+    if (ip <= n.range.at || ip >= n.range.at + n.range.size - 1 || n.members.some(o => o !== m && o.ip === ip)) refuse(400, "that address is outside the subnet, reserved or taken");
+    next.ip = ip;
+  }
+  if (next.authorized && !next.ip) next.ip = freeIp(n);
+  if (!m) m = addMember(state, n, { address, identity: "", expected: true });
+  Object.assign(m, next); n.revision++;
+  return m;
+}
+
+/** Answers one request of the API, as the node does. */
+function node(state, method, path, body) {
+  const parts = path.split("/").slice(1), get = method === "GET", post = method === "POST" || method === "PUT", done = { result: true };
+  const only = ok => { if (!ok) refuse(405, `${method} does not go with this path`); };
+  if (state.access !== "full" && !["status", "peer", "controller"].includes(parts[0])) refuse(403, "this token may only control networks");
+  if (path === "/status") { only(get); return statusView(state); }
+  if (path === "/peer") { only(get); return peerViews(state); }
+  if (path === "/network") { only(get); return state.joined; }
+  if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
+  if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
+  if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
+  if (parts.length === 2) {
+    if (get) return state.networks.map(n => networkView(state, n));
+    only(post);
+    label(body?.name || "");
+    const range = cidr(body.subnet || "");
+    if (!range || range.size < 4) refuse(400, "write the subnet as 10.1.2.0/24, with a prefix from 8 to 30");
+    const n = addNetwork(state, body.name, body.subnet);
+    try { changeNetwork(state, n, body, true); } catch (e) { state.networks.pop(); throw e; }
+    return networkView(state, n);
+  }
+  if (!/^[0-9a-hjkmnp-tv-z]{20}$/.test(parts[2])) refuse(400, `"${parts[2]}" is not a network id (20 characters)`);
+  const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
+  if (parts.length === 3) {
+    if (method === "DELETE") { state.networks = state.networks.filter(x => x !== n); return done; }
+    if (post) changeNetwork(state, n, body); else only(get);
+    return networkView(state, n);
+  }
+  if (parts.length === 4) { only(get); return n.members.map(m => memberView(state, n, m)); }
+  if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
+  if (post) return memberView(state, n, changeMember(state, n, parts[4], body));
+  const m = n.members.find(m => m.address === parts[4]) || refuse(404, "no such member: it has to ask to join first");
+  if (method === "DELETE") { n.members = n.members.filter(x => x !== m); n.revision++; return done; }
+  only(get);
+  return memberView(state, n, m);
+}
+
+// ---- The console around it ----
+
+const sessionOf = (state, q) => { const id = /(?:^|; )vein_session=([0-9a-f]{64})/.exec(q.headers.cookie || "")?.[1], name = state.sessions.get(id), user = state.users.get(name); return user && { id, name, role: user.role }; };
+const endSessions = (state, name) => { for (const [id, who] of state.sessions) if (who === name) state.sessions.delete(id); };
+const lastAdmin = (state, name) => state.users.get(name)?.role === "admin" && [...state.users.values()].filter(u => u.role === "admin").length === 1;
+
+function login(state, body) {
+  const b = fields(body, { user: "text", password: "text" }), t = state.tries.get(b.user) || { wrong: 0, until: 0 };
+  if (t.until > Date.now()) refuse(429, "too many wrong passwords", { "Retry-After": String(Math.ceil((t.until - Date.now()) / 1000)) });
+  if (state.users.get(b.user)?.password !== b.password) {
+    t.wrong++;
+    if (t.wrong >= 5) t.until = Date.now() + (state.wait || 30) * 1000;
+    state.tries.set(b.user, t);
+    refuse(401, "wrong name or password");
+  }
+  state.tries.delete(b.user);
+  const id = randomBytes(32).toString("hex");
+  state.sessions.set(id, b.user);
+  return { body: { user: b.user, role: state.users.get(b.user).role }, headers: { "Set-Cookie": `vein_session=${id}; Path=/; HttpOnly; SameSite=Strict` } };
+}
+
+function users(state, me, method, name, body) {
+  if (name === undefined) {
+    if (method !== "GET") refuse(405, "use GET");
+    if (me.role !== "admin") refuse(403, "only an admin may do this");
+    return [...state.users].map(([name, u]) => ({ name, role: u.role }));
+  }
+  const own = name === me.name, was = state.users.get(name);
+  if (me.role !== "admin" && !own) refuse(403, "only an admin may do this");
+  if (method === "DELETE") {
+    if (me.role !== "admin") refuse(403, "only an admin may do this");
+    if (!was) refuse(404, "no such user");
+    if (lastAdmin(state, name)) refuse(409, "this is the last admin");
+    state.users.delete(name); endSessions(state, name);
+    return { result: true };
+  }
+  const b = fields(body, { password: "text", role: "text", current: "text" });
+  if ("role" in b && (me.role !== "admin" || !["admin", "viewer"].includes(b.role))) refuse(me.role === "admin" ? 400 : 403, "a role is admin or viewer");
+  if (!was && (!/^[\w.@-]{1,32}$/.test(name) || !("password" in b))) refuse(400, "a new user needs a name of 1 to 32 letters and digits, and a password");
+  if ("password" in b) {
+    if (own && b.current !== was.password) refuse(403, "the current password is wrong");
+    if ([...b.password].length < 8) refuse(400, "a password has at least 8 characters");
+  }
+  if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, "this is the last admin");
+  state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer" });
+  if ("password" in b) endSessions(state, name);
+  return { name, role: state.users.get(name).role };
+}
+
+async function readBody(q) {
+  let text = "";
+  for await (const part of q) { text += part; if (text.length > 1e6) refuse(413, "too long"); }
+  if (!text) return {};
+  try { return JSON.parse(text); } catch { return refuse(400, "the body is not JSON"); }
+}
+
+function file(r, dir, path, csp, change = t => t) {
+  const at = resolve(dir, `.${path}`);
+  if (!at.startsWith(resolve(dir)) || !existsSync(at) || !statSync(at).isFile()) refuse(404, "no such file");
+  const kind = KINDS[extname(at)] || "application/octet-stream", data = readFileSync(at);
+  r.writeHead(200, { "Content-Type": kind, "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+  r.end(extname(at) === ".html" ? change(data.toString()) : data);
+}
+
+async function serve(state, ui, q, r) {
+  const url = new URL(q.url, "http://x"), path = url.pathname, me = sessionOf(state, q);
+  const say = (body, status = 200, headers = {}) => { r.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers }); r.end(JSON.stringify(body)); };
+  const away = to => { r.writeHead(302, { Location: to }); r.end(); };
+  if (q.method !== "GET" && q.headers.origin && new URL(q.headers.origin).host !== q.headers.host) refuse(403, "this came from another site");
+  if (path === "/console") return away("/console/");
+  if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
+  if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED, t => t.replace('data-mode="node"', 'data-mode="console"'));
+  if (/^\/console\/(page\.css|page\.js|icon\.svg)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
+  const outside = path.startsWith("/api/") || path.startsWith("/console/");
+  if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(path)}`);
+  if (path === "/console/session") return say({ user: me.name, role: me.role, node: state.address, version: "0.1.0" });
+  if (path === "/console/logout" && q.method === "POST") { state.sessions.delete(me.id); return say({ result: true }, 200, { "Set-Cookie": "vein_session=; Path=/; Max-Age=0" }); }
+  if (path === "/console/user") return say(users(state, me, q.method));
+  if (path.startsWith("/console/user/")) return say(users(state, me, q.method, decodeURIComponent(path.slice(14)), await readBody(q)));
+  if (path.startsWith("/api/")) {
+    const at = path.slice(4), body = await readBody(q);
+    if (state.down) refuse(502, "the node does not answer");
+    state.asked.push(`${q.method} ${at}`);
+    if (q.method !== "GET" && me.role !== "admin") refuse(403, "a viewer changes nothing");
+    if (state.slow) await new Promise(r => setTimeout(r, state.slow));
+    return say(node(state, q.method, at, body));
+  }
+  if (outside) refuse(404, "no such path");
+  if (!ui) return away("/console/");
+  // A path without a dot is one of the app's own.
+  return file(r, ui, path.split("/").pop().includes(".") ? path : "/index.html", CSP);
+}
+
+/** Starts it on 127.0.0.1. What it has is in `state`, and may be changed while it runs. */
+export async function startMock({ port = 0, ui = "", ...how } = {}) {
+  const state = makeState(how);
+  const server = createServer((q, r) => serve(state, ui, q, r).catch(e => {
+    if (!(e instanceof Refusal)) console.error(e);
+    r.writeHead(e.status || 500, { "Content-Type": "application/json", ...e.headers });
+    r.end(JSON.stringify({ error: e.message }));
+  }));
+  await new Promise((yes, no) => { server.once("error", no); server.listen(port, "127.0.0.1", yes); });
+  return { state, url: `http://127.0.0.1:${server.address().port}`, addNetwork: (...a) => addNetwork(state, ...a), addMember: (...a) => addMember(state, ...a), close: () => { server.closeAllConnections(); return new Promise(r => server.close(r)); } };
+}
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  const { values: v } = parseArgs({ options: { port: { type: "string", default: "9898" }, members: { type: "string", default: "12" }, ui: { type: "string", default: "" }, old: { type: "boolean" }, full: { type: "boolean" } } });
+  const mock = await startMock({ port: Number(v.port), members: Number(v.members), ui: v.ui, old: Boolean(v.old), access: v.full || v.old ? "full" : "controller" });
+  console.log(`${mock.url}/${v.ui ? "" : "console/"}  as admin or viewer, with the password "open sesame"`);
+}
