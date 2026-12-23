@@ -1,0 +1,60 @@
+namespace veind
+
+priv const FRESH: str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+test "a proof is an HMAC over the port and the nonce, and there is one for each token" {
+    // The expected values are Python's hmac.new(TOKEN, b"vein api v1 9797 " + FRESH, "sha256").hexdigest().
+    let text = proof_text(Tokens { full: "right", controller: "less" }, 9797, .Some(FRESH))?
+    assert text == "{\"port\":9797,\"proofs\":[\"4c8e3023d85b4ffaadfa137d19e283413711eacc1487960acfffd03943744e9d\",\"56de775f0064d5c6f78a24f116adef0700a2109a58fcaa238ca558700f4f3c70\"]}"
+    // Not what the page gets for the same words.
+    assert page_proof("right", 9797, FRESH) != api_proof("right", 9797, FRESH) && !text.contains(page_proof("right", 9797, FRESH))
+    // A token that is not there proves nothing.
+    assert proof_text(Tokens { full: "right", controller: "" }, 9797, .Some(FRESH))?.contains("\"proofs\":[\"\",")
+}
+
+test "only a nonce of the right form is signed" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    for bad in ["", "abc", FRESH[1..].clone(), "${FRESH}0", FRESH.replace("aa", "AA"), FRESH.replace("aa", "g "), FRESH.replace("00", "é")] {
+        assert (try proof_text(tokens, 1, .Some(bad.clone()))) is .Err(r) && r.status == 400
+    }
+    assert (try proof_text(tokens, 1, .None)) is .Err(r) && r.status == 400
+}
+
+test "check_proof believes whoever knows the token, at the port that was asked" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    let text = proof_text(tokens, 9797, .Some(FRESH))?
+    for t in ["right", "less"] {
+        assert check_proof(text, t, 9797, FRESH) == .Yes && check_proof(text, t, 9798, FRESH) == .Elsewhere { port: 9797 }
+        assert check_proof(text, t, 9797, FRESH.replace("aa", "ab")) == .No
+        // Saying another port does not help who passes the question on.
+        assert check_proof(text.replace("9797", "9798"), t, 9798, FRESH) == .No
+    }
+    for t in ["", "wrong", "Right"] { assert check_proof(text, t, 9797, FRESH) == .No }
+    let empty = proof_text(Tokens { full: "", controller: "" }, 9797, .Some(FRESH))?
+    assert check_proof(empty, "", 9797, FRESH) == .No && check_proof(empty, "right", 9797, FRESH) == .No
+}
+
+test "check_proof takes any nonsense for a no" {
+    for bad in ["", "{", "[]", "null", "{}", "{\"port\":9797}", "{\"port\":9797,\"proofs\":[]}", "{\"port\":9797,\"proofs\":[1]}", "{\"port\":9797,\"proofs\":\"x\"}", "{\"port\":-1,\"proofs\":[\"\"]}", "{\"port\":0,\"proofs\":[\"\"]}",
+        "{\"port\":65536,\"proofs\":[\"\"]}", "{\"port\":99999999999999999999,\"proofs\":[\"\"]}", "{\"port\":9797,\"proofs\":[\"\",\"0\",\"é\"]}", "{\"port\":9797,\"proofs\":[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]}", "\u{0}"] {
+        assert check_proof(bad, "right", 9797, FRESH) == .No
+    }
+}
+
+test "who asks for a proof needs no token, and still may not be a web page" {
+    let tokens = Tokens { full: "right", controller: "less" }
+    let h = read_head("GET /proof HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Nonce: $FRESH\r\n\r\n")?
+    assert asks_proof(h) && h.nonce == .Some(FRESH)
+    admit_proof(h, false, 9797)?
+    admit_proof(h, true, 9797)?
+    h.host = .Some("evil.example")
+    assert (try admit_proof(h, false, 9797)).is_err() && (try admit_proof(h, true, 9797)).is_ok()
+    h.host = .Some("localhost")
+    h.origin = .Some("http://evil.example")
+    for remote in [true, false] { assert (try admit_proof(h, remote, 9797)) is .Err(r) && r.status == 403 }
+    h.origin = .None
+    h.body_len = 1
+    for remote in [true, false] { assert (try admit_proof(h, remote, 9797)) is .Err(r) && r.status == 400 }
+    for line in ["POST /proof", "GET /proof/", "GET /proof?x", "GET /status"] { assert !asks_proof(read_head("$line HTTP/1.1\r\nHost: localhost\r\n\r\n")?) }
+    assert (try admit(read_head("POST /proof HTTP/1.1\r\nHost: localhost\r\n\r\n")?, tokens, 1)) is .Err(r) && r.status == 401
+}

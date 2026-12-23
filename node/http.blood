@@ -18,7 +18,7 @@ pub struct RequestHead {
     /// X-Vein-Auth.
     pub token: Option<str>
     pub authorization: Option<str> = .None
-    /// What our page asks us to prove that we know the token with.
+    /// What our page or the console asks us to prove that we know the token with.
     pub nonce: Option<str> = .None
     /// Only the console looks at these three.
     pub cookie: Option<str> = .None
@@ -180,8 +180,19 @@ pub fn admit(h: RequestHead, tokens: Tokens, port: u16) -> Access fails { Refusa
 /// The same for the listener that other machines can reach. The caller has checked the address. Names mean nothing
 /// here, but no web page may ask, not even with a token.
 pub fn admit_remote(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
-    if h.origin is .Some(_) { fail refusal(403, "web pages may not use this") }
+    admit_far(h)?
     access_of(h, tokens)?
+}
+
+priv fn admit_far(h: RequestHead) fails { Refusal } {
+    if h.origin is .Some(_) { fail refusal(403, "web pages may not use this") }
+}
+
+/// Decides who may ask for a proof: the same programs as above, but without a token. `remote` says that the request came
+/// in through the listener for other machines.
+pub fn admit_proof(h: RequestHead, remote: bool, port: u16) fails { Refusal } {
+    if remote { admit_far(h)? } else { admit_local(h, port)? }
+    if h.body_len > 0 { fail refusal(400, "this takes no body") }
 }
 
 priv fn access_of(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
