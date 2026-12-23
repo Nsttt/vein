@@ -28,9 +28,8 @@ pub fn page_file(method: str, path: str) -> Option<PageFile> {
         "/page.js" => .Some(PageFile { kind: "text/javascript; charset=utf-8", text: PAGE_JS })
         "/icon.svg" => .Some(PageFile { kind: "image/svg+xml", text: PAGE_ICON })
         "/mark.svg" => .Some(PageFile { kind: "image/svg+xml", text: PAGE_MARK })
-        "/mono.woff2" => .Some(PageFile { kind: FONT, text: PAGE_MONO })
-        "/mono-bold.woff2" => .Some(PageFile { kind: FONT, text: PAGE_BOLD })
-        "/narrow.woff2" => .Some(PageFile { kind: FONT, text: PAGE_NARROW })
+        "/text.woff2" => .Some(PageFile { kind: FONT, text: PAGE_TEXT })
+        "/code.woff2" => .Some(PageFile { kind: FONT, text: PAGE_CODE })
         _ => .None
     }
 }

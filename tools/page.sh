@@ -6,7 +6,7 @@ make() {
   for f in HTML:index.html CSS:page.css JS:page.js ICON:icon.svg MARK:mark.svg; do
     printf '\npriv const PAGE_%s: str = r###"' "${f%%:*}"; cat "node/page/${f##*:}"; printf '"###\n'
   done
-  for f in MONO:mono BOLD:mono-bold NARROW:narrow; do
+  for f in TEXT:text CODE:code; do
     printf '\npriv const PAGE_%s: str = "%s"\n' "${f%%:*}" "$(base64 <"node/page/${f##*:}.woff2" | tr -d '\n')"
   done
 }

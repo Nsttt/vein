@@ -1,0 +1,533 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T14:27:01Z",
+  "title": "Design System: Vein control page and console",
+  "extensions": {
+    "colorMeta": {
+      "red": {
+        "role": "primary",
+        "displayName": "Blood Red",
+        "canonical": "#b3122b",
+        "tonalRamp": [
+          "oklch(15% 0.085 22)",
+          "oklch(26% 0.132 22)",
+          "oklch(38% 0.179 22)",
+          "oklch(49% 0.189 22)",
+          "oklch(61% 0.189 22)",
+          "oklch(72% 0.132 22)",
+          "oklch(84% 0.076 22)",
+          "oklch(95% 0.028 22)"
+        ]
+      },
+      "red-deep": {
+        "role": "primary",
+        "displayName": "Deep Red",
+        "canonical": "#8c0a1f",
+        "tonalRamp": [
+          "oklch(15% 0.071 22)",
+          "oklch(26% 0.111 22)",
+          "oklch(38% 0.15 22)",
+          "oklch(49% 0.158 22)",
+          "oklch(61% 0.158 22)",
+          "oklch(72% 0.111 22)",
+          "oklch(84% 0.063 22)",
+          "oklch(95% 0.024 22)"
+        ]
+      },
+      "on-red": {
+        "role": "neutral",
+        "displayName": "White on Red",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(26% 0.0 0)",
+          "oklch(38% 0.0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0.0 0)",
+          "oklch(84% 0.0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      },
+      "alarm": {
+        "role": "primary",
+        "displayName": "Alarm Red",
+        "canonical": "#b3122b",
+        "tonalRamp": [
+          "oklch(15% 0.085 22)",
+          "oklch(26% 0.132 22)",
+          "oklch(38% 0.179 22)",
+          "oklch(49% 0.189 22)",
+          "oklch(61% 0.189 22)",
+          "oklch(72% 0.132 22)",
+          "oklch(84% 0.076 22)",
+          "oklch(95% 0.028 22)"
+        ]
+      },
+      "wash": {
+        "role": "primary",
+        "displayName": "Red Wash",
+        "canonical": "#fbebed",
+        "tonalRamp": [
+          "oklch(15% 0.008 9)",
+          "oklch(26% 0.012 9)",
+          "oklch(38% 0.017 9)",
+          "oklch(49% 0.018 9)",
+          "oklch(61% 0.018 9)",
+          "oklch(72% 0.012 9)",
+          "oklch(84% 0.007 9)",
+          "oklch(95% 0.003 9)"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0 0)",
+          "oklch(26% 0.0 0)",
+          "oklch(38% 0.0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0.0 0)",
+          "oklch(84% 0.0 0)",
+          "oklch(95% 0.0 0)"
+        ]
+      },
+      "side": {
+        "role": "neutral",
+        "displayName": "Side Grey",
+        "canonical": "#f1f3f4",
+        "tonalRamp": [
+          "oklch(15% 0.001 229)",
+          "oklch(26% 0.002 229)",
+          "oklch(38% 0.002 229)",
+          "oklch(49% 0.003 229)",
+          "oklch(61% 0.003 229)",
+          "oklch(72% 0.002 229)",
+          "oklch(84% 0.001 229)",
+          "oklch(95% 0.0 229)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1c2326",
+        "tonalRamp": [
+          "oklch(15% 0.005 226)",
+          "oklch(26% 0.008 226)",
+          "oklch(38% 0.011 226)",
+          "oklch(49% 0.012 226)",
+          "oklch(61% 0.012 226)",
+          "oklch(72% 0.008 226)",
+          "oklch(84% 0.005 226)",
+          "oklch(95% 0.002 226)"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#525e66",
+        "tonalRamp": [
+          "oklch(15% 0.009 237)",
+          "oklch(26% 0.014 237)",
+          "oklch(38% 0.019 237)",
+          "oklch(49% 0.02 237)",
+          "oklch(61% 0.02 237)",
+          "oklch(72% 0.014 237)",
+          "oklch(84% 0.008 237)",
+          "oklch(95% 0.003 237)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#dde3e6",
+        "tonalRamp": [
+          "oklch(15% 0.003 229)",
+          "oklch(26% 0.005 229)",
+          "oklch(38% 0.007 229)",
+          "oklch(49% 0.008 229)",
+          "oklch(61% 0.008 229)",
+          "oklch(72% 0.005 229)",
+          "oklch(84% 0.003 229)",
+          "oklch(95% 0.001 229)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Edge",
+        "canonical": "#7d8a91",
+        "tonalRamp": [
+          "oklch(15% 0.008 231)",
+          "oklch(26% 0.013 231)",
+          "oklch(38% 0.018 231)",
+          "oklch(49% 0.018 231)",
+          "oklch(61% 0.018 231)",
+          "oklch(72% 0.013 231)",
+          "oklch(84% 0.007 231)",
+          "oklch(95% 0.003 231)"
+        ]
+      },
+      "red-dark": {
+        "role": "primary",
+        "displayName": "Blood Red (dark)",
+        "canonical": "#c4203a",
+        "tonalRamp": [
+          "oklch(15% 0.088 20)",
+          "oklch(26% 0.137 20)",
+          "oklch(38% 0.186 20)",
+          "oklch(49% 0.196 20)",
+          "oklch(61% 0.196 20)",
+          "oklch(72% 0.137 20)",
+          "oklch(84% 0.078 20)",
+          "oklch(95% 0.029 20)"
+        ]
+      },
+      "red-deep-dark": {
+        "role": "primary",
+        "displayName": "Deep Red (dark)",
+        "canonical": "#a5172e",
+        "tonalRamp": [
+          "oklch(15% 0.078 20)",
+          "oklch(26% 0.122 20)",
+          "oklch(38% 0.165 20)",
+          "oklch(49% 0.174 20)",
+          "oklch(61% 0.174 20)",
+          "oklch(72% 0.122 20)",
+          "oklch(84% 0.069 20)",
+          "oklch(95% 0.026 20)"
+        ]
+      },
+      "alarm-dark": {
+        "role": "primary",
+        "displayName": "Alarm Red (dark)",
+        "canonical": "#ff8593",
+        "tonalRamp": [
+          "oklch(15% 0.067 14)",
+          "oklch(26% 0.104 14)",
+          "oklch(38% 0.141 14)",
+          "oklch(49% 0.148 14)",
+          "oklch(61% 0.148 14)",
+          "oklch(72% 0.104 14)",
+          "oklch(84% 0.059 14)",
+          "oklch(95% 0.022 14)"
+        ]
+      },
+      "wash-dark": {
+        "role": "primary",
+        "displayName": "Red Wash (dark)",
+        "canonical": "#331a20",
+        "tonalRamp": [
+          "oklch(15% 0.018 5)",
+          "oklch(26% 0.028 5)",
+          "oklch(38% 0.039 5)",
+          "oklch(49% 0.041 5)",
+          "oklch(61% 0.041 5)",
+          "oklch(72% 0.028 5)",
+          "oklch(84% 0.016 5)",
+          "oklch(95% 0.006 5)"
+        ]
+      },
+      "sheet-dark": {
+        "role": "neutral",
+        "displayName": "Sheet (dark)",
+        "canonical": "#12171a",
+        "tonalRamp": [
+          "oklch(15% 0.004 234)",
+          "oklch(26% 0.007 234)",
+          "oklch(38% 0.009 234)",
+          "oklch(49% 0.01 234)",
+          "oklch(61% 0.01 234)",
+          "oklch(72% 0.007 234)",
+          "oklch(84% 0.004 234)",
+          "oklch(95% 0.001 234)"
+        ]
+      },
+      "side-dark": {
+        "role": "neutral",
+        "displayName": "Side Grey (dark)",
+        "canonical": "#1b2226",
+        "tonalRamp": [
+          "oklch(15% 0.006 233)",
+          "oklch(26% 0.009 233)",
+          "oklch(38% 0.012 233)",
+          "oklch(49% 0.013 233)",
+          "oklch(61% 0.013 233)",
+          "oklch(72% 0.009 233)",
+          "oklch(84% 0.005 233)",
+          "oklch(95% 0.002 233)"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark)",
+        "canonical": "#edf1f3",
+        "tonalRamp": [
+          "oklch(15% 0.002 229)",
+          "oklch(26% 0.004 229)",
+          "oklch(38% 0.005 229)",
+          "oklch(49% 0.005 229)",
+          "oklch(61% 0.005 229)",
+          "oklch(72% 0.004 229)",
+          "oklch(84% 0.002 229)",
+          "oklch(95% 0.001 229)"
+        ]
+      },
+      "soft-dark": {
+        "role": "neutral",
+        "displayName": "Soft Ink (dark)",
+        "canonical": "#acb8be",
+        "tonalRamp": [
+          "oklch(15% 0.007 229)",
+          "oklch(26% 0.011 229)",
+          "oklch(38% 0.015 229)",
+          "oklch(49% 0.016 229)",
+          "oklch(61% 0.016 229)",
+          "oklch(72% 0.011 229)",
+          "oklch(84% 0.006 229)",
+          "oklch(95% 0.002 229)"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Hairline (dark)",
+        "canonical": "#2e383d",
+        "tonalRamp": [
+          "oklch(15% 0.007 229)",
+          "oklch(26% 0.011 229)",
+          "oklch(38% 0.015 229)",
+          "oklch(49% 0.016 229)",
+          "oklch(61% 0.016 229)",
+          "oklch(72% 0.011 229)",
+          "oklch(84% 0.006 229)",
+          "oklch(95% 0.002 229)"
+        ]
+      },
+      "edge-dark": {
+        "role": "neutral",
+        "displayName": "Edge (dark)",
+        "canonical": "#76858d",
+        "tonalRamp": [
+          "oklch(15% 0.01 231)",
+          "oklch(26% 0.015 231)",
+          "oklch(38% 0.02 231)",
+          "oklch(49% 0.021 231)",
+          "oklch(61% 0.021 231)",
+          "oklch(72% 0.015 231)",
+          "oklch(84% 0.009 231)",
+          "oklch(95% 0.003 231)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The title of a view, once."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The parts of a view."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Sentences and values."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Names of fields and groups."
+      },
+      "table": {
+        "displayName": "Table",
+        "purpose": "Tables, hints and errors."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Buttons."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Addresses, IDs, ranges, keys and commands."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control",
+        "value": "0.15s ease",
+        "purpose": "Ground, border and text colour of buttons, and the ground of places. Off when less motion is asked for."
+      },
+      {
+        "name": "veins",
+        "value": "3 steps of 5px in each frame",
+        "purpose": "The veins behind the login grow once. Drawn at once when less motion is asked for."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "40rem",
+        "purpose": "Rows become labelled lines, fields take the whole width."
+      },
+      {
+        "name": "narrow",
+        "value": "52rem",
+        "purpose": "Parts move closer, the veins go below the login form."
+      },
+      {
+        "name": "side-list",
+        "value": "60rem",
+        "purpose": "From here on the side list stands at the left."
+      },
+      {
+        "name": "sheet-settings",
+        "value": "50rem",
+        "purpose": "Width of the sheet from which settings have their title beside them."
+      },
+      {
+        "name": "sheet-members",
+        "value": "54rem",
+        "purpose": "Width of a table below which its fifth column goes."
+      },
+      {
+        "name": "sheet-networks",
+        "value": "48rem",
+        "purpose": "Width of the list of networks below which its columns get narrower."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "States and the flag",
+      "kind": "custom",
+      "description": "The four levels: normal, borderline, out of range, not measured.",
+      "html": "<p class=\"ds-states\"><span>Direct</span><span class=\"ds-state-wait\">Through a heart</span><span class=\"ds-state-out\">Offline, 9 min ago</span><span class=\"ds-state-off\">Not known now</span></p>",
+      "css": ".ds-states { display: grid; gap: 0.5rem; margin: 0; justify-items: start; background: var(--sheet); color: var(--ink); font: 1rem/1.5 var(--text); } .ds-state-wait { font-weight: 700; } .ds-state-out { color: var(--alarm); font-weight: 700; } .ds-state-out::after { content: \"\"; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor; } .ds-state-off { color: var(--soft); }"
+    },
+    {
+      "name": "Main button",
+      "kind": "button",
+      "refersTo": "button-main",
+      "description": "The step that somebody came for.",
+      "html": "<button class=\"ds-main\">Add a machine</button>",
+      "css": ".ds-main { font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; background: var(--red); border: 1px solid var(--red); color: var(--on-red); } .ds-main:hover { background: var(--red-deep); border-color: var(--red-deep); } .ds-main:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "All other steps.",
+      "html": "<button class=\"ds-button\">Ignore</button>",
+      "css": ".ds-button { font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; background: var(--sheet); border: 1px solid var(--edge); color: var(--ink); } .ds-button:hover { background: var(--side); border-color: var(--ink); } .ds-button:active { background: var(--line); } .ds-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Small button",
+      "kind": "button",
+      "refersTo": "button-small",
+      "description": "Copy, More and Sign out, next to a value or in a row.",
+      "html": "<button class=\"ds-small\">Copy</button>",
+      "css": ".ds-small { font: 400 1rem/1.4 var(--text); min-height: 2rem; padding: 0 0.375rem; border: 1px solid transparent; border-radius: var(--round); background: none; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; transition: background-color 0.15s; } .ds-small:hover, .ds-small[aria-expanded=\"true\"] { background: var(--line); } .ds-small:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Question",
+      "kind": "custom",
+      "refersTo": "question",
+      "description": "Asks once more, below the button that it belongs to. Holds the danger button.",
+      "html": "<div class=\"ds-ask\" role=\"group\" aria-label=\"Remove\"><p>They can no longer sign in.</p><div class=\"ds-ask-row\"><button class=\"ds-danger\">Remove</button><button class=\"ds-cancel\">Cancel</button></div></div>",
+      "css": ".ds-ask { display: grid; gap: 0.75rem; background: var(--wash); color: var(--ink); border-radius: var(--round); padding: 1rem 1.125rem; font: 1.0625rem/1.55 var(--text); } .ds-ask p { margin: 0; max-width: 68ch; } .ds-ask-row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; } .ds-danger, .ds-cancel { font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; background: var(--sheet); border: 1px solid var(--edge); color: var(--ink); } .ds-danger { color: var(--alarm); border-color: currentColor; } .ds-danger:hover { background: var(--red); border-color: var(--red); color: var(--on-red); } .ds-cancel:hover { background: var(--side); border-color: var(--ink); } .ds-danger:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } .ds-cancel:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "A label above, a hint below.",
+      "html": "<div class=\"ds-field\"><label for=\"ds-name\">Name of the network</label><input id=\"ds-name\" value=\"office\" aria-describedby=\"ds-hint\"><p id=\"ds-hint\">Members see it.</p></div>",
+      "css": ".ds-field { display: grid; gap: 0.3125rem; max-width: 16.5rem; color: var(--ink); font: 1.0625rem/1.55 var(--text); } .ds-field label { font-weight: 600; } .ds-field input { font: inherit; box-sizing: border-box; width: 100%; min-height: 2.625rem; padding: 0.375rem 0.6875rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--sheet); color: var(--ink); } .ds-field input:hover { border-color: var(--ink); } .ds-field input[aria-invalid=\"true\"] { border-color: var(--alarm); box-shadow: inset 0 0 0 1px var(--alarm); } .ds-field p { margin: 0; color: var(--soft); font-size: 1rem; line-height: 1.5; } .ds-field input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    },
+    {
+      "name": "Side list",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "The places. The current one is a piece of the sheet.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Places\"><a href=\"#\" aria-current=\"page\">Networks <span class=\"ds-new\">2 waiting</span></a><a href=\"#\">Peers <span class=\"ds-count\">8</span></a><a href=\"#\">The controller</a></nav>",
+      "css": ".ds-nav { display: grid; gap: 0.125rem; width: 13.75rem; padding: 0.875rem; background: var(--side); font: 1.0625rem/1.55 var(--text); } .ds-nav a { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; box-sizing: border-box; min-height: 2.75rem; padding: 0.375rem 0.75rem; color: var(--ink); text-decoration: none; border-radius: var(--round); transition: background-color 0.15s; } .ds-nav a:hover { background: var(--line); } .ds-nav a[aria-current] { background: var(--sheet); font-weight: 700; } .ds-nav a:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; } .ds-count { color: var(--soft); font-variant-numeric: tabular-nums; } .ds-new { color: var(--alarm); font-weight: 700; white-space: nowrap; } .ds-new::after { content: \"\"; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor; }"
+    },
+    {
+      "name": "Head of a report",
+      "kind": "custom",
+      "description": "What to know at a glance, under the heavy line.",
+      "html": "<dl class=\"ds-glance\"><div><dt>Range</dt><dd><code>10.77.0.0/22</code></dd></div><div><dt>Who gets in</dt><dd>By approval</dd></div><div><dt>Members</dt><dd>12 in, 8 online</dd></div></dl>",
+      "css": ".ds-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), auto)); gap: 0.875rem 1.5rem; margin: 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); padding: 0.75rem 0 0.875rem; background: var(--sheet); color: var(--ink); font: 1.0625rem/1.55 var(--text); } .ds-glance dt { color: var(--soft); font-size: 1rem; } .ds-glance dd { margin: 0; min-height: 1.75rem; display: flex; align-items: center; font-weight: 600; } .ds-glance code { font-family: var(--code); font-size: 0.9375em; font-weight: 400; white-space: nowrap; }"
+    },
+    {
+      "name": "Table",
+      "kind": "custom",
+      "description": "Rows between hairlines. Only a value out of range has a colour.",
+      "html": "<table class=\"ds-table\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">IPv4 address</th><th scope=\"col\">Status</th></tr></thead><tbody><tr><td class=\"ds-name\">backup</td><td><code>10.77.0.10</code></td><td>Direct</td></tr><tr><td class=\"ds-name\">desk 4</td><td><code>10.77.0.11</code></td><td><span class=\"ds-out\">Offline, 2 days ago</span></td></tr></tbody></table>",
+      "css": ".ds-table { width: 100%; border-collapse: collapse; background: var(--sheet); color: var(--ink); font: 1rem/1.5 var(--text); } .ds-table th { text-align: left; font-weight: 400; color: var(--soft); padding: 0 1rem 0.5rem 0; border-bottom: 1px solid var(--edge); white-space: nowrap; } .ds-table td { padding: 0.75rem 1rem 0.75rem 0; border-bottom: 1px solid var(--line); vertical-align: baseline; } .ds-table tbody tr:hover { background: var(--side); } .ds-table code { font-family: var(--code); font-size: 0.9375em; } .ds-name { font-weight: 600; } .ds-out { color: var(--alarm); font-weight: 700; white-space: nowrap; } .ds-out::after { content: \"\"; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor; }"
+    },
+    {
+      "name": "Command",
+      "kind": "custom",
+      "refersTo": "command",
+      "description": "A line to copy into a terminal.",
+      "html": "<div class=\"ds-command\"><code>vein status</code><button>Copy</button></div>",
+      "css": ".ds-command { display: flex; align-items: center; gap: 0.5rem 0.75rem; background: var(--side); color: var(--ink); border-radius: var(--round); padding: 0.625rem 0.625rem 0.625rem 1.125rem; font: 1.0625rem/1.55 var(--text); } .ds-command code { flex: 1 1 auto; min-width: 0; font-family: var(--code); font-size: 0.9375em; overflow-wrap: anywhere; } .ds-command button { flex: none; font: 400 1rem/1.4 var(--text); min-height: 2rem; padding: 0 0.375rem; border: 1px solid transparent; border-radius: var(--round); background: none; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; } .ds-command button:hover { background: var(--line); } .ds-command button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Lab Report",
+    "overview": "The page reads like a blood test report. It is a white sheet with a grey list at its side. Every value sits in its column, and only a value that is out of range is bold red, with a flag that points at it. What is normal looks like plain text.\n\nPeople come to do one thing and leave, so the page is made to be read. Sentences are in a text face, in sentence case. No text is smaller than 15 pixels. Hairlines keep the rows apart, and there are no cards around them.\n\nThis covers the files in `node/page/`: the control page, the console and its login. The web demo (`web/page.html`) and `examples/ui` have looks of their own and are not covered.",
+    "keyCharacteristics": [
+      "One colour, blood red, on white and cool grey. In the dark, the same sheet in blue-black.",
+      "Four levels of state: plain, bold ink, bold red with a flag, grey.",
+      "A text face for sentences, and a code face only for what a machine reads.",
+      "Hairlines between rows, and one heavy ink line above the head of a report.",
+      "Flat: no shadows, one corner radius."
+    ],
+    "rules": [
+      {
+        "name": "The Out of Range Rule",
+        "body": "A state is red only when something is wrong or waits for you. A good state has no colour. There is no green, amber or blue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Reds Rule",
+        "body": "Red text and red lines use `alarm`, red fills use `red`. In the dark they differ, and `red` is too dark to read as text there.",
+        "section": "colors"
+      },
+      {
+        "name": "The Machine Letters Rule",
+        "body": "The code face is for what people compare, copy or type into a machine. A sentence is never set in it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Fifteen Pixel Rule",
+        "body": "No text is smaller than 15 pixels (0.9375rem). Grey text is Soft Ink, which has a contrast of more than 5.5 to 1 on every ground.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Titles, labels, column heads and buttons start with one capital and go on in small letters.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "**Do** say every state in words, and use the four levels for how it looks.",
+      "**Do** put what waits for somebody above what does not.",
+      "**Do** use `alarm` for red text and lines, and `red` for fills under white text.",
+      "**Do** set addresses, IDs, ranges and commands in the code face, and everything else in the text face.",
+      "**Do** use the names of the colours, so that both schemes work, and check a new view in both.",
+      "**Do** put Soft Ink on hints and names of values, at 1rem or more. Codes may go down to 0.9375rem.",
+      "**Do** ask before a step that takes something away, in the page, below its button."
+    ],
+    "donts": [
+      "**Don't** give a good state a colour, and don't bring in green, amber or blue for states.",
+      "**Don't** use the flag as decoration. It points at a value that is out of range or waits.",
+      "**Don't** set sentences in the code face, or words in capitals.",
+      "**Don't** put rows or parts into cards. Use a hairline.",
+      "**Don't** add shadows or a second corner radius.",
+      "**Don't** let the veins grow anywhere but behind the login."
+    ]
+  }
+}
