@@ -273,14 +273,15 @@ pub fn Udp.send_short(mut u: Udp, to: vein.Endpoint, packet: [u8], hops: u8) nee
 
 priv const DEFAULT_HOPS: i32 = 64
 
-/// The socket is IPv6, and takes the IPv4 setting for its IPv4 packets.
+/// Linux keeps a limit of its own for the IPv4 packets of an IPv6 socket. macOS refuses to set that one, and has
+/// IPV6_UNICAST_HOPS count for both.
 priv fn set_hops(u: Udp, hops: i32) -> bool needs { std.os.Libc } {
     if std.os.target() is .Linux | .MacOs {
         let linux = std.os.target() is .Linux
         let raw = u.fd()
         let value = std.os.SockOpt { value: hops }
         // IP_TTL in IPPROTO_IP, then IPV6_UNICAST_HOPS in IPPROTO_IPV6.
-        return (try std.os.Libc.setsockopt(raw, 0, if linux { 2 } else { 4 }, value, 4)) is .Ok
+        return (!linux || (try std.os.Libc.setsockopt(raw, 0, 2, value, 4)) is .Ok)
             && (try std.os.Libc.setsockopt(raw, 41, if linux { 16 } else { 4 }, value, 4)) is .Ok
     }
     false

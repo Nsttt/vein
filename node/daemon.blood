@@ -107,6 +107,7 @@ priv fn serve(o: Options) needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
+    Tap.sweep()
     // A log reader that goes away must not take the network down with it.
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
@@ -337,7 +338,7 @@ priv fn raise(mut d: Desk, n: vein.Node, id: vein.NetId, mut ports: Vec<Port>, m
             }
             if at is .Some(i) { ports[i].ready = false }
             let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
-            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], dns: .None })?
+            ports[at ?? 0].tap.configure(LinkConfig { mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()), routes: [], dns: .None, underlay: [] })?
             if at is .Some(i) { ports[i].setup = setup; ports[i].ready = true }
             note_problem(mut d, id, "")
             log("network ${shown(c.name)} ($id) is up on $name${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}")
