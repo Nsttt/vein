@@ -8,7 +8,7 @@ namespace veind
 /// there. `program` says that it will be run. Answers `path` without links in it, for others to use.
 pub fn guarded_path(path: str, program: bool) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
     if std.os.target() is .Windows { return windows_guarded(path, program)? }
-    let real = std.path.resolve(path) catch { std.sys.IoError { kind, path } => fail StateError { message: "$path: $kind" } }
+    let real = std.path.resolve(path) catch { e => fail StateError { message: "$path: ${e.kind}" } }
     let me = std.os.current_euid() ?? 0
     let at = real.clone()
     loop {
