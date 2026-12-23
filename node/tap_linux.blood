@@ -188,7 +188,7 @@ priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
 
 /// Sets everything in `c` and brings the interface up. Safe to repeat, and cheap when nothing changed. Repeat it
 /// when the machine may have moved to another network: the host routes for `underlay` follow the user's own routes.
-pub fn LinuxSetup.configure(mut t: LinuxSetup, c: LinkConfig) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { TapError } {
+pub fn LinuxSetup.configure(mut t: LinuxSetup, c: LinkConfig) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { TapError } {
     let name = t.name.clone()
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?
@@ -231,7 +231,7 @@ priv fn linux_set_addresses(name: str, c: LinkConfig) needs { std.sys.Process } 
 }
 
 /// Applies `want`. A machine without systemd-resolved does without: names are not worth losing the network for.
-priv fn linux_set_names(mut t: LinuxSetup, want: Option<vein.Dns>) needs { std.sys.Process, std.sys.Stdio } {
+priv fn linux_set_names(mut t: LinuxSetup, want: Option<vein.Dns>) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     if t.dns == want { return }
     let done = try linux_set_dns(t.name, want)
     if done is .Ok(_) { t.dns = want.clone(); t.told = false; return }

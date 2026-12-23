@@ -1,0 +1,19 @@
+/// The log outside Linux: times, and a new file when it is full.
+namespace veind
+
+test "a line of the log has its time to the second, in UTC" {
+    // `date -u -r 1798000000`: Wed Dec 23 04:26:40 UTC 2026.
+    assert log_time(std.time.Timestamp { ns: 1_798_000_000_999_999_999 }) == "2026-12-23T04:26:40Z"
+    assert log_time(std.time.Timestamp { ns: 0 }) == "1970-01-01T00:00:00Z"
+}
+
+test "a full log that standard error does not write to stays where it is" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("veinlog")?
+        defer std.test.TempDir.close_quiet(move t)
+        let path = log_path(t.path())
+        std.sys.Fs.write(path, Vec.zeroed_u8(LOG_MAX + 1))?
+        turn_log(t.path())
+        assert std.sys.Fs.exists(path)? && !std.sys.Fs.exists("$path.old")?
+    }
+}

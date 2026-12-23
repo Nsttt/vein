@@ -1,0 +1,45 @@
+/// The node's log goes to standard error. On Linux the journal takes it, adds the time and throws old lines away. On
+/// macOS and Windows it ends up in the file vein.log of the state directory, so there the node does both itself.
+namespace veind
+
+/// The log starts anew at this size. The one before is kept, as vein.log.old.
+pub const LOG_MAX: u64 = 4_194_304
+
+/// Writes one line to the log.
+pub fn log(text: str) needs { std.sys.Stdio, std.sys.Clock } {
+    if std.os.target() is .Linux { std.sys.Stdio.eprintln("vein: $text"); return }
+    std.sys.Stdio.eprintln("${log_time(std.sys.Clock.wall())} vein: $text")
+}
+
+/// `t` to the second, in UTC.
+priv fn log_time(t: std.time.Timestamp) -> str {
+    std.time.format_rfc3339(std.time.Timestamp { ns: t.ns - t.ns % 1_000_000_000 })
+}
+
+priv fn log_path(dir: str) -> str { std.path.join(dir, "vein.log") }
+
+/// Moves a log that has grown too large out of the way, and starts a new one. Does nothing when standard error is
+/// not that file.
+pub fn turn_log(dir: str) needs { std.sys.Fs, std.os.Libc, MacSys, WinSys } {
+    let path = log_path(dir)
+    let at = try std.sys.Fs.stat(path)
+    let .Ok(file) = at else { return }
+    if file.len <= LOG_MAX { return }
+    if std.os.target() is .Windows {
+        let old = WinSys.get_slot(STDERR)
+        if log_to_file(dir) { if old is .Some(h) { let _ = WinSys.close_handle(win_addr(.Some(h))) } }
+    }
+    if std.os.target() is .MacOs {
+        let ours = std.os.from_raw(2)
+        let now = try std.sys.Fs.stat_fd(ours)
+        let _ = std.os.into_raw(move ours)
+        if !(now is .Ok(s) && s.inode == file.inode && s.dev == file.dev) { return }
+        if (try std.sys.Fs.rename(path, "$path.old")) is .Err(_) { return }
+        // The mode launchd gives it. The directory keeps others out. O_NOFOLLOW is 0x100.
+        let opened = try std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_CREAT | 0x100, 420)
+        if move opened is .Ok(fd) {
+            let _ = try MacSys.dup2(std.os.Fd.borrow(fd).raw_fd(), 2)
+            std.os.close_quiet(move fd)
+        }
+    }
+}

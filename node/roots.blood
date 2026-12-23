@@ -41,7 +41,7 @@ pub fn endpoint_of(text: str, port: u16) -> Option<vein.Endpoint> {
 }
 
 /// Prints the addresses of `host`, one per line. This is the other copy's whole job.
-pub fn print_addresses(host: str) -> u8 needs { std.sys.Dns, std.sys.Stdio } {
+pub fn print_addresses(host: str) -> u8 needs { std.sys.Dns, std.sys.Stdio, std.sys.Clock } {
     let found: Vec<str> = std.sys.Dns.resolve(host) ?? []
     for a in found { let _ = try std.sys.Stdio.write_out("$a\n") }
     if found.is_empty() { 1 } else { 0 }
@@ -56,7 +56,7 @@ priv fn read_addresses(text: [u8], port: u16) -> Vec<vein.Endpoint> {
 }
 
 /// Starts with `lines`, giving `n` the roots whose address is known already. A key named twice keeps its first line.
-pub fn Finder.new(move lines: Vec<RootLine>, mut n: vein.Node) -> Finder needs { std.sys.Stdio } {
+pub fn Finder.new(move lines: Vec<RootLine>, mut n: vein.Node) -> Finder needs { std.sys.Stdio, std.sys.Clock } {
     let f = Finder { seats: [], asking: Vec.new_linear<std.sys.IoChild>(), seat: 0, answer: std.bytes.Bytes.new() }
     for line in move lines {
         if f.seats.any({ s => s.moon is .None && s.line.key == line.key }) { continue }
@@ -102,7 +102,7 @@ priv fn named_seed(o: Orbit) -> Option<(vein.Addr, RootLine)> {
 priv fn same_line(a: RootLine, b: RootLine) -> bool { a.key == b.key && a.host == b.host && a.port == b.port }
 
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
-pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.os.Libc } {
+pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     if f.asking.len_linear() > 0 {
         let got = try f.asking[0].read_stdout_within(mut f.answer, 0)
         if got is .Err(e) && e.kind is .TimedOut { return }
@@ -142,7 +142,7 @@ priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails {
 }
 
 /// Uses the answer that came for seat `f.seat`.
-priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Stdio } {
+priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Stdio, std.sys.Clock } {
     let i = f.seat
     f.seats[i].next = now.mono + ASK_AGAIN
     let host = shown(f.seats[i].line.host)

@@ -29,6 +29,8 @@ pub shareable extern service MacSys {
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
     @target(os: "macos")
     fn pipe(@ptr mut ends: [i32]) -> i32 fails { std.os.Errno } = "pipe";
+    @target(os: "macos")
+    fn dup2(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2";
 }
 
 /// An `int` behind a pointer.

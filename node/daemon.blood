@@ -83,11 +83,8 @@ priv fn read_clock() -> vein.Now needs { std.sys.Clock } {
     vein.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
 }
 
-/// Writes one line to the log.
-pub fn log(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("vein: $text") }
-
 /// Whether one more line about peers may be logged this second. Says so when it starts to hold them back.
-priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio } {
+priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio, std.sys.Clock } {
     if now / vein.SECOND != d.second { d.second = now / vein.SECOND; d.lines = 0 }
     d.lines += 1
     if d.lines == LOG_LINES + 1 { log("too much news of peers: leaving out the rest of this second") }
@@ -229,6 +226,8 @@ priv fn attend(
             if now.mono >= next_local {
                 next_local = now.mono + 30 * vein.SECOND
                 if look_around(mut d, mut n, o.advertise) { udp.renew_links() }
+                // On Windows only the service writes to the file.
+                if !(std.os.target() is .Windows) || o.stop != 0 { turn_log(o.dir) }
                 // The way out may have changed with the network the machine is on.
                 for i in 0..ports.fits.len() { if !ports.fits[i].setup.outside.is_empty() { ports.fits[i].stale = true } }
             }
@@ -350,13 +349,13 @@ priv fn act(
     out.clear()
 }
 
-priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     let .Some(l) = link_at(d.links, id) else { return }
     if (try save_joined(d.dir, n, id, d.links[l].name)) is .Err(e) { log("cannot save: ${e.message}") }
 }
 
 /// Saves hosted network `id`, or remembers to try again.
-priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     for h in n.hosted {
         if h.id != id { continue }
         let waiting = d.unsaved.find_index({ u => u == id })
@@ -394,7 +393,7 @@ priv fn check_tap(net: u32, mut d: Desk, mut ports: Ports, mut poll: std.sys.Pol
 }
 
 /// Remembers what is wrong with the interface of `id`, and logs it when it is news.
-priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.Stdio } {
+priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.Stdio, std.sys.Clock } {
     let .Some(l) = link_at(d.links, id) else { return }
     if d.links[l].problem == problem { return }
     if !problem.is_empty() { log("no ${d.links[l].name}: $problem") }
@@ -522,7 +521,7 @@ priv fn take_in(id: vein.NetId, net: u32, move taps: Vec<Tap>, mut ports: Ports,
     problem
 }
 
-priv fn log_up(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup) needs { std.sys.Stdio } {
+priv fn log_up(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup) needs { std.sys.Stdio, std.sys.Clock } {
     let .Some(l) = link_at(d.links, id) else { return }
     for w in n.network_infos() {
         if w.id != id { continue }

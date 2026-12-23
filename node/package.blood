@@ -3,7 +3,7 @@ Package {
     version: "0.1.0"
     entry: "veind.main"
     deps: [Dep { name: "vein" }]
-    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe",
+    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2",
         // Windows. The last three are ours, called back by it.
         "CM_*", "Cancel*", "Change*", "Close*", "Control*", "Convert*", "Create*", "Delete*", "DeviceIoControl", "Di*", "Format*", "Free*", "Get*", "Initialize*",
         "LocalFree", "Open*", "QueryServiceStatus", "ReadFile", "Reg*", "RtlCopyMemory", "RtlMoveMemory", "Set*", "Sleep", "StartService*", "Virtual*",

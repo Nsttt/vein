@@ -10,7 +10,7 @@ priv const MAC_PATIENCE: u64 = 25 * vein.SECOND
 priv fn xml_text(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
 
 /// `KeepAlive` starts the node again however it ended. Without a working directory it would hold on to `/`, which is
-/// harmless. The log is beside the state, and nobody rotates it: the node limits what strangers can make it write.
+/// harmless. The log is beside the state: see [[turn_log]].
 priv fn mac_plist(exe: str, dir: str) -> str {
     """
     <?xml version="1.0" encoding="UTF-8"?>

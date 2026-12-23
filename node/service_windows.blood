@@ -28,8 +28,6 @@ priv const RUNNING: u32 = 4
 priv const STDIN: i32 = -10
 priv const STDOUT: i32 = -11
 priv const STDERR: i32 = -12
-/// The log starts anew at this size. The one before is kept.
-priv const LOG_MAX: u64 = 4_194_304
 
 /// Where `v` is in memory. It stays there for as long as `v` lives and does not grow.
 priv fn bytes_address(mut v: Vec<u8>) -> u64 needs { UdpSys } { UdpSys.address(mut v, 0, std.ffi.CSize.from_u64(0)).raw() }
@@ -98,7 +96,7 @@ pub fn windows_service_run(move o: Options) -> u8 needs { Native } {
     while WinSys.get_slot(STDIN) is .Some(_) {
         if WinSys.wait_one(thread, 20) == 0 { log("only the Windows service manager starts this: try vein up"); return 2 }
     }
-    log_to_file(o.dir)
+    let _ = log_to_file(o.dir)
     o.stop = stop
     let code = run(o)
     if code == 0 || windows_stop_asked(stop) {
@@ -111,15 +109,15 @@ pub fn windows_service_run(move o: Options) -> u8 needs { Native } {
     code
 }
 
-/// Sends what goes to standard error to DIR\vein.log.
-priv fn log_to_file(dir: str) needs { Native } {
-    if !(std.os.target() is .Windows) { return }
-    let path = std.path.join(dir, "vein.log")
+/// Sends what goes to standard error to the log in `dir` from now on. One that is too large is moved away first.
+priv fn log_to_file(dir: str) -> bool needs { std.sys.Fs, WinSys } {
+    if !(std.os.target() is .Windows) { return false }
+    let path = log_path(dir)
     let size: u64 = if (try std.sys.Fs.stat(path)) is .Ok(s) { s.len } else { 0 }
     if size > LOG_MAX { let _ = try std.sys.Fs.rename(path, "$path.old") }
     // FILE_APPEND_DATA | SYNCHRONIZE, shared with everybody, OPEN_ALWAYS.
     let file = WinSys.open_device(wide(path), 0x10_0004, 7, .None, 4, 0x80, 0)
-    if file != std.u64.MAX { let _ = WinSys.set_slot(STDERR, win_at(file)) }
+    file != std.u64.MAX && WinSys.set_slot(STDERR, win_at(file)) != 0
 }
 
 priv fn service_error(step: str) -> ServiceError needs { WinSys } {
