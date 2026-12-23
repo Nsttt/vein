@@ -12,8 +12,9 @@ export VEIN_IMAGE=$name VEIN_PORT=$(free_port) VEIN_CONSOLE_PORT=$(free_port) VE
 export COMPOSE_PROJECT_NAME=$name COMPOSE_FILE=$here/compose.yaml
 compose() { docker compose "$@"; }
 clean() {
-  compose down -v -t 2 --remove-orphans >/dev/null 2>&1
+  # First, since these are on the network of the others.
   docker rm -fv $name-member $name-squatter $name-far $name-alone >/dev/null 2>&1
+  compose down -v -t 2 --remove-orphans >/dev/null 2>&1
   docker volume rm $name-alone >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
 }

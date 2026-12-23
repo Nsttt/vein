@@ -8,7 +8,7 @@ ARG TARGETARCH
 COPY vein-$TARGETARCH /usr/bin/vein
 COPY entrypoint.sh /usr/bin/vein-entrypoint
 COPY THIRD-PARTY.md /usr/share/doc/vein/THIRD-PARTY.md
-VOLUME ["/var/lib/vein", "/var/lib/vein-console"]
+# No VOLUME: each container would leave a nameless one behind. Mount /var/lib/vein, or /var/lib/vein-console for the console.
 EXPOSE 9797/udp 9797/tcp 9798/tcp
 ENTRYPOINT ["vein-entrypoint"]
 CMD ["node"]
