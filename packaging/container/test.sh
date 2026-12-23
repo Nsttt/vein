@@ -91,6 +91,12 @@ check "without another password, and with the names from the first time" '[ -z "
 
 check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "making an artery" && in_node rm /var/lib/vein/artery.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
 
+echo "== the page over the Vein network"
+from_member() { docker exec $name-member bash -c "exec 3<>/dev/tcp/$near/9798; printf 'GET /console/ HTTP/1.1\\r\\nHost: $near:9798\\r\\n\\r\\n' >&3; head -n 1 <&3"; }
+check "not before console.conf names the address" 'wait_for 15 "from_member | grep -q 403"'
+check "then a member can open it" 'in_console cat /var/lib/vein-console/console.conf | sed "s/\"hosts\": \[/&\"$near\", /" >"$work/conf" && grep -q "$near" "$work/conf" &&
+  compose run --rm -T --no-deps --entrypoint sh console -c "cat >/var/lib/vein-console/console.conf" <"$work/conf" && compose restart -t 5 console && wait_for 15 "from_member | grep -q 200"'
+
 echo "== a page of your own"
 mkdir -p "$work/ui"; cp "$here"/../../examples/ui/* "$work/ui/"; chmod -R go+rX "$work" "$work/ui"
 check "VEIN_UI is all it takes, and the settings stay" 'VEIN_UI=$work/ui compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 200 ] && says app.js && [ "$(get "http://localhost:$at/app.js")" = 200 ] && ask GET /api/controller/network && says "$net"'

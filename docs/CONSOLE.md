@@ -1,132 +1,116 @@
-# The console
+# The container: manage your networks
 
-`vein console` is a web page with a login, for the networks this machine controls. It is what ztncui is for ZeroTier. You
-can open it from another machine, several people can have an account, and you can put a page of your own in place of ours.
-
-It differs from `vein ui`, which has no login and only works on the machine itself, and which can also join networks.
+One container has everything to manage Vein networks from a browser: a node that controls them, and a page with a login. There you
+make networks, invite machines, let them in, and set names, addresses, routes, name servers and rules. It runs wherever Docker
+does, also on a Mac or on Windows. Your own machines join with [the app in the tray](APP.md).
 
 ## Start
 
-### In a container
+```sh
+packaging/linux/build.sh && packaging/container/build.sh
+cd packaging/container
+docker compose up -d
+docker compose logs console
+```
 
-This works wherever Docker does, also on a Mac or on Windows. It runs a node that controls your networks and the console
-beside it:
+The log has the password of the user `admin`. Open `http://localhost:9798`, and change the password under *Your account*. All commands
+below are for this directory, too.
+
+**A heart.** Machines find each other through a heart: a node with a public address. The page has no invites before there is one. There
+are two ways:
+
+- **The container is the heart.** If its host has a public address, write that into a file `.env` beside `compose.yaml`, open port 9797
+  for UDP and TCP in the firewall, and run `docker compose up -d` again:
+
+  ```
+  VEIN_HEART=203.0.113.7:9797
+  ```
+
+  This makes an artery, which is the signed list of your hearts. The key that can change it is in `artery.json`. Take it out of the
+  container and keep it somewhere safe:
+
+  ```sh
+  (umask 077; docker compose exec -T node cat artery.json >artery.json) && docker compose exec -T node rm artery.json
+  ```
+
+  It is the easiest way, and it has a price: heart and controller are then one node with one key. A heart has to be open to the whole
+  internet. Whoever breaks into this one and steals the key can add members to your networks and read what they send to those, and not
+  only see who talks to whom.
+- **The heart is another machine,** such as a small rented server with nothing else on it. Then the container can be at home, behind your
+  router. [The README](../README.md#a-heart-on-a-server-of-its-own) has the steps. At the end, tell the container about it:
+
+  ```sh
+  docker compose exec node vein graft ID KEY@203.0.113.7:9797
+  ```
+
+**A network.** Make one on the page. *Add a machine* then has the invite, one line that you paste into the app on each machine. Whoever
+asks to join shows up on the page, and you let them in.
+
+## Settings of the container
+
+These may be in `.env`, or in the environment:
+
+| | |
+|---|---|
+| `VEIN_HEART` | the public address of the host with the port, to make the container a heart. Only used while it is on no artery |
+| `VEIN_PORT`, `VEIN_CONSOLE_PORT` | other ports of the host than 9797 and 9798 |
+| `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start: later `hosts` in `console.conf` counts |
+| `VEIN_UI` | a directory with [a page of your own](#your-own-page) |
+| `VEIN_IMAGE` | the image, if it is not called `vein` |
+
+**A copy.** The volume `node` holds the identity of the controller and all networks. Without it nobody can change the networks any more.
+This writes a copy, which is as secret as the volume:
 
 ```sh
-packaging/container/build.sh
-docker compose -f packaging/container/compose.yaml up -d
-docker compose -f packaging/container/compose.yaml logs console
+(umask 077; docker compose exec -T node tar -C /var/lib/vein -cf - . >vein-node.tar)
 ```
 
-The log has the password of the user `admin`. Open `http://localhost:9798` or `http://127.0.0.1:9798`.
+**A new version.** Build the image again, then `docker compose up -d`. The volumes stay.
 
-**Make an artery,** so that other machines can find this one. Its address has to be one that they reach from outside, with port
-9797 open for UDP and TCP. Do this once:
+**Commands** go to the node with `docker compose exec node vein status` and so on.
+
+**The container on its own networks.** It controls networks without being on them. To put it on one, for example to reach the page over
+it: `docker compose exec node vein join NETWORK`, and let it in on the page.
+
+### console.conf
+
+The page has settings of its own in a file on the volume `console`. This takes it out, and puts it back when you have changed it:
 
 ```sh
-on_node() { docker compose -f packaging/container/compose.yaml exec -T node "$@"; }
-on_node vein artery init 203.0.113.7:9797
-on_node vein artery sign artery.json
-on_node sh -c 'mv ./*.artery arteries.d/ && vein graft "$(vein id | sed -n "s/^address *//p")"'
+docker compose exec -T console cat /var/lib/vein-console/console.conf >console.conf
+docker compose run --rm -T --entrypoint sh console -c 'cat >/var/lib/vein-console/console.conf' <console.conf
+docker compose restart console
 ```
 
-Then *Add a machine* on the page of a network has the commands for the others. `artery.json` holds the key that can change the
-artery. Take it out of the container and keep it somewhere safe:
+Keep `listen` and `plainHttp` as they are, or nobody gets in from outside of the container. Docker decides who reaches that port, and
+`compose.yaml` says: this machine only. A mistake in the file stops the page, and `docker compose logs console` says what is wrong.
 
-```sh
-(umask 077; on_node cat artery.json >artery.json) && on_node rm artery.json
-```
+| key | default | |
+|---|---|---|
+| `listen` | `["127.0.0.1:9798"]` | where to listen, up to 8. In the container `["0.0.0.0:9798"]` |
+| `hosts` | `[]` | names or addresses people type to get here, up to 32, with or without a port. `localhost`, `127.0.0.1` and those in `listen` always work |
+| `https` | `"off"` | `"off"`, `"proxy"`, `"self-signed"`, or a certificate and its key |
+| `plainHttp` | `false` | allows `"off"` on an address other machines can reach. In the container `true` |
+| `node` | `"127.0.0.1:9797"` | the API of the node: an address or a name, with the port. A name is looked up again when the node is no longer there |
+| `token` | | a file with the token, instead of the one that the container gets from its node |
+| `ui` | | a directory in the container with a page of your own. `VEIN_UI` wins over it, and is easier |
 
-Every other command goes to the node in the same way, such as `on_node vein status`.
-
-The volume `node` holds the identity of the controller. Without it the networks cannot be changed any more, so keep a copy.
-
-These variables may be in the environment or in a file `.env` beside `compose.yaml`: `VEIN_PORT` and `VEIN_CONSOLE_PORT` for
-other ports of this machine, and `VEIN_CONSOLE_HOSTS=vein.example.com,nas` for other names that people type to get here. The
-last one, like the other `VEIN_` variables of the console below, only goes into the first `console.conf`. Later the file counts,
-which is in the volume `console`. To put one of your own there:
-
-```sh
-docker compose -f packaging/container/compose.yaml run --rm -T --entrypoint sh console \
-  -c 'cat >/var/lib/vein-console/console.conf' <console.conf
-docker compose -f packaging/container/compose.yaml restart console
-```
-
-**For a node that runs outside of the container,** start the console alone. On Linux:
-
-```sh
-docker run -d --name vein-console --network host --user vein-console -e CREDENTIALS_DIRECTORY=/run/vein \
-  -v /etc/vein-console-token:/run/vein/token:ro -v vein-console:/var/lib/vein-console vein console
-```
-
-`/etc/vein-console-token` is a copy of `/var/lib/vein/controllertoken.secret` that the user 9798 may read:
-
-```sh
-sudo install -m 400 -o 9798 /var/lib/vein/controllertoken.secret /etc/vein-console-token
-```
-
-On a Mac or on Windows, leave out `--network host` and add this:
-
-```
--p 127.0.0.1:9798:9798 -e VEIN_CONSOLE_LISTEN=0.0.0.0:9798 -e VEIN_NODE=host.docker.internal:9797
-```
-
-A node in another container has to listen for the console there: `apiListen` and `allowManagementFrom` in its `vein.conf`, as
-[API.md](API.md#from-another-machine-or-a-container) says. Then `VEIN_NODE` is the name of that container with the port of
-`apiListen`.
-
-### As a service on Linux
-
-With systemd:
-
-```sh
-sudo vein console install
-```
-
-This starts the console as a service and makes a user `admin`. It prints the address and the password. Change it on the page
-under *Users*. The service starts at boot, and again after a crash. If the node or its token is not there yet, it waits for it.
-
-- **Again.** `sudo vein console install` after a new version, or after a change of `console.conf`, restarts it. Users and settings
-  stay. An upgrade of the `.deb`, or another run of `install.sh`, does the restart by itself.
-- **Away.** `sudo vein console uninstall` takes the service away. Users and settings stay in `/var/lib/vein-console` until you
-  purge the package.
-- **The node.** The console stops and starts with `vein.service`, so it always has the current token. Whoever is logged in has
-  to log in again after that. For a node with another state directory, say `sudo vein --dir DIR console install`.
-- **The log** is in `journalctl -u vein-console`.
-
-The service needs systemd 247 or later. It runs as a user that systemd makes up for it, who has no rights, sees no home
-directories, and cannot read the state of the node. Three things follow from that:
-
-- A page of your own has to be readable for everybody, and not in `/home` or `/root`.
-- `console.conf` has to be readable for the service. So do a certificate and its key: put them into `/var/lib/vein-console`, and
-  give them to the owner of that directory with `sudo chown --reference=/var/lib/vein-console/ FILE`.
-- It cannot listen on a port below 1024. For port 443, use a web server in front.
-
-`sudo vein console user ...` works while the service runs, and while it does not.
-
-### By hand
-
-To try it, run it in a terminal as somebody who may read the token of the node:
-
-```sh
-sudo vein console user add admin
-sudo vein console
-```
-
-Then open `http://127.0.0.1:9798`.
+A path that does not start at the root is from the directory of the console on. A port in `hosts` matters with `"proxy"`, when
+people type one that the web server in front does not pass on.
 
 ## From another machine
 
-The console listens on this machine only, until you say otherwise in `console.conf`. Passwords must not cross a network in
-the clear, so there are three ways.
+The page is for the machine that runs the container, until you say otherwise. Passwords must not cross a network in the clear, so there
+are three ways.
 
-**Over the Vein network itself.** Everything in it is encrypted. Listen on the address that this machine has there:
+**Over the Vein network itself.** Everything in it is encrypted. Put the container on the network, as above, and add its address there to
+`hosts` in `console.conf`. Then it is at `http://10.77.0.1:9798`:
 
 ```json
-{ "listen": ["127.0.0.1:9798", "10.77.0.1:9798"], "https": "off", "plainHttp": true }
+{ "listen": ["0.0.0.0:9798"], "plainHttp": true, "hosts": ["10.77.0.1"] }
 ```
 
-**Behind a web server that does HTTPS,** such as Caddy, nginx or a Cloudflare Tunnel. With Caddy, this is all of it:
+**Behind a web server that does HTTPS,** such as Caddy, nginx or a Cloudflare Tunnel, on the host. With Caddy, this is all of it:
 
 ```
 vein.example.com {
@@ -135,7 +119,7 @@ vein.example.com {
 ```
 
 ```json
-{ "hosts": ["vein.example.com"], "https": "proxy" }
+{ "listen": ["0.0.0.0:9798"], "hosts": ["vein.example.com"], "https": "proxy" }
 ```
 
 nginx talks HTTP/1.0 to what is behind it unless you say otherwise, and the console does not:
@@ -149,59 +133,36 @@ location / {
 }
 ```
 
-**With HTTPS of its own.** The console makes a certificate that no browser knows, so the first visit has a warning. The log has
-the SHA-256 fingerprint of the certificate, to compare with what the browser shows. It is in `self-signed.pem` in the directory
-of the console, for whoever wants to tell a browser to trust it. It lasts a year and is made again in time, or when `hosts`
-changes. Or give the console a certificate you have:
+**With HTTPS of its own.** Take `127.0.0.1:` away from the port of the page in `compose.yaml`, so that other machines reach it. The page
+makes a certificate that no browser knows, so the first visit has a warning. The log has the SHA-256 fingerprint of the certificate, to
+compare with what the browser shows. It is in `self-signed.pem` on the volume, for whoever wants to tell a browser to trust it. It lasts a
+year and is made again in time, or when `hosts` changes:
 
 ```json
 { "listen": ["0.0.0.0:9798"], "hosts": ["192.168.1.5"], "https": "self-signed" }
 ```
 
+A certificate you have goes on the volume beside `console.conf`, readable for the user 9798:
+
 ```json
-{ "listen": ["0.0.0.0:9798"], "hosts": ["vein.example.com"], "https": { "certificate": "/etc/vein/cert.pem", "key": "/etc/vein/key.pem" } }
+{ "listen": ["0.0.0.0:9798"], "hosts": ["vein.example.com"], "https": { "certificate": "cert.pem", "key": "key.pem" } }
 ```
 
 Blood's TLS is young and nobody has audited it. On the open internet, use a web server in front.
 
-## console.conf
-
-It is in the directory of the console: `/var/lib/vein-console` on Linux, `/Library/Application Support/Vein Console` on macOS and
-`C:\ProgramData\Vein Console` on Windows. `--console-dir` or the variable `VEIN_CONSOLE_DIR` names another. Every key may be left out. Restart the console after a
-change. A mistake in it stops the console, and it says what is wrong.
-
-| key | default | |
-|---|---|---|
-| `listen` | `["127.0.0.1:9798"]` | where to listen, up to 8 |
-| `hosts` | `[]` | names or addresses people type to get here, up to 32, with or without a port. `localhost`, `127.0.0.1` and those in `listen` always work |
-| `https` | `"off"` | `"off"`, `"proxy"`, `"self-signed"`, or a certificate and its key |
-| `plainHttp` | `false` | allows `"off"` on an address other machines can reach |
-| `node` | `"127.0.0.1:9797"` | the API of the node: an address or a name, with the port. A name is looked up again when the node is no longer there |
-| `token` | | a file with the token |
-| `ui` | | a directory with a page of your own |
-
-A path that does not start at the root is from the directory of the console on. A port in `hosts` matters with `"proxy"`, when
-people type one that the web server in front does not pass on.
-
-Without `token`, the console takes the first of these that is there:
-
-1. `token` in the directory that `$CREDENTIALS_DIRECTORY` names. systemd sets that, and so does the container.
-2. `token` in the directory of the console.
-3. `controllertoken.secret` in the state directory of the node.
-4. `authtoken.secret` there, if the node is older than the other one. This can also make the machine join networks.
-
-It reads the file at each request, and the log says which one it was.
-
 ## Users
 
-```
-vein console user add NAME [viewer]     asks for a password, or makes one if you enter nothing
-vein console user password NAME
-vein console user remove NAME
-vein console user list
+An admin adds others under *Users*. An admin can do everything, also with other users. A viewer can look and change nothing but their own
+password. If nobody can log in any more, do it from the host:
+
+```sh
+docker compose exec console vein console user password admin
+docker compose exec console vein console user add NAME [viewer]
+docker compose exec console vein console user remove NAME
+docker compose exec console vein console user list
 ```
 
-An admin can do everything, also with other users. A viewer can look and change nothing but their own password. A new
+The first two ask for a password, or make one if you enter nothing. A new
 password ends every session of that user, except the one in which they changed it themselves. After several wrong passwords the
 console makes whoever guesses wait, by the address they come from. Behind a web server that is the last one in
 `X-Forwarded-For`, so the server has to set it. Caddy and Cloudflare do. A restart of the console ends all sessions.
@@ -210,8 +171,14 @@ Passwords are kept as Argon2id hashes in `users.json`.
 
 ## Your own page
 
-Put a directory with an `index.html` into `ui`. The console serves it at `/`, after a login on our page. Ours stays at
-`/console/`.
+Name a directory with an `index.html` in `.env`, and start the container again with `docker compose up -d`:
+
+```
+VEIN_UI=./my-page
+```
+
+It starts with `./` or `/`, and the files have to be readable for everybody. There is nothing to change in `console.conf`. Your page is
+then at `/`, after a login on ours. Ours stays at `/console/`. A change of a file counts at the next load of the page.
 
 Your page calls the API at `/api/`, on its own origin. The cookie of the login goes along by itself, so this is a whole
 UI:
@@ -251,10 +218,29 @@ To work on a page without a node, `node tools/mock_console.mjs --ui DIR` plays a
 
 Names come from other machines. Put them into a page as text, never as HTML.
 
+## A node outside of the container
+
+If a node that is not in the container controls your networks already, the page alone is enough. On Linux:
+
+```sh
+sudo install -m 400 -o 9798 /var/lib/vein/controllertoken.secret /etc/vein-console-token
+docker run -d --name vein-console --network host --user vein-console -e CREDENTIALS_DIRECTORY=/run/vein \
+  -v /etc/vein-console-token:/run/vein/token:ro -v vein-console:/var/lib/vein-console vein console
+```
+
+The first line makes a copy of the token that the page may read. On a Mac or on Windows, leave out `--network host` and add this:
+
+```
+-p 127.0.0.1:9798:9798 -e VEIN_CONSOLE_LISTEN=0.0.0.0:9798 -e VEIN_NODE=host.docker.internal:9797
+```
+
+A node in another container has to listen for the page there: `apiListen` and `allowManagementFrom` in its `vein.conf`, as
+[API.md](API.md#from-another-machine-or-a-container) says. Then `VEIN_NODE` is the name of that container with the port of `apiListen`.
+
 ## What it protects
 
-The console is a program of its own that needs no rights. The node runs as root and moves packets, so it never sees a
-password or a request from the network. The console has the token for the controller only: somebody who breaks into it can
+The page comes from a program of its own, the console, in a container without rights. The node beside it runs as root and moves packets,
+so it never sees a password or a request from a browser. The console has the token for the controller only: somebody who breaks into it can
 change your networks, but not this machine.
 
 Before the node gets the token it has to prove that it knows it, at least once a second. So a program that takes the port of a
