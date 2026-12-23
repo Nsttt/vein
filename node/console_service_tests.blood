@@ -1,0 +1,85 @@
+namespace veind
+
+test "the unit of the console names the program and where the token is" {
+    let usual = console_unit_text("/usr/bin/vein", "/var/lib/vein").lines()
+    assert usual[0] == "# Written by vein console install."
+    assert usual.contains("ExecStart=\"/usr/bin/vein\" console")
+    assert usual.contains("LoadCredential=token:/var/lib/vein/controllertoken.secret")
+    assert usual.contains("InaccessiblePaths=\"-/var/lib/vein\"")
+    let other = console_unit_text("/opt/my vein", "/srv/v x").lines()
+    assert other.contains("ExecStart=\"/opt/my vein\" console")
+    assert other.contains("LoadCredential=token:/srv/v x/controllertoken.secret")
+    for l in other { assert !l.contains("@EXE@") && !l.contains("@NODE@") }
+}
+
+test "the unit gives the console the directory where people look for it" {
+    let lines = CONSOLE_UNIT.lines()
+    if std.os.target() is .Linux { assert default_console_dir() == "/var/lib/vein-console" }
+    for l in ["StateDirectory=vein-console", "StateDirectoryMode=0700", "User=vein-console", "DynamicUser=yes", "CapabilityBoundingSet=", "Wants=vein.service", "PartOf=vein.service"] { assert lines.contains(l) }
+}
+
+test "systemd_version reads systemctl --version" {
+    assert systemd_version("systemd 257 (257.13-1~deb13u1)\n+PAM +AUDIT\n") == 257
+    assert systemd_version("systemd 245\n+PAM") == 245
+    for bad in ["", "systemd", "systemd x", "257", "openrc 1"] { assert systemd_version(bad) == 0 }
+}
+
+test "people hear the address that works for them" {
+    let c = default_console_conf()
+    assert console_address(c) == "http://127.0.0.1:9798"
+    for (text, want) in [
+        ("{\"listen\": [\"[::1]:80\", \"127.0.0.1:81\"]}", "http://[::1]:80"),
+        ("{\"listen\": [\"0.0.0.0:9000\"], \"https\": \"self-signed\"}", "https://127.0.0.1:9000"),
+        ("{\"listen\": [\"[::]:9000\"], \"plainHttp\": true}", "http://127.0.0.1:9000"),
+        ("{\"listen\": [\"0.0.0.0:9000\"], \"hosts\": [\"Vein.example.com\"], \"https\": \"self-signed\"}", "https://vein.example.com:9000"),
+        ("{\"hosts\": [\"vein.example.com\"], \"https\": \"proxy\"}", "https://vein.example.com"),
+        ("{\"hosts\": [\"vein.example.com:8443\"], \"https\": \"proxy\"}", "https://vein.example.com:8443"),
+        ("{\"https\": \"proxy\"}", "http://127.0.0.1:9798"),
+        ("{\"hosts\": [\"vein.example.com\"]}", "http://127.0.0.1:9798"),
+    ] { assert console_address(read_console_conf(text)?) == want }
+}
+
+test "an install tells the password once, and what is missing" {
+    let c = default_console_conf()
+    assert console_news(c, .Some("abc"), .None) == "installed and started: http://127.0.0.1:9798\nuser: admin\npassword: abc\n"
+    assert console_news(c, .None, .Some("/v/controllertoken.secret")) == "installed and started: http://127.0.0.1:9798\nthe users are those from before\nit waits for the node: there is no /v/controllertoken.secret yet. vein service install starts one\n"
+}
+
+test "the first user is an admin, and is made once" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let dir = t.join("c")?
+        let .Some(password) = make_first_admin(dir)? else { assert false; return }
+        let users = load_users(dir)?
+        assert users.len() == 1 && users[0].name == "admin" && users[0].role is .Admin
+        assert is_password(password, users[0].password)
+        assert make_first_admin(dir)? is .None
+        assert load_users(dir)?[0].password == users[0].password
+    }
+}
+
+test "a program that the user of the console cannot get to is found" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert hidden_from_others("/bin/sh") is .None
+        assert hidden_from_others("/home/ann/vein") == .Some("/home")
+        assert hidden_from_others("/root/bin/vein") == .Some("/root")
+        std.os.mkdir(t.join("shut")?, 448)?
+        std.sys.write_text(t.join("shut/vein")?, "x")?
+        assert hidden_from_others(t.join("shut/vein")?) is .Some(_)
+    }
+}
+
+test "without systemd both commands say where the console runs instead" {
+    provide { Native } {
+        if std.sys.Fs.exists("/run/systemd/system")? { return }
+        for verb in ["install", "uninstall"] {
+            let said = try run_console_service(verb, .None, default_dir())
+            assert said is .Err(e) && e.message.contains("in a container or in a terminal: see docs/CONSOLE.md")
+            let odd = try run_console_service(verb, .Some("/srv/console"), default_dir())
+            assert odd is .Err(e) && e.message.contains("--console-dir is for a console that you start yourself")
+        }
+    }
+}

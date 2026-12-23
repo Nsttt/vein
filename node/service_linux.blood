@@ -1,10 +1,15 @@
 /// Vein as a service of systemd.
 namespace veind
 
-priv const LINUX_UNIT_FILE: str = "/etc/systemd/system/vein.service"
-/// Where the .deb and .rpm of a distribution put it.
-priv const LINUX_PACKAGED_UNIT: str = "/usr/lib/systemd/system/vein.service"
+/// What systemd calls the node.
+priv const LINUX_NODE: str = "vein.service"
+/// The first line of a unit file that we wrote.
 priv const LINUX_UNIT_MARK: str = "# Written by vein service install."
+
+/// Where a unit goes that we write.
+priv fn linux_unit_file(unit: str) -> str { "/etc/systemd/system/$unit" }
+/// Where the .deb and .rpm of a distribution put it.
+priv fn linux_packaged_unit(unit: str) -> str { "/usr/lib/systemd/system/$unit" }
 
 /// The unit, with places for the program, the state directory, and how systemd grants the latter.
 /// packaging/linux/build.sh reads it from here too.
@@ -104,65 +109,89 @@ priv fn linux_need_root() needs { Native } fails { ServiceError } {
     if std.os.current_euid() != .Some(0) { fail .Denied }
 }
 
-/// Whether the unit file is one we wrote. False when there is none.
-priv fn linux_own_unit() -> bool needs { Native } {
-    let text: str = std.sys.Fs.read_text(LINUX_UNIT_FILE) ?? ""
-    text.starts_with(LINUX_UNIT_MARK)
+/// Whether the file of `unit` is one we wrote, which starts with `mark`. False when there is none.
+priv fn linux_own_unit(unit: str, mark: str) -> bool needs { Native } {
+    let text: str = std.sys.Fs.read_text(linux_unit_file(unit)) ?? ""
+    text.starts_with(mark)
+}
+
+/// Fails when somebody else wrote a file for `unit`.
+priv fn linux_spare_unit(step: str, unit: str, mark: str) needs { Native } fails { ServiceError } {
+    let file = linux_unit_file(unit)
+    if linux_exists(file) && !linux_own_unit(unit, mark) { fail ServiceError.Failed { step: step.clone(), reason: "$file is there and is not ours: move it away first" } }
+}
+
+/// The program that a unit is to run, given as `program`. Fails for one that would not last, or that others could replace.
+priv fn linux_service_program(step: str, program: str) -> str needs { Native } fails { ServiceError } {
+    let exe = service_program(program, "/usr/local/bin")?
+    linux_need_plain_path(step, exe)?
+    if exe.starts_with("/tmp/") || exe.starts_with("/var/tmp/") {
+        fail ServiceError.Failed { step: step.clone(), reason: "$exe will not last: put it in /usr/local/bin first" }
+    }
+    exe
+}
+
+priv fn linux_need_plain_path(step: str, path: str) fails { ServiceError } {
+    if !linux_path_ok(path) { fail ServiceError.Failed { step: step.clone(), reason: "systemd needs a full path without quotes, \\, %, $$ or @, not ${shown(path)}" } }
+}
+
+/// Puts `text` into the file of `unit`, for everybody to read.
+priv fn linux_write_unit(step: str, unit: str, text: str) needs { Native } fails { ServiceError } {
+    let file = linux_unit_file(unit)
+    try {
+        std.os.save_atomic(file, text)?
+        let fd = std.os.open(file, std.os.O_RDONLY, 0)?
+        defer std.os.close_quiet(move fd)
+        std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 420)?
+    } catch {
+        std.os.Errno { code } => fail ServiceError.Failed { step: step.clone(), reason: "$file: ${(std.os.Errno { code }).message()}" }
+    }
 }
 
 priv fn linux_service_install(program: str, state: str) needs { Native } fails { ServiceError } {
     linux_need_root()?
     let step = "install the service"
-    let exe = service_program(program, "/usr/local/bin")?
+    let exe = linux_service_program(step, program)?
     let dir = service_state_dir(state)?
-    for p in [exe.clone(), dir.clone()] {
-        if !linux_path_ok(p) { fail ServiceError.Failed { step, reason: "systemd needs a full path without quotes, \\, %, $$ or @, not ${shown(p)}" } }
-    }
-    if exe.starts_with("/tmp/") || exe.starts_with("/var/tmp/") {
-        fail ServiceError.Failed { step, reason: "$exe will not last: put it in /usr/local/bin first" }
-    }
-    if linux_exists(LINUX_UNIT_FILE) && !linux_own_unit() { fail ServiceError.Failed { step, reason: "$LINUX_UNIT_FILE is there and is not ours: move it away first" } }
+    linux_need_plain_path(step, dir)?
+    linux_spare_unit(step, LINUX_NODE, LINUX_UNIT_MARK)?
     // A package brings its own unit, for its own program.
-    if !(linux_exists(LINUX_PACKAGED_UNIT) && exe == "/usr/bin/vein" && dir == "/var/lib/vein") {
-        try {
-            std.os.save_atomic(LINUX_UNIT_FILE, linux_unit_text(exe, dir))?
-            let fd = std.os.open(LINUX_UNIT_FILE, std.os.O_RDONLY, 0)?
-            defer std.os.close_quiet(move fd)
-            std.os.fchmod(std.os.Fd.borrow(fd).raw_fd(), 420)?
-        } catch {
-            std.os.Errno { code } => fail ServiceError.Failed { step, reason: "$LINUX_UNIT_FILE: ${(std.os.Errno { code }).message()}" }
-        }
-    } else if linux_own_unit() { linux_remove_unit(step)? }
+    if !(linux_exists(linux_packaged_unit(LINUX_NODE)) && exe == "/usr/bin/vein" && dir == "/var/lib/vein") {
+        linux_write_unit(step, LINUX_NODE, linux_unit_text(exe, dir))?
+    } else if linux_own_unit(LINUX_NODE, LINUX_UNIT_MARK) { linux_remove_unit(step, LINUX_NODE)? }
     let _ = systemctl(step, "daemon-reload")?
     let _ = systemctl(step, "enable --quiet vein.service")?
     // Not start: a new version of the program, or another directory, must take over from the old.
     let _ = systemctl(step, "restart vein.service")?
-    linux_expect_running()?
+    linux_expect_running(LINUX_NODE)?
 }
 
 /// A program that stops at once has still been started, as systemd sees it.
-priv fn linux_expect_running() needs { Native } fails { ServiceError } {
+priv fn linux_expect_running(unit: str) needs { Native } fails { ServiceError } {
     std.sys.Clock.sleep(std.time.millis(500))
-    if linux_service_state()? != .Running {
-        fail ServiceError.Failed { step: "keep the service running", reason: "it stops again: journalctl -u vein says why" }
+    if linux_state_of(unit)? != .Running {
+        fail ServiceError.Failed { step: "keep the service running", reason: "it stops again: journalctl -u ${unit.replace(".service", "")} says why" }
     }
 }
 
-priv fn linux_remove_unit(step: str) needs { Native } fails { ServiceError } {
-    try { std.sys.Fs.remove(LINUX_UNIT_FILE)? } catch {
-        e => fail ServiceError.Failed { step: step.clone(), reason: "$LINUX_UNIT_FILE: ${e.kind}" }
+priv fn linux_remove_unit(step: str, unit: str) needs { Native } fails { ServiceError } {
+    try { std.sys.Fs.remove(linux_unit_file(unit))? } catch {
+        e => fail ServiceError.Failed { step: step.clone(), reason: "${linux_unit_file(unit)}: ${e.kind}" }
     }
 }
 
-priv fn linux_service_uninstall() needs { Native } fails { ServiceError } {
+priv fn linux_service_uninstall() needs { Native } fails { ServiceError } { linux_uninstall_unit(LINUX_NODE, LINUX_UNIT_MARK)? }
+
+/// Stops `unit` and has it start no more. Its file goes if it is ours, by `mark`: that of a package stays.
+priv fn linux_uninstall_unit(unit: str, mark: str) needs { Native } fails { ServiceError } {
     linux_need_root()?
-    if linux_service_state()? is .Missing { return }
+    if linux_state_of(unit)? is .Missing { return }
     let step = "remove the service"
-    let _ = systemctl(step, "disable --quiet --now vein.service")?
-    if linux_own_unit() { linux_remove_unit(step)? }
+    let _ = systemctl(step, "disable --quiet --now $unit")?
+    if linux_own_unit(unit, mark) { linux_remove_unit(step, unit)? }
     let _ = systemctl(step, "daemon-reload")?
     // Only there if it failed before.
-    let _ = try systemctl(step, "reset-failed vein.service")
+    let _ = try systemctl(step, "reset-failed $unit")
 }
 
 priv fn linux_need_installed(step: str) needs { Native } fails { ServiceError } {
@@ -174,7 +203,7 @@ priv fn linux_service_start() needs { Native } fails { ServiceError } {
     let step = "start the service"
     linux_need_installed(step)?
     let _ = systemctl(step, "start vein.service")?
-    linux_expect_running()?
+    linux_expect_running(LINUX_NODE)?
 }
 
 priv fn linux_service_stop() needs { Native } fails { ServiceError } {
@@ -183,9 +212,11 @@ priv fn linux_service_stop() needs { Native } fails { ServiceError } {
     let _ = systemctl(step, "stop vein.service")?
 }
 
-priv fn linux_service_state() -> ServiceState needs { Native } fails { ServiceError } {
+priv fn linux_service_state() -> ServiceState needs { Native } fails { ServiceError } { linux_state_of(LINUX_NODE)? }
+
+priv fn linux_state_of(unit: str) -> ServiceState needs { Native } fails { ServiceError } {
     linux_need_systemd()?
-    linux_unit_state(systemctl("ask about the service", "show vein.service --property=LoadState,ActiveState")?)
+    linux_unit_state(systemctl("ask about the service", "show $unit --property=LoadState,ActiveState")?)
 }
 
 /// Reads what `systemctl show` printed. One that waits to be started again counts as stopped.
