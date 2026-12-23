@@ -806,3 +806,17 @@ test "someone we expect and cannot let in is reported" {
     let after = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
     assert after.events == [Event.HostedChanged(closed)] && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[1].is_member(l.w.hosts[LAB_A.to_u64()].node.identity.public)
 }
+
+test "a newcomer on a full list is counted, and costs no write" {
+    let now = Now { mono: SECOND, wall: WALL }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    let _ = n.host("lab", 0x0a4d_0000, 24, false, now)?
+    for k in 0..MAX_APPLICANTS { let _ = n.hosted[0].admit(numbered_member(k + 1, 0).key, n.identity, WALL) }
+    let changes = n.hosted[0].changes
+    let who = numbered_member(5000, 0).key
+    for _ in 0..2u64 {
+        assert ask_in(mut n, 0, who, now, mut out) == .Pending
+        assert n.hosted[0].changes == changes + 1 && n.hosted[0].applicants.len() == MAX_APPLICANTS && out.events.is_empty()
+    }
+}

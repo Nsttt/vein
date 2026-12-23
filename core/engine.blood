@@ -1695,8 +1695,11 @@ priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 /// Lets `who` ask to join hosted network `h`, and says where it stands.
 priv fn ask_in(mut n: Node, h: u64, who: Public, now: Now, mut out: Outbox) -> NetState {
     let before = n.hosted[h].applicants.len()
+    let known = seat_of(n.hosted[h], who) is .Some(_)
     let state = n.hosted[h].admit(who, n.identity, now.wall)
     if n.hosted[h].applicants.len() != before { note_change(mut n, h, now, mut out) }
+        // It took the place of another one on a full list. Strangers can go on with that for ever, so it is not worth a write.
+        else if !known && seat_of(n.hosted[h], who) is .Some(_) { n.hosted[h].touch(now.wall) }
     if state is .Denied && n.hosted[h].expected.any({ e => e.addr == who.addr() }) { out.events.push(Event.Unwelcome(n.hosted[h].id, who.addr())) }
     state
 }
