@@ -180,7 +180,9 @@ wait_for 5 "$console"
 check "an upgrade leaves a console alone that is off" "systemctl disable --now vein-console && $sh_in && ! systemctl is-active vein-console && ! systemctl is-enabled vein-console"
 check "uninstalls" "$sh_in uninstall && ! systemctl is-active vein && ! ip link show vein0 && ! [ -e /usr/local/bin/vein ] && ! find /etc/systemd | grep vein"
 check "the identity stays, and the users of the console" '[ -s /var/lib/vein/identity ] && [ -s /var/lib/vein-console/users.json ]'
-check "purges" "$sh_in && vein console install && $sh_in purge && ! [ -e /var/lib/vein ]"
+check "a console that somebody ran by hand becomes the service, with its users" "rm -r /var/lib/vein-console /var/lib/private/vein-console && $sh_in &&
+  echo hands-password | vein console user add hand && [ ! -L /var/lib/vein-console ] && vein console install && systemctl is-active vein-console && console-login hand hands-password"
+check "purges" "$sh_in purge && ! [ -e /var/lib/vein ]"
 in_box 'dpkg -P vein' >/dev/null 2>&1
 unchanged "nothing is left behind"
 

@@ -134,6 +134,8 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status
+    vein console [install | uninstall | user ...]
+                                       a web page with a login: see CONSOLE.md
     vein up                            runs in the foreground
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,

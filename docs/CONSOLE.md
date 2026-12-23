@@ -50,7 +50,25 @@ sudo vein console install
 ```
 
 This starts the console as a service and makes a user `admin`. It prints the address and the password. Change it on the page
-under *Users*. `sudo vein console uninstall` takes the service away again.
+under *Users*. The service starts at boot, and again after a crash. If the node or its token is not there yet, it waits for it.
+
+- **Again.** `sudo vein console install` after a new version, or after a change of `console.conf`, restarts it. Users and settings
+  stay. An upgrade of the `.deb`, or another run of `install.sh`, does the restart by itself.
+- **Away.** `sudo vein console uninstall` takes the service away. Users and settings stay in `/var/lib/vein-console` until you
+  purge the package.
+- **The node.** The console stops and starts with `vein.service`, so it always has the current token. Whoever is logged in has
+  to log in again after that. For a node with another state directory, say `sudo vein --dir DIR console install`.
+- **The log** is in `journalctl -u vein-console`.
+
+The service needs systemd 247 or later. It runs as a user that systemd makes up for it, who has no rights, sees no home
+directories, and cannot read the state of the node. Three things follow from that:
+
+- A page of your own has to be readable for everybody, and not in `/home` or `/root`.
+- A certificate and its key go into `/var/lib/vein-console`, and have to belong to the owner of that directory:
+  `sudo chown --reference=/var/lib/vein-console/ /var/lib/vein-console/*.pem`.
+- It cannot listen on a port below 1024. For port 443, use a web server in front.
+
+`sudo vein console user ...` works while the service runs, and while it does not.
 
 ### By hand
 
