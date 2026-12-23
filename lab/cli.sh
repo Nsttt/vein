@@ -32,7 +32,9 @@ says() { local want=$1; shift; "$@" >"$STATE/said"; grep -qF -- "$want" "$STATE/
 echo "--- Files"
 internet; public root 1; public ctl 2; public solo 3
 for i in 1 2 3 4; do "$VEIN" --dir "$STATE/race" id >"$STATE/race.$i" & P[i]=$!; done; wait "${P[@]}"
+crowd() { local k; for k in $(seq 100); do for i in 1 2 3 4; do "$VEIN" --dir "$STATE/crowd$k" id & P[i]=$!; done >"$STATE/crowd" 2>&1; wait "${P[@]}"; [ "$(sort -u "$STATE/crowd" | wc -l)" = 2 ] || { cat "$STATE/crowd"; return 1; }; done; }
 check "ids asked for at once agree" same "$(cat "$STATE"/race.? | sort -u | wc -l)" 2
+check "a hundred times" crowd
 check "the state directory is private" same "$(mode "$STATE/race") $(mode "$STATE/race/identity")" "700 600"
 mkdir -m 755 "$STATE/empty"; "$VEIN" --dir "$STATE/empty" id >/dev/null
 check "an empty directory is made private" same "$(mode "$STATE/empty")" 700

@@ -213,7 +213,8 @@ priv fn make_secret(dir: str, path: str, count: u64) needs { std.sys.Fs, std.sys
         text.push(std.enc.hex_digit_lower((b & 15).to_u64()))
     }
     std.mem.volatile_zero_slice(mut fresh)
-    let draft = "$path.new"
+    // Each process has its own. Two that share one take it away from each other, and end up with none.
+    let draft = "$path.${std.os.current_pid()}.new"
     let saved = try std.os.save_atomic(draft, text)
     std.mem.volatile_zero_slice(mut text)
     if saved is .Err(e) { fail os_message(e.code, path) }
