@@ -1,5 +1,5 @@
 // What tools/page_test.mjs checks of the page as `vein console` serves it. The console is played by mock_console.mjs, so
-// this is about the page alone: node/console_tests.blood and node/api_tests.blood have the other side.
+// this is about the page alone. The console itself has tests of its own.
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { startMock } from "./mock_console.mjs";
