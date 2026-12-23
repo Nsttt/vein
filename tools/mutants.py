@@ -51,6 +51,21 @@ mutant('C11', 'controller', 'expect more than a network can hold',
 mutant('C12', 'controller', 'forget whom we expect when the config cannot be signed',
        '        h.expected.push(move x)\n',
        '')
+mutant('C13', 'controller', 'look at one address after the other for a free one',
+       '        ip = std.num.max(ip, t.1 + 1)\n',
+       '        while ip <= t.1 { ip += 1 }\n')
+mutant('C14', 'controller', 'give out the address of a gateway',
+       '        if r.via is .Some(via) { hosts.push(via) }\n',
+       '')
+mutant('C15', 'controller', 'take the subnet itself for a route',
+       '    if routes.any({ r => r.target == subnet || r.target == v6_subnet(h.id) }) { fail .OwnSubnet }\n',
+       '')
+mutant('C16', 'controller', 'let a route take the IPv6 address of someone who is expected',
+       ' || v6_routed_away(h.id, routes, e.addr) }) { fail .BadRoute }',
+       ' }) { fail .BadRoute }')
+mutant('C17', 'controller', 'expect someone whose IPv6 address a route has',
+       '    if v6_routed_away(h.id, h.routes, e.addr) { fail .BadRoute }\n',
+       '')
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
@@ -440,6 +455,21 @@ mutant('T05', 'routes', 'take a default route that nobody allowed',
 mutant('T06', 'routes', 'take loopback and link-local ranges',
        '    if is_special(t) { return false }\n    if is_private(t)',
        '    if is_private(t)')
+mutant('E67', 'engine', 'tell members of a network that is gone only once',
+       '        n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })\n',
+       '')
+mutant('E68', 'engine', 'forget a member before it hears that its network is gone',
+       ' && !n.notices.any({ w => w.key.x == n.peers[i].x })',
+       '')
+mutant('E69', 'engine', 'stay on our own network when it is gone',
+       'let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, now, mut out); return }',
+       'let .Some(h) = hosted_at(n, id) else { return }')
+mutant('E70', 'engine', 'load our own network again when it is gone',
+       '    if c.id.controller == n.addr && hosted_at(n, c.id) is .None { return false }\n',
+       '')
+mutant('E71', 'engine', 'ask for a place on our own network only once',
+       'if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }',
+       'if asked != 0 { return }')
 # ---- the daemon: files and programs of others ----
 
 mutant('G01', 'node/guard', 'trust a program that belongs to somebody else',
@@ -596,6 +626,39 @@ mutant('A19', 'node/console_link', 'give the token to a node that proves nothing
 mutant('A20', 'node/console_link', 'keep a proof for an address that failed',
        '    l.known = .None\n    if l.fixed',
        '    if l.fixed')
+mutant('A21', 'node/places', 'let clients that do not read take every place',
+       'if chairs.filter({ s => is_guest(s) }).len() > MAX_GUESTS {',
+       'if chairs.filter({ s => is_guest(s) }).len() > MAX_CLIENTS {')
+mutant('A22', 'node/places', 'take clients on other machines with the full token for the owner',
+       's.trusted && (s.remote || s.access is .Controller)',
+       's.trusted && s.access is .Controller')
+mutant('A23', 'node/places', 'let a guest push out another one that reads',
+       'if stranger is .Some(_) || remote { stranger }',
+       'if stranger is .Some(_) { stranger }')
+mutant('A24', 'node/api', 'keep the settings of a network that could not be joined',
+       'if joins { let _ = try forget(d.dir, "networks", id) }; fail e',
+       'fail e')
+mutant('A25', 'node/api', 'forget the settings of a network that could not be left',
+       'if had { let _ = try save_permits(d.dir, d.permits) }; fail e',
+       'fail e')
+mutant('A26', 'node/api', 'take null for a dns that stays',
+       '    if b.dns is .None && !body.is_empty()',
+       '    if false && !body.is_empty()')
+mutant('A27', 'node/api', 'leave ourselves out when we were forgotten',
+       '        if who == n.address() { n.ask_again(id) }\n',
+       '')
+mutant('A28', 'node/api', 'count only changes that are signed',
+       '        n.hosted[h].touch(now.wall)\n',
+       '')
+mutant('A29', 'node/state', 'refuse to start over a route that an older version took',
+       'if taken is .Err(.BadRoute) { h.expected.push(move x) } else if',
+       'if')
+mutant('A30', 'node/text', 'take a name that nobody can see',
+       '    for c in name.chars() { if !is_blank(c) { return } }\n',
+       '    if !name.is_empty() { return }\n')
+mutant('A31', 'node/text', 'take characters without width in a name',
+       ' || (c >= 0x200b && c <= 0x200f)',
+       '')
 mutant('Q01', 'node/fair_queue', 'drop from the first lane instead of the fattest',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = i }',
        'if q.lanes[i].bytes > q.lanes[fattest].bytes { fattest = 0 }')

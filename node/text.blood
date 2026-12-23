@@ -103,7 +103,7 @@ pub fn parse_network(text: str) -> vein.NetId fails { BadText } {
 
 /// Refuses a name for a network or a member that others could not show, or not see.
 pub fn check_label(name: str) fails { BadText } {
-    if name.is_empty() || name.len() > 63 || shown(name) != name { fail BadText { message: "a name has 1 to 63 bytes and no control characters or other invisible ones" } }
+    if name.is_empty() || name.len() > 63 || shown(name) != name { fail BadText { message: "a name has 1 to 63 bytes and no control characters" } }
     for c in name.chars() { if !is_blank(c) { return } }
     fail BadText { message: "a name needs something that can be seen" }
 }
@@ -115,7 +115,7 @@ priv const MAX_NOTE: u64 = 500
 pub fn check_note(text: str) fails { BadText } {
     let odd = false
     for c in text.chars() { if is_unseen(c) && c != '\n' && c != '\t' { odd = true } }
-    if odd || text.len() > MAX_NOTE { fail BadText { message: "a description has at most $MAX_NOTE bytes and no control characters or other invisible ones" } }
+    if odd || text.len() > MAX_NOTE { fail BadText { message: "a description has at most $MAX_NOTE bytes and no control characters" } }
 }
 
 /// Refuses what is not a DNS domain such as `lab.example`.

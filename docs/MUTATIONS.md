@@ -254,3 +254,24 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | A18 | console_link.blood | believe a proof for ever | - | caught | a proof counts for one second, one place and one token |
 | A19 | console_link.blood | give the token to a node that proves nothing | - | caught | proof_trouble says why somebody is not the node |
 | A20 | console_link.blood | keep a proof for an address that failed | - | caught | a proof counts for one second, one place and one token |
+| C13 | controller.blood | look at one address after the other for a free one | - | caught | a large subnet with routes inside does not make the search long |
+| C14 | controller.blood | give out the address of a gateway | - | caught | nobody is given an address that a route or DNS counts on (+2) |
+| C15 | controller.blood | take the subnet itself for a route | - | caught | the subnet itself is no route, and a wider one keeps nobody out |
+| C16 | controller.blood | let a route take the IPv6 address of someone who is expected | - | caught | no route takes the IPv6 address of someone we expect |
+| C17 | controller.blood | expect someone whose IPv6 address a route has | - | caught | no route takes the IPv6 address of someone we expect |
+| E67 | engine.blood | tell members of a network that is gone only once | - | caught | a network that is deleted goes down everywhere at once, also on its controller |
+| E68 | engine.blood | forget a member before it hears that its network is gone | - | caught | a network that is deleted goes down everywhere at once, also on its controller |
+| E69 | engine.blood | stay on our own network when it is gone | - | caught | our own network that is gone does not come back from its file |
+| E70 | engine.blood | load our own network again when it is gone | - | caught | our own network that is gone does not come back from its file |
+| E71 | engine.blood | ask for a place on our own network only once | - | caught | a controller that was taken off its own list can come back |
+| A21 | places.blood | let clients that do not read take every place | - | caught | guests leave eight places to the owner |
+| A22 | places.blood | take clients on other machines with the full token for the owner | - | caught | guests leave eight places to the owner (+1) |
+| A23 | places.blood | let a guest push out another one that reads | - | caught | whoever has no token makes room first, and the longest wait goes before the others |
+| A24 | api.blood | keep the settings of a network that could not be joined | - | caught | joining and leaving change nothing when they cannot be saved |
+| A25 | api.blood | forget the settings of a network that could not be left | - | caught | joining and leaving change nothing when they cannot be saved |
+| A26 | api.blood | take null for a dns that stays | - | caught | forms that send every field can clear a name and the name servers |
+| A27 | api.blood | leave ourselves out when we were forgotten | - | caught | a controller that forgot itself can be let in again |
+| A28 | api.blood | count only changes that are signed | - | caught | every change is counted, also one that is not signed |
+| A29 | state.blood | refuse to start over a route that an older version took | - | caught | one that is expected and cannot get in is among the problems (+1) |
+| A30 | text.blood | take a name that nobody can see | - | caught | a machine is let in before it asks (+3) |
+| A31 | text.blood | take characters without width in a name | - | caught | a name has something to see and nothing hidden in it |
