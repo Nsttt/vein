@@ -67,6 +67,8 @@ priv fn linux_unit_text(exe: str, dir: str) -> str {
     let name = dir.replace("/var/lib/", "")
     let state = if dir == "/var/lib/$name" && !name.contains("/") { "StateDirectory=$name\nStateDirectoryMode=0700" }
         else { "ReadWritePaths=\"$dir\"" }
+    // Where users find the port, once somebody has allowed one: see app_users.blood.
+    state = "$state\nReadWritePaths=\"-${app_dir(dir)}\""
     "$LINUX_UNIT_MARK\n${LINUX_UNIT.replace("@EXE@", exe).replace("@DIR@", dir).replace("@STATE@", state)}"
 }
 

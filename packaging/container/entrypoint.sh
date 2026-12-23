@@ -1,7 +1,7 @@
 #!/bin/sh
 # What the container runs: `node`, `console`, or any other vein command.
 set -eu
-state=/var/lib/vein console=/var/lib/vein-console shared=/run/vein
+state=/var/lib/vein console=/var/lib/vein-console shared=/run/vein ui=/ui
 
 # What the first console.conf says. Each of these is empty, or one name or address, and VEIN_CONSOLE_HOSTS is a list
 # with commas or spaces. Later starts leave the file alone, so change it there.
@@ -26,9 +26,27 @@ first_conf() {
   printf '\n}\n'
 }
 
+# Makes this node the first heart of a new artery, reached from outside at $1, unless it has an artery already. Then invites work.
+first_artery() {
+  at=$1
+  # Without a port it is the usual one. An IPv6 address needs its brackets.
+  case "$at" in *]:* | [!\[]*:*) ;; *) at=$at:9797 ;; esac
+  for a in $state/arteries.d/*.artery; do if [ -e "$a" ]; then return 0; fi; done
+  echo "vein: making an artery with this node as its heart, at $at"
+  work=$(mktemp -d)
+  # One is there if an earlier try stopped halfway. The key is saved before anybody hears of the artery.
+  (umask 077 && cd "$work" && if [ -e $state/artery.json ]; then cp $state/artery.json .; else vein artery init "$at" >/dev/null; fi &&
+    vein artery sign artery.json >/dev/null && mkdir -p $state/arteries.d && cp artery.json $state/artery.json.new && mv $state/artery.json.new $state/artery.json &&
+    cp ./*.artery $state/arteries.d/new && mv $state/arteries.d/new "$state/arteries.d/$(echo *.artery)") ||
+    { rm -rf "$work"; echo "vein: that did not work. VEIN_HEART takes the public address of this machine and its port, such as 203.0.113.7:9797" >&2; exit 1; }
+  rm -rf "$work"
+  echo "vein: only artery.json in the volume of the node can change the artery. Copy it to a safe place and remove it here, as docs/CONSOLE.md says"
+}
+
 case "${1:-node}" in
 node)
   shift || true
+  [ -z "${VEIN_HEART:-}" ] || first_artery "$VEIN_HEART"
   # The console is another user and may not read the state of the node. It gets this one token, which only controls networks.
   if [ -d $shared ]; then
     umask 077
@@ -52,6 +70,9 @@ console)
     echo "vein: this is the first start. Log in as admin:"
     vein console user add admin </dev/null
   fi
+  # A page of your own, mounted here, takes the place of ours at /.
+  if [ -e $ui/index.html ]; then exec vein console --ui $ui "$@"; fi
+  if [ -n "$(ls -A $ui 2>/dev/null)" ]; then echo "vein: there is no index.html in the directory that VEIN_UI names, or the user 9798 may not read it: showing our page" >&2; fi
   exec vein console "$@"
   ;;
 *) exec vein "$@" ;;

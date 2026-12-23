@@ -14,4 +14,4 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
 fi
 # The identity and the users of the console go only when the user says so. systemd keeps what belongs to the console in
 # the last of these, and the one before is a link to it.
-if [ "$1" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-console /var/lib/private/vein-console; fi
+if [ "$1" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-app /var/lib/vein-console /var/lib/private/vein-console; fi

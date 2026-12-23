@@ -172,17 +172,19 @@ priv linear struct Hall {
 
 /// Runs the console that keeps its files in `dir` until something asks it to stop. `node_dir` is where the node keeps
 /// its own.
-pub fn run_console(dir: str, node_dir: str) -> u8 needs { Native } {
-    try { serve_console(dir, node_dir)?; 0 } catch {
+pub fn run_console(dir: str, node_dir: str, ui: Option<str>) -> u8 needs { Native } {
+    try { serve_console(dir, node_dir, ui)?; 0 } catch {
         StateError { message } => { log(message); 1 }
         std.sys.IoError { kind, path } => { log("$path: $kind"); 1 }
         std.os.Errno { code } => { log((std.os.Errno { code }).message()); 1 }
     }
 }
 
-priv fn serve_console(dir: str, node_dir: str) needs { Native } fails { StateError, std.sys.IoError, std.os.Errno } {
+priv fn serve_console(dir: str, node_dir: str, ui: Option<str>) needs { Native } fails { StateError, std.sys.IoError, std.os.Errno } {
     open_console_dir(dir)?
     let f = Front.open(dir, node_dir, std.sys.Env.var("CREDENTIALS_DIRECTORY") ?? "")?
+    // What was typed wins over the file.
+    if ui is .Some(u) { f.conf.ui = .Some(u.clone()) }
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?

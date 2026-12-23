@@ -284,13 +284,13 @@ async function main() {
     assert.equal((await admin.get("/api/status")).status, 200);
   });
 
-  await check("the node proves that it knows both tokens, and says neither", async () => {
-    const [full, less] = ["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(nodeDir, f), "utf8").trim());
+  await check("the node proves that it knows its tokens, and says none", async () => {
+    const [full, less, user] = ["authtoken.secret", "controllertoken.secret", "usertoken.secret"].map(f => readFileSync(join(nodeDir, f), "utf8").trim());
     const nonce = randomBytes(32).toString("hex");
     const get = (path, more = `X-Vein-Nonce: ${nonce}\r\n`, host = "127.0.0.1") => raw(nodePort, `GET ${path} HTTP/1.1\r\nHost: ${host}\r\n${more}\r\n`).then(parse);
     const r = await get("/proof");
-    assert.deepEqual(r.json, { port: nodePort, proofs: [proof(less, nodePort, nonce), proof(full, nodePort, nonce)] });
-    assert(!JSON.stringify([r.headers, r.text]).includes(full) && !JSON.stringify([r.headers, r.text]).includes(less));
+    assert.deepEqual(r.json, { port: nodePort, proofs: [proof(less, nodePort, nonce), proof(full, nodePort, nonce), proof(user, nodePort, nonce)] });
+    assert([full, less, user].every(t => !JSON.stringify([r.headers, r.text]).includes(t)));
     for (const bad of ["", "X-Vein-Nonce: \r\n", "X-Vein-Nonce: abc\r\n", `X-Vein-Nonce: ${nonce}0\r\n`, `X-Vein-Nonce: ${nonce.slice(1)} \r\n`]) assert.equal((await get("/proof", bad)).status, 400, bad);
     assert.equal((await get("/proof", undefined, "evil.example")).status, 403);
     assert.equal((await get("/proof", `Origin: http://evil.example\r\nX-Vein-Nonce: ${nonce}\r\n`)).status, 403);

@@ -84,7 +84,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.type("IPv4 range", "10.77.2.0/24");
     await t.key(...ENTER);
     await t.sees("The range overlaps with that of “office”.");
-    await t.sees("Tell it how to find this controller.");
+    await t.sees("Give it this invite.");
     const n = state.networks.at(-1);
     assert.deepEqual([n.name, n.description, n.subnet, n.private], ["workshop", "Saws and printers", "10.77.2.0/24", true]);
     await t.click("All networks");
@@ -220,15 +220,18 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
   await test("console: how to add a machine, for each system", async () => {
     const id = office().id, artery = state.arteries[0];
     await t.click("Add a machine");
-    await t.sees(`sudo vein graft ${artery.id} ${artery.seeds[0]}`);
-    await t.sees(`sudo vein join ${id}`);
+    const invite = `vein1/${id}/${artery.id}/${artery.seeds[0]}/`;
+    await t.sees(invite);
+    await t.lacks("sudo vein join");
+    await t.click("Without the icon, on a server");
+    await t.sees(`sudo vein join ${invite}`);
     await t.eval("navigator.clipboard.writeText = async text => { window.copied = text; }");
-    await t.eval(`document.getElementById("copy-graft-${artery.id}").click()`);
-    assert.equal(await t.eval("window.copied"), `sudo vein graft ${artery.id} ${artery.seeds[0]}`);
+    await t.eval(`document.getElementById("copy-invite").click()`);
+    assert.equal(await t.eval("window.copied"), invite);
     // Over plain HTTP from another machine there is no clipboard for scripts.
     await t.eval("Object.defineProperty(navigator, 'clipboard', { value: undefined }); document.execCommand = what => { window.copied = what + ' ' + document.activeElement.value; return true; }");
     await t.eval("document.getElementById('copy-join').click()");
-    assert.equal(await t.eval("window.copied"), `copy sudo vein join ${id}`);
+    assert.equal(await t.eval("window.copied"), `copy sudo vein join ${invite}`);
     assert.equal(await t.eval("document.querySelectorAll('body > textarea').length"), 0);
     await t.click("Windows");
     await t.sees("install.ps1");
@@ -246,12 +249,16 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     assert.equal(office().members.find(m => m.address === early).name, "new server");
     // The steps are pasted into a shell as root.
     const good = state.arteries;
-    state.arteries = [{ id: good[0].id, seeds: ["$(reboot)@192.0.2.1:1", `${state.key}@192.0.2.1:9797;reboot`] }, { id: "x; reboot", seeds: good[0].seeds }];
-    await t.go("about:blank");
-    await t.go(`${mock.url}/console/#hosted/${id}`);
-    await t.click("Add a machine");
-    await t.sees("This controller is on no artery");
-    assert(!(await t.text()).includes("reboot"));
+    for (const arteries of [[{ id: good[0].id, seeds: ["$(reboot)@192.0.2.1:1"] }], [{ id: good[0].id, seeds: [`${state.key}@192.0.2.1:9797;reboot`] }], [{ id: "x; reboot", seeds: good[0].seeds }], []]) {
+      state.arteries = arteries;
+      await t.go("about:blank");
+      await t.go(`${mock.url}/console/#hosted/${id}`);
+      await t.click("Add a machine");
+      await t.sees("There is no invite yet");
+      assert(!(await t.text()).includes("reboot"));
+    }
+    await t.click("How to get a heart");
+    await t.sees("VEIN_HEART=PUBLIC-ADDRESS:9797");
     await look(t, "console-no-artery");
     state.arteries = good;
   });

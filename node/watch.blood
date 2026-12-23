@@ -1,0 +1,139 @@
+/// `vein watch`: how this machine is doing, in one line of JSON, and one more whenever that changes. The apps in the tray draw what it
+/// says and nothing else, so the words for people are here once and not in each of them.
+///
+/// It says something at least every [[WATCH_QUIET]], so it ends soon after its reader does, and a reader that hears nothing for longer
+/// knows that something is wrong.
+namespace veind
+
+/// How often it asks the node, and the longest it is quiet.
+priv const WATCH_EVERY: u64 = 2 * vein.SECOND
+priv const WATCH_QUIET: u64 = 15 * vein.SECOND
+
+/// One line of `vein watch`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WatchView {
+    /// `on`, `new` when nobody has set it up, `offline` when no heart answers, `off` when there is no node, or `denied` when this
+    /// user may not ask it.
+    pub state: str
+    /// That in a few words, and what to do about it or empty.
+    pub line: str
+    pub help: str = ""
+    pub version: str = ""
+    /// Of this machine, for whoever has to let it in.
+    pub address: str = ""
+    /// Members reached directly, and through a heart.
+    pub direct: u64 = 0
+    pub relayed: u64 = 0
+    pub problems: Vec<str> = []
+    pub networks: Vec<WatchNetwork> = []
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WatchNetwork {
+    pub id: str
+    /// Its name, or its ID while that is not known.
+    pub name: str
+    /// `ok`, `wait` or `bad`.
+    pub state: str
+    pub line: str
+    pub help: str
+    /// Without prefixes. The IPv4 address comes first.
+    pub addresses: Vec<str>
+    pub device: str
+    pub allow_managed: bool
+    pub allow_global: bool
+    pub allow_default: bool
+    @std.Json(rename: "allowDNS")
+    pub allow_dns: bool
+}
+
+/// Writes lines until whoever reads them goes away.
+pub fn run_watch(dir: str) needs { Native } fails { std.sys.IoError } {
+    let last: str = ""
+    let at: u64 = 0
+    while true {
+        let line = std.json.encode(look_at(dir))
+        let now = std.sys.Clock.now()
+        if line != last || now >= at + WATCH_QUIET {
+            std.sys.Stdio.write_out("$line\n")?
+            last = move line
+            at = now
+        }
+        std.sys.Clock.sleep(std.time.nanos(WATCH_EVERY))
+    }
+}
+
+/// How the node in `dir` is doing now.
+priv fn look_at(dir: str) -> WatchView needs { Native } {
+    try {
+        let status = std.json.decode<StatusView>(watch_ask(dir, "/status")?)?
+        watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
+    } catch {
+        AskError { message, why } => match why {
+            .Denied => WatchView { state: "denied", line: "You may not use Vein yet", help: "An administrator of this machine can allow it. In a terminal: ${admin_command("vein app allow ${own_name()}")}" }
+            .Off => WatchView { state: "off", line: "Vein is not running", help: "It starts with the machine. In a terminal: ${admin_command("vein service start")}" }
+            .Other => WatchView { state: "off", line: "Vein does not answer", help: sentence_of(message) }
+        }
+        std.json.Bad { .. } => WatchView { state: "off", line: "Vein gives an answer that makes no sense", help: "Restart the machine after an update of Vein." }
+    }
+}
+
+priv fn watch_ask(dir: str, path: str) -> str needs { Native } fails { AskError } {
+    let (status, text) = ask(dir, "GET", path, "")?
+    if status != 200 { fail AskError { message: "the node answered with status $status" } }
+    text
+}
+
+priv fn own_name() -> str needs { std.sys.Env } {
+    for v in ["USER", "USERNAME"] { let name = std.sys.Env.var(v) ?? ""; if !name.is_empty() { return shown(name) } }
+    "USER"
+}
+
+/// `text` with a capital at the start and a full stop at the end.
+priv fn sentence_of(text: str) -> str {
+    if text.is_empty() { return "" }
+    let len = std.text.scalar_len(text.byte(0))
+    let first: str = text[0..len].clone()
+    "${std.text.upper(first)}${text[len..]}${if text.ends_with(".") || text.ends_with("?") { "" } else { "." }}"
+}
+
+/// What to show for a node with this status and these networks.
+priv fn watch_view(s: StatusView, networks: Vec<NetworkView>) -> WatchView {
+    let fresh = s.hearts == 0 && !s.is_heart && networks.is_empty()
+    let v = WatchView {
+        state: if fresh { "new" } else if s.online { "on" } else { "offline" }, line: "", version: s.version.clone(), address: s.address.clone(),
+        direct: s.direct, relayed: s.relayed, networks: [watch_network(n, s) for n in networks],
+        // What to do about having no heart is said below, in other words.
+        problems: if s.hearts == 0 { s.problems.filter({ p => !p.starts_with(NO_HEART) }) } else { s.problems.clone() },
+    }
+    match v.state {
+        "new" => { v.line = "Not on a network yet"; v.help = "Paste an invite to join one. Whoever runs the network gives it to you." }
+        "on" => v.line = "Connected"
+        _ => {
+            v.line = "Not connected"
+            v.help = if s.hearts == 0 { "This machine does not know how to find others. Join with an invite, which says that too." } else { "" }
+        }
+    }
+    v
+}
+
+priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
+    let (state, line, help): (str, str, str) = match n.status {
+        "OK" => if n.port_error.is_empty() { ("ok", "Connected", "") } else { ("wait", "Connected, with a problem", sentence_of(n.port_error)) }
+        "AUTHORIZATION_PENDING" => ("wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is ${s.address}.")
+        "ACCESS_DENIED" => ("bad", "Refused", "The network does not take this machine. Ask whoever runs it.")
+        "REQUESTING_CONFIGURATION" => ("wait", "Looking for the network", if s.online { "The controller of the network has not answered yet. It may be off, or the network may be gone." } else { "" })
+        "PORT_STARTING" => ("wait", "Connecting", "")
+        "PORT_ERROR" => ("bad", "No interface", sentence_of(n.port_error))
+        _ => ("wait", shown(n.status), "")
+    }
+    let addresses: Vec<str> = []
+    for a in n.assigned_addresses { addresses.push(a[0..a.find("/") ?? a.len()].clone()) }
+    let seen = (try check_label(n.name)).is_ok()
+    WatchNetwork {
+        id: n.id.clone(), name: if seen { n.name.clone() } else { n.id.clone() }, state, line, help, addresses, device: n.port_device_name.clone(),
+        allow_managed: n.allow_managed, allow_global: n.allow_global, allow_default: n.allow_default, allow_dns: n.allow_dns,
+    }
+}

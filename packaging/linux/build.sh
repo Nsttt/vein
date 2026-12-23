@@ -34,7 +34,7 @@ mkdir -p "$out"
 # install`.
 unit() { # FILE CONSTANT NAME LINE
   sed -n "/^priv const $2: /,/^\"\"\"\$/p" "$1" | sed '1,2{/^priv const/d;}; $d' |
-    sed 's|@EXE@|/usr/bin/vein|; s|@DIR@|/var/lib/vein|; s|@NODE@|/var/lib/vein|; s|@STATE@|StateDirectory=vein\nStateDirectoryMode=0700|' >"$work/$3"
+    sed 's|@EXE@|/usr/bin/vein|; s|@DIR@|/var/lib/vein|; s|@NODE@|/var/lib/vein|; s|@STATE@|StateDirectory=vein\nStateDirectoryMode=0700\nReadWritePaths="-/var/lib/vein-app"|' >"$work/$3"
   grep -qxF "$4" "$work/$3" && ! grep -q '@' <(grep -v SystemCallFilter "$work/$3") ||
     { echo "$1 no longer has the unit where this script looks" >&2; exit 1; }
 }

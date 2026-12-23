@@ -1,0 +1,49 @@
+namespace veind
+
+priv fn a_status(online: bool, hearts: u64) -> StatusView {
+    StatusView {
+        address: "0123456789abcdef", public_identity: "k", version: "1", online, is_heart: false, hearts, hearts_online: 0, direct: 2, relayed: 1, networks: 0, refused: 0, port: 1, clock: 0,
+        problems: if hearts == 0 { ["$NO_HEART, and so on", "another"] } else { ["another"] },
+    }
+}
+
+priv fn a_network(status: str, name: str, problem: str) -> NetworkView {
+    NetworkView {
+        id: "0123456789abcdefgh00", nwid: "0123456789abcdefgh00", name: name.clone(), mac: "", status: status.clone(), mtu: 1320, bridge: false, broadcast_enabled: true, netconf_revision: 1, port_device_name: "vein0",
+        port_error: problem.clone(), allow_managed: true, allow_global: false, allow_default: true, allow_dns: false, assigned_addresses: ["10.77.0.2/24", "fd00::1/48"], routes: [], dns: DnsView {}, members: 2, dropped: 0,
+    }
+}
+
+test "watch says how the machine is, in words for people" {
+    let fresh = watch_view(a_status(false, 0), [])
+    assert fresh.state == "new" && fresh.help.contains("invite") && fresh.problems == ["another"]
+    let lost = watch_view(a_status(false, 0), [a_network("REQUESTING_CONFIGURATION", "", "")])
+    assert lost.state == "offline" && lost.help.contains("invite") && lost.networks[0].name == lost.networks[0].id && lost.networks[0].help.is_empty()
+    let off = watch_view(a_status(false, 2), [])
+    assert off.state == "offline" && off.line == "Not connected"
+    let on = watch_view(a_status(true, 2), [a_network("OK", "home", "")])
+    assert on.state == "on" && on.direct == 2 && on.relayed == 1
+    let n = on.networks[0].clone()
+    assert n.name == "home" && n.state == "ok" && n.addresses == ["10.77.0.2", "fd00::1"] && n.allow_managed && n.allow_default && !n.allow_global && !n.allow_dns
+}
+
+test "watch knows every state a network can have" {
+    let s = a_status(true, 1)
+    for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "does not take"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
+        ("PORT_ERROR", "it was deleted", "bad", "It was deleted."), ("NEW_THING", "", "wait", "")] {
+        let v = watch_network(a_network(c.0, "home", c.1), s)
+        assert v.state == c.2 && v.help.contains(c.3) && !v.line.is_empty()
+    }
+    // A name that nobody can see is no name.
+    assert watch_network(a_network("OK", "\u{200b}", ""), s).name == "0123456789abcdefgh00"
+    assert sentence_of("") == "" && sentence_of("étage") == "Étage." && sentence_of("why?") == "Why?"
+}
+
+test "watch says it when there is no node" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let v = look_at(std.path.join(t.path(), "nothing"))
+        assert v.state == "off" && v.line == "Vein is not running"
+    }
+}

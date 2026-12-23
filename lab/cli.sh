@@ -59,8 +59,8 @@ expect "no node" 1 "no node is running" solo status
 expect "nor a page without one" 1 "no node is running" solo ui link
 expect "unknown command" 2 'unknown command "frob"' solo frob
 expect "unknown option" 2 "unknown option --frob" solo status --frob
-expect "missing argument" 2 "usage: vein join NETWORK" solo join
-expect "extra argument" 2 "usage: vein join NETWORK" solo join a b
+expect "missing argument" 2 "usage: vein join INVITE|NETWORK" solo join
+expect "extra argument" 2 "usage: vein join INVITE|NETWORK" solo join a b
 expect "option without a value" 2 "--port needs a value" solo up --port
 expect "bad port" 2 '"70000" is not a port' solo up --port 70000
 expect "bad heart" 2 "is not KEY@HOST:PORT" solo up --heart nobody@example:1
@@ -227,6 +227,24 @@ check "without permission it says what to do" wait_for 10 grep -q 'no vein0: .*r
 check "and networks shows it" sh -c "ip netns exec $(ns solo) '$VEIN' --dir /tmp/$LAB-user networks | grep 'no interface'"
 sleep 6; check "it says it once" same "$(grep -c 'no vein0' "$STATE/nobody.log")" 1
 check "another user has no way in" sh -c "ip netns exec $(ns ctl) setpriv --reuid 65534 --regid 65534 --clear-groups /tmp/$LAB-bin --dir '$STATE/ctl' status 2>&1 | grep 'no permission'"
+
+echo "--- A user who is allowed to use the app"
+as_user() { ip netns exec "$(ns ctl)" setpriv --reuid 65534 --regid 65534 --clear-groups "/tmp/$LAB-bin" --dir "$STATE/ctl" "$@" 2>&1; }
+ctl_app=$STATE/ctl-app
+# Others may go through, as through /var/lib, and see nothing.
+chmod 711 "$STATE"
+expect "nobody is, at first" 0 "nobody but administrators" ctl app list
+expect "one who is not there" 1 'there is no user "frob"' ctl app allow frob
+expect "allow one" 0 "nobody can use the Vein app" ctl app allow nobody
+check "who may read the token, and nobody else" same "$(stat -c '%u %a' "$ctl_app/65534.json") $(mode "$ctl_app") $(mode "$ctl_app/port")" "65534 400 755 644"
+check "another user cannot" no setpriv --reuid 1234 --regid 1234 --clear-groups cat "$ctl_app/65534.json"
+check "it says how the machine is" says ONLINE as_user status
+check "and watch does, for the app" says '"state":"on"' sh -c "timeout 2 ip netns exec $(ns ctl) setpriv --reuid 65534 --regid 65534 --clear-groups /tmp/$LAB-bin --dir '$STATE/ctl' watch; true"
+check "it cannot use the networks we control" says 'takes an administrator' as_user net list
+check "nor take away an artery" says 'takes an administrator' as_user sever "$(address_of ctl)"
+check "the token opens as little by curl" says '} 403' plain ctl /controller/network -H "X-Vein-Auth: $(sed 's/.*"token":"\([^"]*\)".*/\1/' "$ctl_app/65534.json")"
+expect "take it back" 0 "can no longer" ctl app forbid nobody
+check "and it is" says 'vein app allow USER' as_user status
 
 echo "--- The local API"
 check "status by curl" says '"address":"'"$(address_of ctl)"'"' api ctl GET /status

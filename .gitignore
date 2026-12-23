@@ -3,3 +3,4 @@
 /out/
 *.wasm
 __pycache__/
+.claude/worktrees/

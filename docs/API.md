@@ -21,15 +21,31 @@ The node listens on `http://127.0.0.1:PORT`, where PORT is 9797 or what the file
 state directory is `/var/lib/vein` on Linux, `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on
 Windows.
 
-Send a token with every request, as `X-Vein-Auth: TOKEN` or `Authorization: Bearer TOKEN`. There are two, both in the state
+Send a token with every request, as `X-Vein-Auth: TOKEN` or `Authorization: Bearer TOKEN`. There are three, all in the state
 directory:
 
 | file | what it may do |
 |---|---|
 | `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls |
-| `authtoken.secret` | everything, also joining networks, which can change the routes of the machine |
+| `usertoken.secret` | `/status`, `/network`, and `/artery` except DELETE: joining and leaving networks. On this machine only |
+| `authtoken.secret` | everything |
 
-Give a UI the first one unless it needs more. `access` in `/status` is `controller` or `full`.
+Give a UI the first one unless it needs more. `access` in `/status` is `controller`, `user` or `full`.
+
+### The token of users
+
+Only administrators can read the state directory. `sudo vein app allow USER` puts a copy of `usertoken.secret` where that user can
+read it, for the app in the tray and for `vein` without `sudo`. The installers do that for whoever installs Vein.
+
+Each person has to be allowed by name, also on a machine that many use. A network can change the routes of the machine, and with
+`allowDefault` it gets the traffic of everybody who uses the machine. So whoever is allowed can do that to the others, and so can
+any program that runs as that person. `sudo vein app forbid USER` takes it back. It makes a new token at once, so an old copy is
+worth nothing. `sudo vein app list` says who is allowed.
+
+The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
+Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
+nobody else can read. A program of your own can use it too, but it has to ask for a [proof](#who-gets-your-token) first, or it can run
+`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes.
 
 ```sh
 curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://127.0.0.1:9797/controller/network
@@ -60,11 +76,11 @@ When the node is off, any program on its machine can take its port, and gets the
 proof first: `GET /proof` with `X-Vein-Nonce: N`, where N is 64 random hex digits, new each time. It needs no token.
 
 ```json
-{ "port": 9797, "proofs": ["...", "..."] }
+{ "port": 9797, "proofs": ["...", "...", "..."] }
 ```
 
 It is the node if the port is the one you asked and one of the proofs is HMAC-SHA256 over `vein api v1 PORT N`, in hex, with
-your token as the key. The console does this. A node from before `/proof` answers 401.
+your token as the key. The console and `vein` do this. A node from before `/proof` answers 401.
 
 ## Requests and answers
 
@@ -139,6 +155,7 @@ DELETE answers `{"result": true}`.
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off, whatever `servers` says, and so does `null` |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
+| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `changes` | number | | rises with every change that is saved, also with those members do not see: a description, `private`, and who is expected, waiting or ignored. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
@@ -194,11 +211,16 @@ private network it can then ask again, and in one that is open it comes straight
 
 A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.
 
-## With the full token
+### An invite
+
+`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. It is no secret and
+no permission: a private network still has to let the machine in. Take it as it is, since later versions may look different.
+
+## With the token of a user, or the full one
 
 | | |
 |---|---|
 | GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
-| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
+| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}`. DELETE takes the full token |
 
 [PARITY.md](PARITY.md) has these in detail.

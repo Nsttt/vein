@@ -4,6 +4,7 @@ A page in plain JavaScript that lists the networks of a controller and lets mach
 change it. [CONSOLE.md](../../docs/CONSOLE.md#your-own-page) has the rules for such a page and [API.md](../../docs/API.md)
 has every call.
 
-To use it, name this directory in `console.conf` and restart the console: `{ "ui": "/path/to/examples/ui" }`.
+To use it in [the container](../../docs/CONSOLE.md), copy this directory beside `compose.yaml`, say `VEIN_UI=./ui` in the file `.env` there,
+and run `docker compose up -d`. Your page is then at `http://localhost:9798`, and ours stays at `/console/`.
 
 To work on it without a node, with made-up data: `node tools/mock_console.mjs --ui examples/ui`.

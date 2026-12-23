@@ -27,6 +27,7 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
         let parts = path.split("/")
         let _ = try parts.remove(0)
         if access is .Controller && !controller_may(parts[0]) { fail Refusal { status: 403, message: "the token from controllertoken.secret is not for this: it takes the one from authtoken.secret" } }
+        if access is .User && !user_may(method, parts[0]) { fail Refusal { status: 403, message: "this takes an administrator of this machine: with the token of a user one can join networks, leave them and say what they may do here" } }
         Reply { status: 200, body: route(method, parts, body, access, mut d, mut n, now, mut out)? }
     } catch {
         Refusal { status, message } => error_reply(Refusal { status, message })
@@ -39,13 +40,19 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
 /// What the controller token opens. Everything that is new stays closed to it until it is listed here.
 priv fn controller_may(first: str) -> bool { first == "status" || first == "peer" || first == "controller" }
 
+/// What the token of a user opens: the networks this machine is on, and a new artery, since an invite may need one. Taking an
+/// artery away stays with administrators, because networks of others can depend on it, and those that this node controls.
+priv fn user_may(method: str, first: str) -> bool { first == "status" || first == "network" || (first == "artery" && method != "DELETE") }
+
+priv fn access_word(a: Access) -> str { match a { .Full => "full", .Controller => "controller", .User => "user" } }
+
 priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
     let get = method == "GET"
     let post = method == "POST"
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     match parts[0] {
-        "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(StatusView { access: if access is .Full { "full" } else { "controller" }, ..status_view(n, d, now) }) }
+        "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(StatusView { access: access_word(access), ..status_view(n, d, now) }) }
         "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, d, now)) }
         "peer" if parts.len() == 2 => {
             if !get { fail move wrong }
@@ -105,12 +112,15 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     }
 }
 
+/// How the first of [[problems]] starts.
+pub const NO_HEART: str = "This node knows no heart"
+
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
 priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
     let list = d.problems.clone()
     let has_hearts = d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty()
     if !n.is_heart() && !has_hearts {
-        list.push("This node knows no heart, so it cannot find other machines. Graft an artery, or put a line in the file hearts and restart.")
+        list.push("$NO_HEART, so it cannot find other machines. Join with an invite, graft an artery, or put a line in the file hearts and restart.")
     } else if !n.is_heart() && online == 0 {
         list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
     }
@@ -332,7 +342,7 @@ priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
     ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries }
 }
 
-priv fn hosted_view(h: vein.Hosted) -> HostedView {
+priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), dns: dns_view(h.dns),
@@ -340,6 +350,7 @@ priv fn hosted_view(h: vein.Hosted) -> HostedView {
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
+        invite: invite_text(h.id, way),
     }
 }
 
@@ -387,10 +398,13 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     let post = method == "POST"
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     if parts.len() == 2 {
-        if get { return std.json.encode([hosted_view(h) for h in n.hosted]) }
+        if get {
+            let way = invite_way(n, now)
+            return std.json.encode([hosted_view(h, way) for h in n.hosted])
+        }
         if !post { fail move wrong }
         let h = create_network(read_host_body(body)?, d, mut n, now)?
-        return std.json.encode(hosted_view(n.hosted[h]))
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
     }
     let id = parse_network(parts[2])?
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
@@ -405,7 +419,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
             d.unsaved.retain({ u => u != id })
             return done()
         }
-        return std.json.encode(hosted_view(n.hosted[h]))
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
     }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {

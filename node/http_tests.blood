@@ -157,6 +157,17 @@ test "each token opens what it is for, and an empty one opens nothing" {
     }
 }
 
+test "the token of users is good on this machine only" {
+    let tokens = Tokens { full: "right", controller: "less", user: "least" }
+    let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some("least"), head_len: 0, body_len: 0 }
+    assert admit(h, tokens, 1)? == .User && (try admit_remote(h, tokens)) is .Err(r) && r.status == 401
+    h.token = .Some("less")
+    assert admit(h, tokens, 1)? == .Controller && admit_remote(h, tokens)? == .Controller
+    // Nobody has one before the node has read it.
+    h.token = .Some("")
+    assert (try admit(h, Tokens { full: "right", controller: "less", user: "" }, 1)).is_err()
+}
+
 test "other machines may use any name, and no web page may ask there" {
     let tokens = Tokens { full: "right", controller: "less" }
     let h = RequestHead { method: "GET", path: "/status", host: .Some("vein.lan:9798"), origin: .None, token: .Some("less"), head_len: 0, body_len: 0 }

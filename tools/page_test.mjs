@@ -238,15 +238,15 @@ async function nodeTests(b) {
     await a.sees("No arteries");
     await look(a, "arteries-empty");
     // The artery is made on the command line, with the steps that the page gives, word for word.
-    await a.click("How to make an artery");
+    await a.click("How to get a heart");
     await a.sees("Sign it.");
     await look(a, "arteries-how");
     const steps = await a.eval("[...document.querySelectorAll('.steps pre, .steps .command code')].map(e => e.textContent)");
-    assert.equal(steps.length, 5);
-    const own = steps.slice(0, 4).join("\n").replaceAll("sudo vein", '"$VEIN" --dir "$DIR"').replaceAll("sudo ", "").replaceAll("/var/lib/vein/", '"$DIR"/').replace(/PUBLIC-ADDRESS:\d+/, `127.0.0.1:${port("ctl")}`).replace(/ID$/, address);
+    assert.equal(steps.length, 7);
+    const own = steps.slice(2, 6).join("\n").replaceAll("sudo vein", '"$VEIN" --dir "$DIR"').replaceAll("sudo ", "").replaceAll("/var/lib/vein/", '"$DIR"/').replace(/PUBLIC-ADDRESS:\d+/, `127.0.0.1:${port("ctl")}`).replace(/ID$/, address);
     const said = execFileSync("/bin/sh", ["-ec", own], { cwd: work, encoding: "utf8", env: { ...process.env, VEIN, DIR: join(work, "ctl") } });
     assert(said.includes(`vein graft ${address} ${at}`), "signing prints what the last step asks for");
-    assert.match(steps[4], /^sudo vein graft ID KEY@PUBLIC-ADDRESS:\d+$/);
+    assert.match(steps[6], /vein graft ID KEY@PUBLIC-ADDRESS:\d+$/);
     await a.type("Artery ID", "short");
     await a.click("Graft");
     await a.sees("The ID of an artery has 16 characters. This has 5.");

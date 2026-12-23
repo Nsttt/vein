@@ -18,7 +18,7 @@ pub struct RequestHead {
     /// X-Vein-Auth.
     pub token: Option<str>
     pub authorization: Option<str> = .None
-    /// What our page or the console asks us to prove that we know the token with.
+    /// What a program asks us to prove that we know its token with.
     pub nonce: Option<str> = .None
     /// Only the console looks at these.
     pub cookie: Option<str> = .None
@@ -165,6 +165,8 @@ pub fn admit_local(h: RequestHead, port: u16) fails { Refusal } {
 pub enum Access {
     /// The networks this node controls, and what it says about itself and its peers.
     Controller
+    /// The networks this machine is on, for a person who uses it: see app_users.blood.
+    User
     /// Everything.
     Full
 }
@@ -173,6 +175,7 @@ pub enum Access {
 pub struct Tokens {
     pub full: str
     pub controller: str
+    pub user: str = ""
 }
 
 /// Decides who may ask the node anything: whoever [[admit_local]] lets in and can read a token.
@@ -185,7 +188,8 @@ pub fn admit(h: RequestHead, tokens: Tokens, port: u16) -> Access fails { Refusa
 /// here, but no web page may ask, not even with a token.
 pub fn admit_remote(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
     admit_far(h)?
-    access_of(h, tokens)?
+    // That one is for the person at this machine, and for nobody at another.
+    access_of(h, Tokens { user: "", full: tokens.full.clone(), controller: tokens.controller.clone() })?
 }
 
 priv fn admit_far(h: RequestHead) fails { Refusal } {
@@ -203,9 +207,11 @@ priv fn access_of(h: RequestHead, tokens: Tokens) -> Access fails { Refusal } {
     let said = shown_token(h)? ?? ""
     let full = !tokens.full.is_empty() && std.crypto.ct_eq(said, tokens.full)
     let controller = !tokens.controller.is_empty() && std.crypto.ct_eq(said, tokens.controller)
+    let user = !tokens.user.is_empty() && std.crypto.ct_eq(said, tokens.user)
     if full { return .Full }
     if controller { return .Controller }
-    fail refusal(401, "send the token from authtoken.secret or controllertoken.secret in the X-Vein-Auth header, or as Authorization: Bearer")
+    if user { return .User }
+    fail refusal(401, "send a token, such as that from authtoken.secret or controllertoken.secret, in the X-Vein-Auth header, or as Authorization: Bearer")
 }
 
 /// The token a request has in either of the two headers. Two that differ are refused, since a proxy in between may have

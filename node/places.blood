@@ -24,7 +24,7 @@ pub struct Chair {
 }
 
 /// Whether it has a token but is not the owner of this machine.
-priv fn is_guest(s: Chair) -> bool { s.trusted && (s.remote || s.access is .Controller) }
+priv fn is_guest(s: Chair) -> bool { s.trusted && (s.remote || !(s.access is .Full)) }
 
 /// The client that has kept us waiting longest, among the guests or among those without a token.
 priv fn longest(chairs: Vec<Chair>, guests: bool) -> Option<u64> {

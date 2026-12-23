@@ -82,8 +82,9 @@ function networkView(state, n) {
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
+    invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.invite; delete v.description; delete v.creationTime; }
   return v;
 }
 

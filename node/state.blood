@@ -6,6 +6,7 @@
 ///     DIR/hosted/ID.json    a network this node controls
 ///     DIR/authtoken.secret  what a program has to send to use the local API
 ///     DIR/controllertoken.secret  the same, for the networks this node controls and nothing else
+///     DIR/usertoken.secret  the same, for joining and leaving networks: app_users.blood says who gets it
 ///     DIR/port              the port of the running node, locked while it listens
 ///     DIR/lock              locked while a node runs
 ///

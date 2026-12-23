@@ -1,0 +1,40 @@
+namespace veind
+
+priv const NET: str = "0123456789abcdefgh00"
+priv const ARTERY: str = "zyxwvtsrqpnmkjhg"
+
+priv fn seed_at(place: str) -> str { "${identity(3).public.text()}@$place" }
+
+test "an invite is read back as it was written" {
+    for place in ["203.0.113.7:9797", "[2001:db8::7]:1", "heart.example.com:65535"] {
+        let i = Invite { net: parse_network(NET)?, artery: parse_address(ARTERY)?, seed: seed_at(place) }
+        let text = i.text()
+        assert text == "vein1/$NET/$ARTERY/${seed_at(place)}/" && is_invite(text)
+        let back = read_invite(text)?
+        assert back.net == i.net && back.artery == i.artery && back.seed == i.seed
+    }
+    assert !is_invite(NET) && !is_invite("home")
+}
+
+test "an invite survives what mail programs and chats do to it" {
+    let text = "vein1/$NET/$ARTERY/${seed_at("203.0.113.7:9797")}/"
+    for odd in [" $text\r\n", "\"$text\"", "`$text`", "<$text>", "${text[0..40]}\r\n  ${text[40..]}", std.text.upper(text)] {
+        assert is_invite(odd) && read_invite(odd)?.text() == text
+    }
+}
+
+test "what is no invite says why" {
+    let text = "vein1/$NET/$ARTERY/${seed_at("203.0.113.7:9797")}/"
+    let cases: Vec<(str, str)> = [
+        ("", "this is not an invite"), ("hello", "this is not an invite"), ("https://example.com/x/y/", "this is not an invite"), (text.replace("vein1", "vein2"), "another version"),
+        // Cut off anywhere, also inside of the port.
+        (text[0..text.len() - 1].clone(), "a part of this invite is missing"), (text[0..text.len() - 2].clone(), "a part of this invite is missing"), (text[0..60].clone(), "a part of this invite is missing"),
+        ("${text}x", "a part of this invite is missing"), ("$text/", "a part of this invite is missing"), (text.replace(NET, ARTERY), "not a network id"), (text.replace("/$ARTERY/", "/$NET/"), "not a node address"),
+        (text.replace(identity(3).public.text(), "nobody"), "not KEY@HOST:PORT"), ("vein1/$NET/$ARTERY/$ARTERY/", "where to find a heart"), ("vein1/$NET/$ARTERY//", "where to find a heart"),
+        (text.replace("9797", "0"), "not KEY@HOST:PORT"), ("é$text", "characters that no invite has"), (text.replace("203", "\u{202e}203"), "characters that no invite has"),
+    ]
+    for c in cases { assert (try read_invite(c.0)) is .Err(e) && e.message.contains(c.1) }
+    let long = text.clone()
+    while long.len() < 2000 { long.push(text) }
+    assert (try read_invite(long)) is .Err(e) && e.message.contains("too long")
+}

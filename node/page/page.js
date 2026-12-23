@@ -234,7 +234,7 @@ async function refresh() {
         const now = await ask("GET", `/controller/network/${id}/member`);
         list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
       }
-      if (s.apiVersion >= 1 && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
+      if (s.apiVersion >= 1 && !("invite" in net) && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
     }
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
@@ -856,28 +856,36 @@ if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
 
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
 const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
-const command = (id, text) => h("div", { class: "command" }, h("code", {}, text), copy(text, "command", id));
+const isInvite = t => /^vein1\/[0-9a-z]{20}\/[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}\/$/.test(t);
+const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
 
+/** Why there is no invite, and how to change that. */
+const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller is on no artery. "),
+  "A new machine has to know a heart that the controller knows too. Without one the two never find each other."), arterySteps());
+
+/** For a node from before invites. */
 function graftStep(sudo) {
   if (ways === null) return h("p", {}, modern() ? "Asking the node how…" : "The node is too old to say how. Graft the new machine to the same artery as this controller.");
   const good = ways.filter(w => ADDRESS.test(w.id)).map(w => ({ id: w.id, seed: w.seeds.find(isSeed) })).filter(w => w.seed);
-  if (!good.length) return h("div", { class: "notice" }, h("p", {}, h("strong", {}, "This controller is on no artery, so there is nothing to give the new machine here. "),
-    "It has to know a heart that the controller knows too. Without one the two never find each other."), arterySteps());
+  if (!good.length) return noInvite();
   return good.map((w, i) => h("div", { key: w.id, class: "stack" }, i > 0 && h("p", { class: "soft" }, "Or this one. One of them is enough."), command(`copy-graft-${w.id}`, `${sudo}vein graft ${w.id} ${w.seed}`)));
 }
 
-/** How to make an artery. It is done on the command line, because its key belongs into a safe place and not into a browser. */
+/** How to get an artery. Its key belongs into a safe place and not into a browser, so this page cannot make one. */
 function arterySteps() {
   const step = (text, line, hint, id) => h("li", {}, h("p", {}, text), id ? command(id, line) : h("pre", { tabindex: "0", "aria-label": "Command" }, line), hint && h("p", { class: "hint" }, hint));
-  return h("details", { key: "artery", class: "how", open: open.has("artery"), ontoggle: e => { if (e.target.open) open.add("artery"); else open.delete("artery"); } }, h("summary", {}, "How to make an artery"),
-    h("p", {}, `Do this on a Linux server that has a public address and runs Vein. Its port has to be open for UDP and TCP. That is 9797, unless its vein.conf has another. ${CONSOLE ? "The controller" : "This machine"} can be that server.`),
+  return h("details", { key: "artery", class: "how", open: open.has("artery"), ontoggle: e => { if (e.target.open) open.add("artery"); else open.delete("artery"); } }, h("summary", {}, "How to get a heart"),
+    h("h3", {}, "This controller is a heart itself"),
+    h("p", {}, "If the machine it runs on has a public address, put that into the file ", h("code", {}, ".env"), " beside ", h("code", {}, "compose.yaml"), ", and start the container again. Port 9797 has to be open there for UDP and TCP."),
+    h("ol", { class: "steps" }, step("The address, as other machines reach it.", "VEIN_HEART=PUBLIC-ADDRESS:9797"), step("Start again.", "docker compose up -d", "This page goes on by itself after that.", "copy-artery-up")),
+    h("h3", {}, "A server of its own is the heart"),
+    h("p", {}, "Do this on a Linux server that has a public address and runs Vein, with the same port open. Then somebody who breaks into the heart cannot change your networks."),
     h("ol", { class: "steps" },
       step("Make the artery. Put the public address of the server here.", "sudo vein artery init PUBLIC-ADDRESS:9797", ["It writes ", h("code", {}, "artery.json"), ", the only key that can change the artery. Copy that file to a safe place and delete it here when you are done."]),
       step("Sign it. This prints the ID of the artery, and the command for all other machines.", "sudo vein artery sign artery.json", null, "copy-artery-sign"),
       step("Put the signed file where the server looks for it.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move"),
       step("Let the server use it, with the ID that you got.", "sudo vein graft ID"),
-      step(`If ${CONSOLE ? "the controller" : "this machine"} is not that server, graft it too, with the command that signing printed.`, "sudo vein graft ID KEY@PUBLIC-ADDRESS:9797", "This page goes on by itself after that.")),
-    h("p", { class: "hint" }, "If Vein runs in a container there, first open a shell in it with ", h("code", {}, "docker compose exec -w /var/lib/vein node bash"), ", and leave out sudo. Then artery.json is on the volume, until you have copied it."));
+      step("Tell this controller, with the command that signing printed.", "docker compose exec node vein graft ID KEY@PUBLIC-ADDRESS:9797", "This page goes on by itself after that.")));
 }
 
 const greeted = new Set();
@@ -892,8 +900,10 @@ function addPart(n, list) {
       h("input", { type: "radio", name: "system", id: `system-${key}`, checked: key === system, onchange: () => { system = key; liking.set("system", key); draw(); } }), h("label", { for: `system-${key}` }, x.name)))),
     h("ol", { class: "steps" },
       h("li", {}, h("p", {}, "Install Vein on it, if it is not there yet."), command("copy-install", s.install), h("p", { class: "hint" }, s.hint)),
-      h("li", {}, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)),
-      h("li", {}, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`)),
+      "invite" in n ? h("li", {}, isInvite(n.invite) ? [h("p", {}, "Give it this invite. On that machine, click the Vein icon, then ", h("strong", {}, "Join a network"), ", and paste it."), command("copy-invite", n.invite, "invite"),
+        h("p", { class: "hint" }, "It is the same for every machine, and no secret."), h("details", { key: "terminal", class: "how", open: open.has("terminal"), ontoggle: e => { if (e.target.open) open.add("terminal"); else open.delete("terminal"); } },
+          h("summary", {}, "Without the icon, on a server"), command("copy-join", `${s.sudo}vein join ${n.invite}`))] : noInvite())
+        : [h("li", { key: "graft" }, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)), h("li", { key: "join" }, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`))],
       h("li", {}, h("p", {}, !n.private ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
     mayChange() && modern() && n.private && form(early, () => run(early, async () => {
       const at = tidy(typed(who)), called = typed(name).trim();
@@ -902,7 +912,7 @@ function addPart(n, list) {
       return ask("POST", memberPath(n.id, at), { authorized: true, ...called && { name: called } });
     }, x => `${x.name ? clean(x.name) : x.address} can join now, and gets ${x.ipAssignments[0]}.`, [who, name], who),
       h("h3", {}, "Or let it in before it asks"),
-      h("div", { class: "fields" }, field(early, who, "Address of the machine", { mono: true, hint: ["16 characters. The machine shows it with ", h("code", {}, "vein id"), "."] }), field(early, name, "Name for it", { hint: "All members see it. You can leave it empty." })),
+      h("div", { class: "fields" }, field(early, who, "Address of the machine", { mono: true, hint: ["16 characters. The menu of its icon has it, and so does ", h("code", {}, "vein id"), "."] }), field(early, name, "Name for it", { hint: "All members see it. You can leave it empty." })),
       submit(early, "Let it in", "Letting it in…", drafts.has(who))));
 }
 
