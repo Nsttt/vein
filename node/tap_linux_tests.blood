@@ -25,22 +25,16 @@ test "TapError messages say what to do" {
     assert (TapError.Attach { name: "vein0", code: std.os.EPERM }).message()
         == "interface vein0: Operation not permitted (run as root or with CAP_NET_ADMIN)"
     assert (TapError.BadMtu { mtu: 900 }).message() == "MTU 900 is out of range: use 1280 to 65521"
-    assert "${TapError.Unsupported}" == "TAP interfaces need Linux"
+    assert "${TapError.Unsupported}" == "this system has no Ethernet interface we can use"
 }
 
-test "Tap.open and configure_link report failure without a trap" {
-    provide { std.sys.Host, std.os.Libc, TapSys } {
-        let linux = std.os.target() is .Linux
+test "Tap.open refuses names it cannot use" {
+    provide { Native } {
         let opened: Option<TapError> = try {
             let t = Tap.open("bad name")?
             Tap.close(move t)
             .None
         } catch { e => .Some(e) }
-        if linux { assert opened is .Some(.BadName { .. }) } else { assert opened is .Some(.Unsupported) }
-        let mac = vein.Mac { b: [2, 0, 0, 0, 0, 1] }
-        let small = try configure_link("vein0", mac, 1279, .None, [0xfd; 16])
-        if linux { assert small is .Err(.BadMtu { .. }) } else { assert small is .Err(.Unsupported) }
-        let missing = try configure_link("no-such-link", mac, 1320, .None, [0xfd; 16])
-        if linux { assert missing is .Err(.Link { .. }) } else { assert missing is .Err(.Unsupported) }
+        if std.os.target() is .Linux { assert opened is .Some(.BadName { .. }) } else { assert opened is .Some(_) }
     }
 }

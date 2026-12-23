@@ -289,3 +289,17 @@ priv fn take_cidr(mut r: std.bytes.Reader) -> Option<Cidr> {
     let ip = take_16(mut r)?
     .Some(Cidr { ip, prefix: r.u8()? })
 }
+
+/// A route the controller asks members to add. Without `via` the target is on the network itself.
+@derive(Copy, Eq)
+pub struct IpRoute {
+    pub target: Cidr
+    pub via: Option<[u8; 16]>
+}
+
+/// Name servers for one domain of the network.
+@derive(Eq)
+pub struct Dns {
+    pub domain: str
+    pub servers: Vec<[u8; 16]>
+}
