@@ -1,5 +1,5 @@
 #!/bin/bash
-# The same two-machine test with ZeroTier in place of plexus, for comparison. Needs ZT=path/to/zerotier-one, up to 1.14:
+# The same two-machine test with ZeroTier in place of vein, for comparison. Needs ZT=path/to/zerotier-one, up to 1.14:
 # later builds leave the controller out.
 # The namespaces have no internet, so alice is a private root (a "moon") as well as the controller.
 LAB=${LAB:-zt}; . "$(dirname "$0")/lib.sh"; trap finish EXIT

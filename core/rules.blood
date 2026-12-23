@@ -1,5 +1,5 @@
 /// Flow rules: the text form, and matching a rule list against an Ethernet frame.
-namespace plexus.l2
+namespace vein.l2
 
 /// Why a rule text was refused, and on which line (from 1).
 pub struct RuleError {
@@ -24,8 +24,8 @@ priv const ICMP6: u8 = 58
 // ---- Text ----
 
 /// Reads one rule per line. Terms may come in any order, each at most once.
-pub fn parse_rules(text: str) -> Vec<plexus.Rule> fails { RuleError } {
-    let out: Vec<plexus.Rule> = []
+pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError } {
+    let out: Vec<vein.Rule> = []
     let number: u64 = 0
     for line in text.split("\n") {
         number += 1
@@ -54,8 +54,8 @@ priv fn words_of(line: str) -> Vec<str> {
 }
 
 /// A rule that matches every frame.
-priv fn blank(accept: bool) -> plexus.Rule {
-    plexus.Rule {
+priv fn blank(accept: bool) -> vein.Rule {
+    vein.Rule {
         accept,
         syn: false,
         ethertype: .None,
@@ -69,7 +69,7 @@ priv fn blank(accept: bool) -> plexus.Rule {
     }
 }
 
-priv fn parse_rule(line: u64, words: Vec<str>) -> plexus.Rule fails { RuleError } {
+priv fn parse_rule(line: u64, words: Vec<str>) -> vein.Rule fails { RuleError } {
     let r = if words[0] == "accept" {
         blank(true)
     } else if words[0] == "drop" {
@@ -143,7 +143,7 @@ priv fn parse_rule(line: u64, words: Vec<str>) -> plexus.Rule fails { RuleError 
 }
 
 /// Why `r` can never match. A drop rule that silently does nothing is worse than an error.
-priv fn contradiction(r: plexus.Rule) -> Option<str> {
+priv fn contradiction(r: vein.Rule) -> Option<str> {
     if r.syn && (r.proto is .Some(p) && p != TCP) { return .Some("syn needs tcp") }
     let from = family_of(r.from)
     let to = family_of(r.to)
@@ -164,7 +164,7 @@ priv fn contradiction(r: plexus.Rule) -> Option<str> {
 }
 
 /// 4, 6, or 0 when there is no range.
-priv fn family_of(c: Option<plexus.Cidr>) -> u8 {
+priv fn family_of(c: Option<vein.Cidr>) -> u8 {
     match c {
         .Some(range) => if is_v4(range) { 4 } else { 6 },
         .None => 0,
@@ -227,7 +227,7 @@ priv fn parse_ports(w: str) -> Option<(u16, u16)> {
 }
 
 /// An address with a prefix length, or a bare address for that one host.
-priv fn parse_cidr(w: str) -> Option<plexus.Cidr> {
+priv fn parse_cidr(w: str) -> Option<vein.Cidr> {
     let slash = w.find("/") ?? w.len()
     let ip = (try std.sys.IpAddr.parse(w[0..slash])).ok()
     let octets: [u8; 16] = [0; 16]
@@ -243,13 +243,13 @@ priv fn parse_cidr(w: str) -> Option<plexus.Cidr> {
         .Some(.V6(a)) => octets = a.octets(),
         .None => return .None,
     }
-    if slash == w.len() { return .Some(plexus.Cidr { ip: octets, prefix: 128 }) }
+    if slash == w.len() { return .Some(vein.Cidr { ip: octets, prefix: 128 }) }
     let .Some(prefix) = decimal(w[slash + 1..], 128 - base) else { return .None }
-    .Some(plexus.Cidr { ip: octets, prefix: (base + prefix).to_u8() })
+    .Some(vein.Cidr { ip: octets, prefix: (base + prefix).to_u8() })
 }
 
 /// The rule as text. Every rule `parse_rules` can return reads back as the same rule.
-pub fn rule_text(r: plexus.Rule) -> str {
+pub fn rule_text(r: vein.Rule) -> str {
     let s: str = if r.accept { "accept" } else { "drop" }
     if r.ethertype is .Some(t) {
         match t {
@@ -289,7 +289,7 @@ priv fn push_ports(mut s: str, word: str, lo: u16, hi: u16) {
     if hi != lo { s.push("-$hi") }
 }
 
-priv fn cidr_text(c: plexus.Cidr) -> str {
+priv fn cidr_text(c: vein.Cidr) -> str {
     if is_v4(c) {
         let a = std.sys.Ipv4Addr.from_bits(std.bytes.load_u32_be(c.ip, 12))
         return "${a.text()}/${c.prefix - 96}"
@@ -298,7 +298,7 @@ priv fn cidr_text(c: plexus.Cidr) -> str {
 }
 
 /// Whether a range covers IPv4 addresses. A shorter prefix such as `::/0` is an IPv6 range.
-priv fn is_v4(c: plexus.Cidr) -> bool {
+priv fn is_v4(c: vein.Cidr) -> bool {
     c.prefix >= 96 && c.prefix <= 128 && std.bytes.load_u64_be(c.ip, 0) == 0 && std.bytes.load_u32_be(c.ip, 8) == 0xffff
 }
 
@@ -467,7 +467,7 @@ priv fn same_prefix(a: u64, b: u64, bits: u64) -> bool { bits == 0 || (a ^ b) >>
 
 /// An IPv4 packet is only in IPv4 ranges and an IPv6 packet only in IPv6 ranges, so a mapped
 /// address in an IPv6 header cannot pass for an IPv4 one.
-priv fn in_range(c: plexus.Cidr, family: u8, hi: u64, lo: u64) -> bool {
+priv fn in_range(c: vein.Cidr, family: u8, hi: u64, lo: u64) -> bool {
     if family == 0 || c.prefix > 128 || is_v4(c) != (family == 4) { return false }
     let bits = c.prefix.to_u64()
     let high = std.num.min(bits, 64)
@@ -482,7 +482,7 @@ priv enum Fit {
     Unknown
 }
 
-priv fn fit(r: plexus.Rule, p: Packet) -> Fit {
+priv fn fit(r: vein.Rule, p: Packet) -> Fit {
     if r.ethertype is .Some(t) && t != p.ethertype { return .No }
     if r.from is .Some(c) && !in_range(c, p.family, p.from_hi, p.from_lo) { return .No }
     if r.to is .Some(c) && !in_range(c, p.family, p.to_hi, p.to_lo) { return .No }
@@ -519,7 +519,7 @@ priv fn fit(r: plexus.Rule, p: Packet) -> Fit {
 ///
 /// A packet that hides a field the deciding rule names is dropped: tiny and overlapping fragments
 /// exist only to get past filters (RFC 1858, RFC 7112).
-pub fn allowed(rules: Vec<plexus.Rule>, frame: [u8]) -> bool {
+pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool {
     if rules.len() == 0 { return true }
     let p = examine(frame)
     for r in rules {

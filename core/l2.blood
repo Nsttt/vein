@@ -1,6 +1,6 @@
 /// The virtual Ethernet switch of one network: where a frame goes, what it may claim to be, and
 /// the ARP and neighbour discovery answers a member never needs the wire for.
-namespace plexus.l2
+namespace vein.l2
 
 /// Why the switch dropped a frame.
 @derive(Copy, Eq, Show)
@@ -40,11 +40,11 @@ pub enum Plan {
 }
 
 /// How long a MAC behind a bridge is remembered after its last frame.
-priv const MAX_AGE: u64 = 300 * plexus.SECOND
+priv const MAX_AGE: u64 = 300 * vein.SECOND
 /// MACs learned per network, shared out evenly between its bridges.
 priv const MAX_STATIONS: u64 = 4096
 /// Storm control: 1000 broadcast or multicast frames a second, in bursts of up to 2000.
-priv const FRAME_COST: u64 = plexus.MILLI
+priv const FRAME_COST: u64 = vein.MILLI
 priv const BURST: u64 = 2000 * FRAME_COST
 
 /// Nanoseconds from `then` to `now`, or 0 if the clock went back.
@@ -106,8 +106,8 @@ priv struct Station {
 
 /// The switch of one network on one node.
 pub struct Switch {
-    priv id: plexus.NetId
-    priv me: plexus.Addr
+    priv id: vein.NetId
+    priv me: vein.Addr
     /// This node's index in the member list.
     priv index: Option<u32>
     priv peers: Vec<Peer>
@@ -123,7 +123,7 @@ pub struct Switch {
 }
 
 /// A switch that drops everything until `configure` gives it a member list.
-pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch {
+pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch {
     Switch {
         id,
         me,
@@ -141,7 +141,7 @@ pub fn Switch.new(id: plexus.NetId, me: plexus.Addr) -> Switch {
 
 /// Rebuilds the address tables from `c`. Learned MACs stay if their bridge is still a bridge and
 /// no member owns them now. Call it whenever the config changes, before passing `c` to anything else.
-pub fn Switch.configure(mut s: Switch, c: plexus.NetConfig, now: u64) {
+pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64) {
     let old_peers = std.mem.take(mut s.peers)
     let old_v6s = std.mem.take(mut s.v6s)
     let old_stations = std.mem.take(mut s.stations)
@@ -192,7 +192,7 @@ pub fn Switch.configure(mut s: Switch, c: plexus.NetConfig, now: u64) {
 /// discovery answer; otherwise it is empty.
 pub fn Switch.outbound(
     mut s: Switch,
-    c: plexus.NetConfig,
+    c: vein.NetConfig,
     frame: [u8],
     now: u64,
     mut reply: std.bytes.Bytes,
@@ -223,7 +223,7 @@ pub fn Switch.outbound(
 
 /// Checks a frame that member `from` sent. `.None` means deliver it to the TAP, and only there:
 /// no result asks for a frame from the wire to be sent on, so the mesh cannot loop.
-pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason> {
+pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason> {
     let .Some(me) = s.index else { return .Some(.NotMember) }
     if from.to_u64() >= s.peers.len() || from == me { return .Some(.NotMember) }
     if bad_size(frame, c.mtu) is .Some(why) { return .Some(why) }
@@ -249,10 +249,10 @@ pub fn Switch.inbound(mut s: Switch, c: plexus.NetConfig, from: u32, frame: [u8]
 }
 
 /// The MACs learned behind bridges, with the bridge's member index, in MAC order.
-pub fn Switch.learned(s: Switch) -> Vec<(plexus.Mac, u32)> {
-    let out: Vec<(plexus.Mac, u32)> = Vec.with_capacity(s.stations.len())
+pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)> {
+    let out: Vec<(vein.Mac, u32)> = Vec.with_capacity(s.stations.len())
     for x in s.stations {
-        let m = plexus.Mac { b: [0; 6] }
+        let m = vein.Mac { b: [0; 6] }
         for i in 0..6u64 { m.b[i] = ((x.mac >> (40 - 8 * i)) & 255).to_u8() }
         out.push((m, x.member))
     }
@@ -348,7 +348,7 @@ priv fn drop_station(mut s: Switch, i: u64) {
 
 /// Removes stations past their age, at most once a second.
 priv fn sweep(mut s: Switch, now: u64) {
-    if s.stations.len() == 0 || since(now, s.swept) < plexus.SECOND { return }
+    if s.stations.len() == 0 || since(now, s.swept) < vein.SECOND { return }
     s.swept = now
     let kept: u64 = 0
     for i in 0..s.stations.len() {

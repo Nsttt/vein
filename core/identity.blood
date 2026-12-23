@@ -1,14 +1,14 @@
 /// Node identities: the two key pairs, the self-signed card, and every value derived from them.
-namespace plexus
+namespace vein
 
 /// Length of an identity card: both public keys and a signature.
 pub const CARD_LEN: u64 = 128
 
-priv const CARD_CONTEXT: [u8; 14] = b"plexus card v1"
+priv const CARD_CONTEXT: [u8; 12] = b"vein card v1"
 
 /// A node's secrets. Not `Copy`: call `wipe` when it retires.
 pub struct Identity {
-    pub noise: plexus.noise.Keypair
+    pub noise: vein.noise.Keypair
     priv seed: [u8; 32]
     pub public: Public
 }
@@ -20,7 +20,7 @@ pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity {
     std.slice.copy_from(mut x, secret[0..32])
     std.slice.copy_from(mut seed, secret[32..64])
     std.mem.volatile_zero(mut secret)
-    let noise = plexus.noise.Keypair.from_secret(mut x)
+    let noise = vein.noise.Keypair.from_secret(mut x)
     let public = Public { x: noise.public, ed: std.crypto.ed25519_public_slice(seed) }
     let id = Identity { noise, seed, public }
     std.mem.volatile_zero(mut seed)
@@ -70,7 +70,7 @@ pub fn Public.from_octets(b: [u8; 64]) -> Public {
 
 /// The node address these keys hash to.
 pub fn Public.addr(p: Public) -> Addr {
-    let h = labelled_hash(b"plexus addr v1", p.x, p.ed)
+    let h = labelled_hash(b"vein addr v1", p.x, p.ed)
     let a = Addr { b: [0; 10] }
     std.slice.copy_from(mut a.b, h[0..10])
     a
@@ -111,13 +111,13 @@ pub fn Public.parse(text: str) -> Public fails { BadInput } {
 
 /// The Ethernet address of member `a`: unicast and locally administered.
 pub fn NetId.mac(n: NetId, a: Addr) -> Mac {
-    let h = labelled_hash(b"plexus mac v1", n.octets(), a.b)
+    let h = labelled_hash(b"vein mac v1", n.octets(), a.b)
     Mac { b: [(h[0] & 0xfc) | 2, h[1], h[2], h[3], h[4], h[5]] }
 }
 
 /// The IPv6 address of member `a`. All members share the first 48 bits.
 pub fn NetId.v6(n: NetId, a: Addr) -> [u8; 16] {
-    let h = labelled_hash(b"plexus v6 v1", n.octets(), [])
+    let h = labelled_hash(b"vein v6 v1", n.octets(), [])
     let out: [u8; 16] = [0; 16]
     out[0] = 0xfd
     for i in 0..5u64 { out[1 + i] = h[i] }
@@ -127,7 +127,7 @@ pub fn NetId.v6(n: NetId, a: Addr) -> [u8; 16] {
 
 /// The tag that marks this network's frames.
 pub fn NetId.tag(n: NetId) -> u32 {
-    std.bytes.load_u32_be(labelled_hash(b"plexus tag v1", n.octets(), []), 0)
+    std.bytes.load_u32_be(labelled_hash(b"vein tag v1", n.octets(), []), 0)
 }
 
 /// BLAKE2s-256 of `label || a || b`.

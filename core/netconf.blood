@@ -2,7 +2,7 @@
 ///
 /// A config arrives from the network and `open_config` decides whether to believe it, so nothing in
 /// here may trap. Each config has one encoding.
-namespace plexus
+namespace vein
 
 /// Most members in a network.
 pub const MAX_MEMBERS: u64 = 1024
@@ -24,7 +24,7 @@ priv const MIN_CONFIG_LEN: u64 = 105
 priv const MIN_MEMBER_LEN: u64 = 70
 priv const RULE_LEN: u64 = 47
 priv const CONFIG_VERSION: u8 = 1
-priv const CONFIG_CONTEXT: [u8; 13] = b"plexus net v1"
+priv const CONFIG_CONTEXT: [u8; 11] = b"vein net v1"
 
 priv const RULE_SYN: u8 = 1
 priv const RULE_ETHERTYPE: u8 = 2

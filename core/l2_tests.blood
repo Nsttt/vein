@@ -1,45 +1,45 @@
-namespace plexus.l2
+namespace vein.l2
 
 // Expected bytes built from RFC 826, RFC 4861 and docs/SPEC.md section 1 by a separate Python
 // script, and read back with tcpdump (every ICMPv6 checksum reported ok). Member n has X25519 key
 // [n; 32], Ed25519 key [128 + n; 32] and IPv4 address 10.0.0.n, on network 1 of controller [7; 10].
-priv const ARP_ASK: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000010000000000000a000002"
-priv const ARP_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f27402370a000001"
-priv const ARP_PROBE: str = "ffffffffffff6274f2740237080600010800060400016274f2740237000000000000000000000a000002"
-priv const ARP_PROBE_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f274023700000000"
-priv const ARP_CLAIM: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000020000000000000a000002"
-priv const ARP_CLAIM_ANSWER: str = "6274f27402379e8dc47a14f5080600010800060400029e8dc47a14f50a0000026274f27402370a000002"
-priv const ARP_OWN_PROBE: str = "ffffffffffff6274f2740237080600010800060400016274f2740237000000000000000000000a000001"
-priv const ARP_OWN_CLAIM: str = "ffffffffffff6274f2740237080600010800060400016274f27402370a0000010000000000000a000001"
-priv const NS_ASK: str = "3333ffc13b756274f274023786dd6000000000203afffd76b642a30e6c1e10044f5f7e03521aff0200000000000000000001ffc13b758700e96d00000000fd76b642a30e95070ec078ac5bc13b7501016274f2740237"
-priv const NA_ANSWER: str = "6274f27402379e8dc47a14f586dd6000000000203afffd76b642a30e95070ec078ac5bc13b75fd76b642a30e6c1e10044f5f7e03521a8800965860000000fd76b642a30e95070ec078ac5bc13b7502019e8dc47a14f5"
-priv const NS_PROBE: str = "3333ffc13b756274f274023786dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ffc13b75870033ff00000000fd76b642a30e95070ec078ac5bc13b75"
-priv const NA_PROBE_ANSWER: str = "3333000000019e8dc47a14f586dd6000000000203afffd76b642a30e95070ec078ac5bc13b75ff0200000000000000000000000000018800c9bc20000000fd76b642a30e95070ec078ac5bc13b7502019e8dc47a14f5"
-priv const NS_PROBE_WITH_MAC: str = "3333ffc13b756274f274023786dd6000000000203aff00000000000000000000000000000000ff0200000000000000000001ffc13b758700dbd500000000fd76b642a30e95070ec078ac5bc13b7501016274f2740237"
-priv const NS_EMPTY_OPTION: str = "3333ffc13b756274f274023786dd6000000000203afffd76b642a30e6c1e10044f5f7e03521aff0200000000000000000001ffc13b758700e96e00000000fd76b642a30e95070ec078ac5bc13b7501006274f2740237"
-priv const NS_OWN_PROBE: str = "3333ff03521a6274f274023786dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ff03521a8700362300000000fd76b642a30e6c1e10044f5f7e03521a"
+priv const ARP_ASK: str = "ffffffffffff6ac9a34c850e080600010800060400016ac9a34c850e0a0000010000000000000a000002"
+priv const ARP_ANSWER: str = "6ac9a34c850e9215480018f6080600010800060400029215480018f60a0000026ac9a34c850e0a000001"
+priv const ARP_PROBE: str = "ffffffffffff6ac9a34c850e080600010800060400016ac9a34c850e000000000000000000000a000002"
+priv const ARP_PROBE_ANSWER: str = "6ac9a34c850e9215480018f6080600010800060400029215480018f60a0000026ac9a34c850e00000000"
+priv const ARP_CLAIM: str = "ffffffffffff6ac9a34c850e080600010800060400016ac9a34c850e0a0000020000000000000a000002"
+priv const ARP_CLAIM_ANSWER: str = "6ac9a34c850e9215480018f6080600010800060400029215480018f60a0000026ac9a34c850e0a000002"
+priv const ARP_OWN_PROBE: str = "ffffffffffff6ac9a34c850e080600010800060400016ac9a34c850e000000000000000000000a000001"
+priv const ARP_OWN_CLAIM: str = "ffffffffffff6ac9a34c850e080600010800060400016ac9a34c850e0a0000010000000000000a000001"
+priv const NS_ASK: str = "3333ff3a000a6ac9a34c850e86dd6000000000203afffde4540d6f80ba4febbbf8f3353888eaff0200000000000000000001ff3a000a8700d8c200000000fde4540d6f8001a482dea3a5053a000a01016ac9a34c850e"
+priv const NA_ANSWER: str = "6ac9a34c850e9215480018f686dd6000000000203afffde4540d6f8001a482dea3a5053a000afde4540d6f80ba4febbbf8f3353888ea8800264560000000fde4540d6f8001a482dea3a5053a000a02019215480018f6"
+priv const NS_PROBE: str = "3333ff3a000a6ac9a34c850e86dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ff3a000a87008b8500000000fde4540d6f8001a482dea3a5053a000a"
+priv const NA_PROBE_ANSWER: str = "3333000000019215480018f686dd6000000000203afffde4540d6f8001a482dea3a5053a000aff020000000000000000000000000001880085d620000000fde4540d6f8001a482dea3a5053a000a02019215480018f6"
+priv const NS_PROBE_WITH_MAC: str = "3333ff3a000a6ac9a34c850e86dd6000000000203aff00000000000000000000000000000000ff0200000000000000000001ff3a000a8700f75700000000fde4540d6f8001a482dea3a5053a000a01016ac9a34c850e"
+priv const NS_EMPTY_OPTION: str = "3333ff3a000a6ac9a34c850e86dd6000000000203afffde4540d6f80ba4febbbf8f3353888eaff0200000000000000000001ff3a000a8700d8c300000000fde4540d6f8001a482dea3a5053a000a01006ac9a34c850e"
+priv const NS_OWN_PROBE: str = "3333ff3888ea6ac9a34c850e86dd6000000000183aff00000000000000000000000000000000ff0200000000000000000001ff3888ea8700d2f000000000fde4540d6f80ba4febbbf8f3353888ea"
 
-priv const MACS: [str; 5] = ["", "6274f2740237", "9e8dc47a14f5", "9a859f54c9a5", "5a58c2e7e55a"]
+priv const MACS: [str; 5] = ["", "6ac9a34c850e", "9215480018f6", "d68d6f73c3c0", "4ace799b3c0a"]
 
 /// A machine behind a bridge.
 priv const STATION: str = "02aaaaaaaa01"
 priv const BROADCAST: str = "ffffffffffff"
 
-priv const T0: u64 = 5_000 * plexus.SECOND
+priv const T0: u64 = 5_000 * vein.SECOND
 
-priv fn net() -> plexus.NetId { plexus.NetId { controller: plexus.Addr { b: [7; 10] }, number: 1 } }
+priv fn net() -> vein.NetId { vein.NetId { controller: vein.Addr { b: [7; 10] }, number: 1 } }
 
-priv fn key(n: u8) -> plexus.Public { plexus.Public { x: [n; 32], ed: [128 + n; 32] } }
+priv fn key(n: u8) -> vein.Public { vein.Public { x: [n; 32], ed: [128 + n; 32] } }
 
 /// A network of the members numbered in `who`. Those in `bridges` are bridges.
-priv fn network(who: [u8], bridges: [u8]) -> plexus.NetConfig {
-    let members: Vec<plexus.Member> = []
+priv fn network(who: [u8], bridges: [u8]) -> vein.NetConfig {
+    let members: Vec<vein.Member> = []
     for n in who {
         let bridge = false
         for b in bridges { if b == n { bridge = true } }
-        members.push(plexus.Member { key: key(n), v4: 0x0a00_0000 + n.to_u32(), bridge, name: "m$n" })
+        members.push(vein.Member { key: key(n), v4: 0x0a00_0000 + n.to_u32(), bridge, name: "m$n" })
     }
-    plexus.NetConfig {
+    vein.NetConfig {
         id: net(),
         revision: 1,
         issued_at: 0,
@@ -53,7 +53,7 @@ priv fn network(who: [u8], bridges: [u8]) -> plexus.NetConfig {
 }
 
 /// The switch of member `n`, configured at `T0`.
-priv fn switch_of(n: u8, c: plexus.NetConfig) -> Switch {
+priv fn switch_of(n: u8, c: vein.NetConfig) -> Switch {
     let s = Switch.new(net(), key(n).addr())
     s.configure(c, T0)
     s
@@ -66,7 +66,7 @@ priv fn eth(to: str, from: str) -> std.bytes.Bytes {
     f
 }
 
-priv fn out(mut s: Switch, c: plexus.NetConfig, frame: [u8], now: u64) -> Plan {
+priv fn out(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64) -> Plan {
     let reply = std.bytes.Bytes.new()
     s.outbound(c, frame, now, mut reply)
 }
@@ -79,7 +79,7 @@ priv fn stations(s: Switch) -> str {
 }
 
 /// The answer to a frame from the TAP in hex, or "" when there is none.
-priv fn answer_to(mut s: Switch, c: plexus.NetConfig, frame: str) -> str {
+priv fn answer_to(mut s: Switch, c: vein.NetConfig, frame: str) -> str {
     let reply = std.bytes.Bytes.new()
     let plan = s.outbound(c, hex(frame), T0, mut reply)
     let text = std.bytes.Bytes.new()
@@ -280,15 +280,15 @@ test "stations are learned, move between bridges and age out" {
     assert out(mut s, c, to, T0) == .Bridges
     assert s.inbound(c, 1, eth(MACS[1], STATION), T0) == .None
     assert out(mut s, c, to, T0) == .Unicast(1)
-    let t1 = T0 + 100 * plexus.SECOND
+    let t1 = T0 + 100 * vein.SECOND
     assert s.inbound(c, 2, eth(BROADCAST, STATION), t1) == .None
     assert out(mut s, c, to, t1) == .Unicast(2)
     assert stations(s) == "02:aa:aa:aa:aa:01>2 "
     // 300 s after the last frame, to the nanosecond.
-    let end = t1 + 300 * plexus.SECOND
+    let end = t1 + 300 * vein.SECOND
     assert out(mut s, c, to, end - 1) == .Unicast(2)
     assert out(mut s, c, to, end) == .Bridges
-    assert out(mut s, c, to, end + plexus.SECOND) == .Bridges
+    assert out(mut s, c, to, end + vein.SECOND) == .Bridges
     assert stations(s) == ""
 }
 
@@ -316,21 +316,21 @@ test "a new config keeps the learned MACs that still make sense" {
     s.inbound(c, 1, eth(BROADCAST, "02aaaaaaaa02"), T0) is .None
     s.inbound(c, 2, eth(BROADCAST, "02aaaaaaaa03"), T0) is .None
     s.inbound(c, 2, eth(BROADCAST, MACS[4]), T0) is .None
-    assert stations(s) == "02:aa:aa:aa:aa:02>1 02:aa:aa:aa:aa:03>2 5a:58:c2:e7:e5:5a>2 "
+    assert stations(s) == "02:aa:aa:aa:aa:02>1 02:aa:aa:aa:aa:03>2 4a:ce:79:9b:3c:0a>2 "
     // Member 4 joins, so its MAC is its own now. The list is reordered.
     let bigger = network([4, 3, 2, 1], [2, 3])
-    s.configure(bigger, T0 + plexus.SECOND)
+    s.configure(bigger, T0 + vein.SECOND)
     assert stations(s) == "02:aa:aa:aa:aa:02>2 02:aa:aa:aa:aa:03>1 "
     assert out(mut s, bigger, eth(MACS[4], MACS[1]), T0) == .Unicast(0)
     // Member 2 stops being a bridge.
     let fewer = network([1, 2, 3], [3])
-    s.configure(fewer, T0 + 2 * plexus.SECOND)
+    s.configure(fewer, T0 + 2 * vein.SECOND)
     assert stations(s) == "02:aa:aa:aa:aa:03>2 "
     // Too old, or the bridge left.
     let same = s.clone()
-    same.configure(fewer, T0 + 300 * plexus.SECOND)
+    same.configure(fewer, T0 + 300 * vein.SECOND)
     assert stations(same) == ""
-    s.configure(network([1, 2], []), T0 + 3 * plexus.SECOND)
+    s.configure(network([1, 2], []), T0 + 3 * vein.SECOND)
     assert stations(s) == ""
 }
 
@@ -363,7 +363,7 @@ test "one bridge cannot fill the table for the others" {
     }
     assert second == 2048
     // Room again once they age out.
-    let later = T0 + 301 * plexus.SECOND
+    let later = T0 + 301 * vein.SECOND
     s.inbound(c, 1, eth(MACS[1], STATION), later) is .None
     assert stations(s) == "02:aa:aa:aa:aa:01>1 "
     // With a third bridge the shares shrink, and a config change applies that.
@@ -386,7 +386,7 @@ test "the learned table agrees with a plain map" {
         let now = T0
         let ok = true
         for step in 0..40u64 {
-            now += t.pick(60) * plexus.SECOND
+            now += t.pick(60) * vein.SECOND
             let n = t.pick(6)
             let f = eth(MACS[1], STATION)
             f.set(11, n.to_u8())
@@ -431,12 +431,12 @@ test "broadcast is limited to 1000 a second after a burst of 2000" {
     assert out(mut s, c, mine, T0) == .Drop(.Storm)
     assert s.inbound(c, 1, theirs, T0) == .Some(.Storm)
     // Half a millisecond is not enough, and the time is not lost either.
-    let half = plexus.MILLI / 2
+    let half = vein.MILLI / 2
     assert out(mut s, c, mine, T0 + half) == .Drop(.Storm)
     assert out(mut s, c, mine, T0 + 2 * half) == .Flood
     let passed: u64 = 0
     for i in 1..10_001u64 {
-        if s.inbound(c, 1, theirs, T0 + i * plexus.MILLI / 10) is .None { passed += 1 }
+        if s.inbound(c, 1, theirs, T0 + i * vein.MILLI / 10) is .None { passed += 1 }
     }
     assert passed == 1000
     // A clock that jumps back or far ahead does no harm.
@@ -474,7 +474,7 @@ test "random frames never trap" {
 }
 
 /// Every hot path once. Returns how many frames got through, so nothing is optimized away.
-priv fn traffic(mut s: Switch, c: plexus.NetConfig, frames: Vec<std.bytes.Bytes>, now: u64, mut reply: std.bytes.Bytes) -> u64 {
+priv fn traffic(mut s: Switch, c: vein.NetConfig, frames: Vec<std.bytes.Bytes>, now: u64, mut reply: std.bytes.Bytes) -> u64 {
     let passed: u64 = 0
     for i in 0..frames.len() {
         if !(s.outbound(c, frames[i], now, mut reply) is .Drop(_)) { passed += 1 }
@@ -507,7 +507,7 @@ test "forwarding allocates nothing once warm" {
     let passed: u64 = 0
     // New stations every round, moves, expiry sweeps and a full table.
     for round in 0..3000u32 {
-        let now = T0 + round.to_u64() * plexus.SECOND / 5
+        let now = T0 + round.to_u64() * vein.SECOND / 5
         passed += traffic(mut s, c, frames, now, mut reply)
         from_station(mut f, round.wrapping_mul(2654435761))
         if s.inbound(c, 2 + round % 2, f, now) is .None { passed += 1 }

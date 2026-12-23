@@ -1,9 +1,9 @@
-namespace plexusd
+namespace veind
 
 test "read_addresses takes both kinds and skips noise" {
     let list = read_addresses(b"192.0.2.1\n2001:db8::1\n\nnot an address\n", 9797)
-    assert list.len() == 2 && list[0] == plexus.Endpoint.v4(192, 0, 2, 1, 9797)
-    assert list[1] == plexus.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9797 }
+    assert list.len() == 2 && list[0] == vein.Endpoint.v4(192, 0, 2, 1, 9797)
+    assert list[1] == vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9797 }
     assert read_addresses("", 1).is_empty() && read_addresses(b"\xff\xfe", 1).is_empty()
 }
 
@@ -22,7 +22,7 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
         f.answer.push_str("192.0.2.8\n192.0.2.9\n")
         for want in [8u8, 9, 8] {
             settle(mut f, mut n, NOW)
-            assert f.seats[1].at == .Some(plexus.Endpoint.v4(192, 0, 2, want, 1))
+            assert f.seats[1].at == .Some(vein.Endpoint.v4(192, 0, 2, want, 1))
         }
         assert n.peer_infos(NOW).filter({ p => p.root }).len() == 2
     }

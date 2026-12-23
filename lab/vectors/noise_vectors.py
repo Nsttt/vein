@@ -40,7 +40,7 @@ key = bytes(range(32))
 put("HMAC_EMPTY", wg.hmac2s(key, b""))
 put("HMAC_SHORT", wg.hmac2s(key, b"abc"))
 put("HMAC_LONG", wg.hmac2s(key, bytes(range(200))))
-for i, k in enumerate(wg.kdf(3, key, b"plexus"), 1):
+for i, k in enumerate(wg.kdf(3, key, b"vein"), 1):
     put(f"KDF_{i}", k)
 
 # A whole handshake with fixed keys, with a preshared key and without one.
@@ -71,7 +71,7 @@ put("COOKIE_REPLY", wg.cookie_reply(init, wg.public(s_r), cookie, nonce))
 put("INIT_MAC2", wg.mac(cookie, init[:132]))
 
 print("// Written by lab/vectors/noise_vectors.py. Do not edit.")
-print("namespace plexus\n")
+print("namespace vein\n")
 print("\n".join(c for c in consts if "V_DRBG" in c))
-print("\nnamespace plexus.noise\n")
+print("\nnamespace vein.noise\n")
 print("\n".join(c for c in consts if "V_DRBG" not in c))

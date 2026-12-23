@@ -2,3 +2,4 @@
 .blood-linux/
 /out/
 *.wasm
+__pycache__/

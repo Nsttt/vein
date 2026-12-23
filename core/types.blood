@@ -1,5 +1,5 @@
-/// Names shared by every layer of plexus: addresses, networks, MACs, endpoints and time.
-namespace plexus
+/// Names shared by every layer of vein: addresses, networks, MACs, endpoints and time.
+namespace vein
 
 /// Bumped on any incompatible wire change.
 pub const PROTOCOL_VERSION: u8 = 1

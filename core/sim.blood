@@ -1,8 +1,8 @@
 /// A small internet in memory: hosts, NAT gateways, delay, loss, reordering and duplication.
 ///
-/// It runs the real [[plexus.Node]] and is deterministic: one seed gives one history. Tests use it to
+/// It runs the real [[vein.Node]] and is deterministic: one seed gives one history. Tests use it to
 /// check the protocol, and the browser demo uses it to show it.
-namespace plexus.sim
+namespace vein.sim
 
 /// How a gateway maps and filters. Hole punching works between any two of the first four, and fails when a
 /// symmetric gateway meets a port-restricted or symmetric one.
@@ -24,23 +24,23 @@ pub enum Nat {
 }
 
 priv struct Mapping {
-    inside: plexus.Endpoint
+    inside: vein.Endpoint
     /// Destination this mapping is for, on a symmetric gateway.
-    remote: Option<plexus.Endpoint>
+    remote: Option<vein.Endpoint>
     port: u16
-    contacts: Vec<plexus.Endpoint>
+    contacts: Vec<vein.Endpoint>
     used: u64
 }
 
 @derive(Copy)
 priv struct Claim {
-    from: plexus.Endpoint
+    from: vein.Endpoint
     port: u16
     used: u64
 }
 
 priv struct Gateway {
-    outside: plexus.Endpoint
+    outside: vein.Endpoint
     kind: Nat
     mappings: Vec<Mapping>
     next_port: u16
@@ -49,8 +49,8 @@ priv struct Gateway {
 }
 
 pub struct Host {
-    pub node: plexus.Node
-    pub endpoint: plexus.Endpoint
+    pub node: vein.Node
+    pub endpoint: vein.Endpoint
     /// Index of its gateway. Hosts behind the same one share a LAN.
     pub gateway: Option<u32>
     pub online: bool
@@ -64,13 +64,13 @@ pub struct Host {
     /// The roots it was told about, which a reboot keeps.
     priv roots: Vec<u32>
     priv secret: [u8; 64]
-    priv out: plexus.Outbox
+    priv out: vein.Outbox
 }
 
 priv struct Flight {
     at: u64
-    from: plexus.Endpoint
-    to: plexus.Endpoint
+    from: vein.Endpoint
+    to: vein.Endpoint
     /// The gateway the packet is still inside of, when it stays on a LAN.
     lan: Option<u32>
     source: u32
@@ -142,7 +142,7 @@ pub struct World {
     /// The last frame a root forwarded, when `log_hops` is set: one item or none.
     pub sample: Vec<Sample>
     priv hop_count: u64
-    pub events: Vec<(u64, u32, plexus.Event)>
+    pub events: Vec<(u64, u32, vein.Event)>
     /// Every datagram sent, when `log_wire` is set.
     pub wire: Vec<Vec<u8>>
     pub log_wire: bool
@@ -153,33 +153,33 @@ pub struct World {
 
 /// Unix time when the simulation starts: 2026-12-22.
 priv const EPOCH: u64 = 1_797_897_600_000_000_000
-priv const TICK: u64 = 100 * plexus.MILLI
+priv const TICK: u64 = 100 * vein.MILLI
 /// How long conntrack keeps a UDP flow that had no answer.
-priv const CLAIM_TTL: u64 = 30 * plexus.SECOND
-priv const MAPPING_TTL: u64 = 60 * plexus.SECOND
+priv const CLAIM_TTL: u64 = 30 * vein.SECOND
+priv const MAPPING_TTL: u64 = 60 * vein.SECOND
 priv const PORT: u16 = 9797
 
 pub fn World.new(seed: u64) -> World {
     World {
-        now: plexus.SECOND, hosts: [], gateways: [], flights: [], cuts: [], random: std.rand.seeded(seed),
+        now: vein.SECOND, hosts: [], gateways: [], flights: [], cuts: [], random: std.rand.seeded(seed),
         loss: 0, duplicate: 0, jitter: 0, arrivals: [], hops: [], log_hops: false,
         fates: [], sample: [], hop_count: 0, events: [],
-        wire: [], log_wire: false, delivered: 0, lost: 0, next_tick: plexus.SECOND,
+        wire: [], log_wire: false, delivered: 0, lost: 0, next_tick: vein.SECOND,
     }
 }
 
-pub fn World.clock(w: World) -> plexus.Now { plexus.Now { mono: w.now, wall: EPOCH + w.now } }
+pub fn World.clock(w: World) -> vein.Now { vein.Now { mono: w.now, wall: EPOCH + w.now } }
 
 /// The clocks as `host` reads them.
-pub fn World.clock_of(w: World, host: u32) -> plexus.Now {
-    plexus.Now { mono: w.now, wall: ((EPOCH + w.now).to_i64() + w.hosts[host.to_u64()].wall_error).to_u64() }
+pub fn World.clock_of(w: World, host: u32) -> vein.Now {
+    vein.Now { mono: w.now, wall: ((EPOCH + w.now).to_i64() + w.hosts[host.to_u64()].wall_error).to_u64() }
 }
 
 /// Adds a gateway and returns its index, for [[World.add_host]].
 pub fn World.add_gateway(mut w: World, kind: Nat) -> u32 {
     let g = w.gateways.len()
     w.gateways.push(Gateway {
-        outside: plexus.Endpoint.v4(203, 0, 113, (g + 1).to_u8(), 0), kind, mappings: [], next_port: 40000, claims: [],
+        outside: vein.Endpoint.v4(203, 0, 113, (g + 1).to_u8(), 0), kind, mappings: [], next_port: 40000, claims: [],
     })
     g.to_u32()
 }
@@ -192,15 +192,15 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_root: bool, delay: 
     let seed: [u8; 32] = [0; 32]
     for k in 0..32u64 { seed[k] = (w.random.next() & 255).to_u8() }
     let endpoint = if gateway is .Some(g) {
-        plexus.Endpoint.v4(192, 168, g.to_u8(), (i + 10).to_u8(), PORT)
+        vein.Endpoint.v4(192, 168, g.to_u8(), (i + 10).to_u8(), PORT)
     } else {
-        plexus.Endpoint.v4(198, 51, 100, (i + 1).to_u8(), PORT)
+        vein.Endpoint.v4(198, 51, 100, (i + 1).to_u8(), PORT)
     }
     let kept = secret
-    let identity = plexus.Identity.from_secret(mut secret)
-    let node = plexus.Node.new(move identity, plexus.Drbg.new(mut seed), is_root, w.clock())
+    let identity = vein.Identity.from_secret(mut secret)
+    let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_root, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, wall_error: 0, sent: 0, is_root, roots: [], secret: kept, out: plexus.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, delay, wall_error: 0, sent: 0, is_root, roots: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
 
@@ -221,9 +221,9 @@ pub fn World.use_root(mut w: World, r: u32) {
 pub fn World.move_host(mut w: World, host: u32, gateway: Option<u32>) {
     let i = host.to_u64()
     let e = if gateway is .Some(g) {
-        plexus.Endpoint.v4(192, 168, g.to_u8(), (i + 100).to_u8(), PORT)
+        vein.Endpoint.v4(192, 168, g.to_u8(), (i + 100).to_u8(), PORT)
     } else {
-        plexus.Endpoint.v4(198, 51, 100, (i + 100).to_u8(), PORT)
+        vein.Endpoint.v4(198, 51, 100, (i + 100).to_u8(), PORT)
     }
     w.hosts[i].gateway = gateway
     w.hosts[i].endpoint = e
@@ -237,7 +237,7 @@ pub fn World.restart(mut w: World, host: u32) {
     let seed: [u8; 32] = [0; 32]
     for k in 0..32u64 { seed[k] = (w.random.next() & 255).to_u8() }
     let is_root = w.hosts[i].is_root
-    let node = plexus.Node.new(plexus.Identity.from_secret(mut secret), plexus.Drbg.new(mut seed), is_root, w.clock_of(host))
+    let node = vein.Node.new(vein.Identity.from_secret(mut secret), vein.Drbg.new(mut seed), is_root, w.clock_of(host))
     node.set_local([w.hosts[i].endpoint])
     w.hosts[i].node = move node
 }
@@ -245,7 +245,7 @@ pub fn World.restart(mut w: World, host: u32) {
 /// Restarts a host the way the daemon does: roots, joined networks and hosted networks come back from disk.
 pub fn World.reboot(mut w: World, host: u32) {
     let i = host.to_u64()
-    let joined: Vec<(plexus.NetId, Vec<u8>, Option<plexus.Public>)> = []
+    let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>)> = []
     for n in w.hosts[i].node.network_infos() {
         joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
     }
@@ -283,8 +283,8 @@ pub fn World.reset_gateway(mut w: World, g: u32) { w.gateways[g.to_u64()].mappin
 
 /// Hands `frame` to the TAP side of `host`.
 pub fn World.send_frame(mut w: World, host: u32, net: u32, frame: [u8]) {
-    let buffer: Vec<u8> = Vec.filled(plexus.HEADROOM + frame.len + plexus.TAILROOM, 0u8)
-    for k in 0..frame.len { buffer[plexus.HEADROOM + k] = frame[k] }
+    let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + frame.len + vein.TAILROOM, 0u8)
+    for k in 0..frame.len { buffer[vein.HEADROOM + k] = frame[k] }
     let now = w.clock_of(host)
     let out = take_out(mut w, host)
     w.hosts[host.to_u64()].node.on_frame(net, mut buffer, frame.len, now, mut out)
@@ -292,18 +292,18 @@ pub fn World.send_frame(mut w: World, host: u32, net: u32, frame: [u8]) {
 }
 
 /// Runs `f` on a host's node, then sends whatever it asked for.
-pub fn World.with_node(mut w: World, host: u32, f: (mut plexus.Node, plexus.Now, mut plexus.Outbox) -> ()) {
+pub fn World.with_node(mut w: World, host: u32, f: (mut vein.Node, vein.Now, mut vein.Outbox) -> ()) {
     let now = w.clock_of(host)
     let out = take_out(mut w, host)
     f(mut w.hosts[host.to_u64()].node, now, mut out)
     absorb(mut w, host, move out)
 }
 
-priv fn take_out(mut w: World, host: u32) -> plexus.Outbox {
-    std.mem.replace(mut w.hosts[host.to_u64()].out, plexus.Outbox.new())
+priv fn take_out(mut w: World, host: u32) -> vein.Outbox {
+    std.mem.replace(mut w.hosts[host.to_u64()].out, vein.Outbox.new())
 }
 
-priv fn absorb(mut w: World, host: u32, move out: plexus.Outbox) {
+priv fn absorb(mut w: World, host: u32, move out: vein.Outbox) {
     let i = host.to_u64()
     for d in out.datagrams { transmit(mut w, host, d.to, d.short, out.datagram(d)) }
     for d in out.deliveries {
@@ -316,7 +316,7 @@ priv fn absorb(mut w: World, host: u32, move out: plexus.Outbox) {
 
 priv fn chance(mut w: World, per_mille: u64) -> bool { per_mille > 0 && w.random.below(1000) < per_mille }
 
-priv fn transmit(mut w: World, host: u32, to: plexus.Endpoint, short: bool, bytes: [u8]) {
+priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes: [u8]) {
     let i = host.to_u64()
     if !w.hosts[i].online { return }
     w.hosts[i].sent += 1
@@ -362,7 +362,7 @@ priv fn launch(mut w: World, move f: Flight) {
     w.flights.insert(lo, move f) ?? ()
 }
 
-priv fn map_out(mut w: World, g: u64, inside: plexus.Endpoint, to: plexus.Endpoint) -> plexus.Endpoint {
+priv fn map_out(mut w: World, g: u64, inside: vein.Endpoint, to: vein.Endpoint) -> vein.Endpoint {
     let now = w.now
     let claimable = w.gateways[g].kind is .Claimable
     let symmetric = claimable || w.gateways[g].kind is .Symmetric
@@ -383,11 +383,11 @@ priv fn map_out(mut w: World, g: u64, inside: plexus.Endpoint, to: plexus.Endpoi
     }
     w.gateways[g].mappings[k].used = now
     if !w.gateways[g].mappings[k].contacts.contains(to) { w.gateways[g].mappings[k].contacts.push(to) }
-    plexus.Endpoint { ip: w.gateways[g].outside.ip, port: w.gateways[g].mappings[k].port }
+    vein.Endpoint { ip: w.gateways[g].outside.ip, port: w.gateways[g].mappings[k].port }
 }
 
 /// The inside endpoint a packet from `from` to outside port `port` reaches, if the gateway lets it in.
-priv fn map_in(w: World, g: u64, port: u16, from: plexus.Endpoint) -> Option<plexus.Endpoint> {
+priv fn map_in(w: World, g: u64, port: u16, from: vein.Endpoint) -> Option<vein.Endpoint> {
     for m in w.gateways[g].mappings {
         if m.port != port || m.used + MAPPING_TTL <= w.now { continue }
         let admitted = match w.gateways[g].kind {
@@ -403,7 +403,7 @@ priv fn map_in(w: World, g: u64, port: u16, from: plexus.Endpoint) -> Option<ple
 }
 
 /// A stray packet at a `Claimable` gateway takes the port it was sent to.
-priv fn claim_port(mut w: World, from: plexus.Endpoint, to: plexus.Endpoint) {
+priv fn claim_port(mut w: World, from: vein.Endpoint, to: vein.Endpoint) {
     let now = w.now
     for g in 0..w.gateways.len() {
         if w.gateways[g].outside.ip != to.ip || !(w.gateways[g].kind is .Claimable) { continue }
@@ -414,7 +414,7 @@ priv fn claim_port(mut w: World, from: plexus.Endpoint, to: plexus.Endpoint) {
     }
 }
 
-priv fn host_at(w: World, e: plexus.Endpoint, gateway: Option<u32>) -> Option<u32> {
+priv fn host_at(w: World, e: vein.Endpoint, gateway: Option<u32>) -> Option<u32> {
     for i in 0..w.hosts.len() {
         if w.hosts[i].endpoint == e && w.hosts[i].gateway == gateway { return .Some(i.to_u32()) }
     }
@@ -422,7 +422,7 @@ priv fn host_at(w: World, e: plexus.Endpoint, gateway: Option<u32>) -> Option<u3
 }
 
 /// Finds who a packet reaches, going through a gateway when it must.
-priv fn resolve(w: World, from: plexus.Endpoint, to: plexus.Endpoint, lan: Option<u32>) -> Option<u32> {
+priv fn resolve(w: World, from: vein.Endpoint, to: vein.Endpoint, lan: Option<u32>) -> Option<u32> {
     if lan is .Some(_) { return host_at(w, to, lan) }
     for g in 0..w.gateways.len() {
         if w.gateways[g].outside.ip == to.ip {
@@ -434,7 +434,7 @@ priv fn resolve(w: World, from: plexus.Endpoint, to: plexus.Endpoint, lan: Optio
 }
 
 /// Logs a packet for drawing and returns its number, or 0.
-priv fn note_hop(mut w: World, from: u32, to: plexus.Endpoint, lan: Option<u32>, bytes: [u8], delay: u64, lost: bool) -> u64 {
+priv fn note_hop(mut w: World, from: u32, to: vein.Endpoint, lan: Option<u32>, bytes: [u8], delay: u64, lost: bool) -> u64 {
     if !w.log_hops || w.hops.len() >= 4096 || bytes.is_empty() { return 0 }
     // For drawing, a packet a gateway will refuse still flies towards the gateway's host.
     let target = if lan is .Some(_) { host_at(w, to, lan) } else { nearest(w, to) }
@@ -448,7 +448,7 @@ priv fn note_hop(mut w: World, from: u32, to: plexus.Endpoint, lan: Option<u32>,
     w.hop_count
 }
 
-priv fn nearest(w: World, to: plexus.Endpoint) -> Option<u32> {
+priv fn nearest(w: World, to: vein.Endpoint) -> Option<u32> {
     for g in 0..w.gateways.len() {
         if w.gateways[g].outside.ip != to.ip { continue }
         for m in w.gateways[g].mappings { if m.port == to.port { return host_at(w, m.inside, .Some(g.to_u32())) } }

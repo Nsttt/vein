@@ -1,6 +1,6 @@
 Package {
-    name: "plexusweb"
+    name: "veinweb"
     version: "0.1.0"
-    deps: [Dep { name: "plexus" }]
-    ffi: Ffi { symbols: ["plx_*"] }
+    deps: [Dep { name: "vein" }]
+    ffi: Ffi { symbols: ["vein_*"] }
 }

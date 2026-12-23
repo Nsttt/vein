@@ -1,6 +1,6 @@
 /// The controller side of a network: who is in, which addresses they hold, and the signed blob that says so.
 /// Any node can host networks. The ids it hands out start with its own address.
-namespace plexus
+namespace vein
 
 /// Someone who asked to join, authorized or not.
 pub struct Applicant {

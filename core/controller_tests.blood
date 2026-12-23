@@ -1,4 +1,4 @@
-namespace plexus
+namespace vein
 
 /// 10.77.0.0/24 under the vectors' controller.
 priv fn hosted(open: bool) -> Hosted fails { HostError } { Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, open)? }

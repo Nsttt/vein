@@ -13,9 +13,9 @@ back_within() { # SECONDS FROM ADDRESS
   echo "      back after $(( ($(date +%s%N) - start) / 1000000 )) ms"
 }
 timed() { check "$@"; grep 'back after' "$STATE/last"; }
-revision() { plexus_in "$1" networks --json | grep -o '"revision":[0-9]*' | cut -d: -f2; }
+revision() { vein_in "$1" networks --json | grep -o '"revision":[0-9]*' | cut -d: -f2; }
 
-check "alice and bob are direct" wait_for 15 bash -c "$(declare -f path_is plexus_in in_ns ns address_of); LAB=$LAB PLEXUS=$PLEXUS STATE=$STATE; ip netns exec $LAB-alice ping -c1 -W1 10.77.0.2 >/dev/null; path_is alice bob direct"
+check "alice and bob are direct" wait_for 15 bash -c "$(declare -f path_is vein_in in_ns ns address_of); LAB=$LAB VEIN=$VEIN STATE=$STATE; ip netns exec $LAB-alice ping -c1 -W1 10.77.0.2 >/dev/null; path_is alice bob direct"
 timed "carol reaches bob through the root" back_within 10 carol 10.77.0.2
 
 in_ns gw2 iptables -t raw -A PREROUTING -s 198.51.100.11 -j DROP
@@ -30,9 +30,9 @@ crash root; node root --serve-root
 timed "the root crashes and restarts" back_within 28 carol 10.77.0.2
 
 crash ctl; node ctl --root "$ROOT"
-wait_for 5 plexus_in ctl status
+wait_for 5 vein_in ctl status
 before=$(revision alice)
-plexus_in ctl net name "$NET" "$(address_of alice)" renamed >/dev/null
+vein_in ctl net name "$NET" "$(address_of alice)" renamed >/dev/null
 newer() { [ "$(revision alice)" -gt "$before" ]; }
 check "the controller crashes, restarts and changes the network" wait_for 30 newer
 complete

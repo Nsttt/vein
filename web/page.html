@@ -1,5 +1,5 @@
-<title>Plexus switchboard</title>
-<meta name="claude:search" content="A live, interactive network diagram of Plexus, an encrypted virtual Ethernet switch. The real engine runs in the page as WebAssembly on a simulated internet: add machines behind different NATs, ping between them, watch packets move from a relay to a direct path, switch the root off, remove a member, add packet loss.">
+<title>Vein switchboard</title>
+<meta name="claude:search" content="A live, interactive network diagram of Vein, an encrypted virtual Ethernet switch. The real engine runs in the page as WebAssembly on a simulated internet: add machines behind different NATs, ping between them, watch packets move from a relay to a direct path, switch the root off, remove a member, add packet loss.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -151,7 +151,7 @@ td .dot { margin-right: 6px }
 <div class="page">
   <header>
     <h1>Machines behind different NATs, plugged into one switch</h1>
-    <p class="lead"><strong>This is the real Plexus engine</strong>, compiled to WebAssembly and running in this page, with real handshakes and real encryption. <strong>Only the network around it is simulated</strong>: the NATs, the delays, the losses and the clock, which runs slowly so you can follow each packet.</p>
+    <p class="lead"><strong>This is the real Vein engine</strong>, compiled to WebAssembly and running in this page, with real handshakes and real encryption. <strong>Only the network around it is simulated</strong>: the NATs, the delays, the losses and the clock, which runs slowly so you can follow each packet.</p>
   </header>
   <div class="fault" id="fault" role="alert" hidden><span id="fault-text"></span><button type="button" id="fault-again">Start over</button></div>
 
@@ -243,7 +243,7 @@ td .dot { margin-right: 6px }
 
   <div class="about">
     <section><h2>What is real</h2>
-      <p>Every circle on the map is a full Plexus node, the same code the Linux daemon runs. The handshake is WireGuard's. The controller signs the member list and each machine checks it. The keys are made in this page from your browser's random numbers, and nothing leaves it. The engine is pre-release and has not been audited.</p></section>
+      <p>Every circle on the map is a full Vein node, the same code the Linux daemon runs. The handshake is WireGuard's. The controller signs the member list and each machine checks it. The keys are made in this page from your browser's random numbers, and nothing leaves it. The engine is pre-release and has not been audited.</p></section>
     <section><h2>What is simulated</h2>
       <p>The internet between the nodes: five kinds of NAT, one-way delays of 8 to 35 ms from each machine to the middle, and the loss you choose. Pings are real ICMP packets in Ethernet frames, made by a very small IP stack. When no packet is moving, the clock runs five times faster.</p></section>
   </div>
@@ -304,7 +304,7 @@ function addMachine(name, nat, delay) {
   if (!b.length) return NOBODY;
   const p = wasm.blood_alloc(b.length, 16) >>> 0;
   new Uint8Array(mem.buffer, p, b.length).set(b);
-  const h = wasm.plx_add(demo, nat, delay, p, b.length) >>> 0;
+  const h = wasm.vein_add(demo, nat, delay, p, b.length) >>> 0;
   wasm.blood_free(p, b.length);
   return h;
 }
@@ -321,30 +321,30 @@ const ms = us => us < 9950 ? (us / 1000).toFixed(1) + " ms" : Math.round(us / 10
 const pairKey = (a, b) => a < b ? a + "-" + b : b + "-" + a;
 
 function begin() {
-  if (demo) wasm.plx_free(demo);
-  demo = wasm.plx_new(crypto.getRandomValues(new BigUint64Array(1))[0]);
+  if (demo) wasm.vein_free(demo);
+  demo = wasm.vein_new(crypto.getRandomValues(new BigUint64Array(1))[0]);
   log = []; packets = new Map(); marks = []; sample = null; turn = 0; holdPings = 0; lastPing = 0;
   stuck = new Map(); firsts = new Set(); stops = new Map(); broken = false; gone.clear();
   $("fault").hidden = true; $("loss").value = 0; $("extra").value = 0; $("admit").checked = true; showWeather();
   const made = [["Laptop", 3, 20], ["Office PC", 2, 14], ["Web server", 0, 8], ["Phone", 4, 35], ["Tablet", 4, 28]].map(m => addMachine(...m));
-  wasm.plx_step(demo, 400000);
-  for (const h of made) { wasm.plx_join(demo, h); wasm.plx_step(demo, 150000); }
+  wasm.vein_step(demo, 400000);
+  for (const h of made) { wasm.vein_join(demo, h); wasm.vein_step(demo, 150000); }
   skip(2.5);
   // Two pairs already know each other when the page opens: one direct, one that has to stay relayed.
-  wasm.plx_ping(demo, made[0], made[1]); skip(1.5);
-  wasm.plx_ping(demo, made[0], made[3]); skip(6);
-  wasm.plx_ping(demo, made[0], made[1]); skip(.5);
-  wasm.plx_ping(demo, made[0], made[3]); skip(.5);
-  wasm.plx_ping(demo, made[1], made[4]); wasm.plx_step(demo, 47000);
+  wasm.vein_ping(demo, made[0], made[1]); skip(1.5);
+  wasm.vein_ping(demo, made[0], made[3]); skip(6);
+  wasm.vein_ping(demo, made[0], made[1]); skip(.5);
+  wasm.vein_ping(demo, made[0], made[3]); skip(.5);
+  wasm.vein_ping(demo, made[1], made[4]); wasm.vein_step(demo, 47000);
   picked = made[0];
   take(); refresh(true);
 }
-function skip(seconds) { for (let i = 0; i < seconds * 10; i++) wasm.plx_step(demo, 100000); take(true); }
+function skip(seconds) { for (let i = 0; i < seconds * 10; i++) wasm.vein_step(demo, 100000); take(true); }
 
 /** Reads what happened since last time. `past` drops the packets, which nobody saw. */
 function take(past) {
-  const news = read(wasm.plx_log);
-  state = read(wasm.plx_state);
+  const news = read(wasm.vein_log);
+  state = read(wasm.vein_state);
   if (!news) return;
   if (!past) {
     const lanes = new Map();
@@ -630,13 +630,13 @@ function refresh(all) {
 
   const acts = [];
   if (seat) {
-    if (h.listed) acts.push({ key: "out", words: "Remove from network", cls: "danger", run: () => { wasm.plx_deny(demo, h.i); tellUser(`The controller took ${h.name} off the list.`); } });
-    else if (h.asked) acts.push({ key: "in", words: "Let it in", cls: "strong", run: () => { wasm.plx_allow(demo, h.i); tellUser(`The controller put ${h.name} on the list.`); } });
+    if (h.listed) acts.push({ key: "out", words: "Remove from network", cls: "danger", run: () => { wasm.vein_deny(demo, h.i); tellUser(`The controller took ${h.name} off the list.`); } });
+    else if (h.asked) acts.push({ key: "in", words: "Let it in", cls: "strong", run: () => { wasm.vein_allow(demo, h.i); tellUser(`The controller put ${h.name} on the list.`); } });
     acts.push({ key: "all", words: "Ping everyone", run: () => pingAll(h.i) });
   }
   if (h.role !== "root") acts.push({ key: "power", words: h.on ? "Switch off" : "Switch on", run: () => power(h.i, !h.on) });
   else acts.push({ key: "root", words: h.on ? "Switch the root off" : "Switch the root on", run: () => power(ROOT, !h.on) });
-  if (seat) acts.push({ key: "del", words: "Delete", cls: "danger", run: () => { gone.set(h.i, h.name); wasm.plx_remove(demo, h.i); picked = machines().find(x => x.i !== h.i)?.i ?? ROOT; tellUser(`Deleted ${h.name}.`); } });
+  if (seat) acts.push({ key: "del", words: "Delete", cls: "danger", run: () => { gone.set(h.i, h.name); wasm.vein_remove(demo, h.i); picked = machines().find(x => x.i !== h.i)?.i ?? ROOT; tellUser(`Deleted ${h.name}.`); } });
   sync($("s-acts"), acts, () => { const b = make("button", ""); b.type = "button"; b.onclick = () => { b.run(); act(); }; return b; }, (el, a) => { el.className = a.cls ?? ""; el.run = a.run; set(el, a.words); });
 
   set($("s-peers-title"), seat ? "Paths from here" : h.role === "root" ? "Machines it forwards for" : "Machines that asked to join");
@@ -657,7 +657,7 @@ function refresh(all) {
       li.className = m.listed ? "direct" : ""; set(box.lastChild, m.listed ? "On the list" : m.asked ? "Not on the list" : "Has not asked yet"); set(rtt, "");
       set(go, m.listed ? "Remove" : "Let in"); go.disabled = !m.asked;
       go.setAttribute("aria-label", (m.listed ? "Remove " : "Let in ") + m.name);
-      li.run = () => { m.listed ? wasm.plx_deny(demo, m.i) : wasm.plx_allow(demo, m.i); tellUser(`The controller ${m.listed ? "took " + m.name + " off" : "put " + m.name + " on"} the list.`); };
+      li.run = () => { m.listed ? wasm.vein_deny(demo, m.i) : wasm.vein_allow(demo, m.i); tellUser(`The controller ${m.listed ? "took " + m.name + " off" : "put " + m.name + " on"} the list.`); };
     }
   });
 
@@ -711,18 +711,18 @@ const tellUser = words => { $("said").textContent = words; $("now-t").textConten
 function act() { const words = $("said").textContent; take(); refresh(true); if (words) tellUser(words); holdPings = performance.now() + 3500; }
 function guard(run) { try { run(); } catch (e) { fail(e); } }
 function ping(a, b) {
-  const n = wasm.plx_ping(demo, a, b) >>> 0;
+  const n = wasm.vein_ping(demo, a, b) >>> 0;
   tellUser(n ? `${nameOf(a)} is pinging ${nameOf(b)}.` : `${nameOf(b)} has no network address yet.`);
 }
-function pingAll(a) { for (const m of machines()) if (m.i !== a) wasm.plx_ping(demo, a, m.i); tellUser(`${nameOf(a)} is pinging everyone.`); }
+function pingAll(a) { for (const m of machines()) if (m.i !== a) wasm.vein_ping(demo, a, m.i); tellUser(`${nameOf(a)} is pinging everyone.`); }
 function power(h, on) {
-  wasm.plx_power(demo, h, on);
+  wasm.vein_power(demo, h, on);
   const words = h === ROOT ? (on ? "The root is back. Relayed pairs can reach each other again." : "The root is off. Direct pairs keep talking. Relayed pairs have no way through.") : `${nameOf(h)} is switched ${on ? "on" : "off"}.`;
   tellUser(words);
   log.unshift({ t: state.t, h, words: on ? "Switched on." : "Switched off.", tone: on ? "" : "bad" });
 }
 function showWeather() { $("loss-out").value = $("loss").value + "%"; $("extra-out").value = $("extra").value + " ms"; }
-function weather() { showWeather(); wasm.plx_weather(demo, $("loss").value * 10, +$("extra").value, 0); }
+function weather() { showWeather(); wasm.vein_weather(demo, $("loss").value * 10, +$("extra").value, 0); }
 
 $("controls").onsubmit = e => { e.preventDefault(); guard(() => {
   const name = $("new-name").value.trim();
@@ -730,7 +730,7 @@ $("controls").onsubmit = e => { e.preventDefault(); guard(() => {
   if (machines().length >= MOST) { tellUser(`The map holds ${MOST} machines. Delete one first.`); return; }
   const nat = +$("new-nat").value, h = addMachine(name, nat, [8, 18, 14, 22, 34][nat]);
   if (h === NOBODY) { tellUser("This demo has used up its machines. Start over to add more."); return; }
-  wasm.plx_join(demo, h);
+  wasm.vein_join(demo, h);
   picked = h;
   act();
   tellUser(`Added ${name}. It asks the controller to let it in.`);
@@ -738,7 +738,7 @@ $("controls").onsubmit = e => { e.preventDefault(); guard(() => {
   $("new-name").value = spare.find(n => !machines().some(m => m.name === n)) ?? "Machine";
 }); };
 $("root-power").onclick = () => guard(() => { power(ROOT, !host(ROOT).on); act(); });
-$("admit").onchange = e => guard(() => { wasm.plx_admit_all(demo, e.target.checked ? 1 : 0); tellUser(e.target.checked ? "The controller lets in anyone who asks." : "New machines now wait until you let them in."); });
+$("admit").onchange = e => guard(() => { wasm.vein_admit_all(demo, e.target.checked ? 1 : 0); tellUser(e.target.checked ? "The controller lets in anyone who asks." : "New machines now wait until you let them in."); });
 $("auto").onchange = e => tellUser(e.target.checked ? "The machines ping each other on their own." : "Nothing is sent unless you ask for it.");
 $("loss").oninput = $("extra").oninput = () => guard(weather);
 $("pause").onclick = () => { running = !running; set($("pause"), running ? "Pause" : "Play"); };
@@ -752,7 +752,7 @@ function pingNext() {
   if (n < 2) return;
   for (let tries = 0; tries < n * n; tries++) {
     const k = turn++, a = k % n, b = (a + 1 + Math.floor(k / n)) % n;
-    if (a !== b) { wasm.plx_ping(demo, list[a].i, list[b].i); return; }
+    if (a !== b) { wasm.vein_ping(demo, list[a].i, list[b].i); return; }
   }
 }
 
@@ -768,7 +768,7 @@ function frame(real) {
     if (running) {
       if ($("auto").checked && real > holdPings && real - lastPing > (flying ? 3000 : 1100)) { lastPing = real; pingNext(); }
       const pace = flying ? speed : speed * 5;
-      flying = wasm.plx_step(demo, Math.round(dt * 1000 * pace)) >>> 0;
+      flying = wasm.vein_step(demo, Math.round(dt * 1000 * pace)) >>> 0;
       const had = log.length && log[0];
       take();
       set($("clock"), (state.t / 1e6).toFixed(3) + " s");

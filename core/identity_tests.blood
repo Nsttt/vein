@@ -1,4 +1,4 @@
-namespace plexus
+namespace vein
 
 /// The bytes of a hex vector.
 priv fn unhex(text: str) -> Vec<u8> { std.text.from_hex(text) ?? [] }

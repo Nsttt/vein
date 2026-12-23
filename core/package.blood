@@ -1,5 +1,5 @@
 Package {
-    name: "plexus"
+    name: "vein"
     version: "0.1.0"
     caps: []
     test_caps: [.Clock, .Env, .Stdio]

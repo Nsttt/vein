@@ -1,18 +1,18 @@
 // Written by lab/vectors/noise_vectors.py. Do not edit.
-namespace plexus
+namespace vein
 
 priv const V_DRBG_HASH: str = "f60e7ad7ac34dcabf250df55a6dc7791db73f511882b2462f4de52c2eeeb40f6"
 priv const V_DRBG_HEAD: str = "2b23cce7a26023ab3f0eef693ac87f64258235eab1f7a32dc22762a0485b410c"
 priv const V_DRBG_ACROSS: str = "01def102acf0175b4fe41f026a6d9cf22d41a59c90e41a8e7a4dccaa1c460699"
 
-namespace plexus.noise
+namespace vein.noise
 
 priv const V_HMAC_EMPTY: str = "e2641d24dfa8dd89e8cb77f1cdc77d8c006e5bebdfc4d6a3a3a6f8d5b7586fb0"
 priv const V_HMAC_SHORT: str = "82623be5bc0a391b24dce53e67d028eff92d586de0485ac37822e597d049c74f"
 priv const V_HMAC_LONG: str = "543eec9b22646365ef782d72dae137cc761d018005f8d33d0f20bfbd01e62974"
-priv const V_KDF_1: str = "69f5cbc025424466629ea190ba8c72bd4133df20beee372efe6b0f536bf567e9"
-priv const V_KDF_2: str = "912d067473932cbf29766d7f1a463b7b6fbf35cb27fba7bff383c081f1728b49"
-priv const V_KDF_3: str = "8ebbd6c51dd92c68d10a7dde6d8a9c0f2144482d3f274c9eded34bc99bb8377d"
+priv const V_KDF_1: str = "ab907ceb450cea8e06db95e91b46a96a57ce84880b1c6c4d19abd1563120ef7c"
+priv const V_KDF_2: str = "23a00048ca0efb33d7db2eef399632c60266e0732c5e6e55813e43a415c10e86"
+priv const V_KDF_3: str = "96c8db8f2126fae5f4dc1ec1a542ea847b3f19556d07a73df93b62d31a789ef6"
 priv const V_PUB_I: str = "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c"
 priv const V_PUB_R: str = "64b101b1d0be5a8704bd078f9895001fc03e8e9f9522f188dd128d9846d48466"
 priv const V_STAMP: str = "400000006553f10a075bcd15"

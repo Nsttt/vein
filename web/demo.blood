@@ -1,8 +1,8 @@
-/// The browser demo: the simulated internet of `plexus.sim`, with real nodes, behind a small set of calls.
+/// The browser demo: the simulated internet of `vein.sim`, with real nodes, behind a small set of calls.
 ///
 /// Each machine gets a tiny IP stack that asks for MACs with ARP and answers pings, because the engine
 /// carries Ethernet frames and there is no operating system here to make any.
-namespace plexusweb
+namespace veinweb
 
 /// Host numbers of the two machines every demo has.
 pub const ROOT: u32 = 0
@@ -13,11 +13,11 @@ pub const NOBODY: u32 = 0xffff_ffff
 
 /// How finely time moves, which is also the error on a measured round trip.
 priv const SLICE: u64 = 250_000
-priv const PING_WAIT: u64 = 3 * plexus.SECOND
+priv const PING_WAIT: u64 = 3 * vein.SECOND
 
 priv struct Machine {
     name: str
-    nat: plexus.sim.Nat
+    nat: vein.sim.Nat
     /// Delay without the visitor's extra.
     delay: u64
     joined: bool
@@ -65,8 +65,8 @@ pub struct Outcome {
 }
 
 pub struct Demo {
-    pub w: plexus.sim.World
-    pub net: plexus.NetId
+    pub w: vein.sim.World
+    pub net: vein.NetId
     priv machines: Vec<Machine>
     priv pings: Vec<Ping>
     pub outcomes: Vec<Outcome>
@@ -78,19 +78,19 @@ pub struct Demo {
 
 /// A root, a controller with one network, and nobody else yet.
 pub fn Demo.new(seed: u64) -> Demo {
-    let w = plexus.sim.World.new(seed)
+    let w = vein.sim.World.new(seed)
     w.log_hops = true
-    let _ = w.add_host(.None, true, 12 * plexus.MILLI)
-    let _ = w.add_host(.None, false, 18 * plexus.MILLI)
+    let _ = w.add_host(.None, true, 12 * vein.MILLI)
+    let _ = w.add_host(.None, false, 18 * vein.MILLI)
     w.introduce(CONTROLLER, ROOT)
     let now = w.clock()
     // 10.77.0.0/24. It cannot fail: the settings are constants and the node hosts nothing yet.
-    let net = w.hosts[CONTROLLER.to_u64()].node.host("demo", 0x0a4d_0000, 24, true, now) ?? plexus.NetId { controller: plexus.Addr { b: [0; 10] }, number: 0 }
+    let net = w.hosts[CONTROLLER.to_u64()].node.host("demo", 0x0a4d_0000, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
     Demo {
         w: move w, net, pings: [], outcomes: [], trips: [], last_ping: 0, extra: 0,
         machines: [
-            Machine { name: "Root", nat: .Open, delay: 12 * plexus.MILLI, joined: false, gone: false },
-            Machine { name: "Controller", nat: .Open, delay: 18 * plexus.MILLI, joined: false, gone: false },
+            Machine { name: "Root", nat: .Open, delay: 12 * vein.MILLI, joined: false, gone: false },
+            Machine { name: "Controller", nat: .Open, delay: 18 * vein.MILLI, joined: false, gone: false },
         ],
     }
 }
@@ -101,7 +101,7 @@ priv fn is_machine(d: Demo, h: u32) -> bool {
 }
 
 /// Adds a machine behind its own gateway of kind `nat`. It knows the root and is on no network.
-pub fn Demo.add(mut d: Demo, nat: plexus.sim.Nat, delay: u64, name: str) -> Option<u32> {
+pub fn Demo.add(mut d: Demo, nat: vein.sim.Nat, delay: u64, name: str) -> Option<u32> {
     if d.machines.len() >= MAX_HOSTS { return .None }
     let gateway: Option<u32> = if nat is .Open { .None } else { .Some(d.w.add_gateway(nat)) }
     let h = d.w.add_host(gateway, false, delay + d.extra)
@@ -138,7 +138,7 @@ pub fn Demo.deny(mut d: Demo, h: u32) -> bool {
     done
 }
 
-priv fn set_seat(mut n: plexus.Node, who: plexus.Addr, allowed: bool, wall: u64) -> bool {
+priv fn set_seat(mut n: vein.Node, who: vein.Addr, allowed: bool, wall: u64) -> bool {
     if allowed { return (try n.hosted[0].authorize(who, 0, n.identity, wall)) is .Ok }
     (try n.hosted[0].deauthorize(who, n.identity, wall)) is .Ok
 }
@@ -206,12 +206,12 @@ pub fn Demo.address_of(d: Demo, h: u32) -> u32 {
 
 priv fn on_network(d: Demo, h: u32) -> bool { d.w.hosts[h.to_u64()].node.config(0) is .Some(_) }
 
-priv fn mac_of(d: Demo, h: u32) -> plexus.Mac { d.net.mac(d.w.hosts[h.to_u64()].node.address()) }
+priv fn mac_of(d: Demo, h: u32) -> vein.Mac { d.net.mac(d.w.hosts[h.to_u64()].node.address()) }
 
 priv fn is_direct(d: Demo, from: u32, to: u32) -> bool {
     let who = d.w.hosts[to.to_u64()].node.address()
     for p in d.w.hosts[from.to_u64()].node.peer_infos(d.w.clock()) {
-        if p.addr == .Some(who) { return p.path is .Some(plexus.Route.Direct(_)) }
+        if p.addr == .Some(who) { return p.path is .Some(vein.Route.Direct(_)) }
     }
     false
 }
@@ -261,7 +261,7 @@ priv fn on_frame(mut d: Demo, h: u32, f: [u8]) {
     if kind == 0x0806 && std.bytes.load_u16_be(f, 20) == 2 {
         // An ARP answer: whoever waited for this address can send now.
         let ip = std.bytes.load_u32_be(f, 28)
-        let mac = plexus.Mac { b: [f[22], f[23], f[24], f[25], f[26], f[27]] }
+        let mac = vein.Mac { b: [f[22], f[23], f[24], f[25], f[26], f[27]] }
         for i in 0..d.pings.len() {
             let p = d.pings[i]
             if p.from != h || !(p.stage is .Asking) || d.address_of(p.to) != ip { continue }
@@ -274,7 +274,7 @@ priv fn on_frame(mut d: Demo, h: u32, f: [u8]) {
     if kind != 0x0800 || f[14] != 0x45 || f[23] != 1 || std.bytes.load_u32_be(f, 30) != d.address_of(h) { return }
     let id = std.bytes.load_u32_be(f, 38)
     if f[34] == 8 {
-        let to = plexus.Mac { b: [f[6], f[7], f[8], f[9], f[10], f[11]] }
+        let to = vein.Mac { b: [f[6], f[7], f[8], f[9], f[10], f[11]] }
         let echo = echo_frame(mac_of(d, h), to, d.address_of(h), std.bytes.load_u32_be(f, 26), 0, id)
         d.w.send_frame(h, 0, echo)
     } else if f[34] == 0 {
@@ -282,9 +282,9 @@ priv fn on_frame(mut d: Demo, h: u32, f: [u8]) {
     }
 }
 
-pub fn arp_request(mac: plexus.Mac, ip: u32, target: u32) -> Vec<u8> {
+pub fn arp_request(mac: vein.Mac, ip: u32, target: u32) -> Vec<u8> {
     let f = std.bytes.Bytes.new()
-    f.push_bytes(plexus.Mac.BROADCAST.b)
+    f.push_bytes(vein.Mac.BROADCAST.b)
     f.push_bytes(mac.b)
     f.push_u16_be(0x0806)
     f.push_bytes(b"\x00\x01\x08\x00\x06\x04\x00\x01")
@@ -296,7 +296,7 @@ pub fn arp_request(mac: plexus.Mac, ip: u32, target: u32) -> Vec<u8> {
 }
 
 /// An IPv4 ping (`kind` 8) or its answer (0), with 56 bytes of data as `ping` sends.
-pub fn echo_frame(mac: plexus.Mac, to: plexus.Mac, ip: u32, target: u32, kind: u8, id: u32) -> Vec<u8> {
+pub fn echo_frame(mac: vein.Mac, to: vein.Mac, ip: u32, target: u32, kind: u8, id: u32) -> Vec<u8> {
     let f = std.bytes.Bytes.new()
     f.push_bytes(to.b)
     f.push_bytes(mac.b)
@@ -308,7 +308,7 @@ pub fn echo_frame(mac: plexus.Mac, to: plexus.Mac, ip: u32, target: u32, kind: u
     f.push_byte(0)
     f.push_u16_be(0)
     f.push_u32_be(id)
-    let word: view str = "hello from plexus, over a simulated internet. 0123456789"
+    let word: view str = "hello from vein, over a simulated internet. 0123456789ab"
     f.push_str(word)
     let out = std.bytes.Bytes.into_vec(move f)
     let head = checksum(out.view_of()[14..34])

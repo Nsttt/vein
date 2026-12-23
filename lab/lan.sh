@@ -5,7 +5,7 @@ backbone
 nat gw1 11 symmetric
 behind alice gw1 2; behind bob gw1 3
 member alice 1; member bob 2
-on_lan() { plexus_in "$1" peers | grep "$(address_of "$2")" | grep -q "direct $3:"; }
+on_lan() { vein_in "$1" peers | grep "$(address_of "$2")" | grep -q "direct $3:"; }
 check "ping" in_ns alice ping -c3 -i0.2 -W3 10.77.0.2
 check "alice reaches bob at his LAN address" wait_for 10 on_lan alice bob 192.168.11.3
 check "bob reaches alice at hers" wait_for 10 on_lan bob alice 192.168.11.2

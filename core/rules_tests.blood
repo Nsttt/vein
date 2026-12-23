@@ -1,4 +1,4 @@
-namespace plexus.l2
+namespace vein.l2
 
 priv fn hex(text: str) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
@@ -6,8 +6,8 @@ priv fn hex(text: str) -> std.bytes.Bytes {
     out
 }
 
-priv fn mapped(a: u8, b: u8, c: u8, d: u8, prefix: u8) -> plexus.Cidr {
-    plexus.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d], prefix }
+priv fn mapped(a: u8, b: u8, c: u8, d: u8, prefix: u8) -> vein.Cidr {
+    vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a, b, c, d], prefix }
 }
 
 /// The error for the only bad line in `text`, or "" when it parses.
@@ -97,12 +97,12 @@ test "each term parses to its field" {
         drop
     ")?
     assert rules.len() == 7
-    assert rules[0] == plexus.Rule { syn: true, proto: .Some(6), from: .Some(mapped(10, 1, 0, 0, 112)), to: .Some(mapped(10, 2, 3, 4, 128)), dport_lo: 22, dport_hi: 22, ..blank(true) }
-    assert rules[1] == plexus.Rule { ethertype: .Some(0x86dd), proto: .Some(17), sport_lo: 5353, sport_hi: 5353, dport_lo: 8000, dport_hi: 8080, ..blank(false) }
-    assert rules[2] == plexus.Rule { ethertype: .Some(0x0806), ..blank(true) }
-    assert rules[3] == plexus.Rule { ethertype: .Some(0x88cc), ..blank(false) }
-    assert rules[4] == plexus.Rule { ethertype: .Some(0x86dd), proto: .Some(58), from: .Some(plexus.Cidr { ip: [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 10 }), ..blank(true) }
-    assert rules[5] == plexus.Rule { proto: .Some(47), ..blank(true) }
+    assert rules[0] == vein.Rule { syn: true, proto: .Some(6), from: .Some(mapped(10, 1, 0, 0, 112)), to: .Some(mapped(10, 2, 3, 4, 128)), dport_lo: 22, dport_hi: 22, ..blank(true) }
+    assert rules[1] == vein.Rule { ethertype: .Some(0x86dd), proto: .Some(17), sport_lo: 5353, sport_hi: 5353, dport_lo: 8000, dport_hi: 8080, ..blank(false) }
+    assert rules[2] == vein.Rule { ethertype: .Some(0x0806), ..blank(true) }
+    assert rules[3] == vein.Rule { ethertype: .Some(0x88cc), ..blank(false) }
+    assert rules[4] == vein.Rule { ethertype: .Some(0x86dd), proto: .Some(58), from: .Some(vein.Cidr { ip: [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 10 }), ..blank(true) }
+    assert rules[5] == vein.Rule { proto: .Some(47), ..blank(true) }
     assert rules[6] == blank(false)
     assert parse_rules("")?.len() == 0
 }
@@ -160,7 +160,7 @@ test "rules print in canonical form" {
     }
 }
 
-priv fn draw_cidr(mut t: std.Tape, v4: bool) -> plexus.Cidr {
+priv fn draw_cidr(mut t: std.Tape, v4: bool) -> vein.Cidr {
     let c = mapped(t.draw<u8>(), t.draw<u8>(), t.draw<u8>(), t.draw<u8>(), (96 + t.pick(33)).to_u8())
     if !v4 {
         for i in 0..16u64 { if t.bool() { c.ip[i] = t.draw<u8>() } }
@@ -171,7 +171,7 @@ priv fn draw_cidr(mut t: std.Tape, v4: bool) -> plexus.Cidr {
 }
 
 /// Any rule the grammar can express.
-priv fn draw_rule(mut t: std.Tape) -> plexus.Rule {
+priv fn draw_rule(mut t: std.Tape) -> vein.Rule {
     let r = blank(t.bool())
     if t.pick(4) == 0 {
         r.ethertype = .Some(t.draw<u16>())
@@ -359,7 +359,7 @@ test "prefixes match bit by bit" {
 test "matching agrees with a plain reading of the packet" {
     // The model reads the values the packet was built from, never the packet.
     verify.property(seed: 14, trials: 5000) { mut t =>
-        let rules: Vec<plexus.Rule> = []
+        let rules: Vec<vein.Rule> = []
         let texts = ["10.0.0.0/30", "10.0.0.2/32", "10.0.0.0/31"]
         for i in 0..1 + t.pick(4) {
             let r = blank(t.bool())
@@ -409,7 +409,7 @@ test "matching agrees with a plain reading of the packet" {
 }
 
 /// Whether 10.0.0.`host` is in one of the three ranges the test above uses.
-priv fn host_in(c: Option<plexus.Cidr>, host: u64) -> bool {
+priv fn host_in(c: Option<vein.Cidr>, host: u64) -> bool {
     match c {
         .None => true,
         .Some(range) => if range.prefix == 126 { host < 4 } else if range.prefix == 127 { host < 2 } else { host == 2 },

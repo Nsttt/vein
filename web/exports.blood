@@ -1,19 +1,19 @@
 /// The calls the page makes. A handle names one demo in linear memory. A bad handle, machine or name
 /// is refused with 0, `false` or `NOBODY`, never a trap.
-namespace plexusweb
+namespace veinweb
 
 /// Starts a demo. The page draws `seed` from `crypto.getRandomValues`, and every key comes from it.
-@export("plx_new")
-pub fn plx_new(seed: u64) -> u64 { std.hot.box_new<Demo>(Demo.new(seed)) }
+@export("vein_new")
+pub fn vein_new(seed: u64) -> u64 { std.hot.box_new<Demo>(Demo.new(seed)) }
 
-@export("plx_free")
-pub fn plx_free(demo: u64) -> bool { std.hot.try_box_drop<Demo>(demo) }
+@export("vein_free")
+pub fn vein_free(demo: u64) -> bool { std.hot.try_box_drop<Demo>(demo) }
 
 /// `nat`: 0 public, 1 full cone, 2 address-restricted, 3 port-restricted, 4 symmetric.
-@export("plx_add")
-pub fn plx_add(demo: u64, nat: u32, delay_ms: u32, name: [u8]) -> u32 {
+@export("vein_add")
+pub fn vein_add(demo: u64, nat: u32, delay_ms: u32, name: [u8]) -> u32 {
     if name.len == 0 || name.len > 63 || delay_ms > 2000 { return NOBODY }
-    let kind: plexus.sim.Nat = match nat {
+    let kind: vein.sim.Nat = match nat {
         0 => .Open
         1 => .FullCone
         2 => .AddressRestricted
@@ -23,68 +23,68 @@ pub fn plx_add(demo: u64, nat: u32, delay_ms: u32, name: [u8]) -> u32 {
     }
     let text = (try std.text.from_utf8_slice(name)).ok()
     let .Some(label) = text else { return NOBODY }
-    let added = std.hot.try_with_box_mut<Demo, u32>(demo) { mut d => d.add(kind, delay_ms.to_u64() * plexus.MILLI, label) ?? NOBODY }
+    let added = std.hot.try_with_box_mut<Demo, u32>(demo) { mut d => d.add(kind, delay_ms.to_u64() * vein.MILLI, label) ?? NOBODY }
     added ?? NOBODY
 }
 
-@export("plx_join")
-pub fn plx_join(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.join(host) } ?? false }
+@export("vein_join")
+pub fn vein_join(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.join(host) } ?? false }
 
-@export("plx_remove")
-pub fn plx_remove(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.remove(host) } ?? false }
+@export("vein_remove")
+pub fn vein_remove(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.remove(host) } ?? false }
 
-@export("plx_allow")
-pub fn plx_allow(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.allow(host) } ?? false }
+@export("vein_allow")
+pub fn vein_allow(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.allow(host) } ?? false }
 
-@export("plx_deny")
-pub fn plx_deny(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.deny(host) } ?? false }
+@export("vein_deny")
+pub fn vein_deny(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.deny(host) } ?? false }
 
 /// Whether the controller admits anyone who asks.
-@export("plx_admit_all")
-pub fn plx_admit_all(demo: u64, on: bool) -> bool {
+@export("vein_admit_all")
+pub fn vein_admit_all(demo: u64, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => { d.admit_all(on); true } } ?? false
 }
 
 /// Switches a host on or off. Host 0 is the root and host 1 the controller.
-@export("plx_power")
-pub fn plx_power(demo: u64, host: u32, on: bool) -> bool {
+@export("vein_power")
+pub fn vein_power(demo: u64, host: u32, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.power(host, on) } ?? false
 }
 
 /// Returns the ping's number, or 0 when it cannot be sent.
-@export("plx_ping")
-pub fn plx_ping(demo: u64, from: u32, to: u32) -> u32 {
+@export("vein_ping")
+pub fn vein_ping(demo: u64, from: u32, to: u32) -> u32 {
     std.hot.try_with_box_mut<Demo, u32>(demo) { mut d => d.ping(from, to) } ?? 0
 }
 
 /// Loss per thousand packets, delay added to each packet, and up to how much more at random.
-@export("plx_weather")
-pub fn plx_weather(demo: u64, loss: u32, extra_ms: u32, jitter_ms: u32) -> bool {
+@export("vein_weather")
+pub fn vein_weather(demo: u64, loss: u32, extra_ms: u32, jitter_ms: u32) -> bool {
     if extra_ms > 2000 || jitter_ms > 2000 { return false }
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d =>
-        { d.weather(loss.to_u64(), extra_ms.to_u64() * plexus.MILLI, jitter_ms.to_u64() * plexus.MILLI); true }
+        { d.weather(loss.to_u64(), extra_ms.to_u64() * vein.MILLI, jitter_ms.to_u64() * vein.MILLI); true }
     } ?? false
 }
 
 /// Moves time forward, at most ten seconds a call. Returns how many packets are on their way.
-@export("plx_step")
-pub fn plx_step(demo: u64, micros: u32) -> u32 {
+@export("vein_step")
+pub fn vein_step(demo: u64, micros: u32) -> u32 {
     std.hot.try_with_box_mut<Demo, u32>(demo) { mut d =>
         { d.step(std.num.min(micros.to_u64(), 10_000_000) * 1000); d.w.in_flight().to_u32() }
     } ?? 0
 }
 
 /// Writes the state as JSON and returns its length. When that is more than `out` holds, nothing is written.
-@export("plx_state")
-pub fn plx_state(demo: u64, mut out: [u8]) -> u32 {
+@export("vein_state")
+pub fn vein_state(demo: u64, mut out: [u8]) -> u32 {
     let text = std.bytes.Bytes.with_capacity(16_384)
     std.hot.try_with_box<Demo, ()>(demo) { d => d.state(mut text) } ?? ()
     hand_over(text, mut out)
 }
 
-/// Writes what happened since the last call as JSON, like [[plx_state]], and forgets it once it fits.
-@export("plx_log")
-pub fn plx_log(demo: u64, mut out: [u8]) -> u32 {
+/// Writes what happened since the last call as JSON, like [[vein_state]], and forgets it once it fits.
+@export("vein_log")
+pub fn vein_log(demo: u64, mut out: [u8]) -> u32 {
     let text = std.bytes.Bytes.with_capacity(16_384)
     std.hot.try_with_box<Demo, ()>(demo) { d => d.log(mut text) } ?? ()
     let n = hand_over(text, mut out)

@@ -1,5 +1,5 @@
 /// A Linux TAP interface: the switch port the kernel sees. Each read or write is one Ethernet frame.
-namespace plexusd
+namespace veind
 
 /// `struct ifreq`: a 16-byte name, then a union whose first 2 bytes are the flags here.
 @derive(Copy)
@@ -219,7 +219,7 @@ priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
 /// Sets the MAC, MTU and addresses of interface `name` and brings it up. `v4` is an address in
 /// host byte order and its prefix length; `v6` gets a /48. Safe to repeat: other global
 /// addresses on the interface are removed, so a changed address replaces the old one.
-pub fn configure_link(name: str, mac: plexus.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])
+pub fn configure_link(name: str, mac: vein.Mac, mtu: u16, v4: Option<(u32, u8)>, v6: [u8; 16])
     needs { std.sys.Fs, std.sys.Process } fails { TapError } {
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?

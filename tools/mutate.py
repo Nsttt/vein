@@ -157,7 +157,7 @@ def print_table(first, last):
         new = last["results"][m["id"]]
         by = m.get("equivalent", "")
         if new["failed"]:
-            names = [n.removeprefix("plexus.") for n in new["failed"]]
+            names = [n.removeprefix("vein.") for n in new["failed"]]
             by = names[0] + (f" (+{len(names) - 1})" if len(names) > 1 else "")
         print(f"| {m['id']} | {Path(m['file']).name} | {m['what']} | {old} | {new['verdict']} | {by} |")
 
@@ -192,7 +192,7 @@ def main():
     for m in chosen:
         jobs.put(m)
     results, lock, state = {}, threading.Lock(), {"fault": None, "baseline": 0}
-    with tempfile.TemporaryDirectory(prefix="plexus-mutate-") as top:
+    with tempfile.TemporaryDirectory(prefix="vein-mutate-") as top:
         threads = []
         for i in range(min(args.jobs, len(chosen))):
             tree = Path(top).resolve() / str(i)

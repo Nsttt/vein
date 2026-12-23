@@ -5,8 +5,8 @@ priv const PACKET: u64 = 1400
 priv const RUN_NS: u64 = 1_500_000_000
 
 /// Sends rounds of `batch` packets from `a` to `b`, reading each round before the next.
-priv fn measure(label: str, mut a: plexusd.Udp, mut b: plexusd.Udp, to: plexus.Endpoint, batch: u64)
-    needs { std.sys.Stdio, std.os.Libc, plexusd.UdpSys } {
+priv fn measure(label: str, mut a: veind.Udp, mut b: veind.Udp, to: vein.Endpoint, batch: u64)
+    needs { std.sys.Stdio, std.os.Libc, veind.UdpSys } {
     let packet: [u8; 1400] = [0x5a; 1400]
     let warm: u64 = 256
     let round: u64 = 0
@@ -65,14 +65,14 @@ priv fn measure_std(to_port: u16, from: std.os.Fd, into: std.os.Fd) needs { std.
     std.sys.Stdio.eprintln("std.sys.Net, one call per packet, IPv4: $pps packets/s, ${pps * PACKET * 8 / 1_000_000} Mbit/s")
 }
 
-priv fn run() needs { std.sys.Net, std.sys.Stdio, std.os.Libc, plexusd.UdpSys } fails { plexusd.UdpError } {
-    let a = plexusd.Udp.open(0)?
-    defer plexusd.Udp.close(move a)
-    let b = plexusd.Udp.open(0)?
-    defer plexusd.Udp.close(move b)
+priv fn run() needs { std.sys.Net, std.sys.Stdio, std.os.Libc, veind.UdpSys } fails { veind.UdpError } {
+    let a = veind.Udp.open(0)?
+    defer veind.Udp.close(move a)
+    let b = veind.Udp.open(0)?
+    defer veind.Udp.close(move b)
     let port = b.local_port()
-    let v4 = plexus.Endpoint.v4(127, 0, 0, 1, port)
-    let v6 = plexus.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port }
+    let v4 = vein.Endpoint.v4(127, 0, 0, 1, port)
+    let v6 = vein.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port }
     for _pass in 0..2 {
         measure("batches of 64, IPv4", mut a, mut b, v4, 64)
         measure("batches of 1, IPv4", mut a, mut b, v4, 1)
@@ -83,7 +83,7 @@ priv fn run() needs { std.sys.Net, std.sys.Stdio, std.os.Libc, plexusd.UdpSys } 
 
 /// Prints one line per case. Takes about 15 seconds.
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, plexusd.UdpSys } {
+    provide { std.sys.Host, std.os.Libc, veind.UdpSys } {
         let ok = try { run()?; true } catch { e => { std.sys.Stdio.eprintln(e.message()); false } }
         let std_ok = try {
             let from = std.sys.bind_udp(std.sys.SocketAddr.localhost(0))?

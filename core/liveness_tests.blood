@@ -1,12 +1,12 @@
 /// How long the protocol takes to recover, one scenario per kind of trouble. Each runs over many seeds,
 /// which vary the keys, the delays, the timing of the trouble and which packets are lost.
 ///
-/// PLEXUS_SEEDS sets the number of seeds, and `blood test --show-output` prints what was measured.
-namespace plexus.sim
+/// VEIN_SEEDS sets the number of seeds, and `blood test --show-output` prints what was measured.
+namespace vein.sim
 
 /// Runs `f` for every seed. It returns how long recovery took, which must stay within `bound`.
 fn check_bound(what: str, bound: u64, f: u64 -> u64) needs { std.test.Asserts, std.sys.Env, std.sys.Stdio } {
-    let seeds: u64 = if std.sys.Env.var("PLEXUS_SEEDS") is .Some(t) { std.num.parse_u64(t) ?? 20 } else { 20 }
+    let seeds: u64 = if std.sys.Env.var("VEIN_SEEDS") is .Some(t) { std.num.parse_u64(t) ?? 20 } else { 20 }
     let worst: u64 = 0
     let total: u64 = 0
     let over: u64 = 0
@@ -20,7 +20,7 @@ fn check_bound(what: str, bound: u64, f: u64 -> u64) needs { std.test.Asserts, s
             over += 1
         }
     }
-    let line = "$what: worst ${worst / plexus.MILLI} ms, mean ${total / seeds / plexus.MILLI} ms, bound ${bound / plexus.MILLI} ms, $seeds seeds"
+    let line = "$what: worst ${worst / vein.MILLI} ms, mean ${total / seeds / vein.MILLI} ms, bound ${bound / vein.MILLI} ms, $seeds seeds"
     std.sys.Stdio.eprintln(line)
     if over > 0 { std.test.fail_msg("$line: $over over, first seed $first") }
 }
@@ -28,8 +28,8 @@ fn check_bound(what: str, bound: u64, f: u64 -> u64) needs { std.test.Asserts, s
 /// A lab whose delays vary with the seed, after `warm` of quiet.
 fn varied(seed: u64, kinds: [Nat], warm: u64) -> Lab {
     let l = lab(seed * 7919 + 1, kinds)
-    for i in 0..l.w.hosts.len() { l.w.hosts[i].delay = (2 + l.w.random.below(60)) * plexus.MILLI }
-    l.w.jitter = 5 * plexus.MILLI
+    for i in 0..l.w.hosts.len() { l.w.hosts[i].delay = (2 + l.w.random.below(60)) * vein.MILLI }
+    l.w.jitter = 5 * vein.MILLI
     l.w.run(warm)
     l
 }
@@ -54,10 +54,10 @@ fn time_to_talk(mut l: Lab, a: u64, b: u64, limit: u64) -> u64 {
     while l.w.now - start < limit {
         say(mut l, a, b)
         say(mut l, b, a)
-        l.w.run(100 * plexus.MILLI)
+        l.w.run(100 * vein.MILLI)
         if heard(l, a, b) && heard(l, b, a) { return l.w.now - start }
     }
-    limit + plexus.SECOND
+    limit + vein.SECOND
 }
 
 /// The same with only `a` speaking.
@@ -66,10 +66,10 @@ fn time_to_reach(mut l: Lab, a: u64, b: u64, limit: u64) -> u64 {
     let start = l.w.now
     while l.w.now - start < limit {
         say(mut l, a, b)
-        l.w.run(100 * plexus.MILLI)
+        l.w.run(100 * vein.MILLI)
         if heard(l, b, a) { return l.w.now - start }
     }
-    limit + plexus.SECOND
+    limit + vein.SECOND
 }
 
 /// Sends ten frames a second from `a` to `b`, and back when `both`, for `span`. Returns the longest silence.
@@ -82,7 +82,7 @@ fn longest_gap(mut l: Lab, a: u64, b: u64, both: bool, span: u64) -> u64 {
         l.w.arrivals.clear()
         say(mut l, a, b)
         if both { say(mut l, b, a) }
-        l.w.run(100 * plexus.MILLI)
+        l.w.run(100 * vein.MILLI)
         if heard(l, b, a) { last_b = l.w.now }
         if heard(l, a, b) { last_a = l.w.now }
         worst = std.num.max(worst, l.w.now - last_b)
@@ -114,80 +114,80 @@ fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
         let all = true
         for m in 0..l.members.len() { if revision_at(l, m) != revision_now(l) { all = false } }
         if all { return l.w.now - start }
-        l.w.run(100 * plexus.MILLI)
+        l.w.run(100 * vein.MILLI)
     }
-    limit + plexus.SECOND
+    limit + vein.SECOND
 }
 
 // ---- Handshakes and sessions ----
 
 test "both sides open a session at the same instant" {
     provide { std.sys.Host } {
-        check_bound("simultaneous handshakes", 2 * plexus.SECOND) { seed =>
+        check_bound("simultaneous handshakes", 2 * vein.SECOND) { seed =>
             // Long enough for both to have the network, even with slow links.
-            let l = varied(seed, [.Open, .Open], 15 * plexus.SECOND)
-            time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
+            let l = varied(seed, [.Open, .Open], 15 * vein.SECOND)
+            time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "a session both sides opened is renewed without a gap" {
     provide { std.sys.Host } {
-        check_bound("renewal after simultaneous handshakes", 500 * plexus.MILLI) { seed =>
-            let l = varied(seed, [.Open, .Open], 15 * plexus.SECOND)
-            let _ = time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
-            longest_gap(mut l, 0, 1, true, 600 * plexus.SECOND)
+        check_bound("renewal after simultaneous handshakes", 500 * vein.MILLI) { seed =>
+            let l = varied(seed, [.Open, .Open], 15 * vein.SECOND)
+            let _ = time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
+            longest_gap(mut l, 0, 1, true, 600 * vein.SECOND)
         }
     }
 }
 
 test "a lost handshake response is made up for" {
     provide { std.sys.Host } {
-        check_bound("lost handshake response", 3 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.Symmetric, .Symmetric], 5 * plexus.SECOND)
+        check_bound("lost handshake response", 3 * vein.SECOND) { seed =>
+            let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
             l.w.cut(ROOT, l.members[0], 1000)
-            let span = 500 * plexus.MILLI + l.w.random.below(2000) * plexus.MILLI
+            let span = 500 * vein.MILLI + l.w.random.below(2000) * vein.MILLI
             let _ = time_to_reach(mut l, 0, 1, span)
             l.w.heal()
-            time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "a session is renewed under heavy loss" {
     provide { std.sys.Host } {
-        check_bound("renewal at 40% loss", 10 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("renewal at 40% loss", 10 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.loss = 400
-            longest_gap(mut l, 0, 1, true, 600 * plexus.SECOND)
+            longest_gap(mut l, 0, 1, true, 600 * vein.SECOND)
         }
     }
 }
 
 test "traffic in one direction never outlives its session" {
     provide { std.sys.Host } {
-        check_bound("one-way traffic, sender opened", 500 * plexus.MILLI) { seed =>
-            let l = varied(seed, [.PortRestricted, .FullCone], 5 * plexus.SECOND)
-            let _ = time_to_reach(mut l, 0, 1, 60 * plexus.SECOND)
-            longest_gap(mut l, 0, 1, false, 600 * plexus.SECOND)
+        check_bound("one-way traffic, sender opened", 500 * vein.MILLI) { seed =>
+            let l = varied(seed, [.PortRestricted, .FullCone], 5 * vein.SECOND)
+            let _ = time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
+            longest_gap(mut l, 0, 1, false, 600 * vein.SECOND)
         }
-        check_bound("one-way traffic, receiver opened", 500 * plexus.MILLI) { seed =>
-            let l = varied(seed, [.PortRestricted, .FullCone], 5 * plexus.SECOND)
-            let _ = time_to_reach(mut l, 1, 0, 60 * plexus.SECOND)
-            longest_gap(mut l, 0, 1, false, 600 * plexus.SECOND)
+        check_bound("one-way traffic, receiver opened", 500 * vein.MILLI) { seed =>
+            let l = varied(seed, [.PortRestricted, .FullCone], 5 * vein.SECOND)
+            let _ = time_to_reach(mut l, 1, 0, 60 * vein.SECOND)
+            longest_gap(mut l, 0, 1, false, 600 * vein.SECOND)
         }
     }
 }
 
 test "quiet peers talk again at once" {
     provide { std.sys.Host } {
-        check_bound("after a quiet spell", 2 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 5 * plexus.SECOND)
-            some_time(mut l, 700 * plexus.SECOND)
-            if seed % 2 == 0 { time_to_reach(mut l, 0, 1, 60 * plexus.SECOND) } else { time_to_talk(mut l, 0, 1, 60 * plexus.SECOND) }
+        check_bound("after a quiet spell", 2 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 5 * vein.SECOND)
+            some_time(mut l, 700 * vein.SECOND)
+            if seed % 2 == 0 { time_to_reach(mut l, 0, 1, 60 * vein.SECOND) } else { time_to_talk(mut l, 0, 1, 60 * vein.SECOND) }
         }
     }
 }
@@ -196,64 +196,64 @@ test "quiet peers talk again at once" {
 
 test "both ends restart" {
     provide { std.sys.Host } {
-        check_bound("both ends restart", 5 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("both ends restart", 5 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             for m in [l.members[0], l.members[1]] { l.w.reboot(m) }
-            time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "one end restarts and only the other speaks" {
     provide { std.sys.Host } {
-        check_bound("one end restarts, direct", 12 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("one end restarts, direct", 12 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.reboot(l.members[1])
-            time_to_reach(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
         }
-        check_bound("one end restarts, relayed", 17 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.Symmetric, .Symmetric], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("one end restarts, relayed", 17 * vein.SECOND) { seed =>
+            let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.reboot(l.members[1])
-            time_to_reach(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "the root restarts and has forgotten its clients" {
     provide { std.sys.Host } {
-        check_bound("root restarts, busy pair", 12 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.Symmetric, .Symmetric], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
-            some_time(mut l, 20 * plexus.SECOND)
+        check_bound("root restarts, busy pair", 12 * vein.SECOND) { seed =>
+            let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
+            some_time(mut l, 20 * vein.SECOND)
             l.w.reboot(ROOT)
-            time_to_talk(mut l, 0, 1, 90 * plexus.SECOND)
+            time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        check_bound("root restarts, one speaks", 28 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.Symmetric, .Symmetric], 5 * plexus.SECOND)
-            some_time(mut l, 40 * plexus.SECOND)
+        check_bound("root restarts, one speaks", 28 * vein.SECOND) { seed =>
+            let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
+            some_time(mut l, 40 * vein.SECOND)
             l.w.reboot(ROOT)
-            time_to_reach(mut l, 0, 1, 90 * plexus.SECOND)
+            time_to_reach(mut l, 0, 1, 90 * vein.SECOND)
         }
     }
 }
 
 test "a wall clock that went backwards does not lock a node out" {
     provide { std.sys.Host } {
-        check_bound("clock an hour back after a restart", 17 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .Symmetric], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("clock an hour back after a restart", 17 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .Symmetric], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.hosts[l.members[1].to_u64()].wall_error = -3600 * 1_000_000_000
             l.w.reboot(l.members[1])
-            if seed % 2 == 0 { time_to_reach(mut l, 0, 1, 60 * plexus.SECOND) } else { time_to_talk(mut l, 0, 1, 60 * plexus.SECOND) }
+            if seed % 2 == 0 { time_to_reach(mut l, 0, 1, 60 * vein.SECOND) } else { time_to_talk(mut l, 0, 1, 60 * vein.SECOND) }
         }
-        check_bound("clock stepped back while running", 2 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .FullCone], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("clock stepped back while running", 2 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .FullCone], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.hosts[l.members[0].to_u64()].wall_error = -3600 * 1_000_000_000
-            longest_gap(mut l, 0, 1, true, 400 * plexus.SECOND)
+            longest_gap(mut l, 0, 1, true, 400 * vein.SECOND)
         }
     }
 }
@@ -262,48 +262,48 @@ test "a wall clock that went backwards does not lock a node out" {
 
 test "a direct path that dies one way is given up" {
     provide { std.sys.Host } {
-        check_bound("direct path dead one way", 11 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
-            some_time(mut l, 5 * plexus.SECOND)
+        check_bound("direct path dead one way", 11 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
+            some_time(mut l, 5 * vein.SECOND)
             let (from, to) = if seed % 2 == 0 { (0u64, 1u64) } else { (1u64, 0u64) }
             l.w.cut(l.members[from], l.members[to], 1000)
-            longest_gap(mut l, 0, 1, true, 60 * plexus.SECOND)
+            longest_gap(mut l, 0, 1, true, 60 * vein.SECOND)
         }
     }
 }
 
 test "a gateway that restarts loses every mapping" {
     provide { std.sys.Host } {
-        check_bound("gateway restarts, both speak", 11 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
-            some_time(mut l, 5 * plexus.SECOND)
+        check_bound("gateway restarts, both speak", 11 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
+            some_time(mut l, 5 * vein.SECOND)
             l.w.reset_gateway((seed % 2).to_u32())
-            time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
-        check_bound("gateway restarts, one speaks", 25 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
-            some_time(mut l, 5 * plexus.SECOND)
+        check_bound("gateway restarts, one speaks", 25 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
+            some_time(mut l, 5 * vein.SECOND)
             l.w.reset_gateway(1)
-            time_to_reach(mut l, 0, 1, 60 * plexus.SECOND)
+            time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "a laptop that keeps changing networks" {
     provide { std.sys.Host } {
-        check_bound("moving again and again", 11 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("moving again and again", 11 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             let places: Vec<Option<u32>> = [.None, .Some(l.w.add_gateway(.FullCone)), .Some(l.w.add_gateway(.Symmetric)), .Some(l.w.add_gateway(.PortRestricted))]
             let worst: u64 = 0
             for k in 0..8u64 {
                 let place = places[(seed + k) % 4]
                 l.w.move_host(l.members[0], place)
-                worst = std.num.max(worst, time_to_talk(mut l, 0, 1, 60 * plexus.SECOND))
-                let stay = l.w.random.below(25) * plexus.SECOND
+                worst = std.num.max(worst, time_to_talk(mut l, 0, 1, 60 * vein.SECOND))
+                let stay = l.w.random.below(25) * vein.SECOND
                 let _ = longest_gap(mut l, 0, 1, true, stay)
             }
             worst
@@ -313,56 +313,56 @@ test "a laptop that keeps changing networks" {
 
 test "another root takes over" {
     provide { std.sys.Host } {
-        check_bound("first root dies", 10 * plexus.SECOND) { seed =>
+        check_bound("first root dies", 10 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
-            let second = l.w.add_host(.None, true, 30 * plexus.MILLI)
+            let second = l.w.add_host(.None, true, 30 * vein.MILLI)
             l.w.use_root(second)
-            l.w.run(5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
-            some_time(mut l, 20 * plexus.SECOND)
+            l.w.run(5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
+            some_time(mut l, 20 * vein.SECOND)
             l.w.hosts[ROOT.to_u64()].online = false
-            time_to_talk(mut l, 0, 1, 90 * plexus.SECOND)
+            time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
         // Member 0 sees both roots and member 1 only the second, which member 0 cannot know.
-        check_bound("a root only one side can reach", 60 * plexus.SECOND) { seed =>
+        check_bound("a root only one side can reach", 60 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
-            let second = l.w.add_host(.None, true, 30 * plexus.MILLI)
+            let second = l.w.add_host(.None, true, 30 * vein.MILLI)
             l.w.use_root(second)
-            l.w.run(5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+            l.w.run(5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             let dead = if seed % 2 == 0 { ROOT } else { second }
             l.w.cut(dead, l.members[1], 1000)
             l.w.cut(l.members[1], dead, 1000)
-            time_to_reach(mut l, 0, 1, 200 * plexus.SECOND)
+            time_to_reach(mut l, 0, 1, 200 * vein.SECOND)
         }
     }
 }
 
 test "an idle pair that was direct survives losing every root" {
     provide { std.sys.Host } {
-        check_bound("no root, idle pair", 5 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.Open, .FullCone], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 1, 0, true, 10 * plexus.SECOND)
-            l.w.run(10 * plexus.SECOND)
+        check_bound("no root, idle pair", 5 * vein.SECOND) { seed =>
+            let l = varied(seed, [.Open, .FullCone], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 1, 0, true, 10 * vein.SECOND)
+            l.w.run(10 * vein.SECOND)
             l.w.hosts[ROOT.to_u64()].online = false
-            l.w.run(20 * plexus.SECOND)
-            time_to_talk(mut l, 0, 1, 60 * plexus.SECOND)
+            l.w.run(20 * vein.SECOND)
+            time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
         }
     }
 }
 
 test "a root that is also a member keeps relaying" {
     provide { std.sys.Host } {
-        check_bound("root is a member", 500 * plexus.MILLI) { seed =>
+        check_bound("root is a member", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
             let _ = l.w.hosts[ROOT.to_u64()].node.join(l.net)
-            l.w.run(10 * plexus.SECOND)
-            if l.w.hosts[ROOT.to_u64()].node.config(0) is .None { return 99 * plexus.SECOND }
+            l.w.run(10 * vein.SECOND)
+            if l.w.hosts[ROOT.to_u64()].node.config(0) is .None { return 99 * vein.SECOND }
             l.members.push(ROOT)
-            let _ = time_to_talk(mut l, 0, 2, 60 * plexus.SECOND)
-            l.w.run(20 * plexus.SECOND)
-            let _ = time_to_reach(mut l, 0, 1, 60 * plexus.SECOND)
-            longest_gap(mut l, 0, 1, false, 100 * plexus.SECOND)
+            let _ = time_to_talk(mut l, 0, 2, 60 * vein.SECOND)
+            l.w.run(20 * vein.SECOND)
+            let _ = time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
+            longest_gap(mut l, 0, 1, false, 100 * vein.SECOND)
         }
     }
 }
@@ -371,39 +371,39 @@ test "a root that is also a member keeps relaying" {
 
 test "the controller restarts, then changes the network" {
     provide { std.sys.Host } {
-        check_bound("controller restarts", 30 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .Open], 5 * plexus.SECOND)
-            some_time(mut l, 60 * plexus.SECOND)
+        check_bound("controller restarts", 30 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
+            some_time(mut l, 60 * vein.SECOND)
             l.w.hosts[CONTROLLER.to_u64()].online = false
-            some_time(mut l, 60 * plexus.SECOND)
+            some_time(mut l, 60 * vein.SECOND)
             l.w.hosts[CONTROLLER.to_u64()].online = true
             l.w.reboot(CONTROLLER)
             change_config(mut l)
-            time_to_agree(mut l, 120 * plexus.SECOND)
+            time_to_agree(mut l, 120 * vein.SECOND)
         }
     }
 }
 
 test "a member that was away while the network changed catches up" {
     provide { std.sys.Host } {
-        check_bound("away during three changes", 25 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .Open], 5 * plexus.SECOND)
-            some_time(mut l, 60 * plexus.SECOND)
+        check_bound("away during three changes", 25 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
+            some_time(mut l, 60 * vein.SECOND)
             l.w.hosts[l.members[0].to_u64()].online = false
             for _k in 0..3u64 {
-                some_time(mut l, 80 * plexus.SECOND)
+                some_time(mut l, 80 * vein.SECOND)
                 change_config(mut l)
             }
-            some_time(mut l, 20 * plexus.SECOND)
+            some_time(mut l, 20 * vein.SECOND)
             l.w.hosts[l.members[0].to_u64()].online = true
-            time_to_agree(mut l, 120 * plexus.SECOND)
+            time_to_agree(mut l, 120 * vein.SECOND)
         }
-        check_bound("changes announced at 30% loss", 45 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .Open], 5 * plexus.SECOND)
-            some_time(mut l, 60 * plexus.SECOND)
+        check_bound("changes announced at 30% loss", 45 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
+            some_time(mut l, 60 * vein.SECOND)
             l.w.loss = 300
             change_config(mut l)
-            time_to_agree(mut l, 120 * plexus.SECOND)
+            time_to_agree(mut l, 120 * vein.SECOND)
         }
     }
 }
@@ -414,9 +414,9 @@ fn crowd(mut l: Lab, count: u64) {
     l.w.with_node(CONTROLLER) { mut n, _now, mut _out =>
         for k in 0..count {
             // Made-up keys: nothing here ever talks to them. The config only wants them distinct.
-            let key = plexus.Public { x: [7; 32], ed: [9; 32] }
+            let key = vein.Public { x: [7; 32], ed: [9; 32] }
             for b in 0..2u64 { key.x[b] = (k >> (8 * b)).to_u8(); key.ed[b] = (k >> (8 * b)).to_u8() }
-            n.hosted[0].applicants.push(plexus.Applicant {
+            n.hosted[0].applicants.push(vein.Applicant {
                 key, addr: key.addr(), name: "a member with a long name, so that the config is long",
                 v4: 0, bridge: false, authorized: true, asked_at: 0,
             })
@@ -427,77 +427,77 @@ fn crowd(mut l: Lab, count: u64) {
 
 test "a long config arrives through heavy loss" {
     provide { std.sys.Host } {
-        check_bound("a config of 1000 members at 20% loss", 60 * plexus.SECOND) { seed =>
+        check_bound("a config of 1000 members at 20% loss", 60 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
             l.w.loss = 200
-            time_to_agree(mut l, 300 * plexus.SECOND)
+            time_to_agree(mut l, 300 * vein.SECOND)
         }
     }
 }
 
 test "a config replaced faster than it can be fetched: first config while it changes every second" {
     provide { std.sys.Host } {
-        check_bound("first config while it changes every second", 25 * plexus.SECOND) { seed =>
+        check_bound("first config while it changes every second", 25 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
-            l.w.hosts[CONTROLLER.to_u64()].delay = 100 * plexus.MILLI
+            l.w.hosts[CONTROLLER.to_u64()].delay = 100 * vein.MILLI
             let start = l.w.now
-            while l.w.now - start < 60 * plexus.SECOND {
+            while l.w.now - start < 60 * vein.SECOND {
                 if revision_at(l, 0) > 0 && revision_at(l, 1) > 0 { return l.w.now - start }
-                l.w.run(plexus.SECOND)
+                l.w.run(vein.SECOND)
                 change_config(mut l)
             }
-            61 * plexus.SECOND
+            61 * vein.SECOND
         }
     }
 }
 
 test "a config replaced faster than it can be fetched: agreement after ten quick changes" {
     provide { std.sys.Host } {
-        check_bound("agreement after ten quick changes", 20 * plexus.SECOND) { seed =>
+        check_bound("agreement after ten quick changes", 20 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 300)
             l.w.loss = 100
             for _k in 0..10u64 {
-                some_time(mut l, 3 * plexus.SECOND)
+                some_time(mut l, 3 * vein.SECOND)
                 change_config(mut l)
             }
-            time_to_agree(mut l, 300 * plexus.SECOND)
+            time_to_agree(mut l, 300 * vein.SECOND)
         }
     }
 }
 
 test "leaving and joining again" {
     provide { std.sys.Host } {
-        check_bound("leave, then join again", 17 * plexus.SECOND) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        check_bound("leave, then join again", 17 * vein.SECOND) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             let net = l.net
             l.w.with_node(l.members[0]) { mut n, now, mut _out => n.leave(net, now) }
-            let away = l.w.random.below(60) * plexus.SECOND
+            let away = l.w.random.below(60) * vein.SECOND
             let _ = longest_gap(mut l, 1, 0, false, away)
             l.w.with_node(l.members[0]) { mut n, _now, mut _out => let _ = n.join(net) }
-            time_to_reach(mut l, 1, 0, 60 * plexus.SECOND)
+            time_to_reach(mut l, 1, 0, 60 * vein.SECOND)
         }
     }
 }
 
 test "two networks share the same peers" {
     provide { std.sys.Host } {
-        check_bound("leaving one network of two", 500 * plexus.MILLI) { seed =>
-            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
+        check_bound("leaving one network of two", 500 * vein.MILLI) { seed =>
+            let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let now = l.w.clock()
             let other = l.w.hosts[CONTROLLER.to_u64()].node.host("other", 0x0a4e_0000, 24, true, now) ?? l.net
             for m in l.members.clone() { let _ = l.w.hosts[m.to_u64()].node.join(other) }
-            l.w.run(5 * plexus.SECOND)
-            for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * plexus.SECOND } }
-            let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+            l.w.run(5 * vein.SECOND)
+            for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * vein.SECOND } }
+            let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.with_node(l.members[seed % 2]) { mut n, now, mut _out => n.leave(other, now) }
-            let first = longest_gap(mut l, 0, 1, true, 30 * plexus.SECOND)
+            let first = longest_gap(mut l, 0, 1, true, 30 * vein.SECOND)
             l.w.with_node(l.members[seed % 2]) { mut n, _now, mut _out => let _ = n.join(other) }
-            let second = longest_gap(mut l, 0, 1, true, 30 * plexus.SECOND)
-            for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * plexus.SECOND } }
+            let second = longest_gap(mut l, 0, 1, true, 30 * vein.SECOND)
+            for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * vein.SECOND } }
             std.num.max(first, second)
         }
     }
@@ -509,26 +509,26 @@ fn sent_by_all(l: Lab) -> u64 { let n: u64 = 0; for h in l.w.hosts { n += h.sent
 
 test "what an idle member and a busy pair send" {
     provide { std.sys.Host } {
-        let l = varied(1, [.PortRestricted, .PortRestricted], 5 * plexus.SECOND)
-        l.w.run(60 * plexus.SECOND)
+        let l = varied(1, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+        l.w.run(60 * vein.SECOND)
         let before = l.w.hosts[l.members[0].to_u64()].sent
         let all = sent_by_all(l)
-        l.w.run(1200 * plexus.SECOND)
+        l.w.run(1200 * vein.SECOND)
         let idle = (l.w.hosts[l.members[0].to_u64()].sent - before) / 20
         std.sys.Stdio.eprintln("idle member: $idle a minute sent, ${(sent_by_all(l) - all) / 20} by all four hosts")
         assert idle <= 8
 
         let frames: u64 = 1200
-        let _ = longest_gap(mut l, 0, 1, true, 10 * plexus.SECOND)
+        let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
         let busy = l.w.hosts[l.members[0].to_u64()].sent
-        let _ = longest_gap(mut l, 0, 1, true, 120 * plexus.SECOND)
+        let _ = longest_gap(mut l, 0, 1, true, 120 * vein.SECOND)
         let extra = (l.w.hosts[l.members[0].to_u64()].sent - busy - frames) / 2
         std.sys.Stdio.eprintln("busy direct member: $extra a minute besides its frames")
         assert extra <= 40
 
-        l.w.run(150 * plexus.SECOND)
+        l.w.run(150 * vein.SECOND)
         let after = l.w.hosts[l.members[0].to_u64()].sent
-        l.w.run(600 * plexus.SECOND)
+        l.w.run(600 * vein.SECOND)
         let quiet = (l.w.hosts[l.members[0].to_u64()].sent - after) / 10
         std.sys.Stdio.eprintln("a pair that stopped talking: $quiet a minute")
         assert quiet <= 8
@@ -540,18 +540,18 @@ test "what waiting costs" {
         // Waiting for approval.
         let l = varied(2, [.PortRestricted, .PortRestricted], 0)
         l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].open = false
-        l.w.run(120 * plexus.SECOND)
+        l.w.run(120 * vein.SECOND)
         let before = l.w.hosts[l.members[0].to_u64()].sent
-        l.w.run(600 * plexus.SECOND)
+        l.w.run(600 * vein.SECOND)
         let pending = (l.w.hosts[l.members[0].to_u64()].sent - before) / 10
         std.sys.Stdio.eprintln("a member waiting for approval: $pending a minute")
         assert pending <= 20
 
         // A busy pair that can never be direct.
-        let r = varied(3, [.Symmetric, .Symmetric], 5 * plexus.SECOND)
-        let _ = longest_gap(mut r, 0, 1, true, 120 * plexus.SECOND)
+        let r = varied(3, [.Symmetric, .Symmetric], 5 * vein.SECOND)
+        let _ = longest_gap(mut r, 0, 1, true, 120 * vein.SECOND)
         let start = r.w.hosts[r.members[0].to_u64()].sent
-        let _ = longest_gap(mut r, 0, 1, true, 600 * plexus.SECOND)
+        let _ = longest_gap(mut r, 0, 1, true, 600 * vein.SECOND)
         let relayed = (r.w.hosts[r.members[0].to_u64()].sent - start - 6000) / 10
         std.sys.Stdio.eprintln("a busy relayed member: $relayed a minute besides its frames")
         assert relayed <= 60

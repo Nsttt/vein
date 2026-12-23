@@ -1,15 +1,15 @@
-/// One plain WireGuard peer on top of `plexus.noise` and `plexus.session`: the slots and timers of
+/// One plain WireGuard peer on top of `vein.noise` and `vein.session`: the slots and timers of
 /// sections 5 and 6 of the WireGuard paper, and no I/O. The caller moves packets and tells the time.
 namespace wireguard_check
 
 /// The least time between two of our initiations, before jitter.
-priv const REKEY_TIMEOUT: u64 = 5 * plexus.SECOND
+priv const REKEY_TIMEOUT: u64 = 5 * vein.SECOND
 /// How long to keep trying before giving up.
-priv const REKEY_ATTEMPT_TIME: u64 = 90 * plexus.SECOND
+priv const REKEY_ATTEMPT_TIME: u64 = 90 * vein.SECOND
 /// Received data must be answered with something within this time.
-priv const KEEPALIVE_TIMEOUT: u64 = 10 * plexus.SECOND
+priv const KEEPALIVE_TIMEOUT: u64 = 10 * vein.SECOND
 /// An initiator that only receives renews the session at this age, before it dies at 180 s.
-priv const REKEY_ON_RECEIVE: u64 = 165 * plexus.SECOND
+priv const REKEY_ON_RECEIVE: u64 = 165 * vein.SECOND
 /// Packets kept while there is no session.
 priv const STAGED_MAX: u64 = 64
 
@@ -39,8 +39,8 @@ pub enum Event {
     CookieSent
     KeepaliveSent
     KeepaliveReceived
-    HandshakeRefused { why: plexus.noise.Error }
-    PacketRefused { why: plexus.session.Error }
+    HandshakeRefused { why: vein.noise.Error }
+    PacketRefused { why: vein.session.Error }
     /// A valid initiation from a key we do not know.
     Stranger
     /// An initiation no newer than the last one.
@@ -75,17 +75,17 @@ impl Show for Event {
 
 /// The state of both ends of one tunnel. Each slot holds at most one item.
 pub struct Peer {
-    priv me: plexus.noise.Keypair
+    priv me: vein.noise.Keypair
     priv settings: Settings
-    priv drbg: plexus.Drbg
-    priv gate: plexus.noise.CookieGate
-    priv jar: plexus.noise.CookieJar
+    priv drbg: vein.Drbg
+    priv gate: vein.noise.CookieGate
+    priv jar: vein.noise.CookieJar
     /// Where the peer was last heard from, or was configured to be.
-    pub at: Option<plexus.Endpoint>
-    priv pending: Vec<plexus.noise.Handshake> = []
-    priv next: Vec<plexus.session.Session> = []
-    priv current: Vec<plexus.session.Session> = []
-    priv previous: Vec<plexus.session.Session> = []
+    pub at: Option<vein.Endpoint>
+    priv pending: Vec<vein.noise.Handshake> = []
+    priv next: Vec<vein.session.Session> = []
+    priv current: Vec<vein.session.Session> = []
+    priv previous: Vec<vein.session.Session> = []
     priv last_tai: [u8; 12] = [0; 12]
     priv trying_since: Option<u64> = .None
     priv next_try: u64 = 0
@@ -99,10 +99,10 @@ pub struct Peer {
 
 /// A peer that has said nothing yet.
 pub fn Peer.new(
-    move me: plexus.noise.Keypair, move settings: Settings, move drbg: plexus.Drbg, at: Option<plexus.Endpoint>, now: u64,
+    move me: vein.noise.Keypair, move settings: Settings, move drbg: vein.Drbg, at: Option<vein.Endpoint>, now: u64,
 ) -> Peer {
-    let gate = plexus.noise.CookieGate.new(me.public, mut drbg, now)
-    let jar = plexus.noise.CookieJar.new(settings.peer)
+    let gate = vein.noise.CookieGate.new(me.public, mut drbg, now)
+    let jar = vein.noise.CookieJar.new(settings.peer)
     Peer { me: move me, settings: move settings, drbg: move drbg, gate: move gate, jar: move jar, at, sent_at: now }
 }
 
@@ -122,7 +122,7 @@ priv fn ip_len(plain: [u8]) -> Option<u64> {
 
 priv fn since(then: u64, now: u64) -> u64 { now.saturating_sub(then) }
 
-priv fn drop_sessions(mut slot: Vec<plexus.session.Session>) {
+priv fn drop_sessions(mut slot: Vec<vein.session.Session>) {
     for s in mut slot { s.wipe() }
     slot.clear()
 }
@@ -132,14 +132,14 @@ priv fn drop_pending(mut p: Peer) {
     p.pending.clear()
 }
 
-priv fn usable(slot: Vec<plexus.session.Session>, now: u64) -> bool { slot.len() == 1 && !slot[0].expired(now) }
+priv fn usable(slot: Vec<vein.session.Session>, now: u64) -> bool { slot.len() == 1 && !slot[0].expired(now) }
 
 priv fn want_handshake(mut p: Peer, now: u64) { if p.trying_since is .None { p.trying_since = .Some(now) } }
 
-priv fn fresh_ephemeral(mut p: Peer) -> plexus.noise.Keypair {
+priv fn fresh_ephemeral(mut p: Peer) -> vein.noise.Keypair {
     let secret: [u8; 32] = [0; 32]
     p.drbg.fill(mut secret)
-    plexus.noise.Keypair.from_secret(mut secret)
+    vein.noise.Keypair.from_secret(mut secret)
 }
 
 /// Appends one packet that carries `plain` under the current session. False if there is none.
@@ -154,14 +154,14 @@ priv fn seal(mut p: Peer, plain: [u8], now: u64, mut packet: std.bytes.Bytes) ->
 
 /// Encrypts one padded IP packet into `packet`. Without a session it is kept for later, and
 /// `tick` starts a handshake.
-pub fn Peer.outbound(mut p: Peer, plain: [u8], now: plexus.Now, mut packet: std.bytes.Bytes) {
+pub fn Peer.outbound(mut p: Peer, plain: [u8], now: vein.Now, mut packet: std.bytes.Bytes) {
     if seal(mut p, plain, now.mono, mut packet) { return }
     if p.staged.len() < STAGED_MAX { p.staged.push(plain.to_vec()) }
     want_handshake(mut p, now.mono)
 }
 
 /// Does one thing that is due and appends its packet. Call it until it returns `.None`.
-pub fn Peer.tick(mut p: Peer, now: plexus.Now, mut packet: std.bytes.Bytes) -> Option<Event> {
+pub fn Peer.tick(mut p: Peer, now: vein.Now, mut packet: std.bytes.Bytes) -> Option<Event> {
     let t = now.mono
     if p.trying_since is .Some(began) {
         if since(began, t) >= REKEY_ATTEMPT_TIME {
@@ -190,15 +190,15 @@ pub fn Peer.tick(mut p: Peer, now: plexus.Now, mut packet: std.bytes.Bytes) -> O
     .None
 }
 
-priv fn start(mut p: Peer, now: plexus.Now, mut packet: std.bytes.Bytes) -> Event {
+priv fn start(mut p: Peer, now: vein.Now, mut packet: std.bytes.Bytes) -> Event {
     drop_pending(mut p)
-    p.next_try = now.mono + REKEY_TIMEOUT + p.drbg.u64() % (333 * plexus.MILLI)
+    p.next_try = now.mono + REKEY_TIMEOUT + p.drbg.u64() % (333 * vein.MILLI)
     let message: [u8; 148] = [0; 148]
     let index = p.drbg.u32()
     let ephemeral = fresh_ephemeral(mut p)
     try {
-        let stamp = plexus.noise.tai64n(now.wall)
-        let h = plexus.noise.initiate(p.me, p.settings.peer, move ephemeral, index, stamp, mut message)?
+        let stamp = vein.noise.tai64n(now.wall)
+        let h = vein.noise.initiate(p.me, p.settings.peer, move ephemeral, index, stamp, mut message)?
         p.pending.push(move h)
     } catch { why => return .HandshakeRefused(why) }
     p.jar.stamp(mut message, now.mono)
@@ -211,7 +211,7 @@ priv fn start(mut p: Peer, now: plexus.Now, mut packet: std.bytes.Bytes) -> Even
 
 /// Handles one datagram. An answer to `from` goes to `packet`, and an IP packet to `plain`.
 pub fn Peer.inbound(
-    mut p: Peer, from: plexus.Endpoint, datagram: [u8], now: plexus.Now, mut packet: std.bytes.Bytes, mut plain: std.bytes.Bytes,
+    mut p: Peer, from: vein.Endpoint, datagram: [u8], now: vein.Now, mut packet: std.bytes.Bytes, mut plain: std.bytes.Bytes,
 ) -> Option<Event> {
     if datagram.len < 4 { return .None }
     match std.bytes.load_u32_le(datagram, 0) {
@@ -227,14 +227,14 @@ pub fn Peer.inbound(
     }
 }
 
-priv fn on_initiation(mut p: Peer, from: plexus.Endpoint, message: [u8], now: u64, mut packet: std.bytes.Bytes) -> Event {
+priv fn on_initiation(mut p: Peer, from: vein.Endpoint, message: [u8], now: u64, mut packet: std.bytes.Bytes) -> Event {
     if p.settings.loaded && !p.gate.mac2_ok(message, from, now, mut p.drbg) {
         let cookie: [u8; 64] = [0; 64]
         try { p.gate.reply(message, from, now, mut p.drbg, mut cookie)? } catch { why => return .HandshakeRefused(why) }
         packet.push_bytes(cookie)
         return .CookieSent
     }
-    let read = try plexus.noise.read_initiation(p.me, message)
+    let read = try vein.noise.read_initiation(p.me, message)
     if read is .Err(why) { return .HandshakeRefused(why) }
     let .Ok(init) = move read else { return .Stranger }
     // Responding wipes the handshake, so only these two ways out must do it.
@@ -251,8 +251,8 @@ priv fn on_initiation(mut p: Peer, from: plexus.Endpoint, message: [u8], now: u6
     let ephemeral = fresh_ephemeral(mut p)
     drop_sessions(mut p.next)
     try {
-        let keys = plexus.noise.respond(mut init.handshake, p.settings.psk, move ephemeral, index, mut answer)?
-        p.next.push(plexus.session.Session.new(move keys, false, now))
+        let keys = vein.noise.respond(mut init.handshake, p.settings.psk, move ephemeral, index, mut answer)?
+        p.next.push(vein.session.Session.new(move keys, false, now))
     } catch { why => return .HandshakeRefused(why) }
     p.last_tai = init.tai64n
     p.at = .Some(from)
@@ -265,7 +265,7 @@ priv fn on_initiation(mut p: Peer, from: plexus.Endpoint, message: [u8], now: u6
 }
 
 /// Makes `session` the one to send on. The old one stays for packets still on their way.
-priv fn promote(mut p: Peer, move session: Vec<plexus.session.Session>) {
+priv fn promote(mut p: Peer, move session: Vec<vein.session.Session>) {
     drop_sessions(mut p.previous)
     p.previous = std.mem.replace(mut p.current, move session)
     p.trying_since = .None
@@ -273,15 +273,15 @@ priv fn promote(mut p: Peer, move session: Vec<plexus.session.Session>) {
 }
 
 priv fn on_response(
-    mut p: Peer, from: plexus.Endpoint, message: [u8], now: u64, mut packet: std.bytes.Bytes,
+    mut p: Peer, from: vein.Endpoint, message: [u8], now: u64, mut packet: std.bytes.Bytes,
 ) -> Option<Event> {
-    if p.pending.len() != 1 || plexus.session.receiver_index(message) != .Some(p.pending[0].local_index()) { return .None }
-    let read = try plexus.noise.read_response(p.pending[0], p.me, p.settings.psk, message)
+    if p.pending.len() != 1 || vein.session.receiver_index(message) != .Some(p.pending[0].local_index()) { return .None }
+    let read = try vein.noise.read_response(p.pending[0], p.me, p.settings.psk, message)
     if read is .Err(why) { return .Some(.HandshakeRefused(why)) }
     let .Ok(keys) = move read else { return .None }
     drop_pending(mut p)
-    let session: Vec<plexus.session.Session> = []
-    session.push(plexus.session.Session.new(move keys, true, now))
+    let session: Vec<vein.session.Session> = []
+    session.push(vein.session.Session.new(move keys, true, now))
     promote(mut p, move session)
     p.at = .Some(from)
     // The responder may not send until it hears from us.
@@ -291,13 +291,13 @@ priv fn on_response(
 
 /// `.None` when `slot` does not hold the session the packet names.
 priv fn open_in(
-    mut slot: Vec<plexus.session.Session>, packet: [u8], now: u64, mut plain: std.bytes.Bytes,
-) -> Option<Result<(), plexus.session.Error>> {
-    if slot.len() != 1 || plexus.session.receiver_index(packet) != .Some(slot[0].keys.local_index) { return .None }
+    mut slot: Vec<vein.session.Session>, packet: [u8], now: u64, mut plain: std.bytes.Bytes,
+) -> Option<Result<(), vein.session.Error>> {
+    if slot.len() != 1 || vein.session.receiver_index(packet) != .Some(slot[0].keys.local_index) { return .None }
     .Some(try slot[0].open(packet, now, mut plain))
 }
 
-priv fn on_data(mut p: Peer, from: plexus.Endpoint, packet: [u8], now: u64, mut plain: std.bytes.Bytes) -> Option<Event> {
+priv fn on_data(mut p: Peer, from: vein.Endpoint, packet: [u8], now: u64, mut plain: std.bytes.Bytes) -> Option<Event> {
     let first = false
     let opened = open_in(mut p.current, packet, now, mut plain)
     if opened is .None {

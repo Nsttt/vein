@@ -1,5 +1,5 @@
 /// One UDP socket for both IP versions, moving up to 64 packets per system call on Linux.
-namespace plexusd
+namespace veind
 
 /// Datagrams per batch, each way.
 pub const UDP_BATCH: u64 = 64
@@ -193,11 +193,11 @@ priv fn put_name(mut names: Vec<u8>, i: u64, ip: [u8; 16], port: u16) {
     names.copy_from_slice(at + 8, ip, 0, 16)
 }
 
-priv fn name_at(names: Vec<u8>, i: u64) -> plexus.Endpoint {
+priv fn name_at(names: Vec<u8>, i: u64) -> vein.Endpoint {
     let at = i * NAME_STRIDE
     let ip: [u8; 16] = [0; 16]
     for k in 0..16u64 { ip[k] = names[at + 8 + k] }
-    plexus.Endpoint { ip, port: (names[at + 2].to_u16() << 8) | names[at + 3].to_u16() }
+    vein.Endpoint { ip, port: (names[at + 2].to_u16() << 8) | names[at + 3].to_u16() }
 }
 
 /// Whether a socket call failed for a reason that passes by itself: a signal, or an ICMP error
@@ -243,11 +243,11 @@ pub fn Udp.datagram(u: Udp, i: u64) -> [u8] {
 }
 
 /// Who sent datagram `i` of the last `receive`.
-pub fn Udp.source(u: Udp, i: u64) -> plexus.Endpoint { name_at(u.rx.names, i) }
+pub fn Udp.source(u: Udp, i: u64) -> vein.Endpoint { name_at(u.rx.names, i) }
 
 /// Copies `packet` into the send batch, flushing first when the batch is full. A packet over
 /// `UDP_PACKET_MAX` bytes is dropped.
-pub fn Udp.queue(mut u: Udp, to: plexus.Endpoint, packet: [u8]) needs { std.os.Libc, UdpSys } {
+pub fn Udp.queue(mut u: Udp, to: vein.Endpoint, packet: [u8]) needs { std.os.Libc, UdpSys } {
     if packet.len > UDP_PACKET_MAX {
         drop_packets(mut u, 1, std.os.EMSGSIZE)
         return
@@ -264,7 +264,7 @@ pub fn Udp.queue(mut u: Udp, to: plexus.Endpoint, packet: [u8]) needs { std.os.L
 
 /// Sends `packet` at once, with a limit on the hops it may take. Rare, so it costs a few system calls.
 /// Without the limit it would do harm, so if the limit cannot be set it is not sent.
-pub fn Udp.send_short(mut u: Udp, to: plexus.Endpoint, packet: [u8], hops: u8) needs { std.os.Libc } {
+pub fn Udp.send_short(mut u: Udp, to: vein.Endpoint, packet: [u8], hops: u8) needs { std.os.Libc } {
     if !set_hops(u, hops.to_i32()) { let _ = set_hops(u, DEFAULT_HOPS); return }
     let sent = try std.os.send_to(u.fd, std.sys.SocketAddr.v6(std.sys.Ipv6Addr.from_octets(to.ip), to.port), packet)
     if sent is .Err(e) { drop_packets(mut u, 1, e.code) }

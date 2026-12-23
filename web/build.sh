@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the browser demo: core/ and web/ to WebAssembly, then web/page.html with it inlined.
 #   web/index.html      the finished page, open it from disk or serve it from anywhere
-#   out/plexus.wasm     the module by itself, for web/test.mjs
+#   out/vein.wasm     the module by itself, for web/test.mjs
 #   out/fragment.html   the page without <html> and <head>, for hosts that add their own
 # Needs blood on PATH and a wasm-ld: set BLOOD_WASM_LD, or have one on PATH or in a rustup toolchain.
 set -eu
@@ -12,8 +12,8 @@ if [ -z "${BLOOD_WASM_LD:-}" ]; then
     export BLOOD_WASM_LD
 fi
 mkdir -p out
-blood build web --target wasm32-unknown-unknown --emit cdylib -o out/plexus.wasm
-gzip -9 -n -c out/plexus.wasm | base64 | tr -d '\n' > out/engine.b64
+blood build web --target wasm32-unknown-unknown --emit cdylib -o out/vein.wasm
+gzip -9 -n -c out/vein.wasm | base64 | tr -d '\n' > out/engine.b64
 awk -v engine=out/engine.b64 '
     { at = index($0, "@ENGINE@") }
     at { getline text < engine; print substr($0, 1, at - 1) text substr($0, at + 8); next }
@@ -27,4 +27,4 @@ awk -v engine=out/engine.b64 '
     printf '</body>\n</html>\n'
 } > web/index.html
 rm out/engine.b64
-wc -c out/plexus.wasm web/index.html
+wc -c out/vein.wasm web/index.html

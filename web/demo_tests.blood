@@ -1,39 +1,39 @@
-namespace plexusweb
+namespace veinweb
 
 /// The expected sums come from Python's `struct` and RFC 1071.
 test "ping frames have the right shape and checksums" {
-    let a = plexus.Mac { b: [2, 0, 0, 0, 0, 1] }
-    let b = plexus.Mac { b: [2, 0, 0, 0, 0, 2] }
+    let a = vein.Mac { b: [2, 0, 0, 0, 0, 1] }
+    let b = vein.Mac { b: [2, 0, 0, 0, 0, 2] }
     let f = echo_frame(a, b, 0x0a4d_0001, 0x0a4d_0002, 8, 7)
     assert f.len() == 98
-    assert std.bytes.load_u16_be(f, 24) == 0x260d && std.bytes.load_u16_be(f, 36) == 0xecf2
+    assert std.bytes.load_u16_be(f, 24) == 0x260d && std.bytes.load_u16_be(f, 36) == 0x0ffc
 }
 
-fn demo_of(nats: [plexus.sim.Nat]) -> Demo {
+fn demo_of(nats: [vein.sim.Nat]) -> Demo {
     let d = Demo.new(1)
-    for n in nats { if d.add(n, 20 * plexus.MILLI, "m") is .Some(h) { let _ = d.join(h) } }
-    d.step(4 * plexus.SECOND)
+    for n in nats { if d.add(n, 20 * vein.MILLI, "m") is .Some(h) { let _ = d.join(h) } }
+    d.step(4 * vein.SECOND)
     d
 }
 
 test "a ping crosses the root, then goes direct" {
     let d = demo_of([.PortRestricted, .PortRestricted])
     assert d.ping(2, 3) == 1
-    d.step(2 * plexus.SECOND)
+    d.step(2 * vein.SECOND)
     assert d.ping(2, 3) == 2
-    d.step(plexus.SECOND)
+    d.step(vein.SECOND)
     assert d.outcomes.len() == 2
     assert d.outcomes[0].verdict == .Answered && d.outcomes[1].verdict == .Answered
     assert !d.outcomes[0].direct && d.outcomes[1].direct
     // 20 ms from each side to the middle, there and back.
-    assert d.outcomes[1].rtt >= 80 * plexus.MILLI && d.outcomes[1].rtt <= 80 * plexus.MILLI + 500_000
+    assert d.outcomes[1].rtt >= 80 * vein.MILLI && d.outcomes[1].rtt <= 80 * vein.MILLI + 500_000
 }
 
 test "the state and the log are valid JSON whatever a machine is called" {
     let d = demo_of([.Open, .Symmetric])
     let _ = d.add(.FullCone, 0, "a \"b\" \\ \n é")
     let _ = d.ping(2, 3)
-    d.step(plexus.SECOND)
+    d.step(vein.SECOND)
     let state = std.bytes.Bytes.new()
     d.state(mut state)
     let log = std.bytes.Bytes.new()

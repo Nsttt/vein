@@ -1,34 +1,34 @@
-/// The `plexus` program.
-namespace plexusd
+/// The `vein` program.
+namespace veind
 
 priv const DEFAULT_PORT: u64 = 9797
 
 priv const HELP: str = """
-plexus: a virtual Ethernet switch across the internet
+vein: a virtual Ethernet switch across the internet
 
 Run a node
-  plexus up [--root KEY@HOST:PORT]... [--port N] [--serve-root] [--advertise IP:PORT]
-  plexus id                          address, and the KEY others use to name this node as a root
+  vein up [--root KEY@HOST:PORT]... [--port N] [--serve-root] [--advertise IP:PORT]
+  vein id                          address, and the KEY others use to name this node as a root
 
 Use a running node
-  plexus status
-  plexus peers
-  plexus networks
-  plexus join NETWORK
-  plexus leave NETWORK
+  vein status
+  vein peers
+  vein networks
+  vein join NETWORK
+  vein leave NETWORK
 
 Control a network from the node that made it
-  plexus net new NAME SUBNET [open]  prints the network id; open lets anyone join
-  plexus net list
-  plexus net members NETWORK
-  plexus net allow NETWORK MEMBER [IP]
-  plexus net deny NETWORK MEMBER
-  plexus net name NETWORK MEMBER NAME
-  plexus net bridge NETWORK MEMBER on|off
-  plexus net rules NETWORK [FILE]    show the rules, or replace them
+  vein net new NAME SUBNET [open]  prints the network id; open lets anyone join
+  vein net list
+  vein net members NETWORK
+  vein net allow NETWORK MEMBER [IP]
+  vein net deny NETWORK MEMBER
+  vein net name NETWORK MEMBER NAME
+  vein net bridge NETWORK MEMBER on|off
+  vein net rules NETWORK [FILE]    show the rules, or replace them
 
 Options
-  --dir DIR    where the node keeps its identity and networks (default $$PLEXUS_DIR or /var/lib/plexus)
+  --dir DIR    where the node keeps its identity and networks (default $$VEIN_DIR or /var/lib/vein)
   --port N     UDP port (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
   --json       for scripts: id, status, peers, networks, net list and net members
@@ -50,14 +50,14 @@ priv fn value_of(args: Vec<str>, mut i: u64) -> str fails { Usage } {
     args[i].clone()
 }
 
-priv fn parse_endpoint(text: str) -> Option<plexus.Endpoint> {
+priv fn parse_endpoint(text: str) -> Option<vein.Endpoint> {
     let read = try std.sys.SocketAddr.parse_bytes(text)
     match read {
         .Ok(.V4 { ip, port }) => {
             let o = ip.octets()
-            .Some(plexus.Endpoint.v4(o[0], o[1], o[2], o[3], port))
+            .Some(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port))
         }
-        .Ok(.V6 { ip, port, .. }) => .Some(plexus.Endpoint { ip: ip.octets(), port })
+        .Ok(.V6 { ip, port, .. }) => .Some(vein.Endpoint { ip: ip.octets(), port })
         .Err(_) => .None
     }
 }
@@ -65,8 +65,8 @@ priv fn parse_endpoint(text: str) -> Option<plexus.Endpoint> {
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, TapSys, UdpSys } {
         try { start(std.os.args())? } catch {
-            Usage { message } => { std.sys.Stdio.eprintln("plexus: $message"); 2 }
-            StateError { message } => { std.sys.Stdio.eprintln("plexus: $message"); 1 }
+            Usage { message } => { std.sys.Stdio.eprintln("vein: $message"); 2 }
+            StateError { message } => { std.sys.Stdio.eprintln("vein: $message"); 1 }
             // The reader of our output went away.
             std.sys.IoError { .. } => 1
         }
@@ -74,12 +74,12 @@ pub fn main() -> u8 {
 }
 
 priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, UdpSys } fails { Usage, StateError, std.sys.IoError } {
-    let dir = std.sys.Env.var("PLEXUS_DIR") ?? ""
-    if dir.is_empty() { dir = "/var/lib/plexus" }
+    let dir = std.sys.Env.var("VEIN_DIR") ?? ""
+    if dir.is_empty() { dir = "/var/lib/vein" }
     let port = DEFAULT_PORT
     let roots: Vec<RootLine> = []
     let is_root = false
-    let advertise: Vec<plexus.Endpoint> = []
+    let advertise: Vec<vein.Endpoint> = []
     let json = false
     // The last option seen that only `up` takes.
     let for_up: str = ""
@@ -114,7 +114,7 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
             "--json" => { json = true }
             "--help" | "-h" => { words = ["help"]; break }
             _ => {
-                if args[i].starts_with("-") { fail Usage { message: "unknown option ${args[i]}: try plexus help" } }
+                if args[i].starts_with("-") { fail Usage { message: "unknown option ${args[i]}: try vein help" } }
                 words.push(args[i].clone())
             }
         }
@@ -127,7 +127,7 @@ priv fn start(args: Vec<str>) -> u8 needs { std.sys.Host, std.os.Libc, TapSys, U
     // Not in the help: a running node starts this to look up the name of a root.
     if words[0] == "resolve" && words.len() == 2 { return print_addresses(words[1]) }
     check_words(words, json)?
-    if !for_up.is_empty() && words[0] != "up" { fail Usage { message: "$for_up only goes with plexus up" } }
+    if !for_up.is_empty() && words[0] != "up" { fail Usage { message: "$for_up only goes with vein up" } }
     if words[0] == "up" {
         open_dir(dir)?
         roots.append_move(load_roots(dir)?)
