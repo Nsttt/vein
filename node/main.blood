@@ -175,7 +175,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
         i += 1
     }
     if words.is_empty() || words[0] == "help" {
-        std.sys.Stdio.write_out(HELP[1..])?
+        std.sys.Stdio.write_out("$HELP\n")?
         return 0
     }
     // Not in the help: a running node starts this to look up the name of a heart.

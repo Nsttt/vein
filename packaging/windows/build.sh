@@ -33,5 +33,6 @@ unzip -q -j "$work/driver.zip" 'dist.win10/amd64/OemVista.inf' 'dist.win10/amd64
 tar -xzf "$pack/driver/tap-windows6-9.27.0-source.tar.gz" -C "$pack/driver" --strip-components 1 tap-windows6-9.27.0/COPYING tap-windows6-9.27.0/COPYRIGHT.GPL
 
 cp "$here/install.ps1" "$here/uninstall.ps1" "$here/README.txt" "$pack/"
+mkdir "$pack/doc"; cp "$root/THIRD-PARTY.md" "$root/docs/CONSOLE.md" "$root/docs/API.md" "$pack/doc/"
 rm -f "$out"; (cd "$work" && zip -q -X -r "$out" vein)
 echo "$out"

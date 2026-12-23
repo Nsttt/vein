@@ -18,12 +18,26 @@ docker compose -f packaging/container/compose.yaml up -d
 docker compose -f packaging/container/compose.yaml logs console
 ```
 
-The log has the password of the user `admin`. Open `http://localhost:9798` or `http://127.0.0.1:9798`. Commands go to the
-node in the container:
+The log has the password of the user `admin`. Open `http://localhost:9798` or `http://127.0.0.1:9798`.
+
+**Make an artery,** so that other machines can find this one. Its address has to be one that they reach from outside, with port
+9797 open for UDP and TCP. Do this once:
 
 ```sh
-docker compose -f packaging/container/compose.yaml exec node vein artery init 203.0.113.7:9797
+node="docker compose -f packaging/container/compose.yaml exec -T node"
+$node vein artery init 203.0.113.7:9797
+$node vein artery sign artery.json
+$node sh -c 'mv ./*.artery arteries.d/ && vein graft "$(vein id | sed -n "s/^address *//p")"'
 ```
+
+Then *Add a machine* on the page of a network has the commands for the others. `artery.json` holds the key that can change the
+artery. Take it out of the container and keep it somewhere safe:
+
+```sh
+$node cat artery.json >artery.json && $node rm artery.json
+```
+
+Every other command goes to the node in the same way, such as `$node vein status`.
 
 The volume `node` holds the identity of the controller. Without it the networks cannot be changed any more, so keep a copy.
 
@@ -130,6 +144,8 @@ nginx talks HTTP/1.0 to what is behind it unless you say otherwise, and the cons
 location / {
     proxy_pass http://127.0.0.1:9798;
     proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
 }
 ```
 
@@ -187,7 +203,8 @@ vein console user list
 
 An admin can do everything, also with other users. A viewer can look and change nothing but their own password. A new
 password ends every session of that user, except the one in which they changed it themselves. After several wrong passwords the
-console makes people wait. A restart of the console ends all sessions.
+console makes whoever guesses wait, by the address they come from. Behind a web server that is the last one in
+`X-Forwarded-For`, so the server has to set it. Caddy and Cloudflare do. A restart of the console ends all sessions.
 
 Passwords are kept as Argon2id hashes in `users.json`.
 

@@ -48,7 +48,9 @@ test "one user has at most sixteen sessions, and a new one ends the quietest" {
     assert s.count() == 17 && s.find(["s1"], 22) is .None && s.find(["s0"], 22) is .Some(_) && s.find(["s16"], 22) is .Some(_) && s.find(["other"], 22) is .Some(_)
 }
 
-priv fn waits(mut t: Throttle, name: str, now: u64) -> u64 { t.enter(name, now) ?? 0 }
+priv const STRANGER: str = "192.0.2.1"
+
+priv fn waits(mut t: Throttle, name: str, now: u64) -> u64 { t.enter(name, STRANGER, now) ?? 0 }
 
 test "the first wrong passwords are free, and then each one costs twice as long" {
     let t = Throttle.new([7; 32])
@@ -65,17 +67,17 @@ test "the first wrong passwords are free, and then each one costs twice as long"
 test "tries at the same moment do not get around the wait" {
     let t = Throttle.new([7; 32])
     let through: u64 = 0
-    for _i in 0..1000 { if t.enter("ann", 5) is .None { through += 1 } }
+    for _i in 0..1000 { if t.enter("ann", STRANGER, 5) is .None { through += 1 } }
     assert through == 5
 }
 
 test "a right password clears the name, and time forgives" {
     let t = Throttle.new([7; 32])
-    for _i in 0..5 { let _ = t.enter("ann", 0) }
+    for _i in 0..5 { let _ = t.enter("ann", STRANGER, 0) }
     assert waits(mut t, "ann", 0) == 1
-    t.right("ann")
+    t.right("ann", STRANGER)
     assert waits(mut t, "ann", 0) == 0
-    for _i in 0..4 { let _ = t.enter("ann", 0) }
+    for _i in 0..4 { let _ = t.enter("ann", STRANGER, 0) }
     assert waits(mut t, "ann", 0) == 1
     // Two halvings leave one.
     assert waits(mut t, "ann", 600 * vein.SECOND) == 0 && waits(mut t, "ann", 600 * vein.SECOND) == 0
@@ -83,19 +85,54 @@ test "a right password clears the name, and time forgives" {
     assert waits(mut t, "ann", std.u64.MAX / 2) == 0
 }
 
-test "many names together wait too, and take no more memory than one" {
+test "whoever guesses many names waits, and nobody else does" {
     let t = Throttle.new([7; 32])
     let through: u64 = 0
-    for i in 0..5000u64 { if t.enter("name$i", 0) is .None { through += 1 } }
+    for i in 0..5000u64 { if t.enter("name$i", STRANGER, 0) is .None { through += 1 } }
     assert through == 30 && t.slots.len() == GUESS_SLOTS
-    // Never longer than four seconds, so a crowd slows people down but does not lock them out.
+    // One stranger who never stops: two tries a second for an hour, at made-up names and at ann.
     let now: u64 = 0
-    for i in 0..50u64 { let w = t.enter("other$i", now) ?? 0; assert w <= 4; now += w * vein.SECOND }
+    for i in 0..7200u64 {
+        now += vein.SECOND / 2
+        let _ = t.enter(if i % 2 == 0 { "ann" } else { "x$i" }, STRANGER, now)
+        if i % 60 == 0 {
+            assert t.enter("ann", "198.51.100.7", now) is .None && t.enter("bob", "2001:db8::", now) is .None
+            t.right("ann", "198.51.100.7")
+            t.right("bob", "2001:db8::")
+        }
+    }
+}
+
+test "many places that guess one name make its owner wait two seconds at most" {
+    let t = Throttle.new([7; 32])
+    let through: u64 = 0
+    for i in 0..5000u64 { if t.enter("ann", "10.0.${i / 250}.${i % 250}", 0) is .None { through += 1 } }
+    assert through == 200
+    let w = t.enter("ann", STRANGER, 0) ?? 0
+    assert w >= 1 && w <= 2 && t.enter("bob", STRANGER, 0) is .None
+}
+
+test "the place is the address, or half of it for IPv6" {
+    assert place_of("192.0.2.1") == "192.0.2.1" && place_of("2001:db8:1:2:3:4:5:6") == "2001:db8:1:2::" && place_of("2001:db8:1:2::9") == "2001:db8:1:2::"
+    assert place_of("::ffff:192.0.2.1") == "192.0.2.1" && place_of("x") == ""
+}
+
+priv fn forwarded_by(more: str) -> RequestHead fails { Refusal } { read_head("GET / HTTP/1.1\r\nHost: localhost\r\n$more\r\n")? }
+
+test "a web server in front says who asks, and nobody else can" {
+    let h = forwarded_by("X-Forwarded-For: 203.0.113.9, 198.51.100.7\r\n")?
+    assert asker_of(h, .Proxy, "127.0.0.1") == "198.51.100.7"
+    for other in [Https.Off, .SelfSigned] { assert asker_of(h, other, "192.0.2.5") == "192.0.2.5" }
+    // The last line is from the nearest server.
+    assert asker_of(forwarded_by("X-Forwarded-For: 203.0.113.9\r\nX-Forwarded-For: 2001:db8::7\r\n")?, .Proxy, "127.0.0.1") == "2001:db8::7"
+    for bad in ["", "X-Forwarded-For: \r\n", "X-Forwarded-For: me\r\n", "X-Forwarded-For: 1.2.3.4,\r\n", "X-Forwarded-For: 1.2.3.4:80\r\n", "X-Forwarded-For: \u{e9}\r\n"] {
+        assert asker_of(forwarded_by(bad)?, .Proxy, "127.0.0.1") == "127.0.0.1"
+    }
 }
 
 test "a name of any length gets a counter" {
     let t = Throttle.new([0; 32])
     let long: str = ""
     for _i in 0..5000 { long.push("x") }
-    assert t.enter("", 0) is .None && t.enter(long, 0) is .None && t.enter("\u{0}", 0) is .None
+    assert t.enter("", STRANGER, 0) is .None && t.enter(long, STRANGER, 0) is .None && t.enter("\u{0}", STRANGER, 0) is .None
 }

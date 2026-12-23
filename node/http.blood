@@ -20,10 +20,12 @@ pub struct RequestHead {
     pub authorization: Option<str> = .None
     /// What our page or the console asks us to prove that we know the token with.
     pub nonce: Option<str> = .None
-    /// Only the console looks at these three.
+    /// Only the console looks at these.
     pub cookie: Option<str> = .None
     pub fetch_site: Option<str> = .None
     pub if_none_match: Option<str> = .None
+    /// The last X-Forwarded-For, for a console behind a web server.
+    pub forwarded: Option<str> = .None
     /// Bytes up to and with the empty line, and bytes of body after them.
     pub head_len: u64
     pub body_len: u64
@@ -106,6 +108,8 @@ pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
         if same_name(name, "cookie") { put_once(mut out.cookie, value)? }
         if same_name(name, "sec-fetch-site") { put_once(mut out.fetch_site, value)? }
         if same_name(name, "if-none-match") { put_once(mut out.if_none_match, value)? }
+        // Each web server on the way may add a line of its own. The last one is from the nearest.
+        if same_name(name, "x-forwarded-for") { out.forwarded = (try std.bytes.to_str(value)).ok() }
         if same_name(name, "content-length") { put_once(mut length, value)? }
         if same_name(name, "transfer-encoding") { fail refusal(411, "send the body with a Content-Length") }
     }

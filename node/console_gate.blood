@@ -58,6 +58,25 @@ pub fn admit_site(h: RequestHead, names: Vec<str>) fails { Refusal } {
     fail refusal(403, "The console does not know the name \"$name\". If it is one of this machine, add it to \"hosts\" in console.conf and restart the console: { \"hosts\": [\"$name\"] }")
 }
 
+/// The address of whoever asks, when the connection comes from `from`. Behind a web server that is what the server says
+/// last. Whatever stands before that came from outside and may be made up.
+pub fn asker_of(h: RequestHead, https: Https, from: str) -> str {
+    if !(https is .Proxy) { return from.clone() }
+    let .Some(list) = h.forwarded else { return from.clone() }
+    let last: str = ""
+    for part in list.split(",") { last = part.trim() }
+    let ip = parse_ip(last) catch { _ => return from.clone() }
+    ip_text(ip)
+}
+
+/// What counts as one place for guessing: an IPv4 address, or an IPv6 /64.
+pub fn place_of(from: str) -> str {
+    let ip = parse_ip(from) catch { _ => return "" }
+    if (vein.Endpoint { ip, port: 0 }).is_v4() { return ip_text(ip) }
+    for i in 8..16u64 { ip[i] = 0 }
+    ip_text(ip)
+}
+
 /// Whether the browser says that a page of ours made the request. A page cannot change either header.
 pub fn is_from_us(h: RequestHead, c: ConsoleConf) -> bool {
     if h.fetch_site is .Some(site) { return site == "same-origin" }

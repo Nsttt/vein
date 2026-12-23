@@ -19,6 +19,8 @@ if [ -n "${VEIN:-}" ]; then cp "$VEIN" "$place/vein"
 else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
 cp "$here/uninstall.sh" "$place/vein-uninstall"
 chmod 755 "$place" "$place/"*
+mkdir "$place/doc"
+install -m 644 "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$place/doc/"
 
 pkgbuild --quiet --root "$work/root" --scripts "$here/scripts" --identifier vein.pkg --version "$version" \
   --ownership recommended --install-location / "$work/vein.pkg"

@@ -44,3 +44,5 @@ test "the list of members says who is in and when they were heard" {
     assert text == "ADDRESS  NAME  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   10.0.0.1  yes         no      now\na        nas   10.0.0.1  expected    no      never\na        nas   10.0.0.1  ignored     no      2 hours ago\na        nas   10.0.0.1  no          no      20833 days ago\n"
     assert since_text(ms - 119 * 60_000, ms) == "119 min ago" && since_text(ms - 47 * 3_600_000, ms) == "47 hours ago" && since_text(ms + 5, ms) == "0 min ago" && since_text(18446744073709551615, ms) == "0 min ago"
 }
+
+test "the help starts with the name of the program" { assert HELP.starts_with("vein: ") && HELP.ends_with("secrets.") }

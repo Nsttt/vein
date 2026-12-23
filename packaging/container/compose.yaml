@@ -42,6 +42,8 @@ services:
         # So that `docker compose restart` starts this one again after the network, and not at the same time.
         restart: true
     network_mode: "service:net"
+    # Where `vein artery init` writes its file.
+    working_dir: /var/lib/vein
     # Only to be a member of a network itself. A controller or a heart does without these two.
     cap_add: [NET_ADMIN]
     devices: ["/dev/net/tun"]

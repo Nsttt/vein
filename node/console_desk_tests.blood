@@ -26,7 +26,7 @@ priv const FROM_PAGE: str = "Sec-Fetch-Site: same-origin\r\n"
 priv fn ask_front(mut f: Front, line: str, more: str, body: str, now: u64) -> Verdict needs { Serving } fails { Refusal } {
     let h = read_head("$line HTTP/1.1\r\nHost: 127.0.0.1:9798\r\n${more}Content-Length: ${body.len()}\r\n\r\n")?
     if f.greet(h, now) is .Some(reply) { return .Say { reply } }
-    f.serve(h, body, 1, now)
+    f.serve(h, body, 1, "192.0.2.1", now)
 }
 
 /// The same, with every hash made. A question to the node becomes status 299 with the question as the body.

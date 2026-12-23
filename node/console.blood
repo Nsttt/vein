@@ -561,7 +561,7 @@ priv fn hear_guest(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Polle
     let whole = h.head_len + h.body_len
     if hall.guests[i].inbox.len() < whole { return }
     if hall.guests[i].inbox.len() > whole { hall.guests[i].cut_short = true }
-    let v = f.serve(h, hall.guests[i].inbox.view_range(h.head_len, whole), hall.guests[i].id, now)
+    let v = f.serve(h, hall.guests[i].inbox.view_range(h.head_len, whole), hall.guests[i].id, hall.guests[i].from, now)
     // It may hold a password.
     hall.guests[i].inbox.zeroize()
     hall.guests[i].inbox = std.bytes.Bytes.new()
@@ -575,6 +575,7 @@ priv fn read_guest_head(mut f: Front, mut g: Guest, now: u64) -> bool needs { st
     let .Some(e) = end else { g.searched = g.inbox.len().saturating_sub(3); return false }
     let h = read_head(g.inbox.view_range(0, e)) catch { Refusal { status, message } => fail sorry(status, if status == 505 { "use HTTP/1.1. For nginx that is: proxy_http_version 1.1" } else { message }) }
     if f.greet(h, now) is .Some(r) { fail r }
+    g.from = asker_of(h, f.conf.https, g.from)
     g.trusted = f.is_known(h, now)
     if g.trusted { g.until = now + BODY_TIME }
     g.head = .Some(move h)

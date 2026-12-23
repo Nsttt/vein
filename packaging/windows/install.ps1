@@ -28,7 +28,7 @@ if (-not (Find-Driver)) {
 }
 
 Copy-Item "$here\vein.exe", "$here\uninstall.ps1", "$here\README.txt" $to -Force
-Copy-Item "$here\driver" $to -Recurse -Force
+Copy-Item "$here\driver", "$here\doc" $to -Recurse -Force
 
 # Read and written without expanding %NAMES% in it.
 $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)

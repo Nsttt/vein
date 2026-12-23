@@ -527,6 +527,30 @@ async function main() {
     assert(r.status === 1 && r.stderr.includes("https: ") && r.stderr.includes("none.pem"), r.stderr);
   });
 
+  await check("a stranger who never stops guessing keeps nobody else out", async () => {
+    const far = await freePort(), behind = consoleDir("behind", { listen: [`127.0.0.1:${far}`], hosts: ["vein.example.com"], https: "proxy" });
+    users(behind, "bob password\n", "add", "bob");
+    const c = await startConsole(behind), from = ip => ({ "X-Forwarded-For": `203.0.113.200, ${ip}` });
+    const guest = () => new Browser(far, { host: "vein.example.com", origin: "https://vein.example.com" });
+    let going = true, tries = 0, held = 0;
+    const attack = (async () => {
+      while (going) {
+        const all = await Promise.all(["bob", `x${tries}`, `y${tries}`].map(name => guest().ask("POST", "/console/login", { user: name, password: "guess" }, from("198.51.100.66"))));
+        tries += all.length; held += all.filter(r => r.status === 429).length;
+      }
+    })();
+    await until("the stranger has to wait", () => held > 20);
+    for (let i = 0; i < 10; i++) {
+      const r = await guest().ask("POST", "/console/login", { user: "bob", password: "bob password" }, from(`203.0.113.${i}`));
+      assert.equal(r.status, 200, r.text);
+      await sleep(50);
+    }
+    going = false;
+    await attack;
+    // The log names the one who guesses, and not the web server.
+    assert(c.log.includes("wrong password for bob from 198.51.100.66") && !c.log.includes("from 127.0.0.1"));
+  });
+
   await check("guessing gets slow, and tells nothing", async () => {
     for (const name of ["vic", "nobody"]) {
       const all = await Promise.all(Array.from({ length: 12 }, () => stranger.login(name, "guess")));

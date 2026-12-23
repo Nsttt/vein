@@ -14,6 +14,7 @@ for arch in $archs; do
   # GNU tar wants to be told that this is a pattern.
   tar -C "$work" --strip-components=1 -xzf "$pack" --wildcards '*/vein' 2>/dev/null || tar -C "$work" --strip-components=1 -xzf "$pack" '*/vein'
   mv "$work/vein" "$work/vein-$arch"; chmod 755 "$work/vein-$arch"
+  grep -q vein-console "$work/vein-$arch" || { echo "$pack is from before the console: run packaging/linux/build.sh $arch" >&2; exit 1; }
 done
 install -m 644 "$here/Dockerfile" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
 if [ -n "${PLATFORMS:-}" ]; then

@@ -30,7 +30,10 @@ priv fn tls_error(e: tls.ServerConfigError) -> str {
 pub fn open_tls(c: ConsoleConf, dir: str) -> Option<tls.TlsServer> needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError } {
     match c.https {
         .Off | .Proxy => .None
-        .Files { certificate, key } => .Some(tls_from(read_pem(certificate)?, read_pem(key)?) catch { StateError { message } => fail StateError { message: "https: $certificate: $message" } })
+        .Files { certificate, key } => {
+            let (cert, own) = (read_pem(certificate)?, read_pem(key)?)
+            .Some(tls_from(cert, own) catch { StateError { message } => fail StateError { message: "https: $certificate: $message" } })
+        }
         .SelfSigned => {
             let cert_path = std.path.join(dir, "self-signed.pem")
             let key_path = std.path.join(dir, "self-signed-key.pem")
