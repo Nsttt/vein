@@ -1,7 +1,7 @@
 # Can the tests fail?
 
-`tools/mutate.py` breaks `core/` in one small way at a time, runs `blood check`, then all tests of `core/` with
-`--release`, and records whether a test noticed. The mutants are chosen by hand and listed in `tools/mutants.py`.
+`tools/mutate.py` breaks `core/` or `node/` in one small way at a time, runs `blood check`, then all tests of that
+directory with `--release`, and records whether a test noticed. The mutants are chosen by hand and listed in `tools/mutants.py`.
 
     tools/mutate.py                     # all of them
     tools/mutate.py --only E01,S03
@@ -18,6 +18,7 @@ status is 0 when the only survivors are the ones marked equivalent.
 | with the new tests | 186 | 79 | 78 | 1 | 0 |
 | after the engine was hardened | 251 | 86 | 83 | 3 | 0 |
 | with planets and moons | 283 | 121 | 110 | 11 | 0 |
+| with the checks against other users, web pages and hostile networks | 416 | 153 | 150 | 3 | 0 |
 
 The suspicion was right. The modules with their own tests (`l2`, `rules`, `session`, `noise`, `wire`, `netconf`) caught
 every mutant except N01. The engine was only tested through the simulator with honest nodes, and missed 32 of 35. The
@@ -32,8 +33,13 @@ Three mutants survive, and no test can or should see them. N01 compares `mac1` w
 time differs, so it takes a measurement or a review. E13 and E20 each remove one of two safeguards that do the same
 job, and the table says which one is left.
 
-The last run was made while 39 tests with pinned vectors failed because of the change of name, and did not count those.
-Eight mutants of `l2` and `netconf` survived it: the tests that caught them before are among those 39. All 35 new ones, for worlds, were caught.
+The run with planets and moons was made while 39 tests with pinned vectors failed because of the change of name, and did
+not count those. Eight mutants of `l2` and `netconf` survived it for that reason only. They are caught again.
+
+The last run added 32 mutants: 6 for routes, 2 for changes that a controller makes too fast, and the first 24 for `node/`.
+E66 survived at first, because the controller repeats its announcement. The test now takes that away, and E65 and E66 were
+run again with it. What only an operating system can show is not in here: the labs, `packaging/linux/test.sh`, and by hand
+on Windows and macOS.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
@@ -49,32 +55,33 @@ All of these are fixed now.
 
 ## Every mutant
 
-E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, P: worlds, M: simulated internet.
+E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, P: worlds, M: simulated internet, T: routes,
+G: files and programs of other users, A: the local API and text, H: what a network may take.
 "(+n)" means that n more tests fail.
 
 | id | file | mutant | first run | now | caught by |
 |---|---|---|---|---|---|
-| C01 | controller.blood | admit everyone to a closed network | survived | caught | a closed network admits nobody by itself (+3) |
+| C01 | controller.blood | admit everyone to a closed network | survived | caught | a closed network admits nobody by itself (+5) |
 | C02 | controller.blood | assign an address outside the subnet | survived | caught | a chosen address must be a free host of the subnet |
 | C03 | controller.blood | assign one address twice | survived | caught | a chosen address must be a free host of the subnet |
-| C04 | controller.blood | keep removed members in the signed list | caught | caught | a closed network admits nobody by itself (+3) |
-| C05 | controller.blood | give the config to applicants who are not authorized | survived | caught | a change the config format refuses leaves the network as it was (+2) |
+| C04 | controller.blood | keep removed members in the signed list | caught | caught | a closed network admits nobody by itself (+4) |
+| C05 | controller.blood | give the config to applicants who are not authorized | survived | caught | a change the config format refuses leaves the network as it was (+3) |
 | C06 | controller.blood | keep any number of applicants | survived | caught | a network keeps at most 2048 applicants, and a newcomer replaces the one that waited longest (+1) |
-| C07 | controller.blood | publish a change under the same revision | caught | caught | an applicant that reuses a key does not break the network (+2) |
+| C07 | controller.blood | publish a change under the same revision | caught | caught | a removed applicant is forgotten, and its address is free (+3) |
 | E01 | engine.blood | accept frames from non-members | survived | caught | a removed member cannot speak from the seat it had (+2) |
 | E02 | engine.blood | keep the seats of removed members | survived | caught | a removed member cannot speak from the seat it had (+1) |
 | E03 | engine.blood | skip the handshake timestamp check | survived | caught | a replayed handshake gets no answer (+1) |
-| E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a root answers them |
+| E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a root answers them (+1) |
 | E05 | engine.blood | accept a card for another session key | survived | caught | a card must vouch for the key of the session it comes in |
 | E06 | engine.blood | let any peer send NET_STATUS | survived | caught | only the controller says who is in a network |
 | E07 | engine.blood | let any peer send NET_CHUNK | survived | caught | nobody but the controller can feed a config download |
 | E08 | engine.blood | accept a lower revision | survived | caught | an old config cannot replace a newer one |
-| E09 | engine.blood | fetch a revision we already have | survived | caught | a downloaded config must be the one that was announced (+3) |
+| E09 | engine.blood | fetch a revision we already have | survived | caught | a controller that never stops changing its network does not keep a member busy (+4) |
 | E10 | engine.blood | accept the config of another network by the same controller | survived | caught | a downloaded config must be the one that was announced |
 | E11 | engine.blood | skip the config hash | survived | caught | a downloaded config must be the one that was announced |
 | E12 | engine.blood | give the member list to anyone who asks | survived | caught | the member list goes to members only |
 | E13 | engine.blood | believe UNREACHABLE from any peer | survived | survived | The check of the path refuses it too: no path runs through a peer that is not a root. |
-| E14 | engine.blood | ignore UNREACHABLE | survived | caught | a root cannot stop a node from using its other roots |
+| E14 | engine.blood | ignore UNREACHABLE | survived | caught | a root cannot stop a node from using its other roots (+1) |
 | E15 | engine.blood | accept RELAYED from any peer | survived | caught | only a root may relay, and only to a node that chose it |
 | E16 | engine.blood | relay for others without being a root | survived | caught | only a root may relay, and only to a node that chose it |
 | E17 | engine.blood | take endpoints from peers that share no network | survived | caught | endpoints are traded only with peers of a shared network |
@@ -84,21 +91,21 @@ E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: mess
 | E21 | engine.blood | never rekey with a root | survived | caught | sessions with members and roots are renewed before they are 145 seconds old |
 | E22 | engine.blood | never send a keepalive | survived | caught | a peer that only listens keeps the session alive |
 | E23 | engine.blood | never notice a silent peer | survived | caught | sim.a wall clock that went backwards does not lock a node out (+2) |
-| E24 | engine.blood | drop what is sent while a handshake runs | caught | caught | only a root can say a peer is unreachable (+12) |
-| E25 | engine.blood | never ask for a cookie under load | survived | caught | a loaded node asks for a cookie, and the sender returns with it at once (+1) |
-| E26 | engine.blood | do not retry at once when a cookie arrives | survived | caught | a loaded node asks for a cookie, and the sender returns with it at once |
+| E24 | engine.blood | drop what is sent while a handshake runs | caught | caught | only a root can say a peer is unreachable (+13) |
+| E25 | engine.blood | never ask for a cookie under load | survived | caught | a cookie works at once on a machine that has just started (+2) |
+| E26 | engine.blood | do not retry at once when a cookie arrives | survived | caught | a cookie is used at the endpoint that asked for it (+2) |
 | E27 | engine.blood | never expire a direct path | caught | caught | a root answers a client where it last spoke, for 45 seconds |
 | E28 | engine.blood | send on a direct path that has expired | survived | caught | a root answers a client where it last spoke, for 45 seconds |
 | E29 | engine.blood | leave a path for one that is no faster | survived | caught | traffic moves to a path only if it is a fifth faster |
-| E30 | engine.blood | a root keeps the first address of a client | survived | caught | a root follows a client that moves |
+| E30 | engine.blood | a root keeps the first address of a client | survived | caught | a root follows a client that moves (+2) |
 | E31 | engine.blood | never ask again for a lost config chunk | caught | caught | sim.a network forms and carries frames at 20% loss with reordering and duplicates |
 | E32 | engine.blood | send unknown unicast to every member, not to bridges | survived | caught | unknown unicast goes to bridges and broadcast to everyone |
 | E33 | engine.blood | forward broadcasts from wire to wire | survived | caught | a broadcast from the wire goes to the TAP and nowhere else |
 | E34 | engine.blood | keep sessions with peers of a network we left | survived | caught | leaving a network forgets its members |
-| E35 | engine.blood | evict members when the peer table is full | survived | caught | a crowd of strangers cannot push out a member or a root (+1) |
+| E35 | engine.blood | evict members when the peer table is full | survived | caught | a crowd of strangers cannot push out a member or a root (+3) |
 | E36 | engine.blood | open the NAT with probes that travel all the way | - | caught | sim.a Linux gateway without a firewall is punched from a home router (+1) |
 | E37 | engine.blood | probe for real at once, without waiting for the peer to open its NAT | - | caught | sim.a Linux gateway without a firewall is punched from a home router (+1) |
-| E38 | engine.blood | believe a root about paths that do not run through it | - | caught | a root cannot stop a node from using its other roots |
+| E38 | engine.blood | believe a root about paths that do not run through it | - | caught | a root cannot stop a node from using its other roots (+1) |
 | E39 | engine.blood | put no limit on probes to guessed endpoints | - | caught | a list of endpoints does not turn a member into a flood |
 | E40 | engine.blood | answer config requests without limit | - | caught | asking for a config from a false address does not flood that address |
 | E41 | engine.blood | take a new version of a world from a root that is not in it | - | caught | a root that is not in a moon cannot change it, however well it is signed |
@@ -163,8 +170,8 @@ E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: mess
 | S03 | session.blood | never expire a session by age | caught | caught | session.a session ends at exactly 180 seconds |
 | S04 | session.blood | both sides ask to rekey | caught | caught | session.only the initiator asks for a new handshake at 120 seconds |
 | S05 | session.blood | a window one counter too wide | caught | caught | session.no order of arrival gets a counter accepted twice (+2) |
-| M01 | sim.blood | a symmetric NAT maps like a cone | caught | caught | sim.a Linux gateway without a firewall relays to a symmetric NAT (+3) |
-| M02 | sim.blood | a NAT lets in everything | caught | caught | sim.a member that changes networks is direct again soon after its old path dies (+3) |
+| M01 | sim.blood | a symmetric NAT maps like a cone | caught | caught | sim.a Linux gateway without a firewall relays to a symmetric NAT (+9) |
+| M02 | sim.blood | a NAT lets in everything | caught | caught | sim.a member that changes networks is direct again soon after its old path dies (+9) |
 | M03 | sim.blood | a port-restricted NAT filters by address only | caught | caught | sim.gateways filter as RFC 4787 names them (+2) |
 | M04 | sim.blood | an address-restricted NAT filters by port too | caught | caught | sim.address-restricted hosts reach every NAT (+2) |
 | M05 | sim.blood | an expired NAT mapping still lets packets in | survived | caught | sim.a gateway forgets a mapping after 60 idle seconds |
@@ -175,3 +182,35 @@ E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: mess
 | W02 | wire.blood | accept bytes after the last field | caught | caught | every single-byte change is refused or canonical (+2) |
 | W04 | wire.blood | accept a world of a type that does not exist | - | caught | the reader agrees with an offset model near every length limit (+1) |
 | W03 | wire.blood | accept more than 16 endpoints | caught | caught | the reader agrees with an offset model near every length limit (+1) |
+| E65 | engine.blood | take every change a controller makes, however fast | - | caught | a controller that never stops changing its network does not keep a member busy |
+| E66 | engine.blood | count a change we put off as the last one | - | caught | a controller that never stops changing its network does not keep a member busy |
+| T01 | routes.blood | let a network have the gateways and roots | - | caught | a network cannot take over the machine's own network (+2) |
+| T02 | routes.blood | let a network have a piece of the machine's LAN | - | caught | a network cannot take over the machine's own network (+1) |
+| T03 | routes.blood | route the machine's name servers into a network | - | caught | a network answers no names it was not asked to |
+| T04 | routes.blood | take a subnet with the machine's name server in it | - | caught | a network answers no names it was not asked to |
+| T05 | routes.blood | take a default route that nobody allowed | - | caught | a default route comes as two halves (+5) |
+| T06 | routes.blood | take loopback and link-local ranges | - | caught | IPv4 inside an IPv6 range is refused (+4) |
+| G01 | guard.blood | trust a program that belongs to somebody else | - | caught | what others may write by mode |
+| G02 | guard.blood | trust the sticky bit on a file | - | caught | what others may write by mode |
+| G03 | guard.blood | forget that a group may write | - | caught | what others may write by mode |
+| G04 | guard.blood | look at the program and not at the directories above it | - | caught | a program that others could replace is refused, however deep the hole |
+| G05 | guard_windows.blood | trust a directory that somebody else made | - | caught | a state directory is ours only if nobody else made it or can open it |
+| G06 | guard_windows.blood | take a missing access list for a closed one | - | caught | a state directory is ours only if nobody else made it or can open it |
+| G07 | guard_windows.blood | ignore rights we do not know | - | caught | rights are read as numbers and as letters, and unknown ones count as all |
+| G08 | guard_windows.blood | ignore who may open the files made in a directory | - | caught | a state directory is ours only if nobody else made it or can open it (+1) |
+| G09 | guard_windows.blood | ignore entries with a condition | - | caught | a state directory is ours only if nobody else made it or can open it |
+| G10 | state.blood | believe an identity in a directory that everybody can write in | - | caught | a state directory that others could write in is not trusted |
+| G11 | tap_linux.blood | run what the user's PATH calls ip | - | caught | tools of the system are found without the PATH and the settings of whoever started us |
+| A01 | http.blood | answer a page whose name was made to point here | - | caught | admit wants the token, a local Host and no foreign Origin |
+| A02 | http.blood | answer a page of another origin | - | caught | admit wants the token, a local Host and no foreign Origin |
+| A03 | http.blood | let in everybody when there is no token | - | caught | admit wants the token, a local Host and no foreign Origin |
+| A04 | http.blood | take the last of two headers with one name | - | caught | read_head refuses what is unusual |
+| A05 | http.blood | ignore Transfer-Encoding | - | caught | read_head refuses what is unusual |
+| A06 | http.blood | take a lone line feed inside a header | - | caught | read_head refuses what is unusual |
+| A07 | text.blood | take a domain that looks like an option | - | caught | check_domain takes domains and nothing a tool could take for something else |
+| H01 | lan.blood | take a route through one of our networks for the LAN | - | caught | Linux: the subnets, gateways and name servers that are not ours |
+| H02 | lan.blood | count every place without a gateway as a subnet of ours | - | caught | Linux: the subnets, gateways and name servers that are not ours (+1) |
+| H03 | lan.blood | miss IPv6 subnets when DHCPv6 gave the address | - | caught | Linux: the subnets, gateways and name servers that are not ours |
+| H04 | lan.blood | forget the gateways | - | caught | Linux: the subnets, gateways and name servers that are not ours |
+| H05 | settings.blood | protect the guess instead of the subnet | - | caught | a subnet the system tells replaces the guess |
+| H06 | settings.blood | protect nothing around an address whose subnet is unknown | - | caught | a network cannot take the machine's router, its LAN or a root (+1) |
