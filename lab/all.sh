@@ -2,7 +2,7 @@
 # Runs every lab side by side and prints one line for each. Each builds its own little internet, so they
 # cannot meet. Fails if any lab fails, or leaves a namespace behind.
 here=$(cd "$(dirname "$0")" && pwd)
-labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual)
+labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual lan6 both)
 # Lab names are at most five characters. Four from our process id keep two runs apart.
 tag=$(printf '%04d' $(($$ % 10000)))
 out=$(mktemp -d "/tmp/all.$tag.XXXX")
