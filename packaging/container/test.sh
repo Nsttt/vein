@@ -7,7 +7,12 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 name=vein-container-test
-work=$(mktemp -d)
+# In the checkout, since the Docker of a Mac may not see the temporary directory, and shows an empty one instead. SCRATCH names another.
+scratch=${SCRATCH:-$(cd "$here/../.." && pwd)/out}
+# What is below has paths without quotes.
+[[ $scratch != *[[:space:]]* ]] || scratch=${TMPDIR:-/tmp}
+mkdir -p "$scratch"; scratch=$(cd "$scratch" && pwd)
+work=$(mktemp -d "$scratch/container.XXXXXX") || exit 1
 free_port() { local p; while p=$((20000 + RANDOM % 20000)); (: <"/dev/tcp/127.0.0.1/$p") 2>/dev/null; do :; done; echo "$p"; }
 export VEIN_IMAGE=$name VEIN_PORT=$(free_port) VEIN_CONSOLE_PORT=$(free_port) VEIN_CONSOLE_HOSTS='vein.example.com, nas:8443'
 export COMPOSE_PROJECT_NAME=$name COMPOSE_FILE=$here/compose.yaml
@@ -149,9 +154,9 @@ mkdir -p "$work/ui"; cp "$here"/../../examples/ui/* "$work/ui/"; chmod -R go+rX 
 check "VEIN_UI is all it takes, and the settings stay" 'VEIN_UI=$work/ui compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 200 ] && says app.js && [ "$(get "http://localhost:$at/app.js")" = 200 ] && ask GET /api/controller/network && says "$net"'
 check "ours is still at /console/, and nobody writes into yours" 'ask GET /console/ && says "data-mode=\"console\"" && ! in_console touch /ui/x'
 check "a directory without a page is said, and changes nothing" 'mkdir -p $work/empty && touch $work/empty/x && VEIN_UI=$work/empty compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ] && compose logs --no-color console | grep -q "no index.html"'
-# On a Mac Docker opens every directory of the user.
-closed=; [ "$(uname -s)" = Darwin ] || closed=$work/closed
-check "so is one that is closed, and one that is not there" 'mkdir -p $work/closed && cp $work/ui/index.html $work/closed/ && chmod 700 $work/closed && for d in $closed $work/typo; do VEIN_UI=$d compose up -d && wait_for 15 "compose logs --no-color console | grep -q \"no index.html in $d\"" || exit 1; done'
+# On a Mac Docker opens every directory of the user, and may not make one that is missing among them.
+closed=$work/closed missing=$work/typo; [ "$(uname -s)" != Darwin ] || { closed=; missing=/tmp/$name-typo; }
+check "so is one that is closed, and one that is not there" 'mkdir -p $work/closed && cp $work/ui/index.html $work/closed/ && chmod 700 $work/closed && for d in $closed $missing; do VEIN_UI=$d compose up -d && wait_for 15 "compose logs --no-color console | grep -q \"no index.html in $d\"" || exit 1; done'
 check "without it, ours is at the start again" 'compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ]'
 
 echo "== a console alone, and a node elsewhere"
