@@ -204,7 +204,7 @@ pub struct HostedView {
     /// Only the controller has these two. The time is Unix milliseconds, or 0.
     pub description: str = ""
     pub creation_time: u64 = 0
-    /// Rises with every change that is saved, also with those members do not see. 0 before the first one.
+    /// Rises with every change, also with those members do not see. 0 before the first one.
     pub changes: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
     pub invite: str = ""
@@ -237,6 +237,11 @@ pub struct MemberView {
     pub online: bool = false
     /// IP:PORT it was last heard from, or empty if that was through a heart.
     pub physical_address: str = ""
+    /// What the machine says it is called, its system and its version of Vein, each empty if it does not say. Anybody can say
+    /// anything. `name` is what the operator calls it.
+    pub claimed_name: str = ""
+    pub claimed_system: str = ""
+    pub claimed_version: str = ""
 }
 
 /// The body of POST /network/ID.

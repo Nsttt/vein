@@ -197,10 +197,19 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
 
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
-    table(["ADDRESS", "NAME", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
-        [m.address.clone(), shown(m.name), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
+    table(["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
+        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
             yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ])
+}
+
+/// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
+priv fn claim_text(m: MemberView) -> str {
+    let runs: Vec<str> = []
+    if !m.claimed_system.is_empty() { runs.push(shown(m.claimed_system)) }
+    if !m.claimed_version.is_empty() { runs.push("vein ${shown(m.claimed_version)}") }
+    if runs.is_empty() { return or_dash(m.claimed_name) }
+    "${or_dash(m.claimed_name)} (${std.text.join(runs, ", ")})"
 }
 
 /// How long ago `then` was, both in Unix milliseconds. 0 is never.

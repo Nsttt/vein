@@ -70,6 +70,21 @@ test "a broken file leaves the defaults in force and says so" {
     }
 }
 
+test "a machine says the name that the system has, another one, or nothing" {
+    let named = own_claim(read_conf("{}")?, "annas-mac.lan.example")
+    assert named.name == "annas-mac" && named.version == VERSION && !named.system.is_empty()
+    assert own_claim(read_conf("{\"machineName\": \"Anna at work\"}")?, "annas-mac.lan").name == "Anna at work"
+    // Nothing at all, and not only no name.
+    assert own_claim(read_conf("{\"machineName\": \"\"}")?, "annas-mac") == vein.Claim {}
+    // A mistake in the file must not send what it may have forbidden.
+    assert own_claim(Conf { problem: "vein.conf: a mistake", ..default_conf() }, "annas-mac") == vein.Claim {}
+    for none in ["", "localhost", "localhost.localdomain", ".lan", " "] {
+        let c = own_claim(default_conf(), none)
+        assert c.name == "" && c.version == VERSION
+    }
+    for bad in [" ", "a\\nb", "\u{202e}x", std.text.join(Vec.filled(64, "x"), "")] { assert problem_of("{\"machineName\": \"$bad\"}").contains("machineName") }
+}
+
 test "the owner reads about problems and TCP in vein status" {
     let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_heart: false, hearts: 1, hearts_online: 1, direct: 0, relayed: 1,
         networks: 1, refused: 0, port: 1, clock: 1, tcp_fallback_active: true, problems: ["a \u{1b}[31mb"] }

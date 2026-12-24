@@ -401,6 +401,7 @@ priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, no
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
+        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
     }
 }
 

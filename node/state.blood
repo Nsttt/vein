@@ -48,6 +48,10 @@ priv struct ApplicantFile {
     last_seen: u64 = 0
     /// IP:PORT, or empty.
     seen_at: str = ""
+    /// What it said about itself.
+    claimed_name: str = ""
+    claimed_system: str = ""
+    claimed_version: str = ""
 }
 
 @derive(std.Json)
@@ -381,6 +385,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen,
         // The endpoint of a TCP connection means nothing after a restart.
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
+        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
     } for a in h.applicants]
     let expected = [ExpectedFile {
         address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(),
@@ -439,6 +444,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 key, addr: key.addr(), name: a.name.clone(), v4: a.v4, bridge: a.bridge,
                 authorized: a.authorized, asked_at: a.asked_at,
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
+                claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
             })
         }
         h.description = f.description.clone()

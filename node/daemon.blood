@@ -236,6 +236,7 @@ priv fn serve(o: Options) needs { Native }
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
+    n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
     let _ = look_around(mut d, mut n, mut mapper, o)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
@@ -305,6 +306,8 @@ priv fn attend(
                 d.look = false
                 next_local = now.mono + 30 * vein.SECOND
                 if look_around(mut d, mut n, mut mapper, o) { udp.renew_links() }
+                // Somebody may have renamed the machine, and at boot it may not have its name yet.
+                n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
                 // On Windows only the service writes to the file.
                 if !(std.os.target() is .Windows) || o.stop != 0 { turn_log(o.dir) }
                 // The way out may have changed with the network the machine is on.

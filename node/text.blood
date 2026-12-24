@@ -108,6 +108,15 @@ pub fn check_label(name: str) fails { BadText } {
     fail BadText { message: "a name needs something that can be seen" }
 }
 
+/// What a machine says about itself, fit to be shown and to be taken as a name. Empty if nobody could see it.
+pub fn claimed(text: str) -> str {
+    let seen = false
+    for c in text.chars() { if !is_blank(c) { seen = true } }
+    if !seen { return "" }
+    let fit = shown(text).trim()
+    if (try check_label(fit)) is .Err(_) { "" } else { fit }
+}
+
 /// The longest description, in bytes.
 priv const MAX_NOTE: u64 = 500
 

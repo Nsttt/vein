@@ -48,8 +48,16 @@ test "the list of members says who is in and when they were heard" {
     let ms: u64 = 1_800_000_000_000
     let text = members_text([MemberView { online: true, last_seen: ms - 5, ..m.clone() }, MemberView { expected: true, ..m.clone() }, MemberView { authorized: false, ignored: true, last_seen: ms - 7_200_000, ..m.clone() },
         MemberView { authorized: false, last_seen: 1, ..m.clone() }], ms)
-    assert text == "ADDRESS  NAME  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   10.0.0.1  yes         no      now\na        nas   10.0.0.1  expected    no      never\na        nas   10.0.0.1  ignored     no      2 hours ago\na        nas   10.0.0.1  no          no      20833 days ago\n"
+    assert text == "ADDRESS  NAME  SAYS IT IS  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   -           10.0.0.1  yes         no      now\na        nas   -           10.0.0.1  expected    no      never\na        nas   -           10.0.0.1  ignored     no      2 hours ago\na        nas   -           10.0.0.1  no          no      20833 days ago\n"
     assert since_text(ms - 119 * 60_000, ms) == "119 min ago" && since_text(ms - 47 * 3_600_000, ms) == "47 hours ago" && since_text(ms + 5, ms) == "0 min ago" && since_text(18446744073709551615, ms) == "0 min ago"
+}
+
+test "the list of members says what a machine calls itself, and a claim does no harm to a terminal" {
+    let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "", authorized: false, active_bridge: false, ip_assignments: [], creation_time: 0 }
+    let said = [claim_text(x) for x in [MemberView { claimed_name: "anna-laptop", claimed_system: "macOS", claimed_version: "0.1.0", ..m.clone() }, MemberView { claimed_name: "anna", ..m.clone() },
+        MemberView { claimed_system: "Linux", ..m.clone() }, m.clone(), MemberView { claimed_name: "a\x1b[2J\u{202e}b", claimed_system: "\n", ..m.clone() }]]
+    assert said == ["anna-laptop (macOS, vein 0.1.0)", "anna", "- (Linux)", "-", "a?[2J?b (?)"]
+    assert members_text([MemberView { claimed_name: "anna", ..m.clone() }], 0).lines()[1].starts_with("a              anna        -   no")
 }
 
 test "the help starts with the name of the program" { assert HELP.starts_with("vein: ") && HELP.ends_with("secrets.") }
