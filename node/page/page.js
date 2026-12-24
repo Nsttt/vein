@@ -618,6 +618,19 @@ const whoIs = m => seen(m.name) ? clean(m.name) : m.address;
 const isWaiting = m => !m.authorized && !m.ignored && !m.ipAssignments.length;
 const isAway = m => !m.authorized && !isWaiting(m);
 
+/** What a machine says about itself, or nothing. Anybody can say anything, so this never stands where the name does. */
+function says(m) {
+  const name = seen(m.claimedName), runs = [seen(m.claimedSystem), seen(m.claimedVersion) && `Vein ${m.claimedVersion}`].filter(Boolean).map(x => clean(x)).join(", ");
+  if (!name) return runs && ["Says it runs ", h("bdi", {}, runs)];
+  return ["Says it is ", named(name), runs && [" (", h("bdi", {}, runs), ")"]];
+}
+
+/** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile. */
+async function letIn(path, m, more) {
+  const claim = !seen(m.name) && seen(m.claimedName), free = claim && !seen((await ask("GET", path)).name);
+  return ask("POST", path, { authorized: true, ...more, ...free && { name: claim } });
+}
+
 /** How a member is doing: a word for it, where it is, and when it was last heard from. */
 function howIs(m) {
   const p = peerAt.get(m.address), up = p && p.online, last = Math.max(m.lastSeen || 0, (p && p.lastReceive) || 0);
@@ -674,17 +687,17 @@ function waitingPart(n, list) {
   const row = m => {
     const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
     return h("tr", { key: m.address, role: "row" },
-      cell("", h("span", { class: "stack" }, seen(m.name) && named(m.name), code(m.address), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
+      cell("", h("span", { class: "stack" }, seen(m.name) && named(m.name), code(m.address), says(m) && h("span", { class: "soft" }, says(m)), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
-        button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => ask("POST", path, { authorized: true }),
-          x => `Let ${m.address} in as ${x.ipAssignments[0]}. You can name it below.`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
+        button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => letIn(path, m),
+          x => `Let ${m.address} in as ${x.ipAssignments[0]}. ${seen(x.name) ? `It is called ${clean(x.name)} now. You can change that below.` : "You can name it below."}`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
         // Older nodes can only forget that it asked.
         "ignored" in m ? button("Ignore", () => run(id, () => ask("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting"), { about: m.address })
           : button("Dismiss", () => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address })), errorLine(id)));
   };
   return h("section", { key: "wait", class: "waiting" },
     h("div", { class: "head" }, h("h2", { id: "waiting", tabindex: "-1" }, wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`),
-      h("p", { class: "soft" }, "Anyone who has the ID can ask. Compare the address with the one that the machine itself shows.")),
+      h("p", { class: "soft" }, "Anyone who has the ID can ask, and can say any name. Compare the address with the one that the machine itself shows.")),
     table("Machines that wait for approval", ["Address", "Asked", ...mayChange() ? [""] : []], shown.map(row)),
     wait.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first 100 of ${wait.length} to ask.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })));
 }
@@ -706,6 +719,7 @@ function moreRow(n, m, how) {
       how.at && fact(["off", "out"].includes(how.kind) ? "Was last at" : "Is at", code(how.at)),
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from the controller`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
+      says(m) && fact("Itself", says(m)),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
@@ -726,7 +740,7 @@ function memberRows(n, m) {
         edits ? inPlace(name, seen(m.name) ? "the name" : `the name of ${m.address}`, m.name, seen(m.name) && clean(m.name), { none: "No name" }, now(x => x.name), x => save({ name: x }))
           : seen(m.name) ? named(m.name) : h("span", { class: "soft" }, "No name"),
         m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
-      h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address)),
+      h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName))),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
       h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
       h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
@@ -766,7 +780,7 @@ function arranged(key, list) {
 const SOME = 200;
 function membersPart(n, list) {
   const all = list.filter(m => m.authorized), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
-  const found = word ? all.filter(m => `${m.name} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
+  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
   const rows = arranged(`${n.id} ${sorting} ${word}`, found), shown = open.has(whole) ? rows : rows.slice(0, SOME);
   const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = sorting.replace("-", ""), down = sorting.startsWith("-");
   const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
@@ -795,10 +809,10 @@ function awayPart(n, list) {
     const back = `back-${m.address}`, forget = `forget-${m.address}`, path = memberPath(n.id, m.address), who = whoIs(m);
     const [press, asks] = careful(forget, "Forget", `${who} loses its name and address here. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
       () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who), below = mayChange() && belowRow(m.address, 4, asks, errorLine(back));
-    return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address), m.description && h("p", { class: "note soft" }, clean(m.description, 500, true)))),
+    return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address), says(m) && h("span", { class: "soft" }, says(m)), m.description && h("p", { class: "note soft" }, clean(m.description, 500, true)))),
       cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
-        button(m.ignored ? "Let in" : "Let back in", () => run(back, () => ask("POST", path, { authorized: true, ...m.ignored && { ignored: false } }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
+        button(m.ignored ? "Let in" : "Let back in", () => run(back, () => letIn(path, m, m.ignored && { ignored: false }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
         m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who }), press))), below];
   };
   return h("section", { key: "away" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },

@@ -201,6 +201,9 @@ async function realTests(b) {
   const address = vein("ctl", "id").split(/\s+/)[1], nodePort = port("ctl"), at = await freePort(), url = `http://127.0.0.1:${at}`;
   const again = async () => { heart = start("ctl", "--port", String(nodePort), "--serve-heart"); await running("ctl"); };
   const secrets = ["authtoken.secret", "controllertoken.secret"].map(f => readFileSync(join(work, "ctl", f), "utf8").trim());
+  // Not the name of the machine that runs this.
+  mkdirSync(join(work, "alice"), { mode: 0o700 });
+  writeFileSync(join(work, "alice/vein.conf"), JSON.stringify({ machineName: "alices <i>laptop</i>" }));
   start("alice", "--port", "0");
   await running("alice");
   const alice = vein("alice", "id").split(/\s+/)[1];
@@ -255,11 +258,13 @@ async function realTests(b) {
     await look(c, "real-invite");
   });
 
-  await test("another machine joins with the invite from the page, and is let in with one click", async () => {
+  await test("another machine joins with the invite from the page, says who it is, and is let in with one click", async () => {
     const invite = await c.eval("document.querySelector('.add .steps .command code + button[id=copy-invite]').previousSibling.textContent");
     vein("alice", "join", invite);
     await c.sees("One machine waits for approval");
     assert.equal(await c.eval("document.title"), "(1) Vein");
+    await c.sees("Says it is alices <i>laptop</i> (");
+    assert.match(vein("ctl", "net", "members", net.id), new RegExp(`${alice} .*alices <i>laptop</i> \\(.*, vein \\d`));
     await look(c, "real-waiting");
     await c.click(`Allow ${alice}`);
     await c.sees("Nobody is waiting");
@@ -269,12 +274,12 @@ async function realTests(b) {
     await c.sees("Direct");
   });
 
-  await test("name a member and give it an address and a bridge", async () => {
-    await c.click(`No name, change the name of ${alice}`);
-    await c.type(`The name of ${alice}`, "alice \u202egnp.exe");
+  await test("change the name that it said, and give it an address and a bridge", async () => {
+    await c.click("alices <i>laptop</i>, change the name");
+    await c.type("The name", "alice \u202egnp.exe");
     await c.key("Enter", 13);
     await c.sees("A name has 1 to 63 bytes and no control characters.");
-    await c.type(`The name of ${alice}`, "alice");
+    await c.type("The name", "alice");
     await c.key("Enter", 13);
     await c.click("10.77.0.1, change the IPv4 address of alice");
     await c.type("The IPv4 address of alice", "10.99.0.1");

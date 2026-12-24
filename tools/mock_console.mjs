@@ -48,13 +48,16 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
     m.ip = office.range.at + 1 + i;
     if (i === 0) m.description = "In the cellar, second shelf";
     if (i === 7) m.activeBridge = true;
+    // One that has kept its name, one that nobody has named, one that turns text around, and older ones that say nothing.
+    if (i < 6) Object.assign(m, { claimedName: [m.name, "", "ada-old-laptop", "\u202egnp.exe", "", "hall-tablet"][i], claimedSystem: ["Linux", "", "Windows", "macOS", "", "Linux"][i], claimedVersion: i % 4 ? "0.1.0" : "" });
     const how = i < 6 ? ["direct", "relayed", "direct", "online", "off", "direct"][i] : ["direct", "direct", "relayed", "off"][Math.floor(roll() * 4)];
     m.on = how !== "off";
     m.lastSeen = now - Math.floor(roll() * (i % 3 ? 5 * day : 50 * minute)) - 3 * minute;
     m.physicalAddress = how === "direct" || how === "online" ? `198.51.100.${1 + i % 250}:${40000 + i}` : "";
     if (how !== "online") state.peers.set(m.address, { how, latency: how === "off" ? -1 : 3 + roll() * 60 });
   }
-  for (let i = 0; i < 2; i++) addMember(state, office, { creationTime: now - (i + 1) * 4 * minute, on: true });
+  addMember(state, office, { creationTime: now - 4 * minute, on: true, claimedName: "anna-laptop", claimedSystem: "macOS", claimedVersion: "0.1.0" });
+  addMember(state, office, { creationTime: now - 8 * minute, on: true, claimedName: `<img src=x onerror=alert(2)>${"x".repeat(35)}`, claimedSystem: "<b>y</b>", claimedVersion: "0.1.0" });
   const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
   away.ip = office.range.at + 900;
   if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
@@ -70,7 +73,7 @@ function addNetwork(state, name, subnet, more = {}) {
 }
 
 function addMember(state, n, more = {}) {
-  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", ...more };
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", ...more };
   n.members.push(m);
   return m;
 }
@@ -92,8 +95,9 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion,
   };
-  if (state.old) for (const f of ["description", "ignored", "expected", "ipv6", "lastSeen", "online", "physicalAddress"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion"]) delete v[f];
   return v;
 }
 

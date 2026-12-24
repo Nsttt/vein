@@ -97,6 +97,9 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.sees("2 machines wait for approval");
     await t.sees("laptop of Ada");
     for (const word of ["Direct", "Through a heart", "Online", "Offline", "Bridge", "In the cellar, second shelf"]) await t.sees(word);
+    // What machines say about themselves is marked as that, and is text.
+    for (const claim of ["Says it is anna-laptop (macOS, Vein 0.1.0)", "Says it is <img src=x onerror=alert(2)>", "(<b>y</b>, Vein 0.1.0)", "Says it is hall-tablet", "Says it is \ufffdgnp.exe"]) await t.sees(claim);
+    await t.lacks("Says it is nas");
     // Where a machine is reached has a column of its own only where the names have enough room.
     await t.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await t.sees("198.51.100.1:40000");
@@ -114,9 +117,22 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
 
   await test("console: allow, ignore, and take that back", async () => {
     const [first, second] = office().members.filter(m => !m.authorized && !m.ignored && !m.ip);
+    // The name that it says is filled in, and somebody who gave it another one a moment ago is not overruled.
+    await t.click(`Allow ${second.address}`);
+    await t.sees("One machine waits for approval");
+    assert.deepEqual([second.authorized, second.name], [true, second.claimedName]);
+    assert.match(await t.eval("document.getElementById('note').innerText"), /It is called <img src=x onerror=alert\(2\)>x+ now\. You can change that below\./);
+    Object.assign(second, { authorized: false, ip: 0, name: "" }); state.networks[0].revision++;
+    await t.sees("2 machines wait for approval");
+    second.name = "the one of Bo";
+    await t.click(`Allow ${second.address}`);
+    await t.sees("One machine waits for approval");
+    assert.deepEqual([second.authorized, second.name], [true, "the one of Bo"]);
+    Object.assign(second, { authorized: false, ip: 0, name: "" }); state.networks[0].revision++;
+    await t.sees("2 machines wait for approval");
     await t.click(`Allow ${first.address}`);
     await t.sees("One machine waits for approval");
-    assert.equal(first.authorized, true);
+    assert.deepEqual([first.authorized, first.name], [true, "anna-laptop"]);
     await t.click(`Ignore ${second.address}`);
     await t.sees("Nobody is waiting");
     assert.equal(second.ignored, true);
@@ -132,6 +148,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await until("it is ignored again", () => second.ignored);
     await t.click(`Let in ${second.address}`);
     await until("it is in", () => second.authorized && !second.ignored);
+    assert.equal(second.name, second.claimedName);
     await t.click("Put out and ignored (1)");
   });
 
