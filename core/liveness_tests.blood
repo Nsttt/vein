@@ -338,6 +338,40 @@ test "another heart takes over" {
     }
 }
 
+fn heart_answers_to(l: Lab, m: u64) -> bool { l.w.hosts[l.members[m].to_u64()].node.peer_infos(l.w.clock()).any({ p => p.answers }) }
+
+/// Runs until member 0 says that its heart answers, or that it does not: `want`. Returns how long that took.
+fn time_to_notice(mut l: Lab, want: bool, limit: u64) -> u64 {
+    let start = l.w.now
+    while l.w.now - start < limit { if heart_answers_to(l, 0) == want { return l.w.now - start }; l.w.run(100 * vein.MILLI) }
+    limit + vein.SECOND
+}
+
+test "a node knows whether its heart answers" {
+    provide { std.sys.Host } {
+        check_bound("a silent heart is noticed", 30 * vein.SECOND) { seed =>
+            let l = varied(seed, [.FullCone], 10 * vein.SECOND)
+            some_time(mut l, 20 * vein.SECOND)
+            l.w.hosts[HEART.to_u64()].online = false
+            time_to_notice(mut l, false, 60 * vein.SECOND)
+        }
+        check_bound("so is one that is back", 5 * vein.SECOND) { seed =>
+            let l = varied(seed, [.FullCone], 10 * vein.SECOND)
+            l.w.hosts[HEART.to_u64()].online = false
+            l.w.run(60 * vein.SECOND)
+            l.w.hosts[HEART.to_u64()].online = true
+            time_to_notice(mut l, true, 60 * vein.SECOND)
+        }
+        // One packet in twenty gets lost, each way, and nobody is told of a heart that is gone.
+        check_bound("a poor line is no silent heart", 0) { seed =>
+            let l = varied(seed, [.FullCone], 10 * vein.SECOND)
+            l.w.cut(HEART, l.members[0], 50)
+            l.w.cut(l.members[0], HEART, 50)
+            if time_to_notice(mut l, false, 300 * vein.SECOND) > 300 * vein.SECOND { 0 } else { 1 }
+        }
+    }
+}
+
 test "an idle pair that was direct survives losing every heart" {
     provide { std.sys.Host } {
         check_bound("no heart, idle pair", 5 * vein.SECOND) { seed =>

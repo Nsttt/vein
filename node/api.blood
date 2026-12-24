@@ -115,7 +115,7 @@ priv fn serves_as_heart(r: vein.PeerRole) -> bool { r is .Aorta | .Artery | .Hea
 
 priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     let peers = n.peer_infos(now)
-    let online = peers.filter({ p => serves_as_heart(p.role) && p.up }).len()
+    let online = peers.filter({ p => p.answers }).len()
     let relay = n.relay_info(now)
     StatusView {
         address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_heart(),
@@ -127,13 +127,16 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     }
 }
 
+/// Whether somebody told this node of a heart, or of a place to hear of one.
+priv fn knows_hearts(n: vein.Node, d: Desk) -> bool { d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty() }
+
 /// How the first of [[problems]] starts.
 pub const NO_HEART: str = "This node knows no heart"
 
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
 priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64) -> Vec<str> {
     let list = d.problems.clone()
-    let has_hearts = d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty()
+    let has_hearts = knows_hearts(n, d)
     if !n.is_heart() && !has_hearts {
         list.push("$NO_HEART, so it cannot find other machines. Join with an invite, graft an artery, or put a line in the file hearts and restart.")
     } else if !n.is_heart() && online == 0 {
@@ -215,6 +218,16 @@ priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
 /// Why a network that is up gives this machine no IPv4 address.
 pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), has the name server of this machine in it (see allowDNS), or this machine needs it for a heart, its own network or another one"
 
+/// What the API calls `s`.
+priv fn state_word(s: vein.NetState) -> str {
+    match s {
+        .Ok => "OK"
+        .Pending => "AUTHORIZATION_PENDING"
+        .Denied => "ACCESS_DENIED"
+        .Unknown => "REQUESTING_CONFIGURATION"
+    }
+}
+
 priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
     let rows: Vec<NetworkView> = []
     let setups = all_setups(d.links, d.permits, n, d.needed, [])
@@ -222,12 +235,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
         let allow = permit_of(d.permits, w.id)
         let v = NetworkView {
             id: w.id.text(), nwid: w.id.text(), name: "", mac: w.id.mac(n.address()).text(),
-            status: match w.state {
-                .Ok => "OK"
-                .Pending => "AUTHORIZATION_PENDING"
-                .Denied => "ACCESS_DENIED"
-                .Unknown => "REQUESTING_CONFIGURATION"
-            },
+            status: state_word(w.state),
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.dropped,

@@ -2528,6 +2528,8 @@ pub struct PeerInfo {
     pub heart: bool
     pub shared: bool
     pub up: bool
+    /// It is a heart, and answers. A session lasts for minutes after the other end is gone.
+    pub answers: bool
     pub path: Option<Route>
     pub rtt_ns: u64
     pub rx_bytes: u64
@@ -2546,7 +2548,7 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
         if !n.peers[i].live { continue }
         let up = usable(n, n.peers[i].current, now.mono)
         list.push(PeerInfo {
-            addr: n.peers[i].addr, role: role_of(n.peers[i]), heart: n.peers[i].heart, shared: n.peers[i].shared, up,
+            addr: n.peers[i].addr, role: role_of(n.peers[i]), heart: n.peers[i].heart, shared: n.peers[i].shared, up, answers: heart_answers(n, i.to_u32(), now.mono),
             path: if up { route_to(n, i.to_u32(), now.mono) } else { .None },
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
