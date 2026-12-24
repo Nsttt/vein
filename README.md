@@ -155,6 +155,10 @@ empty one sends none of the three:
 { "machineName": "" }
 ```
 
+**When a connection is slow or missing,** `vein path NAME` says why in one sentence, what would help, and where it looked for a direct path.
+It says so when the reason is not known: whether a router changes ports, for one, shows only with two hearts. `vein networks` lists
+the routes that this machine does not use, and why it dropped frames.
+
 **Where UDP is blocked,** a node reaches its hearts over TCP. That works best if the heart also listens on port 443:
 
 ```json
@@ -319,7 +323,7 @@ What ZeroTier has and this does not:
   replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
 - A heart sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
-  traffic stays on the heart.
+  traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - On a LAN with IPv6 alone, nodes find each other only if they have an address there besides the one that starts with `fe80`. Most
   routers give them one.

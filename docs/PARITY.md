@@ -124,12 +124,13 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
+    vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
     vein join INVITE | NETWORK         an invite also grafts to the artery it names
     vein leave NETWORK
     vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
     vein app allow [USER] | forbid USER | list
-                                       who may use the app in the tray, and all of the commands above but peers without
+                                       who may use the app in the tray, and all of the commands above but peers and path without
                                        administrator rights
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)

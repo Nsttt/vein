@@ -212,8 +212,12 @@ private network it can then ask again, and in one that is open it comes straight
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
-| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty) |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
+| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
+
+`reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
+with one heart it says that this is not known. The words are for people and may change: do not look for one of them in a program. The
+token of users gets `reason` in `slow`, without any address of the member.
 
 A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.
 
@@ -226,7 +230,7 @@ no permission: a private network still has to let the machine in. Take it as it 
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 [PARITY.md](PARITY.md) has these in detail.

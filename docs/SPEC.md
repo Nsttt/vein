@@ -65,6 +65,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x09 | UNREACHABLE | addr[10] (the heart has no session with it, for WHOIS or RELAY) |
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
+| 0x0C | OUTSIDE | u8: how others see the sender. 1 its port stays the same, 2 it changes from place to place, 3 no UDP, all else not known |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
@@ -173,6 +174,23 @@ proves that path works both ways, and traffic moves to it. While frames flow, an
 the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
 With no heart left, the last direct endpoint that worked is used.
+
+### Why a path is relayed
+
+`vein path` says why a pair has no direct path (`core/outside.blood`), and says so when nobody can know. Two routers that give every
+connection another port cannot be punched. Whether one does that shows only when hearts at two places see the same node:
+
+- **Changes:** two hearts see it at the same IPv4 address and at different ports, and both did so at the same time. That is why a node keeps
+  since when and until when each heart saw it where it does. A router that has forgotten a node gives it another port too, but not at the same time.
+- **Stays:** two hearts at different addresses see the same endpoint. Or the node has a public address, an opening in its router, or
+  one that its owner advertises.
+- **No UDP:** hearts answer it over TCP only.
+- **Not known** in all other cases, so always with one heart and a private address.
+
+A node cannot see this of its peer, so each says it of itself: OUTSIDE goes out before ENDPOINTS, and to every peer in use when it
+changes. It is only for people. Nothing else depends on it, a peer that lies gets a wrong sentence, and a node that does not know the
+message skips it, as it does with every type it does not know. With more than one heart a node asks each once more a second after it first
+hears of an address, so that there is something to compare.
 
 A heart need not pass on everything. Ours counts what it relays for strangers, who are all nodes that are on none of its networks: for
 each key 10 Mbit/s, for each IPv4 address or IPv6 /56 four times as much, and for all together 100 Mbit/s, unless its owner says
@@ -615,6 +633,12 @@ module, with tests beside it in `*_tests.blood`.
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
+### core/outside.blood, `namespace vein`
+
+    pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
+    pub enum Obstacle { Nothing, ... }                           // why there is no direct path
+    pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
+
 ### core/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
@@ -667,6 +691,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     // A frame from member `from`. `.None` means deliver it to the TAP.
     pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
     pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
+    // Frames dropped, by reason. The node keeps one for each network.
+    pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
 
 ### node/tap.blood, node/udp.blood, `namespace veind`
 
