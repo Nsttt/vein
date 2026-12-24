@@ -1,0 +1,14 @@
+/* The colours and faces of the whole site, docs included. */
+@import "@fontsource-variable/schibsted-grotesk/wght.css";
+@import "@fontsource-variable/atkinson-hyperlegible-mono/wght.css";
+:root {
+  color-scheme: dark;
+  --specimen: #0b0a0a; --sheet: #181415; --shade: #2b2324; --line: #362c2e; --pale: #54474a;
+  --ink: #f4f0f0; --soft: #b8acae;
+  /* Red to fill with, red to read and draw with, and the red of a stamp under dark letters. */
+  --blood: #c41b34; --blood-deep: #a0142a; --lit: #f4495f; --stamp: #e5304a; --gloss: #ffb9c0; --clot: #3b0e18; --on-blood-soft: #ffe1e4;
+  --text: "Schibsted Grotesk Variable", system-ui, sans-serif;
+  --code: "Atkinson Hyperlegible Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+  --gutter: clamp(1.125rem, 4vw, 3.5rem); --gap: clamp(4.5rem, 9vw, 8rem); --round: .75rem;
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
