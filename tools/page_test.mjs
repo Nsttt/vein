@@ -82,6 +82,8 @@ async function tab(b, url) {
   const { sessionId } = await b.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (m, p) => b.send(m, p, sessionId);
   const t = { requests: [], complaints: [], asked: 0, stay: false, send };
+  // A page in a hidden tab asks for nothing. Here each one is a person of its own, who looks at it.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   b.listen(v => {
     if (v.sessionId !== sessionId) return;
     if (v.method === "Network.requestWillBeSent") t.requests.push(v.params.request);
@@ -142,7 +144,7 @@ async function tab(b, url) {
 const AUDIT = `(() => {
   const bad = [], ids = new Set();
   for (const e of document.querySelectorAll("[id]")) { if (ids.has(e.id)) bad.push("two elements are called " + e.id); ids.add(e.id); }
-  for (const e of document.querySelectorAll("input, textarea, select")) if (!e.labels.length) bad.push("no label: " + e.id);
+  for (const e of document.querySelectorAll(":is(input, textarea, select):not([hidden])")) if (!e.labels.length) bad.push("no label: " + e.id);
   for (const e of document.querySelectorAll("button, a")) if (!(e.getAttribute("aria-label") || e.innerText).trim()) bad.push("no name: " + e.outerHTML);
   for (const e of document.querySelectorAll("[aria-describedby]")) for (const i of e.getAttribute("aria-describedby").split(" ")) if (i && !document.getElementById(i)) bad.push("described by nothing: " + i);
   if (document.querySelectorAll("h1").length !== 1) bad.push("not one h1");

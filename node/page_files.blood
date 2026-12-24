@@ -1642,6 +1642,9 @@ const suggestion = () => {
   return all.join("").replace(/^(.{6})(.{6})(.*)$/, "$1-$2-$3");
 };
 
+/** Says to password managers whose password a form is about. People see it above the form. */
+const whose = name => h("input", { key: "whose", type: "text", name: "username", autocomplete: "username", value: name, readonly: true, hidden: true });
+
 /** A new password, which can be shown, because somebody may have to pass it on. */
 function newPassword(form, id, label, hint) {
   const seen = open.has(`${id}-seen`);
@@ -1670,7 +1673,7 @@ function userRow(u, last) {
     if (!typed(pass)) throw wrong("Type a new password.", pass);
     await set({ password: typed(pass) });
     open.delete(id); open.delete(`${pass}-seen`);
-  }, `${shown} has a new password, and has to sign in with it.`, [pass], id), newPassword(id, pass, `New password for ${shown}`, "Every session of this user ends."), submit(id, "Set the password", "Setting it…", drafts.has(pass)))))];
+  }, `${shown} has a new password, and has to sign in with it.`, [pass], id), whose(u.name), newPassword(id, pass, `New password for ${shown}`, "Every session of this user ends."), submit(id, "Set the password", "Setting it…", drafts.has(pass)))))];
 }
 
 function usersView() {
@@ -1691,7 +1694,7 @@ function usersView() {
       open.delete("user-password-seen");
       return name;
     }, name => `${clean(name)} can sign in now. Pass on the password in a safe way.`, ["user-name", "user-password", "user-role"], "user-name"),
-      h("div", { class: "fields" }, field("user", "user-name", "Name", {}), newPassword("user", "user-password", "Password", "They can change it when they are signed in.")),
+      h("div", { class: "fields" }, field("user", "user-name", "Name", { fill: "username" }), newPassword("user", "user-password", "Password", "They can change it when they are signed in.")),
       h("fieldset", { class: "ticks" }, h("legend", {}, "Role"), pick("viewer", "Sees all networks and members."), pick("admin", "Can also change them, and the users.")),
       submit("user", "Add the user", "Adding…", drafts.has("user-name")))),
   ];
@@ -1707,6 +1710,7 @@ function accountView() {
       if (next !== typed("own-again")) throw wrong("The two new passwords are not the same.", "own-again");
       await askConsole("POST", userPath(session.user), { password: next, current: now });
     }, "Your password is changed.", ["own-now", "own-next", "own-again"], "title"),
+      whose(session.user),
       field("own", "own-now", "Password you have now", { secret: true, fill: "current-password" }),
       field("own", "own-next", "New password", { secret: true, fill: "new-password", hint: "Other browsers where you are signed in have to sign in again." }),
       field("own", "own-again", "New password again", { secret: true, fill: "new-password" }),
