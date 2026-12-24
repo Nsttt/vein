@@ -3,13 +3,14 @@
 # for every other distribution.
 #   packaging/linux/build.sh [arm64] [amd64]     both when none is named
 # Needs blood and clang, and for the other processor its libc and libgcc, as lab/Dockerfile has them. Anywhere but on
-# Linux it runs in the lab container, and needs BLOOD_LINUX as lab/docker.sh does.
+# Linux it runs in the lab container, and needs BLOOD_LINUX as lab/docker.sh does. On Linux, BLOOD_LINUX asks for that container
+# too.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 [ $# -gt 0 ] || set -- arm64 amd64
 for arch in "$@"; do case $arch in arm64 | amd64) ;; *) echo "unknown processor $arch: arm64 or amd64" >&2; exit 2 ;; esac; done
 
-if [ "$(uname -s)" != Linux ]; then
+if [ "$(uname -s)" != Linux ] || [ -n "${BLOOD_LINUX:-}" ]; then
   : "${BLOOD_LINUX:?set it to the unpacked Linux release of Blood}"
   docker build -q -t vein-lab "$here/lab" >/dev/null
   mkdir -p "$here/out/linux"
@@ -80,7 +81,8 @@ END
   install -m 644 README.md THIRD-PARTY.md docs/APP.md docs/CONSOLE.md docs/API.md "$work/$name/"
   cp -R app/linux "$work/$name/app"
   # Not the tests, nor what the tar of a Mac puts beside a file.
-  rm -f "$work/$name"/app/test* "$work/$name"/app/._*
+  rm -f "$work/$name"/app/test*
+  find "$work/$name" -name '._*' -delete
   tar -C "$work" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
   echo "built $out/$name.tar.gz"
 done
