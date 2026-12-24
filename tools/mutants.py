@@ -724,7 +724,7 @@ mutant('V04', 'wire', 'take fields twice and in any order',
        'if len')
 mutant('V05', 'wire', 'take a card of any length',
        '[(FIELD_CARD, CARD_LEN), (FIELD_BOOT, 8)',
-       '[(FIELD_BOOT, 8)')
+       '[(FIELD_BOOT, 8u64)')
 mutant('V06', 'engine', 'send the same number at each start',
        '    drbg.fill(mut boot)\n',
        '')
