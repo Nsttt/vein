@@ -610,6 +610,21 @@ mutant('K10', 'engine', 'send to an interface the user wants left alone',
 mutant('K11', 'engine', 'listen to an interface the user wants left alone',
        '    if from.is_stream() || n.is_ignored(from) { return }\n',
        '    if from.is_stream() { return }\n')
+mutant('K12', 'streams', 'wait for the direct path first and for the hearts after it',
+       'else if punches(n, i.to_u32()) { n.peers[i].direct_late } else { 0 }',
+       'else { 0 }')
+mutant('K13', 'streams', 'wait for one heart after the other',
+       'if is_lifeline(n.peers[i]) { if n.peers[i].fallen { 0 } else { n.peers[i].mute } }',
+       'if is_lifeline(n.peers[i]) { 0 }')
+mutant('K14', 'streams', 'ask the hearts again and again while a path is silent',
+       'if !n.peers[at].fallen && n.peers[at].probed < since {',
+       'if !n.peers[at].fallen {')
+mutant('K15', 'streams', 'take a short loss for blocked UDP',
+       'priv const FALL_AFTER: u64 = 5 * SECOND',
+       'priv const FALL_AFTER: u64 = 2 * SECOND')
+mutant('K16', 'node/tcp', 'wait a second before the next place of a heart',
+       'priv const DIAL_GAP: u64 = 250 * vein.MILLI',
+       'priv const DIAL_GAP: u64 = vein.SECOND')
 
 # ---- who may ask what, and the queue behind the Windows driver ----
 

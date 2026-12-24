@@ -304,3 +304,16 @@ test "each place of a heart is tried on its own port and on 443, once" {
     let b = vein.Endpoint.v4(192, 0, 2, 2, 443)
     assert dial_places([a, b]) == [a, vein.Endpoint { port: 443, ..a }, b]
 }
+
+test "the next place of a heart is tried a moment after the first" {
+    provide { Native } {
+        let e = ends()?
+        defer close_ends(move e)
+        // Nobody listens where the client looks.
+        e.client.add_heart(e.heart.identity.public, vein.Endpoint.v4(127, 0, 0, 1, free_port()?))
+        while e.dials.dialers.is_empty() && e.now < 1010 * vein.SECOND { pass_time(mut e, 100 * vein.MILLI)? }
+        assert e.dials.dialers.len() == 1 && e.dials.dialers[0].step == 1
+        pass_time(mut e, 300 * vein.MILLI)?
+        assert e.dials.dialers.len() == 1 && e.dials.dialers[0].step == 2
+    }
+}

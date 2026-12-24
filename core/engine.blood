@@ -2425,6 +2425,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         on_moved(mut n, now, mut out)
     }
     for i in 0..n.peers.len() { if n.peers[i].live && is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) } }
+    ask_hearts(mut n, now.mono)
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }

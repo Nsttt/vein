@@ -73,6 +73,70 @@ test "a direct pair that loses UDP goes on over TCP within fifteen seconds" {
     }
 }
 
+/// Blocks UDP at member 0 and answers how long, in milliseconds, until frames cross both ways again. Gives up after 40 s.
+fn gap_without_udp(mut l: Lab, mark: u8) -> u64 {
+    set_udp(mut l, 0, false)
+    let start = l.w.now
+    while (got(l, 0, mark) == 0 || got(l, 1, mark) == 0) && l.w.now < start + 40 * vein.SECOND { chatter(mut l, 0, 1, 1, mark) }
+    (l.w.now - start) / vein.MILLI
+}
+
+test "TCP takes over 5 s after the first sign of trouble, whenever UDP is blocked" {
+    let worst: u64 = 0
+    for k in 0..12u64 {
+        let l = walled(100 + k, 2)
+        l.w.run(5 * vein.SECOND)
+        assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+        // Up to 5 s until the next look at the direct path, one until it is in doubt, and 5 in which the heart is silent.
+        chatter(mut l, 0, 1, 3 * k, 2)
+        worst = std.num.max(worst, gap_without_udp(mut l, 3))
+    }
+    assert worst > 8000 && worst <= 11600
+}
+
+test "a second heart does not keep a relayed pair waiting" {
+    for k in 0..6u64 {
+        let l = walled(120 + k, 2)
+        let second = l.w.add_host(.None, true, 30 * vein.MILLI)
+        l.w.use_heart(second)
+        // The pair finds no direct path, so only hearts can tell that UDP is gone.
+        l.w.cut(l.members[0], l.members[1], 1000)
+        l.w.cut(l.members[1], l.members[0], 1000)
+        l.w.run(5 * vein.SECOND)
+        assert heard_both(mut l, 1) >= 49 && !path_is_direct(l, 0, 1)
+        chatter(mut l, 0, 1, 15 * k, 2)
+        assert gap_without_udp(mut l, 3) <= 11600
+    }
+}
+
+test "UDP that is away for three seconds, or loses every tenth packet, is not taken for blocked" {
+    let l = walled(140, 2)
+    l.w.run(5 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49
+    for k in 0..40u64 {
+        set_udp(mut l, 0, false)
+        chatter(mut l, 0, 1, 15, 2)
+        set_udp(mut l, 0, true)
+        for _s in 0..20 + k { chatter(mut l, 0, 1, 1, 2); assert l.w.pipes_of(l.members[0]) == 0 }
+    }
+    l.w.loss = 100
+    for _k in 0..600u64 { chatter(mut l, 0, 1, 5, 3); for m in l.members { assert l.w.pipes_of(m) == 0 } }
+}
+
+test "a path that has gone silent costs a heart that answers one probe" {
+    let l = walled(150, 2)
+    l.w.run(5 * vein.SECOND)
+    assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
+    l.w.cut(l.members[1], l.members[0], 1000)
+    let asked: Vec<u64> = []
+    for _k in 0..45u64 {
+        chatter(mut l, 0, 1, 1, 2)
+        for p in l.w.hosts[l.members[0].to_u64()].node.peers { if p.heart && !asked.contains(p.probed) { asked.push(p.probed) } }
+    }
+    // The last one from before, one at once, and those of a heart that relays, every 5 s.
+    assert asked.len() >= 3 && asked.len() <= 4
+}
+
 test "a heart that restarts is found again over TCP" {
     let l = walled(40, 2)
     set_udp(mut l, 0, false)

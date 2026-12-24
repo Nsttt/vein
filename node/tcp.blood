@@ -27,9 +27,10 @@ priv const PIPE_IDLE: u64 = 60 * vein.SECOND
 /// How long the other end may take nothing of what waits for it.
 priv const PIPE_STALL: u64 = 20 * vein.SECOND
 priv const PROOF_EVERY: u64 = 5 * vein.SECOND
-/// How long one attempt to connect may take, and how soon the next place is tried beside it.
+/// How long one attempt to connect may take, and how soon the next place is tried beside it. A firewall that lets only the web out
+/// swallows the first attempt without a word, so a long gap is lost time. RFC 8305 recommends this one.
 priv const DIAL_TIME: u64 = 6 * vein.SECOND
-priv const DIAL_GAP: u64 = vein.SECOND
+priv const DIAL_GAP: u64 = 250 * vein.MILLI
 /// A connection that held this long led to the heart. The next attempt starts with its place.
 priv const DIAL_GOOD: u64 = 15 * vein.SECOND
 /// How long to rest after every place was tried: this, then twice as long, up to a minute.

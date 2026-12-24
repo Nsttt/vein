@@ -242,12 +242,28 @@ belong to a way, so it goes on when the way changes. To its peers such a node is
   and the key and place of a heart or seed, and a UDP datagram that claims to come from one is dropped.
 - **When.** After 5 s without an answer from any heart or seed over UDP. An answer is a PROBE_ACK, a handshake response or
   a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
+- **Doubt.** When a heart or a direct path owes an answer for 1 s, the node sends a PROBE to every heart, and then one a second to
+  each that stays silent. So the 5 s for all hearts pass side by side, together with the 4 s for a direct path.
+- **Connecting.** The next place is tried 250 ms after the one before, while that one still has its 6 s.
 - **Meanwhile** a PROBE goes to each UDP endpoint of the heart every 10 s. The heart answers it over UDP, but keeps the
   connection as the way to the client until something other than a PROBE comes over UDP.
 - **Back.** The first answer over UDP moves everything there, and peers hear of our endpoints anew. The connection stays
   for 10 s more. If UDP is silent for 4 s in that time, it is used again.
 - A connection on which a heart says nothing for 8 s, although it was asked, is closed. The next place is tried a second
   later, and after all of them there is a rest of 5 s, 10 s and so on up to a minute.
+
+How long a call over a direct path is silent when UDP gets blocked under it:
+
+| part | takes | why not less |
+|---|---|---|
+| until the next PROBE on the direct path | 0 to 5 s | a PROBE more often costs every pair, always |
+| until the node doubts it, and asks the hearts | 1 s | one lost packet or a slow answer is no trouble |
+| until the hearts count as silent | 5 s | five or six tries of each. After a shorter time, a moment without Wi-Fi would count as a network without UDP |
+| until the connection is there | a round trip | 250 ms more if the port of the heart is blocked and 443 is not |
+| until the first answer comes through it | a round trip | the session goes on, so there is no handshake |
+
+Together 6 to 11.5 s. The direct path is given up after its 4 s, inside the time for the hearts, and what is sent until
+the connection is there is lost. A relayed pair waits for the next PROBE to its heart instead of the first two parts, also 0 to 5 s.
 
 What a stranger can make a heart hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
 address or IPv6 /64. When all are taken, the address with the most gives up its quietest one. A connection has 10 s to

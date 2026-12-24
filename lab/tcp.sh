@@ -76,5 +76,6 @@ sleep 20
 check "UDP is blocked again under a direct pair, and TCP takes over" says alice .tcpFallbackActive
 kill -INT $P; wait $P
 GAP=$(longest_gap "$STATE/ping" "$START")
-check "silent for $GAP s" awk -v g="$GAP" 'BEGIN { exit !(g > 0 && g < 14) }'
+# At most 11.5 s by design: docs/SPEC.md, "Hearts over TCP", has the parts. Twenty runs took 9.1 to 9.6 s, ten side by side.
+check "silent for $GAP s" awk -v g="$GAP" 'BEGIN { exit !(g > 0 && g < 12) }'
 complete

@@ -53,6 +53,8 @@ The token of users and invites added 12: U01 to U12. A08 went away with the page
 invites. Only these, and those whose text had changed (A01, A02, A03, A09, A10, A12, A15, A21, A22), were run then. All are caught.
 The table above is from before that.
 
+K12 to K16 are for how soon a node uses TCP. Only these, and K04 and K06 beside them, were run then. All are caught.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
