@@ -1,7 +1,7 @@
 // Clicks through the page of the console as a person would, in a headless Chromium:
 //   node tools/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
-// First with a real console, the real node it controls, and another one that joins. Then in all its corners, with
-// tools/mock_console.mjs in the place of both. ONLY=real or ONLY=mock runs one half, and the two can run side by side. CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
+// One half has a real console, the real node it controls, and another one that joins. The other goes into all its corners, with
+// tools/mock_console.mjs in the place of both. They run side by side, in about a minute, and ONLY=real or ONLY=mock runs one. CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
 // and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
@@ -10,7 +10,7 @@ import { createServer as createHttp } from "node:http";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
-import { consoleTests } from "./page_console.mjs";
+import { consoleTests, crowdTest } from "./page_console.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../out/vein"));
 const SHOTS = process.env.SHOTS;
@@ -168,7 +168,8 @@ async function look(t, name) {
   for (const theme of ["light", "dark"]) for (const [size, width, height] of [["wide", 1200, 900], ["phone", 375, 800]]) {
     await t.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
     await t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHOTS ? 1.5 : 1, mobile: size === "phone" });
-    await sleep(200);
+    // Two frames for the new theme and size, and then until no colour is on its way to another.
+    await t.eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.allSettled(document.getAnimations().map(a => a.finished))).then(() => true)");
     assert.deepEqual(await t.eval(AUDIT), [], `${name}, ${theme}, ${size}`);
     if (!SHOTS) continue;
     mkdirSync(SHOTS, { recursive: true });
@@ -184,8 +185,9 @@ async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`);
 
 async function main() {
   const b = await browser();
-  if (process.env.ONLY !== "mock") await realTests(b);
-  if (process.env.ONLY !== "real") await consoleTests({ b, tab, look, test, until, sleep, AUDIT });
+  const real = process.env.ONLY !== "mock", mock = process.env.ONLY !== "real", given = { b, tab, look, test, until, sleep, AUDIT };
+  await Promise.all([real && realTests(b), mock && consoleTests(given)]);
+  if (mock) await crowdTest(given);
   console.log(`${count} passed`);
 }
 

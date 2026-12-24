@@ -6,7 +6,7 @@
 // passwords as they are, and forgets everything when it stops.
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
-import { join, resolve, extname } from "node:path";
+import { basename, join, resolve, extname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 
@@ -354,15 +354,25 @@ async function readBody(q) {
   try { return JSON.parse(text); } catch { return refuse(400, "the body is not JSON"); }
 }
 
-function file(r, dir, path, csp) {
+// How often a page asks. A test of what it does with the answer need not wait that long.
+const QUICK = { "page.js": ["const EVERY = 2000;", "const EVERY = 250;"], "app.js": ["show(); }, 5000);", "show(); }, 250);"] };
+
+function quicker(name, text) {
+  const [often, quick] = QUICK[name];
+  if (!text.includes(often)) throw new Error(`${name} no longer says how often it asks as QUICK has it`);
+  return text.replace(often, quick);
+}
+
+function file(r, dir, path, csp, quick = false) {
   const at = resolve(dir, `.${path}`);
   if (!at.startsWith(resolve(dir)) || !existsSync(at) || !statSync(at).isFile()) refuse(404, "no such file");
-  const kind = KINDS[extname(at)] || "application/octet-stream", data = readFileSync(at);
+  const kind = KINDS[extname(at)] || "application/octet-stream", read = readFileSync(at);
+  const data = quick && basename(at) in QUICK ? quicker(basename(at), read.toString()) : read;
   r.writeHead(200, { "Content-Type": kind, "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
   r.end(data);
 }
 
-async function serve(state, ui, q, r) {
+async function serve(state, { ui, quick }, q, r) {
   const url = new URL(q.url, "http://x"), path = url.pathname, me = sessionOf(state, q);
   const say = (body, status = 200, headers = {}) => { r.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers }); r.end(JSON.stringify(body)); };
   const away = to => { r.writeHead(302, { Location: to }); r.end(); };
@@ -370,7 +380,7 @@ async function serve(state, ui, q, r) {
   if (path === "/console") return away("/console/");
   if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
   if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED);
-  if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(text|code)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED);
+  if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(text|code)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED, quick);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(q.url)}`);
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0" });
@@ -388,13 +398,13 @@ async function serve(state, ui, q, r) {
   if (outside) refuse(404, "no such path");
   if (!ui) return away("/console/");
   // A path without a dot is one of the app's own.
-  return file(r, ui, path.split("/").pop().includes(".") ? path : "/index.html", CSP);
+  return file(r, ui, path.split("/").pop().includes(".") ? path : "/index.html", CSP, quick);
 }
 
-/** Starts it on 127.0.0.1. What it has is in `state`, and may be changed while it runs. */
-export async function startMock({ port = 0, ui = "", ...how } = {}) {
+/** Starts it on 127.0.0.1. What it has is in `state`, and may be changed while it runs. With `quick` its pages ask four times a second. */
+export async function startMock({ port = 0, ui = "", quick = false, ...how } = {}) {
   const state = makeState(how);
-  const server = createServer((q, r) => serve(state, ui, q, r).catch(e => {
+  const server = createServer((q, r) => serve(state, { ui, quick }, q, r).catch(e => {
     if (!(e instanceof Refusal)) console.error(e);
     r.writeHead(e.status || 500, { "Content-Type": "application/json", ...e.headers });
     r.end(JSON.stringify({ error: e.message }));
