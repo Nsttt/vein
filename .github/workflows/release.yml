@@ -1,0 +1,56 @@
+# For a tag such as v0.1.0: builds and tests everything, and makes a draft of the release. A person signs and publishes it, as
+# docs/RELEASING.md says.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  ready:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' node/package.blood)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, and node/package.blood says $version"; exit 1; }
+          [ -s LICENSE ] || { echo "::error::there is no LICENSE, so nobody may use what this would release"; exit 1; }
+          [ -s docs/release-signers ] || { echo "::error::there is no docs/release-signers, so nobody could check the release"; exit 1; }
+
+  build:
+    needs: ready
+    uses: ./.github/workflows/build.yml
+
+  random:
+    name: random input
+    needs: ready
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: tools/fuzz.sh 30
+
+  draft:
+    needs: [build, random]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "linux-${{ github.run_id }}-", path: out/linux, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "windows-${{ github.run_id }}-", path: out/windows, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "macos-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "macos-${{ github.run_id }}-", path: out/macos, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        # tools/release.sh compares these with the sums in the logs of the jobs that made them.
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Vein ${GITHUB_REF_NAME#v}" --generate-notes out/linux/* out/macos/* out/windows/*

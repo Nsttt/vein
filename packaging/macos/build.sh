@@ -1,13 +1,19 @@
 #!/bin/bash
 # Makes an installer package for macOS 15 or later on Apple silicon: packaging/macos/build.sh [VERSION]
-# The result is out/vein-VERSION.pkg. It is not signed, so the Finder refuses it: install it with
+# The result is out/vein-VERSION.pkg. As it is, it is not signed, so the Finder refuses it: install it with
 #   sudo installer -pkg out/vein-VERSION.pkg -target /
 # VEIN names a program that is built already. Without it, this builds one. The app is built here in any case, with swiftc.
+# For others to install it with a double click, Apple has to know who made it. That takes three things, and all of them or none:
+#   SIGN_APP="Developer ID Application: ..."    signs the programs
+#   SIGN_PKG="Developer ID Installer: ..."      signs the package
+#   NOTARY=PROFILE                              has Apple check it. `xcrun notarytool store-credentials PROFILE` makes one
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 version=${1:-$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$repo/node/package.blood")}
 [[ $version =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "\"$version\" is not a version like 1.2.3" >&2; exit 2; }
+given=$(printf '%s\n' "${SIGN_APP:-}" "${SIGN_PKG:-}" "${NOTARY:-}" | grep -c . || true)
+[ "$given" = 0 ] || [ "$given" = 3 ] || { echo "SIGN_APP, SIGN_PKG and NOTARY go together" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -17,6 +23,7 @@ place=$work/root/Library/Vein
 mkdir -p "$place" "$repo/out"
 if [ -n "${VEIN:-}" ]; then cp "$VEIN" "$place/vein"
 else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
+[ -z "${SIGN_APP:-}" ] || codesign --force --options runtime --timestamp --sign "$SIGN_APP" --identifier vein "$place/vein"
 cp "$here/uninstall.sh" "$place/vein-uninstall"
 chmod 755 "$place" "$place/"*
 mkdir "$place/doc"
@@ -46,5 +53,12 @@ cat >"$work/distribution.xml" <<XML
   <pkg-ref id="vein.pkg" version="$version">vein.pkg</pkg-ref>
 </installer-gui-script>
 XML
-productbuild --quiet --distribution "$work/distribution.xml" --package-path "$work" "$repo/out/vein-$version.pkg"
+sign=(); [ -z "${SIGN_PKG:-}" ] || sign=(--sign "$SIGN_PKG" --timestamp)
+productbuild --quiet ${sign[@]+"${sign[@]}"} --distribution "$work/distribution.xml" --package-path "$work" "$repo/out/vein-$version.pkg"
+if [ -n "${NOTARY:-}" ]; then
+  xcrun notarytool submit "$repo/out/vein-$version.pkg" --keychain-profile "$NOTARY" --wait >&2
+  # The ticket goes into the package, so that a Mac without internet takes it too. This fails if Apple said no.
+  xcrun stapler staple "$repo/out/vein-$version.pkg" >&2
+  spctl --assess --type install "$repo/out/vein-$version.pkg"
+fi
 echo "out/vein-$version.pkg"
