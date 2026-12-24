@@ -4,10 +4,16 @@
 # what they call. It needs Docker, Python and curl, and works on ARM and x86-64. The parts run side by side in about a minute, and the
 # first time it makes an image of 1.5 GB (vein-app-wine) in about four minutes.
 #   SHOTS=DIR      keeps the pictures of the windows, the menu and the icon there
+#   WINE_MEMORY=BYTES   what Docker must have, if the 4 GB that this asks for is not right
 #   WINDOWS_VEIN=FILE LINUX_VEIN=FILE   the real vein.exe, and a vein for Linux on this processor: tries the app with those too
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+# With 2 GB the system kills Wine, even when one part runs alone, and that takes minutes to show.
+memory=$(docker info -f '{{.MemTotal}}')
+[ "$memory" -ge "${WINE_MEMORY:-4000000000}" ] || { echo "Docker has $((memory / 1000000)) MB, which is too little for Wine. With Colima: colima stop && colima start --memory 8" >&2; exit 1; }
+# In the checkout, since the Docker of a Mac may not see the temporary directory, and shows an empty one instead. SCRATCH names another.
+scratch=${SCRATCH:-$(cd "$here/../.." && pwd)/out}; mkdir -p "$scratch"; scratch=$(cd "$scratch" && pwd)
+work=$(mktemp -d "$scratch/wine.XXXXXX"); trap 'rm -rf "$work"' EXIT
 shots=${SHOTS:-$work/shots}; mkdir -p "$shots" "$work/out"; shots=$(cd "$shots" && pwd)
 "$here/build.sh" "$work/bin" --tests
 docker build -q -t vein-app-wine "$here/test" >/dev/null
