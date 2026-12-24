@@ -152,7 +152,7 @@ pub fn run_app(dir: str, words: Vec<str>) -> str needs { Native } fails { Comman
             open_dir(dir)?
             open_app_dir(app)?
             write_ticket(app, who, make_user_token(dir)?)?
-            if running_port(dir)? is .Some(port) { write_app_port(app, port)? }
+            if settled_port(dir)? is .Some(port) { write_app_port(app, port)? }
             return "${who.name} can use the Vein app and join networks now, also with vein join and without administrator rights\n"
         }
         open_dir(dir)?
@@ -167,6 +167,18 @@ pub fn run_app(dir: str, words: Vec<str>) -> str needs { Native } fails { Comman
         CommandError { message } => fail CommandError { message }
         StateError { message } => fail CommandError { message }
     }
+}
+
+/// Like [[running_port]], and waits for a service that is just starting. One that started before `app` was there may not write in it, as
+/// systemd sees to that, so nobody else would tell users the port until the next start. A package that brings both does it in that order.
+priv fn settled_port(dir: str) -> Option<u16> needs { Native } fails { StateError } {
+    for _ in 0..50 {
+        if running_port(dir)? is .Some(port) { return .Some(port) }
+        if std.os.target() is .Linux && linux_exists("/run/systemd/system") && (try systemctl("look at the service", "is-active $LINUX_NODE")).is_ok() {
+            std.sys.Clock.sleep(std.time.millis(100))
+        } else { return .None }
+    }
+    .None
 }
 
 priv fn ticket_path(app: str, file: str) -> str { std.path.join(app, "$file.json") }

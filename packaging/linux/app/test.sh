@@ -42,6 +42,10 @@ check "the menu and the start of the desktop know it" 'desktop-file-validate /us
 check "who installs it with sudo is allowed, and nobody else" 'dpkg -P vein-app && '"$(asks ann)"' sudo dpkg -i $(echo $DEBS | cut -d" " -f2) &&
   [ "$(vein app list)" = ann ] && '"$(asks ann)"' vein status && ! '"$(asks bob)"' vein status'
 check "an upgrade does not allow again whom somebody has put out" "vein app forbid ann && $(asks ann)"' sudo dpkg -i $(echo $DEBS | cut -d" " -f2) && [ "$(vein app list)" = "nobody but administrators" ]'
+# The service is up before the directory of the app is there, and has no port yet when the app asks for it.
+check "both at once, on a machine where the service is slow to start" 'dpkg -P vein-app vein && mkdir -p /etc/systemd/system/vein.service.d &&
+  printf "[Service]\nExecStart=\nExecStart=/bin/sh -c \"sleep 1.5; exec /usr/bin/vein --dir /var/lib/vein up\"\n" >/etc/systemd/system/vein.service.d/slow.conf &&
+  SUDO_USER=ann dpkg -i $DEBS && '"$(asks ann)"' vein status; r=$?; rm -r /etc/systemd/system/vein.service.d; systemctl daemon-reload; vein app forbid ann; exit $r'
 check "pkexec says who it is too" 'dpkg -P vein-app && PKEXEC_UID=$(id -u bob) dpkg -i $(echo $DEBS | cut -d" " -f2) && [ "$(vein app list)" = bob ]'
 check "somebody who is not there is no reason to fail" 'dpkg -P vein-app && SUDO_USER=nosuch dpkg -i $(echo $DEBS | cut -d" " -f2) | grep -q "To allow somebody"'
 check "it does not go in without vein" '! dpkg -r vein'

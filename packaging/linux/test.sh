@@ -45,7 +45,8 @@ unchanged() {
   else failed=$((failed + 1)); echo "FAIL  $1"; diff "$before" "$after" | head -n 20 | sed 's/^/      /'; fi
 }
 
-running='[ "$(systemctl is-active vein)" = active ] && vein status'
+# It is active a moment before it answers, and longer on a busy machine.
+running='for ((i = 0; i < 100; i++)); do vein status >/dev/null 2>&1 && break; sleep 0.1; done; [ "$(systemctl is-active vein)" = active ] && vein status'
 up='ip -4 addr show dev vein0 | grep -q 10.9.0.1/24'
 same='[ "$(vein id)" = "$(cat /root/id)" ]'
 start_network='vein join $(vein net new home 10.9.0.0/24 open) && vein id >/root/id'
