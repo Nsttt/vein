@@ -348,6 +348,30 @@ async function realTests(b) {
     await until("by approval", () => now().private);
   });
 
+  await test("another range, as the page shows it first and the node then makes it", async () => {
+    const alice = () => JSON.parse(vein("alice", "networks", "--json"))[0].assignedAddresses[0], before = alice(), last = before.split("/")[0].split(".")[3];
+    await c.type("IPv4 range", "10.78.0.0/30");
+    await c.click("See what changes");
+    await c.sees("This cannot be done yet");
+    await c.type("IPv4 range", "10.78.0.0/16");
+    await c.click("See what changes");
+    // Nobody has that address, so only a person can say what comes in its place.
+    await c.sees("No member has the address of the name server 10.77.0.1");
+    vein("ctl", "net", "dns", net.id, "lab.example", before.split("/")[0]);
+    await c.sees("Something in the network has changed since.");
+    await c.click("Look again");
+    await c.sees("What 10.78.0.0/16 changes");
+    await look(c, "real-range");
+    assert.equal(alice(), before);
+    await c.click("Change the range");
+    await until("alice has the new address", () => alice() === `10.78.0.${last}/16`);
+    // Back again, with the command.
+    const plan = vein("ctl", "net", "subnet", net.id, "10.77.0.0/24").trim().split(/\s+/).pop();
+    vein("ctl", "net", "subnet", net.id, "10.77.0.0/24", plan);
+    await until("alice has the old one", () => alice() === before);
+    await c.sees("10.77.0.0/24");
+  });
+
   await test("the keyboard is enough, and shows where it is", async () => {
     await c.go(`${url}/console/#hosted`);
     await c.go(`${url}/console/`);

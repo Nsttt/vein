@@ -143,9 +143,9 @@ function label(name, empty) { if ((!name && !empty) || bytes(name) > 63 || !plai
 function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))) refuse(400, "a description has up to 500 bytes and no control characters"); }
 
 function changeNetwork(state, n, body, made) {
+  if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
   const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number" } };
   const b = fields(body, shape), next = { ...n };
-  if ("subnet" in b && !made) refuse(400, "the subnet of a network cannot be changed");
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("private" in b) next.private = b.private;
@@ -177,6 +177,36 @@ function changeNetwork(state, n, body, made) {
     next.dns = b.dns;
   }
   Object.assign(n, next); n.revision++;
+}
+
+/** What moving the network to another range does. The real node looks at more things that can be in the way. */
+function moveView(n, text) {
+  const range = cidr(text);
+  if (!range || range.size < 4 || range.size > 2 ** 24) refuse(400, "write the subnet as 10.1.2.0/24, with a prefix from /8 to /30");
+  const problems = [], changes = [], held = n.members.filter(m => m.ip), moved = ip => range.at + ip - n.range.at, inside = ip => ip >= n.range.at && ip < n.range.at + n.range.size;
+  const swap = t => t.replaceAll(n.subnet, text).replace(/\d+\.\d+\.\d+\.\d+(?!\/(?!32))/g, ip => inside(ipNumber(ip)) ? ipText(moved(ipNumber(ip))) : ip);
+  const note = (kind, from, more = {}) => { const to = swap(from); if (to !== from) changes.push({ kind, address: "", name: "", from, to, ...more }); };
+  if (text === n.subnet) problems.push(`the network has ${text} already`);
+  if (held.length > range.size - 2) problems.push(`${text} is too small: it has room for ${range.size - 2} machines, and ${held.length} have an address`);
+  else for (const m of held) if (m.ip - n.range.at > range.size - 2) problems.push(`${m.name || m.address} has ${ipText(m.ip)}, and the last part of that does not fit into ${text}: take a wider range, or give it another address first`);
+  if (!problems.length) for (const m of held) note(m.expected ? "expected" : m.authorized ? "member" : "away", ipText(m.ip), { address: m.address, name: m.name });
+  for (const r of n.routes) note("route", r.via ? `${r.target} via ${r.via}` : r.target);
+  for (const s of n.dns.servers) note("nameServer", s);
+  for (const r of n.rules) note("rule", r);
+  const v = { from: n.subnet, to: text, revision: n.revision, plan: "", problems, changes };
+  if (!problems.length) v.plan = `${n.revision}-${Buffer.from(JSON.stringify(v)).length}`;
+  return { v, range, moved, swap };
+}
+
+function moveNetwork(state, n, b) {
+  const { v, range, moved, swap } = moveView(n, b.subnet);
+  if (v.problems.length) refuse(409, v.problems.slice(0, 3).join("; "));
+  if (b.plan !== v.plan) refuse(409, `the network has changed since that plan was made, and is at revision ${n.revision} now: look at what this changes again`);
+  for (const m of n.members) if (m.ip) m.ip = moved(m.ip);
+  n.routes = n.routes.map(r => ({ target: r.target, via: r.via && swap(r.via) }));
+  n.dns = { ...n.dns, servers: n.dns.servers.map(swap) };
+  n.rules = n.rules.map(swap);
+  n.subnet = b.subnet; n.range = range; n.revision++;
 }
 
 function freeIp(n) {
@@ -235,6 +265,10 @@ function node(state, method, path, body) {
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
   if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
+    only(post);
+    return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
+  }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
   if (parts.length === 2) {
     if (get) return state.networks.map(n => networkView(state, n));

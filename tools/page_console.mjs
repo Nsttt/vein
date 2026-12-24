@@ -318,6 +318,59 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await until("the rules", () => n.rules.length === 1);
   });
 
+  await test("console: another range is shown first, and then it is that", async () => {
+    const n = mock.addNetwork("shed", "10.55.0.0/24", { routes: [{ target: "192.168.9.0/24", via: "10.55.0.7" }], rules: ["drop tcp to 10.55.0.7/32 dport 23"], dns: { domain: "shed.example", servers: ["10.55.0.7"] } });
+    const saw = mock.addMember(n, { name: "saw", authorized: true, ip: n.range.at + 7 }), drill = mock.addMember(n, { expected: true, authorized: true, ip: n.range.at + 40 }), v = await visit(mock, `/console/#hosted/${n.id}`);
+    await signIn(v, "admin");
+    await v.sees("You see what changes first.");
+    for (const [typed, says] of [["10.56.0.0", "Type a range such as 10.1.2.0/24."], ["10.56.0.0/31", "with a prefix from /8 to /30"]]) {
+      await v.type("IPv4 range", typed);
+      await v.key(...ENTER);
+      await v.sees(says);
+    }
+    await v.type("IPv4 range", "10.56.0.0/30");
+    await v.click("See what changes");
+    await v.sees("This cannot be done yet");
+    await v.sees("has 10.55.0.40, and the last part of that does not fit into 10.56.0.0/30");
+    await v.lacks("Change the range");
+    await look(v, "console-range-refused");
+    // What was looked at is gone as soon as the range is another one.
+    await v.type("IPv4 range", "10.90.4.0/24");
+    await v.lacks("This cannot be done yet");
+    await v.click("See what changes");
+    await v.sees("What 10.90.4.0/24 changes");
+    await v.sees("This range overlaps with that of “cameras”");
+    await v.type("IPv4 range", "10.56.0.0/24");
+    await v.key(...ENTER);
+    await v.sees("What 10.56.0.0/24 changes");
+    const rows = () => v.eval("[...document.querySelectorAll('.look tbody tr')].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\\s+/g, ' ')).join('|'))");
+    assert.deepEqual(await rows(), ["saw|10.55.0.7|10.56.0.7", `${drill.address} Not here yet|10.55.0.40|10.56.0.40`, "Route|192.168.9.0/24 via 10.55.0.7|192.168.9.0/24 via 10.56.0.7", "Name server|10.55.0.7|10.56.0.7", "Rule|drop tcp to 10.55.0.7/32 dport 23|drop tcp to 10.56.0.7/32 dport 23"]);
+    assert.equal(await v.eval("document.activeElement.id"), `range-look-${n.id}`);
+    assert.equal(n.subnet, "10.55.0.0/24");
+    await v.sees(`This is for revision ${n.revision} of the network.`);
+    await look(v, "console-range");
+    // Somebody else was faster.
+    drill.ip++; n.revision++;
+    await v.sees("Something in the network has changed since.");
+    await v.lacks("Change the range");
+    await v.click("Look again");
+    await v.sees("10.56.0.41");
+    // And once more, before the page could hear of it.
+    state.slow = 1500;
+    drill.ip++; n.revision++;
+    await v.click("Change the range");
+    await v.sees("The network has changed since that plan was made");
+    state.slow = 0;
+    assert.equal(n.subnet, "10.55.0.0/24");
+    await v.click("Look again");
+    await v.sees("10.56.0.42");
+    await v.click("Change the range");
+    await until("it has moved", () => n.subnet === "10.56.0.0/24");
+    assert.deepEqual([n.subnet, saw.ip - n.range.at, drill.ip - n.range.at, n.routes[0].via, n.dns.servers[0], n.rules[0]], ["10.56.0.0/24", 7, 42, "10.56.0.7", "10.56.0.7", "drop tcp to 10.56.0.7/32 dport 23"]);
+    await v.lacks("What 10.56.0.0/24 changes");
+    state.networks.splice(state.networks.indexOf(n), 1);
+  });
+
   await test("console: a login that ends takes nothing of what was typed", async () => {
     const n = office();
     await t.type("Description", "half a tho");

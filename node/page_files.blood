@@ -64,7 +64,7 @@ body { margin: 0; background: var(--sheet); color: var(--ink); font: 1.0625rem/1
 ::selection { background: var(--red); color: var(--on-red); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* The page itself puts the focus here, for screen readers. Safari would draw a ring. */
-h1:focus, h2:focus { outline: none; }
+h1:focus, h2:focus, h3:focus { outline: none; }
 h1, h2, h3, p, ul, dl, dd, fieldset, legend, table { margin: 0; padding: 0; }
 h1, h2, h3 { font-weight: 700; overflow-wrap: anywhere; text-wrap: balance; }
 h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.015em; }
@@ -190,6 +190,7 @@ button.small:hover, button.small[aria-expanded="true"] { background: var(--line)
 button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .ask { background: var(--wash); border-radius: var(--round); padding: 1rem 1.125rem; }
 .ask.stack { gap: 0.75rem; }
+.look { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 /* Below the button that it belongs to, also where the parts change their order. */
 .side .ask { order: 1; }
 form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; justify-items: start; }
@@ -977,7 +978,7 @@ function createForm() {
   }, "The network is there. Give its invite to the machines that should join.", ["new-name", "new-about", "new-range", "new-self"], "title"),
     h("div", { class: "fields" },
       field("new", "new-name", "Name", { example: "home", hint: "Members see it." }),
-      field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses. It cannot be changed later." }),
+      field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses." }),
       modern() && field("new", "new-about", "Description", { lines: true, hint: "Only you see it. You can leave it empty." })),
     clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
     full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, "Put the controller on it too")),
@@ -1336,6 +1337,44 @@ function aboutPart(n) {
         n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")));
 }
 
+const looks = new Map();              // network id -> { range, says }: what the node says that another range would change
+const KIND = { member: "Member", expected: "Not here yet", away: "Put out", route: "Route", nameServer: "Name server", rule: "Rule" };
+
+/** Another range moves every member at once, so the node says first what will change, and then does that and nothing else. */
+function rangePart(n) {
+  if (!mayChange() || !modern()) return null;
+  const path = `/controller/network/${n.id}`, id = `range-${n.id}`, to = `range-to-${n.id}`, title = `range-look-${n.id}`, go = `range-go-${n.id}`, whole = `range-all-${n.id}`;
+  const want = typed(to, n.subnet).trim(), look = looks.get(n.id), v = look && look.range === want ? look.says : null;
+  const see = () => run(id, async () => {
+    if (!cidr(want)) throw wrong("Type a range such as 10.1.2.0/24.", to);
+    if (want === n.subnet) throw wrong("This is the range that the network has.", to);
+    errors.delete(go);
+    looks.set(n.id, { range: want, says: await ask("POST", `${path}/subnet`, { subnet: want }) });
+  }, null, [], title);
+  const stop = () => { looks.delete(n.id); drafts.delete(to); errors.delete(go); focusNext = to; draw(); };
+  const move = () => run(go, async () => { await ask("POST", path, { subnet: v.to, plan: v.plan }); looks.delete(n.id); }, `The network has the range ${v.to} now.`, [to], to);
+  const answer = () => {
+    const old = v.revision !== n.revision, again = old || errors.has(go), clash = sharing(v.to, n.id), shown = open.has(whole) ? v.changes : v.changes.slice(0, SOME);
+    const since = old && h("p", { key: "old", role: "status" }, "Something in the network has changed since. Look again before you go on."), look = button("Look again", see, { id: `${go}-again`, busy: busy.has(id) });
+    if (v.problems.length) return h("div", { key: "look", class: "notice bad" }, h("h3", { id: title, tabindex: "-1" }, "This cannot be done yet"),
+      h("ul", {}, v.problems.slice(0, 50).map(p => h("li", {}, sentence(clean(p, 500))))), v.problems.length > 50 && h("p", {}, `And ${v.problems.length - 50} more.`),
+      since, old && h("div", { class: "row" }, look));
+    return h("div", { key: "look", class: "look" }, h("h3", { id: title, tabindex: "-1" }, `What ${v.to} changes`),
+      h("p", {}, `This is for revision ${v.revision} of the network. Members that are on have their new address within seconds, and the old one is gone then. The IPv6 addresses stay, so the machines remain reachable.`),
+      clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
+      shown.length ? table("What changes", ["What", "Now", "Then"], shown.map((c, i) => h("tr", { key: String(i), role: "row" }, cell("", h("div", { class: "stack" }, c.address ? seen(c.name) ? named(c.name) : code(c.address) : KIND[c.kind], c.address && c.kind !== "member" && h("span", { class: "soft" }, KIND[c.kind]))),
+        cell("Now", code(c.from)), cell("Then", code(c.to))))) : h("p", {}, "Nobody gets another address."),
+      v.changes.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${v.changes.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
+      since,
+      h("div", { class: "row" }, again ? look : button(busy.has(go) ? "Changing it…" : "Change the range", move, { id: go, class: "danger", busy: busy.has(go) }), button("Cancel", stop, { id: `${go}-no` })), errorLine(go));
+  };
+  return h("section", { key: "range", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "IPv4 range"),
+      h("p", { class: "soft" }, "Change it when another network has the same one, or when it is full. Each member keeps the last part of its address. You see what changes first.")),
+    form(id, see, h("div", { class: "fields" }, field(id, to, "IPv4 range", { mono: true, saved: n.subnet, hint: "Pick one that no network around the members uses." })),
+      submit(id, "See what changes", "Looking…", want !== n.subnet && !v)),
+    v && answer());
+}
+
 function routesPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `route-${n.id}`, to = `to-${n.id}`, via = `via-${n.id}`;
   if (!mayChange() && !n.routes.length) return null;
@@ -1441,10 +1480,10 @@ function networkView(id) {
     h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft lines" }, clean(n.description, 500, true))),
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`))),
-    clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
+    clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
     adding,
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), routesPart(n, list || []), dnsPart(n), rulesPart(n), mayChange() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n), rulesPart(n), mayChange() && deletePart(n),
   ];
 }
 
