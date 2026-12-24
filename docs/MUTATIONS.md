@@ -6,7 +6,8 @@ directory with `--release`, and records whether a test noticed. The mutants are 
     tools/mutate.py                     # all of them
     tools/mutate.py --only E01,S03
 
-It works on copies in a temporary directory, at most four side by side. Each copy must first pass unchanged. A mutant
+It works on copies in a temporary directory, at most four side by side. The unchanged code must first pass the tests that these mutants
+will meet. A mutant
 whose text no longer occurs exactly once in its file stops the run, so the list cannot go stale unnoticed. The exit
 status is 0 when the only survivors are the ones marked equivalent.
 
