@@ -45,6 +45,10 @@ table inet miniupnpd {
 END
   start_real
 fi
+# A node that asks before its router listens hears that nobody is there, and asks again two minutes later.
+listens() { in_ns "$1" ss -Hlun | grep -qE ':(5351|1900) '; }
+for m in pcp pmp upnp liar off; do wait_for 20 listens gw$m || echo "      the router of $m does not listen"; done
+! command -v miniupnpd >/dev/null || wait_for 20 listens gwreal || echo "      miniupnpd does not listen"
 mkdir -p "$STATE/off"
 echo '{"portMapping": false}' >"$STATE/off/vein.conf"
 

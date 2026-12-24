@@ -58,7 +58,7 @@ function browserPath() {
 // ---- The DevTools protocol, as far as this needs it ----
 
 async function browser() {
-  const child = spawn(browserPath(), ["--remote-debugging-port=0", `--user-data-dir=${join(work, "chrome")}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(browserPath(), ["--headless", "--remote-debugging-port=0", `--user-data-dir=${join(work, "chrome")}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   children.push(child);
   let said = "";
   child.stderr.on("data", d => { said += d; });
