@@ -14,15 +14,14 @@ export async function startHero(hero: HTMLElement) {
   const canvas = hero.querySelector("canvas")!, said = hero.querySelector<HTMLElement>("[data-said]")!, power = hero.querySelector<HTMLButtonElement>("[data-power]")!, pause = hero.querySelector<HTMLButtonElement>("[data-pause]")!;
   const seats = [...hero.querySelectorAll<HTMLButtonElement>("[data-seat]")], still = matchMedia("(prefers-reduced-motion: reduce)");
   const resin = Resin.on(canvas);
-  // Without WebGL 2 there is no tree and nothing to press in it. The engine runs all the same, for the packet below.
-  if (!resin) hero.dataset.plain = "";
+  // Without WebGL 2 there is no tree and nothing to press in it. The page is complete without them.
+  if (!resin) { hero.dataset.plain = ""; return; }
 
-  let tree: Tree = { pieces: [], reach: PAIRS.map(() => 0).concat(0), longest: 0 }, lengths: number[] = [], width = 0;
+  let tree: Tree, lengths: number[] = [], width = 0;
   const look: Look = { grown: [0, 0, 0, 0], empty: [0, 0, 0, 0], pulses: [] }, open = [false, false, false];
   const box = (el: Element, pad = 0): Box => { const a = el.getBoundingClientRect(), o = hero.getBoundingClientRect(); return { x: a.left - o.left - pad, y: a.top - o.top - pad, w: a.width + 2 * pad, h: a.height + 2 * pad }; };
 
   function plant() {
-    if (!resin) return;
     const w = hero.clientWidth, h = hero.clientHeight, small = w < 992, seat = seats.map(s => box(s.querySelector("svg")!));
     const root = { x: w * (small ? .5 : .715), y: h + BELOW }, top = small ? box(said).y + box(said).h : 0, tall = h - top;
     const middle = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
@@ -43,7 +42,7 @@ export async function startHero(hero: HTMLElement) {
       pieces.push(...v.pieces);
       return v.length;
     });
-    resin.load(pieces, w, h);
+    resin!.load(pieces, w, h);
     width = w;
   }
   await document.fonts.ready;
@@ -53,7 +52,7 @@ export async function startHero(hero: HTMLElement) {
   let grownAt = still.matches ? -1e6 : performance.now(), running = true, seen = true, before = -1, next = 0, clockLeft = 0, turn = 0, wait = still.matches ? 0 : 1300, heartOn = true;
   let engine: Engine | null = null, state: State | null = null;
   const seatOf = (h: number) => h - 2, flights: { vessel: number; route: number; from: number; to: number; sent: number; lands: number; shown: number }[] = [];
-  const draw = () => resin?.draw(look);
+  const draw = () => resin.draw(look);
   const say = (words: string) => { if (said.textContent !== words) said.textContent = words; };
   // The line on the page changes by itself all the time. A screen reader only hears what the visitor asked for.
   const heard = hero.querySelector<HTMLElement>("[data-heard]")!, answer = (words: string) => { say(words); heard.textContent = words; };
@@ -82,15 +81,14 @@ export async function startHero(hero: HTMLElement) {
     }
     PAIRS.forEach(([a, b], i) => {
       const now = state!.hosts.find(h => h.i === a + 2)?.peers.some(p => p.h === b + 2 && p.path === "direct") ?? false;
-      if (now && !open[i]) say(`${MACHINES[a][0]} and ${MACHINES[b][0]} found a direct path. The heart steps aside.`);
+      if (now && !open[i]) say(`${MACHINES[a][0]} and ${MACHINES[b][0]} are connected directly now.`);
       open[i] = now;
     });
     for (const p of news.pings) {
       const a = MACHINES[seatOf(p.from)]?.[0], b = MACHINES[seatOf(p.to)]?.[0];
       if (!a || !b) continue;
-      (p.id === waiting ? answer : say)(p.end === "answered" ? `${a} reached ${b} ${p.direct ? "directly" : "through the heart"} in ${ms(p.rtt)}.` : `${a} cannot reach ${b} ${heartOn ? "yet" : "without the heart. They have no direct path"}.`);
+      (p.id === waiting ? answer : say)(p.end === "answered" ? `${a} reached ${b} ${p.direct ? "directly " : ""}in ${ms(p.rtt)}.` : `${a} cannot reach ${b} right now.`);
     }
-    if (news.sample) window.dispatchEvent(new CustomEvent("vein-sample", { detail: { sample: news.sample, names: Object.fromEntries(state.hosts.map(h => [h.i, h.name])) } }));
   }
 
   const near = (a: number, b: number, k: number) => Math.abs(b - a) < .5 ? b : a + (b - a) * k;
@@ -118,7 +116,7 @@ export async function startHero(hero: HTMLElement) {
     }
     draw();
   }
-  const go = () => { if (!resin) return; cancelAnimationFrame(next); before = -1; next = requestAnimationFrame(frame); };
+  const go = () => { cancelAnimationFrame(next); before = -1; next = requestAnimationFrame(frame); };
 
   new ResizeObserver(() => { if (Math.abs(hero.clientWidth - width) > 1) { plant(); grownAt = -1e6; if (!running || !seen) draw(); } }).observe(hero);
   new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was && running) go(); }).observe(hero);
@@ -133,15 +131,12 @@ export async function startHero(hero: HTMLElement) {
   engine.news();
   state = engine.state();
   power.disabled = false;
-  window.dispatchEvent(new Event("vein-ready"));
   power.onclick = () => {
     heartOn = !heartOn;
     engine!.power(HEART, heartOn);
     power.textContent = heartOn ? "Stop the heart" : "Start the heart";
-    answer(heartOn ? "The heart beats again. Everybody can reach everybody." : "The heart has stopped. Whoever has a direct path keeps talking.");
+    if (heartOn) say(""); else answer("Machines that are connected directly keep talking.");
     wait = 2200;
   };
   seats.forEach((s, i) => { s.disabled = false; let k = 0; s.onclick = () => { const others = [0, 1, 2, 3].filter(x => x !== i); ping(i, others[k++ % 3], true); wait = 2500; if (!running) pause.click(); }; });
-  // The tree rests while nobody sees it, so this packet makes its way at once.
-  window.addEventListener("vein-send", () => { if (heartOn) { ping(0, 3); engine!.skip(.8); listen(); } });
 }
