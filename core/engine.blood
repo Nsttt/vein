@@ -1386,8 +1386,14 @@ priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
 /// The place of `e` in `Peer.seen`: 0 for IPv6 and 1 for IPv4.
 priv fn family(e: Endpoint) -> u64 { if e.is_v4() { 1 } else { 0 } }
 
-/// Where we might be reached: as the hearts see us, then on the LAN. IPv6 and IPv4 take turns, so that neither can fill the
-/// list alone.
+/// Whether `e` is an address inside a network of ours, on whatever interface it is. With IPv6 the network's ID alone tells.
+priv fn is_inner(n: Node, e: Endpoint) -> bool {
+    if e.is_v4() { return leads_inside(n, e) }
+    n.networks.any({ w => std.slice.eq(e.ip[0..6], w.id.v6(n.addr)[0..6]) })
+}
+
+/// Where we might be reached: as the hearts see us, then on the LAN, and never inside one of our own networks. IPv6 and IPv4
+/// take turns, so that neither can fill the list alone.
 fn our_places(n: Node) -> Vec<Endpoint> {
     let six: Vec<Endpoint> = []
     let four: Vec<Endpoint> = []
@@ -1396,6 +1402,8 @@ fn our_places(n: Node) -> Vec<Endpoint> {
         if n.peers[r.to_u64()].seen[1] is .Some(e) && !four.contains(e) { four.push(e) }
     }
     for e in n.local { if e.is_v4() { if !four.contains(e) { four.push(e) } } else if !six.contains(e) { six.push(e) } }
+    six.retain({ e => !is_inner(n, e) })
+    four.retain({ e => !is_inner(n, e) })
     let list: Vec<Endpoint> = []
     for k in 0..MAX_CANDIDATES {
         if k < six.len() { list.push(six[k]) }

@@ -188,3 +188,33 @@ test "the other address of a heart is not asked while it leads into a network of
         assert seen_of(l, 0, 1) is .Some(_)
     }
 }
+
+test "an address inside a network of ours is never offered" {
+    let l = dual(6, [.SixFirst])
+    let m = l.members[0].to_u64()
+    let own = l.w.hosts[m].endpoint
+    let inner = l.w.hosts[m].node.networks[0].id.v6(l.w.hosts[m].node.address())
+    // One that nobody has let us into yet counts as well.
+    let other = vein.NetId.from_octets([7; 12])
+    let _ = l.w.hosts[m].node.join(other)
+    l.w.hosts[m].node.set_local([own, vein.Endpoint { ip: inner, port: 9 }, vein.Endpoint { ip: other.v6(l.w.hosts[m].node.address()), port: 9 }, vein.Endpoint.v4(10, 5, 0, 7, 9), six_at(100)])
+    l.w.use_ranges(l.members[0], [vein.Cidr { ip: vein.Endpoint.v4(10, 5, 0, 0, 0).ip, prefix: 120 }])
+    let list = vein.our_places(l.w.hosts[m].node)
+    assert list.len() == 4 && list.contains(own) && list.contains(six_at(100)) && seen_of(l, 0, 0) is .Some(a) && list.contains(a) && seen_of(l, 0, 1) is .Some(b) && list.contains(b)
+}
+
+test "a machine changes its IPv6 address, and the peer finds the new one" {
+    for seed in 1..9u64 {
+        let l = dual(seed, [.OnlySix, .OnlySix])
+        let m = l.members[0].to_u64()
+        l.w.hosts[m].node.set_local([l.w.hosts[m].six ?? six_at(0)])
+        let _ = talk_for(mut l, 0, 1, 10)
+        assert path_is_direct(l, 1, 0)
+        l.w.hosts[m].six = .Some(six_at(200))
+        // The daemon looks once a second.
+        let before = talk_for(mut l, 0, 1, 1)
+        l.w.hosts[m].node.set_local([six_at(200)])
+        assert before + talk_for(mut l, 0, 1, 10) <= 4 * vein.SECOND
+        assert direct_between(l, 1, 0) == .Some(six_at(200)) && path_is_direct(l, 0, 1)
+    }
+}
