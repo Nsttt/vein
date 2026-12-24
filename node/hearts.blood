@@ -14,6 +14,8 @@ priv struct Seat {
     /// Written as an address, so there is nothing to look up.
     fixed: bool
     at: Option<vein.Endpoint>
+    /// Another address of a heart, IPv6 if `at` is IPv4 or the other way round.
+    also: Option<vein.Endpoint>
     next: u64
     /// Which address to take from the next answer. It moves on when the one before did not work.
     turn: u64
@@ -63,7 +65,7 @@ pub fn Finder.new(move lines: Vec<HeartLine>, mut n: vein.Node) -> Finder needs 
         if line.key == n.identity.public { log("a heart in the list is this node itself: ignored"); continue }
         let at = endpoint_of(line.host, line.port)
         if at is .Some(e) { n.add_heart(line.key, e) }
-        f.seats.push(Seat { line: move line, artery: .None, fixed: at is .Some(_), at, next: 0, turn: 0, told: false })
+        f.seats.push(Seat { line: move line, artery: .None, fixed: at is .Some(_), at, also: .None, next: 0, turn: 0, told: false })
     }
     f
 }
@@ -74,7 +76,14 @@ pub fn Finder.unfound(f: Finder) -> u64 { f.seats.filter({ s => s.artery is .Non
 /// Where the configured hearts are, as far as known.
 pub fn Finder.places(f: Finder) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
-    for s in f.seats { if s.artery is .None && s.at is .Some(e) { list.push(e) } }
+    for s in f.seats { if s.artery is .None { for e in both_places(s) { list.push(e) } } }
+    list
+}
+
+priv fn both_places(s: Seat) -> Vec<vein.Endpoint> {
+    let list: Vec<vein.Endpoint> = []
+    if s.at is .Some(e) { list.push(e) }
+    if s.also is .Some(e) { list.push(e) }
     list
 }
 
@@ -87,7 +96,7 @@ pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) {
     f.seats.retain({ s => s.artery is .None || wanted.any({ w => s.artery == .Some(w.0) && same_line(s.line, w.1) }) })
     for w in wanted {
         if f.seats.any({ s => s.artery == .Some(w.0) }) { continue }
-        f.seats.push(Seat { line: w.1.clone(), artery: .Some(w.0), fixed: false, at: .None, next: 0, turn: 0, told: false })
+        f.seats.push(Seat { line: w.1.clone(), artery: .Some(w.0), fixed: false, at: .None, also: .None, next: 0, turn: 0, told: false })
     }
 }
 
@@ -157,10 +166,13 @@ priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.S
     let e = found[f.seats[i].turn % found.len()]
     f.seats[i].turn = f.seats[i].turn.wrapping_add(1)
     f.seats[i].told = false
-    if f.seats[i].at == .Some(e) { return }
+    let other = found.filter({ o => o.is_v4() != e.is_v4() })
+    let also: Option<vein.Endpoint> = if f.seats[i].artery is .Some(_) || other.is_empty() { .None } else { .Some(other[0]) }
+    if f.seats[i].at == .Some(e) && f.seats[i].also == also { return }
     f.seats[i].at = .Some(e)
-    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e, now) } else { n.add_heart(f.seats[i].line.key, e) }
-    log("$what $host is at ${endpoint_text(e)}")
+    f.seats[i].also = also
+    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e, now) } else { n.place_heart(f.seats[i].line.key, both_places(f.seats[i])) }
+    log("$what $host is at ${std.text.join([endpoint_text(p) for p in both_places(f.seats[i])], " and ")}")
 }
 
 /// Ends the lookup that is running, if any.

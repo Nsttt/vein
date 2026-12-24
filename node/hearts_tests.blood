@@ -29,6 +29,27 @@ test "Finder keeps the first line of a key, drops this node, and walks the addre
     }
 }
 
+test "a heart whose name has IPv4 and IPv6 is known at one of each" {
+    provide { std.sys.Host } {
+        let n = node(1)
+        let f = Finder.new([heart(3, "two.example")], mut n)
+        defer Finder.close(move f)
+        let four = [vein.Endpoint.v4(192, 0, 2, 8, 1), vein.Endpoint.v4(192, 0, 2, 9, 1)]
+        let six = vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 1 }
+        f.answer.push_str("192.0.2.8\n192.0.2.9\n2001:db8::1\n")
+        for want in [[four[0], six], [four[1], six], [six, four[0]]] {
+            settle(mut f, mut n, NOW)
+            assert f.places() == want
+        }
+        assert n.streams_wanted(NOW).is_empty()
+        // It has only one now.
+        f.answer.clear()
+        f.answer.push_str("192.0.2.8\n")
+        settle(mut f, mut n, NOW)
+        assert f.places() == [four[0]]
+    }
+}
+
 test "Finder looks up a seed that is a name, until nobody asks for its artery" {
     provide { std.sys.Host } {
         let n = node(1)
