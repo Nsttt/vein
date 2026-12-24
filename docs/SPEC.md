@@ -285,6 +285,8 @@ replaced has nobody left to ask, so keep one old heart for a while.
 
 ## 4. Networks
 
+This is version 2. [CERTIFICATES.md](CERTIFICATES.md) is the plan for version 3, of which nothing is built yet.
+
 The controller signs one blob per network: settings, rules, routes, DNS, and the list of members with their full public
 keys.
 Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
