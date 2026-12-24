@@ -4,6 +4,8 @@
 set -u
 [ "${CI:-}" = true ] || { echo "this changes how the machine forwards packets: it only runs in CI"; exit 1; }
 dir=$(mktemp -d)
+# A node takes no directory of another user.
+sudo chown root "$dir"
 vein() { sudo "$VEIN" --dir "$dir" "$@"; }
 finish() { sudo pkill -f "$VEIN --dir $dir up"; sleep 2; [ "$bad" = 0 ] || cat "$dir.log"; exit "$bad"; }
 bad=1
