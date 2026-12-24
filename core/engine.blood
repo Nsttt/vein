@@ -251,6 +251,8 @@ priv struct Peer {
     origin: Option<Origin> = .None
     seeks: Option<(NetId, Route)> = .None
     sought: u64 = 0
+    /// How often we have asked it for this.
+    seek_tries: u8 = 0
     /// Someone set it as a heart by hand, or a vessel we hold lists it. `settle_hearts` decides.
     heart: bool = false
     aorta: bool = false
@@ -2402,7 +2404,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         on_moved(mut n, now, mut out)
     }
     for i in 0..n.peers.len() { if n.peers[i].live && is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) } }
-    for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out) } }
+    for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)

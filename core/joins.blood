@@ -22,6 +22,8 @@ priv const LEAST_PART: u64 = 8
 pub const DEFAULT_STRANGER_HOURS: u64 = 720
 /// Ten years.
 pub const MAX_STRANGER_HOURS: u64 = 87_600
+/// How often to ask a heart where a stranger is, a second apart, before the stranger has to ask again itself.
+priv const ORIGIN_TRIES: u8 = 5
 /// How long nobody at all may be heard before a controller takes itself for the one that is cut off. Members ask every minute.
 priv const DEAF_AFTER: u64 = 180 * SECOND
 /// How often to save when strangers were heard, in seconds that count. See [[Hosted.awake]].
@@ -169,17 +171,34 @@ priv fn find_origin(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut
     let came = n.peers[at].came ?? route
     match came {
         .Direct(e) => .Some(origin_at(e))
-        .Relay { heart, addr } => {
-            if n.peers[at].seeks is .None || n.peers[at].sought + SECOND <= now.mono {
-                n.peers[at].seeks = .Some((net, came))
-                n.peers[at].sought = now.mono
-                n.message.clear()
-                put_whois(mut n.message, addr)
-                send_message(mut n, heart, .None, now, mut out)
-            }
+        .Relay { .. } => {
+            let first = n.peers[at].seeks is .None
+            n.peers[at].seeks = .Some((net, came))
+            // It is still there, so go on asking.
+            n.peers[at].seek_tries = 0
+            if first || n.peers[at].sought + SECOND <= now.mono { ask_origin(mut n, i, now, mut out) }
             .None
         }
     }
+}
+
+/// Asks the heart of peer `i` where that is.
+priv fn ask_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let .Some(sought) = n.peers[at].seeks else { return }
+    let .Relay { heart, addr } = sought.1 else { return }
+    n.peers[at].sought = now.mono
+    n.peers[at].seek_tries += 1
+    n.message.clear()
+    put_whois(mut n.message, addr)
+    send_message(mut n, heart, .None, now, mut out)
+}
+
+/// Asks once more when a question or its answer got lost. The stranger has heard that it waits, and would come back only after ten
+/// seconds.
+priv fn tick_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let p = n.peers[i.to_u64()]
+    if p.seeks is .Some(_) && p.seek_tries < ORIGIN_TRIES && p.sought + SECOND <= now.mono { ask_origin(mut n, i, now, mut out) }
 }
 
 /// Heart `heart` has answered our WHOIS for `who`. If that was to learn where it is, it can have its place now.
