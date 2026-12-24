@@ -194,19 +194,23 @@ test "a heart whose first endpoint is dead is reached at its second" {
 }
 
 test "a heart that moves from one of its endpoints to another is found again" {
-    let s = sky(7, 2)
-    let entry = s.l.w.heart_of(s.artery)
-    // Where `move_host` puts it.
-    let later = vein.Endpoint.v4(198, 51, 100, (s.artery + 100).to_u8(), PORT)
-    entry.endpoints.push(later)
-    let id = s.l.w.hosts[s.artery.to_u64()].node.address()
-    let signed = sign_list(.Artery, id, 2, [move entry], ARTERY_KEY)
-    for h in s.l.members.clone() { assert s.l.w.give_vessel(h, signed) }
-    s.l.w.run(5 * vein.SECOND)
-    s.l.w.hosts[HEART.to_u64()].online = false
-    let _ = talk(mut s, 1, 0)
-    s.l.w.move_host(s.artery, .None)
-    assert time_to_talk(mut s.l, 0, 1, 40 * vein.SECOND) <= 15 * vein.SECOND
+    for seed in 1..11u64 {
+        let s = sky(seed, 2)
+        let entry = s.l.w.heart_of(s.artery)
+        // Where `move_host` puts it.
+        let later = vein.Endpoint.v4(198, 51, 100, (s.artery + 100).to_u8(), PORT)
+        entry.endpoints.push(later)
+        let id = s.l.w.hosts[s.artery.to_u64()].node.address()
+        let signed = sign_list(.Artery, id, 2, [move entry], ARTERY_KEY)
+        for h in s.l.members.clone() { assert s.l.w.give_vessel(h, signed) }
+        s.l.w.run(5 * vein.SECOND)
+        // Only the aorta leads to the controller, and without it neither can hear of the other any more.
+        assert time_to_talk(mut s.l, 0, 1, 20 * vein.SECOND) <= 20 * vein.SECOND
+        s.l.w.hosts[HEART.to_u64()].online = false
+        let _ = talk(mut s, 1, 0)
+        s.l.w.move_host(s.artery, .None)
+        assert time_to_talk(mut s.l, 0, 1, 40 * vein.SECOND) <= 15 * vein.SECOND
+    }
 }
 
 test "a restarted node that saved its artery needs nobody's help" {
