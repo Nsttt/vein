@@ -10,10 +10,19 @@ number='^[0-9]+\.[0-9]+\.[0-9]+$'
 ours=$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood)
 [[ $ours =~ $number ]] || die "workspace.blood pins no version"
 check=; [ "${1:-}" != --check ] || { check=1; shift; }
+# Whether everything that names a version names $1. An update that broke off leaves the pin ahead of the others.
+whole() {
+  [ "$(sed -n 's|^ *ref: "refs/tags/v\(.*\)"$|\1|p' package.lock | sort -u)" = "$1" ] &&
+    [ "$(grep -cE "^$1-[a-z0-9_-]+\) sum=" tools/ci/get-blood.sh)" = 3 ] && grep -qF "tag \`v$1\`, directory \`pkg/tls" THIRD-PARTY.md
+}
 # The page of the newest release is a redirect to its tag, and needs no account.
 new=${1:-$(curl -sSf --retry 3 -o /dev/null -w '%{redirect_url}' "$releases/latest" | sed 's|.*/tag/v||')}
 [[ $new =~ $number ]] || die "'$new' is not a version of Blood"
-if [ "$(printf '%s\n' "$ours" "$new" | sort -V | tail -1)" = "$ours" ]; then echo "Blood $ours is the newest"; exit 0; fi
+if [ -z "${1:-}" ] && [ "$(printf '%s\n' "$ours" "$new" | sort -V | tail -1)" = "$ours" ]; then
+  if whole "$ours"; then echo "Blood $ours is the newest"; exit 0; fi
+  [ -z "$check" ] || die "the move to Blood $ours is not finished: run this without --check"
+  new=$ours
+fi
 echo "Blood $ours -> $new: $releases/tag/v$new"
 [ -z "$check" ] || exit 1
 
@@ -27,5 +36,5 @@ done
 blood toolchain use "$new" && blood pkg update || die "blood did not take $new: look at git diff"
 perl -pi -e "$edits" tools/ci/get-blood.sh
 perl -pi -e "s/tag \`v[0-9.]+\`, directory \`pkg/tag \`v$new\`, directory \`pkg/" THIRD-PARTY.md
-for f in package.lock tools/ci/get-blood.sh THIRD-PARTY.md; do grep -qF "$new" "$f" || die "$f does not have $new"; done
-echo "Now read the notes of each release since $ours, and go on as docs/BLOOD.md says"
+whole "$new" || die "package.lock, tools/ci/get-blood.sh or THIRD-PARTY.md does not have $new: look at git diff"
+echo "Now read the notes of each release since the one that we had, and go on as docs/BLOOD.md says"
