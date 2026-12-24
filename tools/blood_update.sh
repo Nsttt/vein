@@ -10,6 +10,7 @@ number='^[0-9]+\.[0-9]+\.[0-9]+$'
 ours=$(sed -n 's/.*toolchain: "\([^"]*\)".*/\1/p' workspace.blood)
 [[ $ours =~ $number ]] || die "workspace.blood pins no version"
 check=; [ "${1:-}" != --check ] || { check=1; shift; }
+[ -z "$check" ] || [ $# = 0 ] || die "--check takes no version"
 # Whether everything that names a version names $1. An update that broke off leaves the pin ahead of the others.
 whole() {
   [ "$(sed -n 's|^ *ref: "refs/tags/v\(.*\)"$|\1|p' package.lock | sort -u)" = "$1" ] &&
