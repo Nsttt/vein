@@ -70,6 +70,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
@@ -91,6 +92,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
+| 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -393,6 +395,31 @@ nothing said sends all three empty.
 - `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
   `claimed` of `node/text.blood`.
 
+### Reports of members
+
+A member tells the controller something about itself without being asked, in NET_REPORT. It sends one only to a controller whose last
+HELLO has REPORTS. The fields have numbers of their own, since no other message has them. A field that is missing says nothing, and
+changes nothing that was said before.
+
+| kind | name | value |
+|---|---|---|
+| 1 | FORWARDING | ipv4 u8, ipv6 u8: whether the system of the sender passes on packets that come for its address in this network. 1 yes, 2 no, all else not known |
+
+**Forwarding.** Whether a route works depends on the member at its `via`, and only that one knows whether its system forwards. So a member
+says it if a route of the config leads through it, for IPv4 and IPv6 each. All others say nothing, and so does one that cannot read the
+setting, or whose owner set `"reports": false`. It is one bit about a job that the operator gave to that machine, so nobody is asked first.
+
+- A report goes out when the answer changes, with each new config, at the start of each session with the controller, and every 60 s.
+  Nothing confirms it: one that got lost is followed by the next.
+- The controller keeps the last answer for each `via`, with the time, in memory only. There are at most 128, as many as routes. It takes
+  one only from a member, for the address of that member, and only while a route leads through it. All else is dropped. A report has no
+  answer, changes no revision, and nothing is saved for it.
+- An answer counts for 180 s. It goes at once when no route leads through that address any more, when the member is put out, and when it
+  gets another address. So a route that is new or that comes back starts with *not known*.
+- Not known are also a member of an older version, and a machine behind a bridge, whose address no member has.
+
+It is only for people. A member can lie about it, and then the operator reads something wrong, and nothing else follows from it.
+
 ### Strangers in an open network
 
 A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address or the right
@@ -628,6 +655,7 @@ module, with tests beside it in `*_tests.blood`.
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
+        NetReport { net: NetId, fields: [u8] },
         Frame { tag: u32, frame: [u8] },
     }
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
@@ -642,6 +670,8 @@ module, with tests beside it in `*_tests.blood`.
     put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
+    put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
+    pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -677,6 +707,13 @@ module, with tests beside it in `*_tests.blood`.
     pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
     pub enum Obstacle { Nothing, ... }                           // why there is no direct path
     pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
+
+### core/reports.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Forwarding { pub v4: Option<bool> = .None, pub v6: Option<bool> = .None }
+    pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
+    pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
+    pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
 
 ### core/streams.blood, `namespace vein`
 

@@ -11,6 +11,8 @@
 ///       "relayStrangers": true,               whether it does that at all for machines that have nothing to do with its networks
 ///       "machineName": "anna-laptop",         what the controllers of its networks hear, in place of the name that the system has.
 ///                                             "" sends them neither a name nor the system and the version of Vein
+///       "reports": true,                      tell the controller of a network whether this machine forwards, if a route of that network
+///                                             leads through it
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
 ///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
@@ -37,6 +39,7 @@ priv struct ConfFile {
     relay_total_mbit: u64 = 100
     relay_strangers: bool = true
     machine_name: Option<str> = .None
+    reports: bool = true
     interface_prefix_blacklist: Vec<str> = []
     api_listen: Option<str> = .None
     allow_management_from: Vec<str> = []
@@ -53,6 +56,8 @@ pub struct Conf {
     pub relay: vein.RelayLimits = vein.DEFAULT_RELAY
     /// What to call this machine, or empty to say nothing about it. `.None` for the name that the system has.
     pub machine_name: Option<str> = .None
+    /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
+    pub reports: bool = true
     pub ignored: Vec<str>
     /// Where the local API listens for other machines, and which ones get an answer. Both are set or neither.
     pub api_listen: Option<vein.Endpoint> = .None
@@ -87,9 +92,12 @@ pub fn own_claim(c: Conf, host: str) -> vein.Claim {
     vein.Claim { name: name.clone(), system, version: VERSION }
 }
 
+/// Whether this machine may tell controllers how it does. A file with a mistake may have said no.
+pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
+
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
-    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, ..default_conf() }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, reports: f.reports, ..default_conf() }
     if f.port is .Some(p) {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())

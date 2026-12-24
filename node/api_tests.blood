@@ -182,7 +182,7 @@ test "hosted networks and their members change through the API" {
         // What is saved comes back.
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert hosted_view(again.hosted[0], .None).routes == new.routes && hosted_view(again.hosted[0], .None).dns == new.dns && !again.hosted[0].broadcast && again.hosted[0].open
+        assert hosted_view(again.hosted[0], .None, NOW).routes == new.routes && hosted_view(again.hosted[0], .None, NOW).dns == new.dns && !again.hosted[0].broadcast && again.hosted[0].open
         assert view<HostedView>(mut b, "POST $path", "{\"private\":true,\"dns\":{\"domain\":\"\",\"servers\":[]},\"routes\":[]}")?.dns.servers.is_empty()
 
         let who = identity(2).public

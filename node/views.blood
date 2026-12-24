@@ -154,6 +154,15 @@ pub struct DropsView {
     pub broadcast: u64 = 0
 }
 
+/// What the member that is the gateway of routes says about itself.
+@derive(std.Json, Eq)
+pub struct GatewayView {
+    pub via: str
+    /// Whether its system passes packets on, or `null` if that is not known: it has not said so in the last three minutes, or no
+    /// member has this address.
+    pub forwards: Option<bool>
+}
+
 /// The name servers of a network. No domain means none.
 @derive(std.Json, Eq)
 @std.Json(deny_unknown_fields)
@@ -255,6 +264,8 @@ pub struct HostedView {
     /// One rule per line, as `vein net rules` writes them.
     pub rules: Vec<str>
     pub routes: Vec<RouteView>
+    /// Each address that `routes` lead through, once.
+    pub gateways: Vec<GatewayView> = []
     pub dns: DnsView
     /// Members may send Ethernet broadcasts other than ARP.
     pub enable_broadcast: bool

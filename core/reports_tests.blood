@@ -1,0 +1,199 @@
+/// What members tell the controller of a network without being asked.
+namespace vein
+
+priv const NO: Forwarding = Forwarding { v4: .Some(false), v6: .Some(false) }
+priv const YES: Forwarding = Forwarding { v4: .Some(true), v6: .Some(true) }
+
+/// The address of node `i` in the network that node 1 hosts, or 0.
+priv fn four_of(r: Rig, i: u64) -> [u8; 16] {
+    let who = r.nodes[i].identity.public
+    for a in r.nodes[1].hosted[0].applicants { if a.key == who { return mapped_v4(a.v4) } }
+    [0; 16]
+}
+priv fn six_of(r: Rig, i: u64) -> [u8; 16] { r.nodes[1].hosted[0].id.v6(r.nodes[i].address()) }
+priv fn says(r: Rig, via: [u8; 16]) -> Option<bool> { r.nodes[1].hosted[0].forwards(via, r.now.mono) }
+
+/// Four nodes: a heart, the controller, and two members of its open network, which know both that they do not forward.
+priv fn office() -> Rig {
+    let r = rig(3)
+    let net = host_on(mut r, 1, true)
+    for i in [2u64, 3] {
+        let _ = r.nodes[i].join(net)
+        r.nodes[i].set_forwarding(net, NO)
+    }
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    r
+}
+
+/// Sets the routes: the first byte of each 192.168.x.0/24, or fd99:x::/64, and what it leads through.
+priv fn lead(mut r: Rig, through: Vec<(u8, [u8; 16])>) {
+    let routes: Vec<IpRoute> = []
+    for (x, via) in through {
+        let target = if is_mapped(via) { Cidr { ip: Endpoint.v4(192, 168, x, 0, 0).ip, prefix: 120 } } else { Cidr { ip: [0xfd, 0x99, 0, x, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 64 } }
+        routes.push(IpRoute { target, via: .Some(via) })
+    }
+    let by = identity_of(2)
+    let done = try r.nodes[1].hosted[0].set_routes(move routes, by, r.now.wall)
+    assert done is .Ok
+    let out = Outbox.new()
+    let now = r.now
+    r.nodes[1].announce(0, now, mut out)
+    carry(mut r, 1, move out)
+}
+
+test "the member that a route leads through says whether it forwards, for each kind, and nobody else says anything" {
+    let r = office()
+    let four = four_of(r, 2)
+    let six = six_of(r, 2)
+    assert r.nodes[1].hosted[0].heard.is_empty() && says(r, four) is .None
+    lead(mut r, [(7, four), (8, four)])
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    // One answer for both routes. It knows about IPv6 too, and nobody asked.
+    assert says(r, four) == .Some(false) && says(r, six) is .None && r.nodes[1].hosted[0].heard.len() == 1
+    lead(mut r, [(7, four), (9, six)])
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false) && says(r, six) == .Some(false)
+    let net = r.nodes[1].hosted[0].id
+    r.nodes[2].set_forwarding(net, Forwarding { v4: .Some(true), v6: .Some(false) })
+    pass(mut r, 200 * MILLI, [0, 1, 2, 3])
+    assert says(r, four) == .Some(true) && says(r, six) == .Some(false)
+    // Its system does not say any more, for IPv4.
+    r.nodes[2].set_forwarding(net, Forwarding { v4: .None, v6: .Some(false) })
+    pass(mut r, 200 * MILLI, [0, 1, 2, 3])
+    assert says(r, four) is .None && says(r, six) == .Some(false)
+    // The other member knows it of itself as well, and has not sent a thing.
+    let k = network_at(r.nodes[3], net) ?? 9
+    assert r.nodes[3].networks[k].forwarding == NO && r.nodes[3].networks[k].reported == 0
+}
+
+test "what a member says counts for three minutes, and it says it every minute" {
+    let r = office()
+    let four = four_of(r, 2)
+    lead(mut r, [(7, four)])
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    for _ in 0..5u64 { pass(mut r, 50 * SECOND, [0, 1, 2, 3]); assert says(r, four) == .Some(false) }
+    // It is switched off.
+    pass(mut r, 115 * SECOND, [0, 1, 3])
+    assert says(r, four) == .Some(false)
+    pass(mut r, 70 * SECOND, [0, 1, 3])
+    assert says(r, four) is .None
+}
+
+test "an answer goes with the route, with the member and with its address" {
+    let r = office()
+    let by = identity_of(2)
+    let four = four_of(r, 2)
+    lead(mut r, [(7, four)])
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false)
+    // Another route, the same gateway: nothing about that member has changed.
+    lead(mut r, [(8, four)])
+    assert says(r, four) == .Some(false)
+    lead(mut r, [])
+    lead(mut r, [(7, four)])
+    assert says(r, four) is .None
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false)
+    // Its address goes to somebody else, who has said nothing.
+    let (gone, next) = (r.nodes[2].address(), r.nodes[3].address())
+    r.nodes[1].hosted[0].authorize(gone, 0x0a01_0063, by, r.now.wall)?
+    assert says(r, four) is .None
+    r.nodes[1].hosted[0].authorize(next, 0x0a01_0002, by, r.now.wall) ?? {}
+    r.nodes[1].hosted[0].authorize(next, std.bytes.load_u32_be(four, 12), by, r.now.wall)?
+    assert says(r, four) is .None && says(r, mapped_v4(0x0a01_0063)) is .None
+    // Whoever is put out and let in again starts anew.
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    let out = Outbox.new()
+    let now = r.now
+    r.nodes[1].announce(0, now, mut out)
+    carry(mut r, 1, move out)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false)
+    r.nodes[1].hosted[0].deauthorize(next, by, r.now.wall)?
+    r.nodes[1].hosted[0].authorize(next, 0, by, r.now.wall)?
+    assert says(r, four) is .None
+}
+
+test "nobody can speak for a gateway that no member has, or for another one" {
+    let r = office()
+    // The machine that has this address is behind somebody's bridge.
+    let behind = mapped_v4(0x0a01_0909)
+    let four = four_of(r, 2)
+    lead(mut r, [(7, behind), (8, four)])
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    assert says(r, behind) is .None && says(r, four) == .Some(false)
+    let net = r.nodes[1].hosted[0].id
+    let m = std.bytes.Bytes.new()
+    put_net_report(mut m, net, YES)
+    let before = r.nodes[1].hosted[0].clone()
+    let out = Outbox.new()
+    let from = Route.Direct(rig_endpoint(3))
+    let i = peer_no(r, 1, 3)
+    let slot = r.nodes[1].peers[i.to_u64()].current
+    // The other member, as often as it likes: nothing is kept, saved or sent.
+    for _ in 0..500u64 { if read_message(m) is .Some(plain) { on_message(mut r.nodes[1], i, slot, from, plain, r.now, mut out) } }
+    let h = r.nodes[1].hosted[0].clone()
+    assert says(r, behind) is .None && says(r, four) == .Some(false) && h.heard.len() == 1 && h.changes == before.changes && h.revision == before.revision
+    assert out.events.is_empty() && out.datagrams.is_empty()
+    // Nor does the gateway get more than one place by saying it again.
+    let j = peer_no(r, 1, 2)
+    for _ in 0..500u64 { if read_message(m) is .Some(plain) { on_message(mut r.nodes[1], j, r.nodes[1].peers[j.to_u64()].current, from, plain, r.now, mut out) } }
+    assert says(r, four) == .Some(true) && r.nodes[1].hosted[0].heard.len() == 1 && out.events.is_empty() && out.datagrams.is_empty()
+}
+
+test "one that waits for approval is not heard" {
+    let owner = identity_of(3)
+    let h = Hosted.new(NetId { controller: owner.public.addr(), number: 1 }, "n", 0x0a4d_0000, 24, false)?
+    let who = numbered_key(1)
+    let _ = h.admit(who, owner, 0)
+    let six = h.id.v6(who.addr())
+    h.set_routes([IpRoute { target: Cidr { ip: [0xfd, 0x99, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 64 }, via: .Some(six) }], owner, 0)?
+    h.hear_forwarding(who, NO, SECOND)
+    assert h.heard.is_empty()
+    h.authorize(who.addr(), 0, owner, 0)?
+    h.hear_forwarding(who, NO, SECOND)
+    assert h.forwards(six, SECOND) == .Some(false)
+}
+
+test "versions without reports: a controller gets none, and a member that sends none is not known and still works" {
+    let r = office()
+    let four = four_of(r, 2)
+    lead(mut r, [(7, four)])
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false)
+    // The controller was put back to a version whose HELLO does not name the field.
+    let card = r.nodes[1].identity.card()
+    let net_fields: [u8; 4] = [0, 3, 0, 0]
+    tell(mut r, 1, 2, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, net_fields))
+    let net = r.nodes[1].hosted[0].id
+    let k = network_at(r.nodes[2], net) ?? 9
+    r.nodes[2].set_forwarding(net, YES)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    assert r.nodes[2].networks[k].reported == 0 && says(r, four) == .Some(false)
+    // Updated again, it hears at once.
+    tell(mut r, 1, 2, hello_of(r, 1))
+    pass(mut r, 200 * MILLI, [0, 1, 2, 3])
+    assert says(r, four) == .Some(true)
+    // A member from before reports, as one whose owner does not want them: it never says anything.
+    let q = office()
+    q.nodes[2].set_forwarding(net, Forwarding {})
+    let via = four_of(q, 2)
+    lead(mut q, [(7, via)])
+    pass(mut q, 100 * SECOND, [0, 1, 2, 3])
+    assert says(q, via) is .None && q.nodes[1].hosted[0].is_member(q.nodes[2].identity.public) && q.nodes[2].network_infos().any({ w => w.id == net && w.up })
+}
+
+test "a controller that is the gateway itself knows it without a message" {
+    let r = rig(1)
+    let net = host_on(mut r, 1, true)
+    let _ = r.nodes[1].join(net)
+    r.nodes[1].set_forwarding(net, NO)
+    pass(mut r, SECOND, [0, 1])
+    let four = four_of(r, 1)
+    lead(mut r, [(7, four)])
+    pass(mut r, SECOND, [0, 1])
+    assert says(r, four) == .Some(false)
+    r.nodes[1].set_forwarding(net, YES)
+    pass(mut r, SECOND, [0, 1])
+    assert says(r, four) == .Some(true)
+}

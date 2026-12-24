@@ -20,17 +20,17 @@ test "only the member that a route names answers for it, and IPv4 and IPv6 each 
         let four = parse_ip("10.77.0.2")?
         assert c.members.any({ m => m.key == me && mapped_bits(m.v4) == four })
         let six = id.v6(me.addr())
-        assert routes_through(c, me, false) is .None && routes_through(c, me, true) is .None
+        assert vein.routes_through(c, me, false) is .None && vein.routes_through(c, me, true) is .None
         // A machine behind a bridge has an address that no member has, and a route without a gateway needs nobody.
         c.routes = [lan("192.168.7.0/24", parse_ip("10.77.0.9")?)?, lan("fd99::/64", id.v6(identity(3).public.addr()))?, vein.IpRoute { target: parse_cidr("10.5.0.0/16")?, via: .None }]
-        for who in [me, other, identity(3).public] { assert routes_through(c, who, false) is .None }
-        assert routes_through(c, me, true) is .None && routes_through(c, other, true) is .None
+        for who in [me, other, identity(3).public] { assert vein.routes_through(c, who, false) is .None }
+        assert vein.routes_through(c, me, true) is .None && vein.routes_through(c, other, true) is .None
         c.routes = [lan("192.168.7.0/24", four)?, lan("fd99:1::/64", six)?, lan("0.0.0.0/0", four)?, lan("192.168.8.0/24", parse_ip("10.77.0.9")?)?]
-        let .Some(v4) = routes_through(c, me, false) else { assert false; return }
-        let .Some(v6) = routes_through(c, me, true) else { assert false; return }
+        let .Some(v4) = vein.routes_through(c, me, false) else { assert false; return }
+        let .Some(v6) = vein.routes_through(c, me, true) else { assert false; return }
         assert v4.0 == four && [cidr_text(r) for r in v4.1] == ["192.168.7.0/24", "0.0.0.0/0"]
         assert v6.0 == six && [cidr_text(r) for r in v6.1] == ["fd99:1::/64"]
-        assert routes_through(c, other, false) is .None && routes_through(c, other, true) is .None
+        assert vein.routes_through(c, other, false) is .None && vein.routes_through(c, other, true) is .None
     }
 }
 
@@ -65,6 +65,32 @@ test "the line names the network, the routes and the command of the system" {
     assert forwarding_text(id, six, true, .Linux).ends_with("net.ipv6.conf.all.forwarding=1") && forwarding_text(id, six, true, .MacOs).ends_with("net.inet6.ip6.forwarding=1")
     assert forwarding_text(id, ranges, false, .MacOs).ends_with("net.inet.ip.forwarding=1") && forwarding_text(id, ranges, false, .Windows).contains("Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled")
     assert forwarding_text(id, six, true, .Windows).contains("-AddressFamily IPv6 -Forwarding Enabled")
+}
+
+test "the controller hears of each kind for itself, and nothing if the owner does not want that" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let id = vein.NetId.parse(net)?
+        let six = ip_text(id.v6(b.n.identity.public.addr()))
+        // The first two lead through this machine, and the third through one that is behind a bridge.
+        let routes = "{\"routes\":[{\"target\":\"192.168.7.0/24\",\"via\":\"10.77.0.1\"},{\"target\":\"192.168.8.0/24\",\"via\":\"10.77.0.1\"},{\"target\":\"fd99::/64\",\"via\":\"$six\"},{\"target\":\"192.168.9.0/24\",\"via\":\"10.77.0.9\"},{\"target\":\"10.5.0.0/16\"}]}"
+        let v = view<HostedView>(mut b, "POST /controller/network/$net", routes)?
+        assert [g.via.clone() for g in v.gateways] == ["10.77.0.1", six, "10.77.0.9"] && v.gateways.all({ g => g.forwards is .None })
+        let is: Vec<Passage> = [Passage { net: id, v6: false, targets: [], forwards: .Some(false) }, Passage { net: id, v6: true, targets: [], forwards: .Some(true) }]
+        report_forwarding(mut b.n, is, false)
+        b.n.tick(NOW, mut b.out)
+        assert view<HostedView>(mut b, "GET /controller/network/$net", "")?.gateways.all({ g => g.forwards is .None })
+        report_forwarding(mut b.n, is, true)
+        b.n.tick(NOW, mut b.out)
+        assert [g.forwards for g in view<HostedView>(mut b, "GET /controller/network/$net", "")?.gateways] == [.Some(false), .Some(true), .None]
+        // `null`, and not left out: a program has to see that this is not known.
+        assert say(mut b, "GET /controller/network/$net", "").body.contains("{\"via\":\"10.77.0.9\",\"forwards\":null}")
+    }
 }
 
 test "a machine that does not forward says so in its status" {

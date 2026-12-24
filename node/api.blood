@@ -378,11 +378,22 @@ priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
     ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries }
 }
 
-priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>) -> HostedView {
+/// Whether the gateways of the routes do their job, as far as they have said so.
+priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
+    let list: Vec<GatewayView> = []
+    for r in h.routes {
+        let .Some(via) = r.via else { continue }
+        let text = ip_text(via)
+        if !list.any({ g => g.via == text }) { list.push(GatewayView { via: text, forwards: h.forwards(via, now.mono) }) }
+    }
+    list
+}
+
+priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>, now: vein.Now) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
-        mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), dns: dns_view(h.dns),
-        enable_broadcast: h.broadcast,
+        mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
+        dns: dns_view(h.dns), enable_broadcast: h.broadcast,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
@@ -437,11 +448,11 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     if parts.len() == 2 {
         if get {
             let way = invite_way(n, now)
-            return std.json.encode([hosted_view(h, way) for h in n.hosted])
+            return std.json.encode([hosted_view(h, way, now) for h in n.hosted])
         }
         if !post { fail move wrong }
         let h = create_network(read_host_body(body)?, d, mut n, now)?
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
     }
     let id = parse_network(parts[2])?
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
@@ -456,7 +467,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
             d.unsaved.retain({ u => u != id })
             return done()
         }
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
     }
     if parts[3] == "subnet" && parts.len() == 4 {
         // Changes nothing. The console passes no path on that has a dot in it, so the range is in the body.

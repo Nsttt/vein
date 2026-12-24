@@ -357,6 +357,8 @@ priv struct Peer {
     fit: Fit = .Ok
     /// Its last HELLO says that it reads fields in NET_HELLO.
     net_fields: bool = false
+    /// The same for NET_REPORT.
+    reports: bool = false
     hello_sent: u64 = 0
     waiting: Vec<std.bytes.Bytes>
     waiting_since: u64 = 0
@@ -408,6 +410,9 @@ priv struct Network {
     answered: u64
     /// When the credit for changes is whole again.
     changes: u64 = 0
+    /// Whether this machine passes on what comes for its address here, and when its controller last heard so, or 0. See reports.blood.
+    forwarding: Forwarding = Forwarding {}
+    reported: u64 = 0
     /// Frames that the switch refused.
     drops: vein.l2.Drops = vein.l2.Drops.new()
 }
@@ -1221,7 +1226,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             }
             // Only now, when nothing is wrong with the rest of it.
             n.peers[at].fit = fit
-            if fit == .Ok { note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_)) }
+            if fit == .Ok {
+                note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
+                note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
+            }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
             if n.slots[slot.to_u64()].session[0].initiator {
@@ -1340,6 +1348,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .NetChunk { net, revision, chunk, bytes } => {
             on_net_chunk(mut n, i, net, revision, chunk, bytes, now, mut out)
         }
+        .NetReport { net, fields } => on_net_report(mut n, i, net, fields, now)
     }
 }
 
@@ -1595,6 +1604,7 @@ priv fn install(mut n: Node, k: u64, move c: NetConfig, signed: [u8], now: Now, 
     n.networks[k].state = .Ok
     n.networks[k].settled = true
     n.networks[k].signed = signed.to_vec()
+    n.networks[k].reported = 0
     n.networks[k].switch.configure(c, now.mono)
     n.networks[k].config.clear()
     n.networks[k].config.push(move c)
@@ -2413,7 +2423,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
-    for k in 0..n.networks.len() { if n.networks[k].tag != 0 { tick_network(mut n, k, now, mut out) } }
+    for k in 0..n.networks.len() { if n.networks[k].tag != 0 { tick_network(mut n, k, now, mut out); tick_report(mut n, k, now, mut out) } }
     tick_outside(mut n, now, mut out)
 }
 

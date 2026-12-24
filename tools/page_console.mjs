@@ -717,6 +717,40 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: a route says whether the machine it leads through forwards", async () => {
+    const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
+    const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);
+    n.routes = [{ target: "192.168.7.0/24", via: at(0) }, { target: "192.168.8.0/24", via: at(1) }, { target: "192.168.9.0/24", via: "10.77.3.200" }, { target: "172.20.0.0/16", via: null }];
+    n.members[0].forwards = true;
+    n.members[1].forwards = false;
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Does not forward");
+    assert.deepEqual([await said("192.168.7."), await said("192.168.8."), await said("192.168.9."), await said("172.20.")], ["Forwards", "Does not forward", "Not known whether it forwards", ""]);
+    await v.sees("drops all that comes for these addresses");
+    await look(v, "console-routes");
+    // Only the one that does not do its job is red.
+    assert.deepEqual(await v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll(".state")].map(e => e.className)`), ["state good", "state bad", "state off"]);
+    n.members[1].forwards = true;
+    await v.lacks("Does not forward");
+    await v.lacks("drops all that comes");
+    // What the page got with the routes does not go back to the node with a new one.
+    await v.type("To", "192.168.10.0/24");
+    await v.type("Through", at(1));
+    await v.click("Add route");
+    await until("it is saved", () => n.routes.length === 5);
+    m.state.down = true;
+    await until("nothing is known any more", async () => (await said("192.168.7.")) === "Not known now");
+    await m.close();
+    const o = await startMock({ old: true, access: "full" }), w = await visit(o, "/console/");
+    o.state.networks[0].routes = [{ target: "192.168.7.0/24", via: at(0) }];
+    await signIn(w, "viewer");
+    await w.click("office");
+    await w.sees("192.168.7.0/24");
+    await w.lacks("whether it forwards");
+    await o.close();
+  });
+
   side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
     await signIn(v, "admin");

@@ -110,7 +110,7 @@ router or your name servers.
 the network. It takes three things on that side, and Vein does none of them for you:
 
 1. The system of that member has to forward packets, for IPv4 and IPv6 each. Where it does not, `vein status` on that machine says so,
-   and so do its app and its page:
+   and so do its app and its page. Whoever runs the network sees it beside the route on their page:
 
    | | IPv4 | IPv6 | To keep it |
    |---|---|---|---|
@@ -159,6 +159,9 @@ empty one sends none of the three:
 ```json
 { "machineName": "" }
 ```
+
+If a route of the network leads through your machine, whoever runs the network also hears whether its system forwards packets, so that
+they see why a route does not work. `"reports": false` turns that off.
 
 **When a connection is slow or missing,** `vein path NAME` says why in one sentence, what would help, and where it looked for a direct path.
 It says so when the reason is not known: whether a router changes ports, for one, shows only with two hearts. `vein networks` lists

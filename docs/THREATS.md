@@ -17,6 +17,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Do anything with packets that were recorded earlier | `core/attack_tests.blood`: "everything ever sent, played back from elsewhere, changes nothing" |
 | Push the clients of a heart out of it, or keep others out of a network by asking first | `core/attack_tests.blood` |
 | Make a controller write to its disk without end by changing what they say about themselves, or fill its memory with it | `core/attack_tests.blood`: "a stranger that changes its name with each request causes no writes and gets no more room", `lab/cli.sh` |
+| Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/reports_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
@@ -56,6 +57,8 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
+They **can** say that they pass on what a route leads through them, and not do it. The page then shows what they say.
+
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
@@ -84,6 +87,10 @@ which then talks to you like any other. Join only networks whose controller you 
 | Take your LAN, your router or your name server at all | the same. [SPEC.md](SPEC.md#what-a-controller-can-do-to-a-members-routing) has the list |
 | Run commands on your machine through names, domains or addresses | `core/netconf_tests.blood`, `core/untrusted_tests.blood` |
 | Keep a member busy with endless changes | `core/attack_tests.blood` |
+
+A controller **can** learn whether the system of a member forwards packets, for IPv4 and IPv6: it only has to set a route through that
+member. The member tells it without asking, unless `"reports": false` is in its `vein.conf`. A member that no route leads through says
+nothing: `core/reports_tests.blood`.
 
 Whoever **steals its key** can do all of that to every member, and the only way out is a new network.
 

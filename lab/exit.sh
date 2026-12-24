@@ -23,25 +23,43 @@ says_idle() { vein_in "$1" status | grep "^problem: .* does not forward $2\." | 
 quiet() { local said; said=$(vein_in "$1" status) && ! grep "does not forward ${2:-}" <<<"$said"; } # NAME [IPv4|IPv6]
 quiet_for() { sleep "$1"; quiet alice && quiet bob; } # Longer than the node takes to look again.
 B6=$(v6_of bob)
+# What the controller knows of it.
+gateway() { vein_in ctl net list --json | jq -e ".[] | select(.id == \"$NET\") | .gateways[] | select(.via == \"$1\") | .forwards == $2"; } # ADDRESS true|false|null
 vein_in ctl net route lab add 192.168.88.0/24 via 10.77.0.9 >/dev/null
 check "a route through a machine behind a bridge is there" wait_for 5 has_route "192.168.88.0/24 via 10.77.0.9 dev vein0"
 check "and nobody complains about it" quiet_for 7
+check "the controller does not know whether that machine forwards" gateway 10.77.0.9 null
 vein_in ctl net route lab add 192.168.77.0/24 via 10.77.0.2 >/dev/null
 check "bob says that he does not forward for a route" wait_for 8 says_idle bob IPv4 "sends 192.168.77.0/24 through"
+check "the controller hears it too" wait_for 3 gateway 10.77.0.2 false
 refute "he says nothing about IPv6" says_idle bob IPv6 ""
 refute "alice has nothing to say about it" says_idle alice IPv4 ""
 vein_in ctl net route lab add fd99:7::/64 via "$B6" >/dev/null
 check "he says it for IPv6 too" wait_for 8 says_idle bob IPv6 "sends fd99:7::/64 through"
+check "and the controller hears that" wait_for 3 gateway "$B6" false
 # With the very commands that the lines end with.
 turn_on() { local c; c=$(says_idle bob "$1" "" | sed -n 's/.* turn it on: sudo //p'); echo "$c"; [ -n "$c" ] && in_ns bob $c; }
 check "bob turns on IPv4" turn_on IPv4
 check "that line goes away" wait_for 8 quiet bob IPv4
+check "the controller hears that he forwards IPv4 now" wait_for 3 gateway 10.77.0.2 true
+check "and that he still does not forward IPv6" gateway "$B6" false
 check "the other stays" says_idle bob IPv6 "fd99:7::/64"
 check "bob turns on IPv6" turn_on IPv6
 check "nothing is left to say" wait_for 8 quiet bob
+check "the controller hears it" wait_for 3 gateway "$B6" true
+check "it still knows nothing of the machine behind the bridge" gateway 10.77.0.9 null
 in_ns bob sysctl -qw net.ipv4.ip_forward=0 net.ipv6.conf.all.forwarding=0
 both_idle() { says_idle bob IPv4 "192.168.77.0/24" && says_idle bob IPv6 "fd99:7::/64"; }
 check "both come back when somebody turns it off" wait_for 8 both_idle
+check "also at the controller" wait_for 3 gateway 10.77.0.2 false
+# A controller keeps this in memory only.
+crash ctl; node ctl --heart "$HEART"
+check "a controller that starts again knows nothing at first" wait_for 5 gateway 10.77.0.2 null
+check "and hears it again" wait_for 75 gateway 10.77.0.2 false
+crash bob; echo '{"reports": false}' >"$STATE/bob/vein.conf"; node bob --heart "$HEART"
+check "bob starts again, and wants to report nothing" wait_for 15 both_idle
+vein_in ctl net route lab del 192.168.77.0/24 >/dev/null; vein_in ctl net route lab add 192.168.77.0/24 via 10.77.0.2 >/dev/null
+sleep 7; check "so the controller does not know" gateway 10.77.0.2 null
 in_ns bob sysctl -qw net.ipv4.conf.vein0.forwarding=1
 vein_in ctl net route lab del fd99:7::/64 >/dev/null
 check "for IPv4 the setting of the interface alone is enough" wait_for 8 quiet bob IPv4

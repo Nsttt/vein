@@ -81,14 +81,17 @@ function addMember(state, n, more = {}) {
 
 // ---- What the node says ----
 
+/** Each address that routes lead through, and what the member there says. */
+const gateways = n => [...new Set(n.routes.map(r => r.via).filter(Boolean))].map(via => ({ via, forwards: n.members.find(m => m.authorized && m.ip && ipText(m.ip) === via)?.forwards ?? null }));
+
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: n.dns, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.invite; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.invite; delete v.gateways; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 

@@ -821,3 +821,36 @@ mutant('J15', 'engine', 'tell everybody where a client is',
 mutant('J16', 'node/state', 'take somebody for a member who is in no config yet',
        'if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true }',
        '{}')
+
+# ---- what members report ----
+
+mutant('Q01', 'reports', 'report although no route leads through us',
+       '    if routes_through(n.networks[k].config[0], me, true) is .None { is.v6 = .None }\n',
+       '')
+mutant('Q02', 'reports', 'keep what a member says about a route that leads through nobody',
+       '        if !h.routes.any({ r => r.via == .Some(via) }) { continue }\n',
+       '')
+mutant('Q03', 'reports', 'hear one that is not a member',
+       '    if !h.is_member(who) { return }\n',
+       '')
+mutant('Q04', 'reports', 'believe an old answer for ever',
+       'if h.heard[k].at + REPORT_TTL > now {',
+       'if true {')
+mutant('Q05', 'controller', 'keep an answer when the route or the member is gone',
+       '    h.drop_heard()\n',
+       '')
+mutant('Q06', 'reports', 'report to a controller that does not read it',
+       '!n.peers[c.to_u64()].reports || ',
+       '')
+mutant('Q07', 'reports', 'keep one more answer with each report',
+       '        h.heard.retain({ a => a.via != via })\n',
+       '')
+mutant('Q08', 'reports', 'say it only once',
+       ' && n.networks[k].reported + REPORT_EVERY > now.mono',
+       '')
+mutant('Q09', 'node/conf', 'report though vein.conf has a mistake',
+       '{ c.reports && c.problem.is_empty() }',
+       '{ c.reports }')
+mutant('Q10', 'node/forwarding', 'report though the owner does not want it',
+       '        if may { for p in list',
+       '        if true { for p in list')

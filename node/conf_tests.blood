@@ -85,6 +85,12 @@ test "a machine says the name that the system has, another one, or nothing" {
     for bad in [" ", "a\\nb", "\u{202e}x", std.text.join(Vec.filled(64, "x"), "")] { assert problem_of("{\"machineName\": \"$bad\"}").contains("machineName") }
 }
 
+test "controllers hear nothing unasked if the owner says so, or may have said so" {
+    assert may_report(read_conf("{}")?) && may_report(default_conf()) && may_report(read_conf("{\"reports\": true}")?)
+    assert !may_report(read_conf("{\"reports\": false}")?)
+    assert !may_report(Conf { problem: "vein.conf: a mistake", ..default_conf() })
+}
+
 test "the owner reads about problems and TCP in vein status" {
     let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_heart: false, hearts: 1, hearts_online: 1, direct: 0, relayed: 1,
         networks: 1, refused: 0, port: 1, clock: 1, tcp_fallback_active: true, problems: ["a \u{1b}[31mb"] }
