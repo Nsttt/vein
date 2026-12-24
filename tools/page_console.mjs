@@ -726,6 +726,33 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
+  await test("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Machines you approve");
+    await v.lacks("Keep the place of a machine that is silent");
+    await v.go(`${m.url}/console/#hosted/${n.id}`);
+    await v.sees("Keep the place of a machine that is silent");
+    const pick = `document.getElementById("stay-${n.id}")`, choose = x => v.eval(`(e => { e.value = "${x}"; e.dispatchEvent(new Event("change")); })(${pick})`);
+    assert.deepEqual(await v.eval(`[...${pick}.options].map(o => o.textContent)`), ["For 1 day", "For 7 days", "For 30 days", "For 90 days", "For 365 days", "For ever"]);
+    assert.equal(await v.eval(`${pick}.value`), "720");
+    await look(v, "console-strangers");
+    await choose(24);
+    await until("a day", () => n.strangerHours === 24);
+    // The last one counts, also when they come faster than they are saved.
+    m.state.slow = 200;
+    for (const x of [168, 8760, 0]) await choose(x);
+    m.state.slow = 0;
+    await until("for ever", () => n.strangerHours === 0);
+    // What somebody has set by hand is among them.
+    n.strangerHours = 36; n.revision++;
+    await until("36 hours", async () => await v.eval(`${pick}.value`) === "36" && (await v.eval(`${pick}.options[0].textContent`)) === "For 36 hours");
+    await v.click(`More about ${guest.address}`);
+    await v.sees("The network was open when it came");
+    await m.close();
+  });
+
   await test("console: what somebody else saves meanwhile is shown, and not replaced without a question", async () => {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/"), change = f => { f(); n.revision++; };
     await signIn(v, "admin");

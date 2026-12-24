@@ -720,6 +720,7 @@ function moreRow(n, m, how) {
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from the controller`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       says(m) && fact("Itself", says(m)),
+      m.stranger && fact("Let in by", "Nobody. The network was open when it came"),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
@@ -900,6 +901,25 @@ function addButton(n) {
 
 // ---- The settings of a network ----
 
+/** How long a silent stranger keeps its place, in hours. 0 is for ever. */
+const STAYS = [24, 168, 720, 2160, 8760, 0];
+const stayText = hours => !hours ? "for ever" : hours % 24 ? `for ${plural(hours, "hour", "hours")}` : `for ${plural(hours / 24, "day", "days")}`;
+
+function stayPart(n, path) {
+  if (n.private || !("strangerHours" in n)) return null;
+  const id = `stay-${n.id}`, now = turned.has(id) ? turned.get(id) : n.strangerHours, all = STAYS.includes(now) ? STAYS : [now, ...STAYS];
+  // The arrow keys choose one after the other, faster than they are saved. The last one counts.
+  const save = async () => {
+    const want = turned.get(id);
+    await run(id, () => ask("POST", path, { strangerHours: want }), `A machine that goes silent keeps its place ${stayText(want)}.`);
+    if (turned.get(id) !== want) return save();
+    turned.delete(id); draw();
+  };
+  return h("div", { key: id, class: "field" }, h("label", { for: id }, "Keep the place of a machine that is silent"),
+    h("select", { id, value: String(now), "aria-describedby": `${id}-hint`, onchange: e => { turned.set(id, Number(e.target.value)); if (!busy.has(id)) save(); } }, all.map(x => h("option", { key: String(x), value: String(x) }, sentence(stayText(x)).slice(0, -1)))),
+    h("p", { class: "hint", id: `${id}-hint` }, "This is about machines that got in by themselves. One that you name, or give a note or an address, stays."), errorLine(id));
+}
+
 function aboutPart(n) {
   const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
   const free = `free-${n.id}`, wait = n.waitingMembers, came = cameIn.get(n.id);
@@ -916,6 +936,7 @@ function aboutPart(n) {
     opened.set(n.id, new Set(before.filter(m => m.authorized).map(m => m.address))); cameIn.delete(n.id);
   }, "Anyone with the ID now gets in.", [], free);
   if (!mayChange()) return h("section", { key: "access", class: "rail" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
+    !n.private && "strangerHours" in n && fact("Silent machines", sentence(`Those that got in by themselves keep their place ${stayText(n.strangerHours)}`).slice(0, -1)),
     fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
   const fields = [{ id: title, label: "Name of the network", of: x => x.name }, { id: about, label: "Description", of: x => x.description || "" }, { id: mtu, label: "MTU", of: x => String(x.mtu) }];
   const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
@@ -936,6 +957,7 @@ function aboutPart(n) {
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
       who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out."),
+      stayPart(n, path),
       asking === free && question(free, "Anyone with the network ID", `${wait ? `${plural(wait, "machine waits", "machines wait")} for approval now, and ${wait === 1 ? "gets" : "get"} in at once, like every other that has the ID.` : "Nobody waits for approval now, but every machine that has the ID gets in at once."} Whoever came in stays a member when you switch back.`, "Open the network", "Opening it…", openUp),
       came && h("div", { key: "came", class: "notice", role: "status" }, h("p", {}, h("strong", {}, `${plural(came.length, "machine", "machines")} became ${came.length === 1 ? "a member" : "members"} while the network was open: `),
         came.slice(0, 20).map((a, i) => { const m = members.get(n.id)?.list.find(x => x.address === a); return [i > 0 && ", ", m && seen(m.name) ? [named(m.name), " ", code(a)] : code(a)]; }), came.length > 20 && ` and ${came.length - 20} more`, ". Each stays in until you put it out."),

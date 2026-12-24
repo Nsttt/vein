@@ -62,18 +62,19 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   away.ip = office.range.at + 900;
   if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
+  addMember(state, state.networks.at(-1), { authorized: true, stranger: true, ip: state.networks.at(-1).range.at + 1, creationTime: now - 2 * day, lastSeen: now - day });
   return state;
 }
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, strangerHours: 720, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
 
 function addMember(state, n, more = {}) {
-  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", ...more };
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", ...more };
   n.members.push(m);
   return m;
 }
@@ -83,21 +84,21 @@ function addMember(state, n, more = {}) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.invite; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.invite; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
 function memberView(state, n, m) {
   const v = {
-    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, expected: m.expected, activeBridge: m.activeBridge,
+    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion,
   };
-  if (state.old) for (const f of ["description", "ignored", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion"]) delete v[f];
   return v;
 }
 
@@ -125,7 +126,7 @@ function peerViews(state) {
 
 // ---- What the node takes ----
 
-const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
+const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, count: v => Number.isInteger(v) && v >= 0, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
 
 /** The fields of a body, all of them known and of their type. */
 function fields(body, shape) {
@@ -144,12 +145,13 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("private" in b) next.private = b.private;
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
+  if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("rules" in b) {
     next.rules = [];

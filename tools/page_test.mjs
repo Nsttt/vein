@@ -340,6 +340,9 @@ async function realTests(b) {
     const now = () => JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });
     await until("and the member has it", () => { const n = JSON.parse(vein("alice", "networks", "--json"))[0]; return n.dns.domain === "lab.example" && !n.broadcastEnabled; });
+    await c.sees("Keep the place of a machine that is silent");
+    await c.eval(`(e => { e.value = "168"; e.dispatchEvent(new Event("change")); })(document.querySelector("select[id^=stay-]"))`);
+    await until("a week", () => now().strangerHours === 168);
     await c.click("Remove the route to 192.168.50.0/24");
     await until("no routes", () => now().routes.length === 0);
     // The node was open before the page heard of it. Until then the page shows the old choice, and a click on that is none.

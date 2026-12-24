@@ -251,7 +251,7 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .tools > :first-child { flex: 1 1 auto; }
 .order { display: none; }
 .order label { color: var(--soft); }
-.order select { width: auto; }
+.order select, .ticks select { width: auto; }
 .find { flex: 0 1 24rem; flex-wrap: nowrap; }
 .sort { font: inherit; color: inherit; min-height: 0; padding: 0 0.25rem; margin-left: -0.25rem; border: 0; background: none; }
 .sort:hover { background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 0.2em; }
