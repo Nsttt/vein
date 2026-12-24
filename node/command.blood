@@ -387,7 +387,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
                 let t = fetch(dir, "POST", path, std.json.encode(HostBody { subnet: .Some(range), plan: .Some(words[4].clone()), ..empty }))?
                 return if json { "$t\n" } else { "ok\n" }
             }
-            let t = fetch(dir, "GET", "$path/subnet/$range", "")?
+            let t = fetch(dir, "POST", "$path/subnet", std.json.encode(SubnetBody { subnet: range }))?
             if json { return "$t\n" }
             let v = read_view<SubnetView>(t)?
             if !v.problems.is_empty() { fail CommandError { message: "this cannot be done yet:\n${std.text.join(["  ${shown_line(p)}" for p in v.problems], "\n")}" } }

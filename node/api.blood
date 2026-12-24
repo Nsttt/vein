@@ -458,9 +458,10 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         }
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
     }
-    if parts[3] == "subnet" && parts.len() == 6 {
-        if !get { fail move wrong }
-        return std.json.encode(subnet_view(n.hosted[h], "${parts[4]}/${parts[5]}")?)
+    if parts[3] == "subnet" && parts.len() == 4 {
+        // Changes nothing. The console passes no path on that has a dot in it, so the range is in the body.
+        if !post { fail move wrong }
+        return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {

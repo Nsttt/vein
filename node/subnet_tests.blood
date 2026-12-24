@@ -12,6 +12,11 @@ priv fn furnished(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails {
     path
 }
 
+/// Asks what moving to `range` would do.
+priv fn look(mut b: Bench, path: str, range: str) -> SubnetView needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    view<SubnetView>(mut b, "POST $path/subnet", "{\"subnet\":\"$range\"}")?
+}
+
 priv fn move_body(range: str, plan: str) -> str { "{\"subnet\":\"$range\",\"plan\":\"$plan\"}" }
 
 test "a change of the subnet is shown first, and then it is that and nothing else" {
@@ -23,7 +28,7 @@ test "a change of the subnet is shown first, and then it is that and nothing els
         let more = "{\"rules\":[\"drop from 10.77.0.7/32 to 10.77.0.0/24\",\"accept\"],\"routes\":[{\"target\":\"192.168.7.0/24\",\"via\":\"10.77.0.9\"}],\"dns\":{\"domain\":\"lab\",\"servers\":[\"10.77.0.1\",\"9.9.9.9\"]}}"
         let before = view<HostedView>(mut b, "POST $path", more)?
         b.out.clear()
-        let v = view<SubnetView>(mut b, "GET $path/subnet/10.9.8.7/22", "")?
+        let v = look(mut b, path, "10.9.8.7/22")?
         assert v.from == "10.77.0.0/24" && v.to == "10.9.8.0/22" && v.problems.is_empty() && v.revision == before.revision && v.plan.starts_with("${v.revision}-")
         assert v.changes == [
             ShiftView { kind: "member", address: b.n.address().text(), from: "10.77.0.1", to: "10.9.8.1" },
@@ -35,7 +40,7 @@ test "a change of the subnet is shown first, and then it is that and nothing els
         ]
         // To look changes nothing, and gives the same each time.
         assert view<HostedView>(mut b, "GET $path", "")?.changes == before.changes && b.out.events.is_empty()
-        assert view<SubnetView>(mut b, "GET $path/subnet/10.9.8.0/22", "")?.plan == v.plan
+        assert look(mut b, path, "10.9.8.0/22")?.plan == v.plan
         let after = view<HostedView>(mut b, "POST $path", move_body("10.9.8.0/22", v.plan))?
         assert after.subnet == "10.9.8.0/22" && after.revision == before.revision + 1 && after.rules == ["drop from 10.9.8.7/32 to 10.9.8.0/22", "accept"]
         assert after.routes == [RouteView { target: "192.168.7.0/24", via: .Some("10.9.8.9") }] && after.dns.servers == ["10.9.8.1", "9.9.9.9"]
@@ -57,22 +62,21 @@ test "a plan is good only for the network it was made for" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let path = furnished(mut b)?
-        let look = "GET $path/subnet/10.9.8.0/24"
-        let plan = view<SubnetView>(mut b, look, "")?.plan
+        let plan = look(mut b, path, "10.9.8.0/24")?.plan
         // Without one nothing happens, nor with one for another range.
         let r = say(mut b, "POST $path", "{\"subnet\":\"10.9.8.0/24\"}")
-        assert r.status == 400 && r.body.contains("look at what this changes first") && r.body.contains("$path/subnet/10.9.8.0/24")
+        assert r.status == 400 && r.body.contains("look at what this changes first") && r.body.contains("POST $path/subnet")
         assert status(mut b, "POST $path", move_body("10.9.9.0/24", plan)) == 409 && status(mut b, "POST $path", move_body("10.9.8.0/24", "")) == 409
         // A setting that members see, someone who is expected, whom no revision has, and only their name.
         let nas = "$path/member/${identity(3).public.addr()}"
         for (line, body) in [("POST $path", "{\"rules\":[\"drop\"]}"), ("POST $path/member/${identity(4).public.addr()}", "{\"authorized\":true}"), ("POST $nas", "{\"name\":\"attic\"}"), ("DELETE $nas", "")] {
-            let old = view<SubnetView>(mut b, look, "")?.plan
+            let old = look(mut b, path, "10.9.8.0/24")?.plan
             assert status(mut b, line, body) == 200
             let said = say(mut b, "POST $path", move_body("10.9.8.0/24", old))
             assert said.status == 409 && said.body.contains("has changed since") && said.body.contains("${b.n.hosted[0].revision}")
         }
         // A stranger who asks in changes nothing about it.
-        let last = view<SubnetView>(mut b, look, "")?.plan
+        let last = look(mut b, path, "10.9.8.0/24")?.plan
         b.n.hosted[0].set_open(false)
         assert b.n.hosted[0].admit(identity(5).public, b.n.identity, NOW.wall) == .Pending
         b.n.hosted[0].touch(NOW.wall)
@@ -94,14 +98,14 @@ test "a subnet that cannot be is refused with the reason, and nothing changes" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let path = furnished(mut b)?
-        let small = view<SubnetView>(mut b, "GET $path/subnet/10.9.8.0/30", "")?
+        let small = look(mut b, path, "10.9.8.0/30")?
         assert small.problems == ["10.9.8.0/30 is too small: it has room for 2 machines, and 3 have an address"] && small.plan == ""
         let said = say(mut b, "POST $path", "{\"subnet\":\"10.9.8.0/30\"}")
         assert said.status == 409 && said.body.contains("too small")
-        assert view<SubnetView>(mut b, "GET $path/subnet/10.9.8.0/29", "")?.problems == ["bob has 10.77.0.7, and the last part of that does not fit into 10.9.8.0/29: take a wider range, or give it another address first",
+        assert look(mut b, path, "10.9.8.0/29")?.problems == ["bob has 10.77.0.7, and the last part of that does not fit into 10.9.8.0/29: take a wider range, or give it another address first",
             "nas has 10.77.0.9, and the last part of that does not fit into 10.9.8.0/29: take a wider range, or give it another address first"]
         assert status(mut b, "POST $path", "{\"rules\":[\"accept\",\"drop to 10.77.0.50/32\",\"drop to 10.0.0.0/8\",\"drop to 192.168.0.0/16\"],\"routes\":[{\"target\":\"172.20.0.0/16\",\"via\":\"10.77.0.66\"}]}") == 200
-        let v = view<SubnetView>(mut b, "GET $path/subnet/192.168.5.0/24", "")?
+        let v = look(mut b, path, "192.168.5.0/24")?
         assert v.plan == "" && v.problems == [
             "the route 172.20.0.0/16 via 10.77.0.66 goes through an address that no member has: remove it, and add it again after the change",
             "rule 2 is about 10.77.0.50/32, a part of 10.77.0.0/24 that no member has: change the rule first",
@@ -113,8 +117,8 @@ test "a subnet that cannot be is refused with the reason, and nothing changes" {
         for bad in ["{\"subnet\":\"10.9.8.0/31\"}", "{\"subnet\":\"127.0.0.0/8\"}", "{\"subnet\":\"x\"}", "{\"subnet\":\"10.9.8.0/24\",\"name\":\"other\"}", "{\"subnet\":\"10.9.8.0/24\",\"mtu\":1400}", "{\"plan\":\"x\"}"] {
             assert status(mut b, "POST $path", bad) == 400
         }
-        for (line, want) in [("POST $path/subnet/10.9.8.0/24", 405u16), ("DELETE $path/subnet/10.9.8.0/24", 405), ("GET $path/subnet/10.9.8.0/31", 400), ("GET $path/subnet/x/y", 400), ("GET $path/subnet/10.9.8.0", 404), ("GET $path/subnet", 404),
-            ("GET $path/subnet/10.9.8.0/24/", 404), ("GET $path/member/10.9.8.0/24", 404)] { assert status(mut b, line, "") == want }
+        for bad in ["", "{}", "{\"subnet\":\"10.9.8.0/31\"}", "{\"subnet\":\"x\"}", "{\"subnet\":1}", "{\"subnet\":\"10.9.8.0/24\",\"plan\":\"x\"}"] { assert status(mut b, "POST $path/subnet", bad) == 400 }
+        for (line, want) in [("GET $path/subnet", 405u16), ("DELETE $path/subnet", 405), ("POST $path/subnet/x", 404)] { assert status(mut b, line, "") == want }
         assert status(mut b, "POST /controller/network", "{\"name\":\"new\",\"subnet\":\"10.5.0.0/24\",\"plan\":\"x\"}") == 400 && b.n.hosted.len() == 1
         assert b.n.hosted[0].revision == revision && b.n.hosted[0].name == "lab"
     }

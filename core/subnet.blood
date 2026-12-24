@@ -105,8 +105,8 @@ priv fn Moving.fate(m: Moving, c: Cidr) -> Fate {
 }
 
 /// Works out what moving to `net`/`prefix` would do. Changes nothing.
-pub fn Hosted.plan_move(h: Hosted, net: u32, prefix: u8) -> SubnetMove {
-    let net = net & mask_of(prefix)
+pub fn Hosted.plan_move(h: Hosted, base: u32, prefix: u8) -> SubnetMove {
+    let net = base & mask_of(prefix)
     let p = SubnetMove { machines: [], snags: [], after: h.clone() }
     p.after.v4_net = net
     p.after.v4_prefix = prefix

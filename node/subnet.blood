@@ -16,7 +16,7 @@ pub struct ShiftView {
     pub to: str
 }
 
-/// GET /controller/network/ID/subnet/RANGE.
+/// What POST /controller/network/ID/subnet answers. It changes nothing.
 @derive(std.Json)
 pub struct SubnetView {
     /// The range now, and the one that was asked for.
@@ -30,6 +30,13 @@ pub struct SubnetView {
     pub problems: Vec<str>
     /// What gets another address. What is not here stays as it is.
     pub changes: Vec<ShiftView>
+}
+
+/// The body of it.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct SubnetBody {
+    pub subnet: str
 }
 
 /// Who has this address, by name if there is one.
@@ -107,7 +114,7 @@ pub fn change_subnet(mut h: vein.Hosted, range: str, plan: Option<str>, me: vein
         fail Refusal { status: 409, message: "${std.text.join(v.problems.slice(0, std.num.min(v.problems.len(), 3)), "; ")}$more" }
     }
     let .Some(seen) = plan else {
-        fail Refusal { status: 400, message: "look at what this changes first, and send its plan along: GET /controller/network/${h.id}/subnet/${v.to}" }
+        fail Refusal { status: 400, message: "look at what this changes first, and send its plan along: POST /controller/network/${h.id}/subnet" }
     }
     if seen != v.plan { fail Refusal { status: 409, message: "the network has changed since that plan was made, and is at revision ${h.revision} now: look at what this changes again" } }
     h.set_subnet(move p, me, wall) catch { e => fail host_refusal(e) }
