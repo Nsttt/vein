@@ -62,7 +62,7 @@ Node, network, member, peer and controller mean the same in both.
 
 | ZeroTier | Vein |
 |---|---|
-| Private or public | private, or `vein net new NAME SUBNET open` |
+| Private or public | private, or `vein net new NAME SUBNET open`. In an open one, machines that got in by themselves lose their place after 30 silent days: `vein net strangers` |
 | Managed routes | `vein net route NETWORK add TARGET [via IP]`. The subnet is always there: do not add it |
 | IPv4 pool | always the whole subnet, which `vein net subnet` changes. An address can be set for each member. |
 | RFC 4193 and 6PLANE addresses | each member has one fixed IPv6 address from its key |

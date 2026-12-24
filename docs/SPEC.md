@@ -90,6 +90,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 4 | NAME | what the machine calls itself, UTF-8, at most 63 bytes | NET_HELLO |
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
+| 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -211,6 +212,7 @@ Limits on what others can make a node do:
   IPv6).
 - It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
+- Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
@@ -390,6 +392,35 @@ nothing said sends all three empty.
   still makes room for a newcomer.
 - `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
   `claimed` of `node/text.blood`.
+
+### Strangers in an open network
+
+A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address or the right
+to bridge, or puts it out. `core/joins.blood` has all that is special about them. In a private network nothing of this happens.
+
+**Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
+with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, 0. It is not saved
+before that. Every other change signs a revision at once, and that has the ones who wait in it as well. What could keep a config
+from being signed is checked for each stranger when it comes, so none can spoil it for the others.
+
+**Places.** Strangers from one origin hold a part of the places, which are 1024 or as many as the subnet has addresses: a
+quarter for an IPv4 address or an IPv6 /56, an eighth for a /64, and never fewer than 8. The next one hears NET_STATUS 1 and is
+not written down. The origin is where the handshake of the session came from, not what a later packet says, and it is saved.
+
+Through a heart the controller sees no address. It sends WHOIS for the stranger to that heart, once it asks for a place in an open network,
+and answers it when the heart has. WHOIS_OK then has PLACE: the first 8 bytes each of `BLAKE2s-256("vein place v1" || Ed25519 seed
+of the heart || address of who asks || ip[16])`, for the IPv4 address or /64 and for the IPv4 address or /56 (with 56 in the
+last byte). Two clients at one place have the same numbers, and they mean nothing to anybody else, nor to another node that asks.
+A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE, from an older heart, all
+that come through that heart are one origin, which gets half of the places. Those who come another way are not touched by that.
+
+**Leaving.** `stranger_hours` belongs to the controller and is not in the config. A stranger that has not been heard of for longer goes
+in the next revision, and gets a new place when it asks again. The time is a count of seconds in which the controller could hear
+of anybody: a heart answers, if it has hearts, and some peer was heard in the last three minutes. So time that the
+controller was off, asleep or without internet does not count against anybody, nor does a clock that is set. The count and when
+each stranger was heard on it are saved with every change, once an hour, and on a clean stop. After a crash both are as old as
+each other. A stranger whose address is a gateway, a name server or the one machine in a rule stays too, since the next one
+would get that address.
 
 A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
 forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
@@ -606,7 +637,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef>
     // Writers append one complete, padded inner message to `out`.
     pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
-    put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
+    put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
     put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
@@ -676,6 +707,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Hosted.unexpect(mut h, who: Addr) -> bool
     pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
     pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
+    pub fn Hosted.is_counting(h: Hosted) -> bool                           // save it before you stop: joins.blood
     pub fn Hosted.touch(mut h, wall: u64)                                   // counts a change. Call it before you save one
     // In engine.blood:
     pub fn Node.announce(mut n, h: u64, now: Now, mut out: Outbox)          // tell everyone about a new revision

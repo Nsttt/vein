@@ -252,10 +252,10 @@ system needs in files of its own.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
-  miniupnpd. `lab/tolls.sh` floods a heart.
+  miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
-  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/all.sh` runs twenty-three of them side
+  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/all.sh` runs twenty-four of them side
   by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
@@ -326,7 +326,11 @@ What ZeroTier has and this does not:
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
-  replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
+  replaces the oldest.
+- A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
+  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. A stranger that is silent for 30 days
+  loses its place: `vein net strangers` changes that. Whom you allow, name or give a note stays. Networks made before this
+  version keep everybody until you say otherwise, and whoever was in one by then does not count as a stranger.
 - A heart sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.

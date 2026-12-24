@@ -156,13 +156,14 @@ DELETE answers `{"result": true}`.
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
+| `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off, whatever `servers` says, and so does `null` |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -209,6 +210,7 @@ addresses never change.
 | `authorized` | bool | yes | it is in |
 | `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
 | `expected` | bool | | you let it in before it ever asked |
+| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `activeBridge` or `ipAssignments` makes it stay |
 | `activeBridge` | bool | yes | may bring other machines behind it |
 | `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
 | `ipv6` | text | | its fixed IPv6 address |
@@ -217,6 +219,10 @@ addresses never change.
 | `online` | bool | | heard from in the last three minutes |
 | `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
+
+An open network lets machines in by itself. Those who come within three seconds share one `revision`, and until it is signed they are on
+the list with `authorized` true and hear that they wait. When the strangers from one address hold their share of the places, the next one
+from there waits and is not on the list. POST `{"authorized": true}` for its address lets it in all the same.
 
 A machine that asks to join a private network shows up with `authorized` false. To let it in:
 

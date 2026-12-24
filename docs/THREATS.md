@@ -19,6 +19,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Make a controller write to its disk without end by changing what they say about themselves, or fill its memory with it | `core/attack_tests.blood`: "a stranger that changes its name with each request causes no writes and gets no more room", `lab/cli.sh` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
+| Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
 | Have a node flood somebody else | `core/attack_tests.blood` |
 
 They **can**:
@@ -26,9 +27,13 @@ They **can**:
 - see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
 - fill the line of a machine with traffic, as anywhere on the internet;
 - with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
-- ask to join a network whose ID they know. In an open network they are members at once, and can fill its 1024 places;
+- ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
+  /56 gets a quarter of the places, so with five of them they can fill it, and behind a heart of an older version one gets half. The
+  places are free again when they have been silent for as long as the operator says;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
-  says, beside the address, which nobody can make up. Compare that one before you click *Allow*.
+  says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
+- learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the
+  place of each, the same number for the same place. Over a direct path they would see the address itself.
 
 ## Somebody who records traffic
 
