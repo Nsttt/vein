@@ -47,7 +47,8 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
-They **can** see the name, keys and addresses of all other members, and reach every port of theirs that neither a rule nor a firewall
+They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
+their LANs, over IPv4 and IPv6 ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
 address that no member has. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
 

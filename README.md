@@ -206,6 +206,12 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
   traffic goes back to the heart.
+- **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
+  hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
+  interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
+  addresses inside Vein networks, IPv6 addresses that start with `fe80`, that are temporary, or that are not ready or on their way
+  out, and those on interfaces in `interfacePrefixBlacklist`. If a heart sees a temporary address, members hear of that one all the
+  same: it is the way in from outside.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
@@ -230,7 +236,8 @@ system needs in files of its own.
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
   miniupnpd. `lab/tolls.sh` floods a heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
-  `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/all.sh` runs twenty of them side by side.
+  `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
+  both. `lab/all.sh` runs twenty-two of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -305,7 +312,8 @@ What ZeroTier has and this does not:
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
-- Nodes on one LAN find each other over IPv4 only.
+- On a LAN with IPv6 alone, nodes find each other only if they have an address there besides the one that starts with `fe80`. Most
+  routers give them one.
 - On a LAN with the same range as a network, a machine gets no IPv4 address on that network, only the IPv6 one. A machine that
   moves to such a LAN, or away from one, notices within about 35 seconds.
 - One thread moves all the packets of a node. A second one only sets up interfaces.

@@ -135,6 +135,20 @@ A peer may have only IPv4 or only IPv6. So a node that has endpoints of both kin
 
 Nothing of this is on the wire: PROBE and ENDPOINTS are what they were.
 
+The daemon names the machine's own addresses (`Node.set_local`), at most 8 of each kind. For IPv6 those are the ones in 2000::/3 and
+fc00::/7 that will last. An address starting with fe80 means something only together with an interface, and one that a system
+makes for privacy ends while a connection uses it. Each system says in its own way which those are, and an address that it says
+nothing about is left out:
+
+| system | from | left out |
+|---|---|---|
+| Linux | `/proc/net/if_inet6` | flags TEMPORARY, OPTIMISTIC, DADFAILED, DEPRECATED, TENTATIVE |
+| macOS | `SIOCGIFAFLAG_IN6` for each address | flags ANYCAST, TENTATIVE, DUPLICATED, DETACHED, DEPRECATED, TEMPORARY, OPTIMISTIC, CLAT46 |
+| Windows | `GetUnicastIpAddressTable` | a random suffix, any state but Preferred, no preferred lifetime left, SkipAsSource |
+
+The daemon looks at the IPv6 addresses every second and at everything else every 30 s. When one has changed, peers hear of it at
+once, over the direct path too, so a peer on the LAN finds the new one without a heart.
+
 A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
 answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
 the nearest heart, the retries go through the others.
@@ -142,7 +156,8 @@ the nearest heart, the retries go through the others.
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
-hearts, and its local addresses, with IPv6 and IPv4 in turn, so that neither takes all 16 places). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
+hearts, and its local addresses, with IPv6 and IPv4 in turn, so that neither takes all 16 places, and none that lies inside one of
+its own networks, on whatever interface it is). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
 limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts to PROBE every candidate for real.
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
@@ -698,7 +713,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   connection to the narrower listener. Windows does not allow this, so there each address gets a listener of its own.
 - `mapper.blood` has the router map our port, one small step on each tick. `pcp.blood` and `upnp.blood` read and write the
   messages, `gateway.blood` finds the router, and `openings.blood` remembers what a router keeps forever.
-- `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface.
+- `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface, and
+  which IPv6 addresses last (section 3).
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
   skipped.
