@@ -187,7 +187,7 @@ priv fn forge_to(mut r: Rig, i: u64, j: u64, plain: [u8]) -> Vec<u8> {
 
 priv fn hello_of(r: Rig, i: u64) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
-    put_hello(mut m, false, r.nodes[i].identity.card())
+    put_hello(mut m, false, r.nodes[i].identity.card(), 7)
     m
 }
 
@@ -286,7 +286,7 @@ priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vei
             if p.bytes[0] != 2 { continue }
             let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
             let m = std.bytes.Bytes.new()
-            put_hello(mut m, false, who.card())
+            put_hello(mut m, false, who.card(), 7)
             let _ = whisper(mut r, i, mut s, from, m)
             return .Some(move s)
         }
@@ -797,7 +797,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Ok, .Pending, .Denied, .Unknown][t.below(4)]
     match t.below(18) {
-        0 => put_hello(mut m, t.below(2) == 0, card)
+        0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
         3 => put_whois(mut m, who)
@@ -916,4 +916,101 @@ test "a controller that never stops changing its network does not keep a member 
     l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => n.notices.clear() }
     l.w.run(10 * SECOND)
     assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
+}
+
+// ---- Versions ----
+
+/// A HELLO as another version of vein would write it. Before version 2 it had another layout.
+priv fn hello_from(version: u8, oldest: u8, card: [u8], extra: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(version)
+    if version >= 2 { b.push_byte(oldest) }
+    b.push_byte(0)
+    if version >= 2 { b.push_u16_be(FIELD_CARD); b.push_u16_be(CARD_LEN.to_u16()) }
+    b.push_bytes(card)
+    b.push_bytes(extra)
+    let m = std.bytes.Bytes.new()
+    m.push_byte(0x01)
+    m.push_byte(0)
+    m.push_u16_be(b.len().to_u16())
+    m.push_bytes(b)
+    m.resize((m.len() + 15) / 16 * 16, 0)
+    m
+}
+
+priv fn fit_of(r: Rig, i: u64, j: u64) -> Fit { r.nodes[i].peers[peer_no(r, i, j).to_u64()].fit }
+
+test "a peer from the future is taken as it is" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    pass(mut r, SECOND, [0, 1, 2])
+    assert heard(r, 2, 1) == 1
+    // Version 9 with a field that nobody here knows, from a node that still takes ours.
+    let card = r.nodes[1].identity.card()
+    tell(mut r, 1, 2, hello_from(9, OLDEST_VERSION, card, [0, 99, 0, 2, 1, 2]))
+    assert fit_of(r, 2, 1) == .Ok
+    say(mut r, 1, 2, 2)
+    assert heard(r, 2, 2) == 1
+}
+
+test "a peer that is too old is told so, seen, and not listened to until it is new" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let card = r.nodes[1].identity.card()
+    for old in [(1u8, 1u8, Fit.PeerTooOld), (9, 9, .WeAreTooOld)] {
+        let before = heard(r, 2, 2)
+        tell(mut r, 1, 2, hello_from(old.0, old.1, card, []))
+        assert fit_of(r, 2, 1) == old.2
+        let me = r.nodes[1].address()
+        assert r.nodes[2].peer_infos(r.now).any({ p => p.addr == .Some(me) && p.fit == old.2 && p.needed })
+        say(mut r, 1, 2, 2)
+        assert heard(r, 2, 2) == before
+        // Its next HELLO, once it is updated, is all it takes.
+        tell(mut r, 1, 2, hello_of(r, 1))
+        assert fit_of(r, 2, 1) == .Ok
+        say(mut r, 1, 2, 2)
+        assert heard(r, 2, 2) == before + 1
+    }
+}
+
+test "whoever opens a session with a version that is too old gets our HELLO for an answer" {
+    for version in [1u8, 2, 200] {
+        let r = rig(1)
+        let who = identity_of(77)
+        let from = bystander(9)
+        let jar = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
+        let (h, packet) = knock(r, 0, who, mut jar, 77)?
+        let psk: [u8; 32] = [0; 32]
+        let answers = poke(mut r, 0, from, packet)
+        assert answers.len() == 1
+        let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, answers[0].bytes)?, true, r.now.mono)
+        let got = whisper(mut r, 0, mut s, from, hello_from(version, version, who.card(), []))
+        let plain = std.bytes.Bytes.new()
+        s.open(got[0].bytes, r.now.mono, mut plain)?
+        assert read_message(plain) is .Some(.Hello { version: v, oldest, fields, .. }) && v == PROTOCOL_VERSION && oldest == OLDEST_VERSION
+            && field_of(fields, FIELD_BOOT) is .Some(_)
+        // A stranger's word that we are old is no news for the owner of this heart.
+        let x = who.public.x
+        let i = (r.nodes[0].by_x.get_cloned(PeerKey { x }) ?? NONE).to_u64()
+        assert !is_needed(r.nodes[0].peers[i])
+        let before = r.nodes[0].peers[i].fit
+        // A version that fits, with somebody else's card, changes nothing.
+        let _ = whisper(mut r, 0, mut s, from, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, r.nodes[1].identity.card(), []))
+        assert r.nodes[0].peers[i].fit == before
+        advance(mut r, SECOND)
+        let _ = whisper(mut r, 0, mut s, from, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, who.card(), []))
+        assert r.nodes[0].peers[i].fit == .Ok
+    }
+}
+
+test "each start of a node has a number of its own" {
+    let now = Now { mono: SECOND, wall: SECOND }
+    let a: [u8; 32] = [1; 32]
+    let b: [u8; 32] = [2; 32]
+    let first = Node.new(identity_of(5), Drbg.new(mut a), false, now)
+    let second = Node.new(identity_of(5), Drbg.new(mut b), false, now)
+    assert first.boot != second.boot && first.boot != 0
 }

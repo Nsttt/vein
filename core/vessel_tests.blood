@@ -385,7 +385,7 @@ test "a node is a heart while a vessel lists its own key, and no longer" {
     let got = std.bytes.Bytes.new()
     assert answers.len() == 1
     s.open(answers[0].bytes, r.now.mono, mut got)?
-    assert read_message(got) is .Some(.WhoisOk { card }) && read_card(card)? == r.nodes[2].identity.public
+    assert read_message(got) is .Some(.WhoisOk { fields }) && field_of(fields, FIELD_CARD) is .Some(card) && read_card(card)? == r.nodes[2].identity.public
     say(mut r, 1, 2, 2)
     say(mut r, 2, 1, 3)
     // The next version leaves us out: strangers go, the members and the heart stay.

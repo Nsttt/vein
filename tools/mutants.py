@@ -707,3 +707,24 @@ mutant('U11', 'node/app_users', 'work in a directory that somebody else made',
 mutant('U12', 'node/app_users', 'keep the mode of a copy that its user opened to others',
        '    // A file that is there would pass on its mode, and its user may have opened it to others.\n    drop_ticket(path)?\n',
        '')
+
+# ---- versions ----
+
+mutant('V01', 'engine', 'take everything from a peer whose version does not fit',
+       '    if n.peers[at].fit != .Ok && !(m is .Hello { .. }) { return }\n',
+       '')
+mutant('V02', 'engine', 'do not notice that a peer no longer takes our version',
+       'else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }',
+       'else { .Ok }')
+mutant('V03', 'engine', 'do not notice that a peer is too old',
+       'if version < OLDEST_VERSION { .PeerTooOld } else if',
+       'if')
+mutant('V04', 'wire', 'take fields twice and in any order',
+       'if kind <= last || len',
+       'if len')
+mutant('V05', 'wire', 'take a card of any length',
+       '(kind == FIELD_CARD && len != CARD_LEN) || ',
+       '')
+mutant('V06', 'engine', 'send the same number at each start',
+       '    drbg.fill(mut boot)\n',
+       '')

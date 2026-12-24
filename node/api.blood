@@ -122,7 +122,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, problems: problems(n, d, online),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, problems: problems(n, d, peers, online),
     }
 }
 
@@ -130,7 +130,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
 pub const NO_HEART: str = "This node knows no heart"
 
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
-priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
+priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64) -> Vec<str> {
     let list = d.problems.clone()
     let has_hearts = d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty()
     if !n.is_heart() && !has_hearts {
@@ -138,6 +138,9 @@ priv fn problems(n: vein.Node, d: Desk, online: u64) -> Vec<str> {
     } else if !n.is_heart() && online == 0 {
         list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
     }
+    let too_old = peers.filter({ p => p.needed && p.fit == .PeerTooOld }).len()
+    if peers.any({ p => p.needed && p.fit == .WeAreTooOld }) { list.push("Vein on this machine is too old for others, who take nothing from it any more. Update it.") }
+    if too_old > 0 { list.push("${if too_old == 1 { "One other machine has a Vein" } else { "$too_old other machines have a Vein" }} too old for this one, and cannot be reached until it is updated. vein peers says which.") }
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
@@ -173,6 +176,7 @@ priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
             relayed: p.path is .Some(.Relay { .. }), paths,
             last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
             rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
+            outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" },
         })
     }
     name_peers(n, mut rows)

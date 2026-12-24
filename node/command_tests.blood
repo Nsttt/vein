@@ -36,6 +36,13 @@ test "people get one line of status, and see what is wrong with a network" {
     assert networks_text([n]).ends_with("n        a?[2Jb  02:00:00:00:00:01  vein0      10.0.0.1/24,fd00::1/48  no interface: it was deleted\n")
 }
 
+test "the list of peers says which Vein is too old" {
+    let p = PeerView { address: "a", role: "NODE", member: true, name: "", ip_assignments: [], online: true, latency: -1.0, relayed: true, paths: [], last_receive: 0, rx_bytes: 1, tx_bytes: 2 }
+    let text = peers_text([p.clone(), PeerView { outdated: "peer", ..p.clone() }, PeerView { outdated: "self", ..p.clone() }])
+    let lines = text.lines()
+    assert lines[1].ends_with("  relayed") && lines[2].ends_with("  none: its Vein is too old") && lines[3].ends_with("  none: this Vein is too old")
+}
+
 test "the list of members says who is in and when they were heard" {
     let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: ["10.0.0.1"], creation_time: 0 }
     let ms: u64 = 1_800_000_000_000
