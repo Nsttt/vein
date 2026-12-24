@@ -1,0 +1,5 @@
+{
+  "version": "0.1.0",
+  "out": false,
+  "files": { "deb-amd64": null, "deb-arm64": null, "deb-app": null, "tar-x86_64": null, "tar-aarch64": null, "pkg": null, "zip": null, "container": null }
+}

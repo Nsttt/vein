@@ -1,0 +1,23 @@
+---
+import Mark from "./Mark.astro";
+/** The head of every page. In the docs the search of Starlight comes into the slot. */
+const at = Astro.url.pathname, how = "/docs/how-it-works/", { class: more, ...rest } = Astro.props;
+const places = [[how, "How it works", at === how], ["/docs/", "Docs", at.startsWith("/docs/") && at !== how], ["/security/", "Security", at === "/security/"]] as const;
+---
+<div class:list={["top", more]} {...rest}>
+  <a class="brand" href="/" aria-current={at === "/" ? "page" : undefined}><Mark /></a>
+  <slot />
+  <nav aria-label="Site">
+    {places.map(([href, name, on]) => <a href={href} class:list={{ keep: href === "/docs/" }} aria-current={on ? "page" : undefined}>{name}</a>)}
+    <a class="pill" href="/get/" aria-current={at === "/get/" ? "page" : undefined}>Get Vein</a>
+  </nav>
+</div>
+<style>
+  .top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; min-height: 5.5rem; }
+  .brand { color: var(--stamp); flex: none; } .brand:hover { color: var(--gloss); } .brand :global(svg) { height: 2.5rem; width: auto; display: block; }
+  nav { display: flex; align-items: center; gap: clamp(1rem, 2.4vw, 2.125rem); }
+  nav a { color: var(--ink); font-weight: 600; font-size: 1.0625rem; padding-block: .625rem; text-underline-offset: .3em; text-decoration: underline .1em transparent; }
+  nav a:not(.pill):hover, nav a[aria-current]:not(.pill) { text-decoration-color: var(--lit); }
+  nav .pill { display: inline-flex; align-items: center; min-height: 2.75rem; padding: .375rem 1.375rem; border-radius: 99px; background: var(--blood); color: #fff; font-weight: 800; text-decoration: none; white-space: nowrap; transition: background .2s, box-shadow .35s var(--ease); } nav .pill:hover { background: var(--blood-deep); }
+  @media (max-width: 47.5rem) { .top { min-height: 4.5rem; } .brand :global(svg) { height: 2.125rem; } nav a:not(.pill, .keep) { display: none; } }
+</style>

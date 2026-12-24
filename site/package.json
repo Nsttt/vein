@@ -1,0 +1,27 @@
+{
+  "name": "vein-site",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "scripts": {
+    "sources": "node scripts/docs.mjs && node scripts/sources.mjs",
+    "dev": "pnpm sources && astro dev",
+    "build": "pnpm sources && astro build",
+    "preview": "astro preview",
+    "test": "node --test test/",
+    "deploy": "pnpm build && cf deploy dist",
+    "drive": "node scripts/drive.mjs"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/atkinson-hyperlegible-mono": "^5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "cf": "1.0.0-rc.2",
+    "github-slugger": "^2.0.0",
+    "playwright-core": "^1.66.1"
+  }
+}
