@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -122,7 +123,18 @@ def problems(mutants):
             yield f"{m['id']}: changes nothing"
 
 
-def worker(tree, jobs, results, lock, state):
+def run_baseline(tree, groups):
+    """Runs groups of tests on the unchanged code, side by side. Returns how many tests each has."""
+    with ThreadPoolExecutor() as pool:
+        ran = dict(zip(groups, pool.map(lambda g: run_tests(tree, g), groups)))
+    for picked, failed in ran.values():
+        if not picked or failed:
+            raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
+    return {group: picked for group, (picked, _) in ran.items()}
+
+
+def worker(tree, first, jobs, results, lock, state):
+    """Tries mutants until none is left. The copies are the same, so only the first worker runs the unchanged code."""
     try:
         copy_workspace(tree)
         status, out, err = run(["blood", "pkg", "fetch"], tree, CHECK_LIMIT)
@@ -130,12 +142,11 @@ def worker(tree, jobs, results, lock, state):
             status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
         if status != 0:
             raise RuntimeError("the unchanged workspace does not check: " + (out + err)[-600:])
-        baseline = {}
-        for group in ("core", "slow", "node"):
-            baseline[group], failed = run_tests(tree, group)
-            if not baseline[group] or failed:
-                raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
-        state["baseline"] = sum(baseline.values())
+        if first:
+            state["baseline"] = run_baseline(tree, state["groups"])
+            state["ready"].set()
+        state["ready"].wait()
+        baseline = state["baseline"]
         while not state["fault"]:
             m = jobs.get_nowait()
             start = time.monotonic()
@@ -150,6 +161,9 @@ def worker(tree, jobs, results, lock, state):
         pass
     except Exception as e:
         state["fault"] = state["fault"] or str(e)
+    finally:
+        # Also after a fault, or the others would wait forever.
+        state["ready"].set()
 
 
 def print_table(first, last):
@@ -195,26 +209,30 @@ def main():
     jobs = queue.Queue()
     for m in chosen:
         jobs.put(m)
-    results, lock, state = {}, threading.Lock(), {"fault": None, "baseline": 0}
+    # Only the tests that these mutants will meet.
+    groups = sorted({g for m in chosen for g in GROUPS[Path(m["file"]).parts[0]]})
+    results, lock = {}, threading.Lock()
+    state = {"fault": None, "groups": groups, "baseline": {}, "ready": threading.Event()}
     with tempfile.TemporaryDirectory(prefix="vein-mutate-") as top:
         threads = []
         for i in range(min(args.jobs, len(chosen))):
             tree = Path(top).resolve() / str(i)
             tree.mkdir()
-            threads.append(threading.Thread(target=worker, args=(tree, jobs, results, lock, state)))
+            threads.append(threading.Thread(target=worker, args=(tree, i == 0, jobs, results, lock, state)))
         for t in threads:
             t.start()
         for t in threads:
             t.join()
     if state["fault"]:
         sys.exit(state["fault"])
+    tests = sum(state["baseline"].values())
     if args.out:
-        args.out.write_text(json.dumps({"tests": state["baseline"], "results": results}, indent=1, sort_keys=True))
+        args.out.write_text(json.dumps({"tests": tests, "results": results}, indent=1, sort_keys=True))
 
     count = {}
     for r in results.values():
         count[r["verdict"]] = count.get(r["verdict"], 0) + 1
-    print(f"\n{len(results)} mutants against {state['baseline']} tests: "
+    print(f"\n{len(results)} mutants against {tests} tests: "
           + ", ".join(f"{n} {v}" for v, n in sorted(count.items())))
     equivalent = {m["id"] for m in MUTANTS if m.get("equivalent")}
     left = [i for i, r in results.items() if r["verdict"] != "caught" and i not in equivalent]
