@@ -182,6 +182,9 @@ priv fn note_named(mut n: Node, i: u32, raw: [u8], t: u64) {
 /// Whether a PROBE from peer `i` came straight to us in the last round of tries that is over, or since.
 priv fn has_knocked(p: Peer, t: u64) -> bool { p.trace.knocked != 0 && p.trace.knocked > if p.punch_until > t { p.trace.named_before } else { p.trace.named_at } }
 
+/// Whether others outside our LAN can reach us over IPv6, for all we know. An address starting with fd does not say so.
+priv fn has_far_six(n: Node) -> bool { our_places(n).any({ e => !e.is_v4() && !is_near(e) }) }
+
 /// The first reason that holds. Those we are sure of come first.
 priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     let t = now.mono
@@ -206,8 +209,7 @@ priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     if has_knocked(p, t) { return .OneWay }
     let far = p.candidates.filter({ e => !is_near(e) })
     if far.is_empty() { return .OnlyNear }
-    let ours = our_places(n)
-    if !far.any({ e => ours.any({ o => o.is_v4() == e.is_v4() }) }) { return .OtherFamily }
+    if !far.any({ e => if e.is_v4() { our_places(n).any({ o => o.is_v4() }) } else { has_far_six(n) } }) { return .OtherFamily }
     match (n.outside, p.trace.outside) {
         (.Changing, .Changing) => .BothChange
         (.Changing, _) => .HereChanges
@@ -229,7 +231,7 @@ pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts> {
     }
     .Some(PathFacts {
         why: obstacle(n, i, now), here: n.outside, there: p.trace.outside, missed: p.trace.missed != 0 && p.trace.missed + BUSY_FOR > now.mono,
-        six: far.any({ e => !e.is_v4() }) && our_places(n).any({ e => !e.is_v4() }), four_only: !far.any({ e => !e.is_v4() }),
+        six: far.any({ e => !e.is_v4() }) && has_far_six(n), four_only: !far.any({ e => !e.is_v4() }),
         tried: p.candidates.clone(), left_out,
     })
 }

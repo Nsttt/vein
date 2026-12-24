@@ -128,3 +128,12 @@ test "IPv4 on one side and IPv6 on the other" {
     let _ = talk_for(mut l, 0, 1, 15)
     assert facts(l, 1, 0).why == .OtherFamily && facts(l, 1, 0).four_only
 }
+
+test "an IPv6 address that means nothing outside the LAN is no way to a peer on the internet" {
+    let l = dual(4, [.OnlyFour, .OnlySix])
+    let m = l.members[0].to_u64()
+    let near = vein.Endpoint { ip: [0xfd, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9], port: 9797 }
+    l.w.hosts[m].node.set_local([l.w.hosts[m].endpoint, near])
+    let _ = talk_for(mut l, 0, 1, 15)
+    assert facts(l, 0, 1).why == .OtherFamily && !facts(l, 0, 1).six
+}
