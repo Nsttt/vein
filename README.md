@@ -110,7 +110,7 @@ the network. It takes three things on that side, and Vein does none of them for 
    |---|---|---|---|
    | Linux | `sudo sysctl -w net.ipv4.ip_forward=1` | `sudo sysctl -w net.ipv6.conf.all.forwarding=1` | Put `net.ipv4.ip_forward=1` and the like in `/etc/sysctl.d/99-forward.conf` |
    | macOS | `sudo sysctl -w net.inet.ip.forwarding=1` | `sudo sysctl -w net.inet6.ip6.forwarding=1` | Put `net.inet.ip.forwarding=1` and the like in `/etc/sysctl.conf` |
-   | Windows, in PowerShell as administrator | `Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled` | `Set-NetIPInterface -AddressFamily IPv6 -Forwarding Enabled` | Windows keeps it |
+   | Windows, in PowerShell as administrator | `Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled` | `Set-NetIPInterface -AddressFamily IPv6 -Forwarding Enabled` | Windows should keep it. If not, `vein status` says so again |
 
    A Linux machine that forwards IPv6 no longer listens to its own router, unless you also set `net.ipv6.conf.eth0.accept_ra=2` for the
    interface that leads there.
