@@ -16,6 +16,8 @@ Knows the address of a heart, a controller or a member, and no key.
 | Stop a node with a packet they make up | the random tests in `core/`, `tools/fuzz.sh` |
 | Do anything with packets that were recorded earlier | `core/attack_tests.blood`: "everything ever sent, played back from elsewhere, changes nothing" |
 | Push the clients of a heart out of it, or keep others out of a network by asking first | `core/attack_tests.blood` |
+| Make a controller write to its disk without end by changing what they say about themselves, or fill its memory with it | `core/attack_tests.blood`: "a stranger that changes its name with each request causes no writes and gets no more room", `lab/cli.sh` |
+| Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
 | Have a node flood somebody else | `core/attack_tests.blood` |
 
@@ -24,7 +26,9 @@ They **can**:
 - see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
 - fill the line of a machine with traffic, as anywhere on the internet;
 - with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
-- ask to join a network whose ID they know. In an open network they are members at once, and can fill its 1024 places.
+- ask to join a network whose ID they know. In an open network they are members at once, and can fill its 1024 places;
+- say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
+  says, beside the address, which nobody can make up. Compare that one before you click *Allow*.
 
 ## Somebody who records traffic
 

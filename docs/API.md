@@ -161,7 +161,7 @@ DELETE answers `{"result": true}`.
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
-| `changes` | number | | rises with every change that is saved, also with those members do not see: a description, `private`, and who is expected, waiting or ignored. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -190,6 +190,7 @@ The ID of a network that was deleted is not given out again soon, but it can be.
 | `creationTime` | time | | when it first asked |
 | `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
 | `online` | bool | | heard from in the last three minutes |
+| `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
 
 A machine that asks to join a private network shows up with `authorized` false. To let it in:
@@ -197,6 +198,8 @@ A machine that asks to join a private network shows up with `authorized` false. 
 ```sh
 curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://127.0.0.1:9797/controller/network/ID/member/ADDRESS
 ```
+
+Letting it in does not take `claimedName` for its `name`. The page does that when somebody clicks *Allow*, by sending both as above.
 
 To let a machine in before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
 its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`. If it comes and cannot

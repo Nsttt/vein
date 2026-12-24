@@ -160,6 +160,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
+| `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
@@ -168,7 +169,8 @@ The last two go together, and one without the other is a mistake. There any `Hos
 refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
-starts, with all defaults, and `vein status` shows the problem.
+starts, with all defaults, and `vein status` shows the problem. Only `machineName` is different: while the file has a mistake, the node
+says nothing about itself, since the file may have asked for that.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever

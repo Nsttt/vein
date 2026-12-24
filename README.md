@@ -72,7 +72,8 @@ sudo vein join INVITE
 
 A service in a container joins with one setting, `VEIN_JOIN`: [docs/CONSOLE.md](docs/CONSOLE.md#a-service-on-a-network) has an example.
 
-**4. Let them in.** Each machine that asks appears on the page. Click *Allow*, and they can ping each other.
+**4. Let them in.** Each machine that asks appears on the page, with the name that it says it has. Anybody can say any name, so compare
+the address with the one that the machine shows. Click *Allow*, and they can ping each other.
 
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
@@ -144,6 +145,14 @@ machine that shares a router with its heart, because the heart cannot tell anyon
 
 ```json
 { "advertise": ["203.0.113.7:9797"] }
+```
+
+**What your machine says about itself.** With a request to join, whoever runs the network gets the first part of its host name, its
+system and its version of Vein. Hearts and other members do not. `"machineName"` in `vein.conf` puts another name in its place, and an
+empty one sends none of the three:
+
+```json
+{ "machineName": "" }
 ```
 
 **Where UDP is blocked,** a node reaches its hearts over TCP. That works best if the heart also listens on port 443:

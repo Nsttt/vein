@@ -728,6 +728,18 @@ mutant('V05', 'wire', 'take a card of any length',
 mutant('V06', 'engine', 'send the same number at each start',
        '    drbg.fill(mut boot)\n',
        '')
+mutant('V07', 'engine', 'send fields in NET_HELLO to a controller that did not say it reads them',
+       'if n.peers[c.to_u64()].net_fields { put_net_hello_with',
+       'if true { put_net_hello_with')
+mutant('V08', 'engine', 'have the network saved because a machine says something else about itself',
+       'if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }',
+       'if n.hosted[h].note_claim(who, fields) { note_change(mut n, h, now, mut out) }')
+mutant('V09', 'wire', 'keep a claim of any length',
+       'if v.len() > most { "" } else',
+       'if false { "" } else')
+mutant('V10', 'node/conf', 'say who we are though vein.conf has a mistake',
+       ' || !c.problem.is_empty() { return vein.Claim {} }',
+       ' { return vein.Claim {} }')
 
 # ---- what a heart passes on ----
 
