@@ -170,3 +170,21 @@ test "neither family takes all the places in an offer" {
     let turned = vein.our_places(l.w.hosts[m].node)
     assert turned.len() == 16 && turned[0] == list[0] && turned[1] == list[1]
 }
+
+test "the other address of a heart is not asked while it leads into a network of ours" {
+    for seed in 1..6u64 {
+        let l = dual(seed, [.SixFirst, .OnlyFour])
+        let four = l.w.hosts[HEART.to_u64()].endpoint
+        l.w.run(5 * vein.SECOND)
+        assert seen_of(l, 0, 1) is .Some(_)
+        l.w.use_ranges(l.members[0], [vein.Cidr { ip: four.ip, prefix: 120 }])
+        l.w.run(60 * vein.SECOND)
+        assert l.w.looped == 0
+        assert home_of(l, 0) is .Some(e) && !e.is_v4()
+        // What the heart said over IPv4 is no longer true, and is not offered.
+        assert seen_of(l, 0, 0) is .Some(_) && seen_of(l, 0, 1) is .None
+        l.w.use_ranges(l.members[0], [])
+        l.w.run(25 * vein.SECOND)
+        assert seen_of(l, 0, 1) is .Some(_)
+    }
+}
