@@ -6,18 +6,10 @@ const base = process.env.BASE ?? "http://localhost:4321", browser = await chromi
 const said = p => p.textContent("[data-said]");
 const checks = {
   "the heart stops, direct pairs go on, the laptop on its hotspot does not": async p => {
-    await p.goto(base); await p.waitForFunction(() => /direct path/.test(document.querySelector("[data-said]").textContent));
-    await p.click("[data-power]"); assert.match(await said(p), /heart has stopped/);
-    await p.waitForFunction(() => /without the heart/.test(document.querySelector("[data-said]").textContent));
-    await p.click("[data-power]"); assert.match(await said(p), /beats again/);
-  },
-  "another packet is another packet, sealed for the heart": async p => {
-    await p.goto(base); const was = await p.textContent("[data-hex]");
-    await p.waitForSelector("[data-send]:not(:disabled)"); await p.click("[data-send]");
-    await p.waitForFunction(w => document.querySelector("[data-hex]").textContent !== w, was); assert.match(await p.textContent("[data-env]"), /None opened it/); await p.click("[data-power]"); await p.click("[data-send]"); assert.match(await p.textContent("[data-env]"), /heart is stopped/);
-  },
-  "another packet, also for somebody who never saw the tree": async p => {
-    await p.goto(base + "/#get"); await p.waitForSelector("[data-send]:not(:disabled)", { state: "attached" }); const was = await p.textContent("[data-hex]"); await p.click("[data-send]"); assert.notEqual(await p.textContent("[data-hex]"), was);
+    await p.goto(base); await p.waitForFunction(() => /connected directly now/.test(document.querySelector("[data-said]").textContent));
+    await p.click("[data-power]"); assert.match(await said(p), /keep talking/);
+    await p.waitForFunction(() => /cannot reach/.test(document.querySelector("[data-said]").textContent));
+    await p.click("[data-power]"); assert.equal(await said(p), ""); await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent));
   },
   "a screen reader hears what was asked, and not each packet": async p => {
     await p.goto(base); await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent)); assert.equal(await p.textContent("[data-heard]"), "");
@@ -40,7 +32,6 @@ const checks = {
   "without WebGL the page is complete": async p => {
     await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; });
     await p.goto(base); await p.waitForTimeout(500); assert.ok(await p.isVisible("h1")); assert.ok(await p.isVisible(".words .pill")); assert.ok(!await p.isVisible(".desk")); assert.ok(!await p.isVisible(".seat"));
-    const was = await p.textContent("[data-hex]"); await p.click("[data-send]:not(:disabled)"); assert.notEqual(await p.textContent("[data-hex]"), was);
   },
   "the search answers, by keyboard alone": async p => {
     await p.goto(base + "/docs/"); await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input"); await p.keyboard.type("allowDefault");
@@ -56,9 +47,6 @@ const checks = {
   "a command is copied": async p => {
     await p.context().grantPermissions(["clipboard-read", "clipboard-write"]); await p.goto(base + "/get/"); await p.click('[data-system="windows"] .copy');
     assert.equal(await p.evaluate(() => navigator.clipboard.readText()), "powershell -ExecutionPolicy Bypass -File install.ps1");
-  },
-  "the tabs work with the arrow keys": async p => {
-    await p.goto(base); await p.focus("#tab-words"); await p.keyboard.press("ArrowRight"); assert.ok(await p.isVisible("#panel-commands")); assert.ok(!await p.isVisible("#panel-words")); await p.keyboard.press("End"); assert.ok(await p.isVisible("#panel-files"));
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };

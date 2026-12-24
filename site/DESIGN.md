@@ -83,7 +83,6 @@ rounded:
   stamp: "2px"
   inline-code: "0.3rem"
   round: "0.75rem"
-  exhibit: "1.5rem"
   pill: "99px"
 spacing:
   gutter: "clamp(1.125rem, 4vw, 3.5rem)"
@@ -127,10 +126,6 @@ components:
   region-drenched:
     backgroundColor: "{colors.blood}"
     textColor: "{colors.on-blood}"
-  exhibit:
-    backgroundColor: "{colors.specimen}"
-    rounded: "{rounded.exhibit}"
-    padding: "clamp(1.5rem, 3vw, 2.25rem)"
   command:
     backgroundColor: "{colors.sheet}"
     textColor: "{colors.ink}"
@@ -196,14 +191,14 @@ One hue, in a few strengths, on a black that is slightly warm. The greys lean to
 - **Deep Blood** (`blood-deep`): the main button under the pointer.
 - **Lit Red** (`lit`): red to read and draw with, on black. Underlines of links, numbers of steps, the Vein side of a comparison,
   the open page in the docs, and links under the pointer.
-- **Stamp Red** (`stamp`): the ground of a stamp under dark letters. Also the logo on black, the line under the open tab, and the
+- **Stamp Red** (`stamp`): the ground of a stamp under dark letters. Also the logo on black, and the
   full vessel in the docs.
 - **Gloss** (`gloss`): the light on the resin, a pulse in a vessel, and the logo under the pointer.
 - **Clot** (`clot`): the dark red strip above a page of the docs, for news about the version.
 
 ### Neutral
 
-- **Specimen Black** (`specimen`): the ground of every page, letters on a stamp, and a black exhibit on red.
+- **Specimen Black** (`specimen`): the ground of every page, letters on a stamp, and buttons on red under the pointer.
 - **Sheet** (`sheet`): commands, code blocks, quiet buttons, and the inside of the drawn machines.
 - **Shade** (`shade`): one step up from Sheet. The copy button and code inside a sentence.
 - **Hairline** (`line`): 1px lines between rows.
@@ -250,13 +245,12 @@ Atkinson Hyperlegible Mono keeps letters and digits apart that look alike. Both 
 
 ### Named Rules
 
-**The Machine Letters Rule.** The code face is for commands, addresses, file names and the bytes of a packet. A sentence is never
-set in it. The packet on the home page may be large, up to 1.75rem, because it is the exhibit.
+**The Machine Letters Rule.** The code face is for commands, addresses and file names. A sentence is never set in it.
 
 **The Fifteen Pixel Rule.** No text is smaller than 15 pixels (0.9375rem). Soft Ink has a contrast of 8 to 1 or more on black and
 on Sheet.
 
-**The Sentence Case Rule.** Headlines, buttons, tabs and column heads start with one capital and go on in small letters.
+**The Sentence Case Rule.** Headlines, buttons and column heads start with one capital and go on in small letters.
 
 ## Layout
 
@@ -264,10 +258,10 @@ The page has no frame around its middle. Text and exhibits go from gutter to gut
 width of the window. Parts have 4.5rem to 8rem of room above and below.
 
 **A part** is a rail and an exhibit. The rail is at most 20rem wide. It has the headline and a short text, and it stays in place
-while the exhibit scrolls. Beside it stands something that works: a packet, a command to copy, a comparison with tabs. At 62rem and
+while the exhibit scrolls. Beside it stand the gains, the steps or the packages. At 62rem and
 below, the rail goes above the exhibit and no longer stays in place.
 
-Some parts break this on purpose. The one with the large stamp has its headline at the left and its text at the lower right. The
+Some parts break this on purpose. The
 screenshot of the console runs off the right edge of the window. On a phone it gets its margin back.
 
 **The first view** is as high as the window, between 46rem and 64rem. Words are at the top left, the tree grows from the bottom
@@ -297,10 +291,10 @@ ground, 5px to the right and 7px down. Nothing else in the page copies this ligh
 
 ## Shapes
 
-There are two families. What people press is a pill (99px). What holds something for a machine has a round corner of 0.75rem. The
-black exhibit on red is rounder (1.5rem), and code in a sentence less so (0.3rem).
+There are two families. What people press is a pill (99px). What holds something for a machine has a round corner of 0.75rem. Code in
+a sentence has less of it (0.3rem).
 
-What was put on by hand has an uneven edge. That is a stamp, the line under the open tab, and the top of a red region. The edges
+What was put on by hand has an uneven edge. That is a stamp, and the top of a red region. The edges
 come from SVG filters with noise, so they are drawn and not pictures. A second stamp in the same line uses other noise.
 
 Vessels branch and bend, with round ends. The logo is made of the same strokes. The drawn machines are simple outlines in Ink with
@@ -366,20 +360,15 @@ group to the open page, in Stamp Red and 5px thick. The name of that page is Lit
   goes below the command. In the docs it is a round button with an icon.
 - **Long lines:** a command wraps, so that none of it hides. Drawings and tables made of letters scroll.
 
-### Tabs
-
-Words at 700 and 1.25rem, Soft Ink. The open one is Ink, with an uneven line of Stamp Red below it, 4px high. The arrow keys, Home
-and End move between them.
-
 ### Tables and lists
 
 Rows have a hairline above them, and no stripes or frame. Column heads are Soft Ink at 600. In a comparison the Vein side is Lit
 Red and 700. Steps have large numbers in Lit Red, because their order matters.
 
-### The exhibit on red
+### Gains on red
 
-The black block with round corners stands in a red region and shows what the receiver gets. What cannot be read stands on the red
-itself, without a block.
+What Vein does for people stands in the red region below the tree: a few words at 800, up to 3rem, and one or two sentences below.
+Thin white lines keep them apart.
 
 ## Do's and Don'ts
 
@@ -389,11 +378,11 @@ itself, without a block.
 - **Do** present a product. Say what it does, how it works and how to get it.
 - **Do** say only what is true. Mark made-up machines and a simulated internet as such, and show a package as coming soon until its
   file is there.
-- **Do** put something that works beside each claim, such as a real packet or a command to copy.
+- **Do** use everyday words on the home page. Hearts, arteries, controllers and protocols belong to the docs.
 - **Do** use `blood` for fills, `lit` for red text and lines on black, and `stamp` under dark letters.
 - **Do** let the tree show what the engine does, and say the same in words beside it.
 - **Do** keep the space around words free of vessels.
-- **Do** set commands, addresses and bytes in the code face, and all sentences in the text face.
+- **Do** set commands and addresses in the code face, and all sentences in the text face.
 
 ### Don't:
 

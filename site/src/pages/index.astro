@@ -2,160 +2,81 @@
 import { Image } from "astro:assets";
 import Base from "../layouts/Base.astro";
 import Packages from "../components/Packages.astro";
-import first from "../../.docs/sample.json";
-import { inText, readSample } from "../scripts/packet";
 import { RELEASE } from "../data/packages";
 import page from "../assets/console.png";
-const s = readSample(first.sample, first.names);
 const seats = [
   ["Home PC", "at home", '<path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/>', "0 0 128 94"],
-  ["Office PC", "behind another router", '<path d="M8 4h60v92H8z"/><path d="M22 20h32M22 34h32M22 48h32"/><circle cx="38" cy="76" r="6"/>', "0 0 76 100"],
-  ["Server", "rented, public", '<path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/>', "0 0 120 88"],
-  ["Laptop", "on a mobile hotspot", '<path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/>', "0 0 128 90"],
+  ["Office PC", "at work", '<path d="M8 4h60v92H8z"/><path d="M22 20h32M22 34h32M22 48h32"/><circle cx="38" cy="76" r="6"/>', "0 0 76 100"],
+  ["Server", "in a data centre", '<path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/>', "0 0 120 88"],
+  ["Laptop", "on the road", '<path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/>', "0 0 128 90"],
+];
+const gains = [
+  ["Reach them from anywhere", "Get to your home PC from a hotel, or to your server from the train. Vein finds the way, also when your machines sit behind home and office routers."],
+  ["Nobody else can look in", "Everything is encrypted on one machine and only opened on the other. Nothing in between can read it."],
+  ["No detours", "Your machines talk to each other directly whenever they can."],
+  ["It is all yours", "There is no account and no company in the middle. You decide which machines get in."],
 ];
 const steps = [
-  ["Start the container", "It runs on any machine with Docker that is always on. It is the controller of your networks and, with a public address, their heart. Put that address into the first line.", "echo VEIN_HEART=PUBLIC-ADDRESS:9797 >.env\ndocker compose up -d"],
-  ["Make a network", "Open the page, log in, and give it a name. <b>Add a machine</b> shows an invite: one line that starts with <code>vein1/</code>.", null],
-  ["Join from each machine", "Paste the invite into the app in the menu bar or the tray. A server takes a command.", "sudo vein join INVITE"],
-  ["Let them in", "Whoever asks shows up on the page. Click <b>Allow</b>, and they can ping each other.", null],
-];
-/** Side by side with ZeroTier. docs/FROM_ZEROTIER.md has all of them. */
-const same = [
-  { id: "words", name: "Words", rows: [["root server", "heart"], ["moon", "artery"], ["planet", "aorta"], ["orbit, deorbit", "graft, sever"], ["node, network, member, controller", "the same"]] },
-  { id: "commands", name: "Commands", code: true, rows: [["zerotier-cli info", "vein status"], ["zerotier-cli listnetworks", "vein networks"], ["zerotier-cli join ID", "vein join INVITE"], ["zerotier-cli set ID allowDefault=1", "vein set ID allowDefault=1"], ["zerotier-cli orbit MOON SEED", "vein graft ID KEY@HOST:PORT"]] },
-  { id: "files", name: "Files", code: true, rows: [["/var/lib/zerotier-one", "/var/lib/vein"], ["identity.secret, identity.public", "identity"], ["local.conf", "vein.conf"], ["moons.d/, planet", "arteries.d/, aorta"], ["controller.d/", "hosted/"]] },
+  ["Start Vein", "Pick one machine that is always on and has Docker. <a href='/docs/first-network/'>The guide</a> shows the one setting it needs.", "docker compose up -d"],
+  ["Name your network", "Open the page that comes with it and make a network. You get an invite to share with your machines.", null],
+  ["Add your machines", "Install Vein on each of them, click its icon, and paste the invite.", null],
+  ["Let them in", "Each new machine shows up on your page. Click <b>Allow</b>, and it is connected.", null],
 ];
 ---
-<Base home title="Vein: your machines, one bloodstream" about="Vein puts your machines on one encrypted Ethernet switch, wherever they are. You run the heart that connects them, and no company sits in the middle.">
+<Base home title="Vein: your machines, one bloodstream" about="Vein connects your computers and servers into one private, encrypted network, wherever they are. No account, and no company in the middle.">
   <main id="content">
     <section class="hero" id="hero">
       <canvas aria-hidden="true"></canvas>
       <div class="words pad" data-words>
         <h1 data-keep>Your machines, one bloodstream.</h1>
         <div class="say" data-keep>
-          <p class="lead">Vein puts them on one <mark class="stamp">encrypted</mark> Ethernet switch, wherever they are. You run the <mark class="stamp">heart</mark> that connects them.</p>
+          <p class="lead">Vein connects your computers and servers into one <mark class="stamp">private network</mark>, wherever they are. You run it yourself.</p>
           <p class="act"><a class="pill" href="/get/">Get Vein</a> <a href="/docs/first-network/">Set up a network</a></p>
         </div>
       </div>
       {seats.map(([name, where, d, view], i) => (
         <button type="button" class={`seat s${i}`} data-seat={i} disabled data-keep>
           <svg viewBox={view} aria-hidden="true"><Fragment set:html={d} /></svg>
-          <span><b><span class="hidden">Send a ping from the </span>{name}</b><small>{where}</small></span>
+          <span><b><span class="hidden">Send a message from the </span>{name}</b><small>{where}</small></span>
         </button>
       ))}
       <div class="desk" data-keep>
-        <p data-said data-keep>Growing the network…</p>
+        <p data-said data-keep>Connecting your machines…</p>
         <p class="hidden" data-heard role="status"></p>
         <p class="keys"><button type="button" class="pill quiet" data-power disabled>Stop the heart</button><button type="button" class="pill quiet" data-pause>Pause</button></p>
       </div>
     </section>
 
-    <section class="sealed drenched pad part">
-      <div class="rail">
-        <h2>The heart passes it on. It cannot read it.</h2>
-        <p>Two machines behind home routers cannot find each other alone. A heart introduces them and carries their first packets, sealed. It sees who talks to whom, when and how much. It never has the keys.</p>
-      </div>
-      <div class="show">
-        <figure>
-          <div class="see">
-            <h3>What the heart sees</h3>
-            <p class="hex mono" data-hex>{s.sealed}</p>
-            <p data-env role="status">From the {inText(s.from)} to the {inText(s.to)}, {s.size} bytes. We tried all {s.tried} session keys that the heart holds. None opened it.</p>
-          </div>
-          <div class="get">
-            <h3 data-to>What the {inText(s.to)} gets</h3>
-            <p class="mono plain" data-plain>{s.plain?.words}</p>
-            <p data-kind>A{s.plain?.kind.startsWith("a") ? "n" : ""} {s.plain?.kind} from {s.plain?.from} to {s.plain?.to}, opened with its own key.</p>
-          </div>
-          <figcaption><button type="button" class="pill quiet" data-send disabled>Send another</button> A real packet of the real engine, which runs in this page. Only the internet around it is simulated.</figcaption>
-        </figure>
-        <div class="then">
-          <h3>Then it steps aside</h3>
-          <p>Meanwhile both machines learn how the internet sees them and knock on each other's router. Once both let them through, packets take the direct way. If that way ever dies, they go through the heart again. Some routers can never be opened, and those pairs stay on the heart: above, that is the laptop on its hotspot and the home PC.</p>
-          <p><a href="/docs/how-it-works/">How it works</a></p>
-        </div>
-      </div>
+    <section class="gains drenched pad part">
+      <div class="rail"><h2>As if they were all in the same room.</h2></div>
+      <dl>{gains.map(([name, words]) => <div><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
     </section>
 
     <section class="yours pad part">
-      <div class="rail"><h2>You run every part of it.</h2><p>There is no account, no company in the middle, and nobody who can add a machine but you. That also means that you run it yourself. It takes four steps.</p><p><a href="/docs/first-network/">Every step in full</a></p></div>
+      <div class="rail"><h2>Set up in four steps.</h2><p><a href="/docs/first-network/">Read the full guide</a></p></div>
       <div class="show">
         <ol>{steps.map(([name, words, command]) => <li><div><h3>{name}</h3><p set:html={words} /></div>{command && <div class="command"><pre tabindex="0">{command}</pre></div>}</li>)}</ol>
-        <figure><Image src={page} alt="The page of the console. A network called office, with two machines that wait to be let in and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page that comes with the container, with made-up machines.</figcaption></figure>
+        <figure><Image src={page} alt="The page where you manage a network. One called office, with two machines that wait to be let in and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure>
       </div>
-    </section>
-
-    <section class="zero pad part">
-      <div class="rail"><h2>Coming from ZeroTier?</h2><p>The idea is the same: servers that introduce machines, a controller that decides who is in, and an Ethernet switch on top. Many commands work under their old names, too.</p><p><a href="/docs/from-zerotier/">Move a network over</a></p></div>
-      <div class="show">
-        <div class="tabs" role="tablist" aria-label="ZeroTier and Vein side by side">{same.map((t, i) => <button type="button" role="tab" id={`tab-${t.id}`} aria-controls={`panel-${t.id}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1}>{t.name}</button>)}</div>
-        {same.map((t, i) => <div role="tabpanel" id={`panel-${t.id}`} aria-labelledby={`tab-${t.id}`} hidden={i > 0}><table class:list={{ code: t.code }}><thead><tr><th scope="col">ZeroTier</th><th scope="col">Vein</th></tr></thead><tbody>{t.rows.map(([a, b]) => <tr><td>{a}</td><td>{b}</td></tr>)}</tbody></table></div>)}
-        <div class="both">
-          <div><h3>How Vein does it</h3><ul>
-            <li>WireGuard's handshake and packets, so a key that leaks later does not open old traffic.</li>
-            <li>Hearts and controllers of your own, from the first machine on.</li>
-            <li>A page to manage networks that is yours, in a container.</li>
-            <li>A signed list of members that each machine checks for itself.</li>
-          </ul></div>
-          <div><h3>Only in ZeroTier</h3><ul>
-            <li>Phones, FreeBSD, NAS systems, Intel Macs, and Windows on ARM.</li>
-            <li>Several paths at once, tags and capabilities in rules, and single sign-on.</li>
-          </ul></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="proof pad">
-      <h2>Built to be <mark class="stamp">checked.</mark></h2>
-      <div><p class="lead">Every byte on the wire is written down, so you can see for yourself what leaves your machine.</p>
-      <p>The Linux kernel's own WireGuard talks to Vein's sessions, in both directions. Whole internets of made-up routers, lost packets and dishonest members run against the real program. And a script breaks the code on purpose, one small change at a time, to see that a test notices.</p>
-      <p class="go"><a href="/security/">Security</a> <a href="/docs/protocol/">The protocol</a> <a href="/docs/testing/">How it is tested</a></p></div>
     </section>
 
     <section class="take pad part" id="get">
-      <div class="rail"><h2>Get Vein</h2><p>{RELEASE.out ? `Version ${RELEASE.version}. Each package starts a service that comes back after a restart.` : `Version ${RELEASE.version} is on its way. Each package will be here to download, and this is all it takes to install one.`}</p></div>
+      <div class="rail"><h2>Get Vein</h2><p>{RELEASE.out ? `Version ${RELEASE.version}. Pick your system.` : `Version ${RELEASE.version} is on its way. You will be able to download it here.`}</p></div>
       <Packages />
     </section>
   </main>
 </Base>
 <script>
   import { startHero } from "../scripts/hero";
-  import { inText, readSample } from "../scripts/packet";
-  import type { Sample } from "../scripts/engine";
   const $ = <T extends HTMLElement>(name: string) => document.querySelector<T>(`[data-${name}]`)!;
   startHero(document.getElementById("hero")!).catch(e => { console.error(e); $("said").textContent = "The demo could not start in this browser."; });
-  const send = $<HTMLButtonElement>("send");
-  let asked = false;
-  window.addEventListener("vein-ready", () => { send.disabled = false; });
-  window.addEventListener("vein-sample", e => {
-    const { sample, names } = (e as CustomEvent<{ sample: Sample; names: Record<string, string> }>).detail;
-    if (!asked) return;
-    asked = false;
-    const s = readSample(sample, names);
-    $("hex").textContent = s.sealed;
-    $("env").textContent = `From the ${inText(s.from)} to the ${inText(s.to)}, ${s.size} bytes. We tried all ${s.tried} session keys that the heart holds. ${s.opened ? s.opened + " opened it." : "None opened it."}`;
-    $("to").textContent = `What the ${inText(s.to)} gets`;
-    if (s.plain) { $("plain").textContent = s.plain.words; $("kind").textContent = `${s.plain.kind.startsWith("a") ? "An" : "A"} ${s.plain.kind} from ${s.plain.from} to ${s.plain.to}, opened with its own key.`; }
-  });
-  // Tabs: a press or the arrow keys.
-  const tabs = [...document.querySelectorAll<HTMLButtonElement>("[role=tab]")];
-  const show = (k: number) => tabs.forEach((t, i) => { t.setAttribute("aria-selected", String(i === k)); t.tabIndex = i === k ? 0 : -1; document.getElementById(t.getAttribute("aria-controls")!)!.hidden = i !== k; });
-  tabs.forEach((t, i) => {
-    t.onclick = () => show(i);
-    t.onkeydown = e => { const k = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key]; if (k === undefined) return; e.preventDefault(); const to = (k + tabs.length) % tabs.length; show(to); tabs[to].focus(); };
-  });
-  send.onclick = () => {
-    asked = true;
-    window.dispatchEvent(new Event("vein-send"));
-    if (asked) { asked = false; $("env").textContent = "Nothing came through: the heart is stopped. Start it again above, then send another."; }
-  };
 </script>
 <style>
   .hero { position: relative; margin-top: -5.5rem; height: max(46rem, min(100svh, 64rem)); overflow: hidden; }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .words { position: relative; padding-top: 6.25rem; pointer-events: none; }
   .words > * { width: fit-content; pointer-events: auto; }
-  h1 { font-size: min(clamp(3.25rem, 8.05vw, 7.25rem), 15.5svh); line-height: .92; letter-spacing: -.04em; max-width: 6.95em; hyphens: manual; }
+  h1 { font-size: min(clamp(3.25rem, 8.05vw, 7.25rem), 15.5svh); line-height: .92; letter-spacing: -.04em; max-width: 6.95em; }
   .say { margin-top: clamp(1rem, 2.6svh, 1.75rem); max-width: 28rem; }
   .act { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin-top: 1.375rem; font-weight: 600; }
   .seat { position: absolute; display: grid; justify-items: center; gap: .5rem; border: 0; background: none; padding: 0; text-align: center; line-height: 1.25; }
@@ -168,18 +89,13 @@ const same = [
   .s2 { right: max(var(--gutter), 5%); bottom: 2rem; } .s2 svg { width: 7rem; }
   .s3 { right: max(var(--gutter), 5%); top: 6.5rem; } .s3 svg { width: 7rem; }
   .desk { position: absolute; right: var(--gutter); top: 50%; width: 18rem; padding: 1rem; text-align: right; }
-  .desk [data-said] { font-weight: 600; min-height: 4.8em; display: grid; align-items: end; }
+  .desk [data-said] { text-wrap: balance; font-weight: 600; min-height: 4.8em; display: grid; align-items: end; }
   .keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
   .hero[data-plain] :is(.desk, .seat, canvas) { display: none; }
 
   .show { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(2.5rem, 5vw, 4.5rem); }
-  .sealed figure { display: grid; gap: 2rem; }
-  .hex { font-size: clamp(1.0625rem, .7rem + 1.3vw, 1.75rem); line-height: 1.4; margin-block: .875rem; color: var(--on-blood-soft); overflow-wrap: anywhere; }
-  .get { background: var(--specimen); border-radius: 1.5rem; padding: clamp(1.5rem, 3vw, 2.25rem); }
-  .plain { font-size: clamp(1.25rem, 1rem + .9vw, 1.75rem); line-height: 1.3; margin-block: .875rem; overflow-wrap: anywhere; color: var(--lit); }
-  .sealed figcaption { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .875rem 1.25rem; }
-  .sealed .pill.quiet { background: var(--specimen); color: #fff; box-shadow: none; } .sealed .pill.quiet:hover:not(:disabled) { background: #fff; color: var(--specimen); }
-  .then { display: grid; gap: .75rem; max-width: 42rem; } .then h3 { font-size: 1.75rem; }
+  dl > div { padding-block: clamp(1.5rem, 2.6vw, 2.25rem); border-top: 1px solid rgb(255 255 255 / .4); } dl > div:first-child { padding-top: 0; border-top: 0; } dl > div:last-child { padding-bottom: 0; }
+  dt { font-weight: 800; font-size: clamp(1.75rem, 1.2rem + 1.9vw, 3rem); line-height: 1.05; letter-spacing: -.03em; } dd { margin-top: .75rem; font-size: 1.1875rem; line-height: 1.5; max-width: 36em; }
   ol { list-style: none; counter-reset: n; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; }
   ol li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 31rem); gap: .875rem 2rem; align-items: start; } ol li > div:only-child { max-width: 34rem; grid-column: 1 / -1; }
   li h3 { margin-bottom: .375rem; } ol li { counter-increment: n; position: relative; padding-left: 2.75rem; }
@@ -187,21 +103,12 @@ const same = [
   
   .yours figure { margin-right: calc(-1 * var(--gutter)); } .yours img { display: block; width: 100%; height: auto; border-radius: var(--round) 0 0 var(--round); }
   .yours figcaption { margin-top: .875rem; color: var(--soft); font-size: 1rem; }
-  .yours, .take { padding-bottom: calc(var(--gap) * .6); } .zero { padding-top: calc(var(--gap) * .6); }
-  .tabs { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; margin-bottom: calc(-1 * clamp(1.25rem, 3vw, 3rem)); }
-  .tabs button { position: relative; border: 0; background: none; padding: .5rem 0 .625rem; font-weight: 700; font-size: 1.25rem; color: var(--soft); } .tabs button:hover, .tabs [aria-selected=true] { color: var(--ink); }
-  .tabs [aria-selected=true]::after { content: ""; position: absolute; inset: auto -.125rem 0; height: 4px; background: var(--stamp); filter: url(#ink); }
-  table { border-collapse: collapse; width: 100%; table-layout: fixed; }
-  th { text-align: left; font-weight: 600; color: var(--soft); } th, td { padding: .75rem 1.25rem .75rem 0; border-top: 1px solid var(--line); vertical-align: top; } thead th { border-top: 0; } td:last-child { font-weight: 700; color: var(--lit); } .code td { font-family: var(--code); font-size: 1rem; }
-  .both { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem clamp(2rem, 4vw, 4rem); } .both ul { list-style: none; margin-top: .875rem; } .both li { padding-block: .75rem; border-top: 1px solid var(--line); }
-  .proof { padding-block: var(--gap); display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 2rem clamp(2rem, 6vw, 6rem); align-items: end; }
-  .proof h2 { font-size: clamp(2.375rem, 1.2rem + 5.4vw, 6rem); line-height: 1.16; } .proof p + p { margin-top: 1rem; } .go { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; font-weight: 600; }
+  .yours { padding-bottom: calc(var(--gap) * .5); } .take { padding-top: calc(var(--gap) * .5); }
   @media (min-width: 62rem) and (max-height: 51rem) {
     .hero { height: max(43rem, 100svh); } .words { padding-top: 5.5rem; } h1 { font-size: min(8.05vw, 13.2svh, 7.25rem); }
     .say { margin-top: .875rem; max-width: 31rem; } .say .lead { font-size: 1.125rem; } .act { margin-top: .875rem; }
     .s0, .s1, .s2 { bottom: 1rem; } .desk { top: 44%; }
   }
-  @media (max-width: 62rem) { .proof { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 61.99rem) {
     .hero { height: auto; margin-top: -4.5rem; padding-bottom: 40rem; }
     .words { padding-top: 5.25rem; } h1 { font-size: clamp(2.5rem, 13.4vw, 6rem); }
@@ -213,5 +120,5 @@ const same = [
     .keys { justify-content: center; }
   }
   @media (max-width: 80rem) { ol li { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 42rem) { .both { grid-template-columns: minmax(0, 1fr); } .yours figure { margin-right: 0; } .yours img { border-radius: var(--round); } .sealed figcaption { grid-template-columns: minmax(0, 1fr); justify-items: start; } }
+  @media (max-width: 42rem) { .yours figure { margin-right: 0; } .yours img { border-radius: var(--round); } }
 </style>

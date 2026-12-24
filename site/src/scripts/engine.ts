@@ -11,12 +11,10 @@ export interface Host {
 export interface State { t: number; net: string; rev: number; hosts: Host[] }
 /** id, from, to, sent, lands, size, kind, relayed, lost, stays on a LAN. Times are microseconds. */
 export type Hop = [number, number, number, number, number, number, number, number, number, number];
-export interface Sample { t: number; from: number; to: number; size: number; sealed: string; frame: string; tried: number; opened: number }
 export interface News {
   hops: Hop[]; fates: [number, number][];
   events: { t: number; h: number; kind: string; peer?: number; at?: string }[];
   pings: { id: number; from: number; to: number; t: number; end: string; rtt: number; direct: boolean }[];
-  sample?: Sample;
 }
 
 type Calls = Record<string, (...a: (number | bigint | boolean)[]) => number> & { memory: WebAssembly.Memory; vein_new(seed: bigint): bigint };
