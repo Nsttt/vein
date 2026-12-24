@@ -357,6 +357,14 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
+A network can move to another IPv4 subnet (`core/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
+those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
+subnet stays, and otherwise its host part does. A range in a rule follows if it is the whole old subnet or the address of
+somebody on the list. Whatever else would change its meaning is a reason to refuse: a part of the old subnet, a wider range that
+has the old subnet in it and not the new one, or a range that the new subnet meets and the old one did not. The preview and the change run the same function, and the
+change is refused unless its result is the one that was shown. It is one revision, so no member has half of it. IPv6
+addresses come from keys and stay. A member whose LAN has the new range gets no IPv4 address, as always, and keeps its paths there.
+
 When the operator deletes a network, `Node.unhost` sends NET_STATUS 3 to everybody it has a session with, and repeats it like an
 announcement. They take the network down and stay joined. Whoever asks later gets the same answer. A controller without
 networks that is no heart answers no strangers, so a member that was away then never hears it. The controller's own

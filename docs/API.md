@@ -8,7 +8,7 @@ two ways:
   no token. See [CONSOLE.md](CONSOLE.md), then come back here for the calls.
 
 A UI made for ZeroTier does not work unchanged. Field names are the same where the meaning is, but IDs are longer, a
-network has one subnet that is set when it is made, a member has one IPv4 address, and rules are lines of text.
+network has one subnet, a member has one IPv4 address, and rules are lines of text.
 
 ## What stays the same
 
@@ -103,7 +103,7 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 | 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
 | 404 | no such path, network or member |
 | 405 | the path does not take this method |
-| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. For an artery: this node can hold no more |
+| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. A new subnet does not fit, or the network has changed since its plan was made. For an artery: this node can hold no more |
 | 411 | the body has no `Content-Length` |
 | 413 | the body is over 262144 bytes |
 | 431 | the headers are over 8192 bytes |
@@ -129,6 +129,7 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | GET `/controller/network` | a list of all networks |
 | POST `/controller/network` | makes one, and answers it |
 | GET, POST, DELETE `/controller/network/ID` | one network |
+| POST `/controller/network/ID/subnet` | what another subnet would change. It changes nothing |
 | GET `/controller/network/ID/member` | a list of its members |
 | GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
 
@@ -151,7 +152,7 @@ DELETE answers `{"result": true}`.
 | `id`, `nwid` | text | | the same ID twice |
 | `name` | text | yes | 1 to 63 bytes. Every member sees it |
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
-| `subnet` | text | only new | `10.77.0.0/24`. Needed to make a network, and fixed from then on |
+| `subnet` | text | yes | `10.77.0.0/24`. Needed to make a network. To change it later, send it with a `plan` and nothing else: see [Another subnet](#another-subnet) |
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
@@ -171,6 +172,30 @@ strangers, and that member keeps the last settings it got until it leaves.
 
 The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
 `creationTime` together, or in `description`.
+
+### Another subnet
+
+A change of the subnet moves everybody at once, so look first. POST the new one to `/controller/network/ID/subnet`:
+
+```sh
+curl -H "X-Vein-Auth: $TOKEN" -d '{"subnet": "10.9.8.0/24"}' http://127.0.0.1:9797/controller/network/ID/subnet
+```
+
+| field | |
+|---|---|
+| `from`, `to` | the subnet now, and the new one |
+| `revision` | the revision of the network that this was worked out for |
+| `changes` | a list of all that gets another address, as `{"kind", "address", "name", "from", "to"}`. `kind` is `member`, `expected`, `away` (one that is not in now and keeps an address), `route`, `nameServer` or `rule`. `address` and `name` are empty for the last three. For a route or a rule, `from` and `to` have all of it |
+| `problems` | why it cannot be done as things are, one sentence each, with what to do about it |
+| `plan` | text to send along with the change. Empty while there are problems |
+
+Then POST `{"subnet": "10.9.8.0/24", "plan": PLAN}` to `/controller/network/ID`. It does what `changes` said, in one revision. If the
+network has changed since, so that the same subnet would now do something else, it answers 409 and nothing changes: look again.
+
+A member keeps the last part of its address, or all of it if it is in the new subnet too. What names a member or the whole
+subnet follows. These are problems: an address whose last part does not fit, a route or a name server at an address that no member
+has, a rule or a route about a part of the old subnet, and a rule that would begin or cease to be about the network. IPv6
+addresses never change.
 
 ### A member
 

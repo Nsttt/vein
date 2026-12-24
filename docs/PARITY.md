@@ -138,6 +138,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+                                       net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status

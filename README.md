@@ -133,6 +133,11 @@ needs the same three things.
 
 **Names:** `vein net dns NETWORK home.example 10.77.0.1`, and `allowDNS=1` on each machine.
 
+**Another range**, when two networks have the same one or a /24 is full: `vein net subnet NETWORK 10.9.0.0/16` shows what would change,
+and prints the command that does it. Every member keeps the last part of its address, and gets the new one within seconds. IPv6
+addresses stay, so nothing that uses those is interrupted. Routes, name servers and rules that name members follow them. If one
+names something that Vein cannot place, nothing changes and it says what to do first.
+
 **Rules** for everybody, checked at both ends. Write them to a file and load it with `vein net rules NETWORK FILE`:
 
 ```
