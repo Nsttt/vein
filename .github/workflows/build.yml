@@ -24,6 +24,7 @@ jobs:
       - run: blood pkg fetch
       - run: tools/test.sh
       - run: mkdir -p out && blood build veind.main -o out/vein
+      - run: tools/release_test.sh
       - run: node tools/console_test.mjs
       - run: node tools/user_test.mjs
       - run: CHROME=$(command -v google-chrome) node tools/page_test.mjs
@@ -54,6 +55,7 @@ jobs:
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: BLOOD_LINUX=$RUNNER_TEMP/blood packaging/linux/build.sh
+      - run: tools/ci/built.sh out/linux/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", path: out/linux, enableCrossOsArchive: true }
 
@@ -91,6 +93,9 @@ jobs:
       - run: tools/test.sh
       - run: mkdir -p out && blood build veind.main -o out/vein
       - run: VEIN=$PWD/out/vein app/macos/test.sh
+      - run: mkdir out/macos && mv out/vein-*.pkg out/macos/ && tools/ci/built.sh out/macos/*
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "macos-${{ github.run_id }}-${{ github.run_attempt }}", path: out/macos, enableCrossOsArchive: true }
 
   windows:
     name: Windows package
@@ -109,9 +114,9 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends lld
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh
+      - run: WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh && tools/ci/built.sh out/windows/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/vein-windows-x86_64.zip, enableCrossOsArchive: true }
+        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/windows, enableCrossOsArchive: true }
 
   windows-install:
     name: Windows install
@@ -122,11 +127,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "windows-${{ github.run_id }}-", path: out/vein-windows-x86_64.zip, enableCrossOsArchive: true, fail-on-cache-miss: true }
+        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "windows-${{ github.run_id }}-", path: out/windows, enableCrossOsArchive: true, fail-on-cache-miss: true }
       # Windows PowerShell 5, which is what people have.
       - shell: powershell
         run: |
-          Expand-Archive out\vein-windows-x86_64.zip w
+          Expand-Archive (Get-Item out\windows\vein-*.zip).FullName w
           & .\packaging\windows\test.ps1 (Resolve-Path w\vein).Path
           exit $LASTEXITCODE
 

@@ -7,7 +7,8 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-out=${1:-$root/out/vein-windows-x86_64.zip}
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$root/node/package.blood")
+out=${1:-$root/out/windows/vein-$version-windows-x86_64.zip}
 case $out in /*) ;; *) out=$PWD/$out ;; esac
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 pack=$work/vein; mkdir -p "$pack/driver" "$(dirname "$out")"

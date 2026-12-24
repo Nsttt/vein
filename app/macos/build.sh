@@ -42,5 +42,6 @@ cat >"$out/Contents/Info.plist" <<XML
 </dict>
 </plist>
 XML
-# Without a certificate. Apple silicon runs nothing that is not signed at all.
-codesign --force --sign - --identifier "$id" "$out"
+# Without a certificate it gets a signature that names nobody. Apple silicon runs nothing that is not signed at all.
+if [ -n "${SIGN_APP:-}" ] && [ -z "${TESTING:-}" ]; then codesign --force --options runtime --timestamp --sign "$SIGN_APP" --identifier "$id" "$out"
+else codesign --force --sign - --identifier "$id" "$out"; fi
