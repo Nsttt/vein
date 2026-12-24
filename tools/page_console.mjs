@@ -9,14 +9,28 @@ import { startMock } from "./mock_console.mjs";
 const PASSWORD = "open sesame";
 const TAB = ["Tab", 9], ENTER = ["Enter", 13], ESCAPE = ["Escape", 27];
 
-export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) {
-  const mock = await startMock({}), { state } = mock;
+/** What the tests below share, and `done`, for when they are over. */
+function kitFor({ b, tab, ...given }) {
   const tabs = [];
   const visit = async (m, path) => { const t = await tab(b, `${m.url}${path}`); tabs.push(t); return t; };
   const signIn = async (t, user, password = PASSWORD) => { await t.type("Name", user); await t.type("Password", password); await t.key(...ENTER); };
+  const field = id => `document.getElementById(${JSON.stringify(id)})`;
+  const done = () => { for (const x of tabs) assert.deepEqual(x.complaints, [], "the browser complains about nothing"); };
+  return { ...given, visit, signIn, field, done };
+}
+
+/** Side by side, since each has a console of its own. Only the steps of the story need each other. */
+export async function consoleTests(given) {
+  const kit = kitFor(given);
+  await Promise.all([story(kit), ...corners(kit)]);
+  kit.done();
+}
+
+/** One console from the first login on. Each step finds what the one before it left. */
+async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
+  const mock = await startMock({ quick: true }), { state } = mock;
   const office = () => state.networks.find(n => n.name === "office");
   const member = name => office().members.find(m => m.name === name);
-  const field = id => `document.getElementById(${JSON.stringify(id)})`;
   const names = t => t.eval("[...document.querySelectorAll('.people .m-name')].map(e => e.innerText.split('\\n')[0].trim())");
 
   const t = await visit(mock, "/console/");
@@ -524,8 +538,14 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await mock.close();
     await fresh.sees("The console does not answer.");
   });
+}
 
-  await test("console: a node from before all this", async () => {
+/** Tests that need nothing from each other, already on their way. */
+function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
+  const all = [];
+  const side = (what, f) => { all.push(test(what, f)); };
+
+  side("console: a node from before all this", async () => {
     const old = await startMock({ old: true, access: "full" });
     const o = await visit(old, "/console/");
     await signIn(o, "admin");
@@ -533,7 +553,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await o.click("office");
     await o.sees("2 machines wait for approval");
     await o.sees("Dismiss");
-    await o.sees("Tell it how to find").catch(() => o.click("Add a machine"));
+    await o.click("Add a machine");
     await o.sees(`sudo vein graft ${old.state.arteries[0].id} ${old.state.arteries[0].seeds[0]}`);
     const text = await o.text();
     for (const word of ["undefined", "NaN", "null", "MTU", "before it asks", "Private note"]) assert(!text.includes(word), word);
@@ -551,7 +571,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await old.close();
   });
 
-  await test("console: with the full token, the networks and arteries of the controller itself", async () => {
+  side("console: with the full token, the networks and arteries of the controller itself", async () => {
     const m = await startMock({ access: "full" }), v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("Networks it is on");
@@ -591,36 +611,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: a thousand members, and only what is new is drawn", async () => {
-    const big = await startMock({ members: 1000 }), n = big.state.networks[0];
-    const v = await visit(big, "/console/");
-    await signIn(v, "admin");
-    await v.click("office");
-    await v.sees("These are the first 200 of 1000.");
-    const count = () => v.eval("new Promise(done => { let n = 0; const o = new MutationObserver(l => { n += l.length; }); o.observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, characterData: true }); setTimeout(() => { o.disconnect(); done(n); }, 5000); })");
-    // How long the page is busy after a key, up to the next picture.
-    const key = () => v.eval(`(async () => { const f = ${field(`find-${n.id}`)}, all = []; for (const word of ["m", "ma", "machine 9", "machine 99", "", "x", ""]) { f.value = word; const at = performance.now(); f.dispatchEvent(new Event("input")); all.push(performance.now() - at); await new Promise(r => requestAnimationFrame(() => setTimeout(r))); } return Math.max(...all); })()`);
-    const some = { mutations: await count(), key: await key() };
-    await v.click("Show all");
-    await until("all of them", () => v.eval("document.querySelectorAll('.people .m-name').length === 1000"));
-    const all = { mutations: await count(), key: await key() };
-    await v.send("Performance.enable");
-    const busy = async () => (await v.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000;
-    const from = await busy();
-    await sleep(10000);
-    const each = (await busy() - from) / 5;
-    console.log(`      200 rows: ${some.mutations} changes in 5 s, a key takes ${some.key.toFixed(0)} ms. 1000 rows: ${all.mutations} changes, a key ${all.key.toFixed(0)} ms, a refresh ${each.toFixed(0)} ms`);
-    assert(some.mutations < 60 && all.mutations < 60, "a refresh leaves the table alone");
-    assert(some.key < 150 && all.key < 600 && each < 200, "it stays quick");
-    await look(v, "console-thousand");
-    await v.click("machine 500, change the name");
-    await v.send("Input.insertText", { text: "the middle one" });
-    await v.key(...ENTER);
-    await until("the name", () => n.members[500].name === "the middle one");
-    await big.close();
-  });
-
-  await test("console: a click does one thing, and only to what it was aimed at", async () => {
+  side("console: a click does one thing, and only to what it was aimed at", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     const waits = () => n.members.filter(x => !x.authorized && !x.ignored && !x.ip).sort((a, b) => a.creationTime - b.creationTime);
     await signIn(v, "admin");
@@ -693,7 +684,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: opening a network to everybody asks first, and says who came in", async () => {
+  side("console: opening a network to everybody asks first, and says who came in", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("office");
@@ -726,7 +717,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
+  side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
     await signIn(v, "admin");
     await v.click("office");
@@ -753,7 +744,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: what somebody else saves meanwhile is shown, and not replaced without a question", async () => {
+  side("console: what somebody else saves meanwhile is shown, and not replaced without a question", async () => {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/"), change = f => { f(); n.revision++; };
     await signIn(v, "admin");
     await v.click("office");
@@ -827,7 +818,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: what was typed is not lost without a word", async () => {
+  side("console: what was typed is not lost without a word", async () => {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("office");
@@ -881,7 +872,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("console: long words, several lines, and names that nobody can see", async () => {
+  side("console: long words, several lines, and names that nobody can see", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     const long = `https://example.com/${"a".repeat(480)}`;
     n.description = long;
@@ -926,7 +917,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await m.close();
   });
 
-  await test("the page of one's own in CONSOLE.md works when it is copied as it is", async () => {
+  side("the page of one's own in CONSOLE.md works when it is copied as it is", async () => {
     const text = readFileSync(join(import.meta.dirname, "../docs/CONSOLE.md"), "utf8"), part = text.slice(text.indexOf("## Your own page"));
     const block = kind => new RegExp("```" + kind + "\n([^]*?)```").exec(part)[1], dir = mkdtempSync(join(tmpdir(), "vein-own-"));
     try {
@@ -944,8 +935,8 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     } finally { rmSync(dir, { recursive: true }); }
   });
 
-  await test("the example of a UI of one's own", async () => {
-    const own = await startMock({ ui: join(import.meta.dirname, "../examples/ui") }), n = own.state.networks[0];
+  side("the example of a UI of one's own", async () => {
+    const own = await startMock({ quick: true, ui: join(import.meta.dirname, "../examples/ui") }), n = own.state.networks[0];
     const u = await visit(own, "/");
     await u.sees("Sign in to the console");
     assert.equal(await u.path(), "/console/login?to=%2F");
@@ -991,5 +982,39 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await own.close();
   });
 
-  for (const x of tabs) assert.deepEqual(x.complaints, [], "the browser complains about nothing");
+  return all;
+}
+
+/** This one measures how long the page is busy, so nothing else may run beside it. */
+export async function crowdTest(given) {
+  const { look, test, until, sleep, visit, signIn, field, done } = kitFor(given);
+  await test("console: a thousand members, and only what is new is drawn", async () => {
+    const big = await startMock({ members: 1000 }), n = big.state.networks[0];
+    const v = await visit(big, "/console/");
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("These are the first 200 of 1000.");
+    const count = () => v.eval("new Promise(done => { let n = 0; const o = new MutationObserver(l => { n += l.length; }); o.observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, characterData: true }); setTimeout(() => { o.disconnect(); done(n); }, 5000); })");
+    // How long the page is busy after a key, up to the next picture.
+    const key = () => v.eval(`(async () => { const f = ${field(`find-${n.id}`)}, all = []; for (const word of ["m", "ma", "machine 9", "machine 99", "", "x", ""]) { f.value = word; const at = performance.now(); f.dispatchEvent(new Event("input")); all.push(performance.now() - at); await new Promise(r => requestAnimationFrame(() => setTimeout(r))); } return Math.max(...all); })()`);
+    const some = { mutations: await count(), key: await key() };
+    await v.click("Show all");
+    await until("all of them", () => v.eval("document.querySelectorAll('.people .m-name').length === 1000"));
+    const all = { mutations: await count(), key: await key() };
+    await v.send("Performance.enable");
+    const busy = async () => (await v.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000;
+    const from = await busy();
+    await sleep(10000);
+    const each = (await busy() - from) / 5;
+    console.log(`      200 rows: ${some.mutations} changes in 5 s, a key takes ${some.key.toFixed(0)} ms. 1000 rows: ${all.mutations} changes, a key ${all.key.toFixed(0)} ms, a refresh ${each.toFixed(0)} ms`);
+    assert(some.mutations < 60 && all.mutations < 60, "a refresh leaves the table alone");
+    assert(some.key < 150 && all.key < 600 && each < 200, "it stays quick");
+    await look(v, "console-thousand");
+    await v.click("machine 500, change the name");
+    await v.send("Input.insertText", { text: "the middle one" });
+    await v.key(...ENTER);
+    await until("the name", () => n.members[500].name === "the middle one");
+    await big.close();
+  });
+  done();
 }
