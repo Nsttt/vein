@@ -1,0 +1,139 @@
+# Builds every package and runs every test that a machine of GitHub can run. ci.yml calls it for a change, release.yml for a release.
+name: build
+on:
+  workflow_call:
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  unit:
+    name: unit, console and page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: tools/test.sh
+      - run: mkdir -p out && blood build veind.main -o out/vein
+      - run: node tools/console_test.mjs
+      - run: node tools/user_test.mjs
+      - run: CHROME=$(command -v google-chrome) node tools/page_test.mjs
+
+  labs:
+    name: labs ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # One after the other, not lab/all.sh: they measure time, and these machines are small. Both take about as long.
+        include:
+          - { part: 1, labs: basic symmetric lan rules revoke bridge loss failover secrecy hostile }
+          - { part: 2, labs: recovery cli exit tcp map conf }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+      - run: BLOOD_LINUX=$RUNNER_TEMP/blood lab/docker.sh ${{ matrix.labs }}
+
+  linux:
+    name: Linux packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+      - run: BLOOD_LINUX=$RUNNER_TEMP/blood packaging/linux/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: linux, path: out/linux/, if-no-files-found: error, retention-days: 7 }
+
+  linux-tests:
+    name: ${{ matrix.name }}
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux install, run: packaging/linux/test.sh && packaging/linux/app/test.sh }
+          - { name: container, run: packaging/container/test.sh }
+          - { name: Linux app, run: app/linux/test.sh }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: linux, path: out/linux }
+      - run: ${{ matrix.run }}
+
+  macos:
+    name: macOS
+    # The app wants Swift 6.2, which the runner for macOS 15 may not have.
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: tools/test.sh
+      - run: mkdir -p out && blood build veind.main -o out/vein
+      - run: VEIN=$PWD/out/vein app/macos/test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: macos, path: "out/vein-*.pkg", if-no-files-found: error, retention-days: 7 }
+
+  windows:
+    name: Windows package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # The libraries of the Windows SDK come from Microsoft, under its license, and do not leave this job: they are not ours to pass on.
+      - run: |
+          name=xwin-0.10.0-x86_64-unknown-linux-musl
+          curl -sSfL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/$name.tar.gz" -o "$RUNNER_TEMP/xwin.tar.gz"
+          echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" --strip-components 1 -xzf "$RUNNER_TEMP/xwin.tar.gz" "$name/xwin"
+          "$RUNNER_TEMP/xwin" --accept-license --arch x86_64 --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$RUNNER_TEMP/sdk"
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends lld
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: windows, path: out/vein-windows-x86_64.zip, if-no-files-found: error, retention-days: 7 }
+
+  windows-install:
+    name: Windows install
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: windows, path: w }
+      # Windows PowerShell 5, which is what people have.
+      - shell: powershell
+        run: |
+          Expand-Archive w\vein-windows-x86_64.zip w\package
+          & .\packaging\windows\test.ps1 (Resolve-Path w\package\vein).Path
+          exit $LASTEXITCODE
+
+  windows-app:
+    name: Windows app in Wine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: app/windows/test.sh
