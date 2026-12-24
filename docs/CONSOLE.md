@@ -2,7 +2,8 @@
 
 One container has everything to manage Vein networks from a browser: a node that controls them, and a page with a login. There you
 make networks, invite machines, let them in, and set names, addresses, routes, name servers and rules. It runs wherever Docker
-does, also on a Mac or on Windows. Your own machines join with [the app in the tray](APP.md).
+does, also on a Mac or on Windows. Your own machines join with [the app in the tray](APP.md), and
+[a service in a container](#a-service-on-a-network) with one setting.
 
 ## Start
 
@@ -63,6 +64,7 @@ These may be in `.env`, or in the environment:
 | | |
 |---|---|
 | `VEIN_HEART` | the public address of the host with the port, to make the container a heart |
+| `VEIN_JOIN` | invites to networks that the node is to be on itself, with spaces or commas between them: [more below](#a-service-on-a-network) |
 | `VEIN_PORT`, `VEIN_CONSOLE_PORT` | other ports of the host than 9797 and 9798. If Vein is installed on the host too, as for the app, it has 9797. Then say `VEIN_PORT=9799`, and `VEIN_HEART=ADDRESS:9799` if the container is the heart |
 | `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start: later `hosts` in `console.conf` counts |
 | `VEIN_UI` | a directory with [a page of your own](#your-own-page) |
@@ -87,7 +89,7 @@ docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-no
 **Commands** go to the node with `docker compose exec node vein status` and so on.
 
 **The container on its own networks.** It controls networks without being on them. To put it on one, for example to reach the page over
-it: `docker compose exec node vein join NETWORK`, and let it in on the page.
+it: `docker compose exec node vein join NETWORK`, and let it in on the page. An invite in `VEIN_JOIN` does the same.
 
 ### console.conf
 
@@ -114,6 +116,73 @@ Keep `listen` and `plainHttp` as they are, or nobody gets in from outside of the
 
 A path that does not start at the root is from the directory of the console on. A port in `hosts` matters with `"proxy"`, when
 people type one that the web server in front does not pass on.
+
+## A service on a network
+
+The same image puts a service of yours on a network. It takes one setting, `VEIN_JOIN`, with an invite from the page:
+
+```yaml
+services:
+  vein:
+    image: vein
+    restart: unless-stopped
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun"]
+    sysctls:
+      net.ipv6.conf.default.accept_ra: "0"
+    environment:
+      VEIN_JOIN: vein1/.../
+    volumes:
+      - vein:/var/lib/vein
+  web:
+    image: nginx
+    # The network of the node is its own too.
+    network_mode: "service:vein"
+    depends_on:
+      vein:
+        condition: service_healthy
+        restart: true
+volumes:
+  vein:
+```
+
+**Keep the volume.** It holds the identity of the machine. A container without one is a new machine each time it is made: it has another
+address, and somebody has to let it in again. The old one stays in the list of members until you remove it.
+
+**Let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its
+address:
+
+```sh
+docker compose run --rm vein id
+```
+
+Then say on the controller, which is `docker compose exec node vein ...` in the container with the page:
+
+```sh
+vein net expect NETWORK ADDRESS web
+```
+
+**Each invite is used once.** After a restart the node is on the networks that it was on before. If somebody took it off one with
+`vein leave`, it stays off. With another value it joins the new networks too, and leaves none: `docker compose exec vein vein leave NETWORK`
+does that. The file `invites.json` on the volume remembers what was used.
+
+**The log** has one line for each change, and `docker compose logs vein` shows them:
+
+| | |
+|---|---|
+| `network ID: looking for its controller` | it has not answered yet. It may be off, or the network may be gone |
+| `network ID: waiting for approval. Whoever runs it has to let ADDRESS in` | let it in on the page, or with `vein net allow` |
+| `network ID: refused. Whoever runs it does not take ADDRESS` | somebody ignores it on the page. `vein net allow` takes that back |
+| `network NAME (ID) is up on vein0 as 10.77.0.2/24` | it works |
+| `no heart answers: still trying` | the line of this machine or of the heart is down |
+| `VEIN_JOIN: a part of this invite is missing` | or whatever else is wrong with an invite. The others are used all the same |
+
+**The health check** runs `vein health` every 10 seconds. The container is healthy when every network in `VEIN_JOIN` is up and a heart
+answers, and `docker inspect` shows what is missing otherwise. A lost heart takes about a minute, since the node waits before it is
+sure, and Docker asks three times. Networks that somebody joined by hand do not count. A network that somebody left does, as long as
+`VEIN_JOIN` names it. A controller that has no heart yet is healthy, and so is a console, which has no networks. Docker only shows this. It does
+not restart what is unhealthy, and a restart would not help. A node that dies ends its container, and `restart` in the file above
+brings it back.
 
 ## From another machine
 

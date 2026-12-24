@@ -650,7 +650,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   sends the token only while a node holds the lock on `DIR/port`, so that a program which takes the port of a dead
   node learns nothing. A user who cannot see that lock has the node prove itself instead.
 - `app_users.blood` gives single users a token of their own, for joining and leaving networks, and says why it is not for everybody.
-  `invite.blood` writes and reads the line that gets a new machine to a network. `watch.blood` says how the machine is in words
+  `invite.blood` writes and reads the line that gets a new machine to a network. `asked.blood` uses those in `VEIN_JOIN`, each once, and
+  has `vein health`. `watch.blood` says how the machine is in words
   for people, as JSON. The apps in `app/` draw that, run `vein` for everything they do, and never see a token.
 - `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
   `api.blood` runs a request on the node. `views.blood` has the shapes of the JSON. A change to a hosted network is

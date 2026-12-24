@@ -70,6 +70,8 @@ invite. On a server:
 sudo vein join INVITE
 ```
 
+A service in a container joins with one setting, `VEIN_JOIN`: [docs/CONSOLE.md](docs/CONSOLE.md#a-service-on-a-network) has an example.
+
 **4. Let them in.** Each machine that asks appears on the page. Click *Allow*, and they can ping each other.
 
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
@@ -237,7 +239,7 @@ system needs in files of its own.
   sites, slow and idle connections, paths that lead out of a directory. Build `out/vein` first, then run
   `node tools/console_test.mjs`. It needs Node.js 22 and takes half a minute.
 - `packaging/container/test.sh` builds the container image, logs in with the password from the log, joins a second container to a
-  network, restarts everything, and looks at what the console may do.
+  network, has others join by themselves and looks at their log and health in each state, restarts everything, and looks at what the console may do.
 - `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges the Linux packages in a container
   that runs systemd, and looks for what is left behind.
 - `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use the apps in the tray as a person does. The first one runs on a

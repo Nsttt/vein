@@ -126,6 +126,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
     vein join INVITE | NETWORK         an invite also grafts to the artery it names
     vein leave NETWORK
+    vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
     vein app allow [USER] | forbid USER | list
                                        who may use the app in the tray, and all of the commands above but peers without
@@ -140,10 +141,10 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net broadcast NET on|off
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
-    vein up                            runs in the foreground
+    vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `invites.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 
