@@ -399,3 +399,32 @@ test "nobody takes places in the name of another address" {
     let h = r.nodes[0].hosted[0]
     assert h.applicants.len() == 1 && h.is_member(stranger(1).public) && h.applicants[0].origin == .Some(origin_at(bystander(1)))
 }
+
+test "the machine that runs the network keeps its place, and a stranger that is gone is one to its heart again" {
+    let r = rig(1)
+    pass(mut r, SECOND, [0, 1])
+    let net = host_on(mut r, 0, true)
+    let _ = r.nodes[0].join(net)
+    pass(mut r, 5 * SECOND, [0, 1])
+    let .Some(s) = intrude(mut r, 0, stranger(1), bystander(1)) else { assert false; return }
+    let hello = std.bytes.Bytes.new()
+    put_net_hello(mut hello, net, 0)
+    let _ = whisper(mut r, 0, mut s, bystander(1), hello)
+    let .Some(i) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(1).public.x }) else { assert false; return }
+    let me = r.nodes[0].identity.public
+    assert r.nodes[0].peers[i.to_u64()].member && r.nodes[0].hosted[0].is_member(stranger(1).public) && r.nodes[0].hosted[0].is_member(me)
+    r.nodes[0].hosted[0].awake += 721 * HOUR
+    pass(mut r, 5 * SECOND, [0, 1])
+    // What a heart passes on for members has no limit, so this one may not count as one any longer.
+    assert !r.nodes[0].peers[i.to_u64()].member && r.nodes[0].hosted[0].applicants.len() == 1 && r.nodes[0].hosted[0].is_member(me)
+    assert r.nodes[0].network_infos()[0].up
+}
+
+test "a controller that hears nobody waits for ever" {
+    let now = Now { mono: 50 * SECOND, wall: DAWN }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    let _ = n.host("lab", 0x0a4d_0000, 24, true, now)?
+    for _t in 0..600u64 { now.mono += SECOND; n.tick(now, mut out) }
+    assert n.hosted[0].awake == 0
+}
