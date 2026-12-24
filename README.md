@@ -30,7 +30,7 @@ On a Mac, a Windows PC and a Linux desktop this brings [an app in the tray](docs
 Linux it is a package of its own, so that servers do without it. Not every Linux desktop shows such icons:
 [docs/APP.md](docs/APP.md#linux-desktops-with-and-without-a-tray) says which, and what to do there.
 
-There is a package for Linux on arm64 too. On x86-64 the processor needs AVX2, which most have had since 2013.
+There is a package for Linux on arm64 too. On Windows the processor needs AVX2, which most have had since 2013.
 
 ## Set up your first network
 
@@ -229,7 +229,15 @@ system needs in files of its own.
 To run the labs, build with `lab/build.sh`, then run a script as root. They need iptables, iperf3, arping and
 python3 as well. On a Mac, `lab/docker.sh` does all of that in a container.
 
-All of this is testing by its authors. It is not an audit.
+- `tools/fuzz.sh` throws random input at a node, with seeds that nobody has tried.
+- `packaging/windows/test.ps1` installs, uses, upgrades and removes the Windows package on a real Windows. It wants a machine that you can
+  throw away.
+
+GitHub runs nearly all of this for every pull request: `.github/workflows/build.yml` has the list. The labs with the kernel's WireGuard
+are not among them, nor is the app in the tray on a real Windows.
+
+All of this is testing by its authors. It is not an audit. [docs/THREATS.md](docs/THREATS.md) says what Vein is meant to withstand, and
+[SECURITY.md](SECURITY.md) where to report a hole.
 
 ## How it differs from ZeroTier
 

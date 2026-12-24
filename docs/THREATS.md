@@ -1,0 +1,128 @@
+# What Vein protects against
+
+Who might want to do harm, what they can do, what they cannot, and which test shows it. "No test" says that there is none. All tests are
+by the authors of the program: they show that we thought of something, and not that we thought of everything.
+
+[SPEC.md](SPEC.md) has the protocol, [ARTERIES.md](ARTERIES.md) hearts, and [CONSOLE.md](CONSOLE.md) the page and its container.
+
+## A stranger on the internet
+
+Knows the address of a heart, a controller or a member, and no key.
+
+| cannot | shown by |
+|---|---|
+| Read or change traffic, or learn who is in a network from it | `lab/secrecy.sh` |
+| Join a network that takes approval, or send its members a frame | `core/controller_tests.blood`, `core/attack_tests.blood` |
+| Stop a node with a packet they make up | the random tests in `core/`, `tools/fuzz.sh` |
+| Do anything with packets that were recorded earlier | `core/attack_tests.blood`: "everything ever sent, played back from elsewhere, changes nothing" |
+| Push the clients of a heart out of it, or keep others out of a network by asking first | `core/attack_tests.blood` |
+| Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
+| Have a node flood somebody else | `core/attack_tests.blood` |
+
+They **can**:
+
+- see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
+- fill the line of a machine with traffic, as anywhere on the internet;
+- with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
+- ask to join a network whose ID they know. In an open network they are members at once, and can fill its 1024 places.
+
+## Somebody who records traffic
+
+| cannot | shown by |
+|---|---|
+| Read it, or find names or addresses of members in it | `lab/secrecy.sh` |
+| Read old traffic with a key stolen later. Keys change every two minutes and old ones are wiped | `core/noise_tests.blood` and `core/session_tests.blood` for the change of keys, and that a session that is over holds none. No test searches the memory of a running node for them |
+
+They **can** see which machines on the internet talk to each other, when, and how much. And **they can keep all of it until there is a
+quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
+
+## A member of your network
+
+| cannot | shown by |
+|---|---|
+| Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/hostile.sh`, `core/l2_tests.blood` |
+| Get around the rules: they are checked where a packet arrives, too | `lab/rules.sh`, `lab/hostile.sh` |
+| Become the IPv6 router of the others | `lab/hostile.sh` |
+| Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
+| Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
+
+They **can** see the name, keys and addresses of all other members, and reach every port of theirs that neither a rule nor a firewall
+closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
+address that no member has. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
+
+## Whoever runs a heart
+
+| cannot | shown by |
+|---|---|
+| Read or change what it passes on | `lab/secrecy.sh`, which also searches its memory |
+| Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
+| Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
+
+They **can** see the address of every client, which nodes talk to each other, when and how much, and write that down. They can drop or
+delay what they pass on. The log of a heart names its clients.
+
+## Whoever runs a controller
+
+A controller decides who is a member, which addresses they have, and which rules and routes. So **it can let in a machine of its own**,
+which then talks to you like any other. Join only networks whose controller you trust.
+
+| cannot | shown by |
+|---|---|
+| Read what two members say to each other without being there | `lab/secrecy.sh` for the packets. That it has no key for them follows from the handshake |
+| Take your internet traffic, your public addresses or your name lookups, unless you allow it | `core/routes_tests.blood`, `node/lan_tests.blood`, `lab/exit.sh` |
+| Take your LAN, your router or your name server at all | the same. [SPEC.md](SPEC.md#what-a-controller-can-do-to-a-members-routing) has the list |
+| Run commands on your machine through names, domains or addresses | `core/netconf_tests.blood`, `core/untrusted_tests.blood` |
+| Keep a member busy with endless changes | `core/attack_tests.blood` |
+
+Whoever **steals its key** can do all of that to every member, and the only way out is a new network.
+
+## Whoever signs a list of hearts
+
+They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
+cannot read traffic. [SPEC.md](SPEC.md#vessels) says more, and `core/vessel_tests.blood` tests it.
+
+## A program or a user on your machine
+
+| cannot | shown by |
+|---|---|
+| Read the keys of the node or use its API without a token | `node/state_tests.blood`, `lab/cli.sh`, on Windows `packaging/windows/test.ps1` |
+| Get the token by taking the port of a node that is off | `node/proof_tests.blood`, `tools/user_test.mjs`, `tools/console_test.mjs` |
+| Prepare the directory of the node before it is installed | `node/guard_tests.blood` |
+| Do more than join, leave and set networks, when an administrator allowed them to use the app | `node/api_tests.blood`, `tools/user_test.mjs` |
+
+Whoever may use the app **can** join a network that changes where the traffic of the whole machine goes. An administrator can do
+everything.
+
+## A web page, or somebody on the way to the console
+
+| cannot | shown by |
+|---|---|
+| Use the console or the API through your browser from another site | `node/console_gate_tests.blood`, `node/console_desk_tests.blood`, `tools/console_test.mjs` |
+| Guess a password quickly, or lock you out by trying | `node/console_sessions_tests.blood` |
+| Put a script into the page through the name of a machine | `tools/page_test.mjs`: "a hostile name from another machine stays text" |
+
+Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
+change that. Its own HTTPS is young: on the open internet, put a web server in front.
+
+## What nothing here protects against
+
+- A hole in Blood, its standard library or its cryptography, none of which has been audited.
+- Somebody who has the key of a machine. They are that machine, and nobody notices two with one key.
+- A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
+  build it yourself.
+- Programs on a member that trust everybody who reaches them.
+
+## Everything that reads bytes from others
+
+| reads | from | random input |
+|---|---|---|
+| handshakes and sessions | anybody | `core/noise_tests.blood`, `core/session_tests.blood`, `tools/fuzz.sh` |
+| the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/untrusted_tests.blood`, `tools/fuzz.sh` |
+| frames | members | `core/l2_tests.blood` |
+| signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
+| connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
+| answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |
+| requests to the API | programs here, and those you allow | `node/http_tests.blood`: "no cut or changed byte of a head traps", and single cases in `lab/cli.sh` |
+| requests to the console, and TLS | whoever reaches it | single cases in `tools/console_test.mjs` |
+
+Before each release `tools/fuzz.sh` runs for half an hour.
