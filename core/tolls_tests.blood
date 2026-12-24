@@ -1,0 +1,174 @@
+/// A heart that strangers have found.
+namespace vein
+
+/// `count` RELAY messages with `size` bytes each from node `i` to node `j`, through the heart, at once.
+priv fn pour(mut r: Rig, i: u64, j: u64, size: u64, count: u64) {
+    let junk: Vec<u8> = Vec.filled(size, 0u8)
+    let to = r.nodes[j].address()
+    let m = std.bytes.Bytes.new()
+    put_relay(mut m, to, junk)
+    for _k in 0..count { tell(mut r, i, 0, m) }
+}
+
+/// What the heart has passed on for node `i`.
+priv fn passed(r: Rig, i: u64) -> u64 { r.nodes[0].peers[peer_no(r, 0, i).to_u64()].carried }
+
+/// A rig whose nodes the heart has heard of and knows nothing else about.
+priv fn strangers(count: u64, limits: RelayLimits) -> Rig {
+    let r = rig(count)
+    pass(mut r, 2 * SECOND, [i for i in 0..=count])
+    r.nodes[0].set_relay(limits)
+    r
+}
+
+test "a stranger gets what the limit says and no more" {
+    let r = strangers(3, RelayLimits { client: MBIT, total: 100 * MBIT, strangers: true })
+    let start = passed(r, 1)
+    for _t in 0..100u64 { pour(mut r, 1, 2, 1000, 30); advance(mut r, 100 * MILLI) }
+    let got = passed(r, 1) - start
+    // Ten seconds at 125 kB, and what the allowance holds at first.
+    assert got >= 1_250_000 && got <= 1_375_000
+    let info = r.nodes[0].relay_info(r.now)
+    assert info.refused == 3_000_000 - got && info.carried >= got && info.clients == 3
+    // It is full for long packets, and still takes short ones. Nobody else notices.
+    pour(mut r, 1, 2, 1000, 200)
+    let before = passed(r, 1)
+    pour(mut r, 1, 2, 1000, 1)
+    assert passed(r, 1) == before
+    pour(mut r, 1, 2, 300, 1)
+    assert passed(r, 1) == before + 300
+    let third = passed(r, 3)
+    pour(mut r, 3, 2, 1000, 1)
+    assert passed(r, 3) == third + 1000
+}
+
+test "without a limit everything passes" {
+    let r = strangers(2, RelayLimits { client: 0, total: 0, strangers: true })
+    let start = passed(r, 1)
+    pour(mut r, 1, 2, 1000, 1900)
+    assert passed(r, 1) == start + 1_900_000 && r.nodes[0].relay_info(r.now).refused == 0
+}
+
+test "what is over the limit of all leaves room for two nodes that look for each other" {
+    // Two of three clients fill the heart.
+    let r = strangers(3, RelayLimits { client: 0, total: MBIT, strangers: true })
+    for _t in 0..20u64 { pour(mut r, 1, 2, 1000, 50); pour(mut r, 2, 1, 1000, 50); advance(mut r, 50 * MILLI) }
+    pour(mut r, 1, 2, 1000, 200)
+    let before = passed(r, 3)
+    pour(mut r, 3, 2, 1000, 1)
+    assert passed(r, 3) == before
+    pour(mut r, 3, 2, 180, 20)
+    assert passed(r, 3) == before + 3600
+}
+
+test "a thousand keys at one address are one stranger" {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    r.nodes[0].set_relay(RelayLimits { client: MBIT, total: 0, strangers: true })
+    let to = r.nodes[1].address()
+    let m = std.bytes.Bytes.new()
+    let junk: Vec<u8> = Vec.filled(1000, 0u8)
+    put_relay(mut m, to, junk)
+    let before = r.nodes[0].tolls.carried
+    for k in 0..1000u64 {
+        // More than a hundred handshakes a second would take cookies, which is another test.
+        advance(mut r, 11 * MILLI)
+        let secret: [u8; 64] = [9; 64]
+        // Not the first byte: X25519 leaves out some of its bits.
+        secret[2] = (k & 255).to_u8()
+        secret[3] = (k >> 8).to_u8()
+        let who = Identity.from_secret(mut secret)
+        let from = bystander(9)
+        from.port = (1000 + k).to_u16()
+        let .Some(s) = intrude(mut r, 0, who, from) else { assert false; return }
+        for _p in 0..20u64 { let _ = whisper(mut r, 0, mut s, from, m) }
+        // The one who was there first stays.
+        if k % 100 == 0 { pass(mut r, 100 * MILLI, [0, 1]) }
+    }
+    let got = r.nodes[0].tolls.carried - before
+    // They ask for 20 MB in 12 seconds. Four times 125 kB a second is 6 MB.
+    assert got >= 5_000_000 && got <= 6_600_000
+}
+
+priv fn six(last: u8, eighth: u8) -> Endpoint { Endpoint { ip: [0x20, 1, 0x0d, 0xb8, 1, 2, 3, eighth, 0, 0, 0, 0, 0, 0, 0, last], port: 5 } }
+
+test "a crowd of addresses does not wipe out what one of them owes" {
+    let r = strangers(2, RelayLimits { client: MBIT, total: 0, strangers: true })
+    let i = peer_no(r, 0, 1)
+    let foe: Route = .Direct(bystander(1))
+    let start = r.now.mono
+    // It uses up the allowance of its address, as another key each time.
+    for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].toll = 0; let _ = pays(mut r.nodes[0], i, foe, 1000, start) }
+    r.nodes[0].peers[i.to_u64()].toll = 0
+    assert !pays(mut r.nodes[0], i, foe, 1000, start)
+    // More addresses than there is room for, just before and just after a second is over.
+    for late in [0u64, 200 * MILLI] {
+        for k in 0..5000u64 {
+            r.nodes[0].peers[i.to_u64()].toll = 0
+            assert pays(mut r.nodes[0], i, .Direct(Endpoint.v4(100, 1, (k >> 8).to_u8(), (k & 255).to_u8(), 1)), 1000, start + late)
+        }
+        r.nodes[0].peers[i.to_u64()].toll = 0
+        // In that time it has earned 100 kB of the 500 a second.
+        let more: u64 = 0
+        for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].toll = 0; if pays(mut r.nodes[0], i, foe, 1000, start + late) { more += 1 } }
+        assert more == late / (2 * MILLI)
+    }
+}
+
+test "large answers leave the room that short packets have" {
+    let r = strangers(1, RelayLimits { client: 0, total: MBIT, strangers: true })
+    let i = peer_no(r, 0, 1)
+    let now = r.now.mono
+    while may_answer(mut r.nodes[0], i, 900, now) { r.nodes[0].peers[i.to_u64()].answers = 0 }
+    r.nodes[0].peers[i.to_u64()].answers = 0
+    assert may_answer(mut r.nodes[0], i, 100, now) && pays(mut r.nodes[0], i, .Direct(bystander(1)), 180, now)
+}
+
+test "an address is one IPv4 address, or an IPv6 /56, over UDP and TCP" {
+    let a = toll_place(.Direct(six(1, 0)))
+    assert toll_place(.Direct(six(2, 0xff))) == a && toll_place(.Direct(stream_endpoint(six(1, 7), 9))) == a
+    let other = six(1, 0)
+    other.ip[6] = 4
+    assert toll_place(.Direct(other)) != a && toll_place(.Direct(stream_endpoint(other, 9))) != a
+    let four = toll_place(.Direct(bystander(1)))
+    assert toll_place(.Direct(stream_endpoint(bystander(1), 9))) == four && toll_place(.Direct(bystander(2))) != four
+}
+
+test "members of the heart's own network pay nothing, and others can be kept out" {
+    let r = strangers(3, RelayLimits { client: MBIT, total: MBIT, strangers: false })
+    // Nobody is known yet, so nothing passes, and the sender hears that there is no way here.
+    let before = r.nodes[0].tolls.carried
+    r.log = true
+    r.sent.clear()
+    pour(mut r, 1, 2, 1000, 1)
+    assert r.nodes[0].tolls.carried == before && r.sent.any({ p => p.from == rig_endpoint(0) && p.to == rig_endpoint(1) })
+    r.log = false
+    // The heart controls a network, and node 1 is on it.
+    let net = host_on(mut r, 0, true)
+    let _ = r.nodes[1].join(net)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    assert is_ours(r.nodes[0].peers[peer_no(r, 0, 1).to_u64()])
+    let start = passed(r, 1)
+    pour(mut r, 1, 2, 1000, 1900)
+    assert passed(r, 1) == start + 1_900_000
+    // What a stranger sends to it passes too, within the limit. What strangers send each other does not.
+    let two = passed(r, 2)
+    pour(mut r, 2, 1, 1000, 1900)
+    assert passed(r, 2) > two && passed(r, 2) <= two + 125_000
+    let three = passed(r, 3)
+    pour(mut r, 3, 2, 1000, 1)
+    assert passed(r, 3) == three
+}
+
+test "nobody gets more answers than there is room for" {
+    let r = strangers(2, DEFAULT_RELAY)
+    r.log = true
+    r.sent.clear()
+    let nobody = identity_of(99).public.addr()
+    let m = std.bytes.Bytes.new()
+    let junk: [u8; 100] = [0; 100]
+    put_relay(mut m, nobody, junk)
+    for _k in 0..1000u64 { tell(mut r, 1, 0, m) }
+    let told = r.sent.filter({ p => p.from == rig_endpoint(0) }).len()
+    assert told >= 250 && told <= 301
+}

@@ -131,6 +131,16 @@ the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the 
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
 With no heart left, the last direct endpoint that worked is used.
 
+A heart need not pass on everything. Ours counts what it relays for strangers, who are all nodes that are on none of its networks: for
+each key 10 Mbit/s, for each IPv4 address or IPv6 /56 four times as much, and for all together 100 Mbit/s, unless its owner says
+otherwise. Every allowance holds one second. Packets of up to 400 bytes may use all of it and longer ones three quarters, so the first
+packets of a pair still pass when others have filled the heart. What is over is dropped, as on a full link. Answers to WHOIS, vessels
+and UNREACHABLE count for the last of the three, and each client gets 30 of them a second.
+
+This keeps one stranger, or one address with a thousand keys, from using up a heart. It does not stop somebody with many addresses: with
+the limits above three can fill the last allowance with short packets, and then strangers have to share what is left. Whoever has many
+could as well fill the line of the heart. With more than 4096 addresses in a second only the limit for all counts for the rest.
+
 A node answers handshakes only from public keys it knows: configured hearts, and members of its networks. Hearts and
 controllers answer anyone. A node sends ENDPOINTS only to peers that share a network with it.
 

@@ -1,0 +1,140 @@
+/// What a heart passes on for others, and where it stops.
+///
+/// A heart has to be open to the internet, so anybody who finds one could use it as their relay. Members of a network that this node
+/// controls or is on are its own, and pay nothing. Everybody else is a stranger, with three allowances: one for each key, one
+/// for each address, since keys cost nothing, and one for all strangers together.
+///
+/// The last quarter of every allowance is for short packets. Two nodes that look for each other send only such, and so they still
+/// find each other through a heart that others have filled.
+namespace vein
+
+/// What to pass on for strangers, in bytes a second. 0 is no limit.
+@derive(Copy, Eq)
+pub struct RelayLimits {
+    /// For each key.
+    pub client: u64
+    /// For all strangers together.
+    pub total: u64
+    /// Without this, only packets from or to our own members pass.
+    pub strangers: bool
+}
+
+pub const MBIT: u64 = 125_000
+/// A video call between two members needs about a third of the first.
+pub const DEFAULT_RELAY: RelayLimits = RelayLimits { client: 10 * MBIT, total: 100 * MBIT, strangers: true }
+
+/// Keys that one address may use to the full: a household behind one router has several machines.
+priv const KEYS_PER_PLACE: u64 = 4
+/// Every allowance holds what comes in during this time.
+priv const TOLL_BURST: u64 = SECOND
+/// The part of it that long packets may use.
+priv const TOLL_BULK: u64 = TOLL_BURST / 4 * 3
+/// Handshakes, HELLO and ENDPOINTS are shorter, sealed as they are.
+priv const SHORT_PACKET: u64 = 400
+/// Addresses to remember. With more than these at once the limit for all of them has to do.
+priv const MAX_PLACES: u64 = 4096
+
+/// What a heart remembers about it.
+priv struct Tolls {
+    limits: RelayLimits
+    /// When the allowance of each address is whole again. That takes a second at most, so what is in neither the list of this second
+    /// nor the one before owes nothing, and nothing has to be looked through to forget it.
+    places: std.SecureMap<Source, u64>
+    places_before: std.SecureMap<Source, u64>
+    places_since: u64
+    key: std.crypto.SipKey
+    /// The same for everybody together.
+    all: u64
+    /// Bytes passed on, and bytes of strangers that were dropped for a limit.
+    carried: u64
+    refused: u64
+}
+
+priv fn new_tolls(key: std.crypto.SipKey) -> Tolls {
+    Tolls {
+        limits: DEFAULT_RELAY, places: std.SecureMap.with_key(key), places_before: std.SecureMap.with_key(key), places_since: 0, key,
+        all: 0, carried: 0, refused: 0,
+    }
+}
+
+/// Sets what this node passes on for strangers while it is a heart.
+pub fn Node.set_relay(mut n: Node, limits: RelayLimits) { n.tolls.limits = limits }
+
+/// Whether `p` is on a network that we control or are on.
+priv fn is_ours(p: Peer) -> bool { p.member || p.shared }
+
+/// Whether anything from peer `i` to peer `j` may pass at all.
+priv fn serves(n: Node, i: u32, j: u32) -> bool {
+    n.tolls.limits.strangers || is_ours(n.peers[i.to_u64()]) || is_ours(n.peers[j.to_u64()])
+}
+
+/// Where a packet comes from, as far as one person can choose it: an IPv4 address or an IPv6 /56, over UDP or TCP.
+priv fn toll_place(route: Route) -> Source {
+    let s = Source { ip: route_origin(route).ip }
+    let .Direct(e) = route else { return s }
+    if e.is_v4() { return s }
+    if e.is_stream() {
+        // It has the IPv4 address at its end, or an IPv6 /64 in its second half. No IPv6 host is in ::/32.
+        let four = e.ip[8] == 0 && e.ip[9] == 0 && e.ip[10] == 0 && e.ip[11] == 0
+        if four { return Source { ip: Endpoint.v4(e.ip[12], e.ip[13], e.ip[14], e.ip[15], 0).ip } }
+        for k in 0..8u64 { s.ip[k] = e.ip[8 + k] }
+    }
+    for k in 7..16u64 { s.ip[k] = 0 }
+    s
+}
+
+/// How long an allowance of `rate` takes to earn `bytes`.
+priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * SECOND / rate } }
+
+/// How far ahead of `now` an allowance may be used for a packet of `bytes`.
+priv fn toll_room(bytes: u64) -> u64 { if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK } }
+
+/// Takes `bytes` that came from peer `i` over `route` from all three allowances, or from none and says no.
+priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
+    let at = i.to_u64()
+    if is_ours(n.peers[at]) { return true }
+    let limits = n.tolls.limits
+    let most = now + toll_room(bytes)
+    let mine = std.num.max(n.peers[at].toll, now) + toll(bytes, limits.client)
+    let all = std.num.max(n.tolls.all, now) + toll(bytes, limits.total)
+    let place = toll_place(route)
+    if n.tolls.places_since + TOLL_BURST <= now {
+        n.tolls.places_before = std.mem.replace(mut n.tolls.places, std.SecureMap.with_key(n.tolls.key))
+        n.tolls.places_since = now
+    }
+    let known = n.tolls.places.get_cloned(place)
+    let here = std.num.max(known ?? n.tolls.places_before.get_cloned(place) ?? 0, now) + toll(bytes, limits.client * KEYS_PER_PLACE)
+    if mine > most || all > most || here > most {
+        n.tolls.refused += bytes
+        return false
+    }
+    n.peers[at].toll = mine
+    n.tolls.all = all
+    if limits.client != 0 && (known is .Some(_) || n.tolls.places.len() < MAX_PLACES) { n.tolls.places.insert(place, here) }
+    true
+}
+
+/// Whether peer `i` gets an answer of `bytes`. Each peer has its own limit for how many, and together those of strangers count as
+/// what passes for them.
+priv fn may_answer(mut n: Node, i: u32, bytes: u64, now: u64) -> bool {
+    let at = i.to_u64()
+    if !spend(mut n.peers[at].answers, ANSWER_COST, ANSWER_BURST, now) { return false }
+    is_ours(n.peers[at]) || spend(mut n.tolls.all, toll(bytes, n.tolls.limits.total), toll_room(bytes), now)
+}
+
+/// What a heart has done for others since it started.
+@derive(Copy)
+pub struct RelayInfo {
+    /// Bytes passed on.
+    pub carried: u64
+    /// Bytes of strangers that were dropped because of a limit.
+    pub refused: u64
+    /// Nodes that are here now.
+    pub clients: u64
+}
+
+pub fn Node.relay_info(n: Node, now: Now) -> RelayInfo {
+    let clients: u64 = 0
+    if n.is_heart { for p in n.peers { if p.live && !p.heart && usable(n, p.current, now.mono) { clients += 1 } } }
+    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients }
+}

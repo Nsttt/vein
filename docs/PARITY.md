@@ -156,6 +156,9 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `tcpFallback` | `true` | talk to hearts over TCP where UDP is blocked, and as a heart listen for nodes that do |
 | `tcpPorts` | `[]` | where a heart listens on TCP beside its own port. Give it 443 if nothing else there needs it |
 | `portMapping` | `true` | ask the router to send the port to us |
+| `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
+| `relayTotalMbit` | 100 | the same for all of them together |
+| `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
@@ -166,7 +169,11 @@ refused. While the node cannot listen there, it tries again every 5 seconds and 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
 starts, with all defaults, and `vein status` shows the problem.
 
-GET /status has more for this: `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint` and
+Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
+machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever
+joins it.
+
+GET /status has more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint` and
 `problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems

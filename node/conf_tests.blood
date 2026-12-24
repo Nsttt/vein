@@ -11,6 +11,14 @@ test "every setting is read" {
     assert read_conf("{\"port\": 0}")?.port == .Some(0)
 }
 
+test "the limits of a heart are in Mbit a second" {
+    let d = read_conf("{}")?.relay
+    assert d == vein.DEFAULT_RELAY && default_conf().relay == d && d.client == 1_250_000 && d.total == 12_500_000 && d.strangers
+    let c = read_conf("{\"relayMbit\": 0, \"relayTotalMbit\": 1, \"relayStrangers\": false}")?.relay
+    assert c.client == 0 && c.total == 125_000 && !c.strangers
+    assert problem_of("{\"relayMbit\": 1000001}").contains("relayMbit") && problem_of("{\"relayTotalMbit\": 18446744073709551615}").contains("relayTotalMbit")
+}
+
 test "a mistake is named" {
     assert problem_of("{\"prot\": 1}").contains("prot") && problem_of("{\"tcpFallBack\": true}").contains("tcpFallBack")
     assert problem_of("{\"port\": \"9797\"}").contains("port") && problem_of("{\"port\": 65536}").contains("65536") && !problem_of("{\"port\": -1}").is_empty()

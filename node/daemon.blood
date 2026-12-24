@@ -174,6 +174,7 @@ priv fn serve(o: Options) needs { Native }
     let draw = std.sys.Random.bytes(12)?
     for i in 0..12u64 { map_nonce[i] = draw[i] }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_heart, read_clock())
+    n.set_relay(o.conf.relay)
     let out = vein.Outbox.new()
     let grafts = load_vessels(o.dir, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
