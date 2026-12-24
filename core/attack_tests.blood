@@ -809,7 +809,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             put_endpoints(mut m, list)
         }
         8 => put_unreachable(mut m, who)
-        9 => put_net_hello(mut m, net, number)
+        9 => if t.below(2) == 0 { put_net_hello(mut m, net, number) } else { put_net_hello_with(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }) }
         10 => put_net_status(mut m, net, state, number, (number & 0x7ffff).to_u32(), [1; 32])
         11 => put_net_get(mut m, net, number, (number & 0xffff).to_u16())
         12 => put_net_chunk(mut m, net, number, (number & 0xffff).to_u16(), noise)
@@ -1013,4 +1013,108 @@ test "each start of a node has a number of its own" {
     let first = Node.new(identity_of(5), Drbg.new(mut a), false, now)
     let second = Node.new(identity_of(5), Drbg.new(mut b), false, now)
     assert first.boot != second.boot && first.boot != 0
+}
+
+// ---- What a machine says about itself ----
+
+/// What node 1 of `r` has written down about node 2, on the first network it hosts.
+priv fn claim_of(r: Rig) -> Claim {
+    let who = r.nodes[2].identity.public
+    for a in r.nodes[1].hosted[0].applicants { if a.key == who { return a.claim.clone() } }
+    Claim { name: "not on the list" }
+}
+
+priv fn called(name: str) -> Claim { Claim { name: name.clone(), system: "Linux", version: "0.1.0" } }
+
+test "a machine that asks says its name at once, says a new one soon, and can take it back" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    r.nodes[2].set_claim(called("anna"))
+    let _ = r.nodes[2].join(net)
+    // The first request leaves before the HELLO of the controller is here, and so without the name.
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    assert claim_of(r) == called("anna")
+    let h = r.nodes[1].hosted[0].clone()
+    assert h.applicants.len() == 1 && !h.applicants[0].authorized && h.applicants[0].name == ""
+    r.nodes[2].set_claim(called("ben"))
+    pass(mut r, SECOND, [0, 1, 2])
+    assert claim_of(r) == called("ben")
+    r.nodes[2].set_claim(Claim {})
+    pass(mut r, SECOND, [0, 1, 2])
+    assert claim_of(r) == Claim {}
+    // Nothing of this is in what members get.
+    assert r.nodes[1].hosted[0].revision == h.revision && r.nodes[1].hosted[0].changes > h.changes
+}
+
+test "a controller that cannot read fields in a request gets none" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    r.nodes[2].set_claim(called("anna"))
+    let _ = r.nodes[2].join(net)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    // It was put back to an older version, whose HELLO does not name the field.
+    let card = r.nodes[1].identity.card()
+    tell(mut r, 1, 2, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, []))
+    let c = peer_no(r, 2, 1).to_u64()
+    assert !r.nodes[2].peers[c].net_fields
+    r.nodes[2].set_claim(called("ben"))
+    let seen = r.nodes[1].hosted[0].applicants[0].last_seen
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    assert r.nodes[1].hosted[0].applicants[0].last_seen > seen && claim_of(r) == called("anna")
+    // Updated again, it hears the name without delay.
+    tell(mut r, 1, 2, hello_of(r, 1))
+    pass(mut r, 200 * MILLI, [0, 1, 2])
+    assert claim_of(r) == called("ben")
+}
+
+test "a stranger that changes its name with each request causes no writes and gets no more room" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    let _ = r.nodes[2].join(net)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    let before = r.nodes[1].hosted[0].clone()
+    let from = Route.Direct(rig_endpoint(2))
+    let i = peer_no(r, 1, 2)
+    let out = Outbox.new()
+    for k in 0..500u64 {
+        let m = std.bytes.Bytes.new()
+        put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} $k"))
+        advance(mut r, 10 * MILLI)
+        if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
+    }
+    // No event asks for a save, and nobody gets a new revision. Whoever looks at the list sees that it changed.
+    assert out.events.is_empty() && out.datagrams.len() == 500
+    let h = r.nodes[1].hosted[0].clone()
+    assert h.revision == before.revision && h.changes >= before.changes + 500 && h.applicants.len() == 1 && claim_of(r) == called("\u{202e}\u{7} 499")
+    // The same request again is no news.
+    let changes = h.changes
+    let m = std.bytes.Bytes.new()
+    put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} 499"))
+    if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
+    assert r.nodes[1].hosted[0].changes == changes
+}
+
+test "a claim keeps nobody on a full list, and nothing is kept for who is not on it" {
+    let owner = identity_of(3)
+    let h = Hosted.new(NetId { controller: owner.public.addr(), number: 1 }, "n", 0x0a4d_0000, 16, false)?
+    let m = std.bytes.Bytes.new()
+    put_net_hello_with(mut m, h.id, 0, called("first"))
+    let .Some(.NetHello { fields, .. }) = read_message(m) else { std.test.fail_msg("no message"); return }
+    assert !h.note_claim(numbered_key(1), fields)
+    for n in 1..=MAX_APPLICANTS + 1 {
+        let _ = h.admit(numbered_key(n), owner, n * SECOND)
+        let _ = h.note_claim(numbered_key(n), fields)
+    }
+    assert h.applicants.len() == MAX_APPLICANTS && !h.applicants.any({ a => a.key == numbered_key(1) })
+}
+
+test "a controller that is on its own network says who it is there" {
+    let r = rig(1)
+    let net = host_on(mut r, 1, false)
+    r.nodes[1].set_claim(called("hub"))
+    let _ = r.nodes[1].join(net)
+    pass(mut r, SECOND, [0, 1])
+    assert r.nodes[1].hosted[0].applicants[0].claim == called("hub")
+    r.nodes[1].set_claim(called("new hub"))
+    assert r.nodes[1].hosted[0].applicants[0].claim == called("new hub")
 }

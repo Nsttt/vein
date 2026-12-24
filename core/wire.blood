@@ -21,6 +21,15 @@ pub const VESSEL_REF_LEN: u64 = 19
 pub const FIELD_CARD: u16 = 1
 /// The field of HELLO with a random u64 that is new at each start of a node.
 pub const FIELD_BOOT: u16 = 2
+/// The field of HELLO whose sender reads fields in NET_HELLO. Without it a node gets the short form, or it would drop the
+/// request. What it holds does not matter.
+pub const FIELD_NET_FIELDS: u16 = 3
+/// The fields of NET_HELLO with what the asking machine says about itself, in UTF-8. See [[Claim]].
+pub const FIELD_NAME: u16 = 4
+pub const FIELD_SYSTEM: u16 = 5
+pub const FIELD_VEIN: u16 = 6
+/// Most bytes of the last two. A name has at most `MAX_NAME`.
+pub const MAX_ABOUT: u64 = 32
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -60,6 +69,29 @@ pub struct VesselRef {
     pub timestamp: u64
 }
 
+/// What a machine says about itself when it asks a controller. Anybody can say anything, so this is nothing to go by, and
+/// it may hold any character. An empty text says nothing.
+@derive(Eq)
+pub struct Claim {
+    pub name: str = ""
+    pub system: str = ""
+    /// The version of Vein it runs.
+    pub version: str = ""
+}
+
+/// Takes in what the fields of a NET_HELLO say. A field that is missing changes nothing, and an empty one takes back what
+/// was said. True when something is new.
+pub fn Claim.hear(mut c: Claim, fields: [u8]) -> bool {
+    let before = c.clone()
+    if field_of(fields, FIELD_NAME) is .Some(v) { c.name = said(v, MAX_NAME) }
+    if field_of(fields, FIELD_SYSTEM) is .Some(v) { c.system = said(v, MAX_ABOUT) }
+    if field_of(fields, FIELD_VEIN) is .Some(v) { c.version = said(v, MAX_ABOUT) }
+    c != before
+}
+
+/// A text of a claim. One that is too long or no text counts as empty: the machine may ask all the same.
+priv fn said(v: [u8], most: u64) -> str { if v.len() > most { "" } else { std.bytes.to_str(v) ?? "" } }
+
 /// A decoded inner message. Slices borrow the input. `fields` is well formed: use `field_of`. Cards are not checked here:
 /// use `read_card`. Neither are vessels: use `open_vessel`.
 @derive(Copy)
@@ -76,7 +108,7 @@ pub enum Message {
     Unreachable { addr: Addr }
     Vessels { raw: [u8] }
     Vessel { signed: [u8] }
-    NetHello { net: NetId, have: u64 }
+    NetHello { net: NetId, have: u64, fields: [u8] }
     NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] }
     NetGet { net: NetId, revision: u64, chunk: u16 }
     NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] }
@@ -127,7 +159,7 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             if r.remaining() < MIN_VESSEL_LEN || r.remaining() > MAX_VESSEL_LEN { return .None }
             .Vessel { signed: take_rest(mut r, body) }
         }
-        MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()? }
+        MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()?, fields: take_fields(mut r, body)? }
         MSG_NET_STATUS => .NetStatus {
             net: take_net_id(mut r)?
             status: net_state(r.u8()?)?
@@ -187,7 +219,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -196,6 +228,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     out.push_bytes(card)
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
+    push_field_head(mut out, FIELD_NET_FIELDS, 0)
     close_message(mut out, len)
 }
 
@@ -263,13 +296,33 @@ pub fn put_vessel(mut out: std.bytes.Bytes, signed: [u8]) {
     if signed.len() >= MIN_VESSEL_LEN && signed.len() <= MAX_VESSEL_LEN { put_parts(mut out, MSG_VESSEL, signed, []) }
 }
 
-/// Appends a NET_HELLO.
+/// Appends a NET_HELLO without fields, which every node reads.
 pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {
     if !open_message(mut out, MSG_NET_HELLO, 20) { return }
     out.push_bytes(net.octets())
     out.push_u64_be(have)
     close_message(mut out, 20)
 }
+
+/// Appends a NET_HELLO with what this machine says about itself, for a node whose HELLO has FIELD_NET_FIELDS. Texts that
+/// are too long are cut.
+pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim) {
+    let name = cut(claim.name, MAX_NAME)
+    let system = cut(claim.system, MAX_ABOUT)
+    let version = cut(claim.version, MAX_ABOUT)
+    let len = 20 + 3 * FIELD_HEAD + name.len() + system.len() + version.len()
+    if !open_message(mut out, MSG_NET_HELLO, len) { return }
+    out.push_bytes(net.octets())
+    out.push_u64_be(have)
+    for (kind, text) in [(FIELD_NAME, name), (FIELD_SYSTEM, system), (FIELD_VEIN, version)] {
+        push_field_head(mut out, kind, text.len())
+        out.push_str(text)
+    }
+    close_message(mut out, len)
+}
+
+/// The start of `text` that fits into `most` bytes.
+priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } else { text[0..text.floor_char_boundary(most)] } }
 
 /// Appends a NET_STATUS. `size` and `hash` describe the signed config.
 pub fn put_net_status(

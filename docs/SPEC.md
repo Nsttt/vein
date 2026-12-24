@@ -65,7 +65,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x09 | UNREACHABLE | addr[10] (the heart has no session with it, for WHOIS or RELAY) |
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
-| 0x10 | NET_HELLO | netid[12], have_revision u64be |
+| 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
@@ -85,6 +85,10 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 |---|---|---|---|
 | 1 | CARD | card[128]: x[32], ed[32], signature[64] | HELLO, WHOIS_OK |
 | 2 | BOOT | u64be, random and new at each start of the node | HELLO |
+| 3 | NET_FIELDS | nothing yet: the sender reads fields in NET_HELLO | HELLO |
+| 4 | NAME | what the machine calls itself, UTF-8, at most 63 bytes | NET_HELLO |
+| 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
+| 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -97,6 +101,10 @@ the two is too old.
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/vectors_tests.blood` the exact bytes of
 today's, so that nobody changes them by accident.
+
+NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
+last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon
+as it comes. A new field in NET_HELLO needs none of this: every reader of NET_FIELDS skips what it does not know.
 
 Of a HELLO with a version below 2 only that byte counts. No release had one.
 
@@ -342,6 +350,21 @@ again like everybody else.
 The controller notes when a member last sent NET_HELLO or NET_GET, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason.
 
+### What a machine says about itself
+
+NAME, SYSTEM and VEIN in a NET_HELLO are a **claim**: whoever knows a network ID can send any. A field that is missing changes
+nothing, an empty one takes back what was said, and one that is too long or not UTF-8 counts as empty. A machine whose user wants
+nothing said sends all three empty.
+
+- The claim is kept beside the name that the operator gave (`Applicant.claim` and `Applicant.name`), and never becomes that by itself.
+  It is not in the signed config, so members do not see it.
+- A claim that changes causes no write and no revision. It only raises `changes`, so that whoever looks at the list gets it anew. It
+  goes to the disk with the next change that is worth a write, like the time when a member was last seen.
+- It is kept only for who is on the list, which holds 2048, and it does not count as something the operator did: who only has a claim
+  still makes room for a newcomer.
+- `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
+  `claimed` of `node/text.blood`.
+
 A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
 forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
 counts on is never given out by itself, or the next stranger would become the router. The search for a free one walks the
@@ -544,7 +567,7 @@ module, with tests beside it in `*_tests.blood`.
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
         Vessels { raw: [u8] }, Vessel { signed: [u8] },
-        NetHello { net: NetId, have: u64 },
+        NetHello { net: NetId, have: u64, fields: [u8] },
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
@@ -559,6 +582,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
+    put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)

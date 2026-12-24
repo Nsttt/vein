@@ -321,7 +321,7 @@ test "a controller remembers when and where it last heard a member ask" {
     let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
     let route = Route.Relay { heart: slot_for(l.w, LAB_CONTROLLER, LAB_HEART), addr: address_of(l.w, LAB_A) }
     let now = l.w.clock()
-    on_net_hello(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, route, l.net, revision, now, mut out)
+    on_net_hello(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, route, l.net, revision, "", now, mut out)
     assert seat_at(l, LAB_A).seen_at is .None
 }
 

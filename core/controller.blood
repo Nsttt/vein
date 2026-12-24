@@ -19,6 +19,8 @@ pub struct Applicant {
     /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
     pub last_seen: u64 = 0
     pub seen_at: Option<Endpoint> = .None
+    /// What it says about itself. `name` above is what the operator calls it, and nobody else changes that.
+    pub claim: Claim = Claim {}
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -426,6 +428,13 @@ pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: 
     let .Some(i) = seat_of(h, who) else { return }
     h.applicants[i].last_seen = wall / MILLI
     h.applicants[i].seen_at = at
+}
+
+/// Takes in what the fields of a request of `who` say about it. Nothing is kept for somebody who is not on the list, which
+/// has a ceiling. True when something is new, which is not worth a write: a stranger could go on with that for ever.
+pub fn Hosted.note_claim(mut h: Hosted, who: Public, fields: [u8]) -> bool {
+    let .Some(i) = seat_of(h, who) else { return false }
+    h.applicants[i].claim.hear(fields)
 }
 
 /// Whether `who` may read this network's config.

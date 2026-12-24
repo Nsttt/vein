@@ -339,6 +339,8 @@ priv struct Peer {
     helloed: bool = false
     /// Anything but `Ok` and we take nothing from it but a new HELLO.
     fit: Fit = .Ok
+    /// Its last HELLO says that it reads fields in NET_HELLO.
+    net_fields: bool = false
     hello_sent: u64 = 0
     waiting: Vec<std.bytes.Bytes>
     waiting_since: u64 = 0
@@ -419,6 +421,8 @@ pub struct Node {
     priv card: [u8; 128]
     /// Random, and new at each start. Two of them in use at once for one identity are two machines.
     priv boot: u64
+    /// What we say about this machine to the controllers of our networks.
+    priv claim: Claim = Claim {}
     priv addr: Addr
     /// Serve as a heart whatever the vessels say.
     priv always_heart: bool
@@ -1190,6 +1194,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             }
             // Only now, when nothing is wrong with the rest of it.
             n.peers[at].fit = fit
+            if fit == .Ok { note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_)) }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
             if n.slots[slot.to_u64()].session[0].initiator {
@@ -1292,7 +1297,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         }
         .Vessels { raw } => on_vessels(mut n, i, route, raw, now, mut out)
         .Vessel { signed } => on_vessel(mut n, i, signed, now, mut out)
-        .NetHello { net, have } => on_net_hello(mut n, i, route, net, have, now, mut out)
+        .NetHello { net, have, fields } => on_net_hello(mut n, i, route, net, have, fields, now, mut out)
         .NetStatus { net, status, revision, size, hash } => {
             on_net_status(mut n, i, net, status, revision, size, hash, now, mut out)
         }
@@ -1798,7 +1803,29 @@ priv fn ask_in(mut n: Node, h: u64, who: Public, now: Now, mut out: Outbox) -> N
 /// Where a packet came from, unless a heart passed it on.
 priv fn place_of(route: Route) -> Option<Endpoint> { if route is .Direct(e) { .Some(e) } else { .None } }
 
-priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, now: Now, mut out: Outbox) {
+/// Notes whether peer `i` reads fields in NET_HELLO. A controller that turns out to do so is asked again at once: the first
+/// question left before its HELLO came, and so without them.
+priv fn note_net_fields(mut n: Node, i: u32, reads: bool) {
+    let news = reads && !n.peers[i.to_u64()].net_fields
+    n.peers[i.to_u64()].net_fields = reads
+    let .Some(a) = n.peers[i.to_u64()].addr else { return }
+    if news { for k in 0..n.networks.len() { if n.networks[k].id.controller == a { n.networks[k].asked = 0 } } }
+}
+
+/// Sets what the controllers of our networks hear about this machine, and has them hear it soon.
+pub fn Node.set_claim(mut n: Node, move claim: Claim) {
+    if n.claim == claim { return }
+    n.claim = move claim
+    for k in 0..n.networks.len() { if n.networks[k].id.controller != n.addr { n.networks[k].asked = 0 } }
+    for h in 0..n.hosted.len() { claim_own(mut n, h) }
+}
+
+/// Writes down on hosted network `h` what we say about ourselves, if we are on it.
+priv fn claim_own(mut n: Node, h: u64) {
+    if seat_of(n.hosted[h], n.identity.public) is .Some(i) { n.hosted[h].applicants[i].claim = n.claim.clone() }
+}
+
+priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, fields: [u8], now: Now, mut out: Outbox) {
     // Not under a name some config made up: the true one could then never apply.
     if !n.peers[i.to_u64()].vouched { return }
     let .Some(who) = n.peers[i.to_u64()].public else { return }
@@ -1812,6 +1839,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, n
     let revision = n.hosted[h].revision
     let state = ask_in(mut n, h, who, now, mut out)
     n.hosted[h].note_seen(who, place_of(route), now.wall)
+    // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
+    if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }
     n.peers[i.to_u64()].member = state is .Ok
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
     put_status(mut n, h, state)
@@ -1892,6 +1921,7 @@ priv fn tick_own(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     n.networks[k].asked = now.mono
     let revision = n.hosted[h].revision
     let state = ask_in(mut n, h, me, now, mut out)
+    claim_own(mut n, h)
     n.networks[k].state = state
     if n.hosted[h].revision != revision { n.announce(h, now, mut out) }
         else if state is .Ok { install_own(mut n, h, now, mut out) } else { take_down(mut n, k, state, now, mut out) }
@@ -2505,7 +2535,7 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     n.networks[k].asked = now.mono
     let have = if n.networks[k].config.is_empty() { 0 } else { n.networks[k].config[0].revision }
     n.message.clear()
-    put_net_hello(mut n.message, id, have)
+    if n.peers[c.to_u64()].net_fields { put_net_hello_with(mut n.message, id, have, n.claim) } else { put_net_hello(mut n.message, id, have) }
     send_message(mut n, c, .None, now, mut out)
 }
 

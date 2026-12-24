@@ -5,7 +5,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
     [
         unhex(VEC_HELLO), unhex(VEC_PROBE), unhex(VEC_PROBE_ACK), unhex(VEC_WHOIS), unhex(VEC_WHOIS_OK),
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
-        unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_FRAME),
+        unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_FRAME),
     ]
 }
 
@@ -36,7 +36,13 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
             put_endpoints(mut out, list)
         }
         .Unreachable { addr } => put_unreachable(mut out, addr)
-        .NetHello { net, have } => put_net_hello(mut out, net, have)
+        .NetHello { net, have, fields } => {
+            let body = std.bytes.Bytes.new()
+            body.push_bytes(net.octets())
+            body.push_u64_be(have)
+            body.push_bytes(fields)
+            out.push_bytes(framed(0x10, body))
+        }
         .NetStatus { net, status, revision, size, hash } => put_net_status(mut out, net, status, revision, size, hash)
         .NetGet { net, revision, chunk } => put_net_get(mut out, net, revision, chunk)
         .NetChunk { net, revision, chunk, bytes } => put_net_chunk(mut out, net, revision, chunk, bytes)
@@ -78,6 +84,7 @@ test "writers match the vectors" {
     put_endpoints(mut out, [v4, v6])
     put_unreachable(mut out, to)
     put_net_hello(mut out, net, 9)
+    put_net_hello_with(mut out, net, 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" })
     put_net_status(mut out, net, .Pending, 9, config.len().to_u32(), config_hash(config))
     put_net_get(mut out, net, 9, 2)
     put_net_chunk(mut out, net, 9, 2, b"chunk")
@@ -98,9 +105,13 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
     assert read_message(v[5]) is .Some(.Relay { dst, packet }) && dst == peer && std.bytes.eq(packet, b"packet")
     assert read_message(v[7]) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 2 && endpoint_at(raw, 1) is .Some(e) && e.port == 443
-    assert read_message(v[10]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 571 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
-    assert read_message(v[12]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
-    assert read_message(v[13]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
+    assert read_message(v[9]) is .Some(.NetHello { net: n, have, fields }) && n == net && have == 9 && fields.is_empty()
+    let c = Claim {}
+    assert read_message(v[10]) is .Some(.NetHello { have, fields, .. }) && have == 9 && c.hear(fields) && !c.hear(fields)
+    assert c == Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }
+    assert read_message(v[11]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 571 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
+    assert read_message(v[13]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
+    assert read_message(v[14]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
 }
 
 test "every message round-trips" {
@@ -160,8 +171,12 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             read_message(out) is .Some(.Unreachable { addr: a }) && a == addr
         }
         9 => {
-            put_net_hello(mut out, net, n)
-            read_message(out) is .Some(.NetHello { net: w, have }) && w == net && have == n
+            let claim = Claim { name: std.enc.hex_str(data), system: "Linux", version: "" }
+            let plain = t.bool()
+            if plain { put_net_hello(mut out, net, n) } else { put_net_hello_with(mut out, net, n, claim) }
+            let heard = Claim {}
+            read_message(out) is .Some(.NetHello { net: w, have, fields }) && w == net && have == n && heard.hear(fields) == !plain
+                && (plain || (heard.system == "Linux" && claim.name.starts_with(heard.name) && heard.name.len() == std.num.min(claim.name.len(), 63)))
         }
         10 => {
             let state = [NetState.Ok, NetState.Pending, NetState.Denied, NetState.Unknown][t.pick(4)]
@@ -403,4 +418,52 @@ test "fields have one way to be written" {
     assert read_message(framed(0x01, [2, 2, 0, 0, 9, 0])).is_none()
     // `field_of` does not trap on what nobody has checked.
     assert field_of([0, 9, 0xff, 0xff, 1], 9) is .None && field_of([0, 9], 9) is .None && field_of([], 9) is .None
+}
+
+/// A NET_HELLO with these fields.
+priv fn asking(fields: [(u16, [u8])]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(vector_net().octets())
+    b.push_u64_be(9)
+    for f in fields {
+        b.push_u16_be(f.0)
+        b.push_u16_be(f.1.len().to_u16())
+        b.push_bytes(f.1)
+    }
+    framed(0x10, b)
+}
+
+/// What `c` holds after it has heard `plain`.
+priv fn after(c: Claim, plain: [u8]) -> Claim {
+    let next = c.clone()
+    if read_message(plain) is .Some(.NetHello { fields, .. }) { let _ = next.hear(fields) }
+    next
+}
+
+test "a request to join from the future is read, and what is new in it is skipped" {
+    let c = after(Claim {}, asking([(4, b"anna"), (7, b"new"), (0xffff, b"")]))
+    assert c == Claim { name: "anna" }
+    // Fields are written in one way here too.
+    assert read_message(asking([(5, b"a"), (4, b"b")])).is_none() && read_message(asking([(4, b"a"), (4, b"b")])).is_none() && read_message(asking([(0, b"a")])).is_none()
+}
+
+test "a claim keeps what a request says nothing about, and forgets what it takes back" {
+    let c = after(Claim {}, asking([(4, b"anna"), (5, b"macOS"), (6, b"0.1.0")]))
+    assert after(c, asking([])) == c && after(c, asking([(4, b"ben")])) == Claim { name: "ben", ..c.clone() }
+    assert after(c, asking([(4, b""), (5, b""), (6, b"")])) == Claim {}
+}
+
+test "a claim that is too long or no text is none, and does not spoil the request" {
+    let long: Vec<u8> = Vec.filled(65_000, 'a')
+    let had = Claim { name: "n", system: "s", version: "v" }
+    assert after(had, asking([(4, long[..63]), (5, long[..32]), (6, long[..32])])).name.len() == 63
+    assert after(had, asking([(4, long[..64]), (5, long[..33]), (6, long[..33])])) == Claim {}
+    assert after(had, asking([(4, long)])).name == "" && after(had, asking([(4, [0xffu8, 0xfe])])).name == ""
+}
+
+test "a name that is too long to send is cut between two characters" {
+    let out = std.bytes.Bytes.new()
+    put_net_hello_with(mut out, vector_net(), 9, Claim { name: std.text.join(Vec.filled(40, "é"), ""), system: std.text.join(Vec.filled(40, "x"), ""), version: "" })
+    let c = after(Claim {}, out)
+    assert c.name == std.text.join(Vec.filled(31, "é"), "") && c.system.len() == 32 && c.version == ""
 }
