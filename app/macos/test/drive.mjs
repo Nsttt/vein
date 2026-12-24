@@ -306,6 +306,24 @@ exit 1
     await a.quit();
   });
 
+  await check("a member that is reached through a heart is there with the reason, and gone when it is direct", async () => {
+    how("end");
+    const help = "Both routers change ports: every place sees another one, so neither side knows where to send. It would help to forward a port.";
+    say({ ...on([network("home")]), slow: [{ name: "nas", line: "nas\u202E is reached through a heart", help, later: 1 }, { line: "x".repeat(300) }] });
+    const a = open({ VEIN: fake, VEIN_PATIENCE: "3" }, "--at-login");
+    let l = await a.shows("the member", l => item(l, "nas  is reached through a heart"));
+    assert.deepEqual(titles(item(l, "nas  is reached through a heart")).join(" "), help);
+    assert(!l.menu.find(i => i.title.startsWith("xxx")).items, "without a reason there is nothing to open");
+    // Slower is not broken.
+    assert.equal(l.icon, "connected");
+    assert.deepEqual(titles(l).slice(0, 6).map(t => t.slice(0, 20)), ["Connected", "-", "home", "-", "nas  is reached thro", "x".repeat(20)]);
+    await a.shootMenu("menu-slow");
+    say(on([network("home")]));
+    l = await a.shows("no member", l => !titles(l).some(t => t.includes("through a heart")), 8000);
+    assert(item(l, "home"));
+    await a.quit();
+  });
+
   await check("a `vein watch` that ends or hangs is started again", async () => {
     writeFileSync(at("watches"), "");
     how("end");

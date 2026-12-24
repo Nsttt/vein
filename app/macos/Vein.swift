@@ -6,7 +6,19 @@ import Foundation
 struct Status: Decodable {
     var state = "", line = "", help = "", address = ""
     var problems: [String] = []
+    var slow: [Slow] = []
     var networks: [Network] = []
+
+    /// A member that is reached through a heart, and why.
+    struct Slow: Decodable {
+        var line = "", help = ""
+
+        nonisolated init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            line = try c.text("line")
+            help = try c.text("help")
+        }
+    }
 
     struct Network: Decodable {
         var id = "", name = "", state = "", line = "", help = ""
@@ -35,6 +47,7 @@ struct Status: Decodable {
         help = try c.text("help")
         address = try c.text("address")
         problems = try c.decodeIfPresent([String].self, forKey: "problems") ?? []
+        slow = try c.decodeIfPresent([Slow].self, forKey: "slow") ?? []
         networks = try c.decodeIfPresent([Network].self, forKey: "networks") ?? []
     }
 

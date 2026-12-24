@@ -40,6 +40,14 @@ class Network:
 
 
 @dataclass(frozen=True)
+class Slow:
+    """A member that is reached through a heart, and why."""
+
+    line: str
+    help: str
+
+
+@dataclass(frozen=True)
 class State:
     """One line of `vein watch`."""
 
@@ -48,6 +56,7 @@ class State:
     help: str = ""
     address: str = ""
     problems: tuple = ()
+    slow: tuple = ()
     networks: tuple = ()
 
     @property
@@ -77,7 +86,7 @@ def read_state(line):
         ]
         return State(
             state=said["state"], line=clean(said.get("line")), help=clean(said.get("help")), address=clean(said.get("address")),
-            problems=tuple(texts(said.get("problems"))), networks=tuple(networks),
+            problems=tuple(texts(said.get("problems"))), slow=tuple(Slow(clean(s.get("line"), 80), clean(s.get("help"))) for s in said.get("slow", [])), networks=tuple(networks),
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
