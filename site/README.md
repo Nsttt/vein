@@ -21,6 +21,8 @@ which page. The menu follows from that list. Change the text there and not here.
 `container` is a `compose.yaml` that names an image in a registry, so that Docker fetches it. The one in `packaging/container` names an
 image that was built on the same machine, so push the image first and put its name there.
 
+**What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
+
 **The engine** is the module in `web/index.html`, which `web/build.sh` makes. `scripts/sources.mjs` takes it out of there.
 
 **The tree** on the home page: `src/scripts/grow.ts` grows it around the words, `resin.ts` draws it, and `hero.ts` lets the engine's packets

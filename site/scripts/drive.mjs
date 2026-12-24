@@ -1,7 +1,8 @@
 // Uses the built site as a visitor does: BASE=http://localhost:4321 node scripts/drive.mjs   Needs Chrome. The checks run side by side.
+// AT=ADDRESS says where the host of BASE is, for a site that is so new that its name is not known here yet.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-const base = process.env.BASE ?? "http://localhost:4321", browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu"] });
+const base = process.env.BASE ?? "http://localhost:4321", browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", ...(process.env.AT ? [`--host-resolver-rules=MAP ${new URL(base).host} ${process.env.AT}`] : [])] });
 const said = p => p.textContent("[data-said]");
 const checks = {
   "the heart stops, direct pairs go on, the laptop on its hotspot does not": async p => {
