@@ -6,10 +6,12 @@ const base = process.env.BASE ?? "http://localhost:4321", browser = await chromi
 const said = p => p.textContent("[data-said]");
 const checks = {
   "the heart stops, direct pairs go on, the laptop on its hotspot does not": async p => {
-    await p.goto(base); await p.waitForFunction(() => /connected directly now/.test(document.querySelector("[data-said]").textContent));
-    await p.click("[data-power]"); assert.match(await said(p), /keep talking/);
-    await p.waitForFunction(() => /cannot reach/.test(document.querySelector("[data-said]").textContent));
-    await p.click("[data-power]"); assert.equal(await said(p), ""); await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent));
+    // The line changes all the time, so this keeps everything it said.
+    await p.addInitScript(() => addEventListener("DOMContentLoaded", () => { window.all_ = []; const el = document.querySelector("[data-said]"); if (el) new MutationObserver(() => window.all_.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); }));
+    const heard = (what, from = 0) => p.waitForFunction(([w, n]) => window.all_.slice(n).some(t => new RegExp(w).test(t)), [what, from]), now = () => p.evaluate(() => window.all_.length);
+    await p.goto(base); await heard("connected directly now");
+    let n = await now(); await p.click("[data-power]"); await heard("keep talking", n); await heard("reached .* directly", n); await heard("cannot reach", n);
+    n = await now(); await p.click("[data-power]"); await heard("Laptop reached Home PC|Home PC reached Laptop", n);
   },
   "a screen reader hears what was asked, and not each packet": async p => {
     await p.goto(base); await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent)); assert.equal(await p.textContent("[data-heard]"), "");
