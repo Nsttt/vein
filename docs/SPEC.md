@@ -108,7 +108,7 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 A path to a peer is direct (a UDP endpoint) or relayed (through a heart). Hearts come from vessels (below), or are
 set by hand by public key and endpoint. A node keeps a session with each heart and sends it a PROBE every 20 s,
 which keeps the NAT mapping open, or every 5 s while the heart relays for it. The PROBE_ACK tells the node its
-public endpoint. A heart that leaves probes unanswered for 4 s is passed over for any other that answers. A heart
+public endpoint there. A heart that leaves probes unanswered for 4 s is passed over for any other that answers. A heart
 says UNREACHABLE for a client it has not heard from for 45 s.
 
 A heart may have several endpoints. A handshake goes to the one in use, then to each of the others, a second apart, and
@@ -120,6 +120,21 @@ the same one, is not among them, so two members on that LAN find each other ther
 daemon has said anything, the range of every network counts. When a range comes into use, each path and candidate inside it goes at
 once, and no packet goes there, not even an answer. The candidates are kept aside, and are tried when the range goes out of use.
 
+A peer may have only IPv4 or only IPv6. So a node that has endpoints of both kinds for a heart keeps one of each kind of its own:
+
+- It sends a PROBE to one of the other kind than the endpoint in use, every 20 s, and right after it one to the endpoint in
+  use. A heart with one kind gets nothing more than before.
+- The answer counts only for its own kind: not for whether the heart answers at the endpoint in use, nor for its round trip.
+- After 5 such probes without an answer, a second apart, the node stops offering its address of that kind, and goes on asking
+  every 20 s. Another try goes to the next endpoint of that kind, if there is one.
+- When an address changes or is first learned, peers hear of it at once, except those with a direct path over the other kind.
+- For a heart, a client stays where it was if a PROBE comes from an endpoint of the other kind. It moves with anything else, or
+  after 45 s of silence from the old one. A heart that does not know this rule follows the PROBE, which is why the one to the
+  endpoint in use comes last.
+- A heart that is set by a DNS name with both is known at one of each.
+
+Nothing of this is on the wire: PROBE and ENDPOINTS are what they were.
+
 A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
 answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
 the nearest heart, the retries go through the others.
@@ -127,7 +142,7 @@ the nearest heart, the retries go through the others.
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
-hearts, and its local addresses). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
+hearts, and its local addresses, with IPv6 and IPv4 in turn, so that neither takes all 16 places). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
 limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts to PROBE every candidate for real.
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint

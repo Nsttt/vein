@@ -1,0 +1,172 @@
+/// Hearts and members with IPv4, IPv6 or both.
+namespace vein.sim
+
+/// What a member has, and which place of the heart comes first for it.
+@derive(Copy, Eq, Show)
+enum Kit { SixFirst, FourFirst, OnlySix, OnlyFour }
+
+/// A heart with both, and members behind routers that translate IPv4 and pass IPv6 on.
+fn dual(seed: u64, members: [Kit]) -> Lab {
+    let routers: Vec<Nat> = Vec.filled(members.len(), Nat.PortRestricted)
+    let l = lab(seed, routers)
+    let six = l.w.add_six(HEART)
+    let four = l.w.hosts[HEART.to_u64()].endpoint
+    let key = l.w.hosts[HEART.to_u64()].node.identity.public
+    for k in 0..members.len() {
+        let m = l.members[k].to_u64()
+        if members[k] != .OnlyFour { let _ = l.w.add_six(l.members[k]) }
+        if members[k] == .OnlySix { l.w.hosts[m].v4_works = false }
+        // `lab` has told it the IPv4 place, and a node stays where it is while that is still on the list.
+        if members[k] == .SixFirst { l.w.hosts[m].node.place_heart(key, [six]) }
+        l.w.hosts[m].node.place_heart(key, [four, six])
+    }
+    l.w.run(5 * vein.SECOND)
+    l
+}
+
+fn slot_at(l: Lab, host: u32, other: u32) -> u64 {
+    (l.w.hosts[host.to_u64()].node.by_addr.get_cloned(l.w.hosts[other.to_u64()].node.address()) ?? 9999u32).to_u64()
+}
+
+fn slot_of_heart(l: Lab, m: u64) -> u64 { slot_at(l, l.members[m], HEART) }
+
+/// What member `m` knows about its heart.
+fn home_of(l: Lab, m: u64) -> Option<vein.Endpoint> { l.w.hosts[l.members[m].to_u64()].node.peers[slot_of_heart(l, m)].home }
+fn seen_of(l: Lab, m: u64, family: u64) -> Option<vein.Endpoint> { l.w.hosts[l.members[m].to_u64()].node.peers[slot_of_heart(l, m)].seen[family] }
+
+fn direct_between(l: Lab, a: u64, b: u64) -> Option<vein.Endpoint> {
+    if !path_is_direct(l, a, b) { return .None }
+    l.w.hosts[l.members[a].to_u64()].node.peers[slot_at(l, l.members[a], l.members[b])].direct
+}
+
+/// Members 0 and 1 talk for `span`. Returns the longest silence.
+fn talk_for(mut l: Lab, a: u64, b: u64, seconds: u64) -> u64 { longest_gap(mut l, a, b, true, seconds * vein.SECOND) }
+
+test "whichever way it talks to its heart, a member with both is direct with one that has only the other" {
+    for seed in 1..9u64 {
+        let l = dual(seed, [.SixFirst, .OnlyFour, .FourFirst, .OnlySix])
+        assert home_of(l, 0) is .Some(a) && !a.is_v4()
+        assert home_of(l, 2) is .Some(b) && b.is_v4()
+        for (a, b, four) in [(0u64, 1u64, true), (2, 3, false), (2, 1, true), (0, 3, false)] {
+            assert talk_for(mut l, a, b, 3) <= vein.SECOND
+            assert direct_between(l, a, b) is .Some(e) && e.is_v4() == four
+            assert direct_between(l, b, a) is .Some(f) && f.is_v4() == four
+        }
+        let _ = talk_for(mut l, 0, 2, 3)
+        assert path_is_direct(l, 0, 2) && path_is_direct(l, 2, 0)
+        // Nothing but the heart joins these.
+        assert talk_for(mut l, 1, 3, 3) <= vein.SECOND && !path_is_direct(l, 1, 3)
+    }
+}
+
+/// What all four hosts send in ten idle minutes and in two busy ones.
+fn cost(mut l: Lab) -> (u64, u64) {
+    l.w.run(60 * vein.SECOND)
+    let start = sent_by_all(l)
+    l.w.run(600 * vein.SECOND)
+    let idle = sent_by_all(l) - start
+    let _ = talk_for(mut l, 0, 1, 120)
+    (idle, sent_by_all(l) - start - idle)
+}
+
+test "a heart with one address costs what it did, and one with both less than four packets a minute each way" {
+    let plain = varied(1, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+    let before = cost(mut plain)
+    // The members have IPv6, and nobody told them of a place of the heart there.
+    let one = varied(1, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+    for h in 0..one.w.hosts.len() { let _ = one.w.add_six(h.to_u32()) }
+    assert cost(mut one) == before
+    // It was 432 to 450 before nodes asked for a second address. Two more of them asking twice would add 120.
+    assert before.0 <= 470
+    let l = dual(1, [.FourFirst, .FourFirst])
+    let both = cost(mut l)
+    let extra = both.0 - before.0
+    // Two members, a question and an answer every 20 s, and the usual probe once more after each renewal of the session.
+    assert extra >= 116 && extra < 160
+}
+
+test "IPv4 stops, and everything over IPv6 goes on" {
+    for seed in 1..6u64 {
+        let l = dual(seed, [.SixFirst, .OnlySix, .OnlyFour])
+        let _ = talk_for(mut l, 0, 1, 3)
+        let _ = talk_for(mut l, 0, 2, 3)
+        assert path_is_direct(l, 0, 1) && path_is_direct(l, 0, 2)
+        let home = home_of(l, 0)
+        let m = l.members[0].to_u64()
+        let tries = l.w.hosts[m].node.peers[slot_of_heart(l, 0)].pending_sent
+        l.w.hosts[m].v4_works = false
+        assert talk_for(mut l, 0, 1, 40) <= 200 * vein.MILLI && path_is_direct(l, 0, 1)
+        // No new handshake with the heart, no doubt about it, and nobody is sent to the address that is gone.
+        assert home_of(l, 0) == home && l.w.hosts[m].node.peers[slot_of_heart(l, 0)].pending_sent == tries
+        assert seen_of(l, 0, 0) is .Some(_) && seen_of(l, 0, 1) is .None
+        assert !vein.our_places(l.w.hosts[m].node).any({ e => e.is_v4() && e != l.w.hosts[m].endpoint })
+        // The heart passes on what IPv4 carried. After a minute the next offer is another minute away.
+        let _ = talk_for(mut l, 0, 2, 57)
+        assert talk_for(mut l, 0, 2, 3) <= 200 * vein.MILLI && !path_is_direct(l, 0, 2)
+        l.w.hosts[m].v4_works = true
+        for _k in 0..21u64 { if seen_of(l, 0, 1) is .None { let _ = talk_for(mut l, 0, 2, 1) } }
+        assert seen_of(l, 0, 1) is .Some(_)
+        // The peer hears of it at once, and not when the next offer is due.
+        let _ = talk_for(mut l, 0, 2, 2)
+        assert path_is_direct(l, 0, 2)
+    }
+}
+
+test "the family it talks to the heart with stops, and the other one takes over" {
+    for seed in 1..6u64 {
+        let l = dual(seed, [.SixFirst, .OnlyFour, .OnlySix])
+        let _ = talk_for(mut l, 0, 1, 3)
+        assert path_is_direct(l, 0, 1)
+        l.w.hosts[l.members[0].to_u64()].v6_works = false
+        assert talk_for(mut l, 0, 1, 40) <= 200 * vein.MILLI && path_is_direct(l, 0, 1)
+        assert home_of(l, 0) is .Some(e) && e.is_v4()
+        assert seen_of(l, 0, 0) is .None && seen_of(l, 0, 1) is .Some(_)
+        let _ = talk_for(mut l, 0, 2, 5)
+        assert talk_for(mut l, 0, 2, 3) <= 200 * vein.MILLI
+    }
+}
+
+test "another IPv6 address is no other IPv4 address" {
+    let l = dual(3, [.FourFirst, .OnlyFour, .OnlySix])
+    let _ = talk_for(mut l, 0, 1, 3)
+    let _ = talk_for(mut l, 0, 2, 3)
+    let m = l.members[0]
+    let four = seen_of(l, 0, 1)
+    let offered = l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent
+    let told = l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[2])].endpoints_sent
+    let later = six_at(200)
+    l.w.hosts[m.to_u64()].six = .Some(later)
+    for _k in 0..30u64 {
+        assert talk_for(mut l, 0, 1, 1) <= 200 * vein.MILLI && path_is_direct(l, 0, 1)
+        say(mut l, 0, 2)
+    }
+    assert seen_of(l, 0, 0) == .Some(later) && seen_of(l, 0, 1) == four
+    // Only the one that is reached over IPv6 has to hear of it.
+    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent == offered
+    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[2])].endpoints_sent > told
+}
+
+test "a heart answers where a member talks to it, and not where it only asks" {
+    let l = dual(4, [.SixFirst, .FourFirst])
+    // The two questions overtake each other.
+    l.w.jitter = 30 * vein.MILLI
+    for _k in 0..700u64 {
+        l.w.run(100 * vein.MILLI)
+        for m in 0..2u64 {
+            let at = l.w.hosts[HEART.to_u64()].node.peers[slot_at(l, HEART, l.members[m])].direct
+            assert at is .Some(e) && e.is_v4() == (m == 1)
+        }
+    }
+}
+
+test "neither family takes all the places in an offer" {
+    let l = dual(5, [.SixFirst])
+    let m = l.members[0].to_u64()
+    let many = [vein.Endpoint.v4(10, 0, 0, k, 9) for k in 1..30u8]
+    l.w.hosts[m].node.set_local(many)
+    let list = vein.our_places(l.w.hosts[m].node)
+    assert list.len() == 16 && list[0] == (seen_of(l, 0, 0) ?? list[1]) && list[1] == (seen_of(l, 0, 1) ?? list[0])
+    l.w.hosts[m].node.set_local([six_at(k) for k in 100..130u8])
+    let turned = vein.our_places(l.w.hosts[m].node)
+    assert turned.len() == 16 && turned[0] == list[0] && turned[1] == list[1]
+}

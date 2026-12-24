@@ -53,6 +53,11 @@ priv struct Gateway {
 pub struct Host {
     pub node: vein.Node
     pub endpoint: vein.Endpoint
+    /// Its IPv6 address, which every other host with one can reach. See [[World.add_six]].
+    pub six: Option<vein.Endpoint>
+    /// Its network carries IPv4, and IPv6.
+    pub v4_works: bool
+    pub v6_works: bool
     /// Index of its gateway. Hosts behind the same one share a LAN.
     pub gateway: Option<u32>
     pub online: bool
@@ -237,9 +242,22 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay:
     let identity = vein.Identity.from_secret(mut secret)
     let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_heart, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, six: .None, v4_works: true, v6_works: true, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
+
+/// Gives `host` an IPv6 address as well, on no gateway.
+pub fn World.add_six(mut w: World, host: u32) -> vein.Endpoint {
+    let e = six_at((host + 1).to_u8())
+    w.hosts[host.to_u64()].six = .Some(e)
+    e
+}
+
+/// 2001:db8::`last`.
+pub fn six_at(last: u8) -> vein.Endpoint { vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, last], port: PORT } }
+
+/// Whether `host` can send to `to` and hear from there.
+priv fn carries(h: Host, to: vein.Endpoint) -> bool { if to.is_v4() { h.v4_works } else { h.v6_works && h.six is .Some(_) } }
 
 /// Tells `host` about heart `r`.
 pub fn World.introduce(mut w: World, host: u32, r: u32) {
@@ -422,11 +440,11 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
     if w.log_wire { w.wire.push(bytes.to_vec()) }
     if to.is_stream() { transmit_in_pipe(mut w, host, to, bytes); return }
     if w.hosts[i].inside.any({ c => c.contains(to.ip) }) { w.looped += 1; return }
-    if !w.hosts[i].udp { w.lost += 1; return }
-    let from = w.hosts[i].endpoint
+    if !w.hosts[i].udp || !carries(w.hosts[i], to) { w.lost += 1; return }
+    let from = if to.is_v4() { w.hosts[i].endpoint } else { w.hosts[i].six ?? to }
     let lan: Option<u32> = .None
     let delay = w.hosts[i].delay
-    if w.hosts[i].gateway is .Some(g) {
+    if to.is_v4() && w.hosts[i].gateway is .Some(g) {
         let private = to.ip[12] == 192 && to.ip[13] == 168
         if private {
             // Only neighbours on the same LAN can be reached at a private address.
@@ -576,7 +594,7 @@ priv fn claim_port(mut w: World, from: vein.Endpoint, to: vein.Endpoint) {
 
 priv fn host_at(w: World, e: vein.Endpoint, gateway: Option<u32>) -> Option<u32> {
     for i in 0..w.hosts.len() {
-        if w.hosts[i].endpoint == e && w.hosts[i].gateway == gateway { return .Some(i.to_u32()) }
+        if (w.hosts[i].endpoint == e && w.hosts[i].gateway == gateway) || w.hosts[i].six == .Some(e) { return .Some(i.to_u32()) }
     }
     .None
 }
@@ -661,7 +679,7 @@ priv fn land(mut w: World) {
         if target is .None { claim_port(mut w, f.from, f.to) }
         let .Some(host) = target else { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
-        if !w.hosts[host.to_u64()].udp { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
+        if !w.hosts[host.to_u64()].udp || !carries(w.hosts[host.to_u64()], f.to) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
             let loss = w.cuts[k].loss
             if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
