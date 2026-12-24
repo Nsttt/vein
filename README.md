@@ -100,10 +100,30 @@ Copy `artery.json` to a safe place and delete it on the server: it holds the key
 else until you allow it, in the menu of the app or with `vein set NETWORK allowDefault=1`, `allowGlobal=1` or `allowDNS=1`. It never gets your own LAN, your
 router or your name servers.
 
-**Reach a whole LAN** through one member: `vein net route NETWORK add 192.168.7.0/24 via IP`. That member has to forward
-packets. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`.
+**Reach a whole LAN** through one member: `vein net route NETWORK add 192.168.7.0/24 via IP`, with the address that this member has in
+the network. It takes three things on that side, and Vein does none of them for you:
 
-**Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it.
+1. The system of that member has to forward packets, for IPv4 and IPv6 each. Where it does not, `vein status` on that machine says so,
+   and so do its app and its page:
+
+   | | IPv4 | IPv6 | To keep it |
+   |---|---|---|---|
+   | Linux | `sudo sysctl -w net.ipv4.ip_forward=1` | `sudo sysctl -w net.ipv6.conf.all.forwarding=1` | Put `net.ipv4.ip_forward=1` and the like in `/etc/sysctl.d/99-forward.conf` |
+   | macOS | `sudo sysctl -w net.inet.ip.forwarding=1` | `sudo sysctl -w net.inet6.ip6.forwarding=1` | Put `net.inet.ip.forwarding=1` and the like in `/etc/sysctl.conf` |
+   | Windows, in PowerShell as administrator | `Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled` | `Set-NetIPInterface -AddressFamily IPv6 -Forwarding Enabled` | Windows keeps it |
+
+   A Linux machine that forwards IPv6 no longer listens to its own router, unless you also set `net.ipv6.conf.eth0.accept_ra=2` for the
+   interface that leads there.
+2. The answers need a way back. Either the router of that LAN gets a route to the subnet of the network, through the member's address in
+   the LAN. Or the member translates addresses, on Linux with
+   `iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -o eth0 -j MASQUERADE`.
+3. The firewall of that member has to let the packets through. On Linux, ufw and Docker may both stop them.
+
+Vein cannot see the last two. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`. That needs no
+forwarding.
+
+**Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it. The member
+needs the same three things.
 
 **Names:** `vein net dns NETWORK home.example 10.77.0.1`, and `allowDNS=1` on each machine.
 
