@@ -13,6 +13,32 @@ def mutant(id, file, what, old, new, equivalent=None):
     MUTANTS.append(m)
 
 
+# ---- names ----
+
+mutant('DN01', 'names', 'find the first of two members with one name',
+       'if shared { .None } else', 'if false { .None } else')
+mutant('DN02', 'names', 'give an IPv4 address to a machine that is not in the range',
+       'if v4 && c.members[member].v4 != 0', 'if c.members[member].v4 != 0')
+mutant('DN03', 'names', 'follow a label past its longest',
+       'if size > MAX_LABEL || at + 1 + size >= message.len', 'if at + 1 + size >= message.len')
+mutant('DN04', 'names', 'answer an answer',
+       ' || query[2] & 0x80 != 0 { return false }', ' { return false }')
+mutant('DN05', 'names', 'answer for every domain',
+       'if (!inside && q.name != b.domain) || (q.class', 'if (q.class')
+mutant('DN06', 'l2', 'send a question about names to the bridges',
+       '    if is_for_server(s, frame) { return if answer_name(s, c, me, frame, mut reply) { .Answer } else { .Drop(.NoRoute) } }\n',
+       '    if is_for_server(s, frame) && answer_name(s, c, me, frame, mut reply) { return .Answer }\n')
+mutant('DN07', 'l2', 'let members answer for the name server',
+       ' || speaks_for_server(s, frame) { return', ' { return')
+mutant('DN08', 'l2', 'answer questions about names for others',
+       '    if find(s.v6s, std.bytes.load_u64_be(frame, 22), std.bytes.load_u64_be(frame, 30)) != .Some(me) { return false }\n', '')
+mutant('DN09', 'controller', 'let in a second member with the same name',
+       '    if !h.applicants[i].authorized && name_taken(h, who, h.applicants[i].name) { fail .NameTaken }\n', '')
+mutant('DN10', 'controller', 'give a member the name of another one',
+       '    if h.applicants[i].authorized && name != h.applicants[i].name && name_taken(h, who, name) { fail .NameTaken }\n', '')
+mutant('DN11', 'controller', 'expect somebody with the name of a member',
+       '    if renamed && name_taken(h, e.addr, e.name) { fail .NameTaken }\n', '')
+
 # ---- controller ----
 
 mutant('C01', 'controller', 'admit everyone to a closed network',
@@ -318,8 +344,8 @@ mutant('L07', 'l2', 'answer ARP for our own address',
        '    if member == me { return .None }\n',
        '    let _ = me\n')
 mutant('L90', 'l2', "let a member speak for another member's address",
-       'if !bridge && speaks_for_other(s, from, frame) { return .Some(.SpoofedAddress) }',
-       'let _ = speaks_for_other(s, from, frame)')
+       'if (!bridge && speaks_for_other(s, from, frame)) || speaks_for_server(s, frame) {',
+       'if speaks_for_server(s, frame) {')
 # ---- netconf ----
 
 mutant('F01', 'netconf', "skip the controller's signature",

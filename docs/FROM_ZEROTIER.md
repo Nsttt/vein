@@ -66,7 +66,7 @@ Node, network, member, peer and controller mean the same in both.
 | Managed routes | `vein net route NETWORK add TARGET [via IP]`. The subnet is always there: do not add it |
 | IPv4 pool | always the whole subnet, which `vein net subnet` changes. An address can be set for each member. |
 | RFC 4193 and 6PLANE addresses | each member has one fixed IPv6 address from its key |
-| DNS | `vein net dns NETWORK DOMAIN IP...` |
+| DNS | `vein net dns NETWORK DOMAIN IP...`, or without an IP: then each node answers for the names of members itself |
 | Active bridge | `vein net bridge NETWORK MEMBER on` |
 | Broadcast | `vein net broadcast NETWORK on` or `off`. The multicast limit has no counterpart. |
 | Flow rules | `vein net rules NETWORK FILE`. The language is smaller: no tags, no capabilities, no `tee`, `redirect` or `watch`. |

@@ -66,9 +66,14 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   return state;
 }
 
+/** Where nodes answer for names themselves, and what a name is there. */
+const OWN_DNS = "fd00:7665:696e::53";
+const dnsLabel = name => name.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized && dnsLabel(x.name) && dnsLabel(x.name) === dnsLabel(name));
+
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, strangerHours: 720, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -87,11 +92,11 @@ const gateways = n => [...new Set(n.routes.map(r => r.via).filter(Boolean))].map
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: n.dns, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.invite; delete v.gateways; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -99,9 +104,13 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion,
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, dnsName: "", dnsNameShared: false,
   };
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion"]) delete v[f];
+  if (n.dns.servers.includes(OWN_DNS) && m.authorized && dnsLabel(m.name)) {
+    v.dnsNameShared = sharesName(n, m, m.name);
+    if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
+  }
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared"]) delete v[f];
   return v;
 }
 
@@ -177,9 +186,9 @@ function changeNetwork(state, n, body, made) {
   if ("dns" in b) {
     fields(b.dns, { domain: "text", servers: "list" });
     if (b.dns.domain && !/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/i.test(b.dns.domain)) refuse(400, `"${b.dns.domain}" is not a domain name`);
-    if (!b.dns.domain !== !b.dns.servers.length || b.dns.servers.length > 4) refuse(400, "name a domain, and 1 to 4 name servers that can exist");
+    if (b.dns.servers.length > 4) refuse(400, "a domain has at most 4 name servers");
     for (const s of b.dns.servers) if (ipNumber(s) < 0 && !s.includes(":")) refuse(400, `"${s}" is not an IP address`);
-    next.dns = b.dns;
+    next.dns = { domain: b.dns.domain, servers: b.dns.domain && !b.dns.servers.length ? [OWN_DNS] : b.dns.servers };
   }
   Object.assign(n, next); n.revision++;
 }
@@ -238,6 +247,7 @@ function changeMember(state, n, address, body) {
     if (ip <= n.range.at || ip >= n.range.at + n.range.size - 1 || n.members.some(o => o !== m && o.ip === ip)) refuse(400, "that address is outside the subnet, reserved or taken");
     next.ip = ip;
   }
+  if (next.authorized && (!m?.authorized || next.name !== m.name) && n.dns.servers.includes(OWN_DNS) && sharesName(n, m, next.name || "")) refuse(409, "another member has that name, or one that is the same in DNS. Give one of the two another name first");
   if (next.authorized && !next.ip) next.ip = freeIp(n);
   if (!m) m = addMember(state, n, { address, identity: "", expected: true });
   Object.assign(m, next); n.revision++;

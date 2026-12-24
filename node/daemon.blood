@@ -474,6 +474,7 @@ priv fn note_ranges(mut d: Desk, mut n: vein.Node, mut ports: Ports, mut out: ve
         // An address of the machine's own may have been taken for one of these.
         d.look = true
     }
+    for f in ports.fits { if !(f.stage is .Leaving) { n.use_v4(f.net, f.setup.v4 != 0) } }
     n.set_inside(ranges_held(ports.fits), read_clock(), mut out)
 }
 

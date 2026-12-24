@@ -2362,6 +2362,12 @@ pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
 /// Sets the subnets of interfaces the user wants us to leave alone. Nothing goes to them, and nothing from them counts.
 pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>) { n.ignored = move list }
 
+/// Says whether this machine is in the IPv4 range of network `net`. Until then names lead to IPv6 addresses only.
+pub fn Node.use_v4(mut n: Node, net: u32, on: bool) {
+    let k = net.to_u64()
+    if k < n.networks.len() { n.networks[k].switch.use_v4(on) }
+}
+
 /// Sets the IPv4 ranges that lead into our networks on this machine. A network whose range the machine does not use is not
 /// among them, and then a peer can be at an address in that range. Say so before a range comes into use, and only after
 /// it is out of use: nothing goes to an address in one of these from now on.

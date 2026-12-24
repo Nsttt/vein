@@ -131,7 +131,10 @@ forwarding.
 **Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it. The member
 needs the same three things.
 
-**Names:** `vein net dns NETWORK home.example 10.77.0.1`, and `allowDNS=1` on each machine.
+**Names:** a machine called `nas` in the network `home` is `nas.home.internal`, on each machine with `vein set NETWORK allowDNS=1`.
+Nobody has to run a name server: each node answers its own machine from the signed list of members. `vein net dns NETWORK home.example` takes
+another domain, and `vein net dns NETWORK home.example 10.77.0.1` a name server of your own. Small and capital letters are the same, accents
+go, and everything but letters and digits becomes a `-`: `Ana's Büro PC` is `anas-buro-pc`. No two members can have the same name then.
 
 **Another range**, when two networks have the same one or a /24 is full: `vein net subnet NETWORK 10.9.0.0/16` shows what would change,
 and prints the command that does it. Every member keeps the last part of its address, and gets the new one within seconds. IPv6
@@ -258,8 +261,8 @@ system needs in files of its own.
   miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
-  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/all.sh` runs twenty-four of them side
-  by side.
+  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
+  members by name without a name server. `lab/all.sh` runs twenty-five of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.

@@ -560,7 +560,8 @@ test "forms that send every field can clear a name and the name servers" {
             assert view<HostedView>(mut b, "POST $path", "{\"name\":\"lab\"}")?.dns.domain == "lab.example"
             assert view<HostedView>(mut b, "POST $path", off)?.dns == DnsView {}
         }
-        for bad in ["{\"dns\":{\"domain\":\"lab\"}}", "{\"dns\":{\"servers\":[\"10.77.0.1\"],\"x\":1}}", "{\"dns\":[]}", "{\"dns\":\"\"}"] { assert status(mut b, "POST $path", bad) == 400 }
+        assert view<HostedView>(mut b, "POST $path", "{\"dns\":{\"domain\":\"lab\"}}")?.dns.built_in
+        for bad in ["{\"dns\":{\"servers\":[\"10.77.0.1\"],\"x\":1}}", "{\"dns\":[]}", "{\"dns\":\"\"}"] { assert status(mut b, "POST $path", bad) == 400 }
         // Our own commands say nothing about what they leave alone.
         let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .Some(true) }
         assert !std.json.encode(empty).contains("dns") && status(mut b, "POST $path", on) == 200
@@ -790,4 +791,49 @@ test "how long strangers stay is set for each network, and an act of the operato
         assert b.n.hosted[0].admit(guest, b.n.identity, NOW.wall) == .Pending
         assert !view<MemberView>(mut b, "POST $path/member/${guest.addr()}", "{\"authorized\":true}")?.stranger
     }
+}
+
+test "members of a new network have names in DNS, and no two the same one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"Our Home\",\"subnet\":\"10.77.0.0/24\"}")?
+        assert net.dns.domain == "our-home.internal" && net.dns.built_in
+        let path = "/controller/network/${net.id}/member"
+        for i in 2..=4u8 { let _ = b.n.hosted[0].admit(identity(i).public, b.n.identity, NOW.wall) }
+        let one = "$path/${identity(2).public.addr()}"
+        let two = "$path/${identity(3).public.addr()}"
+        assert view<MemberView>(mut b, "POST $one", "{\"authorized\":true,\"name\":\"NAS\"}")?.dns_name == "nas.our-home.internal"
+        // Nobody comes in with that name, gets it later, or is expected with it.
+        assert status(mut b, "POST $two", "{\"authorized\":true,\"name\":\"nas!\"}") == 409 && !b.n.hosted[0].applicants[1].authorized && b.n.hosted[0].applicants[1].name.is_empty()
+        assert view<MemberView>(mut b, "POST $two", "{\"authorized\":true,\"name\":\"nas 2\"}")?.dns_name == "nas-2.our-home.internal"
+        assert status(mut b, "POST $two", "{\"name\":\"nas\"}") == 409
+        let later = "$path/${identity(5).public.addr()}"
+        assert status(mut b, "POST $later", "{\"authorized\":true,\"name\":\"nas\"}") == 409
+        assert view<MemberView>(mut b, "POST $later", "{\"authorized\":true,\"name\":\"tv\"}")?.dns_name == "tv.our-home.internal"
+        assert status(mut b, "POST $two", "{\"name\":\"TV\"}") == 409
+        // One that has the name already keeps all else that can be changed.
+        assert status(mut b, "POST $one", "{\"activeBridge\":true}") == 200
+        // Somebody who waits is in nobody's way, and comes in with a name of its own.
+        let three = "$path/${identity(4).public.addr()}"
+        assert view<MemberView>(mut b, "POST $three", "{\"name\":\"nas\"}")?.dns_name.is_empty()
+        assert status(mut b, "POST $three", "{\"authorized\":true}") == 409 && view<MemberView>(mut b, "POST $three", "{\"authorized\":true,\"name\":\"box\"}")?.authorized
+
+        // Without this, two can have one name, as always. When nodes begin to answer, neither is found by it, and the list says so.
+        let whole = "/controller/network/${net.id}"
+        assert view<HostedView>(mut b, "POST $whole", "{\"dns\":null}")?.dns == DnsView {}
+        assert view<MemberView>(mut b, "POST $two", "{\"name\":\"nas\"}")?.dns_name.is_empty()
+        let _ = view<HostedView>(mut b, "POST $whole", "{\"dns\":{\"domain\":\"home.example\"}}")?
+        let list = view<Vec<MemberView>>(mut b, "GET $path", "")?
+        assert [m.dns_name.clone() for m in list] == ["", "", "box.home.example", "tv.home.example"] && [m.dns_name_shared for m in list] == [true, true, false, false]
+    }
+}
+
+test "a network whose name cannot be in DNS has no domain until it gets one" {
+    assert own_domain("home") == "home.internal" && own_domain("日本").is_empty() && own_domain("").is_empty()
+    let long: str = ""
+    for _i in 0..53u64 { long.push("a") }
+    // The gap after the cut goes too.
+    assert own_domain("$long bbb") == "$long.internal"
 }

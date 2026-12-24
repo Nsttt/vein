@@ -53,6 +53,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/hostile.sh`, `core/l2_tests.blood` |
 | Get around the rules: they are checked where a packet arrives, too | `lab/rules.sh`, `lab/hostile.sh` |
 | Become the IPv6 router of the others | `lab/hostile.sh` |
+| Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
@@ -144,6 +145,7 @@ the router lets nobody remove them, only you can, in the settings of the router.
 | handshakes and sessions | anybody | `core/noise_tests.blood`, `core/session_tests.blood`, `tools/fuzz.sh` |
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/l2_tests.blood` |
+| questions about names | programs here | `core/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
 | signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
 | connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |

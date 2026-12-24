@@ -73,7 +73,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
-        "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
+        "net dns" => (4, 8, false, "net dns NETWORK DOMAIN [IP]... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
@@ -105,7 +105,6 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
-        "net dns" => words.len() == 4 && words[3] != "off"
         "set" => words.len() == 3 && read_setting(words[2]) is .None
         "get" => words.len() == 3 && !is_setting(words[2])
         _ => false
@@ -439,7 +438,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         "dns" => {
             let servers: Vec<str> = []
             for i in 4..words.len() { servers.push(words[i].clone()) }
-            let dns = DnsView { domain: if words.len() == 4 { "" } else { words[3].clone() }, servers }
+            let dns = DnsView { domain: if words.len() == 4 && words[3] == "off" { "" } else { words[3].clone() }, servers }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { dns: .Some(move dns), ..empty }))?
         }
         _ => {

@@ -110,6 +110,8 @@ pub enum HostError {
     OwnSubnet
     /// Not a domain name, or not 1 to 4 servers that can exist.
     BadDns
+    /// Another member has this name in DNS, where nodes answer for the names.
+    NameTaken
 }
 
 /// Replaced revisions kept per network. The one nobody has asked for longest makes room.
@@ -158,6 +160,29 @@ priv fn v4_taken(h: Hosted, ip: u32) -> bool {
 priv fn check_v4(h: Hosted, v4: u32) fails { HostError } {
     if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
     if routed_away(h, v4) { fail .BadAddress }
+}
+
+/// Whether nodes answer for names and `name` is that of another one who is in, or let in and still to come. A newcomer could
+/// otherwise take the traffic of whoever had it before.
+priv fn name_taken(h: Hosted, who: Addr, name: str) -> bool {
+    if !h.id.answers(h.dns) { return false }
+    let label = dns_label(name)
+    !label.is_empty() && (h.applicants.any({ a => a.authorized && a.addr != who && dns_label(a.name) == label })
+        || h.expected.any({ e => e.addr != who && dns_label(e.name) == label }))
+}
+
+/// The names in DNS that more than one member has, sorted. Nobody is found by one of those. A network can have some from before nodes
+/// answered for its names.
+pub fn Hosted.shared_labels(h: Hosted) -> Vec<str> {
+    let all: Vec<str> = []
+    for a in h.applicants { if a.authorized { all.push(dns_label(a.name)) } }
+    for e in h.expected { all.push(dns_label(e.name)) }
+    all.sort()
+    let shared: Vec<str> = []
+    for i in 1..all.len() {
+        if all[i] == all[i - 1] && !all[i].is_empty() && !shared.contains(all[i]) { shared.push(all[i].clone()) }
+    }
+    shared
 }
 
 /// How many are in, or let in and still to come.
@@ -260,6 +285,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     if !h.applicants[i].authorized && seats_taken(h) >= MAX_MEMBERS { fail .Full }
     // It would keep out the one we expect. The check of a config does not see those.
     if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }
+    if !h.applicants[i].authorized && name_taken(h, who, h.applicants[i].name) { fail .NameTaken }
     let old_v4 = h.applicants[i].v4
     let was = h.applicants[i].authorized
     let was_ignored = h.applicants[i].ignored
@@ -287,6 +313,8 @@ pub fn Hosted.expect(mut h: Hosted, move e: Expected) fails { HostError } {
     if h.find(e.addr) is .Some(_) { fail .Clash }
     if e.name.len() > MAX_NAME { fail .BadSettings }
     let at = h.expected.find_index({ x => x.addr == e.addr })
+    let renamed = if at is .Some(i) { h.expected[i].name != e.name } else { true }
+    if renamed && name_taken(h, e.addr, e.name) { fail .NameTaken }
     if at is .None {
         if seats_taken(h) >= MAX_MEMBERS { fail .Full }
         let mac = h.id.mac(e.addr)
@@ -332,6 +360,7 @@ pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64
 pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     if name.len() > 63 { fail .BadSettings }
+    if h.applicants[i].authorized && name != h.applicants[i].name && name_taken(h, who, name) { fail .NameTaken }
     let old_bridge = h.applicants[i].bridge
     let old_name = std.mem.replace(mut h.applicants[i].name, name.clone())
     h.applicants[i].bridge = bridge

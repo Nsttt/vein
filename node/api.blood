@@ -241,7 +241,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             status: state_word(w.state),
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
-            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
+            assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -257,7 +257,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             v.members = c.members.len()
             for m in c.members { if m.key == n.identity.public { v.bridge = m.bridge } }
             v.broadcast_enabled = c.broadcast
-            v.dns = dns_view(c.dns)
+            v.dns = dns_view(w.id, c.dns)
             // What the interface has, not all that the network would like to set.
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
                 if setups[k].1.v4 != 0 { v.assigned_addresses.push("${v4_text(setups[k].1.v4)}/${c.v4_prefix}") }
@@ -393,7 +393,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>, now: vein.Now
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
-        dns: dns_view(h.dns), enable_broadcast: h.broadcast,
+        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
@@ -429,14 +429,15 @@ priv fn expected_view(id: vein.NetId, e: vein.Expected) -> MemberView {
 }
 
 priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
-    let rows = [member_view(h.id, a, d, n, now) for a in h.applicants]
-    for e in h.expected { rows.push(expected_view(h.id, e)) }
+    let shared = h.shared_labels()
+    let rows = [named(h, shared, member_view(h.id, a, d, n, now)) for a in h.applicants]
+    for e in h.expected { rows.push(named(h, shared, expected_view(h.id, e))) }
     rows
 }
 
 priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
-    for a in h.applicants { if a.addr == who { return .Some(member_view(h.id, a, d, n, now)) } }
-    for e in h.expected { if e.addr == who { return .Some(expected_view(h.id, e)) } }
+    for a in h.applicants { if a.addr == who { return .Some(named(h, h.shared_labels(), member_view(h.id, a, d, n, now))) } }
+    for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h.id, e))) } }
     .None
 }
 
@@ -512,9 +513,27 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .Clash => (409, "it has the same key or MAC address as another member")
         .BadRoute => (400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address")
         .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
-        .BadDns => (400, "name a domain, and 1 to 4 name servers that can exist")
+        .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
+        .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
     }
     Refusal { status, message }
+}
+
+/// The domain of a new network called `name`, or nothing. `internal` is for private use, so nobody has a name in there on the internet.
+pub fn own_domain(name: str) -> str {
+    let label = vein.dns_label(name)
+    // `check_domain` takes 63 bytes.
+    if label.len() > 54 { label = vein.dns_label(label[..54]) }
+    if label.is_empty() { "" } else { "$label.internal" }
+}
+
+/// Fills in what finds `v` in DNS. `shared` is what [[vein.Hosted.shared_labels]] says.
+priv fn named(h: vein.Hosted, shared: Vec<str>, v: MemberView) -> MemberView {
+    let .Some(d) = h.dns else { return v.clone() }
+    let label = vein.dns_label(v.name)
+    if !v.authorized || label.is_empty() || !h.id.answers(h.dns) { return v.clone() }
+    if shared.contains(label) { return MemberView { dns_name_shared: true, ..v.clone() } }
+    MemberView { dns_name: "$label.${d.domain}", ..v.clone() }
 }
 
 /// Makes a network and answers where it is in `n.hosted`.
@@ -526,7 +545,10 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
     let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
     let last = n.hosted.len() - 1
     try {
-        change_settings(mut n.hosted[last], HostBody { subnet: .None, name: .None, private: .None, ..b.clone() }, n.identity, now.wall)?
+        let rest = HostBody { subnet: .None, name: .None, private: .None, ..b.clone() }
+        // Its members can be found by name from the start, where they allow it.
+        if rest.dns is .None { rest.dns = .Some(DnsView { domain: own_domain(name) }) }
+        change_settings(mut n.hosted[last], rest, n.identity, now.wall)?
         save_hosted(d.dir, n.hosted[last])?
     } catch { e => { n.hosted.truncate(last); fail e } }
     last
@@ -603,7 +625,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         h.set_routes(move routes, me, wall) catch { e => fail host_refusal(e) }
     }
     if b.dns is .Some(row) {
-        let dns = dns_from(row)?
+        let dns = dns_from(h.id, row)?
         h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
     }
     if b.enable_broadcast is .Some(on) { h.set_broadcast(on, me, wall) catch { e => fail host_refusal(e) } }
@@ -619,6 +641,8 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     let ip = wanted_ip(b)?
     let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip)? }
     let wanted = (b.authorized ?? h.applicants[a].authorized) && !ignores
+    // It comes in with its new name, so the old one is in nobody's way.
+    if wanted && !h.applicants[a].authorized && b.name is .Some(name) { h.applicants[a].name = name.clone() }
     if ip != 0 && !wanted { fail Refusal { status: 400, message: "only an authorized member has an address" } }
     if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }

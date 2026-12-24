@@ -165,16 +165,16 @@ pub fn routes_from(rows: Vec<RouteView>) -> Vec<vein.IpRoute> fails { BadText } 
     list
 }
 
-pub fn dns_view(d: Option<vein.Dns>) -> DnsView {
-    if d is .Some(x) { DnsView { domain: x.domain.clone(), servers: [ip_text(s) for s in x.servers] } } else { DnsView { domain: "", servers: [] } }
+pub fn dns_view(id: vein.NetId, d: Option<vein.Dns>) -> DnsView {
+    if d is .Some(x) { DnsView { domain: x.domain.clone(), servers: [ip_text(s) for s in x.servers], built_in: id.answers(d) } } else { DnsView {} }
 }
 
-/// The inverse of [[dns_view]]. Without a domain there is none, whatever the form still has as servers.
-pub fn dns_from(d: DnsView) -> Option<vein.Dns> fails { BadText } {
+/// The inverse of [[dns_view]]. Without a domain there is none, whatever the form still has as servers. Without servers it is each node.
+pub fn dns_from(id: vein.NetId, d: DnsView) -> Option<vein.Dns> fails { BadText } {
     if d.domain.is_empty() { return .None }
     check_domain(d.domain)?
-    if d.servers.is_empty() || d.servers.len() > MAX_DNS_SERVERS { fail BadText { message: "name 1 to $MAX_DNS_SERVERS name servers" } }
-    let servers: Vec<[u8; 16]> = []
+    if d.servers.len() > MAX_DNS_SERVERS { fail BadText { message: "a domain has at most $MAX_DNS_SERVERS name servers" } }
+    let servers: Vec<[u8; 16]> = if d.servers.is_empty() { [id.name_server()] } else { [] }
     for s in d.servers { servers.push(parse_ip(s)?) }
     .Some(vein.Dns { domain: d.domain.clone(), servers })
 }

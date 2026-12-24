@@ -88,7 +88,7 @@ What a user lets a network do, per network and on this machine only, named as in
 
 `managed` off: no addresses and no routes. `global`: also addresses and routes outside private ranges. `default`: also
 0.0.0.0/0 and ::/0, set as two halves (0.0.0.0/1 and 128.0.0.0/1, ::/1 and 8000::/1) so that the old default route stays,
-with host routes for every heart and direct peer through the old gateway. `dns`: use the network's name servers for its domain.
+with host routes for every heart and direct peer through the old gateway. `dns`: use the network's name servers for its domain, or this node if it has none.
 
 ## 3. The local API
 

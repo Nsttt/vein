@@ -571,6 +571,40 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await old.close();
   });
 
+  side("console: names that programs find, and one that two machines have", async () => {
+    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
+    await signIn(v, "admin");
+    await v.sees("Here that is, for one, nas.office.internal");
+    // A newcomer that says it is the NAS gets in, and not under that name.
+    const fresh = m.addMember(n, { claimedName: "NAS" });
+    n.revision++;
+    await v.click(`Allow ${fresh.address}`);
+    await until("the word that it has no name", () => v.eval("document.getElementById('note').innerText.includes('You can name it below.')"));
+    assert.deepEqual([fresh.authorized, fresh.name], [true, ""]);
+    await v.click(`No name, change the name of ${fresh.address}`);
+    await v.send("Input.insertText", { text: "Nas!" });
+    await v.key(...ENTER);
+    await v.sees("another member has that name");
+    await v.key(...ESCAPE);
+    await v.type("Domain", "home.example");
+    await v.click("Save names");
+    await v.sees("nas.home.example");
+    // One from before nodes answered for names.
+    fresh.name = "nas"; n.revision++;
+    await v.sees("so none of them is found by it");
+    await v.click("More about nas");
+    await v.sees("neither is found by it. Rename one of them");
+    await look(v, "console-names-shared");
+    nas.name = "store"; n.revision++;
+    await v.lacks("so none of them is found by it");
+    await v.type("Name servers", "10.77.0.2");
+    await v.click("Save names");
+    await until("the name server", () => n.dns.servers.join() === "10.77.0.2");
+    await v.click("Turn off names");
+    await until("no names", () => n.dns.domain === "");
+    await m.close();
+  });
+
   side("console: with the full token, the networks and arteries of the controller itself", async () => {
     const m = await startMock({ access: "full" }), v = await visit(m, "/console/");
     await signIn(v, "admin");

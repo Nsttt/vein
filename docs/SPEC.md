@@ -541,6 +541,25 @@ The node sets the interface up: the derived MAC, the MTU, the two addresses, and
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
 
+### Names without a name server
+
+The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that
+anybody can find hashes to it. Then the node of each member answers its own machine, inside the interface, and nothing goes on the wire
+(`core/names.blood`). It is a `Dns` like any other in the config: the controller puts the address in when the operator names a domain and no
+server, and a new network gets the domain `NAME.internal`. An older node tells its system to ask there, and nobody answers.
+
+- A neighbour solicitation for the address is answered with the MAC that `NetId.mac` gives for it. Every other packet to it is a question
+  over UDP to port 53, from this machine's own address, or it is dropped. None is sent on, not even to a bridge.
+- A frame from the wire whose IPv6 source is that address is dropped, also one from a bridge.
+- A member has two names under the domain: its node address, and what `dns_label` makes of its name. That is small letters `a` to `z`
+  without accents (U+00C0 to U+017F and marks that follow a letter), digits, and one `-` for each run of everything else, but not at the
+  start or the end, and nothing for an apostrophe. At most 63 bytes. A name with nothing left has none.
+- If two members have the same label, it finds neither. If a member is called like the node address of another one, that one is found.
+- A gives the IPv4 address, and only while this machine has one in the network: otherwise the same address could be somebody on its LAN.
+  AAAA gives the IPv6 address. Any other type, and the domain itself, has an empty answer. Unknown names are NXDOMAIN, and names outside
+  the domain REFUSED. Answers may be kept for 10 seconds.
+- While nodes answer for names, the controller refuses to let in, expect or rename a member so that two have the same label.
+
 Rule text, one rule per line, `#` starts a comment:
 
     accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp6|proto N] [syn]
@@ -731,6 +750,13 @@ module, with tests beside it in `*_tests.blood`.
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
+### core/names.blood, `namespace vein`
+
+    pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
+    pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
+    pub fn dns_label(name: str) -> str                              // what a name is in DNS, or nothing
+    pub fn Node.use_v4(mut n: Node, net: u32, on: bool)             // in engine.blood: whether names lead to IPv4 addresses
+
 ### core/controller.blood, `namespace vein`
 
     // Each signs a new revision, or fails and changes nothing.
@@ -742,6 +768,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Hosted.set_open(mut h, open: bool)                               // members do not see it: no new revision
     pub fn Hosted.expect(mut h, move e: Expected) fails { HostError }       // nor this. Adds one or changes it
     pub fn Hosted.unexpect(mut h, who: Addr) -> bool
+    pub fn Hosted.shared_labels(h: Hosted) -> Vec<str>                      // names in DNS that more than one member has
     pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
     pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
     pub fn Hosted.is_counting(h: Hosted) -> bool                           // save it before you stop: joins.blood

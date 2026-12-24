@@ -532,7 +532,7 @@ async function answerOf(r) {
   if ([502, 503, 504].includes(r.status)) { lostSays = String(answer.error || ""); throw new Lost("node"); }
   // Somebody may have made a viewer of this user.
   if (r.status === 403) sessionAt = -Infinity;
-  if (!r.ok) throw new Error(answer.error || `The answer has the status ${r.status}.`);
+  if (!r.ok) throw Object.assign(new Error(answer.error || `The answer has the status ${r.status}.`), { status: r.status });
   return answer;
 }
 
@@ -893,7 +893,7 @@ function permissions(n) {
       allow("allowDefault", "Send all internet traffic through the network", n.routes.some(r => r.target.endsWith("/0")) || !n.allowDefault
         ? "Works if the network has a way out. The machine there sees where your traffic goes." : "The network has no way out now, so your traffic goes where it went before."),
       allow("allowDNS", "Look up names of the network", n.dns.domain
-        ? ["Names that end in ", named(n.dns.domain), " are then looked up at ", n.dns.servers.join(", "), "."] : "The network has no name server now.")));
+        ? ["Names that end in ", named(n.dns.domain), n.dns.builtIn ? " then lead to the machines on the network. This machine answers for them itself." : [" are then looked up at ", n.dns.servers.join(", "), "."]] : "The network has no names now.")));
 }
 
 function joinedItem(n) {
@@ -1017,10 +1017,12 @@ function says(m) {
   return ["Says it is ", named(name), runs && [" (", h("bdi", {}, runs), ")"]];
 }
 
-/** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile. */
+/** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another member
+ * has that name. */
 async function letIn(path, m, more) {
-  const claim = !seen(m.name) && seen(m.claimedName), free = claim && !seen((await ask("GET", path)).name);
-  return ask("POST", path, { authorized: true, ...more, ...free && { name: claim } });
+  const claim = !seen(m.name) && seen(m.claimedName), free = claim && !seen((await ask("GET", path)).name), bare = { authorized: true, ...more };
+  if (!free) return ask("POST", path, bare);
+  try { return await ask("POST", path, { ...bare, name: claim }); } catch (e) { if (e.status !== 409) throw e; return ask("POST", path, bare); }
 }
 
 /** How a member is doing: a word for it, where it is, and when it was last heard from. */
@@ -1108,6 +1110,8 @@ function moreRow(n, m, how) {
       fact("Address", copied(m.address, "address")),
       m.ipAssignments.length > 0 && fact("IPv4 address", copied(m.ipAssignments[0], "IPv4 address")),
       m.ipv6 && fact("IPv6 address", copied(m.ipv6, "IPv6 address")),
+      m.dnsName && fact("Name for programs", copied(m.dnsName, "name for programs")),
+      m.dnsNameShared && fact("Name for programs", "None. Another member has the same name, so neither is found by it. Rename one of them"),
       how.at && fact(["off", "out"].includes(how.kind) ? "Was last at" : "Is at", code(how.at)),
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from the controller`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
@@ -1423,22 +1427,27 @@ function routesPart(n, list) {
 }
 const memberAt = (list, ip) => { const m = list.find(x => x.ipAssignments[0] === ip); return m && seen(m.name) ? h("span", { class: "soft" }, " ", named(m.name)) : null; };
 
-function dnsPart(n) {
+/** The name servers that somebody runs. */
+const theirs = n => n.dns.builtIn ? "" : n.dns.servers.join(", ");
+
+function dnsPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `dns-${n.id}`, domain = `domain-${n.id}`, servers = `servers-${n.id}`, off = `dnsoff-${n.id}`;
-  if (!mayChange()) return n.dns.domain && h("section", { key: "dns", class: "rail" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", code(n.dns.servers.join(", ")))));
-  const fields = [{ id: domain, label: "Domain", of: x => x.dns.domain }, { id: servers, label: "Name servers", of: x => x.dns.servers.join(", ") }];
+  if (!mayChange()) return n.dns.domain && h("section", { key: "dns", class: "rail" }, h("h2", {}, "Names"), h("dl", { class: "facts" }, fact("Domain", code(n.dns.domain)), fact("Name servers", n.dns.builtIn ? "None needed. Each machine answers itself" : code(n.dns.servers.join(", ")))));
+  const fields = [{ id: domain, label: "Domain", of: x => x.dns.domain }, { id: servers, label: "Name servers", of: x => theirs(x) }];
   const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
-    const d = typed(domain, now.dns.domain).trim(), s = typed(servers, now.dns.servers.join(", ")).split(/[\s,]+/).filter(Boolean);
+    const d = typed(domain, now.dns.domain).trim(), s = typed(servers, theirs(now)).split(/[\s,]+/).filter(Boolean);
     if (!d) throw wrong("Type the domain, such as lab.example.", domain);
-    if (!s.length) throw wrong("Type the address of a name server, such as that of a member that runs one.", servers);
     await ask("POST", path, { dns: { domain: d, servers: s } });
-  }), "Members use these name servers now, where it is allowed.", [domain, servers]);
-  return h("section", { key: "dns", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "Members that allow it ask these name servers for everything under the domain, and nothing else.")),
+  }), "Saved. Members use these names where it is allowed.", [domain, servers]);
+  const example = list.find(m => m.dnsName), shared = list.filter(m => m.dnsNameShared).map(m => clean(m.name));
+  return h("section", { key: "dns", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Names"), h("p", { class: "soft" }, "A member called nas is found as nas and the domain, on machines that allow it. They look up nothing else here.",
+      example && [" Here that is, for one, ", h("code", {}, example.dnsName), "."])),
+    shared.length > 0 && h("p", { class: "notice" }, "More than one member has the name ", named(shared[0]), ", so none of them is found by it. Rename all but one."),
     form(id, save,
-      h("div", { class: "fields" }, field(id, domain, "Domain", { mono: true, saved: n.dns.domain, example: "lab.example" }), field(id, servers, "Name servers", { mono: true, saved: n.dns.servers.join(", "), hint: "1 to 4 IP addresses, with commas between them." })),
+      h("div", { class: "fields" }, field(id, domain, "Domain", { mono: true, saved: n.dns.domain, example: "home.internal", hint: "One that ends in .internal is nobody's on the internet." }), field(id, servers, "Name servers", { mono: true, saved: theirs(n), hint: "Leave this empty, and each machine answers for the names of members itself. For a name server of your own, 1 to 4 IP addresses with commas between them." })),
       meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save names", "Saving…", drafts.has(domain) || drafts.has(servers)),
-        n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no name servers now.", [domain, servers]), { id: off, about: "names" }))));
+        n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no names now.", [domain, servers]), { id: off, about: "names" }))));
 }
 
 const RULES = `# Nobody may use telnet
@@ -1510,7 +1519,7 @@ function networkView(id) {
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
     adding,
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n), rulesPart(n), mayChange() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), mayChange() && deletePart(n),
   ];
 }
 
