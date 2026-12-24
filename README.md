@@ -223,8 +223,8 @@ system needs in files of its own.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/tolls.sh` floods a heart.
-  `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range. `lab/all.sh`
-  runs nineteen of them side by side.
+  `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
+  `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/all.sh` runs twenty of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
