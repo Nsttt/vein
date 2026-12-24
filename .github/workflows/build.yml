@@ -92,6 +92,7 @@ jobs:
       - run: blood pkg fetch
       - run: tools/test.sh
       - run: mkdir -p out && blood build veind.main -o out/vein
+      - run: VEIN=$PWD/out/vein tools/ci/forwarding-mac.sh
       - run: VEIN=$PWD/out/vein app/macos/test.sh
       - run: mkdir out/macos && mv out/vein-*.pkg out/macos/ && tools/ci/built.sh out/macos/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

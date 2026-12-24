@@ -64,11 +64,30 @@ Check 'only administrators read the keys' {
     }
 }
 Check 'this machine answers at it' { Need (Test-Connection 10.9.0.1 -Count 2 -Quiet) 'no answer' }
+# With the very commands that the lines end with.
+function Idle($family) { (Vein status) -split "`n" | Where-Object { $_ -like "problem: *does not forward $family.*" } }
+Check 'a route through this machine is a problem until it forwards, for IPv4 and for IPv6' {
+    $at = Get-NetIPAddress -IPAddress 10.9.0.1
+    $six = (Get-NetIPAddress -InterfaceIndex $at.InterfaceIndex -AddressFamily IPv6 | Where-Object PrefixLength -eq 48).IPAddress
+    Need (-not (Idle 'IPv')) 'a problem without a route'
+    Vein net route $script:net add 192.168.77.0/24 via 10.9.0.1
+    Vein net route $script:net add 192.168.88.0/24 via 10.9.0.9
+    Vein net route $script:net add fd99:7::/64 via $six
+    foreach ($family in 'IPv4', 'IPv6') { Wait-For 15 "the line about $family" { Idle $family } }
+    Need ((Idle 'IPv4') -like '*sends 192.168.77.0/24 through*') "another route: $(Idle 'IPv4')"
+    foreach ($family in 'IPv4', 'IPv6') {
+        Need ((Idle $family) -match 'turn it on: (Set-NetIPInterface .+), in PowerShell') "no command: $(Idle $family)"
+        Invoke-Expression $Matches[1]
+        Wait-For 15 "the end of the line about $family" { (Vein status) -and -not (Idle $family) }
+        if ($family -eq 'IPv4') { Need (Idle 'IPv6') 'the line about IPv6 went too' }
+    }
+}
 $script:id = try { Address } catch { '' }
 Check 'the network comes back after a restart of the service' {
     Restart-Service vein
     Wait-For 60 'the address' { (Vein status) -and (Has-Address) }
 }
+Check 'and it forwards as before' { Start-Sleep 12; Need (-not (Idle 'IPv')) "it does not: $(Idle 'IPv')" }
 Check 'the node comes back when it is killed' {
     $old = (Get-CimInstance Win32_Service -Filter "Name='vein'").ProcessId
     Stop-Process -Id $old -Force
