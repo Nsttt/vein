@@ -58,7 +58,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|rules|route|dns|broadcast")
+        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net invite" => (3, 3, false, "net invite NETWORK")
@@ -70,6 +70,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net about" => (4, 4, false, "net about NETWORK \"TEXT\"")
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
+        "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
@@ -220,6 +221,17 @@ priv fn since_text(then: u64, now: u64) -> str {
     if minutes < 120 { "$minutes min ago" } else if minutes < 48 * 60 { "${minutes / 60} hours ago" } else { "${minutes / 1440} days ago" }
 }
 
+/// What a change of the subnet does, and how to make it.
+priv fn subnet_text(v: SubnetView, network: str) -> str {
+    let rows: Vec<Vec<str>> = []
+    for c in v.changes {
+        let what = match c.kind { "nameServer" => "name server", "away" => "not in now", _ => c.kind.clone() }
+        rows.push([what, if c.address.is_empty() { "" } else if c.name.is_empty() { c.address.clone() } else { shown_line(c.name) }, shown_line(c.from), shown_line(c.to)])
+    }
+    let list: str = if rows.is_empty() { "nobody gets another address\n" } else { table(["WHAT", "WHO", "NOW", "THEN"], rows) }
+    "${v.from} becomes ${v.to}. The IPv6 addresses stay.\n${list}Nothing has changed yet. This is for revision ${v.revision}. To do it:\n  vein net subnet $network ${v.to} ${v.plan}\n"
+}
+
 /// The JSON the node answers, if it did what was asked.
 priv fn fetch(dir: str, method: str, path: str, body: str) -> str needs { Native } fails { CommandError } {
     let (status, text) = ask(dir, method, path, body) catch { e => fail CommandError { message: e.message } }
@@ -367,6 +379,19 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
             if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
+        }
+        "subnet" => {
+            let (net, prefix) = parse_subnet(words[3])?
+            let range = "${v4_text(net)}/$prefix"
+            if words.len() == 5 {
+                let t = fetch(dir, "POST", path, std.json.encode(HostBody { subnet: .Some(range), plan: .Some(words[4].clone()), ..empty }))?
+                return if json { "$t\n" } else { "ok\n" }
+            }
+            let t = fetch(dir, "GET", "$path/subnet/$range", "")?
+            if json { return "$t\n" }
+            let v = read_view<SubnetView>(t)?
+            if !v.problems.is_empty() { fail CommandError { message: "this cannot be done yet:\n${std.text.join(["  ${shown_line(p)}" for p in v.problems], "\n")}" } }
+            return subnet_text(v, id)
         }
         "rules" => {
             if words.len() == 3 { return std.text.join(["$r\n" for r in read_view<HostedView>(fetch(dir, "GET", path, "")?)?.rules], "") }

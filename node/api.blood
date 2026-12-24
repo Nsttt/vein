@@ -458,6 +458,10 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         }
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
     }
+    if parts[3] == "subnet" && parts.len() == 6 {
+        if !get { fail move wrong }
+        return std.json.encode(subnet_view(n.hosted[h], "${parts[4]}/${parts[5]}")?)
+    }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
         if !get { fail move wrong }
@@ -556,7 +560,15 @@ priv const MTU_MOST: u64 = 1900
 
 /// Applies POST /controller/network/ID.
 priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
-    if b.subnet is .Some(_) { fail Refusal { status: 400, message: "the subnet of a network cannot be changed" } }
+    if b.subnet is .Some(range) {
+        // The plan is for the network as it is.
+        let nothing = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None }
+        let rest = HostBody { subnet: .None, plan: .None, ..b.clone() }
+        if rest != nothing { fail Refusal { status: 400, message: "change the subnet by itself, and the rest before or after it" } }
+        change_subnet(mut h, range, b.plan, me, wall)?
+        return
+    }
+    if b.plan is .Some(_) { fail Refusal { status: 400, message: "a plan goes with a new subnet for a network that is there" } }
     if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
     if b.private is .Some(p) { h.set_open(!p) }
     if b.description is .Some(text) { check_note(text)?; h.description = text.clone() }

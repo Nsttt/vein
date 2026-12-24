@@ -66,6 +66,7 @@ Control a network from the node that made it
   vein net name NETWORK MEMBER NAME
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
+  vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it
   vein net rules NETWORK [FILE]    show the rules, or replace them
   vein net route NETWORK add|del TARGET [via IP]
   vein net dns NETWORK DOMAIN IP...

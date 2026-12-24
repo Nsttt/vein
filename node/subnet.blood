@@ -1,0 +1,114 @@
+/// Changing the subnet of a hosted network: what it would do, in words, and doing exactly that.
+///
+/// [[subnet_view]] says what a change does. The change itself works that out again with the same code and compares it
+/// with the plan that the caller has seen, so nobody gets another change than the one they looked at.
+namespace veind
+
+/// One thing that a change of the subnet changes.
+@derive(std.Json, Eq)
+pub struct ShiftView {
+    /// `member`, `expected`, `away` for one who is not in now and keeps an address, `route`, `nameServer` or `rule`.
+    pub kind: str
+    /// For the first three, whose address it is.
+    pub address: str = ""
+    pub name: str = ""
+    pub from: str
+    pub to: str
+}
+
+/// GET /controller/network/ID/subnet/RANGE.
+@derive(std.Json)
+pub struct SubnetView {
+    /// The range now, and the one that was asked for.
+    pub from: str
+    pub to: str
+    /// The revision that this was worked out for.
+    pub revision: u64
+    /// What to send along to make this change and no other. Empty while there are problems.
+    pub plan: str
+    /// Why it cannot be done as things are.
+    pub problems: Vec<str>
+    /// What gets another address. What is not here stays as it is.
+    pub changes: Vec<ShiftView>
+}
+
+/// Who has this address, by name if there is one.
+priv fn called(h: vein.Hosted, who: vein.Addr) -> str {
+    for a in h.applicants { if a.addr == who && !a.name.is_empty() { return a.name.clone() } }
+    for e in h.expected { if e.addr == who && !e.name.is_empty() { return e.name.clone() } }
+    who.text()
+}
+
+priv fn way_text(r: vein.IpRoute) -> str { if r.via is .Some(ip) { "${cidr_text(r.target)} via ${ip_text(ip)}" } else { cidr_text(r.target) } }
+
+/// Why the change is not possible, and what to do about it.
+priv fn snag_text(h: vein.Hosted, to: str, s: vein.Snag) -> str {
+    let old = "${v4_text(h.v4_net)}/${h.v4_prefix}"
+    match s {
+        .Same => "the network has $to already"
+        .Small { room, held } => "$to is too small: it has room for $room machines, and $held have an address"
+        .NoFit { who, v4 } => "${called(h, who)} has ${v4_text(v4)}, and the last part of that does not fit into $to: take a wider range, or give it another address first"
+        .Twice { a, b, v4 } => "${called(h, a)} and ${called(h, b)} would both get ${v4_text(v4)}: give one of them another address first"
+        .RouteOwn { at } => "the route to ${cidr_text(h.routes[at].target)} leads to the new range itself: remove it, or take another range"
+        .RoutePart { at } => "the route to ${cidr_text(h.routes[at].target)} leads to a part of $old, and nobody here can tell where that goes: remove it, and add it again after the change"
+        .RouteVia { at } => "the route ${way_text(h.routes[at])} goes through an address that no member has: remove it, and add it again after the change"
+        .RouteTakes { at, who, v4 } => "the route to ${cidr_text(h.routes[at].target)} would take ${v4_text(v4)} away from ${called(h, who)}: take another range, or remove the route"
+        .ServerNobody { ip } => "no member has the address of the name server ${ip_text(ip)}: change the name servers first"
+        .ServerInside { ip } => "the name server ${ip_text(ip)} is outside the network, and the new range has its address: take another range, or change the name servers"
+        .RulePart { at, range } => "rule ${at + 1} is about ${cidr_text(range)}, a part of $old that no member has: change the rule first"
+        .RuleLoses { at, range } => "rule ${at + 1} is about ${cidr_text(range)}, which has $old in it and not $to: change the rule first"
+        .RuleGains { at, range } => "rule ${at + 1} is about ${cidr_text(range)}, which has nothing to do with the network now and would then: change the rule first, or take another range"
+        .Limit => "the network would break a limit"
+    }
+}
+
+/// What a change that was worked out for `h` does.
+priv fn view_of(h: vein.Hosted, p: vein.SubnetMove) -> SubnetView {
+    let to = "${v4_text(p.after.v4_net)}/${p.after.v4_prefix}"
+    let changes: Vec<ShiftView> = []
+    for x in p.machines {
+        // One without a new address is among the problems.
+        if x.new == x.old || x.new == 0 { continue }
+        let at = h.applicants.find_index({ a => a.addr == x.who })
+        let kind = if at is .Some(i) { if h.applicants[i].authorized { "member" } else { "away" } } else { "expected" }
+        let name: str = if at is .Some(i) { h.applicants[i].name.clone() } else if h.expected.find_index({ e => e.addr == x.who }) is .Some(i) { h.expected[i].name.clone() } else { "" }
+        changes.push(ShiftView { kind, address: x.who.text(), name, from: v4_text(x.old), to: v4_text(x.new) })
+    }
+    for i in 0..h.routes.len() {
+        if h.routes[i] != p.after.routes[i] { changes.push(ShiftView { kind: "route", from: way_text(h.routes[i]), to: way_text(p.after.routes[i]) }) }
+    }
+    if h.dns is .Some(was) && p.after.dns is .Some(new) {
+        for i in 0..was.servers.len() {
+            if was.servers[i] != new.servers[i] { changes.push(ShiftView { kind: "nameServer", from: ip_text(was.servers[i]), to: ip_text(new.servers[i]) }) }
+        }
+    }
+    for i in 0..h.rules.len() {
+        if h.rules[i] != p.after.rules[i] { changes.push(ShiftView { kind: "rule", from: vein.l2.rule_text(h.rules[i]), to: vein.l2.rule_text(p.after.rules[i]) }) }
+    }
+    let v = SubnetView { from: "${v4_text(h.v4_net)}/${h.v4_prefix}", to, revision: h.revision, plan: "", problems: [snag_text(h, to, s) for s in p.snags], changes }
+    // A new revision is not all that can make a difference: who is expected is in none.
+    if v.problems.is_empty() { v.plan = "${h.revision}-${std.enc.hex_str(std.crypto.blake2s_256(std.json.encode(v)))[0..16]}" }
+    v
+}
+
+/// What moving `h` to `range` would do. Changes nothing.
+pub fn subnet_view(h: vein.Hosted, range: str) -> SubnetView fails { BadText } {
+    let (net, prefix) = parse_subnet(range)?
+    view_of(h, h.plan_move(net, prefix))
+}
+
+/// Moves `h` to `range`, if that still does what the caller has seen as `plan`.
+pub fn change_subnet(mut h: vein.Hosted, range: str, plan: Option<str>, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
+    let (net, prefix) = parse_subnet(range)?
+    let p = h.plan_move(net, prefix)
+    let v = view_of(h, p)
+    if !v.problems.is_empty() {
+        let more = if v.problems.len() > 3 { "; and ${v.problems.len() - 3} more" } else { "" }
+        fail Refusal { status: 409, message: "${std.text.join(v.problems.slice(0, std.num.min(v.problems.len(), 3)), "; ")}$more" }
+    }
+    let .Some(seen) = plan else {
+        fail Refusal { status: 400, message: "look at what this changes first, and send its plan along: GET /controller/network/${h.id}/subnet/${v.to}" }
+    }
+    if seen != v.plan { fail Refusal { status: 409, message: "the network has changed since that plan was made, and is at revision ${h.revision} now: look at what this changes again" } }
+    h.set_subnet(move p, me, wall) catch { e => fail host_refusal(e) }
+}
