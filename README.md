@@ -202,8 +202,8 @@ system needs in files of its own.
   brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
-  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/all.sh` runs
-  sixteen of them side by side.
+  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/tolls.sh` floods a heart. `lab/all.sh`
+  runs seventeen of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.

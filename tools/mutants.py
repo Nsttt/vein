@@ -206,7 +206,7 @@ mutant('E45', 'engine', 'take an older vessel, or one signed by another key',
        '|| !follows(n.grafts[k].vessel[0], r) { return }',
        '{ return }')
 mutant('E46', 'engine', 'answer VESSELS without limit',
-       '            if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n            n.message.clear()\n            put_vessel(',
+       '            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }\n            n.message.clear()\n            put_vessel(',
        '            n.message.clear()\n            put_vessel(')
 mutant('E47', 'engine', 'tell anyone about our arteries, without being a heart',
        '    if !n.is_heart { return }\n    for k in 0..n.grafts.len() {',
@@ -728,3 +728,33 @@ mutant('V05', 'wire', 'take a card of any length',
 mutant('V06', 'engine', 'send the same number at each start',
        '    drbg.fill(mut boot)\n',
        '')
+
+# ---- what a heart passes on ----
+
+mutant('X01', 'tolls', 'count each key and not each address',
+       ' || here > most {',
+       ' {')
+mutant('X02', 'tolls', 'no limit for all strangers together',
+       ' || all > most',
+       '')
+mutant('X03', 'tolls', 'no limit for one key',
+       'mine > most || ',
+       '')
+mutant('X04', 'tolls', 'let long packets use all of an allowance',
+       'if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK }',
+       'TOLL_BURST')
+mutant('X05', 'tolls', 'limit our own members too',
+       '    if is_ours(n.peers[at]) { return true }\n',
+       '')
+mutant('X06', 'engine', 'serve strangers although the owner said no',
+       ' && serves(n, i, j)\n',
+       '\n')
+mutant('X07', 'tolls', 'give each IPv6 /64 an allowance of its own',
+       'for k in 7..16u64 { s.ip[k] = 0 }',
+       'for k in 8..16u64 { s.ip[k] = 0 }')
+mutant('X08', 'engine', 'say UNREACHABLE without limit',
+       '            if !may_answer(mut n, i, dst.b.len(), now.mono) { return }\n',
+       '')
+mutant('X09', 'tolls', 'forget what each address owes once a second',
+       'known ?? n.tolls.places_before.get_cloned(place) ?? 0',
+       'known ?? 0')

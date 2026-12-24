@@ -25,6 +25,10 @@ pub struct StatusView {
     pub networks: u64
     /// Packets that were not for us, or false.
     pub refused: u64
+    /// As a heart: nodes that are here now, bytes passed on since the start, and bytes that were dropped because strangers have limits.
+    pub clients: u64 = 0
+    pub relayed_bytes: u64 = 0
+    pub relay_refused_bytes: u64 = 0
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
@@ -77,6 +81,8 @@ pub struct PeerView {
     pub tx_bytes: u64
     /// Which side has a Vein too old for the other, so that nothing passes: `peer`, `self`, or empty when neither.
     pub outdated: str = ""
+    /// What we passed on for it as a heart.
+    pub relayed_bytes: u64 = 0
 }
 
 /// A route of a network. Without `via` the target is on the network itself.

@@ -237,6 +237,9 @@ priv struct Peer {
     /// When the credit for guessed endpoints and for long answers is whole again.
     guesses: u64 = 0
     answers: u64 = 0
+    /// The same for what we pass on for it as a heart, and how many bytes that were. See tolls.blood.
+    toll: u64 = 0
+    carried: u64 = 0
     /// Someone set it as a heart by hand, or a vessel we hold lists it. `settle_hearts` decides.
     heart: bool = false
     aorta: bool = false
@@ -446,6 +449,7 @@ pub struct Node {
     priv handshakes: u64
     /// Handshakes this second from each address that proved itself.
     priv sources: std.SecureMap<Source, u32>
+    priv tolls: Tolls
     /// Packets that failed authentication or came from strangers.
     pub refused: u64
 }
@@ -464,6 +468,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
     let k1 = sip_key(mut drbg)
     let k2 = sip_key(mut drbg)
     let k3 = sip_key(mut drbg)
+    let k4 = sip_key(mut drbg)
     let boot: [u8; 8] = [0; 8]
     drbg.fill(mut boot)
     let card = identity.card()
@@ -475,7 +480,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
-        second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), refused: 0,
+        second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), tolls: new_tolls(k4), refused: 0,
     }
 }
 
@@ -1210,7 +1215,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if n.peers[at].endpoints_sent + 2 * SECOND < now.mono { offer_endpoints(mut n, i, now, mut out) }
         }
         .Whois { addr } => {
-            if !n.is_heart || !spend(mut n.peers[at].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+            if !n.is_heart || !may_answer(mut n, i, CARD_LEN, now.mono) { return }
             n.message.clear()
             let found = n.by_addr.get_cloned(addr)
             if found is .Some(j) && !n.peers[j.to_u64()].card.is_empty() {
@@ -1233,8 +1238,17 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             let .Some(src) = n.peers[at].addr else { return }
             let found = n.by_addr.get_cloned(dst)
             // A client that has missed two probes is gone, or uses another heart now. Say so instead of guessing.
-            if found is .Some(j) && j != i && n.peers[j.to_u64()].last_rx + HEART_TTL > now.mono
-                && forward(mut n, j, src, packet, now.mono, mut out) { return }
+            if found is .Some(j) && j != i && n.peers[j.to_u64()].last_rx + HEART_TTL > now.mono && serves(n, i, j)
+                && usable(n, n.peers[j.to_u64()].current, now.mono) && known_endpoint(n, j) is .Some(_) {
+                // A full heart drops packets, as a full link does.
+                if !pays(mut n, i, route, packet.len, now.mono) { return }
+                if forward(mut n, j, src, packet, now.mono, mut out) {
+                    n.peers[at].carried += packet.len
+                    n.tolls.carried += packet.len
+                    return
+                }
+            }
+            if !may_answer(mut n, i, dst.b.len(), now.mono) { return }
             n.message.clear()
             put_unreachable(mut n.message, dst)
             send_message(mut n, i, .Some(route), now, mut out)
@@ -2040,7 +2054,7 @@ priv fn on_vessels(mut n: Node, i: u32, route: Route, raw: [u8], now: Now, mut o
             let .Some(w) = vessel_ref_at(raw, r) else { break }
             if w.kind != n.grafts[k].kind || w.id != n.grafts[k].id { continue }
             if w.timestamp >= ours { break }
-            if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }
             n.message.clear()
             put_vessel(mut n.message, n.grafts[k].signed)
             send_message(mut n, i, .Some(route), now, mut out)
@@ -2402,6 +2416,8 @@ pub struct PeerInfo {
     pub fit: Fit
     /// We have use for it: a heart, a seed, a controller, or a member of a network we are on. Strangers can say what they like.
     pub needed: bool
+    /// Bytes that we passed on for it as a heart.
+    pub carried: u64
 }
 
 pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
@@ -2414,7 +2430,7 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
             path: if up { route_to(n, i.to_u32(), now.mono) } else { .None },
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
-            fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member,
+            fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member, carried: n.peers[i].carried,
         })
     }
     list

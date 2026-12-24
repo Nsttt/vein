@@ -6,6 +6,9 @@
 ///       "tcpPorts": [443],                    where a heart listens for nodes without UDP, beside its own port
 ///       "tcpFallback": true,                  use TCP where UDP is blocked, and serve it as a heart
 ///       "portMapping": true,                  ask the router to forward the port: PCP, NAT-PMP or UPnP
+///       "relayMbit": 10,                      what a heart passes on for each machine that is on none of its networks, in Mbit/s
+///       "relayTotalMbit": 100,                and for all of those together. 0 is no limit, for either
+///       "relayStrangers": true,               whether it does that at all for machines that have nothing to do with its networks
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
 ///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
@@ -17,6 +20,8 @@ namespace veind
 
 /// Most entries of each list.
 priv const MAX_LISTED: u64 = 8
+/// A terabit. More is a slip.
+priv const MAX_MBIT: u64 = 1_000_000
 
 @derive(std.Json)
 @std.Json(rename_all: "camelCase", deny_unknown_fields)
@@ -26,6 +31,9 @@ priv struct ConfFile {
     tcp_ports: Vec<u64> = []
     tcp_fallback: bool = true
     port_mapping: bool = true
+    relay_mbit: u64 = 10
+    relay_total_mbit: u64 = 100
+    relay_strangers: bool = true
     interface_prefix_blacklist: Vec<str> = []
     api_listen: Option<str> = .None
     allow_management_from: Vec<str> = []
@@ -39,6 +47,7 @@ pub struct Conf {
     pub tcp_ports: Vec<u16>
     pub tcp_fallback: bool = true
     pub port_mapping: bool = true
+    pub relay: vein.RelayLimits = vein.DEFAULT_RELAY
     pub ignored: Vec<str>
     /// Where the local API listens for other machines, and which ones get an answer. Both are set or neither.
     pub api_listen: Option<vein.Endpoint> = .None
@@ -69,6 +78,10 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())
     }
+    for (name, n) in [("relayMbit", f.relay_mbit), ("relayTotalMbit", f.relay_total_mbit)] {
+        if n > MAX_MBIT { fail BadText { message: "$name: $n is more than $MAX_MBIT" } }
+    }
+    c.relay = vein.RelayLimits { client: f.relay_mbit * vein.MBIT, total: f.relay_total_mbit * vein.MBIT, strangers: f.relay_strangers }
     for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
     }
