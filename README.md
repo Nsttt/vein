@@ -250,7 +250,8 @@ system needs in files of its own.
   miniupnpd. `lab/tolls.sh` floods a heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
-  both. `lab/all.sh` runs twenty-two of them side by side.
+  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/all.sh` runs twenty-three of them side
+  by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
