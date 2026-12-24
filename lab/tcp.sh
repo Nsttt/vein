@@ -28,6 +28,8 @@ check "bob uses UDP" eval '! says bob .tcpFallbackActive && [ -z "$(in_ns bob ss
 check "ping" in_ns alice ping -c5 -i0.2 -W3 10.77.0.2
 check "full-size frames" in_ns alice ping -c3 -i0.2 -W3 -M do -s 1292 10.77.0.2
 check "it goes through the heart" eval 'path_is alice bob relayed && path_is bob alice relayed'
+check "vein path tells alice that UDP is blocked at hers" wait_for 15 pings_and alice 10.77.0.2 why_is alice bob "UDP is blocked where this machine is"
+check "and bob that it is blocked at alice's" wait_for 15 pings_and bob 10.77.0.1 why_is bob alice "UDP is blocked where alice is"
 
 head -c 8388608 /dev/urandom >"$STATE/sent"
 background receiver bob socat -u TCP-LISTEN:7000,reuseaddr "OPEN:$STATE/got,creat,trunc"; RECEIVER=$LAST_PID
@@ -63,6 +65,7 @@ check "28 were turned away and the rest dropped soon: $(cat "$STATE/strangers")"
 wall -D
 check "UDP is allowed again, and the pair becomes direct" wait_for 30 pings_to alice 10.77.0.2 direct bob
 check "both ways" wait_for 5 path_is bob alice direct
+check "and there is nothing left to explain" eval 'vein_in alice path bob; vein_in alice path bob | grep -q "is reached directly at 198.51.100.12:" && ! vein_in alice path bob | grep "^why"'
 check "the connection goes away" wait_for 15 eval '! says alice .tcpFallbackActive && [ -z "$(in_ns alice ss -Htn state established dport = :443)" ]'
 check "ping" lossless in_ns alice ping -c10 -i0.2 -W3 10.77.0.2
 

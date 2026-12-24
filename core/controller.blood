@@ -19,6 +19,17 @@ pub struct Applicant {
     /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
     pub last_seen: u64 = 0
     pub seen_at: Option<Endpoint> = .None
+    /// What it says about itself. `name` above is what the operator calls it, and nobody else changes that.
+    pub claim: Claim = Claim {}
+    // See joins.blood.
+    /// An open network let it in by itself, and the operator has done nothing about it since.
+    pub stranger: bool = false
+    /// It has its place, and no revision with it is signed yet.
+    pub unsigned: bool = false
+    /// What [[Hosted.awake]] was when it last asked us something.
+    pub heard: u64 = 0
+    /// Where it was when it was let in, for a stranger.
+    pub origin: Option<Origin> = .None
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -59,6 +70,11 @@ pub struct Hosted {
     pub description: str = ""
     /// Unix seconds, or 0 for a network that was made before this was kept.
     pub created_at: u64 = 0
+    /// How long a stranger that is not heard of keeps its place while the network is open, or 0 for ever. Members do not see this.
+    pub stranger_hours: u64 = 0
+    /// Seconds in which we could hear of members. Their silence is measured in these, so time that this node was off does not
+    /// count, nor what the clock on the wall does.
+    pub awake: u64 = 0
     /// Rises with every change, also with those that are not in the signed config. See [[Hosted.touch]].
     pub changes: u64 = 0
     pub revision: u64
@@ -67,6 +83,9 @@ pub struct Hosted {
     priv prior: Vec<Prior> = []
     /// When someone last asked for a chunk of the current revision.
     priv asked: u64 = 0
+    /// When strangers last changed the config, and what `awake` was when it was last saved for them.
+    priv turned: u64 = 0
+    pub kept: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -115,7 +134,7 @@ pub fn Hosted.new(id: NetId, name: str, v4_net: u32, v4_prefix: u8, open: bool) 
     Hosted {
         id, name: name.clone(), open, mtu: DEFAULT_MTU,
         v4_net: v4_net & mask_of(v4_prefix), v4_prefix,
-        rules: [], applicants: [], revision: 0, signed: [], hash: [0; 32],
+        rules: [], applicants: [], revision: 0, signed: [], hash: [0; 32], stranger_hours: DEFAULT_STRANGER_HOURS,
     }
 }
 
@@ -195,22 +214,26 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
 /// Notes that something changed. It follows the clock like a revision, so it does not fall when an old file is put back.
 pub fn Hosted.touch(mut h: Hosted, wall: u64) { h.changes = std.num.max(h.changes + 1, wall / MILLI) }
 
+/// The config that says how the network is now.
+fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
+    let members: Vec<Member> = []
+    for a in h.applicants {
+        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
+    }
+    NetConfig {
+        id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
+        v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
+    }
+}
+
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
     // ignore a revision below the one they have.
     let next = std.num.max(h.revision + 1, wall / MILLI)
-    let members: Vec<Member> = []
-    for a in h.applicants {
-        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
-    }
-    let c = NetConfig {
-        id: h.id, revision: next, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
-        v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
-    }
-    let signed = c.sign(by)
+    let signed = h.draft(next, wall).sign(by)
     if signed.is_empty() { fail .BadSettings }
     // A member may be halfway through fetching the revision this one replaces.
     if h.revision > 0 && h.asked != 0 {
@@ -225,6 +248,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     h.revision = next
     h.signed = move signed
     h.hash = std.crypto.blake2s_256(h.signed)
+    for i in 0..h.applicants.len() { h.applicants[i].unsigned = false }
 }
 
 /// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
@@ -244,6 +268,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     }
     h.applicants[i].authorized = true
     h.applicants[i].ignored = false
+    h.applicants[i].stranger = false
     // Its keys are the only thing here that nobody has checked against the others.
     h.publish(by, wall) catch { _ => {
         h.applicants[i].v4 = old_v4
@@ -288,6 +313,7 @@ pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fai
     let .Some(i) = h.find(who) else { fail .NoMember }
     let was = h.applicants[i].authorized
     h.applicants[i].authorized = false
+    h.applicants[i].stranger = false
     h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; fail e } }
 }
 
@@ -306,6 +332,7 @@ pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: 
     let old_bridge = h.applicants[i].bridge
     let old_name = std.mem.replace(mut h.applicants[i].name, name.clone())
     h.applicants[i].bridge = bridge
+    h.applicants[i].stranger = false
     h.publish(by, wall) catch { e => {
         h.applicants[i].bridge = old_bridge
         h.applicants[i].name = move old_name
@@ -382,10 +409,21 @@ priv fn forget_oldest(mut h: Hosted) -> bool {
     h.applicants.try_remove(o).is_some()
 }
 
-/// Records that `who` asked to join and says where they stand.
+/// Records that `who` asked to join, signs a new revision if that lets them in, and says where they stand.
 pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetState {
+    let state = h.ask(who, .None, by, wall)
+    if !h.applicants.any({ a => a.unsigned }) { return state }
+    if h.turn(by, wall) is .Some(_) { h.standing(who) } else { .Denied }
+}
+
+/// Records that `who` asked to join, from `from` if that is known, and says where they stand. One that an open network lets in has
+/// a place now, and is a member with the next revision: see joins.blood.
+fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wall: u64) -> NetState {
+    let crowd = from is .Some(o) && lets_in(h, who) && is_crowd(h, o)
     let seat = seat_of(h, who)
     if seat is .Some(i) {
+        // The network was full when it came, and may not be any more.
+        if !crowd && lets_in(h, who) && (try let_in(mut h, i, by)) is .Ok { h.applicants[i].origin = from }
         return standing_at(h, i)
     }
     // Two keys with one short address cannot both be managed by address, so the first one keeps it.
@@ -393,11 +431,13 @@ pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetS
     // One session key can have many signing keys, so its holder could apply again and again. No config may
     // list a key twice.
     if h.applicants.any({ a => a.key.x == who.x || a.key.ed == who.ed }) { return .Denied }
+    // It is not even written down, or a crowd would push out others who wait. The operator can expect it.
+    if crowd { return .Pending }
     if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }
     if h.expected.find_index({ e => e.addr == who.addr() }) is .Some(e) { return h.welcome(who, e, by, wall) }
-    h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
+    h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND, origin: from })
     if !h.open { return .Pending }
-    try { h.authorize(who.addr(), 0, by, wall)?; NetState.Ok } catch { _ => NetState.Denied }
+    try { let_in(mut h, h.applicants.len() - 1, by)?; NetState.Pending } catch { _ => NetState.Denied }
 }
 
 /// Makes `who` a member as it was written down in `h.expected[e]`.
@@ -415,7 +455,7 @@ priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u
 }
 
 priv fn standing_at(h: Hosted, i: u64) -> NetState {
-    if h.applicants[i].authorized { .Ok } else if h.applicants[i].ignored { .Denied } else { .Pending }
+    if h.applicants[i].unsigned { .Pending } else if h.applicants[i].authorized { .Ok } else if h.applicants[i].ignored { .Denied } else { .Pending }
 }
 
 /// What to tell `who` about itself. Someone we forgot may ask again.
@@ -425,13 +465,21 @@ pub fn Hosted.standing(h: Hosted, who: Public) -> NetState { if seat_of(h, who) 
 pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: u64) {
     let .Some(i) = seat_of(h, who) else { return }
     h.applicants[i].last_seen = wall / MILLI
+    h.applicants[i].heard = h.awake
     h.applicants[i].seen_at = at
+}
+
+/// Takes in what the fields of a request of `who` say about it. Nothing is kept for somebody who is not on the list, which
+/// has a ceiling. True when something is new, which is not worth a write: a stranger could go on with that for ever.
+pub fn Hosted.note_claim(mut h: Hosted, who: Public, fields: [u8]) -> bool {
+    let .Some(i) = seat_of(h, who) else { return false }
+    h.applicants[i].claim.hear(fields)
 }
 
 /// Whether `who` may read this network's config.
 pub fn Hosted.is_member(h: Hosted, who: Public) -> bool {
     let seat = seat_of(h, who)
-    if seat is .Some(i) { h.applicants[i].authorized } else { false }
+    if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }
 }
 
 /// Appends the NET_CHUNK a member asked for. False when that revision is gone or has no such chunk.

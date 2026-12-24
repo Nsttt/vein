@@ -84,6 +84,8 @@ pub struct Desk {
     /// Openings of ours that routers keep forever, a sentence each.
     pub kept_openings: Vec<str>
     priv local: Vec<vein.Endpoint>
+    /// The machine's lasting IPv6 addresses, when last looked at.
+    priv six: Vec<NicAddress>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
     /// Who was let in before they asked, has come, and could not get in all the same.
@@ -112,7 +114,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -130,8 +132,9 @@ priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio, std.sys.Cl
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
 /// must not run through itself. `held` has what they gave us, and an address that we were not allowed to take is not in
-/// there: it may be the machine's own. Those in `not` are left out too, and `known` come first.
-priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoint>, not: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
+/// there: it may be the machine's own. Those in `not` are left out too, and `known` come first. `six` is from [[lasting_six]], and
+/// gets as many places as IPv4.
+priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoint>, not: Vec<NicAddress>, six: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     let list = known.clone()
     let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
     for a in found {
@@ -140,6 +143,7 @@ priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoin
         if not.any({ x => x.ip == ip }) || held.any({ h => h.ip == ip }) { continue }
         if o[0] != 127 && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
     }
+    for i in 0..std.num.min(six.len(), 8) { list.push(vein.Endpoint { ip: six[i].ip, port }) }
     list
 }
 
@@ -152,8 +156,9 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, o: Option
     n.set_ignored(move ignored)
     let known = o.advertise.clone()
     if d.mapped is .Some(e) { known.push(e) }
+    d.six = lasting_six(o.conf.ignored)
     d.outside = look_outside()
-    let now = local_endpoints(d.port, d.held, known, not)
+    let now = local_endpoints(d.port, d.held, known, not, d.six)
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
@@ -231,6 +236,7 @@ priv fn serve(o: Options) needs { Native }
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
+    n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
     let _ = look_around(mut d, mut n, mut mapper, o)
     let sign = publish_port(o.dir, udp.local_port())?
     defer std.os.close_quiet(move sign)
@@ -251,6 +257,8 @@ priv fn serve(o: Options) needs { Native }
         let fitter = fork { fit_loop(jobs, done, bell) }
         let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
+        // When strangers were last heard, or the time until now would not count for them.
+        for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()
@@ -274,6 +282,7 @@ priv fn attend(
     let events: Vec<std.sys.PollEvent> = []
     let next_tick: u64 = 0
     let next_local: u64 = 0
+    let next_six: u64 = 0
     // When to listen for clients again after the system ran out of descriptors, or 0.
     let deaf_until: u64 = 0
     while true {
@@ -289,10 +298,18 @@ priv fn attend(
             d.mapping = mapper.text()
             d.kept_openings = mapper.kept_text()
             if mapper.place() != d.mapped { d.mapped = mapper.place(); next_local = 0 }
+            // An IPv6 address can end at any time, and peers that use it wait until they hear of another one.
+            if now.mono >= next_six {
+                next_six = now.mono + vein.SECOND
+                let six = lasting_six(o.conf.ignored)
+                if six.len() != d.six.len() || six.any({ a => !d.six.contains(a) }) { d.look = true }
+            }
             if now.mono >= next_local || d.look {
                 d.look = false
                 next_local = now.mono + 30 * vein.SECOND
                 if look_around(mut d, mut n, mut mapper, o) { udp.renew_links() }
+                // Somebody may have renamed the machine, and at boot it may not have its name yet.
+                n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
                 // On Windows only the service writes to the file.
                 if !(std.os.target() is .Windows) || o.stop != 0 { turn_log(o.dir) }
                 // The way out may have changed with the network the machine is on.

@@ -65,6 +65,21 @@ Check 'only administrators read the keys' {
     }
 }
 Check 'this machine answers at it' { Need (Test-Connection 10.9.0.1 -Count 2 -Quiet) 'no answer' }
+Check 'the network moves to another range and back, and the old address goes' {
+    $six = @(Get-NetIPAddress -InterfaceIndex (Get-NetIPAddress -IPAddress 10.9.0.1).InterfaceIndex -AddressFamily IPv6 | Where-Object PrefixLength -eq 48).IPAddress
+    foreach ($step in @('10.19.0', '10.9.0'), @('10.9.0', '10.19.0')) {
+        $new, $old = $step
+        # The last word of the preview is the plan.
+        $plan = ((Vein net subnet $script:net "$new.0/24").Trim() -split '\s+')[-1]
+        Need (Get-NetIPAddress -IPAddress "$old.1" -ErrorAction SilentlyContinue) 'the preview changed something'
+        Vein net subnet $script:net "$new.0/24" $plan
+        Wait-For 20 "$new.1" { Get-NetIPAddress -IPAddress "$new.1" -ErrorAction SilentlyContinue }
+        Wait-For 20 "the end of $old.1" { -not (Get-NetIPAddress -IPAddress "$old.1" -ErrorAction SilentlyContinue) }
+        Need (-not (Get-NetRoute -DestinationPrefix "$old.0/24" -ErrorAction SilentlyContinue)) 'the old route is still there'
+        Need (Get-NetIPAddress -IPAddress $six -ErrorAction SilentlyContinue) 'the IPv6 address went too'
+        Wait-For 10 'an answer' { Test-Connection "$new.1" -Count 1 -Quiet }
+    }
+}
 # With the very commands that the lines end with.
 function Idle($family) { (Vein status) -split "`n" | Where-Object { $_ -like "problem: *does not forward $family.*" } }
 Check 'a route through this machine is a problem until it forwards, for IPv4 and for IPv6' {

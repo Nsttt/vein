@@ -153,6 +153,19 @@ check "with the name he got, and he was seen" sh -c "ip netns exec '$(ns ctl)' '
 vein_in alice join "$EARLY" >/dev/null
 check "alice has to wait" wait_for 10 says "waiting for authorization" vein_in alice networks
 check "and is counted" same "$(of_early waitingMembers)" 1
+said_by_alice() { json ctl "[m['claimedName'] + '|' + m['claimedSystem'] for m in j if not m['authorized']][0]" net members early; }
+says_she_is() { [ "$(said_by_alice)" = "$1" ]; }
+written() { stat -c '%i %y' "$STATE/ctl/hosted/$EARLY.json"; }
+call_alice() { echo "{\"machineName\": \"$1\"}" >"$STATE/alice/vein.conf"; stop alice; node alice --heart "$HEART"; }
+check "she says the name of her machine" wait_for 5 says_she_is "$(hostname | cut -d. -f1)|Linux"
+saved=$(written)
+call_alice anna-laptop
+check "and then another one" wait_for 15 says_she_is "anna-laptop|Linux"
+expect "the list shows it" 0 "anna-laptop (Linux, vein " ctl net members early
+call_alice ""
+check "and then nothing" wait_for 15 says_she_is "|"
+check "none of that was worth a write" same "$(written)" "$saved"
+rm "$STATE/alice/vein.conf"
 expect "ignore her" 0 ok ctl net ignore early "$(address_of alice)"
 check "she is told so" wait_for 5 says denied vein_in alice networks
 check "and is not counted any more" same "$(of_early waitingMembers)" 0

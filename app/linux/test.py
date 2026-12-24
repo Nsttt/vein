@@ -327,10 +327,10 @@ def put_clipboard(text):
     subprocess.run(["xclip", "-i", "-selection", "clipboard"], input=text, text=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def app(*words):
+def app(*words, program=VEIN):
     # Its log is only of interest when something fails.
     log = open("/tmp/app.log", "a")
-    child = subprocess.Popen([APP, *words], env={**os.environ, "VEIN": VEIN, "VEIN_DIR": f"{WORK}/node", "GTK_A11Y": "atspi"}, stdout=log, stderr=log)
+    child = subprocess.Popen([APP, *words], env={**os.environ, "VEIN": program, "VEIN_DIR": f"{WORK}/node", "GTK_A11Y": "atspi"}, stdout=log, stderr=log)
     children.append(child)
     return child
 
@@ -421,6 +421,28 @@ def main():
         desk.start()
         child = app("--at-login")
         assert ends(child) == 0 and not desk.items and windows() == 0
+        desk.stop()
+
+    @check("a member that is reached through a heart is in the menu and in the window, with the reason")
+    def _():
+        why = "Both routers change ports: every place sees another one, so neither side knows where to send."
+        slow = [{"name": "nas", "line": "nas\u202e is reached through a heart", "help": why, "later": 1}, {"line": "<b>eve</b>"}]
+        with open("/tmp/slow.json", "w") as f:
+            f.write(json.dumps({"state": "on", "line": "Connected", "slow": slow, "networks": []}) + "\n")
+        with open("/tmp/slow", "w") as f:
+            f.write("#!/bin/sh\ncat /tmp/slow.json; exec sleep 30\n")
+        os.chmod("/tmp/slow", 0o755)
+        desk.start()
+        child = app(program="/tmp/slow")
+        entry("nas? is reached through a heart")
+        entry("<b>eve</b>")
+        assert " ".join(e.split(" / ")[1] for e in desk.menu if e.startswith("nas? is reached through a heart / ")) == why, list(desk.menu)
+        says("nas? is reached through a heart")
+        says(why)
+        # Slower is not broken.
+        icon("vein.App", "Vein: Connected")
+        shot("slow")
+        stop(child)
         desk.stop()
 
     @check("started by hand it says why, also without a tray, and closing the window ends it")

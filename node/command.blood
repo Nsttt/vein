@@ -44,6 +44,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
+        "path" => (2, 2, true, "path NAME")
         "arteries" => (1, 1, true, "arteries")
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
@@ -57,7 +58,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|rules|route|dns|broadcast")
+        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|strangers")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net invite" => (3, 3, false, "net invite NETWORK")
@@ -69,10 +70,12 @@ priv fn form_of(name: str) -> Option<Form> {
         "net about" => (4, 4, false, "net about NETWORK \"TEXT\"")
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
+        "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
+        "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
         "console user" => (3, 3, false, "console user add|password|remove|list")
         "console user add" => (4, 5, false, "console user add NAME [viewer]")
@@ -99,6 +102,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "console user add" => words.len() == 5 && words[4] != "viewer"
         "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
+        "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "net dns" => words.len() == 4 && words[3] != "off"
@@ -111,6 +115,17 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
 }
 
 priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" }
+
+/// Reads how long, in days or hours. 0 is for ever.
+priv fn read_hours(text: str) -> Option<u64> {
+    if text == "forever" { return .Some(0) }
+    let each: u64 = if text.ends_with("d") { 24 } else if text.ends_with("h") { 1 } else { return .None }
+    let count = (try std.num.parse_u64(text[0..text.len() - 1])).ok()?
+    if count == 0 || count > vein.MAX_STRANGER_HOURS / each { .None } else { .Some(count * each) }
+}
+
+/// The same as [[read_hours]] reads it.
+priv fn hours_text(hours: u64) -> str { if hours == 0 { "forever" } else if hours % 24 == 0 { "${hours / 24}d" } else { "${hours}h" } }
 
 /// Reads NAME=VALUE for one of the settings of a joined network.
 priv fn read_setting(text: str) -> Option<(str, bool)> {
@@ -197,10 +212,19 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
 
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
-    table(["ADDRESS", "NAME", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
-        [m.address.clone(), shown(m.name), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
+    table(["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
+        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
             yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ])
+}
+
+/// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
+priv fn claim_text(m: MemberView) -> str {
+    let runs: Vec<str> = []
+    if !m.claimed_system.is_empty() { runs.push(shown(m.claimed_system)) }
+    if !m.claimed_version.is_empty() { runs.push("vein ${shown(m.claimed_version)}") }
+    if runs.is_empty() { return or_dash(m.claimed_name) }
+    "${or_dash(m.claimed_name)} (${std.text.join(runs, ", ")})"
 }
 
 /// How long ago `then` was, both in Unix milliseconds. 0 is never.
@@ -208,6 +232,17 @@ priv fn since_text(then: u64, now: u64) -> str {
     if then == 0 { return "never" }
     let minutes = now.saturating_sub(then) / 60_000
     if minutes < 120 { "$minutes min ago" } else if minutes < 48 * 60 { "${minutes / 60} hours ago" } else { "${minutes / 1440} days ago" }
+}
+
+/// What a change of the subnet does, and how to make it.
+priv fn subnet_text(v: SubnetView, network: str) -> str {
+    let rows: Vec<Vec<str>> = []
+    for c in v.changes {
+        let what = match c.kind { "nameServer" => "name server", "away" => "not in now", _ => c.kind.clone() }
+        rows.push([what, if c.address.is_empty() { "" } else if c.name.is_empty() { c.address.clone() } else { shown_line(c.name) }, shown_line(c.from), shown_line(c.to)])
+    }
+    let list: str = if rows.is_empty() { "nobody gets another address\n" } else { table(["WHAT", "WHO", "NOW", "THEN"], rows) }
+    "${v.from} becomes ${v.to}. The IPv6 addresses stay.\n${list}Nothing has changed yet. This is for revision ${v.revision}. To do it:\n  vein net subnet $network ${v.to} ${v.plan}\n"
 }
 
 /// The JSON the node answers, if it did what was asked.
@@ -238,7 +273,8 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
         match name_of(words) {
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
-            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
+            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { let list = read_view<Vec<NetworkView>>(t)?; "${networks_text(list)}${refused_text(list)}" } }
+            "path" => { let p = find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[1])?; if json { "${std.json.encode(p)}\n" } else { path_text(p) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
                 let id = if is_invite(words[1]) { accept_invite(dir, read_invite(words[1])?)? } else { parse_network(words[1])? }
@@ -357,6 +393,19 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
             if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
         }
+        "subnet" => {
+            let (net, prefix) = parse_subnet(words[3])?
+            let range = "${v4_text(net)}/$prefix"
+            if words.len() == 5 {
+                let t = fetch(dir, "POST", path, std.json.encode(HostBody { subnet: .Some(range), plan: .Some(words[4].clone()), ..empty }))?
+                return if json { "$t\n" } else { "ok\n" }
+            }
+            let t = fetch(dir, "POST", "$path/subnet", std.json.encode(SubnetBody { subnet: range }))?
+            if json { return "$t\n" }
+            let v = read_view<SubnetView>(t)?
+            if !v.problems.is_empty() { fail CommandError { message: "this cannot be done yet:\n${std.text.join(["  ${shown_line(p)}" for p in v.problems], "\n")}" } }
+            return subnet_text(v, id)
+        }
         "rules" => {
             if words.len() == 3 { return std.text.join(["$r\n" for r in read_view<HostedView>(fetch(dir, "GET", path, "")?)?.rules], "") }
             let text = std.sys.Fs.read_text(words[3]) catch {
@@ -367,6 +416,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         }
         "about" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { description: .Some(words[3].clone()), ..empty }))?
+        }
+        "strangers" => {
+            if words.len() == 3 { return "${hours_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?.stranger_hours)}\n" }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { stranger_hours: read_hours(words[3]), ..empty }))?
         }
         "broadcast" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { enable_broadcast: .Some(words[3] == "on"), ..empty }))?

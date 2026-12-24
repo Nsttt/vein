@@ -179,6 +179,10 @@ class App(Gtk.Application):
             items.append(Item(f"network {n.id}", f"{n.name}: {shown}", children=tuple(self.network_menu(n))))
         if state.networks:
             items.append(Item("line 2"))
+        for i, s in enumerate(state.slow):
+            items.append(Item(f"slow {i}", s.line, children=tuple(Item(f"slow {i} {j}", part) for j, part in enumerate(lines(s.help)))))
+        if state.slow:
+            items.append(Item("line slow"))
         items.append(Item("join", "Join a network…", self.join))
         if state.address:
             items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy("The address of this machine", state.address)))

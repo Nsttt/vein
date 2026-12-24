@@ -279,3 +279,19 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | A29 | state.blood | refuse to start over a route that an older version took | - | caught | one that is expected and cannot get in is among the problems (+1) |
 | A30 | text.blood | take a name that nobody can see | - | caught | a machine is let in before it asks (+3) |
 | A31 | text.blood | take characters without width in a name | - | caught | a name has something to see and nothing hidden in it |
+| J01 | joins.blood | sign a revision for each stranger | - | caught | a hundred joins in ten seconds are a handful of revisions, and everybody gets in (+1) |
+| J02 | joins.blood | let one address take every place | - | caught | strangers from one address hold a quarter of the places, and others still get in (+4) |
+| J03 | joins.blood | do not count IPv6 by /64 | - | caught | IPv6 counts by /64 and by /56, over UDP and TCP |
+| J04 | joins.blood | forget that a small subnet has fewer places | - | caught | nobody uses up the addresses of a small subnet either |
+| J05 | joins.blood | take the machine that runs the network for a stranger | - | caught | the machine that runs the network keeps its place, and a stranger that is gone is one to its heart again |
+| J06 | joins.blood | drop a stranger whose address is a gateway | - | caught | a stranger that is not heard of loses its place, and whom the operator touched does not |
+| J07 | joins.blood | drop strangers from a private network | - | caught | nobody goes from a private network, or when the operator wants them to stay |
+| J08 | joins.blood | count time in which the hearts are silent | - | caught | time counts only while we hear somebody, and it is saved once an hour |
+| J09 | joins.blood | count time in which nobody was heard | - | caught | a controller that hears nobody waits for ever |
+| J10 | joins.blood | believe a place from any heart | - | caught | an older heart does not say, and then all behind it count together |
+| J11 | joins.blood | take the place from what a packet says | - | caught | nobody takes places in the name of another address |
+| J12 | joins.blood | leave out who could spoil the config for all | - | caught | one who cannot be signed for is refused alone |
+| J13 | joins.blood | keep relaying without limit for a stranger that is gone | - | caught | the machine that runs the network keeps its place, and a stranger that is gone is one to its heart again |
+| J14 | controller.blood | drop a stranger that the operator has named | - | caught | a stranger that is not heard of loses its place, and whom the operator touched does not (+1) |
+| J15 | engine.blood | tell everybody where a client is | - | caught | a heart says where a client is only to the one it writes to |
+| J16 | state.blood | take somebody for a member who is in no config yet | - | caught | strangers, when they were heard and where they came from survive a restart |

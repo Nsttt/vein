@@ -319,9 +319,10 @@ class Main(Gtk.ApplicationWindow):
         self.problems = box()
         self.address = box()
         self.list = box(gap=12)
+        self.slow = box(gap=12)
         words = box(self.line, self.help, self.problems, self.address, hexpand=True, valign=Gtk.Align.CENTER)
         top = box(self.picture, words, across=True, gap=14)
-        inside = margins(box(top, self.list, gap=18), 18)
+        inside = margins(box(top, self.list, self.slow, gap=18), 18)
         scrolled = Gtk.ScrolledWindow(child=inside, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.join = button("Join a network…", app.join, "suggested-action")
         self.edit = Gtk.Button(icon_name="document-edit-symbolic", tooltip_text="Change the address of the page")
@@ -342,6 +343,7 @@ class Main(Gtk.ApplicationWindow):
         self.help.set_visible(bool(state.help))
         self.refill(self.problems, state.problems, lambda p: label(p, "warning", selectable=True))
         self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(a, "the address of this machine", "This machine is "))
+        self.refill(self.slow, state.slow, lambda s: box(label(s.line, "heading", selectable=True), label(s.help, "dim-label", selectable=True)))
         ids = [n.id for n in state.networks]
         if ids != list(self.cards):
             for card in self.cards.values():

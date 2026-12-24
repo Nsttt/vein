@@ -140,6 +140,12 @@ static class Drive {
             Thread.Sleep(1000);
             Shot("joined");
         });
+        Check("a member that is reached through a heart is in the menu, and what is above it stays where it was", () => {
+            State(View("on", "Connected", "", Home, Work).Replace("\"problems\":[]", "\"problems\":[],\"slow\":[{\"line\":\"nas is reached through a heart\",\"help\":\"Both routers change ports: every place sees another one, so neither side knows where to send. It would help to forward UDP port 9797 to this machine.\"}]"));
+            Thread.Sleep(1000);
+            OpenMenu(); Key(Down); Key(Down); Key(Down); Key(Down); Key(Right); Shot("slow"); Key(Escape); Key(Escape);
+            Until("it closes", () => !MenuOpen());
+        });
         Check("a click opens the menu, and Escape closes it", () => {
             OpenMenu(); Shot("menu"); Key(Escape); Until("it closes", () => !MenuOpen());
             OpenMenu(true); Key(Escape); Until("it closes", () => !MenuOpen());

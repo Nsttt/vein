@@ -21,6 +21,9 @@ behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw4 2
 sniff internet net br0
 sniff atheart heart eth0
 sniff athome alice eth0
+# What she says her machine is called is for the controller only.
+CLAIM="claim-$RANDOM$RANDOM$RANDOM$RANDOM"
+mkdir -p -m 700 "$STATE/alice"; echo "{\"machineName\": \"$CLAIM\"}" >"$STATE/alice/vein.conf"
 member alice 1; member bob 2; member carol 3; member dave 4
 sniff alice alice vein0
 sniff carol carol vein0
@@ -37,7 +40,9 @@ C=("text:$MARK" "ip:10.77.0.3,10.77.0.4" "ip:10.77.0.4,10.77.0.3" "ip6:$(v6_of c
 TITLE_A="alice-$RANDOM$RANDOM$RANDOM$RANDOM" TITLE_C="carol-$RANDOM$RANDOM$RANDOM$RANDOM"
 vein_in ctl net name lab "$(address_of alice)" "$TITLE_A" >/dev/null; vein_in ctl net name lab "$(address_of carol)" "$TITLE_C" >/dev/null
 check "both names are known to the other members" wait_for 10 sh -c "ip netns exec $(ns dave) '$VEIN' --dir '$STATE/dave' --json peers | grep -q '$TITLE_C'"
-NAMES=("text:$TITLE_A" "text:$TITLE_C" "text:10.77.0.")
+NAMES=("text:$TITLE_A" "text:$TITLE_C" "text:10.77.0." "text:$CLAIM")
+check "the controller knows what alice calls her machine" wait_for 5 sh -c "ip netns exec $(ns ctl) '$VEIN' --dir '$STATE/ctl' net members lab | grep -q '$CLAIM'"
+check "and the other members do not" absent "$PID_dave" "text:$CLAIM"
 
 yes "$MARK" | head -c 200000 >"$STATE/file"
 at_heart() { in_ns heart cat /sys/class/net/eth0/statistics/rx_bytes; }

@@ -1,0 +1,22 @@
+---
+import { SYSTEMS, RELEASE } from "../data/packages";
+---
+<div class="systems"><div>
+  {SYSTEMS.map(s => (
+    <section data-system={s.id}>
+      <div class="who"><h3>{s.name}</h3><p>{s.needs}</p></div>
+      <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.url} download>{f.name}</a> : <span class="wait"><b>{f.name}</b> coming soon</span>}</li>)}</ul>
+      <div class="how"><div class="command"><pre tabindex="0">{s.command}</pre></div><p>{s.note}</p></div>
+    </section>
+  ))}
+</div></div>
+<style>
+.systems { container-type: inline-size; min-width: 0; }
+  section { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 13rem) minmax(0, 1fr); gap: 1rem 2.5rem; padding-block: 1.75rem; border-top: 1px solid var(--line); }
+  section:last-child { border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.625rem; } .who p, .how p { color: var(--soft); font-size: 1rem; margin-top: .375rem; }
+  ul { list-style: none; display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+  .wait { color: var(--soft); } .wait b { color: var(--ink); font-weight: 700; }
+  @container (max-width: 58rem) { section { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .how { grid-column: 1 / -1; } }
+  @container (max-width: 30rem) { section { grid-template-columns: minmax(0, 1fr); } }
+</style>

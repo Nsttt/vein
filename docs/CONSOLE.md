@@ -1,7 +1,7 @@
 # The container: manage your networks
 
 One container has everything to manage Vein networks from a browser: a node that controls them, and a page with a login. There you
-make networks, invite machines, let them in, and set names, addresses, routes, name servers and rules. It runs wherever Docker
+make networks, invite machines, let them in, and set names, addresses, ranges, routes, name servers and rules. It runs wherever Docker
 does, also on a Mac or on Windows. Your own machines join with [the app in the tray](APP.md), and
 [a service in a container](#a-service-on-a-network) with one setting.
 
@@ -171,7 +171,7 @@ does that. The file `invites.json` on the volume remembers what was used.
 | | |
 |---|---|
 | `network ID: looking for its controller` | it has not answered yet. It may be off, or the network may be gone |
-| `network ID: waiting for approval. Whoever runs it has to let ADDRESS in` | let it in on the page, or with `vein net allow` |
+| `network ID: waiting for approval. Whoever runs it has to let ADDRESS in` | let it in on the page, or with `vein net allow`. In a container the machine says it is called what `hostname:` in `compose.yaml` says, or a random number |
 | `network ID: refused. Whoever runs it does not take ADDRESS` | somebody ignores it on the page. `vein net allow` takes that back |
 | `network NAME (ID) is up on vein0 as 10.77.0.2/24` | it works |
 | `no heart answers: still trying` | the line of this machine or of the heart is down |

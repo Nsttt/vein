@@ -69,9 +69,11 @@ priv fn serves(n: Node, i: u32, j: u32) -> bool {
 }
 
 /// Where a packet comes from, as far as one person can choose it: an IPv4 address or an IPv6 /56, over UDP or TCP.
-priv fn toll_place(route: Route) -> Source {
-    let s = Source { ip: route_origin(route).ip }
-    let .Direct(e) = route else { return s }
+priv fn toll_place(route: Route) -> Source { if route is .Direct(e) { place_within(e, 7) } else { Source { ip: route_origin(route).ip } } }
+
+/// The IPv4 address of `e`, or the first `keep` bytes of its IPv6 address, over UDP or TCP.
+priv fn place_within(e: Endpoint, keep: u64) -> Source {
+    let s = Source { ip: e.ip }
     if e.is_v4() { return s }
     if e.is_stream() {
         // It has the IPv4 address at its end, or an IPv6 /64 in its second half. No IPv6 host is in ::/32.
@@ -79,7 +81,7 @@ priv fn toll_place(route: Route) -> Source {
         if four { return Source { ip: Endpoint.v4(e.ip[12], e.ip[13], e.ip[14], e.ip[15], 0).ip } }
         for k in 0..8u64 { s.ip[k] = e.ip[8 + k] }
     }
-    for k in 7..16u64 { s.ip[k] = 0 }
+    for k in keep..16 { s.ip[k] = 0 }
     s
 }
 

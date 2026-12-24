@@ -517,3 +517,11 @@ test "forwarding allocates nothing once warm" {
     assert passed > 30_000
     assert s.learned().len() > 1000
 }
+
+test "drops are counted by reason, and long frames by themselves" {
+    let d = Drops.new()
+    let all: [DropReason; 10] = [.Runt, .Oversize, .SpoofedSource, .SpoofedAddress, .Rule, .Storm, .Loop, .NoRoute, .NotMember, .Broadcast]
+    for i in 0..all.len() { for _k in 0..=i { d.note(all[i]) } }
+    for i in 0..all.len() { assert d.of(all[i]) == i + 1 }
+    assert d.total() == 55
+}

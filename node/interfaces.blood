@@ -32,6 +32,68 @@ pub fn nic_addresses() -> Vec<NicAddress> needs { Native } {
     }
 }
 
+/// The IPv6 addresses of this machine that others may use for as long as it stays where it is. Left out are those that mean
+/// something only together with an interface (fe80), those that the system makes for privacy and throws away again, those that
+/// are not ready or on their way out, and every address on an interface of ours. So is one that the system tells us nothing
+/// about, and one on an interface whose name starts with one of `ignored`.
+pub fn lasting_six(ignored: Vec<str>) -> Vec<NicAddress> needs { Native } {
+    let list = match std.os.target() {
+        .Linux => read_if_inet6(table_text("/proc/net/if_inet6"))
+        .MacOs => {
+            let all = read_links(kernel_table(3))
+            let list: Vec<NicAddress> = []
+            for a in all.addresses {
+                let .Some(l) = all.links.find_index({ l => l.index == a.link }) else { continue }
+                if is_mapped(a.ip) || !is_plain(a.ip) || pair_of(all.links[l].name) is .Some(_) { continue }
+                if mac_flags(all.links[l].name, a.ip) is .Some(flags) && mac_lasts(flags) { list.push(NicAddress { name: all.links[l].name.clone(), ip: a.ip, prefix: a.prefix }) }
+            }
+            list
+        }
+        .Windows => {
+            let list: Vec<NicAddress> = []
+            for a in all_addresses() {
+                if windows_lasts(a) && is_plain(a.at.v6) && !is_ours(a.luid) { list.push(NicAddress { name: windows_alias(a.luid), ip: a.at.v6, prefix: a.prefix }) }
+            }
+            list
+        }
+        .Wasm => []
+    }
+    list.filter({ a => !ignored.any({ p => a.name.starts_with(p) }) })
+}
+
+/// Reads /proc/net/if_inet6: address, interface number, prefix, scope, flags and name.
+priv fn read_if_inet6(text: str) -> Vec<NicAddress> {
+    let list: Vec<NicAddress> = []
+    for line in text.lines() {
+        let w = words_of(line)
+        if w.len() < 6 || is_link_name(w[5]) { continue }
+        let (.Some(ip), .Some(prefix), .Some(flags)) = (table_ip(w[0]), table_number(w[2]), table_number(w[4])) else { continue }
+        // IFA_F_TEMPORARY, OPTIMISTIC, DADFAILED, DEPRECATED and TENTATIVE.
+        if flags & (0x01 | 0x04 | 0x08 | 0x20 | 0x40) != 0 || prefix > 128 || is_mapped(ip) || !is_plain(ip) { continue }
+        list.push(NicAddress { name: w[5].clone(), ip, prefix: prefix.to_u8() })
+    }
+    list
+}
+
+/// Whether an address with these flags of macOS lasts. Not one with IN6_IFF_ANYCAST, TENTATIVE, DUPLICATED, DETACHED, DEPRECATED,
+/// TEMPORARY, OPTIMISTIC or CLAT46.
+priv fn mac_lasts(flags: u32) -> bool { flags & (0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x80 | 0x200 | 0x1000) == 0 }
+
+/// What macOS says about address `ip` of interface `name`.
+priv fn mac_flags(name: str, ip: [u8; 16]) -> Option<u32> needs { std.os.Libc, MacSys } {
+    let rest = std.bytes.Bytes.with_capacity(32)
+    push_ip(mut rest, ip)
+    let a = arg_for(name, rest)
+    // SIOCGIFAFLAG_IN6. The answer takes the place of the address.
+    if ask_link(AF_INET6.to_i32(), 0xc1206949, mut a) != 0 { return .None }
+    .Some(u32_at(a.b, 16))
+}
+
+/// Whether an IPv6 address of Windows lasts: IpDadStatePreferred, not IpSuffixOriginRandom, which is what the temporary ones
+/// have, and one that Windows itself would send from. The lasting ones have IpSuffixOriginLinkLayerAddress even where Windows
+/// makes them up.
+priv fn windows_lasts(a: WinAddress) -> bool { a.at.family == V6 && a.dad == 4 && a.suffix_origin != 5 && a.preferred != 0 && a.skip == 0 }
+
 /// What Windows calls the adapter with `luid`, such as "Ethernet 2".
 priv fn windows_alias(luid: u64) -> str needs { WinSys } {
     if !(std.os.target() is .Windows) { return "" }

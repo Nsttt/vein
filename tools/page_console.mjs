@@ -97,6 +97,9 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.sees("2 machines wait for approval");
     await t.sees("laptop of Ada");
     for (const word of ["Direct", "Through a heart", "Online", "Offline", "Bridge", "In the cellar, second shelf"]) await t.sees(word);
+    // What machines say about themselves is marked as that, and is text.
+    for (const claim of ["Says it is anna-laptop (macOS, Vein 0.1.0)", "Says it is <img src=x onerror=alert(2)>", "(<b>y</b>, Vein 0.1.0)", "Says it is hall-tablet", "Says it is \ufffdgnp.exe"]) await t.sees(claim);
+    await t.lacks("Says it is nas");
     // Where a machine is reached has a column of its own only where the names have enough room.
     await t.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await t.sees("198.51.100.1:40000");
@@ -114,9 +117,22 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
 
   await test("console: allow, ignore, and take that back", async () => {
     const [first, second] = office().members.filter(m => !m.authorized && !m.ignored && !m.ip);
+    // The name that it says is filled in, and somebody who gave it another one a moment ago is not overruled.
+    await t.click(`Allow ${second.address}`);
+    await t.sees("One machine waits for approval");
+    assert.deepEqual([second.authorized, second.name], [true, second.claimedName]);
+    assert.match(await t.eval("document.getElementById('note').innerText"), /It is called <img src=x onerror=alert\(2\)>x+ now\. You can change that below\./);
+    Object.assign(second, { authorized: false, ip: 0, name: "" }); state.networks[0].revision++;
+    await t.sees("2 machines wait for approval");
+    second.name = "the one of Bo";
+    await t.click(`Allow ${second.address}`);
+    await t.sees("One machine waits for approval");
+    assert.deepEqual([second.authorized, second.name], [true, "the one of Bo"]);
+    Object.assign(second, { authorized: false, ip: 0, name: "" }); state.networks[0].revision++;
+    await t.sees("2 machines wait for approval");
     await t.click(`Allow ${first.address}`);
     await t.sees("One machine waits for approval");
-    assert.equal(first.authorized, true);
+    assert.deepEqual([first.authorized, first.name], [true, "anna-laptop"]);
     await t.click(`Ignore ${second.address}`);
     await t.sees("Nobody is waiting");
     assert.equal(second.ignored, true);
@@ -132,6 +148,7 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await until("it is ignored again", () => second.ignored);
     await t.click(`Let in ${second.address}`);
     await until("it is in", () => second.authorized && !second.ignored);
+    assert.equal(second.name, second.claimedName);
     await t.click("Put out and ignored (1)");
   });
 
@@ -299,6 +316,59 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await t.type("Rules, one on each line", "drop tcp dport 23");
     await t.click("Save rules");
     await until("the rules", () => n.rules.length === 1);
+  });
+
+  await test("console: another range is shown first, and then it is that", async () => {
+    const n = mock.addNetwork("shed", "10.55.0.0/24", { routes: [{ target: "192.168.9.0/24", via: "10.55.0.7" }], rules: ["drop tcp to 10.55.0.7/32 dport 23"], dns: { domain: "shed.example", servers: ["10.55.0.7"] } });
+    const saw = mock.addMember(n, { name: "saw", authorized: true, ip: n.range.at + 7 }), drill = mock.addMember(n, { expected: true, authorized: true, ip: n.range.at + 40 }), v = await visit(mock, `/console/#hosted/${n.id}`);
+    await signIn(v, "admin");
+    await v.sees("You see what changes first.");
+    for (const [typed, says] of [["10.56.0.0", "Type a range such as 10.1.2.0/24."], ["10.56.0.0/31", "with a prefix from /8 to /30"]]) {
+      await v.type("IPv4 range", typed);
+      await v.key(...ENTER);
+      await v.sees(says);
+    }
+    await v.type("IPv4 range", "10.56.0.0/30");
+    await v.click("See what changes");
+    await v.sees("This cannot be done yet");
+    await v.sees("has 10.55.0.40, and the last part of that does not fit into 10.56.0.0/30");
+    await v.lacks("Change the range");
+    await look(v, "console-range-refused");
+    // What was looked at is gone as soon as the range is another one.
+    await v.type("IPv4 range", "10.90.4.0/24");
+    await v.lacks("This cannot be done yet");
+    await v.click("See what changes");
+    await v.sees("What 10.90.4.0/24 changes");
+    await v.sees("This range overlaps with that of “cameras”");
+    await v.type("IPv4 range", "10.56.0.0/24");
+    await v.key(...ENTER);
+    await v.sees("What 10.56.0.0/24 changes");
+    const rows = () => v.eval("[...document.querySelectorAll('.look tbody tr')].map(r => [...r.cells].map(c => c.innerText.trim().replace(/\\s+/g, ' ')).join('|'))");
+    assert.deepEqual(await rows(), ["saw|10.55.0.7|10.56.0.7", `${drill.address} Not here yet|10.55.0.40|10.56.0.40`, "Route|192.168.9.0/24 via 10.55.0.7|192.168.9.0/24 via 10.56.0.7", "Name server|10.55.0.7|10.56.0.7", "Rule|drop tcp to 10.55.0.7/32 dport 23|drop tcp to 10.56.0.7/32 dport 23"]);
+    assert.equal(await v.eval("document.activeElement.id"), `range-look-${n.id}`);
+    assert.equal(n.subnet, "10.55.0.0/24");
+    await v.sees(`This is for revision ${n.revision} of the network.`);
+    await look(v, "console-range");
+    // Somebody else was faster.
+    drill.ip++; n.revision++;
+    await v.sees("Something in the network has changed since.");
+    await v.lacks("Change the range");
+    await v.click("Look again");
+    await v.sees("10.56.0.41");
+    // And once more, before the page could hear of it.
+    state.slow = 1500;
+    drill.ip++; n.revision++;
+    await v.click("Change the range");
+    await v.sees("The network has changed since that plan was made");
+    state.slow = 0;
+    assert.equal(n.subnet, "10.55.0.0/24");
+    await v.click("Look again");
+    await v.sees("10.56.0.42");
+    await v.click("Change the range");
+    await until("it has moved", () => n.subnet === "10.56.0.0/24");
+    assert.deepEqual([n.subnet, saw.ip - n.range.at, drill.ip - n.range.at, n.routes[0].via, n.dns.servers[0], n.rules[0]], ["10.56.0.0/24", 7, 42, "10.56.0.7", "10.56.0.7", "drop tcp to 10.56.0.7/32 dport 23"]);
+    await v.lacks("What 10.56.0.0/24 changes");
+    state.networks.splice(state.networks.indexOf(n), 1);
   });
 
   await test("console: a login that ends takes nothing of what was typed", async () => {
@@ -653,6 +723,33 @@ export async function consoleTests({ b, tab, look, test, until, sleep, AUDIT }) 
     await look(v, "console-came-in");
     await v.click("Close this notice");
     await v.lacks("became members while");
+    await m.close();
+  });
+
+  await test("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Machines you approve");
+    await v.lacks("Keep the place of a machine that is silent");
+    await v.go(`${m.url}/console/#hosted/${n.id}`);
+    await v.sees("Keep the place of a machine that is silent");
+    const pick = `document.getElementById("stay-${n.id}")`, choose = x => v.eval(`(e => { e.value = "${x}"; e.dispatchEvent(new Event("change")); })(${pick})`);
+    assert.deepEqual(await v.eval(`[...${pick}.options].map(o => o.textContent)`), ["For 1 day", "For 7 days", "For 30 days", "For 90 days", "For 365 days", "For ever"]);
+    assert.equal(await v.eval(`${pick}.value`), "720");
+    await look(v, "console-strangers");
+    await choose(24);
+    await until("a day", () => n.strangerHours === 24);
+    // The last one counts, also when they come faster than they are saved.
+    m.state.slow = 200;
+    for (const x of [168, 8760, 0]) await choose(x);
+    m.state.slow = 0;
+    await until("for ever", () => n.strangerHours === 0);
+    // What somebody has set by hand is among them.
+    n.strangerHours = 36; n.revision++;
+    await until("36 hours", async () => await v.eval(`${pick}.value`) === "36" && (await v.eval(`${pick}.options[0].textContent`)) === "For 36 hours");
+    await v.click(`More about ${guest.address}`);
+    await v.sees("The network was open when it came");
     await m.close();
   });
 

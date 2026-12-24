@@ -54,6 +54,12 @@ static class Words {
         menu.Add(Entry.Line);
         foreach (var n in v.Networks) menu.Add(new Entry { Text = Label(Title(n)) + ": " + Label(n.Line) + (n.State == "ok" && n.Addresses.Count > 0 ? " (" + Label(n.Addresses[0]) + ")" : ""), Inside = Inside(n, d) });
         if (v.Networks.Count > 0) menu.Add(Entry.Line);
+        foreach (var s in v.Slow) {
+            var why = new List<Entry>();
+            Say(why, s.Help);
+            menu.Add(new Entry { Text = Short(Label(s.Line), 80), Inside = why.Count > 0 ? why : null });
+        }
+        if (v.Slow.Count > 0) menu.Add(Entry.Line);
         menu.Add(new Entry { Text = "&Join a network…", Do = d.Join });
         if (v.Address.Length > 0) menu.Add(new Entry { Text = "&Copy the address of this machine", Do = () => d.Copy(v.Address) });
         menu.Add(new Entry { Text = "&Open the page of your networks" + (hasPage ? "" : "…"), Do = d.OpenPage });

@@ -1,0 +1,134 @@
+namespace veind
+
+/// A network 10.77.0.0/24 called lab, with this node on it at .1, bob at .7, and nas expected at .9. Returns its path.
+priv fn furnished(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+    let path = "/controller/network/$net"
+    let _ = say(mut b, "POST /network/$net", "")
+    b.n.tick(NOW, mut b.out)
+    assert b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall) == .Ok
+    assert status(mut b, "POST $path/member/${identity(2).public.addr()}", "{\"name\":\"bob\",\"ipAssignments\":[\"10.77.0.7\"]}") == 200
+    assert status(mut b, "POST $path/member/${identity(3).public.addr()}", "{\"authorized\":true,\"name\":\"nas\",\"ipAssignments\":[\"10.77.0.9\"]}") == 200
+    path
+}
+
+/// Asks what moving to `range` would do.
+priv fn look(mut b: Bench, path: str, range: str) -> SubnetView needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    view<SubnetView>(mut b, "POST $path/subnet", "{\"subnet\":\"$range\"}")?
+}
+
+priv fn move_body(range: str, plan: str) -> str { "{\"subnet\":\"$range\",\"plan\":\"$plan\"}" }
+
+test "a change of the subnet is shown first, and then it is that and nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = furnished(mut b)?
+        let more = "{\"rules\":[\"drop from 10.77.0.7/32 to 10.77.0.0/24\",\"accept\"],\"routes\":[{\"target\":\"192.168.7.0/24\",\"via\":\"10.77.0.9\"}],\"dns\":{\"domain\":\"lab\",\"servers\":[\"10.77.0.1\",\"9.9.9.9\"]}}"
+        let before = view<HostedView>(mut b, "POST $path", more)?
+        b.out.clear()
+        let v = look(mut b, path, "10.9.8.7/22")?
+        assert v.from == "10.77.0.0/24" && v.to == "10.9.8.0/22" && v.problems.is_empty() && v.revision == before.revision && v.plan.starts_with("${v.revision}-")
+        assert v.changes == [
+            ShiftView { kind: "member", address: b.n.address().text(), from: "10.77.0.1", to: "10.9.8.1" },
+            ShiftView { kind: "member", address: identity(2).public.addr().text(), name: "bob", from: "10.77.0.7", to: "10.9.8.7" },
+            ShiftView { kind: "expected", address: identity(3).public.addr().text(), name: "nas", from: "10.77.0.9", to: "10.9.8.9" },
+            ShiftView { kind: "route", from: "192.168.7.0/24 via 10.77.0.9", to: "192.168.7.0/24 via 10.9.8.9" },
+            ShiftView { kind: "nameServer", from: "10.77.0.1", to: "10.9.8.1" },
+            ShiftView { kind: "rule", from: "drop from 10.77.0.7/32 to 10.77.0.0/24", to: "drop from 10.9.8.7/32 to 10.9.8.0/22" },
+        ]
+        // To look changes nothing, and gives the same each time.
+        assert view<HostedView>(mut b, "GET $path", "")?.changes == before.changes && b.out.events.is_empty()
+        assert look(mut b, path, "10.9.8.0/22")?.plan == v.plan
+        let after = view<HostedView>(mut b, "POST $path", move_body("10.9.8.0/22", v.plan))?
+        assert after.subnet == "10.9.8.0/22" && after.revision == before.revision + 1 && after.rules == ["drop from 10.9.8.7/32 to 10.9.8.0/22", "accept"]
+        assert after.routes == [RouteView { target: "192.168.7.0/24", via: .Some("10.9.8.9") }] && after.dns.servers == ["10.9.8.1", "9.9.9.9"]
+        assert [m.ip_assignments[0].clone() for m in view<Vec<MemberView>>(mut b, "GET $path/member", "")?] == ["10.9.8.1", "10.9.8.7", "10.9.8.9"]
+        // This node is a member too, and its interface has to follow. The members hear of it.
+        let id = vein.NetId.parse(after.id)?
+        assert view<NetworkView>(mut b, "GET /network/${after.id}", "")?.assigned_addresses[0] == "10.9.8.1/22"
+        assert b.out.events.contains(vein.Event.NetworkUp(id)) && b.out.events.contains(vein.Event.HostedChanged(id))
+        // It is all there after a restart.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert hosted_view(again.hosted[0], .None).subnet == "10.9.8.0/22" && again.hosted[0].revision == after.revision && again.hosted[0].expected[0].v4 == parse_v4("10.9.8.9")?
+    }
+}
+
+test "a plan is good only for the network it was made for" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = furnished(mut b)?
+        let plan = look(mut b, path, "10.9.8.0/24")?.plan
+        // Without one nothing happens, nor with one for another range.
+        let r = say(mut b, "POST $path", "{\"subnet\":\"10.9.8.0/24\"}")
+        assert r.status == 400 && r.body.contains("look at what this changes first") && r.body.contains("POST $path/subnet")
+        assert status(mut b, "POST $path", move_body("10.9.9.0/24", plan)) == 409 && status(mut b, "POST $path", move_body("10.9.8.0/24", "")) == 409
+        // A setting that members see, someone who is expected, whom no revision has, and only their name.
+        let nas = "$path/member/${identity(3).public.addr()}"
+        for (line, body) in [("POST $path", "{\"rules\":[\"drop\"]}"), ("POST $path/member/${identity(4).public.addr()}", "{\"authorized\":true}"), ("POST $nas", "{\"name\":\"attic\"}"), ("DELETE $nas", "")] {
+            let old = look(mut b, path, "10.9.8.0/24")?.plan
+            assert status(mut b, line, body) == 200
+            let said = say(mut b, "POST $path", move_body("10.9.8.0/24", old))
+            assert said.status == 409 && said.body.contains("has changed since") && said.body.contains("${b.n.hosted[0].revision}")
+        }
+        // A stranger who asks in changes nothing about it.
+        let last = look(mut b, path, "10.9.8.0/24")?.plan
+        b.n.hosted[0].set_open(false)
+        assert b.n.hosted[0].admit(identity(5).public, b.n.identity, NOW.wall) == .Pending
+        b.n.hosted[0].touch(NOW.wall)
+        // One that cannot be saved is taken back.
+        let revision = b.n.hosted[0].revision
+        b.d.dir = t.join("blocked")?
+        std.sys.write_text(b.d.dir, "")?
+        b.out.clear()
+        assert status(mut b, "POST $path", move_body("10.9.8.0/24", last)) == 500
+        assert b.n.hosted[0].revision == revision && b.out.events.is_empty() && view<HostedView>(mut b, "GET $path", "")?.subnet == "10.77.0.0/24"
+        b.d.dir = t.path()
+        assert view<HostedView>(mut b, "POST $path", move_body("10.9.8.0/24", last))?.subnet == "10.9.8.0/24"
+    }
+}
+
+test "a subnet that cannot be is refused with the reason, and nothing changes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = furnished(mut b)?
+        let small = look(mut b, path, "10.9.8.0/30")?
+        assert small.problems == ["10.9.8.0/30 is too small: it has room for 2 machines, and 3 have an address"] && small.plan == ""
+        let said = say(mut b, "POST $path", "{\"subnet\":\"10.9.8.0/30\"}")
+        assert said.status == 409 && said.body.contains("too small")
+        assert look(mut b, path, "10.9.8.0/29")?.problems == ["bob has 10.77.0.7, and the last part of that does not fit into 10.9.8.0/29: take a wider range, or give it another address first",
+            "nas has 10.77.0.9, and the last part of that does not fit into 10.9.8.0/29: take a wider range, or give it another address first"]
+        assert status(mut b, "POST $path", "{\"rules\":[\"accept\",\"drop to 10.77.0.50/32\",\"drop to 10.0.0.0/8\",\"drop to 192.168.0.0/16\"],\"routes\":[{\"target\":\"172.20.0.0/16\",\"via\":\"10.77.0.66\"}]}") == 200
+        let v = look(mut b, path, "192.168.5.0/24")?
+        assert v.plan == "" && v.problems == [
+            "the route 172.20.0.0/16 via 10.77.0.66 goes through an address that no member has: remove it, and add it again after the change",
+            "rule 2 is about 10.77.0.50/32, a part of 10.77.0.0/24 that no member has: change the rule first",
+            "rule 3 is about 10.0.0.0/8, which has 10.77.0.0/24 in it and not 192.168.5.0/24: change the rule first",
+            "rule 4 is about 192.168.0.0/16, which has nothing to do with the network now and would then: change the rule first, or take another range",
+        ]
+        let revision = b.n.hosted[0].revision
+        assert say(mut b, "POST $path", "{\"subnet\":\"192.168.5.0/24\",\"plan\":\"x\"}").body.contains("; and 1 more")
+        for bad in ["{\"subnet\":\"10.9.8.0/31\"}", "{\"subnet\":\"127.0.0.0/8\"}", "{\"subnet\":\"x\"}", "{\"subnet\":\"10.9.8.0/24\",\"name\":\"other\"}", "{\"subnet\":\"10.9.8.0/24\",\"mtu\":1400}", "{\"plan\":\"x\"}"] {
+            assert status(mut b, "POST $path", bad) == 400
+        }
+        for bad in ["", "{}", "{\"subnet\":\"10.9.8.0/31\"}", "{\"subnet\":\"x\"}", "{\"subnet\":1}", "{\"subnet\":\"10.9.8.0/24\",\"plan\":\"x\"}"] { assert status(mut b, "POST $path/subnet", bad) == 400 }
+        for (line, want) in [("GET $path/subnet", 405u16), ("DELETE $path/subnet", 405), ("POST $path/subnet/x", 404)] { assert status(mut b, line, "") == want }
+        assert status(mut b, "POST /controller/network", "{\"name\":\"new\",\"subnet\":\"10.5.0.0/24\",\"plan\":\"x\"}") == 400 && b.n.hosted.len() == 1
+        assert b.n.hosted[0].revision == revision && b.n.hosted[0].name == "lab"
+    }
+}
+
+test "the command says what will change and how to make it" {
+    let v = SubnetView { from: "10.77.0.0/24", to: "10.9.8.0/24", revision: 5, plan: "5-ab", problems: [], changes: [
+        ShiftView { kind: "member", address: "0123456789abcdef", name: "bob", from: "10.77.0.7", to: "10.9.8.7" }, ShiftView { kind: "nameServer", from: "10.77.0.1", to: "10.9.8.1" },
+    ] }
+    assert subnet_text(v, "lab") == "10.77.0.0/24 becomes 10.9.8.0/24. The IPv6 addresses stay.\nWHAT         WHO  NOW        THEN\nmember       bob  10.77.0.7  10.9.8.7\nname server       10.77.0.1  10.9.8.1\nNothing has changed yet. This is for revision 5. To do it:\n  vein net subnet lab 10.9.8.0/24 5-ab\n"
+    v.changes.clear()
+    assert subnet_text(v, "lab").contains("nobody gets another address\n")
+}

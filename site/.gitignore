@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.astro/
+.docs/
+.cloudflare/
+.wrangler/
+/public/vein.wasm
+/public/icon.svg
+/.impeccable/hook.cache.json

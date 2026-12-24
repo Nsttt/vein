@@ -1,0 +1,139 @@
+/// Every reason for a relayed path, in a situation that has it, and none where nobody can know.
+namespace vein.sim
+
+/// Members behind these gateways, with a second heart if `two`.
+fn seen_lab(seed: u64, kinds: [Nat], two: bool) -> Lab {
+    let l = lab(seed, kinds)
+    if two {
+        let r = l.w.add_host(.None, true, 12 * vein.MILLI)
+        for m in l.members { l.w.introduce(m, r) }
+        l.w.introduce(CONTROLLER, r)
+    }
+    l.w.run(5 * vein.SECOND)
+    l
+}
+
+fn facts(l: Lab, from: u64, to: u64) -> vein.PathFacts {
+    let f = l.w.hosts[l.members[from].to_u64()].node.path_facts(addr_of(l, to), l.w.clock())
+    assert f is .Some(_)
+    f ?? vein.PathFacts { why: .Stranger, here: .Unknown, there: .Unknown, missed: false, six: false, four_only: false, tried: [], left_out: [] }
+}
+
+fn whys(l: Lab) -> (vein.Obstacle, vein.Obstacle) { (facts(l, 0, 1).why, facts(l, 1, 0).why) }
+
+test "with one heart nobody knows what the routers do, and with two it shows" {
+    let table: [(Nat, Nat, vein.Obstacle, vein.Obstacle); 5] = [
+        (.Symmetric, .Symmetric, .BothChange, .BothChange), (.Symmetric, .PortRestricted, .HereChanges, .ThereChanges), (.PortRestricted, .Symmetric, .ThereChanges, .HereChanges),
+        (.PortRestricted, .PortRestricted, .Nothing, .Nothing), (.Open, .Symmetric, .Nothing, .Nothing),
+    ]
+    for seed in 1..4u64 {
+        for (a, b, here, there) in table {
+            let one = seen_lab(seed, [a, b], false)
+            assert whys(one) == (.Idle, .Idle)
+            chatter(mut one, 0, 1, 5, 1)
+            // While the first tries run it is too early for a reason.
+            for w in [whys(one).0, whys(one).1] { if w != .Looking && (w != .Nothing || here != .Nothing) { std.test.fail_msg("early, $a and $b, seed $seed: $w") } }
+            chatter(mut one, 0, 1, 60, 1)
+            assert whys(one) == if here == .Nothing { (.Nothing, .Nothing) } else { (.Unknown, .Unknown) }
+            let two = seen_lab(seed, [a, b], true)
+            chatter(mut two, 0, 1, 65, 1)
+            if whys(two) != (here, there) { std.test.fail_msg("$a and $b, seed $seed: ${whys(two).0} ${whys(two).1}") }
+            // It stays so while the tries go on, and there is always something that was tried.
+            for _k in 0..20u64 {
+                chatter(mut two, 0, 1, 10, 1)
+                assert whys(two) == (here, there) && !facts(two, 0, 1).tried.is_empty()
+            }
+        }
+    }
+}
+
+test "blocked UDP is known on both sides" {
+    for seed in 1..4u64 {
+        let l = lab(seed, [.PortRestricted, .PortRestricted])
+        let m = l.members[0].to_u64()
+        l.w.hosts[m].udp = false
+        l.w.hosts[m].tcp = true
+        l.w.run(20 * vein.SECOND)
+        chatter(mut l, 0, 1, 60, 1)
+        assert whys(l) == (.NoUdpHere, .NoUdpThere)
+        l.w.hosts[m].udp = true
+        for _k in 0..60u64 { chatter(mut l, 0, 1, 5, 1); assert whys(l).0 is .NoUdpHere | .Looking | .Nothing | .Unknown | .Idle }
+        assert whys(l) == (.Nothing, .Nothing)
+    }
+}
+
+test "a way that works in one direction only, and one that works in none" {
+    for seed in 1..4u64 {
+        let l = seen_lab(seed, [.PortRestricted, .PortRestricted], true)
+        l.w.cut(l.members[0], l.members[1], 1000)
+        chatter(mut l, 0, 1, 60, 1)
+        // One of them hears the other, and the other hears nothing.
+        for _k in 0..40u64 { chatter(mut l, 0, 1, 7, 1); assert whys(l) == (.OneWay, .Filtered) }
+        l.w.cut(l.members[1], l.members[0], 1000)
+        chatter(mut l, 0, 1, 700, 1)
+        assert whys(l) == (.Filtered, .Filtered)
+    }
+}
+
+test "a peer that is off, and hearts that are" {
+    let l = seen_lab(2, [.Symmetric, .Symmetric], false)
+    chatter(mut l, 0, 1, 60, 1)
+    l.w.hosts[l.members[1].to_u64()].online = false
+    let last = facts(l, 0, 1)
+    for _k in 0..240u64 { say(mut l, 0, 1); l.w.run(vein.SECOND); last = facts(l, 0, 1) }
+    assert last.why == .Away && last.missed
+    l.w.hosts[HEART.to_u64()].online = false
+    for _k in 0..240u64 { say(mut l, 0, 1); l.w.run(vein.SECOND) }
+    assert facts(l, 0, 1).why == .NoHeart
+}
+
+test "no port that has only changed counts as one that differs from place to place" {
+    for seed in 1..6u64 {
+        let l = seen_lab(seed, [.PortRestricted, .PortRestricted], true)
+        l.w.loss = 100
+        let more = l.w.add_gateway(.PortRestricted)
+        let m = l.members[0].to_u64()
+        for k in 0..400u64 {
+            // The router forgets everything, or the machine moves to another one.
+            if k % 80 == 40 { l.w.gateways[0].mappings.clear(); l.w.gateways[0].next_port += 100 }
+            if k == 200 { l.w.move_host(l.members[0], .Some(more)) }
+            say(mut l, 0, 1)
+            l.w.run(500 * vein.MILLI)
+            assert l.w.hosts[m].node.outside != .Changing
+        }
+    }
+}
+
+test "addresses that may not be used, and those that say nothing outside a LAN" {
+    let l = seen_lab(3, [.Symmetric, .Symmetric], false)
+    let m = l.members[0]
+    // Its LAN has the range of one of our networks, and so has its public address.
+    l.w.use_ranges(m, [vein.Cidr { ip: vein.Endpoint.v4(192, 168, 1, 0, 0).ip, prefix: 120 }, vein.Cidr { ip: vein.Endpoint.v4(203, 0, 113, 2, 0).ip, prefix: 128 }])
+    chatter(mut l, 0, 1, 60, 1)
+    let f = facts(l, 0, 1)
+    assert f.why == .AllLeftOut && f.tried.is_empty() && f.left_out.len() == 2 && f.left_out[0].1 == .Inside
+    assert l.w.looped == 0
+    l.w.use_ranges(m, [vein.Cidr { ip: vein.Endpoint.v4(203, 0, 113, 2, 0).ip, prefix: 128 }])
+    chatter(mut l, 0, 1, 60, 1)
+    let g = facts(l, 0, 1)
+    assert g.why == .OnlyNear && g.tried.len() == 1 && g.left_out.len() == 1
+}
+
+test "IPv4 on one side and IPv6 on the other" {
+    let l = dual(4, [.OnlyFour, .OnlySix])
+    let _ = talk_for(mut l, 0, 1, 15)
+    // The LAN address of the second one is IPv4, and leads nowhere from there.
+    assert facts(l, 0, 1).why == .OtherFamily && !facts(l, 0, 1).four_only
+    l.w.hosts[l.members[1].to_u64()].node.set_local([])
+    let _ = talk_for(mut l, 0, 1, 15)
+    assert facts(l, 1, 0).why == .OtherFamily && facts(l, 1, 0).four_only
+}
+
+test "an IPv6 address that means nothing outside the LAN is no way to a peer on the internet" {
+    let l = dual(4, [.OnlyFour, .OnlySix])
+    let m = l.members[0].to_u64()
+    let near = vein.Endpoint { ip: [0xfd, 0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9], port: 9797 }
+    l.w.hosts[m].node.set_local([l.w.hosts[m].endpoint, near])
+    let _ = talk_for(mut l, 0, 1, 15)
+    assert facts(l, 0, 1).why == .OtherFamily && !facts(l, 0, 1).six
+}
