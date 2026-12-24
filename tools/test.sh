@@ -8,12 +8,18 @@ run() { # NAME FILES...
   local name=$1; shift
   blood test "$@" --release >"$out/$name" 2>&1; echo $? >"$out/$name.code"
 }
-slow="core/liveness_tests.blood core/soak_tests.blood"
-engine="core/attack_tests.blood core/engine_tests.blood core/sim_tests.blood core/controller_tests.blood"
-rest=$(ls core/*_tests.blood node/*_tests.blood web/*_tests.blood checks/*/*_tests.blood | grep -vxF "$(tr ' ' '\n' <<<"$slow $engine")")
-run slow $slow & run engine $engine & run rest $rest & wait
+all=$(ls core/*_tests.blood node/*_tests.blood web/*_tests.blood checks/*/*_tests.blood)
+slow='^core/(liveness|soak)_' engine='^core/(attack|engine|sim|controller)_'
+groups="slow engine core node0 node1 node2 node3 other"
+run slow $(grep -E "$slow" <<<"$all") &
+run engine $(grep -E "$engine" <<<"$all") &
+run core $(grep '^core/' <<<"$all" | grep -vE "$slow|$engine") &
+# These mostly wait, for sockets and for time to pass, and a group runs one test after the other.
+for i in 0 1 2 3; do run node$i $(grep '^node/' <<<"$all" | awk "NR % 4 == $i") & done
+run other $(grep -vE '^(core|node)/' <<<"$all") &
+wait
 bad=0
-for g in slow engine rest; do
+for g in $groups; do
   [ "$(cat "$out/$g.code")" = 0 ] || { bad=1; grep -E '^  fail|^refused|rejected|^[a-z].* (depth|unprepared)' "$out/$g" | grep -B1 -E 'fail|refused|rejected' | grep -v '^--' | cut -c1-330 | head -40; }
   echo "$g: $(grep -E 'picked=' "$out/$g")"
 done
