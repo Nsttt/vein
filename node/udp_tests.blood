@@ -148,7 +148,7 @@ test "Udp.open names the port and the reason when the port is taken" {
         } catch {
             UdpError { step, port: named, code } => {
                 assert step == "bind" && named == port && code == std.os.EADDRINUSE
-                assert (UdpError { step, port: named, code }).message() == "UDP port $port: cannot bind: Address already in use"
+                assert (UdpError { step, port: named, code }).message().starts_with("UDP port $port: cannot bind: Address already in use. If that is Vein in a container")
             },
         }
     }

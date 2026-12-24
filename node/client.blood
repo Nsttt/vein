@@ -54,9 +54,12 @@ priv fn make_sure(door: NodeDoor) needs { std.sys.Net, std.sys.Poll, std.sys.Clo
 /// A command as somebody without rights has to type it.
 pub fn admin_command(words: str) -> str { if std.os.target() is .Windows { "$words, in a prompt opened with Run as administrator" } else { "sudo $words" } }
 
+/// Where the log of the service is.
+priv fn log_place(dir: str) -> str { if std.os.target() is .Linux { "journalctl -u vein" } else if std.os.target() is .Windows { "$dir\\vein.log" } else { std.path.join(dir, "vein.log") } }
+
 /// Finds the node that runs in `dir`: as an administrator, who can read its directory, or as a user who was given a token.
 pub fn find_node(dir: str) -> NodeDoor needs { std.sys.Fs, std.os.Libc } fails { AskError } {
-    let off = "no node is running in $dir (start one with vein up, or vein service install)"
+    let off = "no node is running in $dir (start one with vein up, or vein service install). If there should be one, its log says why it is not: ${log_place(dir)}"
     try {
         let .Some(port) = running_port(dir)? else {
             // Windows says that a file is not there, also to somebody who may not look.

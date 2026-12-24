@@ -110,7 +110,9 @@ pub struct UdpError {
 
 /// One line for a person: what failed, on which port, and why.
 pub fn UdpError.message(e: UdpError) -> str {
-    "UDP port ${e.port}: cannot ${e.step}: ${(std.os.Errno { code: e.code }).message()}"
+    // The guess is about who most often has the port: the container on the same machine.
+    let who = if e.code == std.os.EADDRINUSE { ". If that is Vein in a container, start the container with VEIN_PORT=9799 (docs/CONSOLE.md)" } else { "" }
+    "UDP port ${e.port}: cannot ${e.step}: ${(std.os.Errno { code: e.code }).message()}$who"
 }
 
 impl Show for UdpError { fn show(x: Self, mut s: str) { s.push(x.message()) } }
