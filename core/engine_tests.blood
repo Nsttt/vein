@@ -164,7 +164,7 @@ test "a card must vouch for the key of the session it comes in" {
     assert own.datagrams.len() >= 1
     let lie = Outbox.new()
     let m = std.bytes.Bytes.new()
-    put_hello(mut m, false, victim.identity.card())
+    put_hello(mut m, false, victim.identity.card(), 7)
     send_plain(mut liar, 0, m, now, mut lie)
     let _ = hand_over(lie, mut heart, at_liar, now)
     assert heart.by_addr.get_cloned(victim.address()) is .None

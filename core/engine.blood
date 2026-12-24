@@ -171,6 +171,16 @@ priv fn push_frame(mut o: Outbox, net: u32, frame: [u8]) {
     o.deliveries.push(Delivery { net, start, len: frame.len })
 }
 
+/// Whether we and a peer can talk, going by the versions in its last HELLO.
+@derive(Copy, Eq, Show)
+pub enum Fit {
+    Ok
+    /// Its version is older than what we still take.
+    PeerTooOld
+    /// It no longer takes ours.
+    WeAreTooOld
+}
+
 /// How a packet arrived, or how one should leave.
 @derive(Copy, Eq)
 pub enum Route {
@@ -317,6 +327,8 @@ priv struct Peer {
     /// The signed card from its HELLO, which a heart hands to whoever asks for this address.
     card: Vec<u8>
     helloed: bool = false
+    /// Anything but `Ok` and we take nothing from it but a new HELLO.
+    fit: Fit = .Ok
     hello_sent: u64 = 0
     waiting: Vec<std.bytes.Bytes>
     waiting_since: u64 = 0
@@ -395,6 +407,8 @@ pub struct Node {
     pub identity: Identity
     /// Our card. Signing it for every HELLO would let peers spend our time.
     priv card: [u8; 128]
+    /// Random, and new at each start. Two of them in use at once for one identity are two machines.
+    priv boot: u64
     priv addr: Addr
     /// Serve as a heart whatever the vessels say.
     priv always_heart: bool
@@ -450,9 +464,11 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
     let k1 = sip_key(mut drbg)
     let k2 = sip_key(mut drbg)
     let k3 = sip_key(mut drbg)
+    let boot: [u8; 8] = [0; 8]
+    drbg.fill(mut boot)
     let card = identity.card()
     Node {
-        identity: move identity, card, addr, always_heart: is_heart, is_heart, drbg: move drbg, gate: move gate,
+        identity: move identity, card, boot: std.bytes.load_u64_be(boot, 0), addr, always_heart: is_heart, is_heart, drbg: move drbg, gate: move gate,
         slots: [], free_slots: [], peers: [], free_peers: [],
         by_x: std.SecureMap.with_key(k1), by_addr: std.SecureMap.with_key(k2),
         hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], moved: false,
@@ -1030,7 +1046,7 @@ priv fn may_hear(n: Node, i: u32, plain: [u8]) -> bool {
 
 priv fn say_hello(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.message.clear()
-    put_hello(mut n.message, n.is_heart, n.card)
+    put_hello(mut n.message, n.is_heart, n.card, n.boot)
     n.peers[i.to_u64()].hello_sent = now.mono
     send_message(mut n, i, .None, now, mut out)
 }
@@ -1134,13 +1150,16 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
 
 priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now: Now, mut out: Outbox) {
     let at = i.to_u64()
+    if n.peers[at].fit != .Ok && !(m is .Hello { .. }) { return }
     match m {
         .Frame { tag, frame } => on_frame_from(mut n, i, tag, frame, now, mut out)
-        .Hello { version, heart: _, card } => {
-            if version != PROTOCOL_VERSION { return }
+        .Hello { version, oldest, flags: _, fields } => {
+            let fit: Fit = if version < OLDEST_VERSION { .PeerTooOld } else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }
+            if fit != .Ok { n.peers[at].fit = fit }
             // Checking a card is slow, so each peer gets it once. It is kept even when we are not a heart, because a
-            // vessel can make us one at any time.
-            if !n.peers[at].vouched || n.peers[at].card.is_empty() {
+            // vessel can make us one at any time. A peer that does not fit is only told our version, below.
+            if fit == .Ok && (!n.peers[at].vouched || n.peers[at].card.is_empty()) {
+                let .Some(card) = field_of(fields, FIELD_CARD) else { return }
                 if n.peers[at].card_checked != 0 && n.peers[at].card_checked + CARD_CHECK > now.mono { return }
                 n.peers[at].card_checked = now.mono
                 let key = try read_card(card)
@@ -1150,6 +1169,8 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 name_peer(mut n, i, public, true)
                 if n.peers[at].public == .Some(public) { n.peers[at].card = card.to_vec() }
             }
+            // Only now, when nothing is wrong with the rest of it.
+            n.peers[at].fit = fit
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
             if n.slots[slot.to_u64()].session[0].initiator {
@@ -1157,7 +1178,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             } else if current || n.peers[at].hello_sent + HELLO_RETRY <= now.mono {
                 n.peers[at].hello_sent = now.mono
                 n.message.clear()
-                put_hello(mut n.message, n.is_heart, n.card)
+                put_hello(mut n.message, n.is_heart, n.card, n.boot)
                 send_message(mut n, i, .Some(route), now, mut out)
             }
         }
@@ -1200,8 +1221,9 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             }
             send_message(mut n, i, .Some(route), now, mut out)
         }
-        .WhoisOk { card } => {
+        .WhoisOk { fields } => {
             if !n.peers[at].heart { return }
+            let .Some(card) = field_of(fields, FIELD_CARD) else { return }
             let key = try read_card(card)
             let .Ok(public) = key else { return }
             on_whois_answer(mut n, public)
@@ -2377,6 +2399,9 @@ pub struct PeerInfo {
     pub rx_bytes: u64
     pub tx_bytes: u64
     pub idle_ns: u64
+    pub fit: Fit
+    /// We have use for it: a heart, a seed, a controller, or a member of a network we are on. Strangers can say what they like.
+    pub needed: bool
 }
 
 pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
@@ -2389,6 +2414,7 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
             path: if up { route_to(n, i.to_u32(), now.mono) } else { .None },
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
+            fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member,
         })
     }
     list

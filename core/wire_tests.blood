@@ -12,17 +12,18 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
 /// Writes a decoded message back. The slices in `m` may borrow anything but `out`.
 priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
     match m {
-        .Hello { version, heart, card } => {
-            let at = out.len()
-            put_hello(mut out, heart, card)
-            // The writer only speaks our version.
-            let slot = out.slice_mut(at + 4, at + 5)
-            slot[0] = version
+        // The writer only speaks our version, and knows only our fields.
+        .Hello { version, oldest, flags, fields } => {
+            let body = std.bytes.Bytes.new()
+            body.push_byte(version)
+            if version >= 2 { body.push_byte(oldest); body.push_byte(flags) }
+            body.push_bytes(fields)
+            out.push_bytes(framed(0x01, body))
         }
         .Probe { txid } => put_probe(mut out, txid)
         .ProbeAck { txid, seen } => put_probe_ack(mut out, txid, seen)
         .Whois { addr } => put_whois(mut out, addr)
-        .WhoisOk { card } => put_whois_ok(mut out, card)
+        .WhoisOk { fields } => out.push_bytes(framed(0x05, fields))
         .Relay { dst, packet } => put_relay(mut out, dst, packet)
         .Relayed { src, packet } => put_relayed(mut out, src, packet)
         .Endpoints { raw } => {
@@ -67,7 +68,7 @@ test "writers match the vectors" {
     let config = unhex(VEC_CONFIG)
     let frame: Vec<u8> = [i.to_u8() for i in 0..60u64]
     let out = std.bytes.Bytes.new()
-    put_hello(mut out, true, heart.card())
+    put_hello(mut out, true, heart.card(), 0x0102030405060708)
     put_probe(mut out, 0x0102030405060708)
     put_probe_ack(mut out, 0x0102030405060708, v4)
     put_whois(mut out, to)
@@ -91,7 +92,9 @@ test "the reader returns the vectors' fields" {
     let net = vector_net()
     let peer = vector_peer().public.addr()
     let v = wire_vectors()
-    assert read_message(v[0]) is .Some(.Hello { version, heart, card }) && version == 1 && heart && read_card(card)? == vector_identity().public
+    assert read_message(v[0]) is .Some(.Hello { version, oldest, flags, fields }) && version == 2 && oldest == 2 && flags == 1
+        && field_of(fields, FIELD_CARD) is .Some(card) && read_card(card)? == vector_identity().public
+        && field_of(fields, FIELD_BOOT) is .Some(boot) && std.bytes.load_u64_be(boot, 0) == 0x0102030405060708
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
     assert read_message(v[5]) is .Some(.Relay { dst, packet }) && dst == peer && std.bytes.eq(packet, b"packet")
     assert read_message(v[7]) is .Some(.Endpoints { raw }) && endpoint_count(raw) == 2 && endpoint_at(raw, 1) is .Some(e) && e.port == 443
@@ -117,8 +120,10 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let same = match t.pick(16) {
         0 => {
             let flag = t.bool()
-            put_hello(mut out, flag, card)
-            read_message(out) is .Some(.Hello { version, heart, card: c }) && version == PROTOCOL_VERSION && heart == flag && std.bytes.eq(c, card)
+            put_hello(mut out, flag, card, n)
+            read_message(out) is .Some(.Hello { version, oldest, flags, fields }) && version == PROTOCOL_VERSION && oldest == OLDEST_VERSION
+                && (flags == 1) == flag && field_of(fields, FIELD_CARD) is .Some(c) && std.bytes.eq(c, card)
+                && field_of(fields, FIELD_BOOT) is .Some(b) && std.bytes.load_u64_be(b, 0) == n
         }
         1 => {
             put_probe(mut out, n)
@@ -135,7 +140,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
         }
         4 => {
             put_whois_ok(mut out, card)
-            read_message(out) is .Some(.WhoisOk { card: c }) && std.bytes.eq(c, card)
+            read_message(out) is .Some(.WhoisOk { fields }) && field_of(fields, FIELD_CARD) is .Some(c) && std.bytes.eq(c, card)
         }
         5 => {
             put_relay(mut out, addr, data)
@@ -273,10 +278,6 @@ priv fn framed(kind: u8, body: [u8]) -> Vec<u8> {
 test "the reader refuses values the format does not define" {
     let zeros: Vec<u8> = std.bytes.Bytes.zeroed(2000).into_vec()
     // The control case for each length, then the refusals.
-    assert read_message(framed(0x01, zeros[..130])).is_some()
-    let hello: Vec<u8> = zeros[..130].to_vec()
-    hello[1] = 2
-    assert read_message(framed(0x01, hello)).is_none()
     assert read_message(framed(0x08, zeros[..1])).is_some()
     let list: Vec<u8> = zeros[..1 + 17 * 18].to_vec()
     list[0] = 17
@@ -325,7 +326,7 @@ test "writers refuse a body the format cannot hold" {
     let big: Vec<u8> = std.bytes.Bytes.zeroed(65536).into_vec()
     let net = vector_net()
     let out = std.bytes.Bytes.new()
-    put_hello(mut out, false, big[..127])
+    put_hello(mut out, false, big[..127], 0)
     put_whois_ok(mut out, big[..129])
     put_relay(mut out, net.controller, big[..65526])
     put_relayed(mut out, net.controller, big[..65526])
@@ -357,4 +358,49 @@ test "frames and relays allocate nothing once warm" {
     let frame: Vec<u8> = std.bytes.Bytes.zeroed(1338).into_vec()
     let out = std.bytes.Bytes.with_capacity(2048)
     assert frame_and_relay_warm(mut out, Addr { b: [1; 10] }, frame) == 2676
+}
+
+/// A HELLO body with these fields, each written as kind, length, and that many bytes of 7.
+priv fn hello_with(version: u8, oldest: u8, flags: u8, fields: [(u16, u64)]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(version)
+    b.push_byte(oldest)
+    b.push_byte(flags)
+    for f in fields {
+        b.push_u16_be(f.0)
+        b.push_u16_be(f.1.to_u16())
+        for _i in 0..f.1 { b.push_byte(7) }
+    }
+    framed(0x01, b)
+}
+
+test "a HELLO from the future is read, and what is new in it is skipped" {
+    let m = hello_with(9, 2, 0xff, [(1, 128), (2, 8), (3, 0), (77, 300), (0xffff, 5)])
+    assert read_message(m) is .Some(.Hello { version, oldest, flags, fields }) && version == 9 && oldest == 2 && flags == 0xff
+        && field_of(fields, FIELD_CARD) is .Some(c) && c.len() == 128 && field_of(fields, FIELD_BOOT) is .Some(b) && b.len() == 8
+        && field_of(fields, 3) is .Some(e) && e.is_empty() && field_of(fields, 77) is .Some(x) && x.len() == 300 && field_of(fields, 4) is .None
+    // It may know a node by another kind of key only. We learn its version all the same.
+    assert read_message(hello_with(9, 3, 0, [(5, 64)])) is .Some(.Hello { version, fields, .. }) && version == 9 && field_of(fields, FIELD_CARD) is .None
+}
+
+test "the layout of version 1 gives its version and nothing else" {
+    let old: Vec<u8> = [1, 1]
+    for _i in 0..128u64 { old.push(7) }
+    assert read_message(framed(0x01, old)) is .Some(.Hello { version, oldest, flags, .. }) && version == 1 && oldest == 1 && flags == 0
+}
+
+test "fields have one way to be written" {
+    assert read_message(hello_with(2, 2, 0, [])).is_some()
+    // Out of order, twice, kind 0, a wrong length, and a node that would not talk to itself.
+    assert read_message(hello_with(2, 2, 0, [(2, 8), (1, 128)])).is_none()
+    assert read_message(hello_with(2, 2, 0, [(9, 1), (9, 1)])).is_none()
+    assert read_message(hello_with(2, 2, 0, [(0, 1)])).is_none()
+    assert read_message(hello_with(2, 2, 0, [(1, 127)])).is_none()
+    assert read_message(hello_with(2, 2, 0, [(2, 9)])).is_none()
+    assert read_message(hello_with(2, 3, 0, [])).is_none()
+    // A length past the end, and half a head.
+    assert read_message(framed(0x01, [2, 2, 0, 0, 9, 0, 2, 7])).is_none()
+    assert read_message(framed(0x01, [2, 2, 0, 0, 9, 0])).is_none()
+    // `field_of` does not trap on what nobody has checked.
+    assert field_of([0, 9, 0xff, 0xff, 1], 9) is .None && field_of([0, 9], 9) is .None && field_of([], 9) is .None
 }

@@ -4,6 +4,18 @@ namespace vein
 
 priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
 
+/// Whether the fields from `at` to `end` are whole, in rising order, and as long as the two we know have to be.
+priv fn model_fields(p: [u8], at: u64, end: u64) -> bool {
+    if at == end { return true }
+    if at + 4 > end { return false }
+    let next = at + 4 + be16(p, at + 2)
+    if next > end || be16(p, at) == 0 { return false }
+    if be16(p, at) == 1 && be16(p, at + 2) != 128 { return false }
+    if be16(p, at) == 2 && be16(p, at + 2) != 8 { return false }
+    if next + 4 <= end && be16(p, next) <= be16(p, at) { return false }
+    model_fields(p, next, end)
+}
+
 /// Whether section 2 of the spec allows `p`, worked out from offsets alone.
 priv fn model_accepts(p: [u8]) -> bool {
     if p.len() < 16 || p.len() % 16 != 0 || p[1] != 0 { return false }
@@ -11,11 +23,12 @@ priv fn model_accepts(p: [u8]) -> bool {
     if 4 + n > p.len() || p.len() - 4 - n > 15 { return false }
     for i in 4 + n..p.len() { if p[i] != 0 { return false } }
     let kind = p[0].to_u64()
-    if kind == 0x01 { return n == 130 && p[5] < 2 }
+    // Version 1 was one byte, and whatever followed it.
+    if kind == 0x01 { return n > 0 && (p[4] < 2 || (n >= 3 && p[5] <= p[4] && model_fields(p, 7, 4 + n))) }
     if kind == 0x02 { return n == 8 }
     if kind == 0x03 { return n == 26 }
     if kind == 0x04 || kind == 0x09 { return n == 10 }
-    if kind == 0x05 { return n == 128 }
+    if kind == 0x05 { return model_fields(p, 4, 4 + n) }
     if kind == 0x06 || kind == 0x07 { return n >= 10 }
     if kind == 0x08 { return n > 0 && p[4] <= 16 && n == 1 + 18 * p[4].to_u64() }
     if kind == 0x0a {
@@ -32,16 +45,26 @@ priv fn model_accepts(p: [u8]) -> bool {
 }
 
 test "the reader agrees with an offset model near every length limit" {
-    let limits: [u64; 18] = [0, 1, 4, 8, 10, 19, 20, 22, 26, 57, 128, 130, 231, 289, 304, 307, 984, 1046]
+    let limits: [u64; 19] = [0, 1, 4, 8, 10, 19, 20, 22, 26, 57, 128, 132, 147, 231, 289, 304, 307, 984, 1046]
     let kinds: [u8; 19] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21, 0x45]
     verify.property(seed: 51, trials: 20000) { mut t =>
-        let n = limits[t.pick(18)] + t.pick(3)
+        let n = limits[t.pick(19)] + t.pick(3)
         let p: Vec<u8> = [kinds[t.pick(19)], 0]
         p.push((n / 256).to_u8())
         p.push((n % 256).to_u8())
         for _ in 0..n { p.push(0) }
         while p.len() % 16 != 0 { p.push(0) }
-        // The bytes with rules of their own: HELLO flags, endpoint count, status.
+        // Fields, as HELLO and WHOIS_OK have them: a card, the number of a start, and perhaps one that nobody knows.
+        let first: u64 = if p[0] == 1 { 7 } else { 4 }
+        if (p[0] == 1 || p[0] == 5) && n >= first + 128 && t.bool() {
+            p[first + 1] = 1
+            p[first + 3] = 128
+            if n >= first + 132 + 8 {
+                p[first + 133] = [2u8, 2, 2, 1, 9][t.pick(5)]
+                p[first + 135] = [8u8, 8, 8, 7][t.pick(4)]
+            }
+        }
+        // The bytes with rules of their own: HELLO versions, endpoint count, status.
         if n > 0 { p[4] = [0u8, 1, 15, 16, 17, 255][t.pick(6)] }
         if n > 1 && t.bool() { p[5] = t.pick(4).to_u8() }
         if p[0] == 0x0a { for i in 0..n / 19 { p[5 + 19 * i] = [1u8, 1, 1, 127, 127, 127, 127, 127, 2][t.pick(9)] } }

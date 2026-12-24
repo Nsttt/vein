@@ -67,6 +67,10 @@ def message(kind, *parts):
     return m + bytes(-len(m) % 16)
 
 
+def field(kind, value):
+    return struct.pack(">HH", kind, len(value)) + value
+
+
 def endpoint(ip, port):
     return ip + struct.pack(">H", port)
 
@@ -117,11 +121,11 @@ def main():
         ("MAC", mac(net, heart.addr)), ("PEER_MAC", mac(net, peer.addr)),
         ("V6", b"\xfd" + blake(b"vein v6 v1", net)[:5] + heart.addr),
         ("TAG", blake(b"vein tag v1", net)[:4]),
-        ("HELLO", message(0x01, b"\x01\x01", heart.card)),
+        ("HELLO", message(0x01, b"\x02\x02\x01", field(1, heart.card), field(2, txid))),
         ("PROBE", message(0x02, txid)),
         ("PROBE_ACK", message(0x03, txid, v4)),
         ("WHOIS", message(0x04, peer.addr)),
-        ("WHOIS_OK", message(0x05, peer.card)),
+        ("WHOIS_OK", message(0x05, field(1, peer.card))),
         ("RELAY", message(0x06, peer.addr, b"packet")),
         ("RELAYED", message(0x07, heart.addr, b"packet")),
         ("ENDPOINTS", message(0x08, b"\x02", v4, v6)),

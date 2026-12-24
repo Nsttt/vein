@@ -75,6 +75,8 @@ pub struct PeerView {
     pub last_receive: u64
     pub rx_bytes: u64
     pub tx_bytes: u64
+    /// Which side has a Vein too old for the other, so that nothing passes: `peer`, `self`, or empty when neither.
+    pub outdated: str = ""
 }
 
 /// A route of a network. Without `via` the target is on the network itself.

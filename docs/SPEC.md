@@ -54,11 +54,11 @@ An empty plaintext is a WireGuard keepalive.
 
 | type | name | body |
 |---|---|---|
-| 0x01 | HELLO | version u8, flags u8 (bit 0: sender is a heart), card[128] |
+| 0x01 | HELLO | version u8, oldest u8, flags u8 (bit 0: sender is a heart), fields |
 | 0x02 | PROBE | txid u64be |
 | 0x03 | PROBE_ACK | txid u64be, endpoint (where the probe came from) |
 | 0x04 | WHOIS | addr[10] |
-| 0x05 | WHOIS_OK | card[128] |
+| 0x05 | WHOIS_OK | fields |
 | 0x06 | RELAY | dst addr[10], packet (to a heart) |
 | 0x07 | RELAYED | src addr[10], packet (from a heart) |
 | 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
@@ -74,6 +74,31 @@ An empty plaintext is a WireGuard keepalive.
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
 NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
 The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
+
+### Versions and features
+
+    field = kind u16be | len u16be | value[len]
+
+Fields fill the rest of the body, each kind at most once and in rising order. Kind 0 is not used.
+
+| kind | name | value | in |
+|---|---|---|---|
+| 1 | CARD | card[128]: x[32], ed[32], signature[64] | HELLO, WHOIS_OK |
+| 2 | BOOT | u64be, random and new at each start of the node | HELLO |
+
+A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
+named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
+
+`version` is 2, and it is for changes that a node cannot leave out. `oldest` is the oldest version the sender still talks to, which
+rises only when an older one is not safe any more. Two nodes fit if neither version is below the other's `oldest`. If they do not, each
+answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
+the two is too old.
+
+To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
+test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/vectors_tests.blood` the exact bytes of
+today's, so that nobody changes them by accident.
+
+Of a HELLO with a version below 2 only that byte counts. No release had one.
 
 A decoder must accept arbitrary bytes. It returns `.None` or fails. **It never traps**: a trap kills the
 daemon, so any reachable trap on untrusted input is a remote denial of service.

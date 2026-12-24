@@ -17,6 +17,10 @@ pub const CHUNK_LEN: u64 = 1024
 pub const MAX_VESSELS: u64 = 16
 /// Bytes of one vessel in a VESSELS message.
 pub const VESSEL_REF_LEN: u64 = 19
+/// The field with a card, in HELLO and WHOIS_OK. Another kind of key gets a field of its own.
+pub const FIELD_CARD: u16 = 1
+/// The field of HELLO with a random u64 that is new at each start of a node.
+pub const FIELD_BOOT: u16 = 2
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -34,6 +38,10 @@ priv const MSG_NET_STATUS: u8 = 0x11
 priv const MSG_NET_GET: u8 = 0x12
 priv const MSG_NET_CHUNK: u8 = 0x13
 priv const MSG_FRAME: u8 = 0x20
+/// The flag of HELLO that says its sender is a heart.
+priv const HELLO_HEART: u8 = 1
+/// Bytes of a field before its value: what it is and how long, both u16be.
+priv const FIELD_HEAD: u64 = 4
 
 /// What a controller says about the asking node's place in a network.
 @derive(Copy, Eq, Show)
@@ -52,15 +60,16 @@ pub struct VesselRef {
     pub timestamp: u64
 }
 
-/// A decoded inner message. Slices borrow the input. Cards are not checked here: use `read_card`. Neither are
-/// vessels: use `open_vessel`.
+/// A decoded inner message. Slices borrow the input. `fields` is well formed: use `field_of`. Cards are not checked here:
+/// use `read_card`. Neither are vessels: use `open_vessel`.
 @derive(Copy)
 pub enum Message {
-    Hello { version: u8, heart: bool, card: [u8] }
+    /// `oldest` is the oldest version its sender talks to. From version 1, which had another layout, only `version` counts.
+    Hello { version: u8, oldest: u8, flags: u8, fields: [u8] }
     Probe { txid: u64 }
     ProbeAck { txid: u64, seen: Endpoint }
     Whois { addr: Addr }
-    WhoisOk { card: [u8] }
+    WhoisOk { fields: [u8] }
     Relay { dst: Addr, packet: [u8] }
     Relayed { src: Addr, packet: [u8] }
     Endpoints { raw: [u8] }
@@ -88,14 +97,18 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
     let m: Message = match kind {
         MSG_HELLO => {
             let version = r.u8()?
-            let flags = r.u8()?
-            if flags > 1 { return .None }
-            .Hello { version, heart: flags == 1, card: take_card(mut r, body)? }
+            if version < 2 { .Hello { version, oldest: version, flags: 0, fields: take_rest(mut r, body) } } else {
+                let oldest = r.u8()?
+                let flags = r.u8()?
+                // Whoever says this talks to nobody.
+                if oldest > version { return .None }
+                .Hello { version, oldest, flags, fields: take_fields(mut r, body)? }
+            }
         }
         MSG_PROBE => .Probe { txid: r.u64_be()? }
         MSG_PROBE_ACK => .ProbeAck { txid: r.u64_be()?, seen: take_endpoint(mut r)? }
         MSG_WHOIS => .Whois { addr: take_addr(mut r)? }
-        MSG_WHOIS_OK => .WhoisOk { card: take_card(mut r, body)? }
+        MSG_WHOIS_OK => .WhoisOk { fields: take_fields(mut r, body)? }
         MSG_RELAY => .Relay { dst: take_addr(mut r)?, packet: take_rest(mut r, body) }
         MSG_RELAYED => .Relayed { src: take_addr(mut r)?, packet: take_rest(mut r, body) }
         MSG_ENDPOINTS => {
@@ -138,6 +151,19 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
     .Some(m)
 }
 
+/// The value of field `kind`, or `.None` if it is not among `fields`.
+pub fn field_of(fields: [u8], kind: u16) -> Option<[u8]> from { fields } {
+    let at: u64 = 0
+    while at + FIELD_HEAD <= fields.len() {
+        let len = std.bytes.load_u16_be(fields, at + 2).to_u64()
+        let start = at + FIELD_HEAD
+        if start + len > fields.len() { return .None }
+        if std.bytes.load_u16_be(fields, at) == kind { return .Some(fields[start..start + len]) }
+        at = start + len
+    }
+    .None
+}
+
 /// How many endpoints `Message.Endpoints.raw` holds.
 pub fn endpoint_count(raw: [u8]) -> u64 { raw.len() / ENDPOINT_LEN }
 
@@ -159,13 +185,18 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 // bytes, a card that is not 128 bytes, a chunk that is empty or over 1024) writes nothing: such
 // input can come from a peer, and a trap would take the daemon down.
 
-/// Appends a HELLO.
-pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8]) {
-    if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, 2 + CARD_LEN) { return }
+/// Appends a HELLO of our version. `boot` is the random number of this start.
+pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8
+    if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
-    out.push_byte(if heart { 1 } else { 0 })
+    out.push_byte(OLDEST_VERSION)
+    out.push_byte(if heart { HELLO_HEART } else { 0 })
+    push_field_head(mut out, FIELD_CARD, CARD_LEN)
     out.push_bytes(card)
-    close_message(mut out, 2 + CARD_LEN)
+    push_field_head(mut out, FIELD_BOOT, 8)
+    out.push_u64_be(boot)
+    close_message(mut out, len)
 }
 
 /// Appends a PROBE.
@@ -188,7 +219,10 @@ pub fn put_whois(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_
 
 /// Appends a WHOIS_OK.
 pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8]) {
-    if card.len() == CARD_LEN { put_parts(mut out, MSG_WHOIS_OK, card, []) }
+    if card.len() != CARD_LEN || !open_message(mut out, MSG_WHOIS_OK, FIELD_HEAD + CARD_LEN) { return }
+    push_field_head(mut out, FIELD_CARD, CARD_LEN)
+    out.push_bytes(card)
+    close_message(mut out, FIELD_HEAD + CARD_LEN)
 }
 
 /// Appends a RELAY.
@@ -326,9 +360,27 @@ priv fn take_rest(mut r: std.bytes.Reader, body: [u8]) -> [u8] from { body } {
     body[at..]
 }
 
-priv fn take_card(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
-    if r.remaining() != CARD_LEN { return .None }
-    .Some(take_rest(mut r, body))
+/// The fields up to the end of `body`: each kind at most once, in rising order, so there is one way to write them. Kinds we
+/// do not know pass, whatever they hold.
+priv fn take_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
+    let fields = take_rest(mut r, body)
+    let last: u16 = 0
+    let at: u64 = 0
+    while at < fields.len() {
+        if fields.len() - at < FIELD_HEAD { return .None }
+        let kind = std.bytes.load_u16_be(fields, at)
+        let len = std.bytes.load_u16_be(fields, at + 2).to_u64()
+        if kind <= last || len > fields.len() - at - FIELD_HEAD { return .None }
+        if (kind == FIELD_CARD && len != CARD_LEN) || (kind == FIELD_BOOT && len != 8) { return .None }
+        last = kind
+        at += FIELD_HEAD + len
+    }
+    .Some(fields)
+}
+
+priv fn push_field_head(mut out: std.bytes.Bytes, kind: u16, len: u64) {
+    out.push_u16_be(kind)
+    out.push_u16_be(len.to_u16())
 }
 
 priv fn take_addr(mut r: std.bytes.Reader) -> Option<Addr> {
