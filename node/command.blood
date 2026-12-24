@@ -44,6 +44,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "status" => (1, 1, true, "status")
         "peers" => (1, 1, true, "peers")
         "networks" => (1, 1, true, "networks")
+        "path" => (2, 2, true, "path NAME")
         "arteries" => (1, 1, true, "arteries")
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
@@ -247,7 +248,8 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
         match name_of(words) {
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
-            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { networks_text(read_view<Vec<NetworkView>>(t)?) } }
+            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { let list = read_view<Vec<NetworkView>>(t)?; "${networks_text(list)}${refused_text(list)}" } }
+            "path" => { let p = find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[1])?; if json { "${std.json.encode(p)}\n" } else { path_text(p) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
                 let id = if is_invite(words[1]) { accept_invite(dir, read_invite(words[1])?)? } else { parse_network(words[1])? }

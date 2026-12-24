@@ -1,0 +1,144 @@
+/// `vein path`: why a peer is reached through a heart, or not at all, in one sentence, and what would help. [[vein.Obstacle]] has the
+/// reasons. The sentences name no addresses of peers, since users of this machine read them too.
+namespace veind
+
+/// What a node says about the opening in its own router, as far as help depends on it.
+pub struct PortNews {
+    pub port: u16
+    /// The words of `portMapping` in the status.
+    pub mapping: str
+    pub mapped: bool
+}
+
+/// What to do so that others can reach this machine, or nothing if they can.
+priv fn open_here(m: PortNews) -> str {
+    if m.mapped { return "" }
+    if m.mapping == "off" { return "set portMapping to true in vein.conf here" }
+    if m.mapping.starts_with("not needed") { return "let UDP port ${m.port} in through the firewall here" }
+    "turn on port mapping (UPnP, NAT-PMP or PCP) in the router here, or forward UDP port ${m.port} to this machine there and put the address in advertise in vein.conf"
+}
+
+/// What helps when the port of one side has to be known. Either side will do.
+priv fn open_either(who: str, m: PortNews, there: vein.Outside) -> str {
+    let here = open_here(m)
+    if here.is_empty() { return "The router here sends a port to this machine already. The same would help where $who is: port mapping, or a port forward." }
+    // It can be reached already, as far as anybody can tell.
+    if there == .Steady { return "It would help to $here." }
+    "It would help to $here. Or the same where $who is: one of the two is enough."
+}
+
+/// Why nobody knows what the routers do.
+priv fn doubt(who: str, f: vein.PathFacts) -> str {
+    match (f.here, f.there) {
+        (.Unknown, .Unknown) => "whether the routers change ports shows only when hearts at two places see the same machine"
+        (.Unknown, _) => "whether the router here changes ports shows only when hearts at two places see this machine"
+        _ => "$who does not know whether its router changes ports"
+    }
+}
+
+/// The reason in one sentence, and what would help. Both are empty when the path is direct. `who` is fit for a screen.
+pub fn path_words(who: str, f: vein.PathFacts, fit: vein.Fit, m: PortNews) -> (str, str) {
+    let six = if f.six { ", and nothing came back over IPv6 either" } else { "" }
+    match f.why {
+        .Nothing => ("", "")
+        .Versions => if fit == .WeAreTooOld { ("Vein on this machine is too old for $who.", "Update it here.") } else { ("Vein on $who is too old for this machine.", "Update it there.") }
+        .Stranger => ("$who is on no network with this machine, so no direct path is looked for.", "")
+        .Heart => ("One of the two serves as a heart, and hearts look for no direct paths: the others come to them.", "")
+        .NoHeart => ("No heart answers this machine, so it cannot find $who.", "Check that this machine is on the internet and that a firewall lets it out.")
+        .Away => if f.missed { ("$who does not answer, and a heart has not heard from it either: it is off, offline, or uses other hearts.", "Look at what vein status says there.") }
+            else { ("$who does not answer, and it is not known why.", "Look at what vein status says there.") }
+        .Idle => ("Nothing has gone between the two in the last minute, so no direct path is looked for.", "Send something to $who, such as a ping, and ask again.")
+        .Looking => ("The two are looking for a direct path, which takes a few seconds.", "Ask again in ten seconds.")
+        .NoUdpHere => ("UDP is blocked where this machine is: a heart answers it over TCP and none over UDP, which a direct path needs.", "The firewall there has to let UDP out, and the answers in.")
+        .NoUdpThere => ("UDP is blocked where $who is: it says that a heart answers it over TCP and none over UDP, which a direct path needs.", "The firewall there has to let UDP out, and the answers in.")
+        .NoAddresses => ("$who has not sent any address at which it can be reached.", "Look at what vein status says there.")
+        .AllLeftOut => (
+            "This machine may use none of the addresses that $who sent.",
+            if f.left_out.any({ x => x.1 == .Inside }) { "They lead into a network on this machine. That network, or the LAN of $who, needs another range." }
+                else if f.left_out.any({ x => x.1 == .Ignored }) { "They are behind an interface that interfacePrefixBlacklist in vein.conf rules out." } else { "" }
+        )
+        .OneWay => ("Packets of $who come straight to this machine, but no answer comes to those from here.", "A firewall between the two has to let UDP pass in both directions.")
+        .OnlyNear => ("$who sent only addresses of its own LAN, and none of them answers here: it does not know how others see it.", "It needs a heart that it reaches over UDP. Look at what vein status says there.")
+        .OtherFamily => if f.four_only { ("$who can be reached from outside only over IPv4, and this machine has no IPv4.", "One of the two needs what the other has.") }
+            else { ("$who can be reached from outside only over IPv6, and no heart sees this machine over IPv6.", "One of the two needs what the other has.") }
+        .BothChange => ("Both routers change ports: every place sees another one, so neither side knows where to send$six.", open_either(who, m, f.there))
+        .HereChanges => (
+            "The router here changes ports: every place sees another one, so $who cannot know where to send${if f.there == .Unknown { ", and what its own router does is not known" } else { "" }}$six.",
+            open_either(who, m, f.there)
+        )
+        .ThereChanges => (
+            "The router of $who changes ports: every place sees another one, so this machine cannot know where to send${if f.here == .Unknown { ", and what the router here does is not known" } else { "" }}$six.",
+            open_either(who, m, f.there)
+        )
+        .Filtered => ("Nothing came back from the addresses that $who sent, though neither side changes ports: something between the two, such as a firewall, stops UDP.", "A firewall between the two has to let UDP pass in both directions.")
+        .Unknown => ("Nothing came back from the addresses that $who sent, and it is not known why: ${doubt(who, f)}.", open_either(who, m, f.there))
+    }
+}
+
+priv fn left_out_text(why: vein.LeftOut) -> str {
+    match why {
+        .Ignored => "interfacePrefixBlacklist in vein.conf rules it out"
+        .Inside => "it leads into a network on this machine"
+        .Useless => "no other machine can be there"
+    }
+}
+
+/// Fills in why the peer in `v` is not reached directly. `v` has its name already.
+priv fn explain(mut v: PeerView, n: vein.Node, d: Desk, fit: vein.Fit, now: vein.Now) {
+    // One whose key we do not know yet has no address.
+    let .Ok(who) = try vein.Addr.parse(v.address) else { return }
+    let .Some(f) = n.path_facts(who, now) else { return }
+    // A direct path needs no words, and neither does a stranger that passes by.
+    if f.why == .Nothing || (f.why == .Stranger && !v.relayed) { return }
+    let (reason, help) = path_words(if v.name.is_empty() { v.address.clone() } else { shown(v.name) }, f, fit, PortNews { port: d.port, mapping: d.mapping.clone(), mapped: d.mapped is .Some(_) })
+    v.reason = reason
+    v.help = help
+    v.tried = [endpoint_text(e) for e in f.tried]
+    v.left_out = [LeftOutView { address: endpoint_text(x.0), reason: left_out_text(x.1) } for x in f.left_out]
+}
+
+/// Relayed members that the status names. The rest are only counted.
+priv const SLOW_NAMED: u64 = 8
+
+/// The members that we are talking to through a heart, now that no direct path was found.
+priv fn slow_views(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, now: vein.Now) -> Vec<SlowView> {
+    let rows: Vec<PeerView> = []
+    let fits: Vec<vein.Fit> = []
+    for p in peers {
+        if rows.len() == SLOW_NAMED { break }
+        if !p.shared || !p.busy || !(p.path is .Some(.Relay { .. })) { continue }
+        let .Some(a) = p.addr else { continue }
+        let .Some(f) = n.path_facts(a, now) else { continue }
+        // It may be direct in a moment.
+        if f.why is .Looking | .Nothing | .Idle { continue }
+        rows.push(peer_view(p, d, now))
+        fits.push(p.fit)
+    }
+    name_peers(n, mut rows)
+    let list: Vec<SlowView> = []
+    for i in 0..rows.len() {
+        explain(mut rows[i], n, d, fits[i], now)
+        list.push(SlowView { address: rows[i].address.clone(), name: rows[i].name.clone(), reason: rows[i].reason.clone(), help: rows[i].help.clone() })
+    }
+    list
+}
+
+/// The peer that `text` means: its address, its name on a network, or its IPv4 address there.
+priv fn find_peer(peers: Vec<PeerView>, text: str) -> PeerView fails { CommandError } {
+    let found = peers.filter({ p => p.address == text || (!p.name.is_empty() && p.name == text) || p.ip_assignments.contains(text) })
+    if found.is_empty() { fail CommandError { message: "this node does not talk to \"${shown(text)}\": give the name of a member, or its address there" } }
+    if found.len() > 1 { fail CommandError { message: "more than one member is called \"${shown(text)}\": use one of ${std.text.join([p.address.clone() for p in found], ", ")}" } }
+    found[0].clone()
+}
+
+/// What `vein path` prints about `p`.
+priv fn path_text(p: PeerView) -> str {
+    let who = if p.name.is_empty() { p.address.clone() } else { "${shown(p.name)} (${p.address})" }
+    let how: str = if p.relayed { "is reached through a heart" } else if p.online && !p.paths.is_empty() { "is reached directly${if p.paths[0].tcp { " over TCP" } else { "" }} at ${shown(p.paths[0].address)}${if p.latency < 0.0 { "" } else { ", ${p.latency} ms" }}" } else { "is not connected" }
+    let out = "$who $how\n"
+    if !p.reason.is_empty() { out.push("why       ${shown_line(p.reason)}\n") }
+    if !p.help.is_empty() { out.push("help      ${shown_line(p.help)}\n") }
+    for i in 0..p.tried.len() { out.push("${if i == 0 { "tried     " } else { "          " }}${shown(p.tried[i])}\n") }
+    for i in 0..p.left_out.len() { out.push("${if i == 0 { "left out  " } else { "          " }}${shown(p.left_out[i].address)}: ${shown_line(p.left_out[i].reason)}\n") }
+    out
+}

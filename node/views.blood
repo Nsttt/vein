@@ -41,10 +41,31 @@ pub struct StatusView {
     pub kept_openings: Vec<str> = []
     /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
+    /// Members that this machine is talking to through a heart, because no direct path was found. At most 8: `relayed` counts them all.
+    pub slow: Vec<SlowView> = []
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
     pub api_version: u32 = API_VERSION
     /// What the token of this request may do: `full`, `controller` or `user`.
     pub access: str = ""
+}
+
+/// A member that is reached through a heart. Users of this machine see this, so it has no addresses of the member.
+@derive(std.Json)
+pub struct SlowView {
+    pub address: str
+    /// What a network calls it, or empty.
+    pub name: str
+    /// Why there is no direct path, in one sentence, and what would help or empty.
+    pub reason: str
+    pub help: str
+}
+
+/// An address that a peer named and that we do not use.
+@derive(std.Json)
+pub struct LeftOutView {
+    /// IP:PORT.
+    pub address: str
+    pub reason: str
 }
 
 /// One way to reach a peer.
@@ -85,6 +106,12 @@ pub struct PeerView {
     pub outdated: str = ""
     /// What we passed on for it as a heart.
     pub relayed_bytes: u64 = 0
+    /// Why a member is not reached directly, in one sentence, and what would help. Empty when it is, or when there is nothing to say.
+    pub reason: str = ""
+    pub help: str = ""
+    /// Where we looked for it: IP:PORT each. And which addresses that it named we do not use.
+    pub tried: Vec<str> = []
+    pub left_out: Vec<LeftOutView> = []
 }
 
 /// A route of a network. Without `via` the target is on the network itself.
@@ -93,6 +120,38 @@ pub struct PeerView {
 pub struct RouteView {
     pub target: str
     pub via: Option<str>
+}
+
+/// A route that a network lists and that this machine does not use.
+@derive(std.Json)
+pub struct RefusedRouteView {
+    pub target: str
+    pub via: Option<str>
+    pub reason: str
+}
+
+/// Frames that the switch dropped, by reason.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct DropsView {
+    /// Too short for Ethernet.
+    pub runt: u64 = 0
+    /// Longer than the MTU of the network allows.
+    pub oversize: u64 = 0
+    /// From a MAC address, or an IP address, that the sender may not use.
+    pub spoofed_source: u64 = 0
+    pub spoofed_address: u64 = 0
+    /// A rule of the network said so.
+    pub rule: u64 = 0
+    /// Over the limit for broadcast and multicast.
+    pub storm: u64 = 0
+    /// A bridge handed back what came from this network.
+    pub looped: u64 = 0
+    /// To a MAC address that nobody here has.
+    pub no_route: u64 = 0
+    pub not_member: u64 = 0
+    /// The network carries no broadcasts.
+    pub broadcast: u64 = 0
 }
 
 /// The name servers of a network. No domain means none.
@@ -131,8 +190,11 @@ pub struct NetworkView {
     pub routes: Vec<RouteView>
     pub dns: DnsView
     pub members: u64
-    /// Frames the switch refused.
+    /// Frames the switch refused, all of them and by reason.
     pub dropped: u64
+    pub dropped_by: DropsView = DropsView {}
+    /// Routes that the network lists and that are not in `routes`, and why.
+    pub refused_routes: Vec<RefusedRouteView> = []
 }
 
 /// One heart of an artery.

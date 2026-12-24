@@ -22,7 +22,9 @@ Run a node
 Use the running node
   vein status
   vein peers
-  vein networks
+  vein path NAME                   why a member is reached through a heart or not at all, what would help, and where it was
+                                   looked for. NAME is its name, its address or its IP address there
+  vein networks                    also the routes that this machine does not use, and why it dropped frames
   vein join INVITE                 the line that whoever runs the network gives you, or only the ID of the network if
                                    this node can find it already
   vein leave NETWORK
@@ -85,7 +87,7 @@ Options
                system's place)
   --port N     UDP port, and TCP port of the local API (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
-  --json       for scripts: id, status, peers, networks, arteries, net list and net members
+  --json       for scripts: id, status, peers, path, networks, arteries, net list and net members
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """

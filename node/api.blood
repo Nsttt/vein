@@ -123,7 +123,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), problems: problems(n, d, peers, online),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
     }
 }
 
@@ -166,25 +166,28 @@ priv fn true_place(d: Desk, e: vein.Endpoint) -> Option<vein.Endpoint> {
     .Some(d.pipes[k].1)
 }
 
-priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
-    let rows: Vec<PeerView> = []
-    for p in n.peer_infos(now) {
-        let paths: Vec<PathView> = []
-        if p.path is .Some(.Direct(e)) {
-            paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
-        }
-        rows.push(PeerView {
-            address: if p.addr is .Some(a) { a.text() } else { "" },
-            role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Heart => "HEART", _ => "NODE" },
-            member: p.shared, name: "", ip_assignments: [], online: p.up,
-            latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
-            relayed: p.path is .Some(.Relay { .. }), paths,
-            last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
-            rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
-            outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" }, relayed_bytes: p.carried,
-        })
+priv fn peer_view(p: vein.PeerInfo, d: Desk, now: vein.Now) -> PeerView {
+    let paths: Vec<PathView> = []
+    if p.path is .Some(.Direct(e)) {
+        paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
     }
+    PeerView {
+        address: if p.addr is .Some(a) { a.text() } else { "" },
+        role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Heart => "HEART", _ => "NODE" },
+        member: p.shared, name: "", ip_assignments: [], online: p.up,
+        latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
+        relayed: p.path is .Some(.Relay { .. }), paths,
+        last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
+        rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
+        outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" }, relayed_bytes: p.carried,
+    }
+}
+
+priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
+    let peers = n.peer_infos(now)
+    let rows = [peer_view(p, d, now) for p in peers]
     name_peers(n, mut rows)
+    for i in 0..rows.len() { explain(mut rows[i], n, d, peers[i].fit, now) }
     rows
 }
 
@@ -238,7 +241,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             status: state_word(w.state),
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
-            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.dropped,
+            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -259,6 +262,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
                 if setups[k].1.v4 != 0 { v.assigned_addresses.push("${v4_text(setups[k].1.v4)}/${c.v4_prefix}") }
                 v.routes = route_views(setups[k].1.routes)
+                v.refused_routes = refused_views(setups[k].2)
                 if setups[k].1.withheld && v.port_error.is_empty() { v.port_error = WITHHELD }
             }
             v.assigned_addresses.push("${ip_text(w.id.v6(n.address()))}/48")

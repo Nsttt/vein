@@ -1,0 +1,235 @@
+/// Why a peer is reached through a heart and not directly, or not at all: only what this node can know.
+///
+/// Whether a router gives every connection another port shows when two hearts compare how they see us. With one there is
+/// nothing to compare, and then the answer is that nobody knows. A peer says of itself what its hearts show it, in OUTSIDE.
+namespace vein
+
+/// How others see a node.
+@derive(Copy, Eq, Show)
+pub enum Outside {
+    /// Nobody can tell.
+    Unknown
+    /// It has a port that others can know: a public address, an opening in its router, or two hearts see the same one.
+    Steady
+    /// Two hearts see it at different ports of one address at the same time, so a third place would see another one again.
+    Changing
+    /// No heart answers it over UDP, and one does over TCP.
+    NoUdp
+}
+
+/// What OUTSIDE says on the wire. A later version may have more, which mean nothing to this one.
+pub fn Outside.code(o: Outside) -> u8 { match o { .Unknown => 0, .Steady => 1, .Changing => 2, .NoUdp => 3 } }
+pub fn outside_of(code: u8) -> Outside { match code { 1 => .Steady, 2 => .Changing, 3 => .NoUdp, _ => .Unknown } }
+
+/// What a node remembers of its tries to reach one peer.
+priv struct Trace {
+    /// Where the peer said it can be reached, when it said so last, and the time before that.
+    named: Vec<Endpoint> = []
+    named_at: u64 = 0
+    named_before: u64 = 0
+    /// When a PROBE from it last came straight to us.
+    knocked: u64 = 0
+    /// When a heart last said that the peer is not there.
+    missed: u64 = 0
+    /// How others see it, as it says.
+    outside: Outside = .Unknown
+    /// For a heart: since when it has seen us at the IPv4 endpoint it sees now, and when it last said so.
+    seen_from: u64 = 0
+    seen_till: u64 = 0
+}
+
+/// Why there is no direct path.
+@derive(Copy, Eq, Show)
+pub enum Obstacle {
+    /// There is one.
+    Nothing
+    /// One of the two has a version too old for the other.
+    Versions
+    /// It shares no network with us, so we look for none.
+    Stranger
+    /// One of the two is a heart, and those look for none.
+    Heart
+    /// No heart answers us.
+    NoHeart
+    /// It does not answer.
+    Away
+    /// Nothing went between the two of late, so we look for none.
+    Idle
+    /// The first tries are under way.
+    Looking
+    NoUdpHere
+    NoUdpThere
+    /// It has named no address.
+    NoAddresses
+    /// We may use none of those it named.
+    AllLeftOut
+    /// Its packets come straight to us, and no answer comes to ours.
+    OneWay
+    /// It named only addresses that mean nothing outside its own LAN.
+    OnlyNear
+    /// Outside its LAN it has only IPv4 and we only IPv6, or the other way round.
+    OtherFamily
+    BothChange
+    HereChanges
+    ThereChanges
+    /// Both have a port that the other can know, and nothing came back all the same.
+    Filtered
+    /// Nothing came back, and what the routers do is not known of both.
+    Unknown
+}
+
+/// Why we send nothing to an address that a peer named.
+@derive(Copy, Eq, Show)
+pub enum LeftOut {
+    /// It is behind an interface that the user wants left alone.
+    Ignored
+    /// It leads into one of our own networks.
+    Inside
+    /// No machine can be there.
+    Useless
+}
+
+/// What we know about the way to one peer.
+pub struct PathFacts {
+    pub why: Obstacle
+    /// How others see us, and how they see the peer.
+    pub here: Outside
+    pub there: Outside
+    /// A heart said lately that the peer is not there.
+    pub missed: bool
+    /// The peer has public IPv6 addresses, and so have we.
+    pub six: bool
+    /// Its public addresses are IPv4.
+    pub four_only: bool
+    pub tried: Vec<Endpoint>
+    pub left_out: Vec<(Endpoint, LeftOut)>
+}
+
+/// Whether `e` only means something close to the machine that has it: private, shared (RFC 6598) or link-local.
+priv fn is_near(e: Endpoint) -> bool {
+    is_private(Cidr { ip: e.ip, prefix: 128 }) || (if e.is_v4() { e.ip[12] == 169 && e.ip[13] == 254 } else { e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80 })
+}
+
+/// Notes how heart `i` sees us over IPv4. `old` is what it saw before.
+priv fn note_sight(mut n: Node, i: u32, old: Option<Endpoint>, seen: Endpoint, t: u64) {
+    let at = i.to_u64()
+    if old != .Some(seen) { n.peers[at].trace.seen_from = t }
+    n.peers[at].trace.seen_till = t
+}
+
+/// Whether to ask heart `i` once more soon: how long it sees us in one place counts only when there is another one to compare with.
+priv fn wants_second_look(n: Node, i: u32) -> bool {
+    let p = n.peers[i.to_u64()]
+    n.hearts.len() > 1 && p.home is .Some(e) && e.is_v4() && p.seen[1] is .Some(_) && p.trace.seen_from == p.trace.seen_till
+}
+
+/// Whether hearts `p` and `q` are at the same address. A router may treat them as one place.
+priv fn same_place(p: Peer, q: Peer) -> bool { p.homes.any({ e => q.homes.any({ o => o.ip == e.ip }) }) }
+
+/// How others see us now.
+priv fn our_outside(n: Node, t: u64) -> Outside {
+    if n.on_tcp() { return .NoUdp }
+    // Our own, one that the router gave us, or one that the operator says leads here.
+    if n.local.any({ e => e.is_v4() && !is_near(e) }) { return .Steady }
+    let steady = false
+    for a in 0..n.hearts.len() {
+        let p = n.peers[n.hearts[a].to_u64()]
+        let .Some(e) = p.seen[1] else { continue }
+        if !heart_alive(n, n.hearts[a], t) { continue }
+        for b in 0..a {
+            let q = n.peers[n.hearts[b].to_u64()]
+            let .Some(o) = q.seen[1] else { continue }
+            // Two addresses can be two ways to the internet, and say nothing about the ports of either.
+            if o.ip != e.ip || !heart_alive(n, n.hearts[b], t) { continue }
+            if o.port == e.port { if !same_place(p, q) { steady = true } }
+                // At the same time: a router that has forgotten us gives us another port too.
+                else if std.num.max(p.trace.seen_from, q.trace.seen_from) < std.num.min(p.trace.seen_till, q.trace.seen_till) { return .Changing }
+        }
+    }
+    if steady { .Steady } else { .Unknown }
+}
+
+/// Tells peer `i` how others see us.
+priv fn say_outside(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    n.message.clear()
+    put_outside(mut n.message, n.outside.code())
+    send_message(mut n, i, .None, now, mut out)
+}
+
+/// Looks at how others see us, and tells the peers we are talking to when that has changed. The others hear it with our endpoints.
+priv fn tick_outside(mut n: Node, now: Now, mut out: Outbox) {
+    let is = our_outside(n, now.mono)
+    if is == n.outside { return }
+    n.outside = is
+    for i in 0..n.peers.len() {
+        let who = i.to_u32()
+        if n.peers[i].live && punches(n, who) && usable(n, n.peers[i].current, now.mono) && is_busy(n, who, now.mono) { say_outside(mut n, who, now, mut out) }
+    }
+}
+
+/// Notes the endpoints that peer `i` names.
+priv fn note_named(mut n: Node, i: u32, raw: [u8], t: u64) {
+    let at = i.to_u64()
+    n.peers[at].trace.named.clear()
+    for k in 0..MAX_CANDIDATES {
+        let .Some(e) = endpoint_at(raw, k) else { break }
+        if !n.peers[at].trace.named.contains(e) { n.peers[at].trace.named.push(e) }
+    }
+    n.peers[at].trace.named_before = n.peers[at].trace.named_at
+    n.peers[at].trace.named_at = t
+}
+
+/// Whether a PROBE from peer `i` came straight to us in the last round of tries that is over, or since.
+priv fn has_knocked(p: Peer, t: u64) -> bool { p.trace.knocked != 0 && p.trace.knocked > if p.punch_until > t { p.trace.named_before } else { p.trace.named_at } }
+
+/// The first reason that holds. Those we are sure of come first.
+priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
+    let t = now.mono
+    let p = n.peers[i.to_u64()]
+    if p.fit != .Ok { return .Versions }
+    let up = usable(n, p.current, t)
+    if up && route_to(n, i, t) is .Some(.Direct(_)) { return .Nothing }
+    if !p.shared { return .Stranger }
+    if !up {
+        if !n.is_heart && !n.hearts.any({ r => heart_alive(n, r, t) }) { return .NoHeart }
+        return if is_busy(n, i, t) { .Away } else { .Idle }
+    }
+    if !punches(n, i) { return .Heart }
+    if n.on_tcp() { return .NoUdpHere }
+    if p.trace.outside == .NoUdp { return .NoUdpThere }
+    if p.offers <= 1 {
+        if !is_busy(n, i, t) { return .Idle }
+        if p.endpoints_sent + offer_gap(1) > t || p.punch_until > t { return .Looking }
+    }
+    if p.trace.named.is_empty() { return .NoAddresses }
+    if p.candidates.is_empty() { return .AllLeftOut }
+    if has_knocked(p, t) { return .OneWay }
+    let far = p.candidates.filter({ e => !is_near(e) })
+    if far.is_empty() { return .OnlyNear }
+    let ours = our_places(n)
+    if !far.any({ e => ours.any({ o => o.is_v4() == e.is_v4() }) }) { return .OtherFamily }
+    match (n.outside, p.trace.outside) {
+        (.Changing, .Changing) => .BothChange
+        (.Changing, _) => .HereChanges
+        (_, .Changing) => .ThereChanges
+        (.Steady, .Steady) => .Filtered
+        _ => .Unknown
+    }
+}
+
+/// What we know about the way to `who`, or nothing if we have no dealings with it.
+pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts> {
+    let i = n.by_addr.get_cloned(who)?
+    let p = n.peers[i.to_u64()]
+    let far = p.candidates.filter({ e => !is_near(e) })
+    let left_out: Vec<(Endpoint, LeftOut)> = []
+    for e in p.trace.named {
+        if p.candidates.contains(e) { continue }
+        left_out.push((e, if n.is_ignored(e) { .Ignored } else if is_overlay(n, e) { .Inside } else { .Useless }))
+    }
+    .Some(PathFacts {
+        why: obstacle(n, i, now), here: n.outside, there: p.trace.outside, missed: p.trace.missed != 0 && p.trace.missed + BUSY_FOR > now.mono,
+        six: far.any({ e => !e.is_v4() }) && our_places(n).any({ e => !e.is_v4() }), four_only: !far.any({ e => !e.is_v4() }),
+        tried: p.candidates.clone(), left_out,
+    })
+}

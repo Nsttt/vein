@@ -247,3 +247,43 @@ test "a network answers no names it was not asked to" {
     c.v4_net = std.bytes.load_u32_be(range("10.60.0.0").ip, 12)
     assert !safe_subnet(c, some, u) && safe_subnet(c, Allow { dns: true, ..some }, u)
 }
+
+test "every route that is left out has its reason" {
+    let u = home()
+    u.names = [range("10.60.0.53").ip]
+    let none = Allow { managed: false }
+    let plain = Allow {}
+    let global = Allow { global: true }
+    let all = Allow { global: true, default: true }
+    let cases: [(str, Allow, RouteRefusal); 15] = [
+        ("172.20.0.0/16", none, .Managed), ("0.0.0.0/0", none, .Managed), ("0.0.0.0/0", plain, .Default), ("::/0", global, .Default), ("128.0.0.0/1", global, .Default),
+        ("8.8.8.0/24", plain, .Global), ("2600::/32", plain, .Global), ("8.0.0.0/7", global, .Wide), ("2600::/12", global, .Wide), ("127.0.0.0/8", all, .Special),
+        ("ff02::1/128", plain, .Special), ("192.168.1.0/24", all, .Needed), ("203.0.113.9/32", global, .Needed), ("10.60.0.0/16", plain, .Names), ("fd99:1:2:3::/64", plain, .Needed),
+    ]
+    for (text, a, why) in cases {
+        let r = IpRoute { target: range(text), via: .None }
+        assert refused_routes(routed([r]), a, me(), u) == [RefusedRoute { route: r, why }]
+    }
+    // Without an address of its own. IPv6 does not care.
+    let c = routed([IpRoute { target: range("172.20.0.0/16"), via: .None }, IpRoute { target: range("fd42::/32"), via: .None }])
+    c.members[0].v4 = 0
+    assert refused_routes(c, all, me(), u) == [RefusedRoute { route: c.routes[0], why: .NoAddress }]
+    // A route that this machine is the gateway of is not refused, and neither is one half of a default route that has another gateway.
+    let gate = routed([IpRoute { target: range("172.20.0.0/16"), via: .Some(range("10.7.0.1").ip) }, IpRoute { target: range("fd42::/32"), via: .Some(vector_net().v6(me())) }])
+    assert refused_routes(gate, all, me(), u).is_empty()
+    let halved = routed([IpRoute { target: range("0.0.0.0/0"), via: .Some(range("10.7.0.2").ip) }, IpRoute { target: range("128.0.0.0/1"), via: .Some(range("10.7.0.9").ip) }])
+    assert refused_routes(halved, all, me(), u).is_empty()
+}
+
+test "a route is used or has a reason, whatever it is" {
+    let u = home()
+    verify.property(seed: 72, trials: 20_000) { mut t =>
+        let near = u.hosts[t.pick(u.hosts.len())]
+        for _k in 0..t.pick(4) { near[t.pick(16)] = t.draw<u8>() }
+        let prefix = t.pick(130).to_u8()
+        if t.pick(8) != 0 { for i in std.num.min(prefix.to_u64(), 128)..128 { near[i / 8] &= ~(0x80u8 >> (i % 8).to_u8()) } }
+        let c = routed([IpRoute { target: Cidr { ip: near, prefix }, via: .None }])
+        let a = Allow { managed: t.pick(8) != 0, global: t.bool(), default: t.bool(), dns: t.bool() }
+        safe_routes(c, a, me(), u).is_empty() != refused_routes(c, a, me(), u).is_empty()
+    }
+}

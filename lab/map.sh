@@ -65,6 +65,10 @@ at=2; for m in pcp pmp upnp; do
   at=$((at + 1))
 done
 check "off is only relayed" eval 'in_ns bob ping -c5 -i0.2 -W2 10.77.0.6 && path_is bob off relayed'
+check "vein path says what is known of it, which is that nothing came back" wait_for 20 pings_and off 10.77.0.7 why_is off bob "it is not known why"
+check "that port mapping is off here, and would help" eval 'vein_in off path bob | grep "^help " | grep "set portMapping to true in vein.conf here"'
+check "and to bob that his router maps none" eval 'pings_and bob 10.77.0.6 vein_in bob path off | grep "^help " | grep "turn on port mapping (UPnP, NAT-PMP or PCP) in the router here"'
+check "with a mapping there is nothing to explain" eval '! vein_in bob path pcp | grep "^why"'
 check "off never asked the router" [ ! -s "$STATE/off.requests" ]
 check "the liar's node carries on: $(wc -l <"$STATE/liar.requests") answers" eval '[ "$(wc -l <"$STATE/liar.requests")" -gt 1 ] && in_ns bob ping -c3 -i0.2 -W2 10.77.0.5'
 check "and believes none of them" [ -z "$(status liar .mappedEndpoint)" ]

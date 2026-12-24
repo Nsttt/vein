@@ -1,0 +1,56 @@
+namespace veind
+
+priv fn some_facts(why: vein.Obstacle, here: vein.Outside, there: vein.Outside) -> vein.PathFacts {
+    vein.PathFacts { why, here, there, missed: false, six: false, four_only: true, tried: [vein.Endpoint.v4(192, 0, 2, 1, 5)], left_out: [(vein.Endpoint.v4(10, 77, 0, 2, 5), .Inside)] }
+}
+
+priv const OPENS: PortNews = PortNews { port: 9797, mapping: "192.0.2.9:1 by PCP", mapped: true }
+priv const SHUT: PortNews = PortNews { port: 9797, mapping: "the router does not map ports", mapped: false }
+
+test "every reason is one sentence without an address, and what is not known is said so" {
+    let kinds = [vein.Outside.Unknown, vein.Outside.Steady, vein.Outside.Changing, vein.Outside.NoUdp]
+    for why in [vein.Obstacle.Versions, .Stranger, .Heart, .NoHeart, .Away, .Idle, .Looking, .NoUdpHere, .NoUdpThere, .NoAddresses, .AllLeftOut, .OneWay, .OnlyNear, .OtherFamily, .BothChange, .HereChanges, .ThereChanges, .Filtered, .Unknown] {
+        for here in kinds { for there in kinds { for m in [OPENS, SHUT] {
+            let f = some_facts(why, here, there)
+            for g in [f.clone(), vein.PathFacts { missed: true, six: true, four_only: false, ..f.clone() }] {
+                let (reason, help) = path_words("bob", g, .Ok, m)
+                assert reason.ends_with(".") && !reason.contains(". ") && !reason.contains("192.") && !reason.contains("10.77")
+                assert help.is_empty() || help.ends_with(".")
+                // Only what is known of a router is said of it.
+                if why is .Unknown { assert reason.contains("not known why") && !reason.contains("router here changes ports:") }
+            }
+        } } }
+    }
+    assert path_words("bob", some_facts(.Nothing, .Steady, .Steady), .Ok, SHUT) == ("", "")
+    assert path_words("bob", some_facts(.Unknown, .Unknown, .Unknown), .Ok, SHUT).0.contains("two places") && path_words("bob", some_facts(.Unknown, .Steady, .Unknown), .Ok, SHUT).0.contains("bob does not know")
+}
+
+priv fn help_for(m: PortNews, there: vein.Outside) -> str { path_words("bob", some_facts(.BothChange, .Changing, there), .Ok, m).1 }
+
+test "the help is about what is missing" {
+    assert help_for(SHUT, .Changing).contains("UDP port 9797") && help_for(SHUT, .Changing).contains("one of the two is enough")
+    assert help_for(PortNews { mapping: "off", ..SHUT }, .Changing).contains("portMapping") && help_for(PortNews { mapping: "not needed: x", ..SHUT }, .Changing).contains("firewall here")
+    assert help_for(OPENS, .Changing).contains("where bob is") && !help_for(SHUT, .Steady).contains("where bob is")
+}
+
+priv fn a_peer(address: str, name: str, ip: str) -> PeerView {
+    PeerView { address: address.clone(), role: "NODE", member: true, name: name.clone(), ip_assignments: [ip.clone()], online: true, latency: 7.5, relayed: true, paths: [], last_receive: 0, rx_bytes: 1, tx_bytes: 2 }
+}
+
+test "a member is found by its name, its address and its IP address" {
+    let list: Vec<PeerView> = [a_peer("aaaa", "bob", "10.0.0.2"), a_peer("bbbb", "eve", "10.0.0.3"), a_peer("cccc", "eve", "10.0.0.4"), a_peer("dddd", "", "10.0.0.5")]
+    for (text, address) in [("bob", "aaaa"), ("aaaa", "aaaa"), ("10.0.0.3", "bbbb"), ("dddd", "dddd")] {
+        let p = find_peer(list, text)?
+        assert p.address == address
+    }
+    assert (try find_peer(list, "eve")) is .Err(e) && e.message.contains("bbbb, cccc")
+    for text in ["", "BOB", "10.0.0.9"] { assert (try find_peer(list, text)) is .Err(e) && e.message.contains("does not talk to") }
+}
+
+test "vein path prints the reason, the help and the addresses" {
+    let p = PeerView { reason: "Because.", help: "Do\x1b[2J this.", tried: ["192.0.2.1:5", "[2001:db8::1]:6"], left_out: [LeftOutView { address: "10.77.0.2:5", reason: "it is inside" }], ..a_peer("aaaa", "bob", "10.0.0.2") }
+    assert path_text(p) == "bob (aaaa) is reached through a heart\nwhy       Because.\nhelp      Do?[2J this.\ntried     192.0.2.1:5\n          [2001:db8::1]:6\nleft out  10.77.0.2:5: it is inside\n"
+    let q = PeerView { relayed: false, paths: [PathView { address: "192.0.2.1:5", active: true, preferred: true }], ..a_peer("aaaa", "", "10.0.0.2") }
+    assert path_text(q) == "aaaa is reached directly at 192.0.2.1:5, 7.5 ms\n"
+    assert path_text(PeerView { online: false, relayed: false, ..a_peer("aaaa", "", "") }) == "aaaa is not connected\n"
+}

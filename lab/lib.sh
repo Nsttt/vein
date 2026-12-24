@@ -151,6 +151,10 @@ path_is() { # FROM TO direct|relayed
   vein_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
 }
 
+# Whether `vein path` gives a reason with these words. With pings, since a pair that says nothing looks for no path.
+why_is() { vein_in "$1" path "$2"; vein_in "$1" path "$2" | grep "^why " | grep -qF "$3"; } # FROM TO WORDS
+pings_and() { in_ns "$1" ping -c2 -i0.3 -W1 "$2" >/dev/null; shift 2; "$@"; } # FROM ADDRESS COMMAND...
+
 # Pings until the pair's path is what it should be: a pair that says nothing looks for none.
 pings_to() { in_ns "$1" ping -c1 -W1 "$2" && path_is "$1" "$4" "$3"; } # FROM ADDRESS direct|relayed TO
 

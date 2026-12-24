@@ -101,21 +101,22 @@ pub fn machine_needs(own: Vec<vein.Endpoint>, hearts: Vec<vein.Endpoint>, around
 }
 
 /// The setup of each network that is up, in the order they were joined. No network may take what is in `spared`, or
-/// what one before it has.
-pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: vein.Underlay, outside: Vec<vein.Endpoint>) -> Vec<(vein.NetId, LinkSetup)> {
-    let list: Vec<(vein.NetId, LinkSetup)> = []
+/// what one before it has. With each come the routes that it lists and that this machine does not use.
+pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: vein.Underlay, outside: Vec<vein.Endpoint>) -> Vec<(vein.NetId, LinkSetup, Vec<vein.RefusedRoute>)> {
+    let list: Vec<(vein.NetId, LinkSetup, Vec<vein.RefusedRoute>)> = []
     let machine = spared.clone()
     let infos = n.network_infos()
     for l in links {
         let .Some(k) = infos.find_index({ w => w.id == l.net && w.up }) else { continue }
         let .Some(c) = n.config(infos[k].number) else { continue }
         let s = link_setup(c, permit_of(permits, l.net), n.identity.public, machine, outside)
+        let refused = vein.refused_routes(c, permit_of(permits, l.net), n.address(), machine)
         if s.v4 != 0 { machine.links.push(vein.Cidr { ip: vein.Endpoint.v4((c.v4_net >> 24).to_u8(), (c.v4_net >> 16).to_u8(), (c.v4_net >> 8).to_u8(), c.v4_net.to_u8(), 0).ip, prefix: 96 + c.v4_prefix }) }
         for r in s.routes {
             // A route for all traffic claims nothing: every other one is narrower and wins.
             if r.target.prefix > 97 || (r.target.prefix > 1 && r.target.ip[0] != 0) { machine.links.push(r.target) }
         }
-        list.push((l.net, move s))
+        list.push((l.net, move s, move refused))
     }
     list
 }
