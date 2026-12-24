@@ -9,6 +9,8 @@
 ///       "relayMbit": 10,                      what a heart passes on for each machine that is on none of its networks, in Mbit/s
 ///       "relayTotalMbit": 100,                and for all of those together. 0 is no limit, for either
 ///       "relayStrangers": true,               whether it does that at all for machines that have nothing to do with its networks
+///       "machineName": "anna-laptop",         what the controllers of its networks hear, in place of the name that the system has.
+///                                             "" sends them neither a name nor the system and the version of Vein
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
 ///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
@@ -34,6 +36,7 @@ priv struct ConfFile {
     relay_mbit: u64 = 10
     relay_total_mbit: u64 = 100
     relay_strangers: bool = true
+    machine_name: Option<str> = .None
     interface_prefix_blacklist: Vec<str> = []
     api_listen: Option<str> = .None
     allow_management_from: Vec<str> = []
@@ -48,6 +51,8 @@ pub struct Conf {
     pub tcp_fallback: bool = true
     pub port_mapping: bool = true
     pub relay: vein.RelayLimits = vein.DEFAULT_RELAY
+    /// What to call this machine, or empty to say nothing about it. `.None` for the name that the system has.
+    pub machine_name: Option<str> = .None
     pub ignored: Vec<str>
     /// Where the local API listens for other machines, and which ones get an answer. Both are set or neither.
     pub api_listen: Option<vein.Endpoint> = .None
@@ -71,6 +76,17 @@ pub fn load_conf(dir: str) -> Conf needs { std.sys.Fs } {
     }
 }
 
+/// What this machine says about itself when it asks to join a network. `host` is the name that the system has: only its first
+/// part goes out, since the rest is the domain of somebody's LAN.
+pub fn own_claim(c: Conf, host: str) -> vein.Claim {
+    // A file with a mistake may have said that nothing goes out.
+    if c.machine_name == .Some("") || !c.problem.is_empty() { return vein.Claim {} }
+    let first = claimed(host[0..host.find(".") ?? host.len()])
+    let name = c.machine_name ?? (if first == "localhost" { "" } else { first })
+    let system: str = match std.os.target() { .MacOs => "macOS", .Windows => "Windows", _ => "Linux" }
+    vein.Claim { name: name.clone(), system, version: VERSION }
+}
+
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
     let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, ..default_conf() }
@@ -84,6 +100,10 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
     c.relay = vein.RelayLimits { client: f.relay_mbit * vein.MBIT, total: f.relay_total_mbit * vein.MBIT, strangers: f.relay_strangers }
     for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
+    }
+    if f.machine_name is .Some(name) {
+        if !name.is_empty() { check_label(name) catch { e => fail BadText { message: "machineName: ${e.message}" } } }
+        c.machine_name = .Some(name.clone())
     }
     for a in f.advertise {
         let at = parse_endpoint(a)

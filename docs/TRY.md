@@ -67,6 +67,7 @@ vein alice peers
 ```
 
 `peers` says `direct` when packets go straight to the other machine, and `relayed` when they go through the heart.
+`vein alice path ADDRESS` says why, and what would help.
 
 Block a port for everyone, and look at the rules:
 

@@ -124,12 +124,13 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
+    vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
     vein join INVITE | NETWORK         an invite also grafts to the artery it names
     vein leave NETWORK
     vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
     vein app allow [USER] | forbid USER | list
-                                       who may use the app in the tray, and all of the commands above but peers without
+                                       who may use the app in the tray, and all of the commands above but peers and path without
                                        administrator rights
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
@@ -137,8 +138,9 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+                                       net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
-                                       net broadcast NET on|off
+                                       net broadcast NET on|off, net strangers NET [30d|12h|forever]
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
@@ -160,6 +162,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
+| `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
@@ -168,7 +171,8 @@ The last two go together, and one without the other is a mistake. There any `Hos
 refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
-starts, with all defaults, and `vein status` shows the problem.
+starts, with all defaults, and `vein status` shows the problem. Only `machineName` is different: while the file has a mistake, the node
+says nothing about itself, since the file may have asked for that.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever

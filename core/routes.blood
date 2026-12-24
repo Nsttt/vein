@@ -137,3 +137,50 @@ pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute
         r.via != .Some(v6) && (r.via.is_none() || r.via != v4) && (has_v4 || !is_mapped(r.target.ip)) && u.spares(r.target) && spares_names(u, a, r.target)
     })
 }
+
+/// Why this machine does not use a route of a network.
+@derive(Copy, Eq, Show)
+pub enum RouteRefusal {
+    /// The network may set nothing here: `managed`.
+    Managed
+    /// It is for all traffic: `default`.
+    Default
+    /// It is outside the private ranges: `global`.
+    Global
+    /// It is public and so wide that a few of them would take all traffic: `default`.
+    Wide
+    /// No network may have it: loopback, link-local, multicast and the like.
+    Special
+    /// This machine has no IPv4 address in the network, so it cannot reach the gateway.
+    NoAddress
+    /// It would take away what this machine needs: a heart, a gateway, its own network or another one of ours.
+    Needed
+    /// A name server of this machine is in it: `dns`.
+    Names
+}
+
+/// A route that this machine leaves out.
+@derive(Copy, Eq)
+pub struct RefusedRoute {
+    pub route: IpRoute
+    pub why: RouteRefusal
+}
+
+/// The routes of a network that node `me` does not add, and why: all that are not in [[safe_routes]], except those that this
+/// machine is the gateway of.
+pub fn refused_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<RefusedRoute> {
+    let used = safe_routes(c, a, me, u)
+    let own = c.id.v6(me)
+    let has_v4 = c.members.any({ m => m.v4 != 0 && m.key.addr() == me }) && safe_subnet(c, a, u)
+    let out: Vec<RefusedRoute> = []
+    for r in c.routes {
+        let t = r.target
+        if used.any({ s => s.target == t }) || (is_default(t) && used.any({ s => s.target == halves(t)[0] || s.target == halves(t)[1] })) { continue }
+        if r.via == .Some(own) || c.members.any({ m => m.v4 != 0 && r.via == .Some(mapped_v4(m.v4)) && m.key.addr() == me }) { continue }
+        let why: RouteRefusal = if !a.managed { .Managed } else if !t.canonical() || (!is_whole(t) && is_special(t)) { .Special }
+            else if !permits(a, t) { if is_whole(t) { .Default } else if !a.global { .Global } else { .Wide } }
+            else if !has_v4 && is_mapped(t.ip) { .NoAddress } else if !u.spares(t) { .Needed } else { .Names }
+        out.push(RefusedRoute { route: r, why })
+    }
+    out
+}

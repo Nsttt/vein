@@ -302,3 +302,44 @@ test "a hosted network of an older version loads, and what was added since comes
         }
     }
 }
+
+test "strangers, when they were heard and where they came from survive a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let n = node(1)
+        let id = n.host("lab", 0x0a4d_0000, 24, true, now)?
+        for k in 2..=4u8 { assert n.hosted[0].admit(identity(k).public, n.identity, now.wall) == .Ok }
+        n.hosted[0].set_member(identity(3).public.addr(), false, "nas", n.identity, now.wall)?
+        n.hosted[0].awake = 5000
+        n.hosted[0].note_seen(identity(2).public, .None, now.wall)
+        let o = vein.Origin { near: [1; 16], wide: [2; 16] }
+        n.hosted[0].applicants[0].origin = .Some(o)
+        n.hosted[0].stranger_hours = 1
+        // As after a change that is saved and not signed, while somebody waits for the next revision.
+        n.hosted[0].applicants[2].unsigned = true
+        let signed = n.hosted[0].signed.clone()
+        n.hosted[0].deauthorize(identity(4).public.addr(), n.identity, now.wall)?
+        n.hosted[0].applicants[2].authorized = true
+        save_hosted(t.path(), n.hosted[0])?
+        let out = vein.Outbox.new()
+        let back = node(1)
+        let _ = load_networks(t.path(), mut back, now, mut out)?
+        let h = back.hosted[0]
+        assert h.stranger_hours == 1 && h.awake == 5000 && h.kept == 5000 && signed != h.signed
+        assert h.applicants[0].stranger && h.applicants[0].heard == 5000 && h.applicants[0].origin == .Some(o) && h.is_member(identity(2).public)
+        assert !h.applicants[1].stranger && h.applicants[1].heard == 0 && h.applicants[1].origin is .None && h.is_member(identity(3).public)
+        assert h.applicants[2].unsigned && !h.is_member(identity(4).public) && h.standing(identity(4).public) == .Pending
+        // A file of an older version keeps everybody, whatever they are, and nobody in it counts as a stranger.
+        let path = t.join("hosted/$id.json")?
+        let old = std.sys.Fs.read_text(path)?
+        for gone in ["\"stranger_hours\":1,", "\"awake\":5000", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
+        old = old.replace(",}", "}")
+        assert !old.contains("stranger")
+        std.sys.write_text(path, old)?
+        let first = node(1)
+        let _ = load_networks(t.path(), mut first, now, mut out)?
+        assert first.hosted[0].stranger_hours == 0 && first.hosted[0].awake == 0 && !first.hosted[0].applicants.any({ a => a.stranger }) && !first.hosted[0].is_counting()
+    }
+}

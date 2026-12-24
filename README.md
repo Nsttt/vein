@@ -72,7 +72,8 @@ sudo vein join INVITE
 
 A service in a container joins with one setting, `VEIN_JOIN`: [docs/CONSOLE.md](docs/CONSOLE.md#a-service-on-a-network) has an example.
 
-**4. Let them in.** Each machine that asks appears on the page. Click *Allow*, and they can ping each other.
+**4. Let them in.** Each machine that asks appears on the page, with the name that it says it has. Anybody can say any name, so compare
+the address with the one that the machine shows. Click *Allow*, and they can ping each other.
 
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
@@ -132,6 +133,11 @@ needs the same three things.
 
 **Names:** `vein net dns NETWORK home.example 10.77.0.1`, and `allowDNS=1` on each machine.
 
+**Another range**, when two networks have the same one or a /24 is full: `vein net subnet NETWORK 10.9.0.0/16` shows what would change,
+and prints the command that does it. Every member keeps the last part of its address, and gets the new one within seconds. IPv6
+addresses stay, so nothing that uses those is interrupted. Routes, name servers and rules that name members follow them. If one
+names something that Vein cannot place, nothing changes and it says what to do first.
+
 **Rules** for everybody, checked at both ends. Write them to a file and load it with `vein net rules NETWORK FILE`:
 
 ```
@@ -145,6 +151,18 @@ machine that shares a router with its heart, because the heart cannot tell anyon
 ```json
 { "advertise": ["203.0.113.7:9797"] }
 ```
+
+**What your machine says about itself.** With a request to join, whoever runs the network gets the first part of its host name, its
+system and its version of Vein. Hearts and other members do not. `"machineName"` in `vein.conf` puts another name in its place, and an
+empty one sends none of the three:
+
+```json
+{ "machineName": "" }
+```
+
+**When a connection is slow or missing,** `vein path NAME` says why in one sentence, what would help, and where it looked for a direct path.
+It says so when the reason is not known: whether a router changes ports, for one, shows only with two hearts. `vein networks` lists
+the routes that this machine does not use, and why it dropped frames.
 
 **Where UDP is blocked,** a node reaches its hearts over TCP. That works best if the heart also listens on port 443:
 
@@ -206,6 +224,12 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
   traffic goes back to the heart.
+- **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
+  hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
+  interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
+  addresses inside Vein networks, IPv6 addresses that start with `fe80`, that are temporary, or that are not ready or on their way
+  out, and those on interfaces in `interfacePrefixBlacklist`. If a heart sees a temporary address, members hear of that one all the
+  same: it is the way in from outside.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
@@ -228,9 +252,11 @@ system needs in files of its own.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
-  miniupnpd. `lab/tolls.sh` floods a heart.
+  miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
-  `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/all.sh` runs twenty of them side by side.
+  `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
+  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/all.sh` runs twenty-four of them side
+  by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -300,12 +326,17 @@ What ZeroTier has and this does not:
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
-  replaces the oldest. In a network that is open to everyone, each stranger is a change that every member fetches.
+  replaces the oldest.
+- A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
+  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. A stranger that is silent for 30 days
+  loses its place: `vein net strangers` changes that. Whom you allow, name or give a note stays. Networks made before this
+  version keep everybody until you say otherwise, and whoever was in one by then does not count as a stranger.
 - A heart sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
-  traffic stays on the heart.
+  traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
-- Nodes on one LAN find each other over IPv4 only.
+- On a LAN with IPv6 alone, nodes find each other only if they have an address there besides the one that starts with `fe80`. Most
+  routers give them one.
 - On a LAN with the same range as a network, a machine gets no IPv4 address on that network, only the IPv6 one. A machine that
   moves to such a LAN, or away from one, notices within about 35 seconds.
 - One thread moves all the packets of a node. A second one only sets up interfaces.

@@ -65,7 +65,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x09 | UNREACHABLE | addr[10] (the heart has no session with it, for WHOIS or RELAY) |
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
-| 0x10 | NET_HELLO | netid[12], have_revision u64be |
+| 0x0C | OUTSIDE | u8: how others see the sender. 1 its port stays the same, 2 it changes from place to place, 3 no UDP, all else not known |
+| 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
 | 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
@@ -85,6 +86,11 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 |---|---|---|---|
 | 1 | CARD | card[128]: x[32], ed[32], signature[64] | HELLO, WHOIS_OK |
 | 2 | BOOT | u64be, random and new at each start of the node | HELLO |
+| 3 | NET_FIELDS | nothing yet: the sender reads fields in NET_HELLO | HELLO |
+| 4 | NAME | what the machine calls itself, UTF-8, at most 63 bytes | NET_HELLO |
+| 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
+| 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
+| 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -97,6 +103,10 @@ the two is too old.
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/vectors_tests.blood` the exact bytes of
 today's, so that nobody changes them by accident.
+
+NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
+last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon
+as it comes. A new field in NET_HELLO needs none of this: every reader of NET_FIELDS skips what it does not know.
 
 Of a HELLO with a version below 2 only that byte counts. No release had one.
 
@@ -135,6 +145,20 @@ A peer may have only IPv4 or only IPv6. So a node that has endpoints of both kin
 
 Nothing of this is on the wire: PROBE and ENDPOINTS are what they were.
 
+The daemon names the machine's own addresses (`Node.set_local`), at most 8 of each kind. For IPv6 those are the ones in 2000::/3 and
+fc00::/7 that will last. An address starting with fe80 means something only together with an interface, and one that a system
+makes for privacy ends while a connection uses it. Each system says in its own way which those are, and an address that it says
+nothing about is left out:
+
+| system | from | left out |
+|---|---|---|
+| Linux | `/proc/net/if_inet6` | flags TEMPORARY, OPTIMISTIC, DADFAILED, DEPRECATED, TENTATIVE |
+| macOS | `SIOCGIFAFLAG_IN6` for each address | flags ANYCAST, TENTATIVE, DUPLICATED, DETACHED, DEPRECATED, TEMPORARY, OPTIMISTIC, CLAT46 |
+| Windows | `GetUnicastIpAddressTable` | a random suffix, any state but Preferred, no preferred lifetime left, SkipAsSource |
+
+The daemon looks at the IPv6 addresses every second and at everything else every 30 s. When one has changed, peers hear of it at
+once, over the direct path too, so a peer on the LAN finds the new one without a heart.
+
 A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
 answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
 the nearest heart, the retries go through the others.
@@ -142,7 +166,8 @@ the nearest heart, the retries go through the others.
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
 ciphertext. When the session is up, each side sends ENDPOINTS through it (its public endpoints as reported by
-hearts, and its local addresses, with IPv6 and IPv4 in turn, so that neither takes all 16 places). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
+hearts, and its local addresses, with IPv6 and IPv4 in turn, so that neither takes all 16 places, and none that lies inside one of
+its own networks, on whatever interface it is). A side that receives ENDPOINTS first sends each candidate one PROBE with a hop
 limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts to PROBE every candidate for real.
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
@@ -150,6 +175,23 @@ proves that path works both ways, and traffic moves to it. While frames flow, an
 the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
 With no heart left, the last direct endpoint that worked is used.
+
+### Why a path is relayed
+
+`vein path` says why a pair has no direct path (`core/outside.blood`), and says so when nobody can know. Two routers that give every
+connection another port cannot be punched. Whether one does that shows only when hearts at two places see the same node:
+
+- **Changes:** two hearts see it at the same IPv4 address and at different ports, and both did so at the same time. That is why a node keeps
+  since when and until when each heart saw it where it does. A router that has forgotten a node gives it another port too, but not at the same time.
+- **Stays:** two hearts at different addresses see the same endpoint. Or the node has a public address, an opening in its router, or
+  one that its owner advertises.
+- **No UDP:** hearts answer it over TCP only.
+- **Not known** in all other cases, so always with one heart and a private address.
+
+A node cannot see this of its peer, so each says it of itself: OUTSIDE goes out before ENDPOINTS, and to every peer in use when it
+changes. It is only for people. Nothing else depends on it, a peer that lies gets a wrong sentence, and a node that does not know the
+message skips it, as it does with every type it does not know. With more than one heart a node asks each once more a second after it first
+hears of an address, so that there is something to compare.
 
 A heart need not pass on everything. Ours counts what it relays for strangers, who are all nodes that are on none of its networks: for
 each key 10 Mbit/s, for each IPv4 address or IPv6 /56 four times as much, and for all together 100 Mbit/s, unless its owner says
@@ -170,6 +212,7 @@ Limits on what others can make a node do:
   IPv6).
 - It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
+- Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
@@ -318,6 +361,14 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
+A network can move to another IPv4 subnet (`core/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
+those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
+subnet stays, and otherwise its host part does. A range in a rule follows if it is the whole old subnet or the address of
+somebody on the list. Whatever else would change its meaning is a reason to refuse: a part of the old subnet, a wider range that
+has the old subnet in it and not the new one, or a range that the new subnet meets and the old one did not. The preview and the change run the same function, and the
+change is refused unless its result is the one that was shown. It is one revision, so no member has half of it. IPv6
+addresses come from keys and stay. A member whose LAN has the new range gets no IPv4 address, as always, and keeps its paths there.
+
 When the operator deletes a network, `Node.unhost` sends NET_STATUS 3 to everybody it has a session with, and repeats it like an
 announcement. They take the network down and stay joined. Whoever asks later gets the same answer. A controller without
 networks that is no heart answers no strangers, so a member that was away then never hears it. The controller's own
@@ -328,6 +379,50 @@ again like everybody else.
 
 The controller notes when a member last sent NET_HELLO or NET_GET, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason.
+
+### What a machine says about itself
+
+NAME, SYSTEM and VEIN in a NET_HELLO are a **claim**: whoever knows a network ID can send any. A field that is missing changes
+nothing, an empty one takes back what was said, and one that is too long or not UTF-8 counts as empty. A machine whose user wants
+nothing said sends all three empty.
+
+- The claim is kept beside the name that the operator gave (`Applicant.claim` and `Applicant.name`), and never becomes that by itself.
+  It is not in the signed config, so members do not see it.
+- A claim that changes causes no write and no revision. It only raises `changes`, so that whoever looks at the list gets it anew. It
+  goes to the disk with the next change that is worth a write, like the time when a member was last seen.
+- It is kept only for who is on the list, which holds 2048, and it does not count as something the operator did: who only has a claim
+  still makes room for a newcomer.
+- `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
+  `claimed` of `node/text.blood`.
+
+### Strangers in an open network
+
+A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address or the right
+to bridge, or puts it out. `core/joins.blood` has all that is special about them. In a private network nothing of this happens.
+
+**Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
+with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, 0. It is not saved
+before that. Every other change signs a revision at once, and that has the ones who wait in it as well. What could keep a config
+from being signed is checked for each stranger when it comes, so none can spoil it for the others.
+
+**Places.** Strangers from one origin hold a part of the places, which are 1024 or as many as the subnet has addresses: a
+quarter for an IPv4 address or an IPv6 /56, an eighth for a /64, and never fewer than 8. The next one hears NET_STATUS 1 and is
+not written down. The origin is where the handshake of the session came from, not what a later packet says, and it is saved.
+
+Through a heart the controller sees no address. It sends WHOIS for the stranger to that heart, once it asks for a place in an open network,
+and answers it when the heart has. WHOIS_OK then has PLACE: the first 8 bytes each of `BLAKE2s-256("vein place v1" || Ed25519 seed
+of the heart || address of who asks || ip[16])`, for the IPv4 address or /64 and for the IPv4 address or /56 (with 56 in the
+last byte). Two clients at one place have the same numbers, and they mean nothing to anybody else, nor to another node that asks.
+A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE, from an older heart, all
+that come through that heart are one origin, which gets half of the places. Those who come another way are not touched by that.
+
+**Leaving.** `stranger_hours` belongs to the controller and is not in the config. A stranger that has not been heard of for longer goes
+in the next revision, and gets a new place when it asks again. The time is a count of seconds in which the controller could hear
+of anybody: a heart answers, if it has hearts, and some peer was heard in the last three minutes. So time that the
+controller was off, asleep or without internet does not count against anybody, nor does a clock that is set. The count and when
+each stranger was heard on it are saved with every change, once an hour, and on a clean stop. After a crash both are as old as
+each other. A stranger whose address is a gateway, a name server or the one machine in a rule stays too, since the next one
+would get that address.
 
 A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
 forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
@@ -531,7 +626,7 @@ module, with tests beside it in `*_tests.blood`.
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
         Vessels { raw: [u8] }, Vessel { signed: [u8] },
-        NetHello { net: NetId, have: u64 },
+        NetHello { net: NetId, have: u64, fields: [u8] },
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
@@ -544,8 +639,9 @@ module, with tests beside it in `*_tests.blood`.
     pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef>
     // Writers append one complete, padded inner message to `out`.
     pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
-    put_whois(mut out, addr); put_whois_ok(mut out, card); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
+    put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
+    put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
     put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
@@ -578,6 +674,12 @@ module, with tests beside it in `*_tests.blood`.
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
+### core/outside.blood, `namespace vein`
+
+    pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
+    pub enum Obstacle { Nothing, ... }                           // why there is no direct path
+    pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
+
 ### core/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
@@ -607,6 +709,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Hosted.unexpect(mut h, who: Addr) -> bool
     pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
     pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
+    pub fn Hosted.is_counting(h: Hosted) -> bool                           // save it before you stop: joins.blood
     pub fn Hosted.touch(mut h, wall: u64)                                   // counts a change. Call it before you save one
     // In engine.blood:
     pub fn Node.announce(mut n, h: u64, now: Now, mut out: Outbox)          // tell everyone about a new revision
@@ -630,6 +733,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     // A frame from member `from`. `.None` means deliver it to the TAP.
     pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
     pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
+    // Frames dropped, by reason. The node keeps one for each network.
+    pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
 
 ### node/tap.blood, node/udp.blood, `namespace veind`
 
@@ -700,7 +805,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   connection to the narrower listener. Windows does not allow this, so there each address gets a listener of its own.
 - `mapper.blood` has the router map our port, one small step on each tick. `pcp.blood` and `upnp.blood` read and write the
   messages, `gateway.blood` finds the router, and `openings.blood` remembers what a router keeps forever.
-- `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface.
+- `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface, and
+  which IPv6 addresses last (section 3).
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
   skipped.

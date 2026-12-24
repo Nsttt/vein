@@ -37,7 +37,7 @@ priv fn model_accepts(p: [u8]) -> bool {
         return true
     }
     if kind == 0x0b { return n >= 232 && n <= 985 }
-    if kind == 0x10 { return n == 20 }
+    if kind == 0x10 { return n >= 20 && model_fields(p, 24, 4 + n) }
     if kind == 0x11 { return n == 57 && p[16] < 4 }
     if kind == 0x12 { return n == 22 }
     if kind == 0x13 { return n > 22 && n <= 22 + 1024 }
@@ -63,6 +63,13 @@ test "the reader agrees with an offset model near every length limit" {
                 p[first + 133] = [2u8, 2, 2, 1, 9][t.pick(5)]
                 p[first + 135] = [8u8, 8, 8, 7][t.pick(4)]
             }
+        }
+        // And as NET_HELLO has them, with a kind that may be 0.
+        if p[0] == 0x10 && n >= 24 && t.bool() {
+            p[25] = [4u8, 4, 9, 0][t.pick(4)]
+            let len = n - 24 + [0u64, 0, 0, 1][t.pick(4)]
+            p[26] = (len / 256).to_u8()
+            p[27] = (len % 256).to_u8()
         }
         // The bytes with rules of their own: HELLO versions, endpoint count, status.
         if n > 0 { p[4] = [0u8, 1, 15, 16, 17, 255][t.pick(6)] }

@@ -48,29 +48,33 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
     m.ip = office.range.at + 1 + i;
     if (i === 0) m.description = "In the cellar, second shelf";
     if (i === 7) m.activeBridge = true;
+    // One that has kept its name, one that nobody has named, one that turns text around, and older ones that say nothing.
+    if (i < 6) Object.assign(m, { claimedName: [m.name, "", "ada-old-laptop", "\u202egnp.exe", "", "hall-tablet"][i], claimedSystem: ["Linux", "", "Windows", "macOS", "", "Linux"][i], claimedVersion: i % 4 ? "0.1.0" : "" });
     const how = i < 6 ? ["direct", "relayed", "direct", "online", "off", "direct"][i] : ["direct", "direct", "relayed", "off"][Math.floor(roll() * 4)];
     m.on = how !== "off";
     m.lastSeen = now - Math.floor(roll() * (i % 3 ? 5 * day : 50 * minute)) - 3 * minute;
     m.physicalAddress = how === "direct" || how === "online" ? `198.51.100.${1 + i % 250}:${40000 + i}` : "";
     if (how !== "online") state.peers.set(m.address, { how, latency: how === "off" ? -1 : 3 + roll() * 60 });
   }
-  for (let i = 0; i < 2; i++) addMember(state, office, { creationTime: now - (i + 1) * 4 * minute, on: true });
+  addMember(state, office, { creationTime: now - 4 * minute, on: true, claimedName: "anna-laptop", claimedSystem: "macOS", claimedVersion: "0.1.0" });
+  addMember(state, office, { creationTime: now - 8 * minute, on: true, claimedName: `<img src=x onerror=alert(2)>${"x".repeat(35)}`, claimedSystem: "<b>y</b>", claimedVersion: "0.1.0" });
   const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
   away.ip = office.range.at + 900;
   if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
+  addMember(state, state.networks.at(-1), { authorized: true, stranger: true, ip: state.networks.at(-1).range.at + 1, creationTime: now - 2 * day, lastSeen: now - day });
   return state;
 }
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, strangerHours: 720, routes: [], dns: { domain: "", servers: [] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
 
 function addMember(state, n, more = {}) {
-  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", ...more };
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", ...more };
   n.members.push(m);
   return m;
 }
@@ -80,20 +84,21 @@ function addMember(state, n, more = {}) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, dns: n.dns, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.invite; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.invite; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
 function memberView(state, n, m) {
   const v = {
-    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, expected: m.expected, activeBridge: m.activeBridge,
+    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion,
   };
-  if (state.old) for (const f of ["description", "ignored", "expected", "ipv6", "lastSeen", "online", "physicalAddress"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion"]) delete v[f];
   return v;
 }
 
@@ -121,7 +126,7 @@ function peerViews(state) {
 
 // ---- What the node takes ----
 
-const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
+const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, count: v => Number.isInteger(v) && v >= 0, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
 
 /** The fields of a body, all of them known and of their type. */
 function fields(body, shape) {
@@ -139,13 +144,14 @@ function label(name, empty) { if ((!name && !empty) || bytes(name) > 63 || !plai
 function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))) refuse(400, "a description has up to 500 bytes and no control characters"); }
 
 function changeNetwork(state, n, body, made) {
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number" } };
+  if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count" } };
   const b = fields(body, shape), next = { ...n };
-  if ("subnet" in b && !made) refuse(400, "the subnet of a network cannot be changed");
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("private" in b) next.private = b.private;
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
+  if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("rules" in b) {
     next.rules = [];
@@ -173,6 +179,36 @@ function changeNetwork(state, n, body, made) {
     next.dns = b.dns;
   }
   Object.assign(n, next); n.revision++;
+}
+
+/** What moving the network to another range does. The real node looks at more things that can be in the way. */
+function moveView(n, text) {
+  const range = cidr(text);
+  if (!range || range.size < 4 || range.size > 2 ** 24) refuse(400, "write the subnet as 10.1.2.0/24, with a prefix from /8 to /30");
+  const problems = [], changes = [], held = n.members.filter(m => m.ip), moved = ip => range.at + ip - n.range.at, inside = ip => ip >= n.range.at && ip < n.range.at + n.range.size;
+  const swap = t => t.replaceAll(n.subnet, text).replace(/\d+\.\d+\.\d+\.\d+(?!\/(?!32))/g, ip => inside(ipNumber(ip)) ? ipText(moved(ipNumber(ip))) : ip);
+  const note = (kind, from, more = {}) => { const to = swap(from); if (to !== from) changes.push({ kind, address: "", name: "", from, to, ...more }); };
+  if (text === n.subnet) problems.push(`the network has ${text} already`);
+  if (held.length > range.size - 2) problems.push(`${text} is too small: it has room for ${range.size - 2} machines, and ${held.length} have an address`);
+  else for (const m of held) if (m.ip - n.range.at > range.size - 2) problems.push(`${m.name || m.address} has ${ipText(m.ip)}, and the last part of that does not fit into ${text}: take a wider range, or give it another address first`);
+  if (!problems.length) for (const m of held) note(m.expected ? "expected" : m.authorized ? "member" : "away", ipText(m.ip), { address: m.address, name: m.name });
+  for (const r of n.routes) note("route", r.via ? `${r.target} via ${r.via}` : r.target);
+  for (const s of n.dns.servers) note("nameServer", s);
+  for (const r of n.rules) note("rule", r);
+  const v = { from: n.subnet, to: text, revision: n.revision, plan: "", problems, changes };
+  if (!problems.length) v.plan = `${n.revision}-${Buffer.from(JSON.stringify(v)).length}`;
+  return { v, range, moved, swap };
+}
+
+function moveNetwork(state, n, b) {
+  const { v, range, moved, swap } = moveView(n, b.subnet);
+  if (v.problems.length) refuse(409, v.problems.slice(0, 3).join("; "));
+  if (b.plan !== v.plan) refuse(409, `the network has changed since that plan was made, and is at revision ${n.revision} now: look at what this changes again`);
+  for (const m of n.members) if (m.ip) m.ip = moved(m.ip);
+  n.routes = n.routes.map(r => ({ target: r.target, via: r.via && swap(r.via) }));
+  n.dns = { ...n.dns, servers: n.dns.servers.map(swap) };
+  n.rules = n.rules.map(swap);
+  n.subnet = b.subnet; n.range = range; n.revision++;
 }
 
 function freeIp(n) {
@@ -231,6 +267,10 @@ function node(state, method, path, body) {
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
   if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
+    only(post);
+    return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
+  }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
   if (parts.length === 2) {
     if (get) return state.networks.map(n => networkView(state, n));

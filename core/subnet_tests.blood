@@ -1,0 +1,176 @@
+namespace vein
+
+priv fn four(text: str) -> u32 { std.bytes.load_u32_be(range(text).ip, 12) }
+
+/// Works out the move to `text`.
+priv fn plan(h: Hosted, text: str) -> SubnetMove { h.plan_move(four(text), range(text).prefix - 96) }
+
+priv fn snags(h: Hosted, text: str) -> Vec<Snag> { plan(h, text).snags.clone() }
+
+/// 10.77.0.0/24 with .1 and .2 as members, .3 put out, and .9 expected.
+priv fn moving() -> Hosted fails { HostError } {
+    let by = vector_identity()
+    let h = hosted(true)?
+    for n in 1..=3u64 { assert h.admit(applicant(n), by, WALL) == .Ok }
+    h.deauthorize(applicant(3).addr(), by, WALL)?
+    h.expect(expected(4, four("10.77.0.9"), "nas"))?
+    h
+}
+
+priv fn rules_of(h: Hosted) -> Vec<str> { [vein.l2.rule_text(r) for r in h.rules] }
+
+test "a network moves with everybody and everything that names an address, in one revision" {
+    let by = vector_identity()
+    let h = moving()?
+    h.set_routes([
+        IpRoute { target: range("192.168.7.0/24"), via: .Some(range("10.77.0.2").ip) }, IpRoute { target: range("0.0.0.0/0"), via: .Some(range("10.77.0.9").ip) },
+        IpRoute { target: range("fd43::/32"), via: .Some(h.id.v6(applicant(2).addr())) },
+    ], by, WALL)?
+    h.set_dns(.Some(Dns { domain: "lab", servers: [range("10.77.0.1").ip, range("9.9.9.9").ip, h.id.v6(applicant(1).addr())] }), by, WALL)?
+    let text = "accept tcp from 10.77.0.0/24 to 10.77.0.1/32 dport 443\ndrop from 10.77.0.3/32\ndrop to 192.168.7.0/24\naccept from ::/0 to fd00::/8\naccept from 0.0.0.0/0\ndrop tcp dport 23"
+    h.set_rules(vein.l2.parse_rules(text)?, by, WALL)?
+    let before = h.clone()
+    let p = plan(h, "10.9.8.0/22")
+    assert p.snags.is_empty() && h.revision == before.revision && h.v4_net == before.v4_net && h.applicants[0].v4 == before.applicants[0].v4
+    assert [(x.old - before.v4_net, x.new - four("10.9.8.0")) for x in p.machines] == [(1u32, 1u32), (2, 2), (3, 3), (9, 9)]
+    h.set_subnet(move p, by, WALL)?
+    assert h.revision == before.revision + 1 && h.hash == config_hash(h.signed)
+    assert h.applicants[2].v4 == four("10.9.8.3") && h.expected[0].v4 == four("10.9.8.9")
+    assert rules_of(h) == [
+        "accept tcp from 10.9.8.0/22 to 10.9.8.1/32 dport 443", "drop from 10.9.8.3/32", "drop to 192.168.7.0/24", "accept from ::/0 to fd00::/8", "accept from 0.0.0.0/0", "drop tcp dport 23",
+    ]
+    let c = open_config(h.signed, by.public)?
+    assert c.revision == h.revision && c.v4_net == four("10.9.8.0") && c.v4_prefix == 22
+    assert [m.v4 for m in c.members] == [four("10.9.8.1"), four("10.9.8.2")]
+    assert [r.via for r in c.routes] == [Option<[u8; 16]>.Some(range("10.9.8.2").ip), .Some(range("10.9.8.9").ip), .Some(h.id.v6(applicant(2).addr()))]
+    assert [r.target for r in c.routes] == [r.target for r in before.routes]
+    let servers: Vec<[u8; 16]> = if c.dns is .Some(d) { d.servers.clone() } else { [] }
+    assert servers == [range("10.9.8.1").ip, range("9.9.9.9").ip, h.id.v6(applicant(1).addr())]
+    // Who was expected comes to the new address, and who was put out comes back to theirs.
+    assert h.admit(applicant(4), by, WALL) == .Ok
+    h.authorize(applicant(3).addr(), 0, by, WALL)?
+    assert signed_members(h)? == [(applicant(1).addr(), four("10.9.8.1")), (applicant(2).addr(), four("10.9.8.2")), (applicant(3).addr(), four("10.9.8.3")), (applicant(4).addr(), four("10.9.8.9"))]
+}
+
+test "a range that has no room for everybody is refused" {
+    let by = vector_identity()
+    let h = moving()?
+    assert snags(h, "10.77.0.0/24") == [Snag.Same]
+    assert snags(h, "10.9.8.0/30") == [Snag.Small { room: 2, held: 4 }]
+    // There is room, and the last part of one of them does not fit: 9 of 0 to 7.
+    assert snags(h, "10.9.8.0/29") == [Snag.NoFit { who: applicant(4).addr(), v4: four("10.77.0.9") }]
+    assert snags(h, "10.9.8.0/28").is_empty()
+    // The last address of a range is for broadcasts.
+    h.authorize(applicant(2).addr(), four("10.77.0.15"), by, WALL)?
+    assert snags(h, "10.9.8.0/28") == [Snag.NoFit { who: applicant(2).addr(), v4: four("10.77.0.15") }]
+    let before = h.revision
+    assert (try h.set_subnet(plan(h, "10.9.8.0/28"), by, WALL)) is .Err(.BadSettings)
+    assert h.revision == before && h.v4_net == four("10.77.0.0") && h.applicants[1].v4 == four("10.77.0.15")
+    for prefix in [0u8, 7, 31, 32] { assert h.plan_move(four("10.0.0.0"), prefix).snags == [Snag.Limit] }
+}
+
+test "a wider range around the old one leaves every address as it is" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", four("10.77.5.0"), 24, true)?
+    for n in 1..=2u64 { assert h.admit(applicant(n), by, WALL) == .Ok }
+    // Nobody here has .200: it is a device behind a bridge, and stays where it is.
+    h.set_routes([IpRoute { target: range("192.168.7.0/24"), via: .Some(range("10.77.5.200").ip) }], by, WALL)?
+    h.set_dns(.Some(Dns { domain: "lab", servers: [range("10.77.5.200").ip] }), by, WALL)?
+    h.set_rules(vein.l2.parse_rules("drop from 10.77.5.0/24\ndrop to 10.77.5.128/25\ndrop to 10.77.5.200/32\ndrop to 10.0.0.0/8")?, by, WALL)?
+    let p = plan(h, "10.77.0.0/16")
+    assert p.snags.is_empty() && !p.machines.any({ x => x.old != x.new })
+    h.set_subnet(move p, by, WALL)?
+    // The rule about the whole network is still about all of it.
+    assert rules_of(h) == ["drop from 10.77.0.0/16", "drop to 10.77.5.128/25", "drop to 10.77.5.200/32", "drop to 10.0.0.0/8"]
+    assert signed_members(h)? == [(applicant(1).addr(), four("10.77.5.1")), (applicant(2).addr(), four("10.77.5.2"))]
+    assert h.routes[0].via == .Some(range("10.77.5.200").ip)
+    // Back again. A narrower one inside the old range keeps those that are in it, too.
+    assert snags(h, "10.77.5.0/24").is_empty()
+    // Somebody in the lowest addresses would move to where another one stays.
+    h.authorize(applicant(2).addr(), four("10.77.0.1"), by, WALL)?
+    assert snags(h, "10.77.5.0/24").contains(Snag.Twice { a: applicant(1).addr(), b: applicant(2).addr(), v4: four("10.77.5.1") })
+}
+
+test "what is not clear is refused and named" {
+    let by = vector_identity()
+    let h = moving()?
+    for (text, want) in [
+        // Part of the old range, or an address that nobody here has.
+        ("accept from 0.0.0.0/0\ndrop to 10.77.0.128/25", [Snag.RulePart { at: 1, range: range("10.77.0.128/25") }]),
+        ("drop from 10.77.0.50/32", [Snag.RulePart { at: 0, range: range("10.77.0.50/32") }]),
+        // The network would leave the range of a rule, or come into it.
+        ("drop from 10.77.0.0/16 to 10.0.0.0/8", [Snag.RuleLoses { at: 0, range: range("10.77.0.0/16") }]),
+        ("drop from 10.9.0.0/16", [Snag.RuleGains { at: 0, range: range("10.9.0.0/16") }]),
+        ("drop from 10.9.8.3/32 to 10.77.0.2/32", [Snag.RuleGains { at: 0, range: range("10.9.8.3/32") }]),
+    ] {
+        h.set_rules(vein.l2.parse_rules(text)?, by, WALL)?
+        assert snags(h, "10.9.8.0/24") == want
+    }
+    h.set_rules([], by, WALL)?
+    let gate: Option<[u8; 16]> = .Some(range("10.77.0.2").ip)
+    for (r, want) in [
+        (IpRoute { target: range("10.77.0.128/25"), via: gate }, [Snag.RoutePart { at: 0 }]),
+        (IpRoute { target: range("192.168.7.0/24"), via: .Some(range("10.77.0.50").ip) }, [Snag.RouteVia { at: 0 }]),
+        (IpRoute { target: range("10.9.8.0/24"), via: gate }, [Snag.RouteOwn { at: 0 }]),
+        // A LAN behind a member that would be inside the network. It has the new address of the first member in it.
+        (IpRoute { target: range("10.9.8.0/29"), via: gate }, [Snag.RouteTakes { at: 0, who: applicant(1).addr(), v4: four("10.9.8.1") }]),
+    ] {
+        h.set_routes([r], by, WALL)?
+        assert snags(h, "10.9.8.0/24") == want
+    }
+    for target in ["10.9.8.128/25", "10.0.0.0/8"] {
+        h.set_routes([IpRoute { target: range(target), via: gate }], by, WALL)?
+        assert snags(h, "10.9.8.0/24").is_empty()
+    }
+    h.set_routes([], by, WALL)?
+    let (nobody, inside) = (range("10.77.0.50").ip, range("10.9.8.1").ip)
+    h.set_dns(.Some(Dns { domain: "lab", servers: [nobody, inside, range("10.77.0.9").ip] }), by, WALL)?
+    assert snags(h, "10.9.8.0/24") == [Snag.ServerNobody { ip: nobody }, .ServerInside { ip: inside }]
+}
+
+/// Something near the ranges that a random network uses.
+priv fn near(mut t: std.Tape) -> Cidr {
+    let ip = [four("10.77.0.0"), four("10.77.5.0"), four("10.9.8.0"), 0][t.pick(4)] + t.pick(12).to_u32()
+    let prefix = [32u64, 32, 24, 28, 16, 8, 22][t.pick(7)].to_u8()
+    Cidr { ip: mapped_v4(ip & mask_of(prefix)), prefix: 96 + prefix }
+}
+
+test "after a move without a snag every rule means the same machines, and the config can be signed" {
+    let by = vector_identity()
+    let bases = [range(r) for r in ["10.77.0.0/24", "10.77.0.0/16", "10.77.5.0/24", "10.77.5.0/28", "10.9.8.0/22", "10.9.8.0/29", "10.0.0.0/8"]]
+    let any = vein.l2.parse_rules("drop")?
+    let moved: u64 = 0
+    verify.property(seed: 15, trials: 4_000) { mut t =>
+        let from = bases[t.pick(bases.len())]
+        let to = bases[t.pick(bases.len())]
+        let base = std.bytes.load_u32_be(from.ip, 12)
+        let h = Hosted.new(vector_net(), "lab", base, from.prefix - 96, true) ?? { return false }
+        for n in 1..=4u64 {
+            let _ = h.admit(applicant(n), by, WALL)
+            if t.bool() { let _ = try h.authorize(applicant(n).addr(), base + 1 + t.pick(300).to_u32(), by, WALL) }
+        }
+        for _i in 0..t.pick(3) { h.rules.push(Rule { from: .Some(near(mut t)), to: .Some(near(mut t)), ..any[0] }) }
+        if t.bool() { let _ = try h.set_routes([IpRoute { target: near(mut t), via: .Some(near(mut t).ip) }], by, WALL) }
+        let before = h.clone()
+        let p = h.plan_move(std.bytes.load_u32_be(to.ip, 12), to.prefix - 96)
+        if !p.snags.is_empty() { return h.revision == before.revision }
+        moved += 1
+        let machines = p.machines.clone()
+        if (try h.set_subnet(move p, by, WALL)) is .Err(_) || (try open_config(h.signed, by.public)) is .Err(_) { return false }
+        for i in 0..h.rules.len() {
+            for x in machines {
+                for (was, is_now) in [(before.rules[i].from, h.rules[i].from), (before.rules[i].to, h.rules[i].to)] {
+                    let (.Some(a), .Some(b)) = (was, is_now) else { return false }
+                    if a.contains(mapped_v4(x.old)) != b.contains(mapped_v4(x.new)) { return false }
+                }
+            }
+        }
+        // A gateway is the same machine as before.
+        for i in 0..h.routes.len() {
+            for x in machines { if (before.routes[i].via == .Some(mapped_v4(x.old))) != (h.routes[i].via == .Some(mapped_v4(x.new))) { return false } }
+        }
+        true
+    }
+    // Or the property would say nothing.
+    assert moved > 400
+}

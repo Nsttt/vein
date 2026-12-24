@@ -1,0 +1,9 @@
+---
+import Search from "virtual:starlight/components/Search";
+import Top from "../Top.astro";
+---
+<Top class="docs-top"><div class="find print:hidden"><Search /></div></Top>
+<style>
+  .docs-top { min-height: 0 !important; height: 100%; } .find { margin-inline-start: auto; }
+  @media (max-width: 50rem) { .docs-top { padding-inline-end: calc(var(--sl-menu-button-size) + .75rem); gap: .75rem; } .docs-top :global(nav a:not(.pill)) { display: none; } }
+</style>

@@ -1,0 +1,27 @@
+---
+import Base from "../layouts/Base.astro";
+---
+<Base title="Security" about="How Vein keeps your traffic between your own machines, and what is up to you.">
+  <main id="content">
+    <section class="pad top"><h1><mark class="stamp">Nobody</mark> on the way can read it.</h1><p class="lead">Traffic is encrypted from one of your machines to the other. Whatever carries it in between, a heart, a router or a provider, passes on what it cannot open.</p></section>
+    <div class="pad rest">
+      <section><h2>How it protects you</h2><ul>
+        <li><b>Sessions are WireGuard's.</b> Two machines use its handshake and packet format. Keys change every two minutes, and old ones are wiped.</li>
+        <li><b>A heart cannot add anyone.</b> The controller signs the list of members, and each machine checks the signature and decides alone whose frames to take.</li>
+        <li><b>A network cannot take over your machine.</b> It may set addresses and routes in private ranges, and nothing else until you allow it. It never gets your own LAN, your router or your name servers.</li>
+        <li><b>Members cannot pose as each other.</b> The MAC and IPv6 address of a machine follow from its key.</li></ul></section>
+      <section><h2>What is up to you</h2><ul>
+        <li><b>Run your own heart.</b> A heart sees who talks to whom, when and how much, and never what. On a server of its own it shares no key with your controller.</li>
+        <li><b>Join networks of people you know.</b> Whoever runs a network picks the addresses on your interface.</li>
+        <li><b>Keep a copy of the controller.</b> It has no spare. While it is off the network keeps working, but nobody can be added or removed.</li>
+        <li><b>Put a web server in front of the console</b> when people reach it over the open internet. Caddy takes three lines, and the docs have them.</li></ul></section>
+      <section><h2>How it is tested</h2><p>Expected values come from RFCs, from separate Python programs, or from slow and simple models of the same thing. The kernel's WireGuard talks to its sessions in both directions. Small internets made of Linux network namespaces run the real program behind routers that lie, block or drop packets, and with members that cheat. A script breaks the code on purpose, one small change at a time, and checks that a test notices.</p><p class="go"><a href="/docs/testing/">How it is tested</a> <a href="/docs/protocol/">The protocol</a> <a href="/docs/how-it-works/#limits">All limits</a></p></section>
+    </div>
+  </main>
+</Base>
+<style>
+  .top { padding-block: clamp(3rem, 7vw, 6.5rem) 0; display: grid; gap: 2rem; } h1 { font-size: clamp(2.875rem, 1rem + 7vw, 7.25rem); line-height: 1.08; letter-spacing: -.04em; max-width: 9em; }
+  .rest { padding-block: var(--gap); display: grid; gap: clamp(3.5rem, 7vw, 6rem); } .rest section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1.5rem clamp(2rem, 6vw, 6rem); align-items: start; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3.25rem); } ul { list-style: none; } li { padding-block: 1.125rem; border-top: 1px solid var(--line); max-width: 44rem; } li:first-child { border-top: 0; padding-top: .25rem; } .rest p { grid-column: 2; max-width: 44rem; } .go { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; font-weight: 600; }
+  @media (max-width: 50rem) { .rest section { grid-template-columns: minmax(0, 1fr); } .rest p { grid-column: 1; } }
+</style>

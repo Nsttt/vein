@@ -1,0 +1,249 @@
+/// Strangers in a network that is open to everyone, on the side of its controller.
+///
+/// Whoever asks is in at once, and three things keep that bearable. Those who come within a few seconds share one revision. What
+/// comes from one place holds only so many of the places in the network, whatever the number of keys. And a stranger that has not
+/// been heard of for a while loses its place, if the operator wants that.
+///
+/// A stranger is whom an open network let in by itself, for as long as the operator does nothing about it. Everybody else is let
+/// in, kept and put out by the operator alone.
+namespace vein
+
+/// Whoever comes this soon after the last revision with a stranger in it waits for the next one. Two machines that are set up one
+/// after the other hardly notice, and a member can still fetch forty of these in a row: see [[CHANGE_BURST]].
+priv const JOIN_EVERY: u64 = 3 * SECOND
+/// The part of a network that strangers from one IPv4 address or IPv6 /56 can hold is one in this many, and from one /64 of those.
+priv const PART_WIDE: u64 = 4
+priv const PART_NEAR: u64 = 8
+/// The same for all that come through a heart which does not say where they are.
+priv const PART_HEART: u64 = 2
+/// Nobody is held to fewer places than this. A household can have so many machines, and a small network belongs to one.
+priv const LEAST_PART: u64 = 8
+/// What a new network has: 30 days. Members switch machines off for a holiday.
+pub const DEFAULT_STRANGER_HOURS: u64 = 720
+/// Ten years.
+pub const MAX_STRANGER_HOURS: u64 = 87_600
+/// How often to ask a heart where a stranger is, a second apart, before the stranger has to ask again itself.
+priv const ORIGIN_TRIES: u8 = 5
+/// How long nobody at all may be heard before a controller takes itself for the one that is cut off. Members ask every minute.
+priv const DEAF_AFTER: u64 = 180 * SECOND
+/// How often to save when strangers were heard, in seconds that count. See [[Hosted.awake]].
+priv const KEEP_EVERY: u64 = 3600
+/// The first bytes of an [[Origin]] that is no address: the tag a heart gave us, or the heart itself.
+priv const TAGGED: [u8; 8] = [0xfe, 0xff, 0, 0, 0, 0, 0, 0]
+
+/// Where somebody joined from: an IPv4 address in both, or an IPv6 /64 and its /56. A heart does not tell whose address it is and
+/// says two numbers instead, which are the same for all who are at one place.
+@derive(Copy, Eq)
+pub struct Origin {
+    pub near: [u8; 16]
+    pub wide: [u8; 16]
+}
+
+priv fn origin_at(e: Endpoint) -> Origin {
+    let o = Origin { near: place_within(e, 8).ip, wide: place_within(e, 7).ip }
+    // The /64 with number 0 is not the whole /56.
+    if !is_mapped(o.near) { o.wide[15] = 56 }
+    o
+}
+
+/// All that come through a heart that says nothing.
+priv fn heart_origin(heart: Addr) -> Origin {
+    let ip = route_origin(Route.Relay { heart: 0, addr: heart }).ip
+    Origin { near: ip, wide: ip }
+}
+
+priv fn tagged_origin(tags: [u8]) -> Origin {
+    let o = Origin { near: [0; 16], wide: [0; 16] }
+    for k in 0..8u64 {
+        o.near[k] = TAGGED[k]
+        o.wide[k] = TAGGED[k]
+        o.near[8 + k] = tags[k]
+        o.wide[8 + k] = tags[8 + k]
+    }
+    o
+}
+
+/// What a heart says of where its client at `e` is, to the node `asker`. The same place gives the same numbers, and they say nothing
+/// else. Another node gets others, so two of them cannot compare.
+priv fn place_tags(by: Identity, asker: Addr, e: Endpoint) -> [u8; 16] {
+    let o = origin_at(e)
+    let near = by.tag(asker, o.near)
+    let wide = by.tag(asker, o.wide)
+    let out: [u8; 16] = [0; 16]
+    for k in 0..8u64 { out[k] = near[k]; out[8 + k] = wide[k] }
+    out
+}
+
+// ---- One network ----
+
+/// One in `part` of the places in network `h`. A small subnet runs out of addresses before the list is full.
+priv fn share_of(h: Hosted, part: u64) -> u64 {
+    std.num.max(std.num.min(MAX_MEMBERS, host_bits(h.v4_prefix).to_u64() - 1) / part, LEAST_PART)
+}
+
+/// Whether strangers from `from` hold all the places they can have.
+priv fn is_crowd(h: Hosted, from: Origin) -> bool {
+    let near: u64 = 0
+    let wide: u64 = 0
+    for a in h.applicants {
+        if !a.stranger || !a.authorized { continue }
+        let .Some(o) = a.origin else { continue }
+        if o.near == from.near { near += 1 }
+        if o.wide == from.wide { wide += 1 }
+    }
+    let silent = from.near[0] == 0xfe && from.near[1] == 0xfe
+    wide >= share_of(h, if silent { PART_HEART } else { PART_WIDE }) || (from.near != from.wide && near >= share_of(h, PART_NEAR))
+}
+
+/// Whether this network would let `who` in by itself, so that it matters where it comes from.
+priv fn lets_in(h: Hosted, who: Public) -> bool {
+    if !h.open { return false }
+    if seat_of(h, who) is .Some(i) { return untouched(h.applicants[i]) }
+    let a = who.addr()
+    !h.expected.any({ e => e.addr == a })
+}
+
+/// Gives applicant `i` a place and an address. The next revision has it. All that could keep that from being signed is looked at
+/// here, or one stranger could spoil it for the others and for the operator.
+priv fn let_in(mut h: Hosted, i: u64, by: Identity) fails { HostError } {
+    if seats_taken(h) >= MAX_MEMBERS { fail .Full }
+    let who = h.applicants[i].addr
+    let mac = h.id.mac(who)
+    if !x_canonical(h.applicants[i].key.x) || h.expected.any({ e => h.id.mac(e.addr) == mac })
+        || h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) { fail .Clash }
+    if v6_routed_away(h.id, h.routes, who) { fail .BadRoute }
+    h.applicants[i].v4 = next_v4(h)?
+    h.applicants[i].authorized = true
+    h.applicants[i].unsigned = true
+    // The machine that runs the network does not ask itself for news, and nobody would hear of it.
+    h.applicants[i].stranger = h.applicants[i].key != by.public
+    h.applicants[i].heard = h.awake
+}
+
+/// Whether the settings of the network name an address of `a`: as a gateway, a name server, or in a rule for one machine. The operator
+/// counts on it then, and the next stranger must not get that address.
+priv fn is_counted_on(h: Hosted, a: Applicant) -> bool {
+    let four = mapped_v4(a.v4)
+    let six = h.id.v6(a.addr)
+    for r in h.routes { if r.via is .Some(ip) && (ip == four || ip == six) { return true } }
+    if h.dns is .Some(d) { for ip in d.servers { if ip == four || ip == six { return true } } }
+    for r in h.rules {
+        for side in [r.from, r.to] { if side is .Some(c) && c.prefix == 128 && (c.ip == four || c.ip == six) { return true } }
+    }
+    false
+}
+
+/// Whether nobody has heard of stranger `a` for as long as the operator waits.
+priv fn is_gone(h: Hosted, a: Applicant) -> bool {
+    h.open && h.stranger_hours != 0 && a.stranger && a.authorized && h.awake.saturating_sub(a.heard) > h.stranger_hours * 3600 && !is_counted_on(h, a)
+}
+
+/// Whether time counts for somebody here, so that it has to be saved now and then.
+pub fn Hosted.is_counting(h: Hosted) -> bool { h.open && h.stranger_hours != 0 && h.applicants.any({ a => a.stranger && a.authorized }) }
+
+/// Signs one revision with all who have come and without the strangers that are gone, and answers who those are. `.None` if there is
+/// neither, or if nothing can be signed. Then the ones who came wait like anybody else, and try again when they next ask.
+fn Hosted.turn(mut h: Hosted, by: Identity, wall: u64) -> Option<Vec<Public>> {
+    let gone: Vec<Public> = []
+    for a in h.applicants { if is_gone(h, a) { gone.push(a.key) } }
+    if gone.is_empty() && !h.applicants.any({ a => a.unsigned }) { return .None }
+    let before = if gone.is_empty() { [] } else { h.applicants.clone() }
+    if !gone.is_empty() { h.applicants.retain({ a => !gone.contains(a.key) }) }
+    if (try h.publish(by, wall)) is .Ok { return .Some(move gone) }
+    if !before.is_empty() { h.applicants = move before }
+    for i in 0..h.applicants.len() {
+        if !h.applicants[i].unsigned { continue }
+        h.applicants[i].unsigned = false
+        h.applicants[i].authorized = false
+        h.applicants[i].stranger = false
+        h.applicants[i].v4 = 0
+    }
+    .None
+}
+
+// ---- All of them ----
+
+/// Where peer `i` is, for a place in network `net`. `.None` while its heart has not said. Then we ask, and [[hear_origin]] goes on.
+priv fn find_origin(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut out: Outbox) -> Option<Origin> {
+    let at = i.to_u64()
+    if n.peers[at].origin is .Some(o) { return .Some(o) }
+    // Not where this packet says it is from: only the handshake shows that its sender receives there.
+    let came = n.peers[at].came ?? route
+    match came {
+        .Direct(e) => .Some(origin_at(e))
+        .Relay { .. } => {
+            let first = n.peers[at].seeks is .None
+            n.peers[at].seeks = .Some((net, came))
+            // It is still there, so go on asking.
+            n.peers[at].seek_tries = 0
+            if first || n.peers[at].sought + SECOND <= now.mono { ask_origin(mut n, i, now, mut out) }
+            .None
+        }
+    }
+}
+
+/// Asks the heart of peer `i` where that is.
+priv fn ask_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let .Some(sought) = n.peers[at].seeks else { return }
+    let .Relay { heart, addr } = sought.1 else { return }
+    n.peers[at].sought = now.mono
+    n.peers[at].seek_tries += 1
+    n.message.clear()
+    put_whois(mut n.message, addr)
+    send_message(mut n, heart, .None, now, mut out)
+}
+
+/// Asks once more when a question or its answer got lost. The stranger has heard that it waits, and would come back only after ten
+/// seconds.
+priv fn tick_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let p = n.peers[i.to_u64()]
+    if p.seeks is .Some(_) && p.seek_tries < ORIGIN_TRIES && p.sought + SECOND <= now.mono { ask_origin(mut n, i, now, mut out) }
+}
+
+/// Heart `heart` has answered our WHOIS for `who`. If that was to learn where it is, it can have its place now.
+priv fn hear_origin(mut n: Node, heart: u32, who: Public, fields: [u8], now: Now, mut out: Outbox) {
+    let .Some(i) = n.by_x.get_cloned(PeerKey { x: who.x }) else { return }
+    let at = i.to_u64()
+    let .Some(sought) = n.peers[at].seeks else { return }
+    if !(sought.1 is .Relay { heart: via, .. } && via == heart) { return }
+    let .Some(place) = n.peers[heart.to_u64()].addr else { return }
+    n.peers[at].seeks = .None
+    n.peers[at].origin = .Some(if field_of(fields, FIELD_PLACE) is .Some(tags) { tagged_origin(tags) } else { heart_origin(place) })
+    // What it said about itself comes with its next NET_HELLO: a request that says nothing takes nothing back.
+    on_net_hello(mut n, i, sought.1, sought.0, 0, [], now, mut out)
+}
+
+/// Signs what the strangers of hosted network `h` have changed, unless that was done a moment ago. True if there is a new revision to
+/// announce.
+priv fn turn_joins(mut n: Node, h: u64, now: Now) -> bool {
+    if n.hosted[h].turned != 0 && n.hosted[h].turned + JOIN_EVERY > now.mono { return false }
+    let turned = n.hosted[h].turn(n.identity, now.wall)
+    let .Some(gone) = move turned else { return false }
+    n.hosted[h].turned = now.mono
+    // They are strangers to us again. If another network of ours has one, it is a member when it asks for news of that.
+    for key in gone { if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) { n.peers[i.to_u64()].member = false } }
+    true
+}
+
+/// Whether we would hear of members now. If not, their silence says nothing about them.
+priv fn hears(n: Node, now: u64) -> bool {
+    if !n.hearts.is_empty() && !n.hearts.any({ r => heart_alive(n, r, now) }) { return false }
+    n.peers.any({ p => p.live && p.last_rx != 0 && p.last_rx + DEAF_AFTER > now })
+}
+
+/// For all networks we host. Time that passed while the machine slept counts as one second.
+priv fn tick_joins(mut n: Node, now: Now, mut out: Outbox) {
+    if n.hosted.is_empty() { return }
+    let counts = n.joins_second != now.mono / SECOND && hears(n, now.mono)
+    n.joins_second = now.mono / SECOND
+    for h in 0..n.hosted.len() {
+        if counts { n.hosted[h].awake += 1 }
+        if turn_joins(mut n, h, now) { n.announce(h, now, mut out) }
+            else if n.hosted[h].awake >= n.hosted[h].kept + KEEP_EVERY && n.hosted[h].is_counting() {
+            n.hosted[h].kept = n.hosted[h].awake
+            let e = Event.HostedChanged(n.hosted[h].id)
+            if !out.events.contains(e) { out.events.push(e) }
+        }
+    }
+}

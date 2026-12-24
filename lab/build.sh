@@ -7,3 +7,4 @@ tar -C "$here" --exclude=.git --exclude=.blood --exclude=out -cf - . | tar -C /r
 cd /root/vein-src
 [ -d .blood ] || blood pkg fetch
 blood build veind.main -o /root/vein-bin
+blood build crowd_check.main -o /root/vein-crowd

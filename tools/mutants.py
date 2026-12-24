@@ -28,7 +28,7 @@ mutant('C04', 'controller', 'keep removed members in the signed list',
        'if a.authorized { members.push(',
        'if a.v4 != 0 || a.authorized { members.push(')
 mutant('C05', 'controller', 'give the config to applicants who are not authorized',
-       'if seat is .Some(i) { h.applicants[i].authorized } else { false }',
+       'if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }',
        'seat is .Some(_)')
 mutant('C06', 'controller', 'keep any number of applicants',
        '    if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }\n',
@@ -728,6 +728,18 @@ mutant('V05', 'wire', 'take a card of any length',
 mutant('V06', 'engine', 'send the same number at each start',
        '    drbg.fill(mut boot)\n',
        '')
+mutant('V07', 'engine', 'send fields in NET_HELLO to a controller that did not say it reads them',
+       'if n.peers[c.to_u64()].net_fields { put_net_hello_with',
+       'if true { put_net_hello_with')
+mutant('V08', 'engine', 'have the network saved because a machine says something else about itself',
+       'if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }',
+       'if n.hosted[h].note_claim(who, fields) { note_change(mut n, h, now, mut out) }')
+mutant('V09', 'wire', 'keep a claim of any length',
+       'if v.len() > most { "" } else',
+       'if false { "" } else')
+mutant('V10', 'node/conf', 'say who we are though vein.conf has a mistake',
+       ' || !c.problem.is_empty() { return vein.Claim {} }',
+       ' { return vein.Claim {} }')
 
 # ---- what a heart passes on ----
 
@@ -750,11 +762,62 @@ mutant('X06', 'engine', 'serve strangers although the owner said no',
        ' && serves(n, i, j)\n',
        '\n')
 mutant('X07', 'tolls', 'give each IPv6 /64 an allowance of its own',
-       'for k in 7..16u64 { s.ip[k] = 0 }',
-       'for k in 8..16u64 { s.ip[k] = 0 }')
+       'if route is .Direct(e) { place_within(e, 7) }',
+       'if route is .Direct(e) { place_within(e, 8) }')
 mutant('X08', 'engine', 'say UNREACHABLE without limit',
        '            if !may_answer(mut n, i, dst.b.len(), now.mono) { return }\n',
        '')
 mutant('X09', 'tolls', 'forget what each address owes once a second',
        'known ?? n.tolls.places_before.get_cloned(place) ?? 0',
        'known ?? 0')
+
+# ---- strangers in an open network ----
+
+mutant('J01', 'joins', 'sign a revision for each stranger',
+       'n.hosted[h].turned + JOIN_EVERY > now.mono',
+       'n.hosted[h].turned > now.mono')
+mutant('J02', 'joins', 'let one address take every place',
+       '    wide >= share_of(',
+       '    wide >= 9 * share_of(')
+mutant('J03', 'joins', 'do not count IPv6 by /64',
+       ' || (from.near != from.wide && near >= share_of(h, PART_NEAR))',
+       '')
+mutant('J04', 'joins', 'forget that a small subnet has fewer places',
+       'std.num.min(MAX_MEMBERS, host_bits(h.v4_prefix).to_u64() - 1)',
+       'MAX_MEMBERS')
+mutant('J05', 'joins', 'take the machine that runs the network for a stranger',
+       'h.applicants[i].key != by.public',
+       'true')
+mutant('J06', 'joins', 'drop a stranger whose address is a gateway',
+       ' && !is_counted_on(h, a)',
+       '')
+mutant('J07', 'joins', 'drop strangers from a private network',
+       '    h.open && h.stranger_hours != 0 && a.stranger',
+       '    h.stranger_hours != 0 && a.stranger')
+mutant('J08', 'joins', 'count time in which the hearts are silent',
+       '    if !n.hearts.is_empty() && !n.hearts.any({ r => heart_alive(n, r, now) }) { return false }\n',
+       '')
+mutant('J09', 'joins', 'count time in which nobody was heard',
+       '    n.peers.any({ p => p.live && p.last_rx != 0 && p.last_rx + DEAF_AFTER > now })',
+       '    true')
+mutant('J10', 'joins', 'believe a place from any heart',
+       'if !(sought.1 is .Relay { heart: via, .. } && via == heart) { return }',
+       '')
+mutant('J11', 'joins', 'take the place from what a packet says',
+       'let came = n.peers[at].came ?? route',
+       'let came = route')
+mutant('J12', 'joins', 'leave out who could spoil the config for all',
+       '        || h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) { fail .Clash }',
+       '        { fail .Clash }')
+mutant('J13', 'joins', 'keep relaying without limit for a stranger that is gone',
+       'n.peers[i.to_u64()].member = false',
+       '{}')
+mutant('J14', 'controller', 'drop a stranger that the operator has named',
+       '    h.applicants[i].bridge = bridge\n    h.applicants[i].stranger = false\n',
+       '    h.applicants[i].bridge = bridge\n')
+mutant('J15', 'engine', 'tell everybody where a client is',
+       'n.peers[j.to_u64()].spoke_to is .Some(a) && n.peers[at].addr == .Some(a)',
+       'n.peers[at].addr is .Some(_)')
+mutant('J16', 'node/state', 'take somebody for a member who is in no config yet',
+       'if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true }',
+       '{}')

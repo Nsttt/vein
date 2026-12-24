@@ -17,12 +17,13 @@ sealed class View {
     [DataMember(Name = "help")] public string Help;
     [DataMember(Name = "address")] public string Address;
     [DataMember(Name = "problems")] public List<string> Problems;
+    [DataMember(Name = "slow")] public List<Slow> Slow;
     [DataMember(Name = "networks")] public List<Network> Networks;
 
     /// <summary>Fields that are missing are empty and not null.</summary>
     [OnDeserialized] void Fill(StreamingContext _) {
         State = State ?? ""; Line = Line ?? ""; Help = Help ?? ""; Address = Address ?? "";
-        Problems = Problems ?? new List<string>(); Networks = Networks ?? new List<Network>();
+        Problems = Problems ?? new List<string>(); Slow = Slow ?? new List<Slow>(); Networks = Networks ?? new List<Network>();
     }
 
     public static View Read(string json) {
@@ -35,6 +36,15 @@ sealed class View {
         v.Fill(default(StreamingContext));
         return v;
     }
+}
+
+/// <summary>A member that is reached through a heart, and why.</summary>
+[DataContract]
+sealed class Slow {
+    [DataMember(Name = "line")] public string Line;
+    [DataMember(Name = "help")] public string Help;
+
+    [OnDeserialized] void Fill(StreamingContext _) { Line = Line ?? ""; Help = Help ?? ""; }
 }
 
 [DataContract]

@@ -1,0 +1,124 @@
+---
+import { Image } from "astro:assets";
+import Base from "../layouts/Base.astro";
+import Packages from "../components/Packages.astro";
+import { RELEASE } from "../data/packages";
+import page from "../assets/console.png";
+const seats = [
+  ["Home PC", "at home", '<path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/>', "0 0 128 94"],
+  ["Office PC", "at work", '<path d="M8 4h60v92H8z"/><path d="M22 20h32M22 34h32M22 48h32"/><circle cx="38" cy="76" r="6"/>', "0 0 76 100"],
+  ["Server", "in a data centre", '<path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/>', "0 0 120 88"],
+  ["Laptop", "on the road", '<path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/>', "0 0 128 90"],
+];
+const gains = [
+  ["Reach them from anywhere", "Get to your home PC from a hotel, or to your server from the train. Vein finds the way, also when your machines sit behind home and office routers."],
+  ["Nobody else can look in", "Everything is encrypted on one machine and only opened on the other. Nothing in between can read it."],
+  ["No detours", "Your machines talk to each other directly whenever they can."],
+  ["It is all yours", "There is no account and no company in the middle. You decide which machines get in."],
+];
+const steps = [
+  ["Start Vein", "Pick one machine that is always on and has Docker. <a href='/docs/first-network/'>The guide</a> shows the one setting it needs.", "docker compose up -d"],
+  ["Name your network", "Open the page that comes with it and make a network. You get an invite to share with your machines.", null],
+  ["Add your machines", "Install Vein on each of them, click its icon, and paste the invite.", null],
+  ["Let them in", "Each new machine shows up on your page. Click <b>Allow</b>, and it is connected.", null],
+];
+---
+<Base home title="Vein: your machines, one bloodstream" about="Vein connects your computers and servers into one private, encrypted network, wherever they are. No account, and no company in the middle.">
+  <main id="content">
+    <section class="hero" id="hero">
+      <canvas aria-hidden="true"></canvas>
+      <div class="words pad" data-words>
+        <h1 data-keep>Your machines, one bloodstream.</h1>
+        <div class="say" data-keep>
+          <p class="lead">Vein connects your computers and servers into one <mark class="stamp">private network</mark>, wherever they are. You run it yourself.</p>
+          <p class="act"><a class="pill" href="/get/">Get Vein</a> <a href="/docs/first-network/">Set up a network</a></p>
+        </div>
+      </div>
+      {seats.map(([name, where, d, view], i) => (
+        <button type="button" class={`seat s${i}`} data-seat={i} disabled data-keep>
+          <svg viewBox={view} aria-hidden="true"><Fragment set:html={d} /></svg>
+          <span><b><span class="hidden">Send a message from the </span>{name}</b><small>{where}</small></span>
+        </button>
+      ))}
+      <div class="desk" data-keep>
+        <p data-said data-keep>Connecting your machines…</p>
+        <p class="hidden" data-heard role="status"></p>
+        <p class="keys"><button type="button" class="pill quiet" data-power disabled>Stop the heart</button><button type="button" class="pill quiet" data-pause>Pause</button></p>
+      </div>
+    </section>
+
+    <section class="gains drenched pad part">
+      <div class="rail"><h2>As if they were all in the same room.</h2></div>
+      <dl>{gains.map(([name, words]) => <div><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
+    </section>
+
+    <section class="yours pad part">
+      <div class="rail"><h2>Set up in four steps.</h2><p><a href="/docs/first-network/">Read the full guide</a></p></div>
+      <div class="show">
+        <ol>{steps.map(([name, words, command]) => <li><div><h3>{name}</h3><p set:html={words} /></div>{command && <div class="command"><pre tabindex="0">{command}</pre></div>}</li>)}</ol>
+        <figure><Image src={page} alt="The page where you manage a network. One called office, with two machines that wait to be let in and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure>
+      </div>
+    </section>
+
+    <section class="take pad part" id="get">
+      <div class="rail"><h2>Get Vein</h2><p>{RELEASE.out ? `Version ${RELEASE.version}. Pick your system.` : `Version ${RELEASE.version} is on its way. You will be able to download it here.`}</p></div>
+      <Packages />
+    </section>
+  </main>
+</Base>
+<script>
+  import { startHero } from "../scripts/hero";
+  const $ = <T extends HTMLElement>(name: string) => document.querySelector<T>(`[data-${name}]`)!;
+  startHero(document.getElementById("hero")!).catch(e => { console.error(e); $("said").textContent = "The demo could not start in this browser."; });
+</script>
+<style>
+  .hero { position: relative; margin-top: -5.5rem; height: max(46rem, min(100svh, 64rem)); overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .words { position: relative; padding-top: 6.25rem; pointer-events: none; }
+  .words > * { width: fit-content; pointer-events: auto; }
+  h1 { font-size: min(clamp(3.25rem, 8.05vw, 7.25rem), 15.5svh); line-height: .92; letter-spacing: -.04em; max-width: 6.95em; }
+  .say { margin-top: clamp(1rem, 2.6svh, 1.75rem); max-width: 28rem; }
+  .act { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin-top: 1.375rem; font-weight: 600; }
+  .seat { position: absolute; display: grid; justify-items: center; gap: .5rem; border: 0; background: none; padding: 0; text-align: center; line-height: 1.25; }
+  .seat:disabled { cursor: default; color: inherit; }
+  .seat svg { height: auto; overflow: visible; fill: var(--sheet); stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; transition: fill .25s; }
+  .seat:not(:disabled):hover svg { fill: var(--blood); }
+  .seat b { display: block; font-weight: 800; font-size: 1.1875rem; letter-spacing: -.01em; } .seat small { font-size: .9375rem; color: var(--soft); }
+  .s0 { left: max(var(--gutter), 5%); bottom: 2rem; } .s0 svg { width: 7.75rem; }
+  .s1 { left: 38%; bottom: 2rem; } .s1 svg { width: 4.375rem; }
+  .s2 { right: max(var(--gutter), 5%); bottom: 2rem; } .s2 svg { width: 7rem; }
+  .s3 { right: max(var(--gutter), 5%); top: 6.5rem; } .s3 svg { width: 7rem; }
+  .desk { position: absolute; right: var(--gutter); top: 50%; width: 18rem; padding: 1rem; text-align: right; }
+  .desk [data-said] { text-wrap: balance; font-weight: 600; min-height: 4.8em; display: grid; align-items: end; }
+  .keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
+  .hero[data-plain] :is(.desk, .seat, canvas) { display: none; }
+
+  .show { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(2.5rem, 5vw, 4.5rem); }
+  dl > div { padding-block: clamp(1.5rem, 2.6vw, 2.25rem); border-top: 1px solid rgb(255 255 255 / .4); } dl > div:first-child { padding-top: 0; border-top: 0; } dl > div:last-child { padding-bottom: 0; }
+  dt { font-weight: 800; font-size: clamp(1.75rem, 1.2rem + 1.9vw, 3rem); line-height: 1.05; letter-spacing: -.03em; } dd { margin-top: .75rem; font-size: 1.1875rem; line-height: 1.5; max-width: 36em; }
+  ol { list-style: none; counter-reset: n; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; }
+  ol li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 31rem); gap: .875rem 2rem; align-items: start; } ol li > div:only-child { max-width: 34rem; grid-column: 1 / -1; }
+  li h3 { margin-bottom: .375rem; } ol li { counter-increment: n; position: relative; padding-left: 2.75rem; }
+  ol li::before { content: counter(n); position: absolute; left: 0; top: 0; color: var(--lit); font: 800 2rem/.9 var(--text); }
+  
+  .yours figure { margin-right: calc(-1 * var(--gutter)); } .yours img { display: block; width: 100%; height: auto; border-radius: var(--round) 0 0 var(--round); }
+  .yours figcaption { margin-top: .875rem; color: var(--soft); font-size: 1rem; }
+  .yours { padding-bottom: calc(var(--gap) * .5); } .take { padding-top: calc(var(--gap) * .5); }
+  @media (min-width: 62rem) and (max-height: 51rem) {
+    .hero { height: max(43rem, 100svh); } .words { padding-top: 5.5rem; } h1 { font-size: min(8.05vw, 13.2svh, 7.25rem); }
+    .say { margin-top: .875rem; max-width: 31rem; } .say .lead { font-size: 1.125rem; } .act { margin-top: .875rem; }
+    .s0, .s1, .s2 { bottom: 1rem; } .desk { top: 44%; }
+  }
+  @media (max-width: 61.99rem) {
+    .hero { height: auto; margin-top: -4.5rem; padding-bottom: 40rem; }
+    .words { padding-top: 5.25rem; } h1 { font-size: clamp(2.5rem, 13.4vw, 6rem); }
+    .seat b { font-size: 1.0625rem; } .seat small { display: none; }
+    .s0 { bottom: 15.5rem; left: var(--gutter); } .s0 svg { width: 5.25rem; } .s1 { left: var(--gutter); bottom: 6.25rem; } .s1 svg { width: 3.25rem; }
+    .s2 { right: var(--gutter); bottom: 6.25rem; } .s2 svg { width: 5.25rem; } .s3 { right: var(--gutter); top: auto; bottom: 22rem; } .s3 svg { width: 5.25rem; }
+    .desk { top: auto; bottom: 0; right: 0; left: 0; width: auto; height: 5.5rem; padding: .5rem var(--gutter); }
+    .desk [data-said] { position: absolute; bottom: 34.5rem; left: var(--gutter); right: var(--gutter); text-align: left; min-height: 3.2em; align-items: start; }
+    .keys { justify-content: center; }
+  }
+  @media (max-width: 80rem) { ol li { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 42rem) { .yours figure { margin-right: 0; } .yours img { border-radius: var(--round); } }
+</style>

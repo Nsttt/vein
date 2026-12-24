@@ -79,3 +79,11 @@ test "a name has something to see and nothing hidden in it" {
     check_note("")?
     assert (try check_note(with_char("a", 0x200b, "b"))).is_err()
 }
+
+test "what a machine says about itself can be shown and taken as a name, or is nothing" {
+    assert claimed("anna-laptop") == "anna-laptop" && claimed("  Café 日本 ") == "Café 日本"
+    // Terminal codes, line ends and marks that turn text around.
+    assert claimed("a\x1b[31mb\nc") == "a?[31mb?c" && claimed("alice \u{202e}gnp.exe") == "alice ?gnp.exe" && claimed("\u{2066}x\u{2069}") == "?x?"
+    for nothing in ["", " ", "\t\n", "\u{202e}\u{202e}", "\u{200b}", "\u{3164}", "\u{e0041}", std.text.join(Vec.filled(64, "x"), "")] { assert claimed(nothing) == "" }
+    for c in ["anna", "a\x1b[31mb", "\u{202e}x", "<b>x</b>", "a\tb", std.text.join(Vec.filled(63, "x"), "")] { check_label(claimed(c))? }
+}

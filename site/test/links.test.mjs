@@ -1,0 +1,28 @@
+// Every link inside the built site leads to a page or file that exists, and to a heading that is there. Needs `pnpm build`.
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+const dist = new URL("../dist/", import.meta.url);
+test("links, files and headings", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const pages = readdirSync(dist, { recursive: true }).filter(f => f.endsWith(".html")), bad = [];
+  const html = new Map(pages.map(f => ["/" + f.replace(/index\.html$/, ""), readFileSync(new URL(f, dist), "utf8")]));
+  const ids = new Map([...html].map(([at, text]) => [at, new Set([...text.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]))]));
+  for (const [at, text] of html) for (const [, link] of text.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
+    if (/^(https?:|mailto:|data:)/.test(link)) continue;
+    const to = new URL(link.replaceAll("&amp;", "&"), "http://x" + at), hash = decodeURIComponent(to.hash.slice(1));
+    if (html.has(to.pathname) ? hash && !ids.get(to.pathname).has(hash) : !existsSync(new URL("." + to.pathname, dist))) bad.push(`${at} -> ${link}`);
+  }
+  assert.deepEqual(bad, []);
+  assert.ok(pages.length > 10);
+});
+
+test("the site speaks of a product", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const text = readdirSync(dist, { recursive: true }).filter(f => f.endsWith(".html")).map(f => [f, readFileSync(new URL(f, dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ")]);
+  assert.deepEqual(text.flatMap(([f, t]) => (t.match(/.{0,40}\b(experiment\w*|audit\w*|pre-alpha|pre-release|do not trust|young)\b.{0,40}/gi) ?? []).map(m => `${f}: ${m.trim()}`)), []);
+});
+
+test("the home page needs no glossary", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const page = readFileSync(new URL("index.html", dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ");
+  assert.deepEqual(page.match(/\b(arter\w*|aorta|graft|sever|controllers?|WireGuard|ZeroTier|NAT|UDP|Ethernet|hex\w*|handshake|protocol|packets?)\b/gi) ?? [], []);
+});

@@ -62,6 +62,14 @@ static class Checks {
                 Same("problem", Words.LookOf(trouble) + Words.Tip(trouble), "WaitVein: Connected\nThere is a problem");
                 Same("problem in menu", Words.Menu(trouble, false, new Deeds())[1].Text, "The clock is wrong.");
             });
+            check("a member that is reached through a heart, and why", () => {
+                var v = View.Read("{\"state\":\"on\",\"line\":\"Connected\",\"slow\":[{\"name\":\"R&D\",\"line\":\"R&D is reached through a heart\",\"help\":\"Both routers change ports: every place sees another one, so neither side knows where to send.\",\"later\":1},{\"line\":\"x\"}],\"networks\":[" + Net("home", "ok", "Connected", "") + "]}");
+                var menu = Words.Menu(v, false, new Deeds());
+                Same("menu", Texts(menu), "Connected .\n-\nhome: Connected (10.77.0.2)\n-\nR&&D is reached through a heart\nx .\n-\n&Join a network…\n&Open the page of your networks…\n-\n&Quit");
+                Same("why", Texts(menu[4].Inside), "Both routers change ports: every place sees another one, so .\nneither side knows where to send. .");
+                // Slower is not broken.
+                Same("look", Words.LookOf(v), Look.On);
+            });
             check("a line that is no answer", () => {
                 foreach (var bad in new[] { "", "{", "hello" }) try { View.Read(bad); throw new Exception("took " + bad); } catch (SerializationException) { }
                 var little = View.Read("{}");

@@ -35,6 +35,8 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
   | Look up names of the network | its name servers then answer for the names of the network |
 
   These count for the whole machine, so for everybody who uses it.
+- **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what
+  would help. `vein path NAME` also lists where it looked for a direct path.
 - **Join a network…**
 - **Copy the address of this machine.**
 - **Open the page of your networks.** The first time, it asks where your container is, such as `http://localhost:9798`. After that there

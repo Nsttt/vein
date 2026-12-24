@@ -1,0 +1,7 @@
+---
+import raw from "../../../node/page/mark.svg?raw";
+const { title = "Vein" } = Astro.props;
+// The red of the mark is the reader's: black, white or red ground.
+const drawn = raw.replaceAll("#b3122b", "currentColor").replace("<svg ", `<svg role="img" aria-label="${title}" `);
+---
+<Fragment set:html={drawn} />

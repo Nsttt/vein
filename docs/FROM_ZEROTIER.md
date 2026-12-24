@@ -22,7 +22,7 @@ Node, network, member, peer and controller mean the same in both.
   with a page in the browser, and any node can be one with `vein net`. If you run your own ZeroTier controller already, this is the same idea.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
   it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
-  and `vein net allow NETWORK MEMBER IP` gives each machine its old address.
+  and `vein net allow NETWORK MEMBER IP` gives each machine its old address. `vein net subnet NETWORK SUBNET` moves a network to it.
 - **Read the warning at the top of the README.** Vein is young and nobody has audited it.
 
 ## Commands
@@ -62,9 +62,9 @@ Node, network, member, peer and controller mean the same in both.
 
 | ZeroTier | Vein |
 |---|---|
-| Private or public | private, or `vein net new NAME SUBNET open` |
+| Private or public | private, or `vein net new NAME SUBNET open`. In an open one, machines that got in by themselves lose their place after 30 silent days: `vein net strangers` |
 | Managed routes | `vein net route NETWORK add TARGET [via IP]`. The subnet is always there: do not add it |
-| IPv4 pool | always the whole subnet. An address can be set for each member. |
+| IPv4 pool | always the whole subnet, which `vein net subnet` changes. An address can be set for each member. |
 | RFC 4193 and 6PLANE addresses | each member has one fixed IPv6 address from its key |
 | DNS | `vein net dns NETWORK DOMAIN IP...` |
 | Active bridge | `vein net bridge NETWORK MEMBER on` |

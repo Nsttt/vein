@@ -1,0 +1,44 @@
+/* Starlight, as a part of this site. */
+@import "./look.css";
+:root, :root[data-theme="dark"] {
+  --sl-font: var(--text); --sl-font-mono: var(--code);
+  --sl-color-white: var(--ink); --sl-color-black: var(--specimen);
+  --sl-color-gray-1: #ebe5e6; --sl-color-gray-2: #dcd4d5; --sl-color-gray-3: var(--soft); --sl-color-gray-4: #8d7f82; --sl-color-gray-5: var(--line); --sl-color-gray-6: var(--sheet);
+  --sl-color-accent-low: var(--clot); --sl-color-accent: var(--blood); --sl-color-accent-high: var(--lit);
+  --sl-color-text: var(--ink); --sl-color-text-accent: var(--lit); --sl-color-text-invert: #fff; --sl-color-bg-nav: var(--specimen); --sl-color-bg-sidebar: var(--specimen); --sl-color-bg-inline-code: var(--shade);
+  --sl-color-hairline: var(--line); --sl-color-hairline-light: var(--line); --sl-color-hairline-shade: var(--specimen); --sl-color-backdrop-overlay: rgb(0 0 0 / .72);
+  --sl-text-body: 1.0625rem; --sl-text-code: .9375em; --sl-text-code-sm: .9375rem; --sl-text-sm: 1rem; --sl-text-xs: .9375rem; --sl-text-2xs: .9375rem;
+  --sl-text-h2: 2rem; --sl-text-h3: 1.5rem; --sl-text-h4: 1.1875rem; --sl-line-height: 1.65; --sl-line-height-headings: 1.12;
+  --sl-nav-height: 5.5rem; --sl-nav-pad-x: var(--gutter); --sl-sidebar-pad-x: var(--gutter); --sl-sidebar-width: calc(18rem + var(--gutter)); --sl-content-width: 46rem;
+}
+::backdrop { --sl-color-backdrop-overlay: rgb(0 0 0 / .72) !important; }
+#starlight__search input:focus, #starlight__search :focus-visible { outline-color: var(--lit) !important; }
+::selection { background: var(--blood); color: #fff; }
+html { scrollbar-color: var(--blood) transparent; }
+header.header { border-bottom: 0; }
+.sidebar-pane { border-inline-end: 0 !important; scrollbar-width: thin; } .right-sidebar { border-inline-start: 0 !important; }
+.content-panel + .content-panel { border-top: 0; padding-top: 0; }
+.sl-banner { background: var(--clot); color: var(--ink); box-shadow: none; }
+
+.sl-markdown-content :is(h2, h3, h4) { font-weight: 800; letter-spacing: -.03em; text-wrap: balance; }
+.sl-markdown-content :is(h2) { margin-top: 3.25rem !important; }
+.sl-markdown-content a:not(.sl-anchor-link) { color: var(--ink); text-decoration: underline .1em var(--lit); text-underline-offset: .2em; } .sl-markdown-content a:not(.sl-anchor-link):hover { color: var(--lit); }
+.sl-markdown-content li::marker { color: var(--lit); font-weight: 800; }
+.expressive-code .copy button { opacity: 1 !important; background: var(--shade); border-radius: 99px; }
+.sl-markdown-content code:not(pre code) { border-radius: .3rem; }
+.sl-markdown-content table { font-size: 1rem; line-height: 1.5; } .sl-markdown-content :is(th, td) { min-width: 8rem; } .sl-markdown-content thead:not(:has(th:not(:empty))) { display: none; } .sl-markdown-content td code { overflow-wrap: break-word; }
+
+/* The list of pages is a vessel, with a branch to each page. Blood runs to the one that is open. */
+.sidebar-content .top-level > li > details > summary { padding: .375rem 0; } .sidebar-content .group-label > span { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
+.sidebar-content .top-level > li + li { margin-top: 1rem; }
+.sidebar-content ul ul { padding: 0; } .sidebar-content ul ul li { position: relative; margin: 0; padding: 0; border: 0; }
+.sidebar-content ul ul li a { position: relative; display: block; padding: .3125rem 0 .3125rem 2.25rem; font-size: 1.0625rem; font-weight: 500; color: var(--soft); background: none; } .sidebar-content ul ul li a:hover { color: var(--ink); }
+.sidebar-content ul ul li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--pale); } .sidebar-content ul ul li:last-child::before { display: none; }
+.sidebar-content ul ul li a::before { content: ""; position: absolute; left: 0; top: 0; width: 1.5rem; height: 50%; border: solid var(--pale); border-width: 0 0 2px 2px; border-bottom-left-radius: 1rem; }
+.sidebar-content ul ul li a[aria-current="page"] { color: var(--lit); font-weight: 800; background: none; } .sidebar-content ul ul li a[aria-current="page"]::before { border-color: var(--stamp); border-width: 0 0 5px 5px; left: -1.5px; z-index: 1; }
+.sidebar-content ul ul li:has(~ li a[aria-current="page"])::before { background: var(--stamp); width: 5px; left: -1.5px; z-index: 1; }
+
+.right-sidebar h2 { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } starlight-toc a { color: var(--soft) !important; font-size: 1rem !important; line-height: 1.35; } starlight-toc a[aria-current="true"] { color: var(--ink) !important; font-weight: 700; }
+.pagination-links a { border: 0; border-top: 2px solid var(--ink); border-radius: 0; box-shadow: none; padding-inline: 0; } .pagination-links .link-title { font-weight: 800; font-size: 1.3125rem; letter-spacing: -.015em; }
+site-search > button { border-radius: 99px !important; } #starlight__search { --pagefind-ui-primary: var(--lit); --sl-search-result-spacing: 1rem; }
+@media (max-width: 50rem) { :root, :root[data-theme="dark"] { --sl-nav-height: 4.5rem; } .sl-markdown-content table:not(:has(th:nth-child(4))) :is(td, th) { min-width: 0; padding-inline-end: .75rem; } .sl-markdown-content td code { overflow-wrap: anywhere; } }

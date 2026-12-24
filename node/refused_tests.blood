@@ -1,0 +1,33 @@
+namespace veind
+
+test "routes that are not used and frames that were dropped are listed with the reason" {
+    let quiet = a_network("OK", "home", "")
+    assert refused_text([quiet.clone()]) == ""
+    let n = NetworkView { refused_routes: [RefusedRouteView { target: "0.0.0.0/0", via: .None, reason: refusal_text(.Default) }], dropped: 5, dropped_by: DropsView { oversize: 3, rule: 2 }, ..quiet.clone() }
+    let id = quiet.nwid.clone()
+    assert refused_text([quiet, n]) == "\n$id: route 0.0.0.0/0 is not used: it is for all traffic, which takes allowDefault\n$id: frames dropped: 3 longer than the 1320 bytes that the network carries, 2 stopped by a rule\n"
+}
+
+test "each reason of the switch has a place of its own in the API" {
+    let d = vein.l2.Drops.new()
+    let all: [vein.l2.DropReason; 10] = [.Runt, .Oversize, .SpoofedSource, .SpoofedAddress, .Rule, .Storm, .Loop, .NoRoute, .NotMember, .Broadcast]
+    for i in 0..all.len() { for _k in 0..=i { d.note(all[i]) } }
+    assert std.json.encode(drops_view(d)) == "{\"runt\":1,\"oversize\":2,\"spoofedSource\":3,\"spoofedAddress\":4,\"rule\":5,\"storm\":6,\"looped\":7,\"noRoute\":8,\"notMember\":9,\"broadcast\":10}"
+    assert drops_text(drops_view(d), 1500).split(", ").len() == 11
+}
+
+test "the API lists a route that this machine does not use, and why" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false,\"routes\":[{\"target\":\"0.0.0.0/0\",\"via\":\"10.77.0.9\"},{\"target\":\"172.20.0.0/16\",\"via\":\"10.77.0.9\"}]}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let v = view<NetworkView>(mut b, "GET /network/$net", "")?
+        assert v.routes.len() == 1 && v.refused_routes.len() == 1 && v.refused_routes[0].target == "0.0.0.0/0" && v.refused_routes[0].via == .Some("10.77.0.9") && v.refused_routes[0].reason.contains("allowDefault")
+        assert view<NetworkView>(mut b, "POST /network/$net", "{\"allowDefault\":true}")?.refused_routes.is_empty()
+        // Nobody is relayed here, and a user may ask for that much.
+        assert view<StatusView>(mut b, "GET /status", "")?.slow.is_empty() && user_says(mut b, "GET /status", "").body.contains("\"slow\":[]")
+    }
+}

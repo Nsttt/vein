@@ -26,7 +26,18 @@ pub struct WatchView {
     pub direct: u64 = 0
     pub relayed: u64 = 0
     pub problems: Vec<str> = []
+    /// Members that this machine is talking to through a heart, because no direct path was found, at most 8.
+    pub slow: Vec<WatchSlow> = []
     pub networks: Vec<WatchNetwork> = []
+}
+
+@derive(std.Json)
+pub struct WatchSlow {
+    /// Its name, or its address while that is not known.
+    pub name: str
+    pub line: str
+    /// Why, and what to do about it, or empty.
+    pub help: str
 }
 
 @derive(std.Json)
@@ -109,7 +120,7 @@ priv fn watch_view(s: StatusView, networks: Vec<NetworkView>) -> WatchView {
     let fresh = s.hearts == 0 && !s.is_heart && networks.is_empty()
     let v = WatchView {
         state: if fresh { "new" } else if s.online { "on" } else { "offline" }, line: "", version: s.version.clone(), address: s.address.clone(),
-        direct: s.direct, relayed: s.relayed, networks: [watch_network(n, s) for n in networks],
+        direct: s.direct, relayed: s.relayed, networks: [watch_network(n, s) for n in networks], slow: [watch_slow(p) for p in s.slow],
         // What to do about having no heart is said below, in other words.
         problems: if s.hearts == 0 { s.problems.filter({ p => !p.starts_with(NO_HEART) }) } else { s.problems.clone() },
     }
@@ -122,6 +133,12 @@ priv fn watch_view(s: StatusView, networks: Vec<NetworkView>) -> WatchView {
         }
     }
     v
+}
+
+priv fn watch_slow(p: SlowView) -> WatchSlow {
+    let seen = (try check_label(p.name)).is_ok()
+    let name = if seen { p.name.clone() } else { p.address.clone() }
+    WatchSlow { name, line: "$name is reached through a heart", help: "${p.reason}${if p.help.is_empty() { "" } else { " ${p.help}" }}" }
 }
 
 priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {

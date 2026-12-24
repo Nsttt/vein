@@ -123,7 +123,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), problems: problems(n, d, peers, online),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
     }
 }
 
@@ -166,25 +166,28 @@ priv fn true_place(d: Desk, e: vein.Endpoint) -> Option<vein.Endpoint> {
     .Some(d.pipes[k].1)
 }
 
-priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
-    let rows: Vec<PeerView> = []
-    for p in n.peer_infos(now) {
-        let paths: Vec<PathView> = []
-        if p.path is .Some(.Direct(e)) {
-            paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
-        }
-        rows.push(PeerView {
-            address: if p.addr is .Some(a) { a.text() } else { "" },
-            role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Heart => "HEART", _ => "NODE" },
-            member: p.shared, name: "", ip_assignments: [], online: p.up,
-            latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
-            relayed: p.path is .Some(.Relay { .. }), paths,
-            last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
-            rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
-            outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" }, relayed_bytes: p.carried,
-        })
+priv fn peer_view(p: vein.PeerInfo, d: Desk, now: vein.Now) -> PeerView {
+    let paths: Vec<PathView> = []
+    if p.path is .Some(.Direct(e)) {
+        paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
     }
+    PeerView {
+        address: if p.addr is .Some(a) { a.text() } else { "" },
+        role: match p.role { .Aorta => "AORTA", .Artery => "ARTERY", .Heart => "HEART", _ => "NODE" },
+        member: p.shared, name: "", ip_assignments: [], online: p.up,
+        latency: if p.rtt_ns == 0 { -1.0 } else { (p.rtt_ns / 1000).to_f64() / 1000.0 },
+        relayed: p.path is .Some(.Relay { .. }), paths,
+        last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
+        rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
+        outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" }, relayed_bytes: p.carried,
+    }
+}
+
+priv fn peer_views(n: vein.Node, d: Desk, now: vein.Now) -> Vec<PeerView> {
+    let peers = n.peer_infos(now)
+    let rows = [peer_view(p, d, now) for p in peers]
     name_peers(n, mut rows)
+    for i in 0..rows.len() { explain(mut rows[i], n, d, peers[i].fit, now) }
     rows
 }
 
@@ -238,7 +241,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             status: state_word(w.state),
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
-            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.dropped,
+            assigned_addresses: [], routes: [], dns: dns_view(.None), members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -259,6 +262,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
                 if setups[k].1.v4 != 0 { v.assigned_addresses.push("${v4_text(setups[k].1.v4)}/${c.v4_prefix}") }
                 v.routes = route_views(setups[k].1.routes)
+                v.refused_routes = refused_views(setups[k].2)
                 if setups[k].1.withheld && v.port_error.is_empty() { v.port_error = WITHHELD }
             }
             v.assigned_addresses.push("${ip_text(w.id.v6(n.address()))}/48")
@@ -382,7 +386,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>) -> HostedView
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
-        invite: invite_text(h.id, way),
+        stranger_hours: h.stranger_hours, invite: invite_text(h.id, way),
     }
 }
 
@@ -397,10 +401,11 @@ priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, no
     MemberView {
         id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
         active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
-        description: a.description.clone(), ignored: a.ignored, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
+        description: a.description.clone(), ignored: a.ignored, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
+        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
     }
 }
 
@@ -452,6 +457,11 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
             return done()
         }
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now)))
+    }
+    if parts[3] == "subnet" && parts.len() == 4 {
+        // Changes nothing. The console passes no path on that has a dot in it, so the range is in the body.
+        if !post { fail move wrong }
+        return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
@@ -551,10 +561,22 @@ priv const MTU_MOST: u64 = 1900
 
 /// Applies POST /controller/network/ID.
 priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
-    if b.subnet is .Some(_) { fail Refusal { status: 400, message: "the subnet of a network cannot be changed" } }
+    if b.subnet is .Some(range) {
+        // The plan is for the network as it is.
+        let nothing = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None }
+        let rest = HostBody { subnet: .None, plan: .None, ..b.clone() }
+        if rest != nothing { fail Refusal { status: 400, message: "change the subnet by itself, and the rest before or after it" } }
+        change_subnet(mut h, range, b.plan, me, wall)?
+        return
+    }
+    if b.plan is .Some(_) { fail Refusal { status: 400, message: "a plan goes with a new subnet for a network that is there" } }
     if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
     if b.private is .Some(p) { h.set_open(!p) }
     if b.description is .Some(text) { check_note(text)?; h.description = text.clone() }
+    if b.stranger_hours is .Some(hours) {
+        if hours > vein.MAX_STRANGER_HOURS { fail Refusal { status: 400, message: "strangerHours has to be 0, which is for ever, or up to ${vein.MAX_STRANGER_HOURS}" } }
+        h.stranger_hours = hours
+    }
     if b.mtu is .Some(mtu) {
         if mtu < vein.MIN_MTU.to_u64() || mtu > MTU_MOST { fail Refusal { status: 400, message: "the MTU has to be ${vein.MIN_MTU} to $MTU_MOST" } }
         h.set_mtu(mtu.to_u16(), me, wall) catch { e => fail host_refusal(e) }
@@ -590,7 +612,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
     if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
-    if b.description is .Some(text) { h.applicants[a].description = text.clone() }
+    if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
     if b.name is .None && b.active_bridge is .None { return }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }

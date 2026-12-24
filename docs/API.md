@@ -8,7 +8,7 @@ two ways:
   no token. See [CONSOLE.md](CONSOLE.md), then come back here for the calls.
 
 A UI made for ZeroTier does not work unchanged. Field names are the same where the meaning is, but IDs are longer, a
-network has one subnet that is set when it is made, a member has one IPv4 address, and rules are lines of text.
+network has one subnet, a member has one IPv4 address, and rules are lines of text.
 
 ## What stays the same
 
@@ -103,7 +103,7 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 | 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
 | 404 | no such path, network or member |
 | 405 | the path does not take this method |
-| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. For an artery: this node can hold no more |
+| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. A new subnet does not fit, or the network has changed since its plan was made. For an artery: this node can hold no more |
 | 411 | the body has no `Content-Length` |
 | 413 | the body is over 262144 bytes |
 | 431 | the headers are over 8192 bytes |
@@ -129,6 +129,7 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | GET `/controller/network` | a list of all networks |
 | POST `/controller/network` | makes one, and answers it |
 | GET, POST, DELETE `/controller/network/ID` | one network |
+| POST `/controller/network/ID/subnet` | what another subnet would change. It changes nothing |
 | GET `/controller/network/ID/member` | a list of its members |
 | GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
 
@@ -151,17 +152,18 @@ DELETE answers `{"result": true}`.
 | `id`, `nwid` | text | | the same ID twice |
 | `name` | text | yes | 1 to 63 bytes. Every member sees it |
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
-| `subnet` | text | only new | `10.77.0.0/24`. Needed to make a network, and fixed from then on |
+| `subnet` | text | yes | `10.77.0.0/24`. Needed to make a network. To change it later, send it with a `plan` and nothing else: see [Another subnet](#another-subnet) |
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
+| `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off, whatever `servers` says, and so does `null` |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
-| `changes` | number | | rises with every change that is saved, also with those members do not see: a description, `private`, and who is expected, waiting or ignored. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -171,6 +173,30 @@ strangers, and that member keeps the last settings it got until it leaves.
 
 The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
 `creationTime` together, or in `description`.
+
+### Another subnet
+
+A change of the subnet moves everybody at once, so look first. POST the new one to `/controller/network/ID/subnet`:
+
+```sh
+curl -H "X-Vein-Auth: $TOKEN" -d '{"subnet": "10.9.8.0/24"}' http://127.0.0.1:9797/controller/network/ID/subnet
+```
+
+| field | |
+|---|---|
+| `from`, `to` | the subnet now, and the new one |
+| `revision` | the revision of the network that this was worked out for |
+| `changes` | a list of all that gets another address, as `{"kind", "address", "name", "from", "to"}`. `kind` is `member`, `expected`, `away` (one that is not in now and keeps an address), `route`, `nameServer` or `rule`. `address` and `name` are empty for the last three. For a route or a rule, `from` and `to` have all of it |
+| `problems` | why it cannot be done as things are, one sentence each, with what to do about it |
+| `plan` | text to send along with the change. Empty while there are problems |
+
+Then POST `{"subnet": "10.9.8.0/24", "plan": PLAN}` to `/controller/network/ID`. It does what `changes` said, in one revision. If the
+network has changed since, so that the same subnet would now do something else, it answers 409 and nothing changes: look again.
+
+A member keeps the last part of its address, or all of it if it is in the new subnet too. What names a member or the whole
+subnet follows. These are problems: an address whose last part does not fit, a route or a name server at an address that no member
+has, a rule or a route about a part of the old subnet, and a rule that would begin or cease to be about the network. IPv6
+addresses never change.
 
 ### A member
 
@@ -184,19 +210,27 @@ The ID of a network that was deleted is not given out again soon, but it can be.
 | `authorized` | bool | yes | it is in |
 | `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
 | `expected` | bool | | you let it in before it ever asked |
+| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `activeBridge` or `ipAssignments` makes it stay |
 | `activeBridge` | bool | yes | may bring other machines behind it |
 | `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
 | `ipv6` | text | | its fixed IPv6 address |
 | `creationTime` | time | | when it first asked |
 | `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
 | `online` | bool | | heard from in the last three minutes |
+| `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
+
+An open network lets machines in by itself. Those who come within three seconds share one `revision`, and until it is signed they are on
+the list with `authorized` true and hear that they wait. When the strangers from one address hold their share of the places, the next one
+from there waits and is not on the list. POST `{"authorized": true}` for its address lets it in all the same.
 
 A machine that asks to join a private network shows up with `authorized` false. To let it in:
 
 ```sh
 curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://127.0.0.1:9797/controller/network/ID/member/ADDRESS
 ```
+
+Letting it in does not take `claimedName` for its `name`. The page does that when somebody clicks *Allow*, by sending both as above.
 
 To let a machine in before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
 its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`. If it comes and cannot
@@ -209,8 +243,12 @@ private network it can then ask again, and in one that is open it comes straight
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
-| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty) |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
+| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
+
+`reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
+with one heart it says that this is not known. The words are for people and may change: do not look for one of them in a program. The
+token of users gets `reason` in `slow`, without any address of the member.
 
 A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.
 
@@ -223,7 +261,7 @@ no permission: a private network still has to let the machine in. Take it as it 
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 [PARITY.md](PARITY.md) has these in detail.

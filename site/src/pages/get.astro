@@ -1,0 +1,23 @@
+---
+import Base from "../layouts/Base.astro";
+import Packages from "../components/Packages.astro";
+import { RELEASE } from "../data/packages";
+---
+<Base title="Get Vein" about="Packages of Vein for Linux, macOS and Windows.">
+  <main id="content" class="pad">
+    <div class="intro"><h1>Get Vein</h1>
+      <p class="lead">{RELEASE.out ? `Version ${RELEASE.version}. Each package starts a service that comes back after a restart.` : `Version ${RELEASE.version} is on its way. Each package will be here to download, and this is all it takes to install one.`}</p></div>
+    <Packages />
+    <div class="next"><h2>After that</h2><p class="lead">Start the container, make a network, and let your machines in. <a href="/docs/first-network/">Your first network</a> has every step, and <a href="/docs/install/">Install</a> says how to remove it all again.</p></div>
+  </main>
+</Base>
+<script>
+  // The visitor's own system comes first, after the container that everybody needs.
+  const says = navigator.userAgent, mine = /Windows/.test(says) ? "windows" : /Mac OS X/.test(says) && !/iPhone|iPad/.test(says) ? "mac" : /Linux/.test(says) && !/Android/.test(says) ? "linux" : "";
+  const row = document.querySelector(`[data-system="${mine}"]`);
+  if (row) row.parentElement!.firstElementChild!.after(row);
+</script>
+<style>
+  main { padding-block: clamp(2rem, 5vw, 4.5rem) var(--gap); } h1 { font-size: clamp(3.5rem, 11vw, 9.5rem); line-height: .9; letter-spacing: -.04em; }
+  .intro { display: grid; gap: 1.25rem; margin-bottom: clamp(2.5rem, 5vw, 4rem); } .next { margin-top: var(--gap); display: grid; gap: 1.25rem; }
+</style>

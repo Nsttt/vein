@@ -78,6 +78,8 @@ extension App {
         list.append(.line)
         for n in status.networks { list.append(Entry(title: plain(n.name), subtitle: plain(n.line, 60), submenu: entries(of: n))) }
         if !status.networks.isEmpty { list.append(.line) }
+        for s in status.slow { list.append(Entry(title: plain(s.line, 80), submenu: s.help.isEmpty ? nil : Entry.note(s.help))) }
+        if !status.slow.isEmpty { list.append(.line) }
         let address = status.address, page = UserDefaults.standard.string(forKey: Self.pageKey)
         list.append(Entry(title: "Join a network…", run: { self.join.show() }))
         list.append(Entry(title: "Copy the address of this machine", run: address.isEmpty ? nil : { putOnClipboard(address) }))

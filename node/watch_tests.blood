@@ -27,6 +27,15 @@ test "watch says how the machine is, in words for people" {
     assert n.name == "home" && n.state == "ok" && n.addresses == ["10.77.0.2", "fd00::1"] && n.allow_managed && n.allow_default && !n.allow_global && !n.allow_dns
 }
 
+test "watch names the members that are reached through a heart, and why" {
+    let one = SlowView { address: "0123456789abcdef", name: "nas", reason: "Because.", help: "Do this." }
+    let v = watch_view(StatusView { slow: [one.clone(), SlowView { name: "\u{200b}", help: "", ..one }], ..a_status(true, 1) }, [])
+    assert v.slow.len() == 2 && v.slow[0].name == "nas" && v.slow[0].help == "Because. Do this." && v.slow[0].line == "nas is reached through a heart"
+    assert v.slow[1].name == "0123456789abcdef" && v.slow[1].help == "Because."
+    // A node of an older version says nothing about them.
+    assert watch_view(a_status(true, 1), []).slow.is_empty()
+}
+
 test "watch knows every state a network can have" {
     let s = a_status(true, 1)
     for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "does not take"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
