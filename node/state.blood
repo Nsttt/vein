@@ -4,6 +4,7 @@
 ///     DIR/hearts            one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
+///     DIR/openings.json     what routers keep open for it forever: see openings.blood
 ///     DIR/authtoken.secret  what a program has to send to use the local API
 ///     DIR/controllertoken.secret  the same, for the networks this node controls and nothing else
 ///     DIR/usertoken.secret  the same, for joining and leaving networks: app_users.blood says who gets it

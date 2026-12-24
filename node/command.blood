@@ -46,6 +46,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "networks" => (1, 1, true, "networks")
         "arteries" => (1, 1, true, "arteries")
         "watch" => (1, 1, false, "watch")
+        "take-back" => (1, 1, false, "take-back")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
@@ -150,7 +151,7 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
 
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
@@ -261,6 +262,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 "severed from $id\n"
             }
             "app allow" | "app forbid" | "app list" => run_app(dir, words)?
+            "take-back" => take_back(dir)?
             "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
             _ => run_net(dir, words, json)?
         }

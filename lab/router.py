@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A home router that maps ports, for lab/map.sh: router.py MODE LAN_IP WAN_IP LOG
 
-MODE is what it can do: pcp, pmp, upnp, or liar. It forwards for real, with iptables, and writes one line to LOG for each
-request. As upnp it only takes leases without an end, and says that a neighbour has port 9797. As liar it answers
-everything, and nothing it says is right.
+MODE is what it can do: pcp, pmp, upnp, strict, or liar. It forwards for real, with iptables, and writes one line to LOG for
+each request. As upnp it only takes leases without an end, and says that a neighbour has port 9797. As strict it does that too,
+and lets nobody remove what leads to another machine. As liar it answers everything, and nothing it says is right.
 """
 import random, re, selectors, socket, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +12,7 @@ MODE, LAN, WAN, LOG = sys.argv[1:5]
 NEIGHBOUR = LAN.rsplit(".", 1)[0] + ".77"
 log_file = open(LOG, "a", buffering=1)
 maps = {}
+names = {}
 epoch = int(time.time())
 
 
@@ -119,7 +120,7 @@ class Web(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         self.say(200, f"""<?xml version="1.0"?><root xmlns="urn:schemas-upnp-org:device-1-0"><device><serviceList><service>
-<serviceType>{KIND}</serviceType><controlURL>/ctl</controlURL></service></serviceList></device></root>""", chunked=True)
+<serviceType>{KIND}</serviceType><controlURL>/ctl</controlURL></service></serviceList><UDN>uuid:lab-{WAN}</UDN></device></root>""", chunked=True)
 
     def do_POST(self):
         text = self.rfile.read(int(self.headers["Content-Length"])).decode()
@@ -131,17 +132,24 @@ class Web(BaseHTTPRequestHandler):
         client = self.client_address[0]
         if action == "GetExternalIPAddress": return done(f"<NewExternalIPAddress>{WAN}</NewExternalIPAddress>")
         if action == "GetSpecificPortMappingEntry":
-            if outside == 9797: return done(f"<NewInternalPort>9797</NewInternalPort><NewInternalClient>{NEIGHBOUR}</NewInternalClient>")
-            if outside in maps: return done(f"<NewInternalPort>{maps[outside][1]}</NewInternalPort><NewInternalClient>{maps[outside][0]}</NewInternalClient>")
-            return fault(714)
+            if outside != 9797 and outside not in maps: return fault(714)
+            to, port = maps.get(outside, (NEIGHBOUR, 9797))
+            return done(f"<NewInternalPort>{port}</NewInternalPort><NewInternalClient>{to}</NewInternalClient><NewEnabled>1</NewEnabled>"
+                        f"<NewPortMappingDescription>{names.get(outside, 'game')}</NewPortMappingDescription><NewLeaseDuration>0</NewLeaseDuration>")
         if action == "AddPortMapping":
             if arg("NewLeaseDuration") != "0": return fault(725)
             if arg("NewInternalClient") != client or arg("NewProtocol") != "UDP": return fault(606)
+            if outside in maps and maps[outside][0] != client: return fault(718)
             if outside not in maps: forward(outside, client, int(arg("NewInternalPort")), True)
             maps[outside] = (client, int(arg("NewInternalPort")))
+            names[outside] = arg("NewPortMappingDescription")
             log("upnp", client, arg("NewInternalPort"), outside, 1)
+            # Somebody may be killed between this and the answer.
+            time.sleep(0.4)
             return done("")
-        if action == "DeletePortMapping" and outside in maps:
+        if action == "DeletePortMapping":
+            if outside not in maps: return fault(714)
+            if MODE == "strict" and maps[outside][0] != client: return fault(606)
             forward(outside, *maps.pop(outside), False)
             log("upnp", client, 0, outside, 0)
             return done("")
@@ -151,7 +159,7 @@ class Web(BaseHTTPRequestHandler):
 def main():
     jobs = []
     if MODE in ("pcp", "pmp", "liar"): jobs.append((serve_udp, (5351, {"pcp": pcp, "pmp": pmp, "liar": rubbish}[MODE])))
-    if MODE in ("upnp", "liar"):
+    if MODE in ("upnp", "strict", "liar"):
         jobs.append((serve_udp, (1900, ssdp, "239.255.255.250")))
         jobs.append((ThreadingHTTPServer((LAN, 5000), Web).serve_forever, ()))
     threads = [threading.Thread(target=f, args=a) for f, a in jobs]

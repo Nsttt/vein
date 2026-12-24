@@ -14,6 +14,8 @@ Run a node
   vein service start|stop|status|uninstall
   vein up [--heart KEY@HOST:PORT]... [--port N] [--serve-heart] [--advertise IP:PORT]
                                    run it here, until Ctrl-C
+  vein take-back                   once no node runs here: removes what it opened in a router that keeps openings forever. An
+                                   uninstall does this too
   vein id                          address, and the KEY others use to name this node as a heart
 
 Use the running node

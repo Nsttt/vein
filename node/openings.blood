@@ -1,0 +1,109 @@
+/// The openings that this node made in routers which keep them until somebody removes them, in DIR/openings.json.
+///
+/// One is written down before the router is asked for it, and crossed out after the router says that it is gone. So a crash
+/// leaves no opening that is not in the file. Openings that end by themselves are not in there.
+///
+/// Addresses in homes repeat: the next router may have the address of this one, and the next machine that of ours. So each opening
+/// gets a name that nobody else has, which the router keeps as its description, and only what still has that name is removed.
+namespace veind
+
+/// Most openings to remember. A machine that leaves this many routers without a word forgets the oldest.
+priv const MAX_OPENINGS: u64 = 64
+
+/// What openings that end by themselves are called.
+pub const PLAIN_NAME: str = "Vein"
+
+/// UDP port `outside` of a router, which leads to `inside`:`port`.
+@derive(std.Json, Eq)
+pub struct Opening {
+    /// The address of the router on our side.
+    pub router: str
+    /// What the router calls itself (its UDN), or empty.
+    pub device: str
+    pub outside: u16
+    pub inside: str
+    pub port: u16
+    pub name: str
+}
+
+@derive(std.Json)
+priv struct OpeningsFile {
+    openings: Vec<Opening>
+}
+
+/// Whose an opening is that a router tells of.
+@derive(Copy, Eq, Show)
+pub enum Whose {
+    Ours
+    Others
+    /// It may be ours, and may be of a machine that has our old address now.
+    Unknown
+}
+
+/// Whether `e`, which a router has at the outside port of `o`, is `o`. `me` is our address now, and `same` says that it is
+/// the router where we made `o`.
+pub fn whose(o: Opening, e: PortEntry, me: str, same: bool) -> Whose {
+    if e.inside != o.inside || e.port != o.port { return .Others }
+    if e.name == o.name { return .Ours }
+    if !e.name.is_empty() { return .Others }
+    // Some routers keep no descriptions. What leads to us there can only be what we made.
+    if same && o.inside == me { .Ours } else { .Unknown }
+}
+
+/// Whether `o` was made in the router that calls itself `device`. Every router should have a name of its own.
+pub fn made_in(o: Opening, device: str) -> bool { !device.is_empty() && o.device == device }
+
+/// A name for a new opening.
+priv fn new_name() -> str needs { std.sys.Random } fails { StateError } {
+    let bytes = std.sys.Random.bytes(6) catch { _ => fail StateError { message: "no randomness from the system" } }
+    "$PLAIN_NAME ${std.enc.hex_str(bytes)}"
+}
+
+priv fn openings_path(dir: str) -> str { std.path.join(dir, "openings.json") }
+
+/// Reads DIR/openings.json. No file means none.
+pub fn load_openings(dir: str) -> Vec<Opening> needs { std.sys.Fs } fails { StateError } {
+    let path = openings_path(dir)
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let f = std.json.decode<OpeningsFile>(text) catch { _ => fail StateError { message: "$path is damaged: routers may still have openings of this node, called $PLAIN_NAME" } }
+    f.openings.clone()
+}
+
+/// Writes DIR/openings.json, or removes it when there are none.
+pub fn save_openings(dir: str, list: Vec<Opening>) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    if list.is_empty() { remove_file(openings_path(dir))?; return }
+    write_file(openings_path(dir), std.json.encode(OpeningsFile { openings: list.clone() }))?
+}
+
+/// `o` in words.
+pub fn Opening.text(o: Opening) -> str { "UDP port ${o.outside} to ${o.inside}:${o.port}, called \"${o.name}\"" }
+
+/// How long `vein take-back` tries.
+priv const TAKE_BACK: u64 = 6 * vein.SECOND
+
+/// Removes the openings that a node in `dir` left in the router of this network, while no node runs there. Answers what to print,
+/// and fails when some are left.
+pub fn take_back(dir: str) -> str needs { Native } fails { StateError } {
+    // Before anything that would make the directory.
+    if load_openings(dir)?.is_empty() { return "no router keeps an opening of this node\n" }
+    open_dir(dir)?
+    let claim = lock_dir(dir)?
+    defer std.os.close_quiet(move claim)
+    let before = load_openings(dir)?
+    let m = Mapper.new(false, 0, [0; 12], dir, before.clone())
+    defer Mapper.close(move m)
+    let ignored = load_conf(dir).ignored
+    if !ignored.is_empty() { m.set_ignored(subnets_of(addresses_on(nic_addresses(), ignored))) }
+    let end = std.sys.Clock.now() + TAKE_BACK
+    loop {
+        let now = std.sys.Clock.now()
+        m.tick(now)
+        if m.is_idle(now) || now >= end { break }
+        std.sys.Clock.sleep(std.time.millis(20))
+        continue
+    }
+    let left = m.openings()
+    if left.is_empty() { return "took back ${before.len()} in the router\n" }
+    let list = std.text.join(["\n  router ${o.router}: ${o.text()}" for o in left], "")
+    fail StateError { message: "could not take back these openings. Remove them in the settings of the router:$list" }
+}

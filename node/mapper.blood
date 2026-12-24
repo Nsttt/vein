@@ -4,6 +4,9 @@
 /// tick, ten times a second, so nothing waits. It talks to the default gateway only: other machines on the LAN can hear
 /// the UPnP question, but only the router's answer counts. A machine that has a public address needs none of this.
 ///
+/// Some routers keep an opening until somebody removes it. Those are written down, see openings.blood, and when the machine is back
+/// at such a router, what is left of them there goes first.
+///
 /// The router may lie. The worst it can do is to have our peers send a few probes to an address of its choice, as any
 /// peer could.
 namespace veind
@@ -23,8 +26,11 @@ priv const FIRST_WAIT: u64 = 250 * vein.MILLI
 priv const WEB_TIME: u64 = 5 * vein.SECOND
 /// Outside ports to try when others have ours.
 priv const PORT_TRIES: u64 = 4
-/// How long to spend at the end on taking the mapping away.
+/// How long to spend at the end on taking the mapping away. With UPnP twice that, since it looks first whose it is.
 priv const GOODBYE: u64 = vein.SECOND
+/// How long to wait before the next try to take back what the router did not let go, and before looking for one that may still be made.
+priv const SWEEP_AGAIN: u64 = 1800 * vein.SECOND
+priv const SWEEP_WAIT: u64 = 60 * vein.SECOND
 
 /// How the port was mapped.
 @derive(Copy, Eq, Show)
@@ -45,6 +51,9 @@ priv enum MapStage {
     /// Who has the outside port?
     Look
     Add
+    // The same for openings that nobody uses any more.
+    Check
+    Remove
 }
 
 /// A mapping in force.
@@ -54,6 +63,8 @@ priv struct Mapping {
     until: u64
     /// Where to take it away again, for UPnP.
     service: Option<WanService>
+    /// What to take away there, or `.None` when somebody else made it.
+    opening: Option<Opening>
 }
 
 /// One HTTP exchange.
@@ -93,14 +104,30 @@ pub linear struct Mapper {
     priv ports_tried: u64
     /// The router only takes mappings without an end.
     priv endless: bool
+    /// What the router calls itself, for UPnP.
+    priv device: str
+    // Openings without an end, here and in other routers.
+    priv dir: str
+    priv kept: Vec<Opening>
+    /// The names of those that this router did not let go.
+    priv stuck: Vec<str>
+    /// The name of one that was written down for the question under way.
+    priv fresh: str
+    priv sweep_at: u64
+    priv sweeping: bool
+    /// What is left to look at. The first is under way.
+    priv todo: Vec<Opening>
+    /// A service gave no clear answer about it.
+    priv doubt: bool
 }
 
-/// Starts a mapper for UDP port `port`. With `on` false it does nothing.
-pub fn Mapper.new(on: bool, port: u16, nonce: [u8; 12]) -> Mapper {
+/// Starts a mapper for UDP port `port`. `kept` is what [[load_openings]] found in `dir`. With `on` false it only takes those back.
+pub fn Mapper.new(on: bool, port: u16, nonce: [u8; 12], dir: str, move kept: Vec<Opening>) -> Mapper {
     Mapper {
         on, port, nonce, ignored: [], router: .None, me: .None, stage: .Rest, next: 0, next_look: 0, fails: 0, held: .None, note: "",
         sock: Vec.new_linear<std.os.Fd>(), tries: 0, send_at: 0, web: Vec.new_linear<WebCall>(), described: .None, services: [], chosen: 0,
         outside: vein.Endpoint { ip: [0; 16], port }, ports_tried: 0, endless: false,
+        device: "", dir: dir.clone(), kept: move kept, stuck: [], fresh: "", sweep_at: 0, sweeping: false, todo: [], doubt: false,
     }
 }
 
@@ -112,6 +139,20 @@ pub fn Mapper.text(m: Mapper) -> str {
     if !m.on { return "off" }
     if m.held is .Some(h) { return "${endpoint_text(h.at)} by ${h.way.text()}" }
     if m.note.is_empty() { "looking for a router" } else { m.note.clone() }
+}
+
+/// The openings without an end that this node made, as far as it knows.
+pub fn Mapper.openings(m: Mapper) -> Vec<Opening> { m.kept.clone() }
+
+/// The same in sentences, for the status.
+pub fn Mapper.kept_text(m: Mapper) -> Vec<str> {
+    [if in_use(m, o) { "The router at ${o.router} keeps openings forever. Ours is ${o.text()}. It goes when this node stops." }
+        else { "The router at ${o.router} keeps openings forever, and has one of ours that is not used any more: ${o.text()}. This node takes it back when it is there." } for o in m.kept]
+}
+
+/// What the owner has to do by hand.
+pub fn Mapper.problems(m: Mapper) -> Vec<str> {
+    ["This node cannot take back an opening that it does not use any more. Remove it in the settings of the router at ${o.router}: ${o.text()}." for o in m.kept.filter({ o => m.stuck.contains(o.name) })]
 }
 
 /// Interfaces the user wants left alone. A router behind one of them is not asked.
@@ -148,6 +189,7 @@ priv fn enter(mut m: Mapper, stage: MapStage, now: u64) {
 
 /// Ends a round without a mapping. One that is still in force stays until it runs out.
 priv fn give_up(mut m: Mapper, note: str, now: u64) needs { std.sys.Net } {
+    if m.sweeping { end_sweep(mut m); return }
     close_step(mut m)
     m.stage = .Rest
     m.note = note.clone()
@@ -158,15 +200,15 @@ priv fn give_up(mut m: Mapper, note: str, now: u64) needs { std.sys.Net } {
 }
 
 /// The router says that `at` is ours for `seconds`. False when that cannot be: another router is in front of this one,
-/// or it talks nonsense.
-priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32, now: u64) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Stdio } {
+/// or it talks nonsense. `opening` is what we made with UPnP.
+priv fn take_mapping(mut m: Mapper, way: MapWay, at: vein.Endpoint, seconds: u32, move opening: Option<Opening>, now: u64) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Stdio } {
     if seconds == 0 || !is_outer(at) { return false }
     close_step(mut m)
     let span = std.num.min(seconds, LEASE).to_u64() * vein.SECOND
     let news = if m.held is .Some(h) { h.at != at || h.way != way } else { true }
     if news { log("the router sends ${endpoint_text(at)} to us, by ${way.text()}") }
     let service: Option<WanService> = if way is .Upnp { m.services.get_cloned(m.chosen) } else { .None }
-    m.held = .Some(Mapping { way, at, until: now + std.num.max(span, 2 * RENEW_MIN), service })
+    m.held = .Some(Mapping { way, at, until: now + std.num.max(span, 2 * RENEW_MIN), service, opening })
     m.outside = at
     m.fails = 0
     m.note = ""
@@ -187,6 +229,12 @@ priv fn start_over(mut m: Mapper, now: u64) needs { std.sys.Net } {
     m.services = []
     m.outside = vein.Endpoint { ip: [0; 16], port: m.port }
     m.endless = false
+    m.device = ""
+    m.stuck = []
+    m.fresh = ""
+    m.sweeping = false
+    m.todo = []
+    m.sweep_at = 0
 }
 
 /// A UDP socket that talks to `to` and hears nobody else.
@@ -259,7 +307,7 @@ priv fn step_port(mut m: Mapper, now: u64) needs { Native } {
         if read is .Err(e) { deaf = !(e.kind is .WouldBlock); break }
         if m.stage is .Pcp {
             match read_pcp_map(got, m.nonce, m.port) {
-                .Some(.Mapped { at, seconds }) => { if !take_mapping(mut m, .Pcp, at, seconds, now) { enter(mut m, .PmpAddress, now) }; return }
+                .Some(.Mapped { at, seconds }) => { if !take_mapping(mut m, .Pcp, at, seconds, .None, now) { enter(mut m, .PmpAddress, now) }; return }
                 .Some(_) => { enter(mut m, .PmpAddress, now); break }
                 .None => {}
             }
@@ -272,7 +320,7 @@ priv fn step_port(mut m: Mapper, now: u64) needs { Native } {
                 }
                 .Some(.Mapped { inside, outside, seconds }) if m.stage is .PmpMap && inside == m.port => {
                     let at = vein.Endpoint { ip: m.outside.ip, port: outside }
-                    if !take_mapping(mut m, .NatPmp, at, seconds, now) { search(mut m, now) }
+                    if !take_mapping(mut m, .NatPmp, at, seconds, .None, now) { search(mut m, now) }
                     return
                 }
                 .Some(.Refused { .. }) => { deaf = true; break }
@@ -365,6 +413,10 @@ priv fn drive(mut w: WebCall, now: u64) -> WebReply needs { Native } {
     if reply is .More && now >= w.until { .Bad } else { reply }
 }
 
+priv fn look_call(s: WanService, outside: u16) -> str { soap_call(s, "GetSpecificPortMappingEntry", [("NewRemoteHost", ""), ("NewExternalPort", "$outside"), ("NewProtocol", "UDP")]) }
+
+priv fn remove_call(s: WanService, outside: u16) -> str { soap_call(s, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", "$outside"), ("NewProtocol", "UDP")]) }
+
 /// Asks the chosen service what step `stage` wants to know.
 priv fn ask_service(mut m: Mapper, stage: MapStage, now: u64) needs { Native } {
     if m.chosen >= m.services.len() { give_up(mut m, "the router refuses to map ports", now); return }
@@ -372,9 +424,11 @@ priv fn ask_service(mut m: Mapper, stage: MapStage, now: u64) needs { Native } {
     let outside: (str, str) = ("NewExternalPort", "${m.outside.port}")
     let text = match stage {
         .Address => soap_call(s, "GetExternalIPAddress", [])
-        .Look => soap_call(s, "GetSpecificPortMappingEntry", [("NewRemoteHost", ""), outside, ("NewProtocol", "UDP")])
+        .Look => look_call(s, m.outside.port)
+        .Check => look_call(s, m.todo[0].outside)
+        .Remove => remove_call(s, m.todo[0].outside)
         _ => soap_call(s, "AddPortMapping", [("NewRemoteHost", ""), outside, ("NewProtocol", "UDP"), ("NewInternalPort", "${m.port}"),
-            ("NewInternalClient", if m.me is .Some(e) { ip_text(e.ip) } else { "" }), ("NewEnabled", "1"), ("NewPortMappingDescription", "Vein"),
+            ("NewInternalClient", if m.me is .Some(e) { ip_text(e.ip) } else { "" }), ("NewEnabled", "1"), ("NewPortMappingDescription", opening_here(m).name),
             ("NewLeaseDuration", if m.endless { "0" } else { "$LEASE" })])
     }
     call_web(mut m, s.place.at, text, stage, now)
@@ -402,8 +456,11 @@ priv fn step_web(mut m: Mapper, now: u64) needs { Native } {
     match m.stage {
         .Describe => {
             m.services = if good && m.described is .Some(p) { read_description(body, p) } else { [] }
+            m.device = if good { read_device(body) } else { "" }
             m.chosen = 0
-            if m.services.is_empty() { give_up(mut m, "the router's description cannot be used", now) } else { ask_service(mut m, .Address, now) }
+            if m.services.is_empty() { give_up(mut m, "the router's description cannot be used", now) }
+                else if m.sweeping { check_next(mut m, now) }
+                else { ask_service(mut m, .Address, now) }
         }
         .Address => {
             let ip = endpoint_of(element_text(body, "NewExternalIPAddress") ?? "", m.outside.port)
@@ -413,26 +470,174 @@ priv fn step_web(mut m: Mapper, now: u64) needs { Native } {
             } else { m.chosen += 1; ask_service(mut m, .Address, now) }
         }
         .Look => {
-            let mine = m.me is .Some(e) && element_text(body, "NewInternalClient") == .Some(ip_text(e.ip))
-                && element_text(body, "NewInternalPort") == .Some("${m.port}")
+            let e = read_entry(body)
             // An error means that nobody has it. Some routers give a taken port away again, so we ask first.
-            if good && !mine { next_port(mut m, now) } else { ask_service(mut m, .Add, now) }
+            if status == 0 { give_up(mut m, "the router does not answer", now) }
+                else if !good || is_mine(m, e) { add(mut m, now) }
+                else if e.inside != my_text(m) || e.port != m.port { next_port(mut m, now) }
+                else {
+                    // Somebody sends us this port already, and may want to keep that. It is good enough, and stays when we go.
+                    let at = m.outside
+                    let _ = take_mapping(mut m, .Upnp, at, if e.lease == 0 { LEASE } else { std.num.min(e.lease, LEASE.to_u64()).to_u32() }, .None, now)
+                }
         }
+        .Check => step_check(mut m, good, body, now)
+        .Remove => step_remove(mut m, good || soap_error(body) == NO_ENTRY, now)
         _ => {
             let code = soap_error(body)
             let at = m.outside
+            let fresh = std.mem.take(mut m.fresh)
+            // It said no, so there is none. Without an answer there may be one, and it stays in the file.
+            if !good && code != 0 && !fresh.is_empty() { cross_out(mut m, fresh) }
             // The address was checked when the router told us.
-            if good { let _ = take_mapping(mut m, .Upnp, at, LEASE, now) }
+            if good {
+                let made = opening_here(m)
+                // It ends now, if it did not before.
+                if !m.endless && kept_here(m) is .Some(k) { let name = m.kept[k].name.clone(); cross_out(mut m, name) }
+                let _ = take_mapping(mut m, .Upnp, at, LEASE, .Some(move made), now)
+            }
                 else if code == 718 { next_port(mut m, now) }
-                else if code == 725 && !m.endless { m.endless = true; ask_service(mut m, .Add, now) }
+                else if code == 725 && !m.endless { m.endless = true; add(mut m, now) }
                 else { m.chosen += 1; ask_service(mut m, .Address, now) }
         }
     }
 }
 
+// ---- Openings without an end ----
+
+/// The error of a router that has nothing at the port in question.
+priv const NO_ENTRY: u64 = 714
+
+priv fn my_text(m: Mapper) -> str { if m.me is .Some(e) { ip_text(e.ip) } else { "" } }
+
+priv fn router_text(m: Mapper) -> str { if m.router is .Some(r) { ip_text(r.ip) } else { "" } }
+
+/// Where in `kept` the opening is that would send us the outside port in question.
+priv fn kept_here(m: Mapper) -> Option<u64> {
+    let me = my_text(m)
+    let router = router_text(m)
+    m.kept.find_index({ o => o.router == router && o.device == m.device && o.outside == m.outside.port && o.inside == me && o.port == m.port })
+}
+
+/// What we ask the router for: with a name of its own if it would keep it forever.
+priv fn opening_here(m: Mapper) -> Opening {
+    if m.endless && kept_here(m) is .Some(k) { return m.kept[k].clone() }
+    Opening { router: router_text(m), device: m.device.clone(), outside: m.outside.port, inside: my_text(m), port: m.port, name: PLAIN_NAME.clone() }
+}
+
+/// Whether we made `e`, which the router has at the outside port in question.
+priv fn is_mine(m: Mapper, e: PortEntry) -> bool {
+    let me = my_text(m)
+    if kept_here(m) is .Some(k) && whose(m.kept[k], e, me, true) is .Ours { return true }
+    // One without an end that has no name of ours can be what the owner of the router set up by hand.
+    let plain = Opening { name: PLAIN_NAME.clone(), ..opening_here(m) }
+    let held = m.held is .Some(h) && h.opening == .Some(plain.clone())
+    (held || e.lease != 0) && whose(plain, e, me, true) is .Ours
+}
+
+/// Asks for the opening. One without an end is written down first.
+priv fn add(mut m: Mapper, now: u64) needs { Native } {
+    if m.endless && kept_here(m) is .None {
+        try {
+            let o = Opening { name: new_name()?, ..opening_here(m) }
+            let next = m.kept.clone()
+            if next.len() >= MAX_OPENINGS { log("forgot an opening in the router at ${next[0].router}: ${next[0].text()}"); let _ = try next.remove(0) }
+            next.push(o.clone())
+            save_openings(m.dir, next)?
+            m.kept = move next
+            m.fresh = o.name.clone()
+            m.sweep_at = std.num.max(m.sweep_at, now + SWEEP_WAIT)
+        } catch { StateError { message } => { give_up(mut m, "this router keeps openings forever, and ours cannot be written down: $message", now); return } }
+    }
+    ask_service(mut m, .Add, now)
+}
+
+/// Forgets the opening called `name`, which is gone.
+priv fn cross_out(mut m: Mapper, name: str) needs { Native } {
+    m.kept.retain({ o => o.name != name })
+    m.stuck.retain({ n => n != name })
+    // One too many in the file does no harm: the router will say that it is not there.
+    if (try save_openings(m.dir, m.kept)) is .Err(e) { log("cannot save: ${e.message}") }
+}
+
+priv fn in_use(m: Mapper, o: Opening) -> bool { m.held is .Some(h) && h.opening is .Some(x) && x.name == o.name }
+
+/// Whether this router may have openings of ours that nobody uses, and it is time to look.
+priv fn may_sweep(m: Mapper, now: u64) -> bool {
+    if now < m.sweep_at || m.kept.is_empty() || m.router is .None || m.me is .None { return false }
+    let router = router_text(m)
+    m.kept.any({ o => o.router == router && !in_use(m, o) })
+}
+
+/// Whether there is nothing to do for one that is not on.
+pub fn Mapper.is_idle(m: Mapper, now: u64) -> bool { m.stage is .Rest && !may_sweep(m, now) }
+
+/// Begins to take back what is left of us in this router.
+priv fn sweep(mut m: Mapper, now: u64) needs { Native } {
+    let router = router_text(m)
+    m.sweeping = true
+    m.sweep_at = now + SWEEP_AGAIN
+    m.todo = m.kept.filter({ o => o.router == router && !in_use(m, o) })
+    search(mut m, now)
+}
+
+priv fn end_sweep(mut m: Mapper) needs { std.sys.Net } {
+    close_step(mut m)
+    m.sweeping = false
+    m.todo = []
+    // The next round finds them again, and may choose another.
+    m.services = []
+    m.stage = .Rest
+}
+
+/// Looks at the first in `todo`.
+priv fn check_next(mut m: Mapper, now: u64) needs { Native } {
+    if m.todo.is_empty() { end_sweep(mut m); return }
+    m.chosen = 0
+    m.doubt = false
+    ask_service(mut m, .Check, now)
+}
+
+priv fn step_check(mut m: Mapper, good: bool, body: str, now: u64) needs { Native } {
+    let o = m.todo[0].clone()
+    let same = made_in(o, m.device)
+    if good {
+        match whose(o, read_entry(body), my_text(m), same) {
+            .Ours => { ask_service(mut m, .Remove, now); return }
+            .Others => {}
+            .Unknown => m.doubt = true
+        }
+    } else if soap_error(body) != NO_ENTRY { m.doubt = true }
+    m.chosen += 1
+    if m.chosen < m.services.len() { ask_service(mut m, .Check, now); return }
+    let _ = try m.todo.remove(0)
+    // Another router can have the address of ours, and ours still has the opening.
+    if same && m.doubt { note_stuck(mut m, o) } else if same { cross_out(mut m, o.name) }
+    check_next(mut m, now)
+}
+
+priv fn step_remove(mut m: Mapper, gone: bool, now: u64) needs { Native } {
+    let o = try m.todo.remove(0)
+    if o is .Ok(o) {
+        if gone {
+            log("took back an opening in the router at ${o.router}: ${o.text()}")
+            cross_out(mut m, o.name)
+            // Others know us by this port, so asks for it again.
+            if o.inside == my_text(m) && o.port == m.port && m.held is .None { m.outside.port = o.outside }
+        } else { note_stuck(mut m, o) }
+    }
+    check_next(mut m, now)
+}
+
+priv fn note_stuck(mut m: Mapper, o: Opening) needs { std.sys.Clock, std.sys.Stdio } {
+    if m.stuck.contains(o.name) { return }
+    log("the router at ${o.router} does not let go of an opening: ${o.text()}")
+    m.stuck.push(o.name.clone())
+}
+
 /// Does the next bit of work: call it about ten times a second.
 pub fn Mapper.tick(mut m: Mapper, now: u64) needs { Native } {
-    if !m.on { return }
+    if !m.on && m.kept.is_empty() { return }
     if now >= m.next_look {
         m.next_look = now + GATEWAY_EVERY
         look_for_router(mut m, now)
@@ -443,10 +648,10 @@ pub fn Mapper.tick(mut m: Mapper, now: u64) needs { Native } {
         m.next = std.num.min(m.next, now + RENEW_MIN)
     }
     match m.stage {
-        .Rest => if now >= m.next { begin(mut m, now) }
+        .Rest => if may_sweep(m, now) { sweep(mut m, now) } else if m.on && now >= m.next { begin(mut m, now) }
         .Pcp | .PmpAddress | .PmpMap => step_port(mut m, now)
         .Search => step_search(mut m, now)
-        .Describe | .Address | .Look | .Add => step_web(mut m, now)
+        .Describe | .Address | .Look | .Add | .Check | .Remove => step_web(mut m, now)
     }
 }
 
@@ -461,16 +666,35 @@ pub fn Mapper.close(move m: Mapper) needs { Native } {
     Vec.drain_with(move web) { move w => hang_up(move w) }
 }
 
+/// One HTTP exchange, for [[GOODBYE]] at most. Status 0 when nothing came of it.
+priv fn ask_and_wait(mut m: Mapper, at: vein.Endpoint, ask: str) -> (u16, str) needs { Native } {
+    let start = std.sys.Clock.now()
+    m.sweeping = false
+    call_web(mut m, at, ask, .Add, start)
+    while m.web.len_linear() > 0 && std.sys.Clock.now() < start + GOODBYE {
+        match drive(mut m.web[0], start) {
+            .More => std.sys.Clock.sleep(std.time.millis(10))
+            .Bad => return (0, "")
+            .Done { status, body } => return (status, body.clone())
+        }
+    }
+    (0, "")
+}
+
 priv fn say_goodbye(mut m: Mapper, h: Mapping) needs { Native } {
     let start = std.sys.Clock.now()
     let .Some(router) = m.router else { return }
     if h.way is .Upnp {
         let .Some(s) = h.service else { return }
-        call_web(mut m, s.place.at, soap_call(s, "DeletePortMapping", [("NewRemoteHost", ""), ("NewExternalPort", "${h.at.port}"), ("NewProtocol", "UDP")]), .Add, start)
-        while m.web.len_linear() > 0 && std.sys.Clock.now() < start + GOODBYE {
-            if !(drive(mut m.web[0], start) is .More) { return }
-            std.sys.Clock.sleep(std.time.millis(10))
+        let .Some(o) = h.opening else { return }
+        // After a restart of the router somebody else may have the port.
+        let (status, body) = ask_and_wait(mut m, s.place.at, look_call(s, o.outside))
+        let gone = status != 200 && soap_error(body) == NO_ENTRY
+        if status == 200 && whose(o, read_entry(body), my_text(m), true) is .Ours {
+            let (status, body) = ask_and_wait(mut m, s.place.at, remove_call(s, o.outside))
+            gone = status == 200 || soap_error(body) == NO_ENTRY
         }
+        if gone && m.kept.any({ k => k.name == o.name }) { cross_out(mut m, o.name) }
         return
     }
     let made = try dial_udp(vein.Endpoint { port: PCP_PORT, ..router })

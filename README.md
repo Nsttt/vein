@@ -26,6 +26,9 @@ comes back after a restart.
 On Windows use a PowerShell that you opened with "Run as administrator". `uninstall.ps1` is in `C:\Program Files\Vein`. The
 macOS package is not signed, so the Finder refuses to open it. The command above works.
 
+Removing Vein also takes back what it opened in a router that keeps openings forever, if that router answers. If not, it says which ones to
+remove by hand. On Debian and Ubuntu this happens at `remove`, since a later `purge` has no program any more: that only lists them.
+
 On a Mac, a Windows PC and a Linux desktop this brings [an app in the tray](docs/APP.md), with which you join and leave networks. On
 Linux it is a package of its own, so that servers do without it. Not every Linux desktop shows such icons:
 [docs/APP.md](docs/APP.md#linux-desktops-with-and-without-a-tray) says which, and what to do there.
@@ -222,7 +225,8 @@ system needs in files of its own.
   brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
-  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/tolls.sh` floods a heart.
+  allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
+  miniupnpd. `lab/tolls.sh` floods a heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/all.sh` runs twenty of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.

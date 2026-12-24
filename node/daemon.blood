@@ -77,6 +77,8 @@ pub struct Desk {
     /// How the router maps our port, in a phrase, and our address there.
     pub mapping: str
     pub mapped: Option<vein.Endpoint>
+    /// Openings of ours that routers keep forever, a sentence each.
+    pub kept_openings: Vec<str>
     priv local: Vec<vein.Endpoint>
     /// Hosted networks whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
@@ -100,7 +102,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -209,7 +211,9 @@ priv fn serve(o: Options) needs { Native }
     defer Finder.close(move finder)
     let streams = Streams.new(udp.local_port(), o.conf.tcp_ports, o.conf.tcp_fallback)
     defer Streams.close(move streams)
-    let mapper = Mapper.new(o.conf.port_mapping, udp.local_port(), map_nonce)
+    // Without the file a node can do all but tidy up, so that must not stop it.
+    let kept = load_openings(o.dir) catch { StateError { message } => { log(message); [] } }
+    let mapper = Mapper.new(o.conf.port_mapping, udp.local_port(), map_nonce, o.dir, move kept)
     defer Mapper.close(move mapper)
     let own_ports: Vec<u16> = [udp.local_port()]
     own_ports.append_cloned(o.conf.tcp_ports)
@@ -272,6 +276,7 @@ priv fn attend(
             }
             mapper.tick(now.mono)
             d.mapping = mapper.text()
+            d.kept_openings = mapper.kept_text()
             if mapper.place() != d.mapped { d.mapped = mapper.place(); next_local = 0 }
             if now.mono >= next_local || d.look {
                 d.look = false
@@ -298,6 +303,7 @@ priv fn attend(
             streams.tick(mut n, mut poll, now)
             d.problems = []
             for p in [o.conf.problem.clone(), streams.problem(), gate.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
+            d.problems.append_move(mapper.problems())
             act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()

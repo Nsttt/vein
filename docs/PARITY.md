@@ -173,7 +173,7 @@ Members of a network that the heart controls or is on have no limit. A heart on 
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever
 joins it.
 
-GET /status has more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint` and
+GET /status has more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
 `problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems

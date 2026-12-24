@@ -226,6 +226,31 @@ pub fn read_description(doc: str, from: WebPlace) -> Vec<WanService> {
     found
 }
 
+/// What the router calls itself, or empty. Only for comparing.
+pub fn read_device(doc: str) -> str {
+    let name = element_text(doc, "UDN") ?? ""
+    if name.len() > 128 || shown(name) != name { "" } else { name }
+}
+
+/// Where a router sends one of its ports, in its own words.
+pub struct PortEntry {
+    pub inside: str
+    pub port: u16
+    /// Its description, or empty.
+    pub name: str
+    /// Seconds until it ends. 0 is never.
+    pub lease: u64
+}
+
+/// Reads the answer to GetSpecificPortMappingEntry.
+pub fn read_entry(body: str) -> PortEntry {
+    let port = std.num.parse_u64(element_text(body, "NewInternalPort") ?? "") ?? 0
+    PortEntry {
+        inside: element_text(body, "NewInternalClient") ?? "", port: if port > 65535 { 0 } else { port.to_u16() },
+        name: element_text(body, "NewPortMappingDescription") ?? "", lease: std.num.parse_u64(element_text(body, "NewLeaseDuration") ?? "") ?? 0,
+    }
+}
+
 /// A GET for `p`.
 pub fn web_get(p: WebPlace) -> str {
     "GET ${p.path} HTTP/1.1\r\nHost: ${endpoint_text(p.at)}\r\nConnection: close\r\nUser-Agent: Vein/$VERSION UPnP/1.1\r\n\r\n"

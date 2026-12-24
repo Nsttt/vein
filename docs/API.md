@@ -209,7 +209,7 @@ private network it can then ask again, and in one that is open it comes straight
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), and more |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), and more |
 | GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths`, `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty) |
 
 A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.

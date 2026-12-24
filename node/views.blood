@@ -37,6 +37,8 @@ pub struct StatusView {
     /// How the router sends our port to us, or why it does not, and our address there or empty.
     pub port_mapping: str = ""
     pub mapped_endpoint: str = ""
+    /// What this node opened in routers that keep an opening until somebody removes it, one sentence each.
+    pub kept_openings: Vec<str> = []
     /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.

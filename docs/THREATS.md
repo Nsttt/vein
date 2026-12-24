@@ -105,6 +105,13 @@ everything.
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
 change that. Its own HTTPS is young: on the open internet, put a web server in front.
 
+## What it leaves open in your router
+
+A node has the router send it a port, and takes that back when it stops. Some routers keep such an opening forever, so it is still there
+after a crash, or when a laptop was carried away. It then leads to whoever gets that address next. The node writes such openings down,
+and removes them when it is back at that router: `lab/map.sh`. Until then `vein status` names them. If the machine never comes back, or
+the router lets nobody remove them, only you can, in the settings of the router. `"portMapping": false` in `vein.conf` opens nothing.
+
 ## What nothing here protects against
 
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
@@ -123,6 +130,7 @@ change that. Its own HTTPS is young: on the open internet, put a web server in f
 | signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
 | connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |
+| openings that a router tells of, before one is removed | the LAN | single cases in `node/openings_tests.blood`, and in `lab/map.sh` openings of others, a port that changed hands and another router with the same address |
 | requests to the API | programs here, and those you allow | `node/http_tests.blood`: "no cut or changed byte of a head traps", and single cases in `lab/cli.sh` |
 | requests to the console, and TLS | whoever reaches it | single cases in `tools/console_test.mjs` |
 

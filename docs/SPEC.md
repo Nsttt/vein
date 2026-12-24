@@ -222,6 +222,19 @@ then be direct, if one of them maps ports.
   another router gives nothing. A machine with a public address does not ask.
 - With UPnP it first asks who has the outside port, because some routers would take it from a neighbour, and then tries
   up to three others. URLs in the router's description must be on the router itself.
+- An opening to our address and port that somebody else made is used as it is, and stays when the node goes.
+- Some routers refuse an opening that ends (error 725). For those the node asks without an end, and gives the opening a name of
+  its own as the description, `Vein` and 12 random hex digits. Router (its address and its UDN), outside port, inside address, inside
+  port and name are in `openings.json` before the question goes out, and are crossed out after the router says that the opening is gone.
+  So a crash leaves nothing that is not written down.
+- When the gateway has the address of a router in that file, the node first looks at each opening there that it does not use. It
+  removes one only if the router still has it with the same inside address and port and the same name. A router that keeps no
+  descriptions has to be the one that is written down, by its UDN, and the opening has to lead to the address this machine has now.
+  All else is left alone. UPnP cannot look and remove in one step, so in the moment between the two the port could change hands.
+- What the router no longer has, or has given to somebody else, is forgotten, but only when its UDN is the one written down: the next
+  router with the address 192.168.1.1 says nothing about ours. If a router does not let go, for example because it lets a machine
+  remove only what leads to that machine, the node tries again every 30 minutes, and `problems` says what to remove by hand.
+- `vein take-back` does the same without a node, for 6 seconds at most. Every uninstaller calls it.
 - The worst a lying router can do is to have our peers send probes to an address of its choice, as any peer can.
 - After a router that does none of it, it asks again after 2, 4 and up to 30 minutes, and at once on another network.
 
@@ -683,7 +696,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   ends. A heart listens on every address at once, on the port where the local API already has 127.0.0.1. Linux and macOS give a
   connection to the narrower listener. Windows does not allow this, so there each address gets a listener of its own.
 - `mapper.blood` has the router map our port, one small step on each tick. `pcp.blood` and `upnp.blood` read and write the
-  messages, and `gateway.blood` finds the router.
+  messages, `gateway.blood` finds the router, and `openings.blood` remembers what a router keeps forever.
 - `conf.blood` reads `vein.conf`, and `interfaces.blood` knows which address is on which interface.
 - `state.blood` keeps the state directory: mode 0700, locked by the running node, each file flushed and renamed
   into place. A damaged hosted network stops the start, because nobody else has a copy. A damaged joined one is
