@@ -144,6 +144,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64) 
     if too_old > 0 { list.push("${if too_old == 1 { "One other machine has a Vein" } else { "$too_old other machines have a Vein" }} too old for this one, and cannot be reached until it is updated. vein peers says which.") }
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
+    list.append_cloned(d.unforwarded)
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }

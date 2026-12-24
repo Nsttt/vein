@@ -314,6 +314,14 @@ priv fn interface_of(luid: u64, family: u16) -> Option<WinInterface> needs { Win
     if WinSys.get_interface(mut row) == 0 { .Some(row) } else { .None }
 }
 
+/// Whether Windows passes on what comes in at the interface with address `own`: our adapter, or a bridge that has it.
+priv fn windows_forwards(own: [u8; 16]) -> Option<bool> needs { WinSys } {
+    for a in all_addresses() {
+        if octets(a.at) == own { return if interface_of(a.luid, a.at.family) is .Some(i) { .Some(i.forwarding != 0) } else { .None } }
+    }
+    .None
+}
+
 /// Puts everything in `c` in force. What an earlier call set and this one does not name is removed. The driver cannot
 /// do more than 1500 bytes, so a larger MTU is cut to that.
 pub fn WindowsSetup.configure(mut l: WindowsSetup, c: LinkConfig) needs { Fitting } fails { TapError } {

@@ -1,0 +1,70 @@
+/// Routes that lead through this machine, and whether it passes on what they bring.
+///
+/// Only the member that a route names can know. We read the setting of its system and never change it: a machine that passes packets
+/// on joins two networks, and that is up to its owner. What we cannot read, we say nothing about. An address that belongs to no
+/// member, such as one of a machine behind a bridge, is nobody's here, so nobody complains about it.
+namespace veind
+
+/// Routes that one line names. The rest are only counted.
+priv const NAMED_ROUTES: u64 = 3
+
+/// The IPv4 (or `v6`) routes of network `c` whose gateway is member `me`, and its address there.
+priv fn routes_through(c: vein.NetConfig, me: vein.Public, v6: bool) -> Option<([u8; 16], Vec<vein.Cidr>)> {
+    let own = c.id.v6(me.addr())
+    if !v6 {
+        let .Some(k) = c.members.find_index({ m => m.key == me && m.v4 != 0 }) else { return .None }
+        own = mapped_bits(c.members[k].v4)
+    }
+    // A gateway is of the same kind as the target: see `via_ok` in core/netconf.blood.
+    let targets = [r.target for r in c.routes.filter({ r => r.via == .Some(own) })]
+    if targets.is_empty() { .None } else { .Some((own, move targets)) }
+}
+
+/// One line for the owner of a machine that does not forward. A route may be there for another reason, or a program may do the
+/// work without the system, so it says what to do only if this machine should pass packets on.
+priv fn forwarding_text(id: vein.NetId, targets: Vec<vein.Cidr>, v6: bool, os: std.os.Os) -> str {
+    let named = std.text.join([cidr_text(targets[i]) for i in 0..std.num.min(targets.len(), NAMED_ROUTES)], ", ")
+    if targets.len() > NAMED_ROUTES { named.push(" and ${targets.len() - NAMED_ROUTES} more") }
+    let how: str = match os {
+        .MacOs => if v6 { "sudo sysctl -w net.inet6.ip6.forwarding=1" } else { "sudo sysctl -w net.inet.ip.forwarding=1" }
+        .Windows => "Set-NetIPInterface -AddressFamily ${if v6 { "IPv6" } else { "IPv4" }} -Forwarding Enabled, in PowerShell as administrator"
+        _ => if v6 { "sudo sysctl -w net.ipv6.conf.all.forwarding=1" } else { "sudo sysctl -w net.ipv4.ip_forward=1" }
+    }
+    "Network $id sends $named through this machine, whose system does not forward ${if v6 { "IPv6" } else { "IPv4" }}. If it should, read \"Reach a whole LAN\" in the README, and turn it on: $how"
+}
+
+/// What the files of Linux say: `all` is for the machine, and `one` for the interface alone. Either is enough.
+priv fn linux_forwards(all: str, one: str) -> Option<bool> {
+    let whole = std.num.parse_u64(all.trim()) catch { _ => return .None }
+    .Some(whole != 0 || (std.num.parse_u64(one.trim()) ?? 0) != 0)
+}
+
+/// Whether the system passes on packets that come for `own`, the address of this machine on interface `device`. `.None` when it
+/// does not say.
+priv fn forwards(own: [u8; 16], device: str) -> Option<bool> needs { Native } {
+    let v6 = !is_mapped(own)
+    match std.os.target() {
+        // For IPv6 the setting of one interface means something else, and since Linux 6.17 there is another one that does this.
+        .Linux => if v6 { linux_forwards(table_text("/proc/sys/net/ipv6/conf/all/forwarding"), table_text("/proc/sys/net/ipv6/conf/$device/force_forwarding")) }
+            else { linux_forwards(table_text("/proc/sys/net/ipv4/ip_forward"), table_text("/proc/sys/net/ipv4/conf/$device/forwarding")) }
+        .MacOs => mac_forwards(v6)
+        .Windows => windows_forwards(own)
+        .Wasm => .None
+    }
+}
+
+/// A line for every network that has routes through this machine while its system does not forward.
+pub fn not_forwarding(n: vein.Node, links: Vec<Link>) -> Vec<str> needs { Native } {
+    let list: Vec<str> = []
+    for w in n.network_infos() {
+        let .Some(l) = link_at(links, w.id) else { continue }
+        // Without an interface nothing comes in, and the owner reads about that instead.
+        if links[l].device.is_empty() { continue }
+        let .Some(c) = n.config(w.number) else { continue }
+        for v6 in [false, true] {
+            let .Some((own, targets)) = routes_through(c, n.identity.public, v6) else { continue }
+            if forwards(own, links[l].device) == .Some(false) { list.push(forwarding_text(w.id, targets, v6, std.os.target())) }
+        }
+    }
+    list
+}

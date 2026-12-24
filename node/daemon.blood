@@ -80,6 +80,8 @@ pub struct Desk {
     priv unsaved: Vec<vein.NetId>
     /// Who was let in before they asked, has come, and could not get in all the same.
     priv unwelcome: Vec<(vein.NetId, vein.Addr)>
+    /// Routes that this machine should pass packets on for, and does not.
+    priv unforwarded: Vec<str>
     /// The token of users, and until when we take it for the current one.
     pub user_token: str
     pub user_token_until: u64
@@ -92,7 +94,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], unforwarded: [], user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -442,11 +444,12 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 }
 
 /// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
-/// interface depends on beside its own network: the others, the hearts and the peers.
+/// interface depends on beside its own network: the others, the hearts and the peers. Looks whether this machine forwards, too.
 priv fn mend(mut d: Desk, n: vein.Node, mut ports: Ports, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
     raise_all(mut d, n, mut ports, true)
+    d.unforwarded = not_forwarding(n, d.links)
 }
 
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never

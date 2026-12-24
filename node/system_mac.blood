@@ -158,6 +158,18 @@ priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
     []
 }
 
+/// Whether macOS passes on packets that are for others.
+priv fn mac_forwards(v6: bool) -> Option<bool> needs { MacSys } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let value: [u8; 4] = [0; 4]
+    let len = MacSize { n: 4 }
+    // net.inet6.ip6.forwarding or net.inet.ip.forwarding: CTL_NET, PF_INET6, IPPROTO_IPV6, or CTL_NET, PF_INET, IPPROTO_IP. Then
+    // IPV6CTL_FORWARDING and IPCTL_FORWARDING, which are both 1.
+    let name: [i32; 4] = if v6 { [4, 30, 41, 1] } else { [4, 2, 0, 1] }
+    let got = try MacSys.sysctl(name, 4, mut value, mut len, 0, 0)
+    if got is .Ok(_) && len.n == 4 { .Some(u32_at(value, 0) != 0) } else { .None }
+}
+
 /// How far the next socket address is.
 priv fn stride(b: [u8], at: u64) -> u64 {
     if at >= b.len || b[at] == 0 { return 4 }

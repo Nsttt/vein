@@ -1,0 +1,79 @@
+namespace veind
+
+priv fn lan(target: str, via: [u8; 16]) -> vein.IpRoute fails { BadText } { vein.IpRoute { target: parse_cidr(target)?, via: .Some(via) } }
+
+test "only the member that a route names answers for it, and IPv4 and IPv6 each for themselves" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        let id = vein.NetId.parse(net)?
+        let me = b.n.identity.public
+        let other = identity(2).public
+        assert b.n.hosted[0].admit(other, b.n.identity, NOW.wall) == .Ok
+        b.n.tick(NOW, mut b.out)
+        let .Some(c) = b.n.config(b.n.network_infos()[0].number) else { assert false; return }
+        assert c.members.any({ m => m.key == other && m.v4 != 0 })
+        // Whoever came first has the first address.
+        let four = parse_ip("10.77.0.2")?
+        assert c.members.any({ m => m.key == me && mapped_bits(m.v4) == four })
+        let six = id.v6(me.addr())
+        assert routes_through(c, me, false) is .None && routes_through(c, me, true) is .None
+        // A machine behind a bridge has an address that no member has, and a route without a gateway needs nobody.
+        c.routes = [lan("192.168.7.0/24", parse_ip("10.77.0.9")?)?, lan("fd99::/64", id.v6(identity(3).public.addr()))?, vein.IpRoute { target: parse_cidr("10.5.0.0/16")?, via: .None }]
+        for who in [me, other, identity(3).public] { assert routes_through(c, who, false) is .None }
+        assert routes_through(c, me, true) is .None && routes_through(c, other, true) is .None
+        c.routes = [lan("192.168.7.0/24", four)?, lan("fd99:1::/64", six)?, lan("0.0.0.0/0", four)?, lan("192.168.8.0/24", parse_ip("10.77.0.9")?)?]
+        let .Some(v4) = routes_through(c, me, false) else { assert false; return }
+        let .Some(v6) = routes_through(c, me, true) else { assert false; return }
+        assert v4.0 == four && [cidr_text(r) for r in v4.1] == ["192.168.7.0/24", "0.0.0.0/0"]
+        assert v6.0 == six && [cidr_text(r) for r in v6.1] == ["fd99:1::/64"]
+        assert routes_through(c, other, false) is .None && routes_through(c, other, true) is .None
+    }
+}
+
+test "a file of Linux that cannot be read says nothing" {
+    assert linux_forwards("0\n", "0\n") == .Some(false) && linux_forwards("0\n", "") == .Some(false)
+    assert linux_forwards("1\n", "0\n") == .Some(true) && linux_forwards("0\n", "1\n") == .Some(true)
+    assert linux_forwards("", "") is .None && linux_forwards("", "0\n") is .None && linux_forwards("x", "1") is .None
+}
+
+test "this system says whether it forwards, for IPv4 and for IPv6" {
+    provide { std.sys.Host, std.os.Libc, MacSys, WinSys } {
+        if std.os.target() is .MacOs {
+            for (v6, name) in [(false, "net.inet.ip.forwarding"), (true, "net.inet6.ip6.forwarding")] {
+                let cmd = std.sys.command("/usr/sbin/sysctl")
+                std.sys.arg(mut cmd, "-n")
+                std.sys.arg(mut cmd, name)
+                let out = std.sys.Process.run(cmd)?
+                assert mac_forwards(v6) == .Some(out.stdout.trim() != "0")
+            }
+        }
+    }
+}
+
+test "the line names the network, the routes and the command of the system" {
+    let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+    let ranges: Vec<vein.Cidr> = [parse_cidr(c)? for c in ["192.168.7.0/24", "192.168.8.0/24", "192.168.9.0/24", "10.5.0.0/16", "10.6.0.0/16"]]
+    let all = forwarding_text(id, ranges, false, .Linux)
+    assert all.starts_with("Network $id sends 192.168.7.0/24, 192.168.8.0/24, 192.168.9.0/24 and 2 more through this machine, whose system does not forward IPv4.")
+    assert all.ends_with("sudo sysctl -w net.ipv4.ip_forward=1")
+    let six: Vec<vein.Cidr> = [parse_cidr("::/0")?]
+    assert forwarding_text(id, six, true, .Linux).contains("sends ::/0 through this machine, whose system does not forward IPv6.")
+    assert forwarding_text(id, six, true, .Linux).ends_with("net.ipv6.conf.all.forwarding=1") && forwarding_text(id, six, true, .MacOs).ends_with("net.inet6.ip6.forwarding=1")
+    assert forwarding_text(id, ranges, false, .MacOs).ends_with("net.inet.ip.forwarding=1") && forwarding_text(id, ranges, false, .Windows).contains("Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled")
+    assert forwarding_text(id, six, true, .Windows).contains("-AddressFamily IPv6 -Forwarding Enabled")
+}
+
+test "a machine that does not forward says so in its status" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        b.d.unforwarded = ["one", "two"]
+        let said = view<StatusView>(mut b, "GET /status", "")?.problems
+        assert said.contains("one") && said.contains("two")
+    }
+}
