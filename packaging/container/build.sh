@@ -16,7 +16,7 @@ for arch in $archs; do
   mv "$work/vein" "$work/vein-$arch"; chmod 755 "$work/vein-$arch"
   grep -q VEIN_JOIN "$work/vein-$arch" || { echo "$pack is from before VEIN_JOIN: run packaging/linux/build.sh $arch" >&2; exit 1; }
 done
-install -m 644 "$here/Dockerfile" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
+install -m 644 "$here/Dockerfile" "$root/LICENSE" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
 if [ -n "${PLATFORMS:-}" ]; then
   docker buildx build --platform "$PLATFORMS" -t "$tag" --output "type=oci,dest=${OUT:?name the archive to write in OUT}" "$work"
 else docker build -t "$tag" "$work"; fi

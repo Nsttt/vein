@@ -7,7 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputil
 ARG TARGETARCH
 COPY vein-$TARGETARCH /usr/bin/vein
 COPY entrypoint.sh /usr/bin/vein-entrypoint
-COPY THIRD-PARTY.md /usr/share/doc/vein/THIRD-PARTY.md
+COPY LICENSE THIRD-PARTY.md /usr/share/doc/vein/
+LABEL org.opencontainers.image.licenses=MIT
 # No VOLUME: each container would leave a nameless one behind. Mount /var/lib/vein, or /var/lib/vein-console for the console.
 EXPOSE 9797/udp 9797/tcp 9798/tcp
 # Healthy when each network in VEIN_JOIN is up and a heart answers. `docker inspect` shows what is missing.

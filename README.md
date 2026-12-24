@@ -312,3 +312,8 @@ What ZeroTier has and this does not:
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.
 - The console's own HTTPS is young code that nobody has audited. On the open internet, put a web server in front.
+
+## License
+
+MIT, see [LICENSE](LICENSE). [THIRD-PARTY.md](THIRD-PARTY.md) has what others made and the licenses of that. The Windows package comes with
+a driver of the OpenVPN project under the GPL, unchanged and with its source. Vein is not linked with it.

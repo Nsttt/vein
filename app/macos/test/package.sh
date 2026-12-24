@@ -19,6 +19,7 @@ ok "the app comes before the script that opens it" '[ "$(grep -o "<pkg-ref id=\"
 cp -R "$app/Payload" "$work/Vein.app"
 ok "the signature holds" 'codesign --verify --strict "$work/Vein.app"'
 agent=$node/Payload/Library/LaunchAgents/vein.app.plist info=$work/Vein.app/Contents/Info.plist
+ok "the license is in it" 'grep -q "^MIT License" "$node/Payload/Library/Vein/doc/LICENSE"'
 ok "the lists are well formed" 'plutil -lint -s "$agent" "$info"'
 ok "the agent starts the program of the app" '[ "$(plutil -extract ProgramArguments.0 raw "$agent")" = "/Applications/Vein.app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")" ] && [ -x "$work/Vein.app/Contents/MacOS/Vein" ]'
 ok "the app has no Dock icon, and the version of the node" '[ "$(plutil -extract LSUIElement raw "$info")" = true ] && [ "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$(sed -n "s/.*<pkg-ref id=\"vein.pkg\" version=\"\([^\"]*\)\".*/\1/p" "$work/pkg/Distribution" | head -1)" ]'

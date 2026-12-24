@@ -26,6 +26,9 @@ What changes in Windows
   uninstall.ps1 takes all of this back. C:\ProgramData\Vein with networks and keys, and C:\ProgramData\Vein App with who may
   use the app, go only with -Purge. The address of the page that you gave to the app stays in HKCU\Software\Vein.
 
+The license
+  Vein is free software under the MIT license: see doc\LICENSE.txt. doc\THIRD-PARTY.md has what others made.
+
 The driver
   driver\ holds the TAP driver of the OpenVPN project, tap-windows6 9.27.0, exactly as they released it. It is free
   software under the GNU General Public License, version 2: see COPYING and COPYRIGHT.GPL there, and its source beside

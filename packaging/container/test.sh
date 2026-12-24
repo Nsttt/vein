@@ -47,6 +47,7 @@ in_console() { compose exec -T console "$@"; }
 member() { docker exec $name-member "$@"; }
 
 echo "== the node and its console"
+check "the image has its license, and names it" '[ "$(docker image inspect -f "{{index .Config.Labels \"org.opencontainers.image.licenses\"}}" $name)" = MIT ] && docker run --rm --entrypoint grep $name -q "^MIT License" /usr/share/doc/vein/LICENSE'
 check "starts" 'compose up -d && wait_for 10 "ask GET /console/"'
 secret=$(password compose logs --no-color console)
 check "the log has one password" '[ "$(wc -w <<<"$secret")" -eq 1 ]'

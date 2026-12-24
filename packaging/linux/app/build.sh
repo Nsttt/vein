@@ -11,6 +11,7 @@ trap 'rm -rf "$root"' EXIT
 install -d "$root/DEBIAN" "$root/usr/share/doc/vein-app"
 install -m 755 "$here/packaging/linux/app/postinst" "$root/DEBIAN/"
 install -m 644 "$here/docs/APP.md" "$root/usr/share/doc/vein-app/"
+install -m 644 "$here/LICENSE" "$root/usr/share/doc/vein-app/copyright"
 echo /etc/xdg/autostart/vein.App.desktop >"$root/DEBIAN/conffiles"
 chmod -R u=rwX,go=rX "$root"
 # GTK 4.8 is what Debian 12 has, and librsvg2-common lets panels that use GTK 3 draw the icon.

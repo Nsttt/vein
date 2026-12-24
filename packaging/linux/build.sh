@@ -54,6 +54,8 @@ for arch in "$@"; do
   install -m 755 "$work/vein-$arch" "$root/usr/bin/vein"
   install -m 644 "$work/vein.service" "$root/usr/lib/systemd/system/"
   install -m 644 README.md THIRD-PARTY.md docs/SPEC.md docs/APP.md docs/CONSOLE.md docs/API.md "$root/usr/share/doc/vein/"
+  # Where Debian looks for the license.
+  install -m 644 LICENSE "$root/usr/share/doc/vein/copyright"
   install -m 755 packaging/linux/deb/{postinst,prerm,postrm} "$root/DEBIAN/"
   chmod -R u=rwX,go=rX "$root"
   cat >"$root/DEBIAN/control" <<END
@@ -78,7 +80,7 @@ END
   mkdir -p "$work/$name"
   install -m 755 "$work/vein-$arch" "$work/$name/vein"
   install -m 755 packaging/linux/install.sh "$work/$name/"
-  install -m 644 README.md THIRD-PARTY.md docs/APP.md docs/CONSOLE.md docs/API.md "$work/$name/"
+  install -m 644 README.md LICENSE THIRD-PARTY.md docs/APP.md docs/CONSOLE.md docs/API.md "$work/$name/"
   cp -R app/linux "$work/$name/app"
   # Not the tests, nor what the tar of a Mac puts beside a file.
   rm -f "$work/$name"/app/test*

@@ -27,7 +27,7 @@ else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
 cp "$here/uninstall.sh" "$place/vein-uninstall"
 chmod 755 "$place" "$place/"*
 mkdir "$place/doc"
-install -m 644 "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$repo/docs/APP.md" "$place/doc/"
+install -m 644 "$repo/LICENSE" "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$repo/docs/APP.md" "$place/doc/"
 mkdir "$work/root/Library/LaunchAgents"
 install -m 644 "$here/vein.app.plist" "$work/root/Library/LaunchAgents/"
 chmod 755 "$work/root" "$work/root/Library" "$work/root/Library/LaunchAgents"

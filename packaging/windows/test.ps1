@@ -44,6 +44,7 @@ Check 'the program of the app is there, and in the Start menu' {
     Need (Test-Path "$env:ProgramFiles\Vein\vein-app.exe") 'no vein-app.exe'
     Need (Test-Path "$([Environment]::GetFolderPath('CommonPrograms'))\Vein.lnk") 'nothing in the Start menu'
 }
+Check 'the license is there' { Need ((Get-Content "$env:ProgramFiles\Vein\doc\LICENSE.txt" -TotalCount 1) -eq 'MIT License') 'another license' }
 Check 'a network gets an adapter with its address' {
     $script:net = (Vein net new home 10.9.0.0/24 open).Trim()
     Vein join $script:net

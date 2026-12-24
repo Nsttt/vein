@@ -1,5 +1,7 @@
 # Software from others
 
+Vein itself is under the MIT license, see [LICENSE](LICENSE). The parts below are not ours and keep their own.
+
 ## Blood's package tls 0.1.0
 
 - What: TLS for the console, when it does HTTPS of its own. It is part of the program on every system.
