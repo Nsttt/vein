@@ -726,7 +726,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await signIn(v, "admin");
     await v.click("office");
     await v.sees("Does not forward");
-    assert.deepEqual([await said("192.168.7."), await said("192.168.8."), await said("192.168.9."), await said("172.20.")], ["Forwards", "Does not forward", "Not known whether it forwards", ""]);
+    assert.deepEqual([await said("192.168.7."), await said("192.168.8."), await said("192.168.9."), await said("172.20.")], ["Forwards", "Does not forward", "Forwarding not known", ""]);
     await v.sees("drops all that comes for these addresses");
     await look(v, "console-routes");
     // Only the one that does not do its job is red.
@@ -747,7 +747,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await signIn(w, "viewer");
     await w.click("office");
     await w.sees("192.168.7.0/24");
-    await w.lacks("whether it forwards");
+    await w.lacks("Forwarding not known");
     await o.close();
   });
 

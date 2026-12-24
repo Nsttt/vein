@@ -1012,7 +1012,7 @@ function routesPart(n, list) {
   const change = f => ask("GET", path).then(now => ask("POST", path, { routes: f(now.routes) }));
   // What the gateways say of themselves. Older nodes do not know.
   const tells = "gateways" in n, forwards = new Map((n.gateways || []).map(g => [g.via, g.forwards])), all = problem ? [] : [...forwards.values()];
-  const does = via => ({ true: live("good", "Forwards"), false: live("bad", "Does not forward") })[forwards.get(via)] || live("off", "Not known whether it forwards");
+  const does = via => ({ true: live("good", "Forwards"), false: live("bad", "Does not forward") })[forwards.get(via)] || live("off", "Forwarding not known");
   return h("section", { key: "routes", class: "rail" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
       h("p", { class: "soft" }, "A route tells members which one of them leads to other addresses, such as the LAN of an office. Each member decides what it takes: public ranges and 0.0.0.0/0 only where its user allows them.")),
     n.routes.length > 0 && table("Routes", ["To", "Through", ...mayChange() ? [""] : []], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? h("div", { class: "stack" }, h("span", {}, code(r.via), memberAt(list, r.via)), tells && does(r.via)) : "The network itself"),
