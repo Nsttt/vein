@@ -443,6 +443,42 @@ test "no tunnel runs through itself, whenever its range comes into use or goes o
     }
 }
 
+/// Moves the network of `l` to `base`/24, as its controller does it.
+fn renumber(mut l: Lab, base: u32) {
+    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
+        let p = n.hosted[0].plan_move(base, 24)
+        assert p.snags.is_empty() && (try n.hosted[0].set_subnet(move p, n.identity, now.wall)).is_ok()
+        n.announce(0, now, mut out)
+    }
+}
+
+fn v4_net_at(l: Lab, m: u64) -> u32 { if l.w.hosts[l.members[m].to_u64()].node.config(0) is .Some(c) { c.v4_net } else { 0 } }
+
+test "a network that moves to the range of a LAN, or away from it, keeps the paths on that LAN" {
+    let there = vein.Cidr { ip: vein.Endpoint.v4(10, 77, 0, 0, 0).ip, prefix: 120 }
+    let nowhere: Vec<vein.Cidr> = []
+    for comes in [true, false] {
+        let (from, to): (u32, u32) = if comes { (0x0a4d_0000, HOME_NET) } else { (HOME_NET, 0x0a4d_0000) }
+        let l = homes(65, from, [.Symmetric], [(0, 2), (0, 3)])
+        for m in l.members.clone() { l.w.use_ranges(m, if comes { [there] } else { nowhere.clone() }) }
+        l.w.run(5 * vein.SECOND)
+        chatter(mut l, 0, 1, 20, 1)
+        assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
+        l.w.events.clear()
+        renumber(mut l, to)
+        chatter(mut l, 0, 1, 20, 2)
+        assert v4_net_at(l, 0) == to && v4_net_at(l, 1) == to
+        // Until the old address is gone both may be there. The range of the LAN itself is never used.
+        for m in l.members.clone() { l.w.use_ranges(m, [there]) }
+        chatter(mut l, 0, 1, 20, 3)
+        for m in l.members.clone() { l.w.use_ranges(m, if comes { nowhere.clone() } else { [there] }) }
+        chatter(mut l, 0, 1, 20, 4)
+        assert on_lan(l, 0, 1) && on_lan(l, 1, 0) && l.w.looped == 0
+        assert !l.w.events.any({ e => e.2 is .PathRelayed(_) })
+        for m in 0..2u64 { for k in 1..=4u8 { assert got(l, m, k) == 20 } }
+    }
+}
+
 // ---- The simulated internet itself: a wrong gateway would make every test above mean less ----
 
 /// Whether a gateway of `kind` lets in a packet from `from`, after its host spoke to 192.0.2.1:1.

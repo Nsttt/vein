@@ -197,22 +197,26 @@ priv fn next_v4(h: Hosted) -> u32 fails { HostError } {
 /// Notes that something changed. It follows the clock like a revision, so it does not fall when an old file is put back.
 pub fn Hosted.touch(mut h: Hosted, wall: u64) { h.changes = std.num.max(h.changes + 1, wall / MILLI) }
 
+/// The config that says how the network is now.
+fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
+    let members: Vec<Member> = []
+    for a in h.applicants {
+        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
+    }
+    NetConfig {
+        id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
+        v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
+    }
+}
+
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
     // ignore a revision below the one they have.
     let next = std.num.max(h.revision + 1, wall / MILLI)
-    let members: Vec<Member> = []
-    for a in h.applicants {
-        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
-    }
-    let c = NetConfig {
-        id: h.id, revision: next, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
-        v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
-    }
-    let signed = c.sign(by)
+    let signed = h.draft(next, wall).sign(by)
     if signed.is_empty() { fail .BadSettings }
     // A member may be halfway through fetching the revision this one replaces.
     if h.revision > 0 && h.asked != 0 {

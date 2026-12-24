@@ -1,0 +1,207 @@
+/// Moving a network to another IPv4 range.
+///
+/// [[Hosted.plan_move]] works out what becomes of every address before anything changes, and [[Hosted.set_subnet]] makes
+/// that and nothing else true, in one revision. What names an address that nobody here has is not ours to move: a device
+/// behind a bridge, or the LAN behind a member. Such a thing is a [[Snag]], and with one of those nothing changes.
+namespace vein
+
+/// Why a network cannot move yet. A number is the place of a route or a rule in its list, from 0.
+@derive(Copy, Eq)
+pub enum Snag {
+    /// The network has this range already.
+    Same
+    /// The range has `room` addresses for machines, and `held` are given out.
+    Small { room: u64, held: u64 }
+    /// The last part of this address does not fit into the range.
+    NoFit { who: Addr, v4: u32 }
+    /// Two would get this address.
+    Twice { a: Addr, b: Addr, v4: u32 }
+    /// The target is the new range.
+    RouteOwn { at: u64 }
+    /// The target is a part of the old range.
+    RoutePart { at: u64 }
+    /// Nobody on the list has the address the route goes through.
+    RouteVia { at: u64 }
+    /// The route would take the new address of `who` away.
+    RouteTakes { at: u64, who: Addr, v4: u32 }
+    /// Nobody on the list has the address of this name server.
+    ServerNobody { ip: [u8; 16] }
+    /// This name server is somewhere else, and the new range has its address.
+    ServerInside { ip: [u8; 16] }
+    /// The rule names a part of the old range.
+    RulePart { at: u64, range: Cidr }
+    /// The rule names a range with the old one in it, and without the new one.
+    RuleLoses { at: u64, range: Cidr }
+    /// The rule names a range that has nothing to do with the network now, and would then.
+    RuleGains { at: u64, range: Cidr }
+    /// The network would break a limit.
+    Limit
+}
+
+/// Someone with an address, before and after. `new` is 0 when there is none for them.
+@derive(Copy, Eq)
+pub struct Renumbered {
+    pub who: Addr
+    pub old: u32
+    pub new: u32
+}
+
+/// What a move would do.
+pub struct SubnetMove {
+    /// Everybody with an address: the applicants in their order, then those who are expected.
+    pub machines: Vec<Renumbered>
+    /// What is in the way.
+    pub snags: Vec<Snag>
+    /// The network after it. Routes, name servers and rules keep their places. Only good without snags.
+    pub after: Hosted
+}
+
+/// What becomes of a range that a route, a name server or a rule names.
+@derive(Copy, Eq)
+priv enum Fate {
+    Stays
+    Moves(Cidr)
+    /// It is in the old range, and nobody has it.
+    Part
+    /// It has the old range in it, and not the new one.
+    Loses
+    /// It is outside the old range, and not outside the new one.
+    Gains
+}
+
+priv struct Moving {
+    from: Cidr
+    to: Cidr
+    machines: Vec<Renumbered>
+    /// Somebody gets another address. If nobody does, what is in both ranges means the same as before.
+    renumbers: bool
+}
+
+/// The address in `net`/`prefix` for who has `ip` in `h`. One that is good there stays, and otherwise the last part does.
+priv fn moved_v4(h: Hosted, net: u32, prefix: u8, ip: u32) -> Option<u32> {
+    if usable_v4(net, prefix, ip) { return .Some(ip) }
+    let last = ip & host_bits(h.v4_prefix)
+    if last & mask_of(prefix) != 0 || !usable_v4(net, prefix, net | last) { return .None }
+    .Some(net | last)
+}
+
+/// Who has `ip` now.
+priv fn Moving.holder(m: Moving, ip: [u8; 16]) -> Option<Renumbered> {
+    if !is_mapped(ip) { return .None }
+    let v4 = std.bytes.load_u32_be(ip, 12)
+    m.machines.get_cloned(m.machines.find_index({ x => x.old == v4 })?)
+}
+
+priv fn Moving.fate(m: Moving, c: Cidr) -> Fate {
+    if m.from.covers(c) && c.covers(m.from) { return .Moves(m.to) }
+    if c.covers(m.from) { return if c.covers(m.to) { .Stays } else { .Loses } }
+    let meets = c.covers(m.to) || m.to.covers(c)
+    if !m.from.covers(c) { return if meets { .Gains } else { .Stays } }
+    if c.prefix == 128 && m.holder(c.ip) is .Some(x) {
+        // One without a new address has a snag of its own.
+        return if x.new == x.old || x.new == 0 { .Stays } else { .Moves(Cidr { ip: mapped_v4(x.new), prefix: 128 }) }
+    }
+    if !m.renumbers && meets { .Stays } else { .Part }
+}
+
+/// Works out what moving to `net`/`prefix` would do. Changes nothing.
+pub fn Hosted.plan_move(h: Hosted, net: u32, prefix: u8) -> SubnetMove {
+    let net = net & mask_of(prefix)
+    let p = SubnetMove { machines: [], snags: [], after: h.clone() }
+    p.after.v4_net = net
+    p.after.v4_prefix = prefix
+    if net == h.v4_net && prefix == h.v4_prefix { p.snags.push(.Same); return p }
+    if prefix < 8 || prefix > 30 { p.snags.push(.Limit); return p }
+    for a in h.applicants { if a.v4 != 0 { p.machines.push(Renumbered { who: a.addr, old: a.v4, new: moved_v4(h, net, prefix, a.v4) ?? 0 }) } }
+    for e in h.expected { if e.v4 != 0 { p.machines.push(Renumbered { who: e.addr, old: e.v4, new: moved_v4(h, net, prefix, e.v4) ?? 0 }) } }
+    note_addresses(mut p)
+    let m = Moving { from: v4_subnet(h.v4_net, h.v4_prefix), to: v4_subnet(net, prefix), machines: p.machines.clone(), renumbers: p.machines.any({ x => x.new != x.old }) }
+    move_routes(mut p, m)
+    if p.after.dns is .Some(d) {
+        let servers: Vec<[u8; 16]> = []
+        for ip in d.servers {
+            match m.fate(Cidr { ip, prefix: 128 }) {
+                .Moves(c) => servers.push(c.ip)
+                .Part => { servers.push(ip); p.snags.push(.ServerNobody { ip }) }
+                .Gains => { servers.push(ip); p.snags.push(.ServerInside { ip }) }
+                .Stays | .Loses => servers.push(ip)
+            }
+        }
+        p.after.dns = .Some(Dns { domain: d.domain.clone(), servers })
+    }
+    for i in 0..p.after.rules.len() {
+        p.after.rules[i].from = moved_range(mut p.snags, m, i, p.after.rules[i].from)
+        p.after.rules[i].to = moved_range(mut p.snags, m, i, p.after.rules[i].to)
+    }
+    // Whatever else a config refuses, so that a plan without a snag can be signed.
+    if p.snags.is_empty() && (try p.after.draft(h.revision + 1, 0).check()) is .Err(_) { p.snags.push(.Limit) }
+    p
+}
+
+/// Gives everybody their new address, and notes who gets none.
+priv fn note_addresses(mut p: SubnetMove) {
+    let room = (host_bits(p.after.v4_prefix) - 1).to_u64()
+    let held = p.machines.len()
+    if held > room { p.snags.push(.Small { room, held }) }
+    for x in p.machines {
+        // One reason is enough.
+        if x.new == 0 && held <= room { p.snags.push(.NoFit { who: x.who, v4: x.old }) }
+    }
+    let next: u64 = 0
+    for i in 0..p.after.applicants.len() { if p.after.applicants[i].v4 != 0 { p.after.applicants[i].v4 = p.machines[next].new; next += 1 } }
+    for i in 0..p.after.expected.len() { if p.after.expected[i].v4 != 0 { p.after.expected[i].v4 = p.machines[next].new; next += 1 } }
+    // Of two ranges with addresses in common, one keeps an address and another moves to it.
+    let order: Vec<(u32, u64)> = []
+    for i in 0..p.machines.len() { if p.machines[i].new != 0 { order.push((p.machines[i].new, i)) } }
+    order.sort()
+    for i in 1..order.len() {
+        if order[i - 1].0 == order[i].0 { p.snags.push(.Twice { a: p.machines[order[i - 1].1].who, b: p.machines[order[i].1].who, v4: order[i].0 }) }
+    }
+}
+
+priv fn move_routes(mut p: SubnetMove, m: Moving) {
+    for at in 0..p.after.routes.len() {
+        let r = p.after.routes[at]
+        if !is_mapped(r.target.ip) { continue }
+        match m.fate(r.target) {
+            .Moves(c) => r.target = c
+            .Part => p.snags.push(.RoutePart { at })
+            // A route leads to a place, which is where it was. The narrower of a route and the subnet wins.
+            .Stays | .Loses | .Gains => {}
+        }
+        if r.target == m.to { p.snags.push(.RouteOwn { at }); continue }
+        if r.via is .Some(ip) {
+            if m.holder(ip) is .Some(x) {
+                if x.new != 0 { r.via = .Some(mapped_v4(x.new)) }
+            } else if m.renumbers || !usable_v4(p.after.v4_net, p.after.v4_prefix, std.bytes.load_u32_be(ip, 12)) { p.snags.push(.RouteVia { at }) }
+        }
+        p.after.routes[at] = r
+        for x in m.machines {
+            let ip = mapped_v4(x.new)
+            // One that is out may have such an address already.
+            if x.new == 0 || !diverts(m.to, r, ip) || diverts(m.from, r, ip) { continue }
+            p.snags.push(.RouteTakes { at, who: x.who, v4: x.new })
+            break
+        }
+    }
+}
+
+priv fn moved_range(mut snags: Vec<Snag>, m: Moving, at: u64, range: Option<Cidr>) -> Option<Cidr> {
+    let .Some(c) = range else { return .None }
+    match m.fate(c) {
+        .Moves(to) => return .Some(to)
+        .Part => snags.push(.RulePart { at, range: c })
+        .Loses => snags.push(.RuleLoses { at, range: c })
+        .Gains => snags.push(.RuleGains { at, range: c })
+        .Stays => {}
+    }
+    range
+}
+
+/// Makes a move that [[Hosted.plan_move]] has just worked out, as one new revision. Refuses one with a snag.
+pub fn Hosted.set_subnet(mut h: Hosted, move p: SubnetMove, by: Identity, wall: u64) fails { HostError } {
+    if !p.snags.is_empty() { fail .BadSettings }
+    let SubnetMove { after, .. } = move p
+    let old = std.mem.replace(mut h, move after)
+    h.publish(by, wall) catch { e => { h = move old; fail e } }
+}
