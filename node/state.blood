@@ -10,6 +10,7 @@
 ///     DIR/usertoken.secret  the same, for joining and leaving networks: app_users.blood says who gets it
 ///     DIR/port              the port of the running node, locked while it listens
 ///     DIR/lock              locked while a node runs
+///     DIR/invites.json      the invites of VEIN_JOIN that were used: see asked.blood
 ///
 /// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
 ///

@@ -17,6 +17,8 @@ OTHERS=$LAST_PID
 background ping bob ping -D -i0.05 10.77.0.1
 sleep 1
 
+waits() { grep -cF "network $NET: waiting for approval. Whoever runs it has to let $ALICE in" "$STATE/alice.log"; }
+WAITS=$(waits)
 START=$(seconds)
 check "the controller removes alice" vein_in ctl net deny "$NET" "$ALICE"
 check "her interface goes away" wait_for 3 fails has_interface alice
@@ -29,6 +31,7 @@ listed() { local want=$1; shift; vein_in "$@" >"$STATE/list" || return 1; grep "
 check "bob still answers" listed ADDRESS bob peers
 refute "bob no longer lists her as a peer" listed "$ALICE" bob peers
 check "she is told why" listed 'waiting for authorization' alice networks
+check "and her log says it once more, with the address to let in" [ "$(waits)" = $((WAITS + 1)) ]
 crash alice; node alice --heart "$HEART"
 wait_for 5 vein_in alice status
 sleep 3

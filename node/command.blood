@@ -47,6 +47,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "arteries" => (1, 1, true, "arteries")
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
+        "health" => (1, 1, false, "health")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
@@ -244,6 +245,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", "")?)?
                 "joined $id on ${v.port_device_name}\n"
             }
+            "health" => run_health(dir)?
             "leave" => {
                 let id = parse_network(words[1])?
                 let _ = fetch(dir, "DELETE", "/network/$id", "")?

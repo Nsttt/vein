@@ -1,0 +1,88 @@
+namespace veind
+
+priv fn asked_net(k: u64) -> str { "0123456789abcdefgh${k}0" }
+
+priv fn asked_invite(k: u64, place: str) -> str { "vein1/${asked_net(k)}/${identity(3).public.addr()}/${identity(3).public.text()}@$place/" }
+
+priv fn start_with(mut b: Bench, text: str) needs { std.sys.Host, std.os.Libc } fails { StateError } { use_asked(text, mut b.d, mut b.n, NOW, mut b.out)? }
+
+priv fn on_networks(b: Bench) -> Vec<str> { [l.net.text() for l in b.d.links] }
+
+test "VEIN_JOIN takes several invites, however they are written down" {
+    let (one, two) = (asked_invite(1, "203.0.113.7:9797"), asked_invite(2, "203.0.113.7:9797"))
+    for text in ["$one $two", "$one,$two", "\"$one\"\n'$two'\r\n", "  $one ,\n\t$two, ", "\"$one $two\"", "$one $two $one"] {
+        let (invites, problems) = read_invites(text)
+        assert problems.is_empty() && [i.text() for i in invites] == [one.clone(), two.clone()]
+    }
+    for text in ["", "  \n", ",", "\"\""] {
+        let (invites, problems) = read_invites(text)
+        assert invites.is_empty() && problems.is_empty()
+    }
+}
+
+test "a mistake in VEIN_JOIN says which invite it is, and does not repeat it" {
+    let good = asked_invite(1, "203.0.113.7:9797")
+    let (invites, problems) = read_invites("$good hunter2")
+    assert invites.len() == 1 && problems.len() == 1 && problems[0].starts_with("VEIN_JOIN, invite 2 of 2: this is not an invite") && !problems[0].contains("hunter2")
+    let (invites, problems) = read_invites(good[0..good.len() - 1].clone())
+    assert invites.is_empty() && problems.len() == 1 && problems[0].starts_with("VEIN_JOIN: a part of this invite is missing")
+}
+
+test "each invite is used once, also after a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let (one, two) = (asked_invite(1, "203.0.113.7:9797"), asked_invite(2, "203.0.113.7:9797"))
+        let b = bench(t.path())
+        start_with(mut b, one)?
+        assert on_networks(b) == [asked_net(1)] && b.d.grafts.len() == 1 && b.d.asked_problems.is_empty()
+        // The same again: nothing to do.
+        start_with(mut b, one)?
+        assert on_networks(b) == [asked_net(1)]
+        // Somebody leaves it by hand.
+        assert status(mut b, "DELETE /network/${asked_net(1)}", "") == 200
+        start_with(mut b, one)?
+        assert on_networks(b).is_empty()
+        let again = bench(t.path())
+        start_with(mut again, one)?
+        assert on_networks(again).is_empty()
+        // Another value joins what is new, and one more invite to the same network is a new one.
+        start_with(mut again, "$one $two")?
+        assert on_networks(again) == [asked_net(2)]
+        start_with(mut again, asked_invite(1, "203.0.113.8:9797"))?
+        assert on_networks(again) == [asked_net(2), asked_net(1)] && again.d.grafts.len() == 1 && again.d.grafts[0].seed.ends_with("@203.0.113.8:9797")
+    }
+}
+
+test "a broken invite does not keep the others away, and stays in sight" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        start_with(mut b, "vein1/nonsense ${asked_invite(1, "203.0.113.7:9797")}")?
+        assert on_networks(b) == [asked_net(1)] && b.d.asked_problems.len() == 1 && b.d.asked_problems[0].starts_with("VEIN_JOIN, invite 1 of 2: ")
+        // A list that cannot be read could bring back a network that somebody left.
+        std.sys.Fs.write(std.path.join(t.path(), "invites.json"), b"{".to_vec())?
+        assert (try start_with(mut b, asked_invite(1, "203.0.113.7:9797"))) is .Err(e) && e.message.contains("invites.json")
+        start_with(mut b, "")?
+    }
+}
+
+test "health wants every network that VEIN_JOIN names, and a heart" {
+    let (one, two) = (asked_invite(1, "203.0.113.7:9797"), asked_invite(2, "203.0.113.7:9797"))
+    let up = NetworkView { id: asked_net(1), ..a_network("OK", "home", "") }
+    let s = a_status(true, 1)
+    assert health_problems(one, s, [up.clone()]).is_empty() && health_problems("", s, []).is_empty()
+    // Networks that somebody joined by hand are not named.
+    assert health_problems("", s, [a_network("ACCESS_DENIED", "", "")]).is_empty()
+    assert health_problems("$one $two", s, [up.clone()]) == ["this machine is not on network ${asked_net(2)}, which VEIN_JOIN names"]
+    for c in [("AUTHORIZATION_PENDING", "let 0123456789abcdef in"), ("ACCESS_DENIED", "refused"), ("REQUESTING_CONFIGURATION", "looking for its controller"), ("PORT_STARTING", "coming up"), ("PORT_ERROR", "no interface: it was deleted")] {
+        let list = health_problems(one, s, [NetworkView { id: asked_net(1), ..a_network(c.0, "", "it was deleted") }])
+        assert list.len() == 1 && list[0].starts_with("network ${asked_net(1)}: ") && list[0].contains(c.1)
+    }
+    assert health_problems("nonsense", s, []).len() == 1
+    // A saved network looks like one that is up.
+    assert health_problems(one, a_status(false, 1), [up.clone()]) == ["no heart answers"] && health_problems("", a_status(false, 1), []) == ["no heart answers"]
+    // Nobody has given this one a heart, and it is not to be on any network.
+    assert health_problems("", a_status(false, 0), []).is_empty() && health_problems(one, a_status(false, 0), [up.clone()]) == ["no heart answers"]
+}

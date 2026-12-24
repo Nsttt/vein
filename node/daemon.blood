@@ -13,6 +13,8 @@ pub struct Options {
     pub conf: Conf
     /// On Windows, an event that asks the node to stop, or 0. A service gets no signals there.
     pub stop: u64 = 0
+    /// Invites to use once: see asked.blood.
+    pub asked: str = ""
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -36,6 +38,8 @@ priv const LEAVE_TIME: u64 = 2 * vein.SECOND
 priv const MEND_EVERY: u64 = 5 * vein.SECOND
 /// Log lines per second about peers. Strangers can cause those, and must not fill the disk.
 priv const LOG_LINES: u64 = 20
+/// How long no heart may answer before the log says so. It takes a few seconds at the start, and longer where UDP is blocked.
+priv const HEART_PATIENCE: u64 = 15 * vein.SECOND
 
 priv linear struct Port {
     net: u32
@@ -90,6 +94,12 @@ pub struct Desk {
     priv held: Vec<vein.Cidr>
     /// Look at the machine's own network again at the next tick.
     priv look: bool
+    /// What is wrong with the invites that this node was started with.
+    pub asked_problems: Vec<str>
+    /// Since when no heart answers, or 0, whether the log says so, and when to look again.
+    priv lost_since: u64
+    priv lost_told: bool
+    priv next_look: u64
     /// The token of users, and until when we take it for the current one.
     pub user_token: str
     pub user_token_until: u64
@@ -102,7 +112,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -186,9 +196,6 @@ priv fn serve(o: Options) needs { Native }
     let out = vein.Outbox.new()
     let grafts = load_vessels(o.dir, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
-    if o.hearts.is_empty() && !n.is_heart() && n.vessel_infos().is_empty() {
-        log("no heart is configured: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
-    }
 
     let Doors { udp, api } = open_doors(o.port)?
     defer Udp.close(move udp)
@@ -231,6 +238,10 @@ priv fn serve(o: Options) needs { Native }
     tell_app_port(o.dir, udp.local_port())
     defer withdraw_app_port(o.dir)
     log("address ${n.address()}, port ${udp.local_port()}${if n.is_heart() { ", serving as a heart" } else { "" }}")
+    use_asked(o.asked, mut d, mut n, read_clock(), mut out)?
+    if o.hearts.is_empty() && !n.is_heart() && n.vessel_infos().is_empty() {
+        log("no heart is configured: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
+    }
     if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
     let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?
     defer std.sys.Waker.release(move bell)
@@ -304,6 +315,8 @@ priv fn attend(
             d.problems = []
             for p in [o.conf.problem.clone(), streams.problem(), gate.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
             d.problems.append_move(mapper.problems())
+            for p in d.asked_problems { d.problems.push(p.clone()) }
+            tell_state(mut d, n, now)
             act(mut d, mut n, mut udp, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()
@@ -411,9 +424,9 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .NetworkDown(id) => {
-                log("network $id is down")
                 lower(id, mut ports, mut poll)
-                if link_at(d.links, id) is .Some(l) { d.links[l].device = "" }
+                // Why it is down follows in a moment: see tell_state.
+                if link_at(d.links, id) is .Some(l) { d.links[l].device = "" } else { log("network $id was left") }
                 // A network we left has no file any more. One that dropped us keeps an empty one.
                 store_joined(d, n, id)
             }
@@ -445,6 +458,34 @@ priv fn note_ranges(mut d: Desk, mut n: vein.Node, mut ports: Ports, mut out: ve
         d.look = true
     }
     n.set_inside(ranges_held(ports.fits), read_clock(), mut out)
+}
+
+/// Logs how far each network is with its controller, and whether a heart answers, one line whenever that changes.
+/// [[log_up]] says that a network is up, since only that has its interface.
+priv fn tell_state(mut d: Desk, n: vein.Node, now: vein.Now) needs { std.sys.Stdio, std.sys.Clock } {
+    for w in n.network_infos() {
+        let .Some(l) = link_at(d.links, w.id) else { continue }
+        let before = d.links[l].told
+        if before == .Some(w.state) { continue }
+        // A controller could change its mind all day. What is held back now comes in the next second.
+        if !(w.state is .Ok) {
+            if !may_log(mut d, now.mono) { return }
+            // A node starts with this state, and comes back to it only when the controller says so.
+            let gone = w.state is .Unknown && before is .Some(_)
+            log(if gone { "network ${w.id}: gone. Its controller does not know it any more" } else { network_news(w.id.text(), state_word(w.state), "", n.address().text()) })
+        }
+        d.links[l].told = .Some(w.state)
+    }
+    if now.mono < d.next_look { return }
+    d.next_look = now.mono + vein.SECOND
+    if n.is_heart() || !knows_hearts(n, d) || n.peer_infos(now).any({ p => p.answers }) {
+        if d.lost_told { log("a heart answers") }
+        d.lost_told = false
+        d.lost_since = 0
+    } else if d.lost_since == 0 { d.lost_since = now.mono } else if !d.lost_told && now.mono - d.lost_since >= HEART_PATIENCE {
+        log("no heart answers: still trying. Check that this machine is on the internet and that a firewall lets it out")
+        d.lost_told = true
+    }
 }
 
 /// Remembers that `who` cannot get into network `id`, and says so once. It asks every few seconds.

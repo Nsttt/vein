@@ -13,7 +13,8 @@ Run a node
   vein service install             run it from now on, also after a restart
   vein service start|stop|status|uninstall
   vein up [--heart KEY@HOST:PORT]... [--port N] [--serve-heart] [--advertise IP:PORT]
-                                   run it here, until Ctrl-C
+                                   run it here, until Ctrl-C. It joins the networks of the invites in $$VEIN_JOIN, and uses
+                                   each invite once
   vein take-back                   once no node runs here: removes what it opened in a router that keeps openings forever. An
                                    uninstall does this too
   vein id                          address, and the KEY others use to name this node as a heart
@@ -31,6 +32,8 @@ Use the running node
                                      allowDefault  take over the default route
                                      allowDNS      answer for the network's domain
   vein get NETWORK SETTING
+  vein health                      for scripts and Docker: fails and says why, unless a heart answers and the network of
+                                   each invite in $$VEIN_JOIN is up
   vein watch                       for programs: a line of JSON with how it is now, and one whenever that changes
 
 The app in the tray, and these commands without administrator rights
@@ -215,7 +218,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let from_file: Option<u64> = if conf.port is .Some(p) { .Some(p.to_u64()) } else { .None }
             if advertise.is_empty() { advertise = conf.advertise.clone() }
             let number = port ?? (from_file ?? DEFAULT_PORT)
-            let o = Options { dir, port: number.to_u16(), hearts: move hearts, is_heart, advertise: move advertise, conf: move conf }
+            let o = Options { dir, port: number.to_u16(), hearts: move hearts, is_heart, advertise: move advertise, conf: move conf, asked: std.sys.Env.var(ASKED) ?? "" }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
         let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "artery" {

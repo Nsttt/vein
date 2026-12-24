@@ -519,8 +519,11 @@ expect "and says it has none" 0 "hearts 0 of 1" late status
 vein_in late join "$NET2" >/dev/null
 check "it says the name does not resolve" wait_for 5 grep -q 'cannot find heart heart.lab yet' "$STATE/late.log"
 expect "networks says what it waits for" 0 "looking for the controller" late networks
+check "so does the log, once" same "$(grep -c "network $NET2: looking for its controller" "$STATE/late.log")" 1
+expect "and health, which fails" 1 "no heart answers" late health
 echo '198.51.100.1 heart.lab' >>"/etc/netns/$(ns late)/hosts"
 check "the name resolves later and the network comes up" wait_for 20 has_ip late vein0
+expect "health is content then" 0 "ok" late health
 sed -i '/heart.lab/d' "/etc/netns/$(ns late)/hosts"; stop late; node late --heart "${HEART%@*}@heart.lab:9797"
 looking() { CHILD=$(pgrep -P "$PID_late"); }
 check "a lookup runs in a second copy" wait_for 3 looking

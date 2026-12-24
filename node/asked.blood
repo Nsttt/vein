@@ -1,0 +1,119 @@
+/// VEIN_JOIN: invites in the environment of `vein up`, for a machine where nobody types commands, such as a container.
+///
+/// Each invite is used once. DIR/invites.json remembers which ones were, so a network that somebody left by hand stays left after a
+/// restart. Another value joins the new networks and leaves none of the old ones.
+namespace veind
+
+/// The name of the setting.
+pub const ASKED: str = "VEIN_JOIN"
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct UsedFile {
+    used: Vec<str>
+}
+
+/// The invites in `text`, each once, and what is wrong with the others. White space, commas and quotes may stand between them.
+pub fn read_invites(text: str) -> (Vec<Invite>, Vec<str>) {
+    let plain = text.clone()
+    for c in [",", "\n", "\r", "\t", "\"", "'"] { plain = plain.replace(c, " ") }
+    let words: Vec<str> = []
+    for w in plain.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let invites: Vec<Invite> = []
+    let problems: Vec<str> = []
+    for k in 0..words.len() {
+        try {
+            let i = read_invite(words[k])?
+            if !invites.any({ x => x.text() == i.text() }) { invites.push(move i) }
+        } catch {
+            // Not the text itself: somebody may have put a password there.
+            BadText { message } => problems.push("$ASKED${if words.len() > 1 { ", invite ${k + 1} of ${words.len()}" } else { "" }}: $message")
+        }
+    }
+    (invites, problems)
+}
+
+priv fn used_path(dir: str) -> str { std.path.join(dir, "invites.json") }
+
+/// The invites that this node has used already.
+priv fn load_used(dir: str) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
+    let path = used_path(dir)
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let file = std.json.decode<UsedFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    file.used
+}
+
+/// Joins the networks of the invites in `text` that this node has not used yet. What goes wrong is logged, stays in the status, and
+/// does not keep the other networks away.
+pub fn use_asked(text: str, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } fails { StateError } {
+    let (invites, problems) = read_invites(text)
+    let used: Vec<str> = if invites.is_empty() { [] } else { load_used(d.dir)? }
+    for i in invites {
+        let word = i.text()
+        let here = link_at(d.links, i.net) is .Some(_)
+        if used.contains(word) {
+            if !here { log("network ${i.net} was left here, so $ASKED does not join it again. vein join does") }
+            continue
+        }
+        try {
+            use_invite(i, mut d, mut n, now, mut out)?
+            if !here { log("joined network ${i.net}, as $ASKED says") }
+            // Last: after a crash in between, the network is there already and joining again does nothing.
+            used.push(word)
+            write_file(used_path(d.dir), std.json.encode(UsedFile { used: used.clone() }))?
+        } catch {
+            Refusal { message, .. } => problems.push("$ASKED, network ${i.net}: $message")
+            BadText { message } => problems.push("$ASKED, network ${i.net}: $message")
+            StateError { message } => problems.push("$ASKED, network ${i.net}: $message")
+        }
+    }
+    for p in problems { log(p) }
+    d.asked_problems = move problems
+}
+
+priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
+    // An artery that is here and has this address needs nothing. With another address the hearts may have moved, and the invite knows where to.
+    let known = n.vessel_infos().any({ w => w.kind is .Artery && w.id == i.artery && w.hearts.any({ r => r.endpoints.any({ e => "${r.key.text()}@${endpoint_text(e)}" == i.seed }) }) })
+    if !known { graft_artery(i.artery, i.seed, false, mut d, mut n, now)? }
+    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None }, mut d, mut n, mut out)?
+}
+
+/// What keeps this machine from being on its networks, or nothing: the answer of `vein health`. Every invite in `asked` has to have
+/// its network up, and a heart has to answer, since a network that is only saved looks like one that is up. A controller that
+/// nobody has given a heart yet is well without.
+pub fn health_problems(asked: str, s: StatusView, networks: Vec<NetworkView>) -> Vec<str> {
+    let (invites, list) = read_invites(asked)
+    let alone = invites.is_empty() && list.is_empty() && s.problems.any({ p => p.starts_with(NO_HEART) })
+    if !s.online && !alone { list.push("no heart answers") }
+    let seen: Vec<vein.NetId> = []
+    for i in invites {
+        if seen.contains(i.net) { continue }
+        seen.push(i.net)
+        let id = i.net.text()
+        let .Some(k) = networks.find_index({ n => n.id == id }) else { list.push("this machine is not on network $id, which $ASKED names"); continue }
+        if networks[k].status != "OK" { list.push(network_news(id, networks[k].status, networks[k].port_error, s.address)) }
+    }
+    list
+}
+
+/// `vein health`: for whoever has to know whether this machine is on its networks, such as Docker.
+pub fn run_health(dir: str) -> str needs { Native } fails { CommandError } {
+    let status = read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?
+    let networks = read_view<Vec<NetworkView>>(fetch(dir, "GET", "/network", "")?)?
+    let problems = health_problems(std.sys.Env.var(ASKED) ?? "", status, networks)
+    if !problems.is_empty() { fail CommandError { message: std.text.join([shown_line(p) for p in problems], "; ") } }
+    "ok\n"
+}
+
+/// What is going on with network `id`, for a log and for `vein health`. `status` is a word of the API, and `me` the address of this machine.
+pub fn network_news(id: str, status: str, port_error: str, me: str) -> str {
+    match status {
+        "AUTHORIZATION_PENDING" => "network $id: waiting for approval. Whoever runs it has to let $me in"
+        "ACCESS_DENIED" => "network $id: refused. Whoever runs it does not take $me"
+        "REQUESTING_CONFIGURATION" => "network $id: looking for its controller"
+        "PORT_STARTING" => "network $id: its interface is coming up"
+        "PORT_ERROR" => "network $id: no interface: $port_error"
+        _ => "network $id: $status"
+    }
+}

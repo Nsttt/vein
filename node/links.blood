@@ -10,6 +10,8 @@ pub struct Link {
     pub problem: str
     /// What the system calls the interface, or empty while there is none.
     pub device: str = ""
+    /// What the log said last about how far we are with the controller.
+    pub told: Option<vein.NetState> = .None
 }
 
 /// Whether `name` is one this program gives out.
