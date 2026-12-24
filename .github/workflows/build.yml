@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
-      - run: BLOOD_LINUX=$RUNNER_TEMP/blood lab/docker.sh ${{ matrix.labs }}
+      - run: SERIAL=1 BLOOD_LINUX=$RUNNER_TEMP/blood lab/docker.sh ${{ matrix.labs }}
 
   linux:
     name: Linux packages
