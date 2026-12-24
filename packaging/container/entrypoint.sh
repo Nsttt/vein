@@ -1,5 +1,5 @@
 #!/bin/sh
-# What the container runs: `node`, `console`, or any other vein command.
+# What the container runs: `node`, `console`, or any other vein command. Docker runs `health` in it every few seconds.
 set -eu
 state=/var/lib/vein console=/var/lib/vein-console shared=/run/vein ui=/ui
 
@@ -92,6 +92,11 @@ console)
   if [ -r $ui/index.html ]; then exec vein console --ui $ui "$@"; fi
   if [ -n "${VEIN_UI:-}" ]; then echo "vein: there is no index.html in $VEIN_UI, which VEIN_UI names, or the user 9798 may not read it: showing our page" >&2; fi
   exec vein console "$@"
+  ;;
+health)
+  # The console is never root, and has no networks. It ends when it cannot go on, and says itself when its node is gone.
+  [ "$(id -u)" = 0 ] || { echo "only the console runs here"; exit 0; }
+  exec vein health
   ;;
 *) exec vein "$@" ;;
 esac

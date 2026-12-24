@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds the image from out/linux and uses it as somebody who has never seen Vein would: a network made in the browser, a
-# machine that joins it through the heart in the container, restarts, and a console of its own for a node elsewhere.
+# machine that joins it through the heart in the container, one that joins by itself, restarts, and a console of its own for a node
+# elsewhere.
 #   packaging/container/test.sh        needs docker, curl and out/linux
-# It takes a minute. Everything it makes is called vein-container-test, listens on 127.0.0.1 and is gone afterwards.
+# It takes two minutes. Everything it makes is called vein-container-test, listens on 127.0.0.1 and is gone afterwards.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 name=vein-container-test
@@ -11,13 +12,13 @@ free_port() { local p; while p=$((20000 + RANDOM % 20000)); (: <"/dev/tcp/127.0.
 export VEIN_IMAGE=$name VEIN_PORT=$(free_port) VEIN_CONSOLE_PORT=$(free_port) VEIN_CONSOLE_HOSTS='vein.example.com, nas:8443'
 export COMPOSE_PROJECT_NAME=$name COMPOSE_FILE=$here/compose.yaml
 # Not what somebody has set for their own.
-export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI
+export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI VEIN_JOIN
 compose() { docker compose "$@"; }
 clean() {
   # First, since these are on the network of the others.
-  docker rm -fv $name-member $name-squatter $name-far $name-alone >/dev/null 2>&1
+  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-refused $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
   compose down -v -t 2 --remove-orphans >/dev/null 2>&1
-  docker volume rm $name-alone $name-far >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
+  docker volume rm $name-alone $name-far $name-self >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
 }
 clean; mkdir -p "$work"
@@ -86,11 +87,50 @@ near=$(ip_of "$id") far=$(ip_of "$other")
 pings='wait_for 20 "member ping -c1 -W1 $near" && wait_for 20 "in_node ping -c1 -W1 $far"'
 check "they ping each other" "[ -n '$near' ] && [ '$near' != '$far' ] && $pings"
 
+echo "== a machine that joins by itself"
+# Docker looks every second here and believes the first answer, or this would take minutes.
+joins() { # NAME INVITES [arguments of docker run]
+  local n=$1 invites=$2; shift 2
+  docker run -d --name "$name-$n" --network ${name}_default --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 \
+    --health-interval 1s --health-start-period 1ms --health-retries 1 -e VEIN_JOIN="$invites" "$@" $name
+}
+inside() { local n=$1; shift; docker exec "$name-$n" "$@"; }
+address_in() { inside "$1" vein id | sed -n 's/^address *//p'; }
+health() { docker inspect -f '{{.State.Health.Status}}{{"\n"}}{{range .State.Health.Log}}{{.Output}}{{end}}' "$1"; }
+# The state, and what the last look said.
+health_is() { local h; h=$(health "$name-$1"); echo "$h"; [ "$(head -n 1 <<<"$h")" = "$2" ] && tail -n 1 <<<"$h" | grep -qF -- "$3"; } # NAME STATE TEXT
+logged() { local n; n=$(docker logs "$name-$1" 2>&1 | grep -cF -- "$2"); [ "$n" = "$3" ] || { docker logs "$name-$1" 2>&1; echo "$n times: $2"; return 1; }; } # NAME TEXT TIMES
+check "Docker looks every 10 seconds, and finds node and console healthy" '[ "$(docker image inspect -f "{{.Config.Healthcheck.Interval}}" $name)" = 10s ] &&
+  for c in node console; do wait_for 25 "health $(compose ps -q $c) | grep -qx healthy" || { health "$(compose ps -q $c)"; exit 1; }; done'
+check "they start with an invite and nothing else" 'joins self "$invite" -v $name-self:/var/lib/vein && joins refused "$invite" && joins bad "${invite%/}" && joins lost "${invite%@*}@192.0.2.9:9797/" && joins plain ""'
+check "waiting: the log says so once, with the address to let in, and it is not healthy" 'wait_for 15 "inside self vein status" && self=$(address_in self) &&
+  wait_for 15 "health_is self unhealthy \"network $net: waiting for approval. Whoever runs it has to let $self in\"" && sleep 3 &&
+  logged self "network $net: looking for its controller" 1 && logged self "network $net: waiting for approval. Whoever runs it has to let $self in" 1 && logged self "is up on" 0'
+self=$(address_in self) refused=$(address_in refused)
+check "refused: the same" 'wait_for 15 "ask GET $members && says $refused" && ask POST $members/$refused -d "{\"ignored\":true}" && wait_for 20 "health_is refused unhealthy \"network $net: refused\"" && logged refused "network $net: refused. Whoever runs it does not take $refused" 1'
+check "up: the log says so once, it is healthy, and it answers" 'ask POST $members/$self -d "{\"authorized\":true}" && wait_for 20 "health_is self healthy ok" && logged self "($net) is up on vein0 as" 1 && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
+check "a broken invite is named in the log, and it is not healthy" 'wait_for 5 "health_is bad unhealthy \"VEIN_JOIN: a part of this invite is missing\"" && logged bad "VEIN_JOIN: a part of this invite is missing: copy all of it" 1'
+check "without invites, and before anybody gives it a heart, it is healthy" 'wait_for 5 "health_is plain healthy ok"'
+check "a restart keeps the identity, and joins nothing again" 'docker restart -t 5 $name-self && wait_for 20 "health_is self healthy ok" && [ "$(address_in self)" = "$self" ] && logged self "joined network $net" 1 && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
+second=$(in_node vein net new second 10.78.0.0/24) invite2=$(in_node vein net invite second)
+check "another invite joins that network too, at once if it was let in ahead, and stays on the first" 'docker rm -f $name-self && [ "$(docker run --rm -v $name-self:/var/lib/vein $name id | sed -n "s/^address *//p")" = "$self" ] && in_node vein net expect second $self &&
+  joins self "$invite2" -v $name-self:/var/lib/vein && wait_for 20 "health_is self healthy ok" && logged self "network $second: waiting" 0 && [ "$(inside self vein networks | grep -c " ok$")" = 2 ]'
+check "no heart: the log says so once, and it is not healthy" 'wait_for 30 "health_is lost unhealthy \"no heart answers\" && logged lost \"no heart answers\" 1" && logged lost "network $net: looking for its controller" 1'
+check "the container is the node: a dead one ends it" '[ "$(inside self cat /proc/1/comm)" = vein ] && joins dead "" --init && wait_for 10 "health_is dead healthy ok" &&
+  inside dead sh -c "for p in /proc/[0-9]*; do [ \"\$(cat \$p/comm)\" != vein ] || kill -9 \${p#/proc/}; done"; wait_for 5 "[ \"\$(docker inspect -f \"{{.State.Status}} {{.State.ExitCode}}\" $name-dead)\" = \"exited 137\" ]" || { docker inspect -f "{{.State.Status}} {{.State.ExitCode}}" $name-dead; false; }'
+docker rm -fv $name-refused $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
+# It takes a node half a minute to be sure that its heart is gone. The next section is as long.
+docker network disconnect ${name}_default $name-self
+
 echo "== restarts"
 check "the node alone may restart" "compose restart -t 5 node && wait_for 10 'ask GET /api/status'"
 check "it may also fail, and comes back" "in_node sh -c 'kill 1'; sleep 1; wait_for 15 'ask GET /api/status' && $pings"
 check "everything restarts" 'compose restart -t 5 && wait_for 15 "login \"$secret\""'
 check "the network is still there, and its members" 'ask GET /api/controller/network && says "$net" && ask GET $members && says "$other" && '"$pings"
+check "a machine that lost its heart meanwhile says so once, and is not healthy, though its networks are still there" 'wait_for 60 "health_is self unhealthy \"no heart answers\" && logged self \"no heart answers\" 1" && [ "$(inside self vein networks | grep -c " ok$")" = 2 ]'
+check "until the heart answers again" 'docker network connect ${name}_default $name-self && wait_for 40 "health_is self healthy ok && logged self \"a heart answers\" 1"'
+check "a network that somebody left stays left after a restart, and that is not healthy" 'inside self vein leave $second && docker restart -t 5 $name-self && wait_for 20 "health_is self unhealthy \"this machine is not on network $second\"" && logged self "network $second was left here, so VEIN_JOIN does not join it again" 1 && ! inside self vein networks | grep $second'
+docker rm -fv $name-self >/dev/null 2>&1
 check "containers can be made anew" 'compose down -t 5 && VEIN_CONSOLE_HOSTS=other.example compose up -d && wait_for 15 "login \"$secret\"" && ask GET /api/controller/network && says "$net" && wait_for 15 "ask GET $members/$other"'
 check "without another password, and with the names from the first time" '[ -z "$(password compose logs --no-color console)" ] && [ "$(get -H "Host: vein.example.com" "http://127.0.0.1:$at/console/")" = 200 ]'
 

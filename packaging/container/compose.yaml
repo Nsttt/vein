@@ -8,6 +8,7 @@
 # These can be set in the environment, or in a file .env beside this one:
 #   VEIN_HEART                         the public address of this machine, such as 203.0.113.7:9797. Then it is a heart too, through
 #                                      which other machines find this one
+#   VEIN_JOIN                          invites to networks that the node is to be on itself. Each is used once
 #   VEIN_PORT, VEIN_CONSOLE_PORT       other ports of this machine than 9797 and 9798. If Vein is also installed on this machine, it
 #                                      has 9797 already
 #   VEIN_CONSOLE_HOSTS                 other names that people type to get to the console, for its first start
@@ -20,6 +21,7 @@ services:
   net:
     image: ${VEIN_IMAGE:-vein}
     entrypoint: ["sleep", "infinity"]
+    healthcheck: { disable: true }
     init: true
     restart: unless-stopped
     user: vein-console
@@ -53,6 +55,7 @@ services:
     devices: ["/dev/net/tun"]
     environment:
       VEIN_HEART: ${VEIN_HEART:-}
+      VEIN_JOIN: ${VEIN_JOIN:-}
     volumes:
       - node:/var/lib/vein
       - token:/run/vein

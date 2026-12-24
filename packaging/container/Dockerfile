@@ -10,5 +10,7 @@ COPY entrypoint.sh /usr/bin/vein-entrypoint
 COPY THIRD-PARTY.md /usr/share/doc/vein/THIRD-PARTY.md
 # No VOLUME: each container would leave a nameless one behind. Mount /var/lib/vein, or /var/lib/vein-console for the console.
 EXPOSE 9797/udp 9797/tcp 9798/tcp
+# Healthy when each network in VEIN_JOIN is up and a heart answers. `docker inspect` shows what is missing.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 CMD ["vein-entrypoint", "health"]
 ENTRYPOINT ["vein-entrypoint"]
 CMD ["node"]
