@@ -152,6 +152,11 @@ pub fn Outbox.new() -> Outbox {
     }
 }
 
+/// One without storage, to stand in for another that is in use.
+fn Outbox.bare() -> Outbox {
+    Outbox { data: std.bytes.Bytes.new(), datagrams: [], frame_data: std.bytes.Bytes.new(), deliveries: [], events: [] }
+}
+
 pub fn Outbox.clear(mut o: Outbox) {
     o.data.clear()
     o.datagrams.clear()

@@ -5,14 +5,16 @@
 namespace vein.sim
 
 /// Runs `f` for every seed. It returns how long recovery took, which must stay within `bound`.
-fn check_bound(what: str, bound: u64, f: u64 -> u64) needs { std.test.Asserts, std.sys.Env, std.sys.Stdio } {
+fn check_bound(what: str, bound: u64, f: |u64| -> u64 from {}) needs { std.test.Asserts, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let seeds: u64 = if std.sys.Env.var("VEIN_SEEDS") is .Some(t) { std.num.parse_u64(t) ?? 20 } else { 20 }
     let worst: u64 = 0
     let total: u64 = 0
     let over: u64 = 0
     let first: u64 = 0
+    let all: Vec<u64> = [seed for seed in 0..seeds]
+    let times = std.tasks.par_map_dynamic(all, 1, f)
     for seed in 0..seeds {
-        let took = f(seed)
+        let took = times[seed]
         if took > worst { worst = took }
         total += took
         if took > bound {
@@ -122,7 +124,7 @@ fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
 // ---- Handshakes and sessions ----
 
 test "both sides open a session at the same instant" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("simultaneous handshakes", 2 * vein.SECOND) { seed =>
             // Long enough for both to have the network, even with slow links.
             let l = varied(seed, [.Open, .Open], 15 * vein.SECOND)
@@ -132,7 +134,7 @@ test "both sides open a session at the same instant" {
 }
 
 test "a session both sides opened is renewed without a gap" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("renewal after simultaneous handshakes", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.Open, .Open], 15 * vein.SECOND)
             let _ = time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
@@ -142,7 +144,7 @@ test "a session both sides opened is renewed without a gap" {
 }
 
 test "a lost handshake response is made up for" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("lost handshake response", 3 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
@@ -156,7 +158,7 @@ test "a lost handshake response is made up for" {
 }
 
 test "a session is renewed under heavy loss" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("renewal at 40% loss", 10 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -167,7 +169,7 @@ test "a session is renewed under heavy loss" {
 }
 
 test "traffic in one direction never outlives its session" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("one-way traffic, sender opened", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.PortRestricted, .FullCone], 5 * vein.SECOND)
             let _ = time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
@@ -182,7 +184,7 @@ test "traffic in one direction never outlives its session" {
 }
 
 test "quiet peers talk again at once" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("after a quiet spell", 2 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 5 * vein.SECOND)
@@ -195,7 +197,7 @@ test "quiet peers talk again at once" {
 // ---- Restarts ----
 
 test "both ends restart" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("both ends restart", 5 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -206,7 +208,7 @@ test "both ends restart" {
 }
 
 test "one end restarts and only the other speaks" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("one end restarts, direct", 12 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -223,7 +225,7 @@ test "one end restarts and only the other speaks" {
 }
 
 test "the heart restarts and has forgotten its clients" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("heart restarts, busy pair", 12 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -241,7 +243,7 @@ test "the heart restarts and has forgotten its clients" {
 }
 
 test "a wall clock that went backwards does not lock a node out" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("clock an hour back after a restart", 17 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -261,7 +263,7 @@ test "a wall clock that went backwards does not lock a node out" {
 // ---- Paths ----
 
 test "a direct path that dies one way is given up" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("direct path dead one way", 11 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -274,7 +276,7 @@ test "a direct path that dies one way is given up" {
 }
 
 test "a gateway that restarts loses every mapping" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("gateway restarts, both speak", 11 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -293,7 +295,7 @@ test "a gateway that restarts loses every mapping" {
 }
 
 test "a laptop that keeps changing networks" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("moving again and again", 11 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -312,7 +314,7 @@ test "a laptop that keeps changing networks" {
 }
 
 test "another heart takes over" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("first heart dies", 10 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
             let second = l.w.add_host(.None, true, 30 * vein.MILLI)
@@ -348,7 +350,7 @@ fn time_to_notice(mut l: Lab, want: bool, limit: u64) -> u64 {
 }
 
 test "a node knows whether its heart answers" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("a silent heart is noticed", 30 * vein.SECOND) { seed =>
             let l = varied(seed, [.FullCone], 10 * vein.SECOND)
             some_time(mut l, 20 * vein.SECOND)
@@ -373,7 +375,7 @@ test "a node knows whether its heart answers" {
 }
 
 test "an idle pair that was direct survives losing every heart" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("no heart, idle pair", 5 * vein.SECOND) { seed =>
             let l = varied(seed, [.Open, .FullCone], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 1, 0, true, 10 * vein.SECOND)
@@ -386,7 +388,7 @@ test "an idle pair that was direct survives losing every heart" {
 }
 
 test "a heart that is also a member keeps relaying" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("heart is a member", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 0)
             let _ = l.w.hosts[HEART.to_u64()].node.join(l.net)
@@ -404,7 +406,7 @@ test "a heart that is also a member keeps relaying" {
 // ---- Networks ----
 
 test "the controller restarts, then changes the network" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("controller restarts", 30 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
             some_time(mut l, 60 * vein.SECOND)
@@ -419,7 +421,7 @@ test "the controller restarts, then changes the network" {
 }
 
 test "a member that was away while the network changed catches up" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("away during three changes", 25 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
             some_time(mut l, 60 * vein.SECOND)
@@ -460,7 +462,7 @@ fn crowd(mut l: Lab, count: u64) {
 }
 
 test "a long config arrives through heavy loss" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("a config of 1000 members at 20% loss", 60 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
@@ -471,7 +473,7 @@ test "a long config arrives through heavy loss" {
 }
 
 test "a config replaced faster than it can be fetched: first config while it changes every second" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("first config while it changes every second", 25 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
@@ -488,7 +490,7 @@ test "a config replaced faster than it can be fetched: first config while it cha
 }
 
 test "a config replaced faster than it can be fetched: agreement after ten quick changes" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("agreement after ten quick changes", 20 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 300)
@@ -503,7 +505,7 @@ test "a config replaced faster than it can be fetched: agreement after ten quick
 }
 
 test "leaving and joining again" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("leave, then join again", 17 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
@@ -518,7 +520,7 @@ test "leaving and joining again" {
 }
 
 test "two networks share the same peers" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("leaving one network of two", 500 * vein.MILLI) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let now = l.w.clock()
