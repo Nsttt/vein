@@ -142,7 +142,8 @@ A peer may have only IPv4 or only IPv6. So a node that has endpoints of both kin
 - The answer counts only for its own kind: not for whether the heart answers at the endpoint in use, nor for its round trip.
 - After 5 such probes without an answer, a second apart, the node stops offering its address of that kind, and goes on asking
   every 20 s. Another try goes to the next endpoint of that kind, if there is one.
-- When an address changes or is first learned, peers hear of it at once, except those with a direct path over the other kind.
+- When an address changes or is first learned, peers hear of it at once, also those with a direct path over the other kind: it can be their
+  second path.
 - For a heart, a client stays where it was if a PROBE comes from an endpoint of the other kind. It moves with anything else, or
   after 45 s of silence from the old one. A heart that does not know this rule follows the PROBE, which is why the one to the
   endpoint in use comes last.
@@ -177,9 +178,35 @@ limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
 proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
-the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
+the direct path every 5 s, and sooner when nothing comes back: see [When a path dies](#when-a-path-dies). A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
 With no heart left, the last direct endpoint that worked is used.
+
+### When a path dies
+
+While frames flow, a node keeps a **second path** to a peer: another endpoint that has answered a PROBE and has another IP address than
+the one in use, such as IPv6 beside IPv4. It looks for one when it finds the first, and asks it every 15 s. The peer sees nothing
+but PROBEs, so this works with every version, and each side decides for itself (`core/paths.blood`).
+
+1. **Doubt.** Frames went out on the path in use and nothing has come from there for 250 ms and a round trip. Or a PROBE there had no answer
+   for as long. From then on the node asks this path and the second one every 200 ms, and every heart once.
+2. **Going around it.** After another 250 ms and a round trip, so after two PROBEs without an answer, the node takes the second path, if that has
+   answered since the doubt began. If there is none, frames go through the heart, if that has answered since.
+3. **Dead.** After 2 s and two round trips the path in use is given up, and the pair looks for a new one.
+
+So a ping is without an answer for about 0.6 s and two round trips, and not for 4 to 9 s as before. Taking the other way for nothing costs little,
+since it has just answered. That is why two lost PROBEs are enough for it, and not for giving up a path.
+
+- Only a PROBE_ACK keeps a path alive. A frame that comes from there puts the question off, but the PROBE every 5 s stays. If only
+  one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
+  once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s does not follow, or two
+  that move at the same moment would swap places for ever.
+- A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After an answer that was no frame it waits
+  1 s, and then asks the path in use alone first.
+- The path that was left becomes the second one, and is asked every 15 s. There is no way back only because it answers again: both work, so nothing is
+  gained. A node moves to its second path only if that was a quarter faster four times in a row, which takes 45 s.
+  So two equal paths do not take turns, nor does one that comes and goes.
+- A pair that has sent no frame for 60 s asks nothing of this. An idle machine sends what it always did.
 
 ### Why a path is relayed
 
@@ -247,8 +274,8 @@ belong to a way, so it goes on when the way changes. To its peers such a node is
   and the key and place of a heart or seed, and a UDP datagram that claims to come from one is dropped.
 - **When.** After 5 s without an answer from any heart or seed over UDP. An answer is a PROBE_ACK, a handshake response or
   a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
-- **Doubt.** When a heart or a direct path owes an answer for 1 s, the node sends a PROBE to every heart, and then one a second to
-  each that stays silent. So the 5 s for all hearts pass side by side, together with the 4 s for a direct path.
+- **Doubt.** When a heart owes an answer for 1 s, or a direct path is [in doubt](#when-a-path-dies), the node sends a PROBE to every heart, and then one a second to
+  each that stays silent. So the 5 s for all hearts pass side by side, together with the time for a direct path.
 - **Connecting.** The next place is tried 250 ms after the one before, while that one still has its 6 s.
 - **Meanwhile** a PROBE goes to each UDP endpoint of the heart every 10 s. The heart answers it over UDP, but keeps the
   connection as the way to the client until something other than a PROBE comes over UDP.
@@ -261,14 +288,14 @@ How long a call over a direct path is silent when UDP gets blocked under it:
 
 | part | takes | why not less |
 |---|---|---|
-| until the next PROBE on the direct path | 0 to 5 s | a PROBE more often costs every pair, always |
-| until the node doubts it, and asks the hearts | 1 s | one lost packet or a slow answer is no trouble |
+| until the node doubts the direct path, and asks the hearts | 0.25 s and a round trip | an answer needs that long |
 | until the hearts count as silent | 5 s | five or six tries of each. After a shorter time, a moment without Wi-Fi would count as a network without UDP |
 | until the connection is there | a round trip | 250 ms more if the port of the heart is blocked and 443 is not |
 | until the first answer comes through it | a round trip | the session goes on, so there is no handshake |
 
-Together 6 to 11.5 s. The direct path is given up after its 4 s, inside the time for the hearts, and what is sent until
-the connection is there is lost. A relayed pair waits for the next PROBE to its heart instead of the first two parts, also 0 to 5 s.
+Together 5.5 to 6 s. The direct path is given up inside the time for the hearts, and what is sent until the connection is there
+is lost. If nothing comes back anyway, as with a stream in one direction, doubt can take up to 5 s. A relayed pair waits for the next
+PROBE to its heart instead, also 0 to 5 s.
 
 What a stranger can make a heart hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
 address or IPv6 /64. When all are taken, the address with the most gives up its quietest one. A connection has 10 s to
