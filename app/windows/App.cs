@@ -98,10 +98,15 @@ sealed class Tray : Form, IDeeds {
         // Message, icon, tip, and show the tip although we take the newer messages.
         var n = Notify(1 | 2 | 4 | 0x80);
         if (added && Win32.Shell_NotifyIconW(Win32.NIM_MODIFY, ref n)) return;
-        // Right after login there may be no taskbar yet. The next line of "vein watch" tries again.
+        // Windows 11 keeps the first tip as the name of the icon for good, in its settings and for screen readers. So how things are
+        // comes after it. Right after login there may be no taskbar yet. The next line of "vein watch" tries again.
+        n.Tip = "Vein";
         added = Win32.Shell_NotifyIconW(Win32.NIM_ADD, ref n);
+        if (!added) return;
         n.Version = 4;
-        if (added) Win32.Shell_NotifyIconW(Win32.NIM_SETVERSION, ref n);
+        Win32.Shell_NotifyIconW(Win32.NIM_SETVERSION, ref n);
+        n = Notify(4 | 0x80);
+        Win32.Shell_NotifyIconW(Win32.NIM_MODIFY, ref n);
     }
 
     void Announce(string title, string text) {
