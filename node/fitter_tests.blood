@@ -71,3 +71,29 @@ test "the fitter does its jobs in order on a thread of its own, answers each, an
         assert events.len() == 1 && events[0].token.raw == 9
     }
 }
+
+test "a range counts from the moment the fitter is asked for it until it says that it is gone" {
+    let id = vein.NetId { controller: vein.Addr { b: [1; 10] }, number: 1 }
+    let range = vein.Cidr { ip: vein.Endpoint.v4(10, 77, 0, 0, 0).ip, prefix: 120 }
+    let other = vein.Cidr { ip: vein.Endpoint.v4(10, 78, 0, 0, 0).ip, prefix: 120 }
+    let f = Fit { id, net: 0, stage: .Working, setup: some_setup(1320) }
+    f.held = f.held_with(f.setup)
+    assert ranges_held([f.clone()]) == [range]
+    f.settle()
+    assert f.stage is .Ready && f.held == [vein.Cidr { ip: vein.Endpoint.v4(10, 77, 0, 2, 0).ip, prefix: 120 }]
+    // Another range: both, until the old one is gone.
+    let next = LinkSetup { v4: 0x0a4e_0002, ..some_setup(1320) }
+    f.held = f.held_with(next)
+    f.setup = next.clone()
+    f.stage = .Failed
+    assert ranges_held([f.clone()]) == [range, other]
+    f.settle()
+    assert ranges_held([f.clone()]) == [other]
+    // None, because it was withheld.
+    let bare = LinkSetup { v4: 0, withheld: true, ..some_setup(1320) }
+    f.held = f.held_with(bare)
+    f.setup = bare.clone()
+    assert ranges_held([f.clone()]) == [other]
+    f.settle()
+    assert ranges_held([f.clone()]).is_empty() && f.held.is_empty()
+}

@@ -326,6 +326,123 @@ test "random and mutated datagrams never crash a node" (seed: u64) {
     assert got(l, 1, 2) == 10 && got(l, 0, 2) == 10
 }
 
+// ---- Networks and LANs with the same range ----
+
+/// 192.168.5.0/24, as a network has it and as a machine does.
+priv const HOME_NET: u32 = 0xc0a8_0500
+priv const HOME: vein.Cidr = vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 5, 0], prefix: 120 }
+
+/// A lab whose gateways all have the LAN 192.168.5.0/24. `places` has the gateway of each member and the last byte of its
+/// address. The range of the network is `base`/24.
+fn homes(seed: u64, base: u32, kinds: [Nat], places: [(u32, u8)]) -> Lab {
+    let w = World.new(seed)
+    w.skip(1_000_000 * vein.SECOND)
+    let _ = w.add_host(.None, true, 10 * vein.MILLI)
+    let _ = w.add_host(.None, false, 15 * vein.MILLI)
+    for k in kinds { let _ = w.add_gateway_with(k, 5) }
+    let members: Vec<u32> = []
+    for p in places {
+        let m = w.add_host(.Some(p.0), false, 20 * vein.MILLI)
+        w.place_host(m, p.1)
+        members.push(m)
+    }
+    w.use_heart(HEART)
+    let now = w.clock()
+    let net = w.hosts[CONTROLLER.to_u64()].node.host("lab", base, 24, true, now) ?? vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+    for m in members { let _ = w.hosts[m.to_u64()].node.join(net) }
+    Lab { w: move w, net, members: move members }
+}
+
+/// Where member `from` reaches `to` directly.
+fn direct_place(l: Lab, from: u64, to: u64) -> Option<vein.Endpoint> {
+    let who = addr_of(l, to)
+    for p in l.w.hosts[l.members[from].to_u64()].node.peer_infos(l.w.clock()) {
+        if p.addr == .Some(who) && p.path is .Some(vein.Route.Direct(e)) { return .Some(e) }
+    }
+    .None
+}
+
+/// Whether that is at the peer's address on the LAN.
+fn on_lan(l: Lab, from: u64, to: u64) -> bool { direct_place(l, from, to) == .Some(l.w.hosts[l.members[to].to_u64()].endpoint) }
+
+test "members with the same address in two homes with the same range are direct" {
+    let l = homes(61, 0x0a4d_0000, [.PortRestricted, .PortRestricted], [(0, 2), (1, 2)])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 40, 1)
+    assert l.w.hosts[l.members[0].to_u64()].endpoint == l.w.hosts[l.members[1].to_u64()].endpoint
+    assert path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0) && !on_lan(l, 0, 1) && !on_lan(l, 1, 0)
+    assert got(l, 0, 1) == 40 && got(l, 1, 1) == 40
+}
+
+test "a stranger at the address that a peer has in another home does not keep the two apart" {
+    // Members 0 and 2 are in one home. Member 1 has the address of member 2 in the other.
+    let l = homes(62, 0x0a4d_0000, [.PortRestricted, .PortRestricted], [(0, 2), (1, 3), (0, 3)])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 40, 1)
+    assert path_is_direct(l, 0, 1) && !on_lan(l, 0, 1) && got(l, 0, 1) == 40 && got(l, 1, 1) == 40
+    chatter(mut l, 0, 2, 40, 2)
+    assert on_lan(l, 0, 2) && on_lan(l, 2, 0) && got(l, 0, 2) == 40 && got(l, 2, 2) == 40
+}
+
+test "two on a LAN are direct when the network has its range and neither uses it" {
+    // Nothing gets through this gateway to another machine behind it, so there is only the LAN.
+    let l = homes(63, HOME_NET, [.Symmetric], [(0, 2), (0, 3)])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 40, 1)
+    // Nobody has told the nodes, so they take no chances.
+    assert !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
+    for m in l.members.clone() { l.w.use_ranges(m, []) }
+    chatter(mut l, 0, 1, 10, 2)
+    assert on_lan(l, 0, 1) && on_lan(l, 1, 0) && got(l, 0, 2) == 10 && got(l, 1, 2) == 10
+}
+
+test "a tunnel leaves the LAN when its range comes into use, and comes back after" {
+    let l = homes(64, HOME_NET, [.Symmetric], [(0, 2), (0, 3)])
+    for m in l.members.clone() { l.w.use_ranges(m, []) }
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 20, 1)
+    assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
+    l.w.events.clear()
+    l.w.use_ranges(l.members[0], [HOME])
+    // At once, and not when the path has died.
+    assert !path_is_direct(l, 0, 1)
+    assert l.w.events.any({ e => e.1 == l.members[0] && e.2 == vein.Event.PathRelayed(addr_of(l, 1)) })
+    chatter(mut l, 0, 1, 100, 2)
+    assert !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
+    l.w.use_ranges(l.members[0], [])
+    chatter(mut l, 0, 1, 25, 3)
+    assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
+    // Not one frame was lost on the way.
+    for m in 0..2u64 { assert got(l, m, 1) == 20 && got(l, m, 2) == 100 && got(l, m, 3) == 25 }
+    assert l.w.looped == 0
+}
+
+test "no tunnel runs through itself, whenever its range comes into use or goes out of it" {
+    for seed in 0..40u64 {
+        let l = homes(seed, HOME_NET, [if seed % 2 == 0 { .Symmetric } else { .PortRestricted }], [(0, 2), (0, 3)])
+        l.w.jitter = 20 * vein.MILLI
+        l.w.loss = 50
+        let used = [false, false]
+        for m in l.members.clone() { l.w.use_ranges(m, []) }
+        l.w.run(3 * vein.SECOND)
+        // Moments apart as well as many seconds, so that a change also falls between a probe and its answer.
+        for _k in 0..25u64 {
+            let m = l.w.random.below(2)
+            used[m] = !used[m]
+            l.w.use_ranges(l.members[m], if used[m] { [HOME] } else { [] })
+            l.w.run(l.w.random.below(300) * vein.MILLI)
+            let rounds = l.w.random.below(20)
+            chatter(mut l, 0, 1, rounds, 1)
+            if l.w.looped != 0 { std.test.fail_msg("seed $seed: ${l.w.looped} packets went into their own tunnel") }
+        }
+        l.w.loss = 0
+        for m in l.members.clone() { l.w.use_ranges(m, []) }
+        chatter(mut l, 0, 1, 60, 2)
+        if !on_lan(l, 0, 1) || !on_lan(l, 1, 0) { std.test.fail_msg("seed $seed: not on the LAN in the end") }
+        if got(l, 0, 2) != 60 || got(l, 1, 2) != 60 { std.test.fail_msg("seed $seed: ${got(l, 0, 2)} and ${got(l, 1, 2)} of 60 frames") }
+    }
+}
+
 // ---- The simulated internet itself: a wrong gateway would make every test above mean less ----
 
 /// Whether a gateway of `kind` lets in a packet from `from`, after its host spoke to 192.0.2.1:1.

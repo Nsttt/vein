@@ -51,6 +51,8 @@ priv linear struct Ports {
     /// Jobs given that have an answer, and answers heard. They come in the same order.
     asked: u64
     answered: u64
+    /// The addresses in `fits` may not be the ones that the node knows of.
+    regrouped: bool
 }
 
 /// What the running node keeps beside [[vein.Node]].
@@ -82,6 +84,10 @@ pub struct Desk {
     priv unwelcome: Vec<(vein.NetId, vein.Addr)>
     /// Routes that this machine should pass packets on for, and does not.
     priv unforwarded: Vec<str>
+    /// The addresses that our networks gave this machine and that may be on an interface.
+    priv held: Vec<vein.Cidr>
+    /// Look at the machine's own network again at the next tick.
+    priv look: bool
     /// The token of users, and until when we take it for the current one.
     pub user_token: str
     pub user_token_until: u64
@@ -94,7 +100,7 @@ pub struct Desk {
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
-        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], unforwarded: [], user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
+        pipes: [], problems: [], mapping: "off", mapped: .None, local: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
 
@@ -111,18 +117,16 @@ priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio, std.sys.Cl
 }
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
-/// must not run through itself. So are those in `not`, and `known` come first.
-priv fn local_endpoints(n: vein.Node, port: u16, known: Vec<vein.Endpoint>, not: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
-    let ours: Vec<u32> = []
-    for w in n.network_infos() {
-        if n.config(w.number) is .Some(c) { for m in c.members { if m.key == n.identity.public { ours.push(m.v4) } } }
-    }
+/// must not run through itself. `held` has what they gave us, and an address that we were not allowed to take is not in
+/// there: it may be the machine's own. Those in `not` are left out too, and `known` come first.
+priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoint>, not: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
     let list = known.clone()
     let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
     for a in found {
         let o = a.octets()
-        if not.any({ x => x.ip == v4_endpoint(o, 0).ip }) { continue }
-        if o[0] != 127 && !ours.contains(a.addr) && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
+        let ip = v4_endpoint(o, 0).ip
+        if not.any({ x => x.ip == ip }) || held.any({ h => h.ip == ip }) { continue }
+        if o[0] != 127 && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
     }
     list
 }
@@ -137,7 +141,7 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, o: Option
     let known = o.advertise.clone()
     if d.mapped is .Some(e) { known.push(e) }
     d.outside = look_outside()
-    let now = local_endpoints(n, d.port, known, not)
+    let now = local_endpoints(d.port, d.held, known, not)
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
@@ -230,7 +234,7 @@ priv fn serve(o: Options) needs { Native }
     let done = std.sync.Channel.unbounded<Done>()
     let ended = scope {
         let fitter = fork { fit_loop(jobs, done, bell) }
-        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0 }
+        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
@@ -269,7 +273,8 @@ priv fn attend(
             mapper.tick(now.mono)
             d.mapping = mapper.text()
             if mapper.place() != d.mapped { d.mapped = mapper.place(); next_local = 0 }
-            if now.mono >= next_local {
+            if now.mono >= next_local || d.look {
+                d.look = false
                 next_local = now.mono + 30 * vein.SECOND
                 if look_around(mut d, mut n, mut mapper, o) { udp.renew_links() }
                 // On Windows only the service writes to the file.
@@ -288,7 +293,7 @@ priv fn attend(
             d.hearts_unfound = finder.unfound()
             d.heart_places = finder.places()
             d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
-            if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono) }
+            if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono); note_ranges(mut d, mut n, mut ports, mut out) }
             n.tick(now, mut out)
             streams.tick(mut n, mut poll, now)
             d.problems = []
@@ -313,6 +318,7 @@ priv fn attend(
             }
             if e.token.raw == TOKEN_FITTER {
                 hear_fitter(done, mut d, n, mut ports, mut poll, now.mono)
+                note_ranges(mut d, mut n, mut ports, mut out)
                 answer_held(ports, mut clients, mut poll)
             }
             if e.token.raw == TOKEN_UDP || e.token.raw >= TOKEN_LINK {
@@ -384,6 +390,7 @@ priv fn act(
     for f in out.deliveries {
         for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
     }
+    let up = false
     for e in out.events {
         match e {
             .PeerUp(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is up") } }
@@ -394,7 +401,7 @@ priv fn act(
             }
             .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
-                raise_all(mut d, n, mut ports, false)
+                up = true
                 store_joined(d, n, id)
             }
             .NetworkDown(id) => {
@@ -413,6 +420,25 @@ priv fn act(
         }
     }
     out.clear()
+    // After everything was sent: from here on a range may lead into the tunnel.
+    if up { raise_all(mut d, n, mut ports, false) }
+    note_ranges(mut d, mut n, mut ports, mut out)
+}
+
+/// Tells the node which ranges lead into its networks, if that has changed. Call it after everything that gives the fitter
+/// work or hears from it, before anything else is sent: a range counts from the moment the fitter is asked for it until
+/// the fitter says that it is gone. What the node wants sent waits in `out`.
+priv fn note_ranges(mut d: Desk, mut n: vein.Node, mut ports: Ports, mut out: vein.Outbox) needs { std.sys.Clock } {
+    if !ports.regrouped { return }
+    ports.regrouped = false
+    let held: Vec<vein.Cidr> = []
+    for f in ports.fits { held.append_cloned(f.held) }
+    if held != d.held {
+        d.held = move held
+        // An address of the machine's own may have been taken for one of these.
+        d.look = true
+    }
+    n.set_inside(ranges_held(ports.fits), read_clock(), mut out)
 }
 
 /// Remembers that `who` cannot get into network `id`, and says so once. It asks every few seconds.
@@ -509,6 +535,8 @@ priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports
         // A repeat that only refreshes host routes is no news.
         let news = if at is .Some(i) { ports.fits[i].news || !same_link(ports.fits[i].setup, setup) || !d.links[l].problem.is_empty() } else { true }
         let fit = Fit { id, net: w.number, stage: .Working, setup: setup.clone(), news }
+        fit.held = if at is .Some(i) { ports.fits[i].held_with(setup) } else { fit.held_with(setup) }
+        ports.regrouped = true
         if at is .Some(i) { ports.fits[i] = move fit } else { ports.fits.push(move fit) }
         let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
         let config = LinkConfig {
@@ -557,6 +585,7 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
                 close_taps(move tap)
                 let broken = ports.fits[k].broken
                 let _ = try ports.fits.swap_remove(k)
+                ports.regrouped = true
                 // It may have been joined again meanwhile. One that disappeared gets a moment.
                 d.next_mend = if broken { now + vein.SECOND } else { 0 }
                 continue
@@ -572,7 +601,7 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
                 continue
             }
             if link_at(d.links, id) is .Some(l) && came { d.links[l].device = ports.device(id) }
-            ports.fits[k].stage = if trouble.is_empty() { .Ready } else { .Failed }
+            if trouble.is_empty() { ports.fits[k].settle(); ports.regrouped = true } else { ports.fits[k].stage = .Failed }
             note_problem(mut d, id, trouble)
             if trouble.is_empty() && ports.fits[k].news { log_up(d, n, id, ports.fits[k].setup); ports.fits[k].news = false }
             // What it should be may have changed since the fitter was asked.

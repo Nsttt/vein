@@ -161,6 +161,9 @@ pub struct Fit {
     pub stage: FitStage
     /// What the fitter was last asked for.
     pub setup: LinkSetup
+    /// The IPv4 addresses that may be on the interface, each with the prefix of its range: what the fitter was asked for,
+    /// and what was there before until it says that the change is done.
+    pub held: Vec<vein.Cidr> = []
     /// `setup` may need doing again, though it is the same.
     pub stale: bool = false
     /// The network was left before the interface was there. It goes as soon as it comes.
@@ -169,6 +172,33 @@ pub struct Fit {
     pub broken: bool = false
     /// The user should hear when it is up.
     pub news: bool = true
+}
+
+/// The IPv4 address in `setup`, or nothing.
+priv fn address_in(setup: LinkSetup) -> Vec<vein.Cidr> {
+    if setup.v4 == 0 { return [] }
+    let v4 = setup.v4
+    [vein.Cidr { ip: vein.Endpoint.v4((v4 >> 24).to_u8(), (v4 >> 16 & 255).to_u8(), (v4 >> 8 & 255).to_u8(), (v4 & 255).to_u8(), 0).ip, prefix: 96 + setup.v4_prefix }]
+}
+
+/// What may be on the interface once the fitter has been asked for `setup`.
+pub fn Fit.held_with(f: Fit, setup: LinkSetup) -> Vec<vein.Cidr> {
+    let list = f.held.clone()
+    for a in address_in(setup) { if !list.contains(a) { list.push(a) } }
+    list
+}
+
+/// The fitter has set everything up as it was asked.
+pub fn Fit.settle(mut f: Fit) {
+    f.stage = .Ready
+    f.held = address_in(f.setup)
+}
+
+/// The ranges that lead into the networks of `fits`.
+pub fn ranges_held(fits: Vec<Fit>) -> Vec<vein.Cidr> {
+    let list: Vec<vein.Cidr> = []
+    for f in fits { for a in f.held { list.push(vein.Cidr { ip: network_of(a.ip, a.prefix), prefix: a.prefix }) } }
+    list
 }
 
 /// Whether the fitter should be asked for `setup` now. `again` also tries what failed before.

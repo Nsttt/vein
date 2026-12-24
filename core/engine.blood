@@ -306,6 +306,8 @@ priv struct Peer {
     rtt: u64 = 0
     via: u32 = NONE
     candidates: Vec<Endpoint>
+    /// The endpoints it named that lie in a range of our networks, for when that is no longer so.
+    passed_over: Vec<Endpoint> = []
     punch_until: u64 = 0
     next_probe: u64 = 0
     endpoints_sent: u64 = 0
@@ -437,6 +439,8 @@ pub struct Node {
     priv local: Vec<Endpoint>
     /// Subnets that must not carry our packets.
     priv ignored: Vec<Cidr>
+    /// The IPv4 ranges that lead into our networks. `.None` until someone says: then it is the range of each network.
+    priv inside: Option<Vec<Cidr>>
     /// Our local addresses changed since the last tick.
     priv moved: bool
     priv plain: std.bytes.Bytes
@@ -476,7 +480,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         identity: move identity, card, boot: std.bytes.load_u64_be(boot, 0), addr, always_heart: is_heart, is_heart, drbg: move drbg, gate: move gate,
         slots: [], free_slots: [], peers: [], free_peers: [],
         by_x: std.SecureMap.with_key(k1), by_addr: std.SecureMap.with_key(k2),
-        hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], moved: false,
+        hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], inside: .None, moved: false,
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
@@ -711,6 +715,7 @@ priv fn next_home(mut n: Node, i: u32) {
 priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: Outbox) -> bool {
     match route {
         .Direct(to) => {
+            if leads_inside(n, to) { return false }
             let start = out.data.len()
             out.data.push_bytes(packet)
             push_datagram(mut out, to, start)
@@ -745,6 +750,7 @@ priv fn known_endpoint(n: Node, i: u32) -> Option<Endpoint> {
 
 /// Seals `n.envelope` to peer `i` and queues it for `to`.
 priv fn seal_to(mut n: Node, i: u32, to: Endpoint, now: u64, mut out: Outbox) -> bool {
+    if leads_inside(n, to) { return false }
     let slot = n.peers[i.to_u64()].current.to_u64()
     let start = out.data.len()
     let sent = (try n.slots[slot].session[0].seal(n.envelope, now, mut out.data)) is .Ok
@@ -774,6 +780,7 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
     let slot = n.peers[at].current.to_u64()
     match route {
         .Direct(to) => {
+            if leads_inside(n, to) { return false }
             let start = out.data.len()
             let sent = (try n.slots[slot].session[0].seal(plain, now, mut out.data)) is .Ok
             if !sent { return false }
@@ -1193,7 +1200,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             put_probe_ack(mut n.message, txid, from)
             send_message(mut n, i, .Some(route), now, mut out)
             // A probe from an address nobody told us about is a NAT mapping made for us. Answer in kind.
-            if punches(n, i) && !from.is_stream() && !direct_alive(n, i, now.mono) {
+            if punches(n, i) && !from.is_stream() && !is_overlay(n, from) && !direct_alive(n, i, now.mono) {
                 add_candidate(mut n, i, from)
                 probe(mut n, i, from, now, mut out)
             }
@@ -1202,6 +1209,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .Endpoints { raw } => {
             if !punches(n, i) { return }
             let before = std.mem.take(mut n.peers[at].candidates)
+            n.peers[at].passed_over.clear()
             for k in 0..MAX_CANDIDATES {
                 let .Some(e) = endpoint_at(raw, k) else { break }
                 add_candidate(mut n, i, e)
@@ -1322,10 +1330,14 @@ pub fn may_probe(e: Endpoint) -> bool {
 /// Whether `e` is where the user wants no packets of ours to go. See [[Node.set_ignored]].
 pub fn Node.is_ignored(n: Node, e: Endpoint) -> bool { !n.ignored.is_empty() && n.ignored.any({ c => c.contains(e.ip) }) }
 
-/// Whether `e` is inside one of our own networks. A tunnel that runs through itself is a loop. Or whether the user wants
-/// no packets there.
+/// Whether `e` is in a range of [[Node.set_inside]]. Nothing is ever sent there, not even an answer.
+priv fn leads_inside(n: Node, e: Endpoint) -> bool { n.inside is .Some(list) && list.any({ c => c.contains(e.ip) }) }
+
+/// Whether a packet to `e` would go into one of our own networks. A tunnel that runs through itself is a loop. Or whether
+/// the user wants no packets there.
 priv fn is_overlay(n: Node, e: Endpoint) -> bool {
     if n.is_ignored(e) { return true }
+    if e.is_v4() && n.inside is .Some(_) { return leads_inside(n, e) }
     for w in n.networks {
         if w.config.is_empty() { continue }
         if e.is_v4() {
@@ -1339,6 +1351,7 @@ priv fn is_overlay(n: Node, e: Endpoint) -> bool {
 
 priv fn add_candidate(mut n: Node, i: u32, e: Endpoint) {
     let at = i.to_u64()
+    if leads_inside(n, e) && n.peers[at].passed_over.len() < MAX_CANDIDATES { n.peers[at].passed_over.push(e) }
     if !may_probe(e) || is_overlay(n, e) || n.peers[at].candidates.len() >= MAX_CANDIDATES || n.peers[at].candidates.contains(e) { return }
     n.peers[at].candidates.push(e)
 }
@@ -1397,7 +1410,8 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
         }
         return
     }
-    if !punches(n, i) { return }
+    // The place may have come to lie inside a network since the probe left.
+    if !punches(n, i) || is_overlay(n, p.to) { return }
     let alive = direct_alive(n, i, now.mono)
     let late = n.peers[at].direct_late != 0 && n.peers[at].direct_late + SECOND <= now.mono
     if alive && !late && n.peers[at].direct != .Some(p.to) {
@@ -2174,6 +2188,7 @@ priv fn change_role(mut n: Node, i: u64) {
     n.peers[i].direct_late = 0
     n.peers[i].last_direct = .None
     n.peers[i].candidates.clear()
+    n.peers[i].passed_over.clear()
     n.peers[i].seen = .None
     n.peers[i].rtt = 0
     n.peers[i].asked = 0
@@ -2205,6 +2220,39 @@ pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
 
 /// Sets the subnets of interfaces the user wants us to leave alone. Nothing goes to them, and nothing from them counts.
 pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>) { n.ignored = move list }
+
+/// Sets the IPv4 ranges that lead into our networks on this machine. A network whose range the machine does not use is not
+/// among them, and then a peer can be at an address in that range. Say so before a range comes into use, and only after
+/// it is out of use: nothing goes to an address in one of these from now on.
+pub fn Node.set_inside(mut n: Node, move list: Vec<Cidr>, now: Now, mut out: Outbox) {
+    if n.inside is .Some(old) && old == list { return }
+    n.inside = .Some(move list)
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        if n.peers[i].home is .Some(e) && n.peers[i].homes.len() > 1 && is_overlay(n, e) { n.peers[i].home = .Some(first_home(n, i)) }
+        if n.peers[i].trying is .Some(e) && is_overlay(n, e) { n.peers[i].trying = .None }
+        if n.peers[i].last_direct is .Some(e) && is_overlay(n, e) { n.peers[i].last_direct = .None }
+        let known = std.mem.take(mut n.peers[i].candidates)
+        let more = std.mem.take(mut n.peers[i].passed_over)
+        let fresh = more.any({ e => !leads_inside(n, e) })
+        for e in known { add_candidate(mut n, i.to_u32(), e) }
+        for e in more { add_candidate(mut n, i.to_u32(), e) }
+        if fresh {
+            // The path in use may be the longer one.
+            if direct_alive(n, i.to_u32(), now.mono) && n.peers[i].direct_late == 0 { n.peers[i].direct_late = now.mono }
+            n.peers[i].punch_until = now.mono + PUNCH_FOR
+            n.peers[i].next_probe = now.mono
+        }
+        if n.peers[i].direct is .Some(e) && !e.is_stream() && is_overlay(n, e) {
+            let told = punches(n, i.to_u32()) && direct_alive(n, i.to_u32(), now.mono)
+            n.peers[i].direct = .None
+            n.peers[i].direct_late = 0
+            if told && n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
+        }
+    }
+    // Peers that look for us in vain, or take a longer way, should look again.
+    offer_again(mut n, now, mut out)
+}
 
 /// Our addresses changed. Hearts must learn the new one, and every direct path is in doubt.
 priv fn on_moved(mut n: Node, now: Now, mut out: Outbox) {
