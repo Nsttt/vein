@@ -113,7 +113,12 @@ says UNREACHABLE for a client it has not heard from for 45 s.
 
 A heart may have several endpoints. A handshake goes to the one in use, then to each of the others, a second apart, and
 the node stays with the first that answers. A retry that carries a cookie goes back to the endpoint that asked for it.
-Endpoints inside one of our own networks are passed over: a tunnel that runs through itself is a loop.
+Endpoints inside one of our own networks are passed over, for hearts and for members: a tunnel that runs through itself is a loop.
+For IPv4 that means the ranges that lead into a network on this machine. A range that the machine may not use, because its LAN has
+the same one, is not among them, so two members on that LAN find each other there. The daemon names the ranges
+(`Node.set_inside`): one counts from the moment the interface is asked to have it until the interface no longer has it. Until the
+daemon has said anything, the range of every network counts. When a range comes into use, each path and candidate inside it goes at
+once, and no packet goes there, not even an answer. The candidates are kept aside, and are tried when the range goes out of use.
 
 A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
 answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at

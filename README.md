@@ -222,8 +222,9 @@ system needs in files of its own.
   brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
-  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/tolls.sh` floods a heart. `lab/all.sh`
-  runs seventeen of them side by side.
+  allows it again, and `lab/map.sh` has routers that map ports, one that lies, and miniupnpd. `lab/tolls.sh` floods a heart.
+  `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range. `lab/all.sh`
+  runs nineteen of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -299,6 +300,8 @@ What ZeroTier has and this does not:
   traffic stays on the heart.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - Nodes on one LAN find each other over IPv4 only.
+- On a LAN with the same range as a network, a machine gets no IPv4 address on that network, only the IPv6 one. A machine that
+  moves to such a LAN, or away from one, notices within about 35 seconds.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.

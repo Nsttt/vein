@@ -3,9 +3,10 @@
 #
 #   internet            a bridge, 198.51.100.0/24
 #   public NAME N       a machine at 198.51.100.N
-#   nat NAME N [KIND]   a gateway at 198.51.100.N with LAN 192.168.N.0/24
+#   nat NAME N [KIND] [LAN]
+#                       a gateway at 198.51.100.N with LAN 192.168.N.0/24, or 192.168.LAN.0/24
 #                       KIND: cone (default) keeps source ports, symmetric picks a random one per flow
-#   behind NAME GW H    a machine at 192.168.N.H behind gateway GW
+#   behind NAME GW H    a machine at address H on the LAN of gateway GW
 set -u
 : "${LAB:=lab$$}"
 : "${VEIN:=/root/vein-bin}"
@@ -15,6 +16,8 @@ PIDS=()
 FAILED=0
 PASSED=0
 declare -A LAN_OF
+# The IPv4 range of the network, a /24. `backbone` can pick another one.
+RANGE=10.77.0.0/24
 
 ns() { echo "$LAB-$1"; }
 in_ns() { local n=$1; shift; ip netns exec "$(ns "$n")" "$@"; }
@@ -46,9 +49,12 @@ public() { space "$1"; plug "$1" "$2"; }
 
 nat() {
   space "$1"; plug "$1" "$2"
-  LAN_OF[$1]=$2
+  LAN_OF[$1]=${4:-$2}
   in_ns "$1" ip link add lan type bridge
-  in_ns "$1" ip addr add "192.168.$2.1/24" dev lan
+  # A bridge has the lowest MAC of its ports, so by itself it would get another one when a machine comes or goes. The others
+  # would then send to the old one for a while. No router does that.
+  in_ns "$1" ip link set lan address "$(printf '02:00:00:00:00:%02x' "$2")"
+  in_ns "$1" ip addr add "192.168.${LAN_OF[$1]}.1/24" dev lan
   in_ns "$1" ip link set lan up
   in_ns "$1" sysctl -qw net.ipv4.ip_forward=1
   local random=""
@@ -78,7 +84,7 @@ move() { # NAME GW H
   wire "$1" eth0 "$2" "h$3"
   in_ns "$2" ip link set "h$3" master lan
   in_ns "$1" ip addr add "192.168.$n.$3/24" dev eth0
-  in_ns "$1" ip route add default via "192.168.$n.1"
+  in_ns "$1" ip route add default via "192.168.$n.1" dev eth0
 }
 
 # Cuts everyone behind GW off from the heart and the controller, and leaves direct paths alone.
@@ -116,26 +122,28 @@ address_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
 
 # A heart and a controller on public addresses, and the network called "lab".
-backbone() {
+backbone() { # [RANGE, a /24]
+  RANGE=${1:-$RANGE}
   internet; public heart 1; public ctl 2
   HEART="$(key_of heart)@198.51.100.1:9797"
   node heart --serve-heart
   node ctl --heart "$HEART"
   wait_for 5 vein_in ctl status
-  NET=$(vein_in ctl net new lab "${1:-10.77.0.0/24}")
+  NET=$(vein_in ctl net new lab "$RANGE")
 }
 
-# Joins NAME to the network at address 10.77.0.LAST and waits for its interface.
-member() { # NAME LAST [heart string]
+# Joins NAME to the network at address LAST of its range.
+admit() { # NAME LAST [heart string]
   node "$1" --heart "${3:-$HEART}"
   wait_for 5 vein_in "$1" status
   vein_in "$1" join "$NET" >/dev/null
   wait_for 10 has_asked "$1"
-  vein_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null
+  vein_in ctl net allow "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
   vein_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
-  wait_for 10 has_addresses "$1" "$2"
 }
-has_addresses() { in_ns "$1" ip -4 addr show dev vein0 to "10.77.0.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
+# The same, and waits for its interface.
+member() { admit "$@"; wait_for 10 has_addresses "$1" "$2"; }
+has_addresses() { in_ns "$1" ip -4 addr show dev vein0 to "${RANGE%.*}.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
 v6_of() { in_ns "$1" ip -6 -o addr show dev vein0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
 has_asked() { vein_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
 

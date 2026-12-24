@@ -43,6 +43,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/hostile.sh`, `core/l2_tests.blood` |
 | Get around the rules: they are checked where a packet arrives, too | `lab/rules.sh`, `lab/hostile.sh` |
 | Become the IPv6 router of the others | `lab/hostile.sh` |
+| Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
