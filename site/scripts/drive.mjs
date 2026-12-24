@@ -3,19 +3,22 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 const base = process.env.BASE ?? "http://localhost:4321", browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", ...(process.env.AT ? [`--host-resolver-rules=MAP ${new URL(base).host} ${process.env.AT}`] : [])] });
-const said = p => p.textContent("[data-said]");
+// The demo with a clock that `until` and `runFor` put forward, so that half a minute of it does not take half a minute. It also ticks
+// by itself: one that stands still draws no frame, and what waits for a frame would wait forever.
+const demo = async p => { await p.clock.install(); await p.goto(base); await p.waitForSelector("[data-power]:not([disabled])", { state: "attached" }); };
+const until = async (p, f, arg) => { for (let i = 0; !await p.evaluate(f, arg); i++) { assert.ok(i < 240, `a minute went by without ${JSON.stringify(arg) ?? f}`); await p.clock.runFor(250); } };
 const checks = {
   "the heart stops, direct pairs go on, the laptop on its hotspot does not": async p => {
     // The line changes all the time, so this keeps everything it said.
     await p.addInitScript(() => addEventListener("DOMContentLoaded", () => { window.all_ = []; const el = document.querySelector("[data-said]"); if (el) new MutationObserver(() => window.all_.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); }));
-    const heard = (what, from = 0) => p.waitForFunction(([w, n]) => window.all_.slice(n).some(t => new RegExp(w).test(t)), [what, from]), now = () => p.evaluate(() => window.all_.length);
-    await p.goto(base); await heard("connected directly now");
+    const heard = (what, from = 0) => until(p, ([w, n]) => window.all_.slice(n).some(t => new RegExp(w).test(t)), [what, from]), now = () => p.evaluate(() => window.all_.length);
+    await demo(p); await heard("connected directly now");
     let n = await now(); await p.click("[data-power]"); await heard("keep talking", n); await heard("reached .* directly", n); await heard("cannot reach", n);
     n = await now(); await p.click("[data-power]"); await heard("Laptop reached Home PC|Home PC reached Laptop", n);
   },
   "a screen reader hears what was asked, and not each packet": async p => {
-    await p.goto(base); await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent)); assert.equal(await p.textContent("[data-heard]"), "");
-    await p.click('[data-seat="2"]'); await p.waitForFunction(() => /^Server reached/.test(document.querySelector("[data-heard]").textContent));
+    await demo(p); await until(p, () => /reached/.test(document.querySelector("[data-said]").textContent)); assert.equal(await p.textContent("[data-heard]"), "");
+    await p.click('[data-seat="2"]'); await until(p, () => /^Server reached/.test(document.querySelector("[data-heard]").textContent));
   },
   "pause and play at once run one clock": async p => {
     await p.addInitScript(() => { window.frames_ = 0; const ask = requestAnimationFrame; window.requestAnimationFrame = f => ask(t => { window.frames_++; f(t); }); });
@@ -23,13 +26,13 @@ const checks = {
     const [mine, all] = await p.evaluate(() => new Promise(r => { let n = 0, from = window.frames_; const tick = () => { if (++n < 30) requestAnimationFrame(tick); else r([n, window.frames_ - from]); }; requestAnimationFrame(tick); })); assert.ok(all <= mine * 2 + 2, `${all} for ${mine}`);
   },
   "pause holds the picture still": async p => {
-    await p.goto(base); await p.waitForTimeout(3500); await p.click("[data-pause]"); await p.mouse.move(5, 300); await p.waitForTimeout(300);
-    const a = await p.screenshot(), b = (await p.waitForTimeout(700), await p.screenshot()); assert.ok(a.equals(b)); assert.equal(await p.textContent("[data-pause]"), "Play");
+    await demo(p); await p.clock.runFor(3500); await p.click("[data-pause]"); await p.mouse.move(5, 300); await p.waitForTimeout(300);
+    const a = await p.screenshot(), b = (await Promise.all([p.clock.runFor(700), p.waitForTimeout(700)]), await p.screenshot()); assert.ok(a.equals(b)); assert.equal(await p.textContent("[data-pause]"), "Play");
   },
   "less motion: the tree is there at once": async p => {
-    await p.emulateMedia({ reducedMotion: "reduce" }); await p.goto(base); await p.waitForTimeout(900);
+    await p.emulateMedia({ reducedMotion: "reduce" }); await demo(p); await p.clock.runFor(900);
     const red = await p.evaluate(() => { const c = document.querySelector("canvas"), t = document.createElement("canvas"); t.width = 60; t.height = 60; return new Promise(r => requestAnimationFrame(() => { r(c.width); })); }); assert.ok(red > 300);
-    await p.waitForFunction(() => /reached/.test(document.querySelector("[data-said]").textContent));
+    await until(p, () => /reached/.test(document.querySelector("[data-said]").textContent));
   },
   "without WebGL the page is complete": async p => {
     await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; });
@@ -60,7 +63,7 @@ for (const path of ["/", "/get/", "/security/", "/docs/", "/docs/protocol/", "/d
 let bad = 0;
 await Promise.all(Object.entries(checks).map(async ([name, run]) => {
   const p = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage(), errors = [];
-  p.setDefaultTimeout(name.startsWith("the heart") ? 35000 : 12000); p.on("pageerror", e => errors.push(e.message)); p.on("console", m => /Content Security|Refused/.test(m.text()) && errors.push(m.text()));
+  p.setDefaultTimeout(12000); p.on("pageerror", e => errors.push(e.message)); p.on("console", m => /Content Security|Refused/.test(m.text()) && errors.push(m.text()));
   try { await run(p); assert.deepEqual(errors, []); console.log("ok  ", name); } catch (e) { bad++; console.log("FAIL", name, "\n    ", e.message.split("\n").slice(0, 6).join("\n     ")); }
 }));
 await browser.close(); process.exit(bad ? 1 : 0);
