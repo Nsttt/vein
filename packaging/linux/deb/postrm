@@ -12,4 +12,8 @@ if [ "$1" = remove ] || [ "$1" = purge ]; then
 fi
 # The identity goes only when the user says so. The last two are of the console that earlier versions had as a service: systemd
 # kept its files in the one, and the other is a link to it.
+if [ "$1" = purge ] && [ -s /var/lib/vein/openings.json ]; then
+  echo "vein: routers still have these ports open for this machine. Remove them in the settings of the router:" >&2
+  cat /var/lib/vein/openings.json >&2; echo >&2
+fi
 if [ "$1" = purge ]; then rm -rf /var/lib/vein /var/lib/vein-app /var/lib/vein-console /var/lib/private/vein-console; fi

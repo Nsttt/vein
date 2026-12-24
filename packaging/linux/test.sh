@@ -49,6 +49,9 @@ unchanged() {
 running='for ((i = 0; i < 100; i++)); do vein status >/dev/null 2>&1 && break; sleep 0.1; done; [ "$(systemctl is-active vein)" = active ] && vein status'
 up='ip -4 addr show dev vein0 | grep -q 10.9.0.1/24'
 same='[ "$(vein id)" = "$(cat /root/id)" ]'
+# An opening that a router keeps forever. The one of this network answers nothing.
+left='printf "{\"openings\":[{\"router\":\"%s\",\"device\":\"uuid:1\",\"outside\":31234,\"inside\":\"10.0.0.2\",\"port\":9797,\"name\":\"Vein 0123456789ab\"}]}" "$(ip route show default | cut -d" " -f3)" >/var/lib/vein/openings.json'
+in_time='[ $((SECONDS - from)) -le 20 ] && grep -q "UDP port 31234 to 10.0.0.2:9797" /root/said'
 start_network='vein join $(vein net new home 10.9.0.0/24 open) && vein id >/root/id'
 kill_it='p=$(systemctl show vein -p MainPID --value); kill -9 $p; ip route add 203.0.113.9 dev lo proto 118; echo $p >/root/pid'
 back='p=$(systemctl show vein -p MainPID --value); [ $p != 0 ] && [ $p != $(cat /root/pid) ] && '
@@ -96,7 +99,7 @@ check "and the service" '! systemctl list-unit-files | grep vein && ! find /etc/
 check "the identity stays" '[ -s /var/lib/vein/identity ]'
 check "installs again as the same node" "dpkg -i /root/new.deb && sleep 1 && $same && systemctl is-enabled vein && $ann vein status"
 wait_for 5 "$up"
-check "purges" 'dpkg -P vein && ! [ -e /var/lib/vein ]'
+check "purges, though a router that has an opening of ours does not answer, and says which" "$left && from=\$SECONDS && dpkg -P vein >/root/said 2>&1 && $in_time && grep -q '\"outside\":31234' /root/said && ! [ -e /var/lib/vein ]"
 unchanged "nothing is left behind"
 
 echo "== install.sh"
@@ -125,7 +128,7 @@ check "install.sh does not touch a package" "! ($sh_in uninstall)"
 check "back to install.sh, as the same node" "dpkg -r vein && rm -f /usr/local/bin/vein && $sh_in && $same"
 check "uninstalls" "$sh_in uninstall && ! systemctl is-active vein && ! ip link show vein0 && ! [ -e /usr/local/bin/vein ] && ! find /etc/systemd | grep vein"
 check "the identity stays" '[ -s /var/lib/vein/identity ]'
-check "purges" "$sh_in && vein app allow ann && $sh_in purge && ! [ -e /var/lib/vein ]"
+check "purges" "$sh_in && vein app allow ann && $left && from=\$SECONDS && $sh_in purge >/root/said 2>&1 && $in_time && ! [ -e /var/lib/vein ]"
 in_box 'dpkg -P vein' >/dev/null 2>&1
 unchanged "nothing is left behind"
 

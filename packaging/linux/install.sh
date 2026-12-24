@@ -79,6 +79,8 @@ install)
 uninstall | purge)
   drop_console
   if [ -x "$bin" ]; then "$bin" service uninstall; fi
+  # Some routers keep a port open until somebody removes that, and only the program can. It gives up after a few seconds.
+  if [ -x "$bin" ]; then "$bin" --dir /var/lib/vein take-back >/dev/null || true; fi
   rm -f "$bin"
   remove_app
   # The last two are of the console that was a service.

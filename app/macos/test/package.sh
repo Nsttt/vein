@@ -83,7 +83,7 @@ gone() { [ ! -e "$disk/Applications/Vein.app" ] && [ ! -e "$disk/Library/LaunchA
 fresh; run "$work/postinstall"; echo key >"$disk/Library/Application Support/Vein/identity"; : >"$said"
 printf '  501 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  502 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n  502 %s\n' "$runs" >"$work/running"
 run "$disk/Library/Vein/vein-uninstall"
-ok "removing Vein stops the app for everybody and takes it away" '[ $code = 0 ] && gone && heard "launchctl bootout gui/501/vein.app" && heard "launchctl bootout gui/502/vein.app" && grep -q "^pkill" "$said" && heard "pkgutil --forget vein.app.pkg"'
+ok "removing Vein stops the app for everybody and takes it away" '[ $code = 0 ] && gone && heard "vein --dir $disk/Library/Application Support/Vein take-back" && heard "launchctl bootout gui/501/vein.app" && heard "launchctl bootout gui/502/vein.app" && grep -q "^pkill" "$said" && heard "pkgutil --forget vein.app.pkg"'
 ok "it keeps who may use it" '[ -d "$disk/Library/Application Support/Vein App" ] && grep -q "Who may use the app" "$work/out"'
 fresh; run "$work/postinstall"; run "$disk/Library/Vein/vein-uninstall" --purge
 ok "with --purge nothing is left" '[ $code = 0 ] && gone && [ -z "$(ls "$disk/Library/Application Support")" ]'

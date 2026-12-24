@@ -21,6 +21,8 @@ Remove-Item "$([Environment]::GetFolderPath('CommonPrograms'))\Vein.lnk" -Force 
 if (Test-Path "$to\vein.exe") {
     & "$to\vein.exe" service uninstall
     if ($LASTEXITCODE) { throw 'The service was not removed.' }
+    # Some routers keep a port open until somebody removes that, and only the program can. It gives up after a few seconds.
+    & "$to\vein.exe" --dir "$env:ProgramData\Vein" take-back | Out-Null
 }
 # What the apps started, and commands that somebody left open.
 Get-Process vein -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$to\vein.exe" } | Stop-Process -Force -ErrorAction SilentlyContinue

@@ -13,6 +13,8 @@ case "${1:-}" in "" | --purge) ;; *) echo "usage: sudo vein-uninstall [--purge]"
 # This also removes interfaces, routes and name servers.
 # Before the app, since this can say no.
 /Library/Vein/vein service uninstall || { echo "the service is still there: nothing was removed" >&2; exit 1; }
+# Some routers keep a port open until somebody removes that, and only the program can. It gives up after a few seconds.
+/Library/Vein/vein --dir "$state" take-back >/dev/null
 # launchd knows the app in the session of each person who has logged in since it was installed.
 for who in $(ps -axo uid=,comm= | awk '/\/loginwindow$/ { print $1 } /\/Vein.app\// { print $1 }' | sort -u) $(stat -f %u /dev/console); do
   launchctl bootout "gui/$who/vein.app" 2>/dev/null
