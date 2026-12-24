@@ -342,6 +342,8 @@ async function realTests(b) {
     await until("and the member has it", () => { const n = JSON.parse(vein("alice", "networks", "--json"))[0]; return n.dns.domain === "lab.example" && !n.broadcastEnabled; });
     await c.click("Remove the route to 192.168.50.0/24");
     await until("no routes", () => now().routes.length === 0);
+    // The node was open before the page heard of it. Until then the page shows the old choice, and a click on that is none.
+    await until("the page shows that it is open", () => c.eval(`!document.getElementById("free-${net.id}-yes") && document.getElementById("free-${net.id}").checked`));
     await c.click("Machines you approve");
     await until("by approval", () => now().private);
   });
