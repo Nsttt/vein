@@ -17,7 +17,7 @@ clean() {
   # First, since these are on the network of the others.
   docker rm -fv $name-member $name-squatter $name-far $name-alone >/dev/null 2>&1
   compose down -v -t 2 --remove-orphans >/dev/null 2>&1
-  docker volume rm $name-alone >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
+  docker volume rm $name-alone $name-far >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
 }
 clean; mkdir -p "$work"
@@ -115,9 +115,10 @@ check "without it, ours is at the start again" 'compose up -d && wait_for 15 "lo
 
 echo "== a console alone, and a node elsewhere"
 docker network create $name-far >/dev/null
-far_node() { docker run -d --name $name-far --network $name-far -v "$work/far:/var/lib/vein" --entrypoint sh $name -c '
+# Its state is on a volume: a directory of whoever runs this belongs to another user in there, and a node refuses that.
+far_node() { docker run -d --name $name-far --network $name-far -v "$name-far:/var/lib/vein" --entrypoint sh $name -c '
   echo "{\"apiListen\": \"$(hostname -i | cut -d" " -f1):9799\", \"allowManagementFrom\": [\"$(hostname -i | cut -d" " -f1)/16\"]}" >/var/lib/vein/vein.conf && exec vein up'; }
-mkdir -m 700 "$work/far" "$work/token"
+mkdir -m 700 "$work/token"
 check "a node starts" 'far_node && wait_for 10 "docker logs $name-far 2>&1 | grep -q \"other machines can use the API\""'
 docker exec $name-far cat /var/lib/vein/controllertoken.secret >"$work/token/token"; chmod 755 "$work/token"; chmod 444 "$work/token/token"
 at=$(free_port); rm -f "$work/jar"
