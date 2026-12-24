@@ -1,4 +1,7 @@
 # Builds every package and runs every test that a machine of GitHub can run. ci.yml calls it for a change, release.yml for a release.
+# Packages go from one job to the next through the cache, under the number of the run. Artifacts would do that too, and would count
+# against the storage of whoever owns the repository. When only the failed jobs run again, they take the last packages of the run.
+# If the cache has dropped those by then, run all jobs again.
 name: build
 on:
   workflow_call:
@@ -51,8 +54,8 @@ jobs:
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: BLOOD_LINUX=$RUNNER_TEMP/blood packaging/linux/build.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: linux, path: out/linux/, if-no-files-found: error, retention-days: 7 }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", path: out/linux, enableCrossOsArchive: true }
 
   linux-tests:
     name: ${{ matrix.name }}
@@ -69,8 +72,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: linux, path: out/linux }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "linux-${{ github.run_id }}-", path: out/linux, enableCrossOsArchive: true, fail-on-cache-miss: true }
       - run: ${{ matrix.run }}
 
   macos:
@@ -88,8 +91,6 @@ jobs:
       - run: tools/test.sh
       - run: mkdir -p out && blood build veind.main -o out/vein
       - run: VEIN=$PWD/out/vein app/macos/test.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: macos, path: "out/vein-*.pkg", if-no-files-found: error, retention-days: 7 }
 
   windows:
     name: Windows package
@@ -109,8 +110,8 @@ jobs:
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
       - run: WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: windows, path: out/vein-windows-x86_64.zip, if-no-files-found: error, retention-days: 7 }
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/vein-windows-x86_64.zip, enableCrossOsArchive: true }
 
   windows-install:
     name: Windows install
@@ -120,13 +121,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: windows, path: w }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "windows-${{ github.run_id }}-", path: out/vein-windows-x86_64.zip, enableCrossOsArchive: true, fail-on-cache-miss: true }
       # Windows PowerShell 5, which is what people have.
       - shell: powershell
         run: |
-          Expand-Archive w\vein-windows-x86_64.zip w\package
-          & .\packaging\windows\test.ps1 (Resolve-Path w\package\vein).Path
+          Expand-Archive out\vein-windows-x86_64.zip w
+          & .\packaging\windows\test.ps1 (Resolve-Path w\vein).Path
           exit $LASTEXITCODE
 
   windows-app:
