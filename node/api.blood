@@ -386,7 +386,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>) -> HostedView
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
-        invite: invite_text(h.id, way),
+        stranger_hours: h.stranger_hours, invite: invite_text(h.id, way),
     }
 }
 
@@ -401,7 +401,7 @@ priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, no
     MemberView {
         id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
         active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
-        description: a.description.clone(), ignored: a.ignored, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
+        description: a.description.clone(), ignored: a.ignored, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
@@ -573,6 +573,10 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
     if b.name is .Some(name) { check_label(name)?; h.set_name(name, me, wall) catch { e => fail host_refusal(e) } }
     if b.private is .Some(p) { h.set_open(!p) }
     if b.description is .Some(text) { check_note(text)?; h.description = text.clone() }
+    if b.stranger_hours is .Some(hours) {
+        if hours > vein.MAX_STRANGER_HOURS { fail Refusal { status: 400, message: "strangerHours has to be 0, which is for ever, or up to ${vein.MAX_STRANGER_HOURS}" } }
+        h.stranger_hours = hours
+    }
     if b.mtu is .Some(mtu) {
         if mtu < vein.MIN_MTU.to_u64() || mtu > MTU_MOST { fail Refusal { status: 400, message: "the MTU has to be ${vein.MIN_MTU} to $MTU_MOST" } }
         h.set_mtu(mtu.to_u16(), me, wall) catch { e => fail host_refusal(e) }
@@ -608,7 +612,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
     if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
-    if b.description is .Some(text) { h.applicants[a].description = text.clone() }
+    if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
     if b.name is .None && b.active_bridge is .None { return }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }

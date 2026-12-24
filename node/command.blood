@@ -58,7 +58,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast")
+        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|strangers")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net invite" => (3, 3, false, "net invite NETWORK")
@@ -75,6 +75,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN IP... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
+        "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
         "console user" => (3, 3, false, "console user add|password|remove|list")
         "console user add" => (4, 5, false, "console user add NAME [viewer]")
@@ -101,6 +102,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "console user add" => words.len() == 5 && words[4] != "viewer"
         "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
+        "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "net dns" => words.len() == 4 && words[3] != "off"
@@ -113,6 +115,17 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
 }
 
 priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" }
+
+/// Reads how long, in days or hours. 0 is for ever.
+priv fn read_hours(text: str) -> Option<u64> {
+    if text == "forever" { return .Some(0) }
+    let each: u64 = if text.ends_with("d") { 24 } else if text.ends_with("h") { 1 } else { return .None }
+    let count = (try std.num.parse_u64(text[0..text.len() - 1])).ok()?
+    if count == 0 || count > vein.MAX_STRANGER_HOURS / each { .None } else { .Some(count * each) }
+}
+
+/// The same as [[read_hours]] reads it.
+priv fn hours_text(hours: u64) -> str { if hours == 0 { "forever" } else if hours % 24 == 0 { "${hours / 24}d" } else { "${hours}h" } }
 
 /// Reads NAME=VALUE for one of the settings of a joined network.
 priv fn read_setting(text: str) -> Option<(str, bool)> {
@@ -403,6 +416,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         }
         "about" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { description: .Some(words[3].clone()), ..empty }))?
+        }
+        "strangers" => {
+            if words.len() == 3 { return "${hours_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?.stranger_hours)}\n" }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { stranger_hours: read_hours(words[3]), ..empty }))?
         }
         "broadcast" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { enable_broadcast: .Some(words[3] == "on"), ..empty }))?

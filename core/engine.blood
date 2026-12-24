@@ -242,6 +242,15 @@ priv struct Peer {
     /// The same for what we pass on for it as a heart, and how many bytes that were. See tolls.blood.
     toll: u64 = 0
     carried: u64 = 0
+    /// The last one it sent something through us. Only that one hears from us where it is, as [[place_tags]].
+    spoke_to: Option<Addr> = .None
+    /// Where the handshake of the session in use came from, and that of `next`. Whoever finished it receives there.
+    came: Option<Route> = .None
+    next_came: Option<Route> = .None
+    /// Where it is, once we know, for a stranger that wants to join. Until then what it asked for, and when we last asked its heart.
+    origin: Option<Origin> = .None
+    seeks: Option<(NetId, Route)> = .None
+    sought: u64 = 0
     /// Someone set it as a heart by hand, or a vessel we hold lists it. `settle_hearts` decides.
     heart: bool = false
     aorta: bool = false
@@ -468,6 +477,8 @@ pub struct Node {
     /// Handshakes this second from each address that proved itself.
     priv sources: std.SecureMap<Source, u32>
     priv tolls: Tolls
+    /// The last second of [[tick_joins]].
+    priv joins_second: u64
     /// Packets that failed authentication or came from strangers.
     pub refused: u64
 }
@@ -498,7 +509,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
-        second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), tolls: new_tolls(k4), refused: 0,
+        second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), tolls: new_tolls(k4), joins_second: 0, refused: 0,
     }
 }
 
@@ -1003,6 +1014,7 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     // The new session waits in `next` until the initiator proves it has the keys.
     free_slot(mut n, n.peers[at].next)
     n.peers[at].next = slot
+    n.peers[at].next_came = .Some(route)
     n.peers[at].next_made = now.mono
     n.peers[at].next_fresh = fresh
     n.peers[at].jar.stamp(mut answer, now.mono)
@@ -1159,6 +1171,9 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
         let current = n.peers[at].current
         n.peers[at].next = NONE
         n.slots[slot.to_u64()].session[0].confirmed = true
+        n.peers[at].came = n.peers[at].next_came
+        n.peers[at].origin = .None
+        n.peers[at].seeks = .None
         free_slot(mut n, n.peers[at].previous)
         if usable(n, current, now.mono) && n.slots[current.to_u64()].session[0].born > n.slots[slot.to_u64()].session[0].born {
             // We finished a newer one while this was on its way. The peer will move to it.
@@ -1247,7 +1262,9 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             let found = n.by_addr.get_cloned(addr)
             if found is .Some(j) && !n.peers[j.to_u64()].card.is_empty() {
                 // The heart repeats the card it was given. It could not sign one for its client.
-                put_whois_ok(mut n.message, n.peers[j.to_u64()].card)
+                let near = n.peers[j.to_u64()].spoke_to is .Some(a) && n.peers[at].addr == .Some(a)
+                let place: Option<[u8; 16]> = if near && known_endpoint(n, j) is .Some(e) && n.peers[at].addr is .Some(a) { .Some(place_tags(n.identity, a, e)) } else { .None }
+                put_whois_ok(mut n.message, n.peers[j.to_u64()].card, place)
             } else {
                 put_unreachable(mut n.message, addr)
             }
@@ -1259,6 +1276,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             let key = try read_card(card)
             let .Ok(public) = key else { return }
             on_whois_answer(mut n, public)
+            hear_origin(mut n, i, public, fields, now, mut out)
         }
         .Relay { dst, packet } => {
             if !n.is_heart { return }
@@ -1271,6 +1289,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 if !pays(mut n, i, route, packet.len, now.mono) { return }
                 if forward(mut n, j, src, packet, now.mono, mut out) {
                     n.peers[at].carried += packet.len
+                    n.peers[at].spoke_to = .Some(dst)
                     n.tolls.carried += packet.len
                     return
                 }
@@ -1797,15 +1816,18 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
 /// Counts a change to hosted network `h`, and has it saved.
 priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     n.hosted[h].touch(now.wall)
+    n.hosted[h].kept = n.hosted[h].awake
     let e = Event.HostedChanged(n.hosted[h].id)
     if !out.events.contains(e) { out.events.push(e) }
 }
 
-/// Lets `who` ask to join hosted network `h`, and says where it stands.
-priv fn ask_in(mut n: Node, h: u64, who: Public, now: Now, mut out: Outbox) -> NetState {
+/// Lets `who` ask to join hosted network `h`, from `from` if it matters, and says where it stands.
+priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now, mut out: Outbox) -> NetState {
     let before = n.hosted[h].applicants.len()
     let known = seat_of(n.hosted[h], who) is .Some(_)
-    let state = n.hosted[h].admit(who, n.identity, now.wall)
+    let state = n.hosted[h].ask(who, from, n.identity, now.wall)
+    // Saved with the revision that has it. Until then it knows of nothing that could get lost.
+    if n.hosted[h].applicants.any({ a => a.unsigned && a.key == who }) { n.hosted[h].touch(now.wall); return state }
     if n.hosted[h].applicants.len() != before { note_change(mut n, h, now, mut out) }
         // It took the place of another one on a full list. Strangers can go on with that for ever, so it is not worth a write.
         else if !known && seat_of(n.hosted[h], who) is .Some(_) { n.hosted[h].touch(now.wall) }
@@ -1849,11 +1871,22 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         send_message(mut n, i, .Some(route), now, mut out)
         return
     }
+    let from: Option<Origin> = .None
+    if lets_in(n.hosted[h], who) {
+        let again = n.peers[i.to_u64()].seeks is .Some(_)
+        from = find_origin(mut n, i, route, net, now, mut out)
+        if from is .None {
+            // Its heart answers in a moment, and that brings us back here.
+            if again { put_status(mut n, h, .Pending); send_message(mut n, i, .Some(route), now, mut out) }
+            return
+        }
+    }
     let revision = n.hosted[h].revision
-    let state = ask_in(mut n, h, who, now, mut out)
+    let state = ask_in(mut n, h, who, from, now, mut out)
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
     if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }
+    if turn_joins(mut n, h, now) && state is .Pending { state = n.hosted[h].standing(who) }
     n.peers[i.to_u64()].member = state is .Ok
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
     put_status(mut n, h, state)
@@ -1933,8 +1966,9 @@ priv fn tick_own(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }
     n.networks[k].asked = now.mono
     let revision = n.hosted[h].revision
-    let state = ask_in(mut n, h, me, now, mut out)
+    let state = ask_in(mut n, h, me, .None, now, mut out)
     claim_own(mut n, h)
+    if turn_joins(mut n, h, now) && state is .Pending { state = n.hosted[h].standing(me) }
     n.networks[k].state = state
     if n.hosted[h].revision != revision { n.announce(h, now, mut out) }
         else if state is .Ok { install_own(mut n, h, now, mut out) } else { take_down(mut n, k, state, now, mut out) }
@@ -2371,6 +2405,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
+    tick_joins(mut n, now, mut out)
     for k in 0..n.networks.len() { if n.networks[k].tag != 0 { tick_network(mut n, k, now, mut out) } }
     tick_outside(mut n, now, mut out)
 }

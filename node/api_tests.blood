@@ -757,3 +757,37 @@ test "a network has an invite once this node is on an artery" {
         }
     }
 }
+
+test "how long strangers stay is set for each network, and an act of the operator makes one stay" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let new = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?
+        assert new.stranger_hours == 720
+        assert view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"b\",\"subnet\":\"10.78.0.0/24\",\"private\":false,\"strangerHours\":5}")?.stranger_hours == 5
+        let path = "/controller/network/${new.id}"
+        let set = view<HostedView>(mut b, "POST $path", "{\"strangerHours\":12}")?
+        // Members do not see it, so there is nothing to tell them. It is saved and counted.
+        assert set.stranger_hours == 12 && set.revision == new.revision && set.changes > new.changes
+        for bad in ["87601", "-1", "1.5", "\"5\""] { assert status(mut b, "POST $path", "{\"strangerHours\":$bad}") == 400 }
+        assert view<HostedView>(mut b, "POST $path", "{\"strangerHours\":0}")?.stranger_hours == 0
+        assert view<HostedView>(mut b, "POST $path", "{\"strangerHours\":87600}")?.stranger_hours == 87_600
+        let out = vein.Outbox.new()
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut out)?
+        assert again.hosted.any({ h => h.id.text() == new.id && h.stranger_hours == 87_600 })
+        let acts = ["{\"name\":\"nas\"}", "{\"authorized\":true}", "{\"activeBridge\":true}", "{\"description\":\"in the attic\"}", "{\"ipAssignments\":[\"10.77.0.77\"]}"]
+        for k in 0..acts.len() {
+            let who = identity((k + 2).to_u8()).public
+            let member = "$path/member/${who.addr()}"
+            assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Ok && view<MemberView>(mut b, "GET $member", "")?.stranger
+            assert !view<MemberView>(mut b, "POST $member", acts[k])?.stranger
+        }
+        // Whoever comes to a closed network was let in by somebody.
+        assert status(mut b, "POST $path", "{\"private\":true}") == 200
+        let guest = identity(9).public
+        assert b.n.hosted[0].admit(guest, b.n.identity, NOW.wall) == .Pending
+        assert !view<MemberView>(mut b, "POST $path/member/${guest.addr()}", "{\"authorized\":true}")?.stranger
+    }
+}

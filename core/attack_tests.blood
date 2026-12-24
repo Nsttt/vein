@@ -801,7 +801,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
         3 => put_whois(mut m, who)
-        4 => put_whois_ok(mut m, card)
+        4 => put_whois_ok(mut m, card, .None)
         5 => put_relay(mut m, who, noise)
         6 => put_relayed(mut m, who, noise)
         7 => {

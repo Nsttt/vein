@@ -30,6 +30,8 @@ pub const FIELD_SYSTEM: u16 = 5
 pub const FIELD_VEIN: u16 = 6
 /// Most bytes of the last two. A name has at most `MAX_NAME`.
 pub const MAX_ABOUT: u64 = 32
+/// Field of WHOIS_OK: where the client is, as two numbers of 8 bytes that only the heart can read. See joins.blood.
+pub const FIELD_PLACE: u16 = 8
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -254,12 +256,17 @@ pub fn put_probe_ack(mut out: std.bytes.Bytes, txid: u64, seen: Endpoint) {
 /// Appends a WHOIS.
 pub fn put_whois(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_WHOIS, addr.b, []) }
 
-/// Appends a WHOIS_OK.
-pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8]) {
-    if card.len() != CARD_LEN || !open_message(mut out, MSG_WHOIS_OK, FIELD_HEAD + CARD_LEN) { return }
+/// Appends a WHOIS_OK, with the place of the client if there is one to tell.
+pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8], place: Option<[u8; 16]>) {
+    let len = FIELD_HEAD + CARD_LEN + (if place is .Some(_) { FIELD_HEAD + 16 } else { 0 })
+    if card.len() != CARD_LEN || !open_message(mut out, MSG_WHOIS_OK, len) { return }
     push_field_head(mut out, FIELD_CARD, CARD_LEN)
     out.push_bytes(card)
-    close_message(mut out, FIELD_HEAD + CARD_LEN)
+    if place is .Some(p) {
+        push_field_head(mut out, FIELD_PLACE, 16)
+        out.push_bytes(p)
+    }
+    close_message(mut out, len)
 }
 
 /// Appends a RELAY.
@@ -431,7 +438,7 @@ priv fn take_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { 
         let kind = std.bytes.load_u16_be(fields, at)
         let len = std.bytes.load_u16_be(fields, at + 2).to_u64()
         if kind <= last || len > fields.len() - at - FIELD_HEAD { return .None }
-        if (kind == FIELD_CARD && len != CARD_LEN) || (kind == FIELD_BOOT && len != 8) { return .None }
+        if (kind == FIELD_CARD && len != CARD_LEN) || (kind == FIELD_BOOT && len != 8) || (kind == FIELD_PLACE && len != 16) { return .None }
         last = kind
         at += FIELD_HEAD + len
     }

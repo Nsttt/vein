@@ -268,6 +268,9 @@ pub struct HostedView {
     pub creation_time: u64 = 0
     /// Rises with every change, also with those members do not see. 0 before the first one.
     pub changes: u64 = 0
+    /// How many hours a machine that nobody let in or named keeps its place while it is not heard of and the network is open. 0 is
+    /// for ever.
+    pub stranger_hours: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
     pub invite: str = ""
 }
@@ -292,6 +295,8 @@ pub struct MemberView {
     pub ignored: bool = false
     /// It was let in before it asked, and has not come yet. Its key is not known then.
     pub expected: bool = false
+    /// The network was open and let it in by itself, and nobody has done anything about it since.
+    pub stranger: bool = false
     /// Its fixed address in the network.
     pub ipv6: str = ""
     /// When we last heard from it, in Unix milliseconds, or 0, and whether that was in the last three minutes.
@@ -343,6 +348,8 @@ pub struct HostBody {
     pub mtu: Option<u64> = .None
     /// Goes with a new subnet for a network that is there: what [[SubnetView]] said about it.
     pub plan: Option<str> = .None
+    @std.Json(rename: "strangerHours")
+    pub stranger_hours: Option<u64> = .None
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.

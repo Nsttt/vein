@@ -79,7 +79,7 @@ test "writers match the vectors" {
     put_probe(mut out, 0x0102030405060708)
     put_probe_ack(mut out, 0x0102030405060708, v4)
     put_whois(mut out, to)
-    put_whois_ok(mut out, peer.card())
+    put_whois_ok(mut out, peer.card(), .None)
     put_relay(mut out, to, b"packet")
     put_relayed(mut out, net.controller, b"packet")
     put_endpoints(mut out, [v4, v6])
@@ -151,7 +151,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             read_message(out) is .Some(.Whois { addr: a }) && a == addr
         }
         4 => {
-            put_whois_ok(mut out, card)
+            put_whois_ok(mut out, card, .None)
             read_message(out) is .Some(.WhoisOk { fields }) && field_of(fields, FIELD_CARD) is .Some(c) && std.bytes.eq(c, card)
         }
         5 => {
@@ -343,7 +343,7 @@ test "writers refuse a body the format cannot hold" {
     let net = vector_net()
     let out = std.bytes.Bytes.new()
     put_hello(mut out, false, big[..127], 0)
-    put_whois_ok(mut out, big[..129])
+    put_whois_ok(mut out, big[..129], .None)
     put_relay(mut out, net.controller, big[..65526])
     put_relayed(mut out, net.controller, big[..65526])
     put_frame(mut out, 1, big[..65532])

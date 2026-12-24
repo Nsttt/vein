@@ -257,6 +257,8 @@ priv fn serve(o: Options) needs { Native }
         let fitter = fork { fit_loop(jobs, done, bell) }
         let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
+        // When strangers were last heard, or the time until now would not count for them.
+        for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()

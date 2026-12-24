@@ -28,7 +28,7 @@ mutant('C04', 'controller', 'keep removed members in the signed list',
        'if a.authorized { members.push(',
        'if a.v4 != 0 || a.authorized { members.push(')
 mutant('C05', 'controller', 'give the config to applicants who are not authorized',
-       'if seat is .Some(i) { h.applicants[i].authorized } else { false }',
+       'if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }',
        'seat is .Some(_)')
 mutant('C06', 'controller', 'keep any number of applicants',
        '    if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }\n',

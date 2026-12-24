@@ -52,6 +52,11 @@ priv struct ApplicantFile {
     claimed_name: str = ""
     claimed_system: str = ""
     claimed_version: str = ""
+    stranger: bool = false
+    /// On the clock of `awake` below.
+    heard: u64 = 0
+    /// Where a stranger came from, in hex, or empty.
+    origin: str = ""
 }
 
 @derive(std.Json)
@@ -79,6 +84,9 @@ priv struct HostedFile {
     created_at: u64 = 0
     changes: u64 = 0
     expected: Vec<ExpectedFile> = []
+    /// Networks of older versions keep their strangers until somebody says otherwise.
+    stranger_hours: u64 = 0
+    awake: u64 = 0
 }
 
 /// A heart to use.
@@ -386,6 +394,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         // The endpoint of a TCP connection means nothing after a restart.
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
+        stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" },
     } for a in h.applicants]
     let expected = [ExpectedFile {
         address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(),
@@ -394,6 +403,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
         description: h.description.clone(), created_at: h.created_at, changes: h.changes, expected,
+        stranger_hours: h.stranger_hours, awake: h.awake,
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -416,6 +426,16 @@ priv fn read_file(path: str) -> str needs { std.sys.Fs } fails { StateError } {
     }
 }
 
+/// Reads 64 hex digits. Without them, or with others, nobody knows where it was.
+priv fn parse_origin(text: str) -> Option<vein.Origin> {
+    let read = try std.enc.hex_decode_vec(text)
+    let .Ok(b) = move read else { return .None }
+    if b.len() != 32 { return .None }
+    let o = vein.Origin { near: [0; 16], wide: [0; 16] }
+    for k in 0..16u64 { o.near[k] = b[k]; o.wide[k] = b[16 + k] }
+    .Some(o)
+}
+
 /// Reads a hosted network, and refuses one that `me` did not sign: members would refuse it too.
 priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.Fs } fails { StateError } {
     let text = read_file(path)?
@@ -428,6 +448,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.revision = f.revision
         h.signed = std.enc.hex_decode_vec(f.signed)?
         h.hash = vein.config_hash(h.signed)
+        let signed: Vec<vein.Public> = []
         // A network whose settings broke a limit has no signed config until the next change mends it.
         if !h.signed.is_empty() {
             let c = vein.open_config(h.signed, me)?
@@ -436,7 +457,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             h.routes = c.routes.clone()
             h.dns = c.dns.clone()
             h.broadcast = c.broadcast
-        }
+            for m in c.members { signed.push(m.key) }
+        } else { for a in f.applicants { signed.push(vein.Public.parse(a.key)?) } }
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
         for a in f.applicants {
             let key = vein.Public.parse(a.key)?
@@ -445,11 +467,17 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 authorized: a.authorized, asked_at: a.asked_at,
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
+                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin),
             })
         }
+        // It was saved after somebody came and before the revision that has them. Until there is one, they are not in.
+        for i in 0..h.applicants.len() { if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true } }
         h.description = f.description.clone()
         h.created_at = f.created_at
         h.changes = f.changes
+        h.stranger_hours = f.stranger_hours
+        h.awake = f.awake
+        h.kept = f.awake
         for e in f.expected {
             let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone() }
             let taken = try h.expect(x.clone())

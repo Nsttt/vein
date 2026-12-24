@@ -73,6 +73,9 @@ Control a network from the node that made it
   vein net dns NETWORK off
   vein net broadcast NETWORK on|off
                                    whether broadcasts other than ARP pass (on)
+  vein net strangers NETWORK [30d|12h|forever]
+                                   how long a machine that an open network let in by itself keeps its place when it
+                                   is not heard of any more. One that you allow, name or give a note stays
 
 The page with a login runs in a container: see docs/CONSOLE.md. In there these say who may use it
   vein console user add NAME [viewer]

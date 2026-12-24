@@ -280,14 +280,14 @@ test "a heart cannot pass off another node as the seed" {
     pass(mut r, 3 * SECOND, [0, 1, 2])
     // The heart answers the WHOIS with a card that is valid, and someone else's.
     let m = std.bytes.Bytes.new()
-    put_whois_ok(mut m, r.nodes[2].identity.card())
+    put_whois_ok(mut m, r.nodes[2].identity.card(), .None)
     tell(mut r, 0, 1, m)
     assert r.nodes[1].by_addr.get_cloned(seed) is .None && !r.nodes[1].peers.any({ p => p.seed })
     push_to(mut r, 0, 1, artery_of(r, 10, [0, 2]))
     assert artery_at(r, 1) == .Some(0)
     // The true card is found, and nobody else becomes the seed.
     m.clear()
-    put_whois_ok(mut m, stranger(5).card())
+    put_whois_ok(mut m, stranger(5).card(), .None)
     tell(mut r, 0, 1, m)
     let i = r.nodes[1].by_addr.get_cloned(seed) ?? NONE
     assert i != NONE && r.nodes[1].peers[i.to_u64()].seed && r.nodes[1].peers.filter({ p => p.seed }).len() == 1

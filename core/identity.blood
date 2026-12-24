@@ -50,6 +50,19 @@ pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64] {
     std.crypto.ed25519_sign_slice(i.seed, signed_bytes(context, message))
 }
 
+/// Eight bytes that only this node can make of `about` and `ip`, always the same ones.
+fn Identity.tag(i: Identity, about: Addr, ip: [u8; 16]) -> [u8; 8] {
+    let h = std.crypto.Blake2s.new()
+    h.update(b"vein place v1")
+    h.update(i.seed)
+    h.update(about.b)
+    h.update(ip)
+    let whole = h.finish()
+    let out: [u8; 8] = [0; 8]
+    std.slice.copy_from(mut out, whole[0..8])
+    out
+}
+
 /// Both keys back to back: `x || ed`.
 pub fn Public.octets(p: Public) -> [u8; 64] {
     let out: [u8; 64] = [0; 64]
