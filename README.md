@@ -190,8 +190,8 @@ the same. Hearts, arteries and the aorta have Vein's names.
 
 ## Build
 
-You need Blood 0.0.19 from its [releases](https://github.com/anomalyco/blood/releases) and Clang 16 or later. Each script
-says at its top what else it needs.
+You need [Blood](https://github.com/anomalyco/blood/releases), 0.0.19 or later, and Clang 16 or later. Blood fetches the version that
+`workspace.blood` pins by itself. Each script says at its top what else it needs.
 
 ```sh
 blood pkg fetch

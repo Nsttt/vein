@@ -834,7 +834,7 @@ Tools of the system are run from the system's directories only, whatever the `PA
 
 ## 8. House rules
 
-- Read `toolchain/macos/share/skill/SKILL.md` and its references before writing Blood.
+- Read `share/skill/SKILL.md` in the directory of Blood's toolchain and its references before writing Blood.
 - No trap may be reachable from untrusted bytes. Check lengths before indexing. Use wrapping or checked arithmetic on
   values an attacker controls.
 - Hot paths (seal, open, frame parse, switch lookup, rule match) allocate nothing once warm. Prove it with a test.

@@ -11,11 +11,11 @@ case "${2:-$(uname -sm)}" in
 *) echo "no Blood for ${2:-$(uname -sm)}" >&2; exit 1 ;;
 esac
 version=$(sed -n 's|^ *ref: "refs/tags/v\(.*\)"$|\1|p' "$here/package.lock" | sort -u)
-# With a new version in package.lock, put its sums from SHA256SUMS.txt of the release here.
+# tools/blood_update.sh writes these, from SHA256SUMS.txt of the release.
 case $version-$host in
-0.0.19-linux-x86_64) sum=1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8 ;;
-0.0.19-linux-arm64) sum=248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90 ;;
-0.0.19-macos-arm64) sum=7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128 ;;
+0.0.22-linux-x86_64) sum=f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b ;;
+0.0.22-linux-arm64) sum=2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468 ;;
+0.0.22-macos-arm64) sum=c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4 ;;
 *) echo "get-blood.sh has no checksum for Blood $version on $host" >&2; exit 1 ;;
 esac
 [ ! -e "$to" ] || { echo "$to is there already" >&2; exit 1; }
