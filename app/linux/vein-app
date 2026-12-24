@@ -86,6 +86,8 @@ class App(Gtk.Application):
         for signal in (1, 2, 15):
             on_signal(GLib.PRIORITY_DEFAULT, signal, self.quit)
         self.connect("window-removed", lambda *_: GLib.idle_add(self.window_gone))
+        self.missed = 0
+        GLib.timeout_add_seconds(5, self.still_here)
         self.node.watch(True)
 
     def do_command_line(self, line):
@@ -100,6 +102,13 @@ class App(Gtk.Application):
     def do_shutdown(self):
         self.node.watch(False)
         Gtk.Application.do_shutdown(self)
+
+    def still_here(self):
+        """Ends the app when somebody has uninstalled it, which nobody else tells it. An update puts a new file there at once."""
+        self.missed = 0 if os.path.exists(__file__) else self.missed + 1
+        if self.missed == 2:
+            self.quit()
+        return True
 
     def close_window(self):
         if self.get_active_window():

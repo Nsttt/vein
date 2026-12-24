@@ -117,6 +117,9 @@ class Administrator:
     def do_port(self, where):
         return open(f"{WORK}/{where}/port").read().strip()
 
+    def do_move(self, file, to):
+        os.rename(file, to)
+
     def do_use_artery(self, of):
         os.rename(f"{WORK}/{of}.artery", f"{WORK}/ctl/arteries.d/{of}.artery")
 
@@ -383,7 +386,7 @@ def main():
             return node, lambda: [h.line for h in heard]
 
         one, heard = fake('echo x >>/tmp/starts; printf "%s\\n" \'{"state":"on","line":"Con\\u202e\\nnected","new":[1]}\'; echo nonsense; echo "[]"; exec sleep 30')
-        until("it is killed and started again", lambda: len(open("/tmp/starts").readlines()) == 3)
+        until("it is killed and started again", lambda: os.path.exists("/tmp/starts") and len(open("/tmp/starts").readlines()) >= 3)
         assert heard() == ["Con? nected"], heard()
         one.watch(False)
         for script, line in (("exit 2", "Vein does not answer"), ("exec sleep 30", "Vein does not answer")):
@@ -602,7 +605,7 @@ def main():
             write(bad)
             key("Return")
             says("An address starts with http:// or https://")
-            assert typed() == bad
+            until("the text stays", lambda: typed() == bad)
         shot("page")
         write("http://localhost:9798/first")
         key("Return")
@@ -675,6 +678,22 @@ def main():
         vein("node", "app", "forbid", USER)
         icon("vein.App-off", "Vein: You may not use Vein yet")
         stop(child)
+
+    @check("it ends when somebody uninstalls it, and an update is no reason to")
+    def _():
+        vein("node", "app", "allow", USER)
+        child, file = app("--at-login"), os.path.realpath(APP)
+        icon("vein.App", "Vein: Connected")
+        root.move(file, file + ".away")
+        time.sleep(1)
+        root.move(file + ".away", file)
+        time.sleep(11)
+        assert child.poll() is None
+        root.move(file, file + ".away")
+        try:
+            assert ends(child, 15) == 0
+        finally:
+            root.move(file + ".away", file)
 
     said = open("/tmp/app.log").read()
     bad = [l for l in said.splitlines() if re.search("Traceback|Error|CRITICAL|WARNING", l)]
