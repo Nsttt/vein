@@ -92,8 +92,8 @@ go to, and not the engine that sends it.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
-FZ01 to FZ07 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
-tests have better input now. All are caught.
+FZ01 to FZ08 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
+tests have better input now. All are caught. FZ08 is the end date of a config that stopped whoever took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).
 
 ## What the new tests turned up in the engine
 

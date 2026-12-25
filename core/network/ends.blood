@@ -10,6 +10,13 @@ pub const END_PATIENCE: u64 = 3600
 /// The word of the controller about who is in counts for so long before the own clock does. A member asks it every minute.
 priv const END_TRUST: u64 = 180 * SECOND
 
+/// The latest end that a controller keeps: the end of the year 2200. The API takes nothing later.
+pub const END_LATEST: u64 = 7_289_654_400
+
+/// `until` as a controller keeps it. A certificate can have any number, and whoever takes the network over gets it from there. People see it in
+/// milliseconds, so without this one large number of whoever had the key before would stop the node that has the network now.
+pub fn kept_end(until: u64) -> u64 { std.num.min(until, END_LATEST) }
+
 // ---- The controller ----
 
 /// Whether `until`, in Unix seconds, or 0 for no end, has come at `wall`.

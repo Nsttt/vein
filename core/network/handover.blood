@@ -360,7 +360,7 @@ priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostE
     h.groups = c.groups.clone()
     h.created_at = wall / SECOND
     for m in c.members {
-        h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: m.until, authorized: !has_ended(m.until, wall), asked_at: wall / SECOND, behind: m.key != me })
+        h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: kept_end(m.until), authorized: !has_ended(m.until, wall), asked_at: wall / SECOND, behind: m.key != me })
     }
     h
 }
