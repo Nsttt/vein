@@ -7,7 +7,8 @@
     tools/mutate.py --table first.json after.json    print the table of docs/MUTATIONS.md
 
 Each worker has its own copy of the workspace in a temporary directory, so the checkout is only read. The first copy is checked,
-and the others are copies of that one, with what Blood knows about it.
+and the others are copies of that one, with what Blood knows about it. That is kept beside each copy and not in Blood's cache, which
+never drops the store of a directory that is gone.
 `blood` must be on PATH. The exit status is 0 when the only survivors are the ones marked equivalent.
 """
 import argparse
@@ -34,10 +35,15 @@ TEST_LIMIT = 300
 ONE_TEST_LIMIT = 90
 
 
+def store(tree):
+    """Where Blood keeps what it knows about a copy. It has to be outside of that."""
+    return tree.with_name(tree.name + ".store")
+
+
 def run(args, cwd, limit):
     """Runs a command in its own process group, so a timeout also ends the test binaries it started.
     Returns (exit status or None on timeout, stdout, stderr)."""
-    env = dict(os.environ, BLOOD_NO_VERDICT_CACHE="1")
+    env = dict(os.environ, BLOOD_NO_VERDICT_CACHE="1", BLOOD_DB=str(store(cwd)))
     p = subprocess.Popen(args, cwd=cwd, env=env, text=True, start_new_session=True,
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -138,7 +144,8 @@ def prepare(tree):
 
 def clone(tree, to):
     """Copies a prepared tree. The copies share their blocks on disk where the file system can do that."""
-    subprocess.run(["cp", "-cRp" if sys.platform == "darwin" else "-Rp", tree, to], check=True)
+    for old, new in ((tree, to), (store(tree), store(to))):
+        subprocess.run(["cp", "-cRp" if sys.platform == "darwin" else "-Rp", old, new], check=True)
 
 
 def run_baseline(tree, groups):
@@ -155,8 +162,6 @@ def worker(tree, first, jobs, results, lock, state):
     """Tries mutants until none is left. The copies are the same, so only the first worker runs the unchanged code."""
     try:
         if first:
-            # The groups start at the same moment, and in a new copy one could look for its lock before the other has made this.
-            (tree / ".blood" / "store-main").mkdir(parents=True, exist_ok=True)
             state["baseline"] = run_baseline(tree, state["groups"])
             state["ready"].set()
         state["ready"].wait()

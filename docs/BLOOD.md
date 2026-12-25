@@ -26,9 +26,21 @@ If something in the new version keeps us from moving, write it here, with a link
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.22 has none in `std.crypto`.
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`.
 
 ## What we took
+
+### 0.0.23, from 0.0.22
+
+- One line of a test had to change: what is passed as `mut` has to be a variable, a field or an element now, not the result of a call.
+  All tests pass, and sealing or opening a packet of 1408 bytes takes as long as before.
+- For free: a loop over pairs whose outer index carries on from one round to the next no longer gives wrong results, as it could in
+  0.0.21 and 0.0.22 ([#4872](https://github.com/anomalyco/blood/pull/4872)).
+- What Blood has compiled is in `~/.cache/blood` now, and no longer in `.blood/` of the checkout, which can be removed. Blood does not
+  drop it when a checkout is gone: `docs/compiler-workflow.md` at Blood says how to find what is left. `tools/mutate.py` therefore keeps
+  that of its copies beside them, and `tools/compare.sh` compiles each version from nothing.
+- Looked at and left: `Fs.lock_path`, for the lock on the users of the console. It makes a file for the lock, and one that root made would
+  keep the console out.
 
 ### 0.0.22, from 0.0.19
 

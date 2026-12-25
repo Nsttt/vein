@@ -31,7 +31,7 @@ out=$here/out/linux
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
-[ -d .blood ] || blood pkg fetch
+blood pkg fetch
 
 # The unit has one source, the program itself, which writes the same one for `vein service install`.
 unit() { # FILE CONSTANT NAME LINE
