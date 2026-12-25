@@ -42,6 +42,13 @@ test "the file is private, is not written all the time, and forgets who is out a
         std.sys.Fs.remove(path)?
         keep_remembered(mut b.d, b.n, true, 101 * vein.SECOND)
         assert !std.sys.Fs.exists(path)?
+        // A damaged file can say that it was beyond all clocks.
+        std.sys.write_text(path, "{\"places\":[{\"address\":\"${him.addr()}\",\"at\":\"203.0.113.5:9797\",\"reached\":18446744073709551615}]}")?
+        b.d.remembered = load_remembered(t.path())
+        assert b.d.remembered == [a_place(7, 5, vein.END_LATEST)]
+        std.sys.Fs.remove(path)?
+        keep_remembered(mut b.d, b.n, false, 101 * vein.SECOND)
+        assert !std.sys.Fs.exists(path)?
         b.d.remembered = [a_place(7, 4, 12)]
         keep_remembered(mut b.d, b.n, false, 102 * vein.SECOND)
         assert !std.sys.Fs.exists(path)?

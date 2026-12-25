@@ -238,8 +238,8 @@ priv fn note_limits(mut out: Vec<ChangeRow>, user: str, a: ConsoleUser, b: Conso
     for i in from..out.len() { out[i].user = user.clone() }
 }
 
-/// A time in Unix milliseconds for people and logs, in UTC, or nothing for 0.
-pub fn date_text(ms: u64) -> str { if ms == 0 { "" } else { std.time.format_civil(std.time.utc(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 }), "%Y-%m-%d %H:%M UTC") } }
+/// A time in Unix milliseconds for people and logs, in UTC, or nothing for 0. Any time after the year 2200 is shown as its end.
+pub fn date_text(ms: u64) -> str { if ms == 0 { "" } else { std.time.format_civil(std.time.utc(std.time.Timestamp { ns: std.num.min(ms, vein.END_LATEST * 1000).to_i64() * 1_000_000 }), "%Y-%m-%d %H:%M UTC") } }
 
 // ---- In words ----
 

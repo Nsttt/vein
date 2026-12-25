@@ -1345,7 +1345,7 @@ mutant('OF11', 'engine', 'write to the disk for each one that waits in a rush',
        '&& holds && !was_open && state is .Pending {',
        '&& false {')
 mutant('OF12', 'node/state', 'let a restart end a rush',
-       '        h.held_since = f.held_since\n',
+       '        h.held_since = sane(f.held_since)\n',
        '')
 mutant('OF13', 'controller', 'drop those who wait when somebody says once more that the network is open',
        '    if open && !h.is_holding() {',
@@ -2223,3 +2223,7 @@ mutant('FZ07', 'node/console_rights', 'show somebody with one network the others
        'id.as_str() is .Some(text) && networks.contains(text)', 'id.as_str() is .Some(text)')
 mutant('FZ08', 'ends', 'keep any end date that a config says',
        '{ std.num.min(until, END_LATEST) }', '{ until }')
+mutant('FZ09', 'node/state', 'compute with any number of a saved network',
+       '{ std.num.min(x, vein.END_LATEST * 1000) }', '{ x }')
+mutant('FZ10', 'node/remembered', 'compute with any time of a saved place',
+       'reached: vein.kept_end(r.reached) })', 'reached: r.reached })')

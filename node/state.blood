@@ -489,6 +489,10 @@ priv fn parse_origin(text: str) -> Option<vein.Origin> {
     .Some(o)
 }
 
+/// A number of a saved file that something is added to or multiplied by later: no larger than the milliseconds until the end of the year 2200. We
+/// never save a larger one, and a damaged file must not stop the node in the middle of its work.
+priv fn sane(x: u64) -> u64 { std.num.min(x, vein.END_LATEST * 1000) }
+
 /// Reads a hosted network, and refuses one that `me` did not sign: members would refuse it too.
 priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.Fs } fails { StateError } {
     let text = read_file(path)?
@@ -499,7 +503,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         if (if reign.controller is .Some(k) { k != me } else { id.controller != me.addr() }) { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
         let h = vein.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
-        h.revision = f.revision
+        h.revision = sane(f.revision)
         h.signed = std.enc.hex_decode_vec(f.signed)?
         let signed: Vec<vein.Public> = []
         let old = false
@@ -536,18 +540,18 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             if hash.len() != 32 || h.tickets.len() >= vein.MAX_TICKETS { continue }
             let mark: [u8; 32] = [0; 32]
             for k in 0..32u64 { mark[k] = hash[k] }
-            h.tickets.push(vein.Ticket { mark, once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used })
+            h.tickets.push(vein.Ticket { mark, once: t.once, until: vein.kept_end(t.until), made: vein.kept_end(t.made), by: t.by.clone(), name: t.name.clone(), used: sane(t.used) })
         }
         h.description = f.description.clone()
         h.created_at = f.created_at
-        h.changes = f.changes
-        h.stranger_hours = f.stranger_hours
+        h.changes = sane(f.changes)
+        h.stranger_hours = std.num.min(f.stranger_hours, vein.MAX_STRANGER_HOURS)
         h.reign = move reign
         if !f.owed.is_empty() { h.owed = .Some(vein.Public.parse(f.owed)?) }
-        h.awake = f.awake
-        h.kept = f.awake
+        h.awake = sane(f.awake)
+        h.kept = h.awake
         h.approval_in_rush = f.approval_in_rush
-        h.held_since = f.held_since
+        h.held_since = sane(f.held_since)
         for e in f.expected {
             let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(), groups: e.groups.clone(), owner: e.owner.clone(), until: vein.kept_end(e.until) }
             let taken = try h.expect(x.clone())
