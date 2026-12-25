@@ -102,6 +102,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 10 | GROUPS | nothing yet: the sender hears which multicast groups we listen to | HELLO |
 | 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
+| 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -521,7 +522,7 @@ to write each piece. A value of another length or form than here is refused. A n
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
 Section 5 has the rule. To add a field: take the next free number of that table, with the bit if a node that skips the field would be less
-safe than its owner thinks, and write it down here. No number is used both with and without the bit.
+safe than its owner thinks, and write it down here. One with the bit also goes into `core/known.blood`. No number is used both with and without the bit.
 
 **What a node does not know and must:**
 
@@ -530,6 +531,31 @@ safe than its owner thinks, and write it down here. No number is used both with 
 - In its own certificate, the same.
 - In the certificate of another member, it has nothing to do with that member. It opens no session with it and takes no frames from it. The
   address, and the IPv4 address if there is one, still belong to that member, and are guarded like those of any other.
+
+### What a member knows
+
+A field that must be known costs a member the network if its Vein is older than the field. So a member says in each NET_HELLO that has
+fields which of them it knows, and the operator hears who would be left behind before anything is signed (`core/known.blood`):
+
+    knows = kinds of the charter | kinds of a certificate | kinds of a rule | actions of a rule
+    kinds = count u8 | kind u16be [count], rising
+
+- In the first two lists are the kinds with the highest bit. In the others are all, as a rule has no kind that may be skipped.
+- Whoever has not said it knows what there was before this field: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 of a certificate, 1 to 7
+  of a rule, and the actions 0 and 1. A field that cannot be read, or an empty one, says the same. After the four lists there may be more one
+  day, and a reader skips that.
+- A NET_HELLO without any fields, which is the first one of a session, changes nothing. One that has fields and not this one comes from an older Vein, so what
+  was said before does not count any more.
+- The controller keeps the lowest 32 kinds of each list, and only for who is on its list. Like a name it causes no write and no revision, and is saved with the next change.
+- It is part of the protocol and not of what a machine says about itself, so it is there also when `machineName` is empty.
+
+**Before a change is signed for members**, `Hosted.left_behind` compares the signed config with the one before. It finds each member that
+would lose the network, because something is new in the charter, a rule or its own certificate, and each that would lose other members, because
+of something new in theirs. The API refuses such a change with their names, unless it is told to leave them behind. That looks at the bytes that were signed, so a new kind needs nothing but its
+number in `core/known.blood` and its word in `node/known.blood`. Nobody is kept out for being too old: whoever comes later shows as too old in the list.
+
+A member that lies about this harms itself, or has the operator asked once more. One that has not been heard of since the
+controller was updated counts as older than it may be.
 
 ### Fetching
 
@@ -1045,7 +1071,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
-    put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
+    put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS. Adds what we know
     put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
     put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
     put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
@@ -1080,6 +1106,17 @@ module, with tests beside it in `*_tests.blood`.
     pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>>           // checks the layout and nothing else
     // In config2.blood: what an older Vein saved.
     pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
+
+### core/known.blood, `namespace vein`
+
+    pub enum Part { Charter, Certificate, Rule, Action }
+    @derive(Copy, Eq) pub struct Kind { pub part: Part, pub number: u16 }
+    pub fn own_known() -> Vec<u8>                                           // the value of KNOWS
+    pub fn read_known(value: [u8]) -> Vec<u8>                               // what to keep of one, or nothing
+    pub fn knows(known: [u8], k: Kind) -> bool
+    @derive(Eq) pub struct Lacks { pub who: Addr, pub network: Vec<Kind>, pub members: Vec<Kind> }
+    pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks>                          // everybody on the list, for the network as it is
+    pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks>        // members, and only what is new since `before`
 
 ### core/routes.blood, `namespace vein`
 

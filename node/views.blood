@@ -354,6 +354,10 @@ pub struct MemberView {
     pub claimed_name: str = ""
     pub claimed_system: str = ""
     pub claimed_version: str = ""
+    /// What the network uses that the Vein of this machine is too old for, in words. The network is off for it if `cutOff` says so, and
+    /// otherwise it only cannot reach the members who have that.
+    pub too_old_for: Vec<str> = []
+    pub cut_off: bool = false
 }
 
 /// The body of POST /network/ID.
@@ -434,6 +438,9 @@ pub struct HostBody {
     pub plan: Option<str> = .None
     @std.Json(rename: "strangerHours")
     pub stranger_hours: Option<u64> = .None
+    /// Makes the change also if some members are too old for it.
+    @std.Json(rename: "leaveBehind")
+    pub leave_behind: Option<bool> = .None
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.
@@ -447,12 +454,18 @@ pub struct MemberBody {
     pub ip_assignments: Option<Vec<str>>
     pub description: Option<str> = .None
     pub ignored: Option<bool> = .None
+    /// As in [[HostBody]].
+    pub leave_behind: Option<bool> = .None
 }
 
 /// What a request that failed says.
 @derive(std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct ErrorView {
     pub error: str
+    /// The addresses of the members that would be left behind, if that is why. The same request with `"leaveBehind": true` does it.
+    @std.Json(omit_empty)
+    pub left_behind: Option<Vec<str>> = .None
 }
 
 /// What a DELETE that worked says.

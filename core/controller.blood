@@ -21,6 +21,8 @@ pub struct Applicant {
     pub seen_at: Option<Endpoint> = .None
     /// What it says about itself. `name` above is what the operator calls it, and nobody else changes that.
     pub claim: Claim = Claim {}
+    /// What it knows of a config, or nothing if it has not said: see [[read_known]].
+    pub known: Vec<u8> = []
     // See joins.blood.
     /// An open network let it in by itself, and the operator has done nothing about it since.
     pub stranger: bool = false
@@ -537,7 +539,13 @@ pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: 
 /// has a ceiling. True when something is new, which is not worth a write: a stranger could go on with that for ever.
 pub fn Hosted.note_claim(mut h: Hosted, who: Public, fields: [u8]) -> bool {
     let .Some(i) = seat_of(h, who) else { return false }
-    h.applicants[i].claim.hear(fields)
+    let news = h.applicants[i].claim.hear(fields)
+    // A first request has no fields at all. One that has some and not this is from a Vein that knows only what there was before it.
+    if fields.is_empty() { return news }
+    let known = if field_of(fields, FIELD_KNOWS) is .Some(v) { read_known(v) } else { [] }
+    if known == h.applicants[i].known { return news }
+    h.applicants[i].known = move known
+    true
 }
 
 /// Whether `who` may read this network's config.

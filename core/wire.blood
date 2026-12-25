@@ -40,6 +40,8 @@ pub const FIELD_PARTS: u16 = 9
 pub const FIELD_GROUPS: u16 = 10
 /// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
 pub const FIELD_REPORTS: u16 = 12
+/// The field of NET_HELLO with the kinds in a config that its sender knows. See known.blood.
+pub const FIELD_KNOWS: u16 = 13
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
@@ -392,13 +394,14 @@ pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {
     close_message(mut out, 20)
 }
 
-/// Appends a NET_HELLO with what this machine says about itself, for a node whose HELLO has FIELD_NET_FIELDS. Texts that
-/// are too long are cut.
+/// Appends a NET_HELLO with what this machine says about itself and what it knows, for a node whose HELLO has FIELD_NET_FIELDS. Texts
+/// that are too long are cut.
 pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim) {
     let name = cut(claim.name, MAX_NAME)
     let system = cut(claim.system, MAX_ABOUT)
     let version = cut(claim.version, MAX_ABOUT)
-    let len = 20 + 3 * FIELD_HEAD + name.len() + system.len() + version.len()
+    let known = own_known()
+    let len = 20 + 4 * FIELD_HEAD + name.len() + system.len() + version.len() + known.len()
     if !open_message(mut out, MSG_NET_HELLO, len) { return }
     out.push_bytes(net.octets())
     out.push_u64_be(have)
@@ -406,6 +409,7 @@ pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim
         push_field_head(mut out, kind, text.len())
         out.push_str(text)
     }
+    push_field(mut out, FIELD_KNOWS, known)
     close_message(mut out, len)
 }
 

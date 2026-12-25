@@ -857,6 +857,36 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: a change that a member is too old for names it first, and is made only when somebody insists", async () => {
+    const m = await startMock({}), n = m.addNetwork("shed", "10.55.0.0/24"), box = "Rules, one on each line";
+    m.addMember(n, { name: "old nas", authorized: true, ip: n.range.at + 2, on: true, old: true });
+    const v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.click("shed");
+    await v.type(box, "drop tcp dport 22");
+    await v.click("Save rules");
+    await v.sees("old nas is too old for rules and would lose the network. Update Vein there first.");
+    assert.deepEqual([n.rules, await v.eval("document.activeElement.textContent")], [[], "Cancel"]);
+    await look(v, "console-left-behind");
+    await v.click("Cancel");
+    await v.lacks("would lose the network");
+    // What was typed is still there. Another change than the one that was agreed to is asked about anew.
+    assert.equal(await v.eval(`${field(`text-${n.id}`)}.value`), "drop tcp dport 22");
+    await v.click("Save rules");
+    await v.sees("would lose the network");
+    await v.click("Leave them behind");
+    await until("the rules", () => n.rules.length === 1);
+    await v.lacks("would lose the network");
+    await v.sees("Its Vein is too old");
+    n.rules = []; n.revision++;
+    await v.lacks("Its Vein is too old");
+    await v.type(box, "drop tcp dport 22");
+    await v.click("Save rules");
+    await v.sees("would lose the network");
+    assert.deepEqual(n.rules, []);
+    await m.close();
+  });
+
   side("console: what somebody else saves meanwhile is shown, and not replaced without a question", async () => {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/"), change = f => { f(); n.revision++; };
     await signIn(v, "admin");

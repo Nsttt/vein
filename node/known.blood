@@ -1,0 +1,63 @@
+/// Members that are too old for something in a network, in words. [[vein.Hosted.left_behind]] finds them.
+namespace veind
+
+/// What a kind is called. A new one that has to be known gets its words here.
+priv fn kind_words(k: vein.Kind) -> str {
+    match (k.part, k.number) {
+        (.Charter, 0x8006) => "no broadcasts"
+        (.Charter, 0x8007) => "rules"
+        (.Certificate, 0x8004) => "members with an IPv4 address"
+        (.Certificate, 0x8005) => "members that bridge"
+        (.Rule, _) | (.Action, _) => "rules of this kind"
+        _ => "a setting"
+    }
+}
+
+/// The words for `kinds`, each once.
+priv fn what_for(kinds: Vec<vein.Kind>) -> Vec<str> {
+    let list: Vec<str> = []
+    for k in kinds { let w = kind_words(k); if !list.contains(w) { list.push(w) } }
+    list
+}
+
+/// `a, b and c`
+priv fn listed(words: Vec<str>) -> str {
+    if words.len() < 2 { return std.text.join(words, "") }
+    "${std.text.join(words.slice(0, words.len() - 1), ", ")} and ${words[words.len() - 1]}"
+}
+
+/// Fills in what the machine at `who` is too old for. `old` is what [[vein.Hosted.too_old]] says.
+priv fn aged(old: Vec<vein.Lacks>, who: vein.Addr, v: MemberView) -> MemberView {
+    for l in old {
+        if l.who == who { return MemberView { too_old_for: what_for(if l.network.is_empty() { l.members } else { l.network }), cut_off: !l.network.is_empty(), ..v.clone() } }
+    }
+    v.clone()
+}
+
+/// How many members a refusal names.
+priv const NAMED: u64 = 5
+
+/// Those of `list` for whom `off` is so, in a sentence that ends with `loss`, or nothing.
+priv fn behind_text(h: vein.Hosted, list: Vec<vein.Lacks>, off: bool, loss: str) -> str {
+    let names: Vec<str> = []
+    let what: Vec<vein.Kind> = []
+    let count: u64 = 0
+    for l in list {
+        if l.network.is_empty() == off { continue }
+        count += 1
+        for a in h.applicants { if a.addr == l.who && names.len() < NAMED { names.push(if a.name.is_empty() { l.who.text() } else { claimed(a.name) }) } }
+        for k in if off { l.network } else { l.members } { if !what.contains(k) { what.push(k) } }
+    }
+    if count == 0 { return "" }
+    if count > names.len() { names.push("${count - names.len()} more") }
+    "${listed(names)} ${if count == 1 { "is" } else { "are" }} too old for ${listed(what_for(what))} and would $loss"
+}
+
+/// Refuses a change that leaves members behind, and names them. `before` is the signed config that they have.
+priv fn check_left_behind(h: vein.Hosted, before: [u8]) fails { Refusal } {
+    let list = h.left_behind(before)
+    if list.is_empty() { return }
+    let parts: Vec<str> = []
+    for t in [behind_text(h, list, true, "lose the network"), behind_text(h, list, false, "not reach the members who have that")] { if !t.is_empty() { parts.push(t.clone()) } }
+    fail Refusal { status: 409, message: "${std.text.join(parts, ". ")}. Update Vein there first", left_behind: [l.who.text() for l in list] }
+}

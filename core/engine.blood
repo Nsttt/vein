@@ -2231,7 +2231,10 @@ pub fn Node.set_claim(mut n: Node, move claim: Claim) {
 
 /// Writes down on hosted network `h` what we say about ourselves, if we are on it.
 priv fn claim_own(mut n: Node, h: u64) {
-    if seat_of(n.hosted[h], n.identity.public) is .Some(i) { n.hosted[h].applicants[i].claim = n.claim.clone() }
+    if seat_of(n.hosted[h], n.identity.public) is .Some(i) {
+        n.hosted[h].applicants[i].claim = n.claim.clone()
+        n.hosted[h].applicants[i].known = own_known()
+    }
 }
 
 priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, fields: [u8], now: Now, mut out: Outbox) {
