@@ -604,9 +604,10 @@ pub fn closes(rules: Vec<vein.Rule>) -> bool { !rules.is_empty() && rules[rules.
 /// A packet that hides a field the deciding rule names is dropped: tiny and overlapping fragments
 /// exist only to get past filters (RFC 1858, RFC 7112).
 priv fn judge(rules: Vec<vein.Rule>, p: Packet) -> Verdict {
-    for i in 0..rules.len() {
-        match fit(rules[i], p) {
-            .Yes => return if rules[i].accept { .Accept } else if i + 1 == rules.len() && rules[i] == blank(false) { .End } else { .Drop },
+    for r in rules {
+        match fit(r, p) {
+            // It fits everything, so nothing after it counts.
+            .Yes => return if r.accept { .Accept } else if r == blank(false) { .End } else { .Drop },
             .Unknown => return .Drop,
             .No => {},
         }
