@@ -100,6 +100,16 @@ test "a card for emergencies carries nothing until everything else is dead, and 
     }
 }
 
+test "a pair is direct over a card for emergencies soon, since the peer hears where it is as soon as a heart can tell it" {
+    for seed in 0..8u64 {
+        let l = two_uplinks(seed, true)
+        main_uplink(mut l, false, false)
+        // The first offer has left over the dead uplink. Without another the next is due 6 s later.
+        let _ = both_ping(mut l, 45)
+        if lane_used(l, 0, 1) != .Some(1) || !path_is_direct(l, 1, 0) { std.test.fail_msg("seed $seed: not direct after 4.5 s") }
+    }
+}
+
 test "an idle machine with two uplinks sends what one with one sends" {
     let sent: Vec<u64> = []
     for many in [false, true] {
