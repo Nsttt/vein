@@ -126,7 +126,7 @@ async function tab(b, url) {
       window.aimed = e;
       const r = e.getClientRects()[0], x = r.left + Math.min(r.width / 2, 40), y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
       return top && (e.contains(top) || top.contains(e)) ? { x, y } : null;
-    })()`));
+    })()`)).catch(async e => { throw new Error(`${e.message}. The page at ${await t.path()} shows:\n${await t.eval("document.body.innerText")}`); });
   t.press = async (at, clickCount = 1) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount }); };
   /** Clicks it. The page takes no click on what has just moved or appeared, and it may move before the click is there. So
    * this tries again, as a person would. After a click that leads to another page there is nothing to ask any more. */

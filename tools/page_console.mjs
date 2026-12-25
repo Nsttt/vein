@@ -686,8 +686,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.click("Your account");
     await w.sees("an admin of single networks. Another admin chooses which ones. You can sign in until");
     // Its time ends while it is there.
+    // The page finds out by itself, since it asks every two seconds. A click may come too late for what is on it.
     vic().until = Date.now() - 1000;
-    await w.click("Networks");
     await w.sees("Your login has ended.");
     await signIn(w, "viewer");
     await w.sees("The time that this user had is over: ask an admin.");
