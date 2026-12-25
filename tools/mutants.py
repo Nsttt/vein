@@ -211,8 +211,8 @@ mutant('E38', 'engine', 'believe a heart about paths that do not run through it'
        '            if !(path is .Some(.Relay { heart, .. }) && heart == i) { return }\n',
        '            let _ = path\n')
 mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
-       ' || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
-       '')
+       'n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
+       'n.probes.len() >= MAX_GUESSES')
 mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
        ' { return }\n    n.hosted[h].note_seen(who')
@@ -737,28 +737,28 @@ mutant('I14', 'engine', 'wait for a heart although none answers, and look nowher
 mutant('I15', 'engine', 'send handshakes only where the peer was last when no heart answers',
        'if n.peers[at].tries > 1 && punches(n, i) && is_on_its_own(n, i, now.mono) {',
        'if false {')
-mutant('Z01', 'node/exits', 'take a VPN with routes of its own for the ordinary way',
+mutant('VP01', 'node/exits', 'take a VPN with routes of its own for the ordinary way',
        'if !ways.any({ w => w.index == i && w.cost == low && !is_inner_card(w.name) }) { return false }',
        '{}')
-mutant('Z02', 'node/exits', 'look at IPv4 only',
+mutant('VP02', 'node/exits', 'look at IPv4 only',
        'for six in [false, true] {',
        'for six in [false] {')
-mutant('Z03', 'node/exits', 'go on when a network of ours hides the way out',
+mutant('VP03', 'node/exits', 'go on when a network of ours hides the way out',
        '        if hidden && !seen { return false }\n',
        '')
-mutant('Z04', 'node/exits', 'go on when nothing goes out though there is a route',
+mutant('VP04', 'node/exits', 'go on when nothing goes out though there is a route',
        'if !ways.is_empty() { return false }',
        '{}')
-mutant('Z05', 'node/cards', 'send without asking whether a VPN has come up',
+mutant('VP05', 'node/cards', 'send without asking whether a VPN has come up',
        'if c.asker.ask(to) != c.answers[k] { c.halted = true; return false }',
        '{}')
-mutant('Z06', 'node/cards', 'let a full batch leave unasked',
+mutant('VP06', 'node/cards', 'let a full batch leave unasked',
        '        if c.list[i].udp.queued == UDP_BATCH { c.flush() }\n',
        '')
-mutant('Z07', 'node/cards', 'send short packets unasked',
+mutant('VP07', 'node/cards', 'send short packets unasked',
        'if short { if c.may_send() {',
        'if short { if true {')
-mutant('Z08', 'node/exits', 'take a heart in a LAN for one on the internet',
+mutant('VP08', 'node/exits', 'take a heart in a LAN for one on the internet',
        '!is_internet(e.ip) || count',
        'false || count')
 
