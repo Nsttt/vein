@@ -305,6 +305,8 @@ test "nobody gets in under the MAC of someone we expect" {
     assert (try h.expect(expected(twin, 0, ""))) is .Err(.Clash)
     // The network is open, and still the one we wait for comes first.
     assert h.admit(applicant(twin), by, WALL) == .Denied && !h.is_member(applicant(twin))
+    // Nor can the operator let the other one in, who waits.
+    assert (try h.authorize(applicant(twin).addr(), 0, by, WALL)) is .Err(.Clash) && !h.is_member(applicant(twin))
     assert h.admit(applicant(one), by, WALL) == .Ok && signed_members(h)?.len() == 1
     let g = hosted(true)?
     assert g.admit(applicant(twin), by, WALL) == .Ok && (try g.expect(expected(one, 0, ""))) is .Err(.Clash)

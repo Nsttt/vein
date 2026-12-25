@@ -1287,6 +1287,9 @@ mutant('J20', 'joins', 'count each /64 of a /56 that is full',
 mutant('J21', 'joins', 'say that shares are full in a private network',
        '    if !h.open { return 0 }\n',
        '')
+mutant('J22', 'joins', 'let in a stranger under the MAC of someone who is expected',
+       ' || h.expected.any({ e => h.id.mac(e.addr) == mac })\n',
+       '\n')
 
 # ---- the network for games ----
 
