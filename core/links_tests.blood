@@ -280,6 +280,23 @@ test "when they do not all fit, those that need a heart are named, and those tha
     assert links_of(r.nodes[1], 0, r.now).0 == 0
 }
 
+test "a member of a large network waits for its turn, also when the controller was away" {
+    let r = rig(1)
+    let members: Vec<Member> = [member_of(r.nodes[1].identity.public, 1)]
+    for n in 0..200u64 { members.push(member_of(numbered_key(n), 10 + n.to_u32())) }
+    r.nodes[1].set_tells_links(true)
+    let signed = NetConfig { ask_links: true, ..config_of(r.net, 2, move members) }.sign(r.controller)
+    put_config(mut r, 1, signed)
+    let turn = turn_of(r.nodes[1].address(), 201)
+    assert turn > 500 * MILLI && turn <= 201 * LINK_TURN
+    pass(mut r, 100 * MILLI, [1])
+    let due = r.nodes[1].networks[0].links_due
+    assert due == r.now.mono + turn
+    // Nobody hears it when the time comes. All the others are waiting for the same controller, so it takes a turn again.
+    pass(mut r, turn + 100 * MILLI, [1])
+    assert r.nodes[1].networks[0].links_due >= due + turn + SECOND
+}
+
 priv fn links_said(plain: [u8]) -> Option<(u64, Vec<Link>)> { if read_message(plain) is .Some(.NetReport { fields, .. }) { links_in(fields) } else { .None } }
 
 test "every reason comes out as it went in, and what a later version may say is read for what we know" {
