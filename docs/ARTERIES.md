@@ -152,6 +152,10 @@ vein unblock 203.0.113.7
 
 It goes by the IP address, since anybody can make new keys. Everybody behind that address is turned away, so think of large offices and mobile networks.
 
+## What a heart learns
+
+[HEARTS.md](HEARTS.md) says what whoever runs a heart learns about the machines that use it, what the program keeps, and for how long.
+
 ## What an artery cannot do
 
 - It does not decide who is in a network. The controller does. A bad heart can drop or delay packets and can see who talks

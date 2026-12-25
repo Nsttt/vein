@@ -77,10 +77,12 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | Read or change what it passes on | `lab/secrecy.sh`, which also searches its memory |
 | Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
+| Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/quiet.sh`, `core/heart_tests.blood` |
+| Learn which network a machine is on, what it is called, where it is in its LAN, or which other arteries it uses | `core/heart_tests.blood`: "a heart learns keys, addresses, whom somebody looks for and how much passes, and nothing else" |
 | Get a packet from a machine that has `ownHeartsOnly` on, if the heart is only in the aorta | `lab/own.sh`, `node/vessels_tests.blood`, `node/conf_tests.blood` |
 
 They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, and one for each network card that leads out (none but that of a VPN while one takes all traffic), which nodes talk to each other, when and how much, and write that down. They can drop or
-delay what they pass on. The log of a heart names its clients.
+delay what they pass on. [HEARTS.md](HEARTS.md) has all that they learn, and what the program keeps of it.
 
 ## Whoever runs a controller
 

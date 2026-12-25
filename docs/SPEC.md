@@ -429,7 +429,8 @@ bytes, so it fits one packet.
 - A node whose own keys, both of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
   forgets the strangers it served.
 - A vessel vouches for its hearts' signing keys no more than a config does: a heart's own card overrules it.
-- VESSELS names every vessel a node holds, and every artery it wants with timestamp 0. It goes to each heart when a session
+- VESSELS names the vessels that the one who gets it is a heart of, and with timestamp 0 an artery that the sender wants from it as the seed. Nobody else could
+  give a version that the node takes, and which other arteries it uses is not for them. It goes to each heart when a session
   opens after an absence, and every 10 minutes. A heart answers with a VESSEL for each it holds in a newer version. A seed
   is asked every 10 s until it has the artery, and its session is renewed every 30 s, since a seed that restarted would
   otherwise go unnoticed.

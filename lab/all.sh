@@ -2,7 +2,7 @@
 # Runs every lab, or those that are named, side by side and prints one line for each: lab/all.sh [LAB]...
 # Each builds its own little internet, so they cannot meet. Fails if any lab fails, or leaves a namespace behind.
 here=$(cd "$(dirname "$0")" && pwd)
-labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual lan6 both subnet crowd names discover wake uplinks own fresh)
+labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual lan6 both subnet crowd names discover wake uplinks own fresh quiet)
 # The others, like speed, measure what a neighbour would disturb.
 for l in "$@"; do [[ " ${labs[*]} " = *" $l "* ]] || { echo "$l does not run beside others: run it alone, or all with SERIAL=1 lab/docker.sh" >&2; exit 2; }; done
 [ $# = 0 ] || labs=("$@")

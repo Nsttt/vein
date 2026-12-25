@@ -85,6 +85,19 @@ priv fn place_within(e: Endpoint, keep: u64) -> Source {
     s
 }
 
+/// Forgets the addresses that the last limits were for, once nobody owes anything there. The next packet or handshake would do that too, but
+/// there may not be one for long.
+priv fn forget_places(mut n: Node, now: u64) {
+    if n.tolls.places_since + 2 * TOLL_BURST <= now && !(n.tolls.places.is_empty() && n.tolls.places_before.is_empty()) {
+        n.tolls.places.clear()
+        n.tolls.places_before.clear()
+    }
+    if n.second + 1 < now / SECOND {
+        if !n.sources.is_empty() { n.sources.clear() }
+        if !n.victims.is_empty() { n.victims.clear() }
+    }
+}
+
 /// How long an allowance of `rate` takes to earn `bytes`.
 priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * SECOND / rate } }
 

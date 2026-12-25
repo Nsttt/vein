@@ -298,6 +298,7 @@ system needs in files of its own.
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
   miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
+  `lab/quiet.sh` looks for clients in the log and on the disk of their heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
   both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
@@ -305,7 +306,7 @@ system needs in files of its own.
   members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
-  `lab/all.sh` runs thirty of them side by side.
+  `lab/all.sh` runs thirty-one of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
@@ -382,7 +383,7 @@ What ZeroTier has and this does not:
   how many were turned away. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
   name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
   does not count as a stranger.
-- A heart sees who talks to whom, when, and how much. It does not see what.
+- A heart sees who talks to whom, when, and how much. It does not see what. [docs/HEARTS.md](docs/HEARTS.md) has all that it learns and keeps.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.

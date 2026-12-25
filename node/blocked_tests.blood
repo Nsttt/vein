@@ -61,3 +61,14 @@ test "the owner of a heart reads how full it is, in totals" {
     assert heart_text(StatusView { is_heart: false, ..s.clone() }) == "" && status_text(s).contains("\nheart: 812 clients")
     for (n, text) in [(0u64, "0 bytes"), (999, "999 bytes"), (1000, "1.0 kB"), (99_949, "99.9 kB"), (100_000, "100 kB"), (999_999, "999 kB"), (1_000_000, "1.0 MB"), (std.u64.MAX, "18446744 TB")] { assert size_text(n) == text }
 }
+
+test "the log names those a node has dealings with, and no client of a heart" {
+    let b = bench("/nowhere")
+    let (stranger, member) = (identity(20).public.addr(), identity(21).public.addr())
+    let net = b.n.host("lab", 0x0a4d_0000, 24, false, NOW)?
+    let _ = net
+    b.n.hosted[0].expect(vein.Expected { addr: member, name: "", v4: 0, bridge: false, description: "" })?
+    let at = vein.Endpoint.v4(203, 0, 113, 7, 1)
+    assert news_of(b.d, b.n, .PeerUp(member)) == "$member is up" && news_of(b.d, b.n, .PathRelayed(member)) == "$member is relayed" && news_of(b.d, b.n, .PathDirect(member, at)) == "$member is direct at 203.0.113.7:1"
+    for e in [vein.Event.PeerUp(stranger), .PathRelayed(stranger), .PathDirect(stranger, at)] { assert news_of(b.d, b.n, e) == "" }
+}

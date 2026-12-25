@@ -32,8 +32,8 @@ Inner messages (SPEC section 2):
 | 0x0A | VESSELS | count u8 (0..16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one vessel |
 
-A node sends VESSELS to each heart when a session with it opens, then every 10 minutes: every vessel it holds, and every
-artery it wants, with timestamp 0. A heart answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
+A node sends VESSELS to each heart when a session with it opens, then every 10 minutes: every vessel it holds that lists this heart, and, to a seed, the
+artery it wants from it, with timestamp 0. A heart answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
 only from a heart of that vessel, or from the seed.
 
 `graft ID [SEED]`: without a seed the artery must be in `arteries.d/`. With a seed, the node finds the seed's key with WHOIS

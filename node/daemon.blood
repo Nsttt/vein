@@ -395,6 +395,8 @@ priv fn attend(
                 let before = ports.asked
                 d.pipes = streams.places()
                 hear_client(raw, tokens, mut clients, mut d, mut n, mut out)
+                // Where clients of a heart are is not kept longer than it takes to answer.
+                d.pipes.clear()
                 // The answer goes out last, so a script finds the interface gone when `leave` returns.
                 act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
@@ -456,13 +458,12 @@ priv fn act(
     let wakes: Vec<(vein.Addr, u64, vein.Mac)> = []
     for e in out.events {
         match e {
-            .PeerUp(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is up") } }
-            .PathDirect(a, at) => {
+            .PeerUp(_) | .PathRelayed(_) => log_news(mut d, n, e)
+            .PathDirect(_, _) => {
                 // Before the new path is swallowed by a network that has the default route.
                 if d.permits.any({ p => p.allow.default }) { d.next_mend = 0 }
-                if may_log(mut d, std.sys.Clock.now()) { log("$a is direct at ${endpoint_text(at)}${over_card(d, at)}") }
+                log_news(mut d, n, e)
             }
-            .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
                 up = true
                 store_joined(d, n, id)
@@ -498,6 +499,21 @@ priv fn act(
 priv fn over_card(d: Desk, e: vein.Endpoint) -> str {
     for l in d.lane_names { if l.0 == e.lane { return " over ${l.1}" } }
     ""
+}
+
+/// The line for the log about a peer, or nothing for a stranger: with those, the log of a heart would be a diary of people.
+priv fn news_of(d: Desk, n: vein.Node, e: vein.Event) -> str {
+    match e {
+        .PeerUp(a) if n.knows(a) => "$a is up"
+        .PathRelayed(a) if n.knows(a) => "$a is relayed"
+        .PathDirect(a, at) if n.knows(a) => "$a is direct at ${endpoint_text(at)}${over_card(d, at)}"
+        _ => ""
+    }
+}
+
+priv fn log_news(mut d: Desk, n: vein.Node, e: vein.Event) needs { std.sys.Stdio, std.sys.Clock } {
+    let line = news_of(d, n, e)
+    if !line.is_empty() && may_log(mut d, std.sys.Clock.now()) { log(line) }
 }
 
 /// Tells the node which ranges lead into its networks, if that has changed. Call it after everything that gives the fitter

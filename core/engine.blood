@@ -632,22 +632,23 @@ priv fn name_peer(mut n: Node, i: u32, key: Public, vouched: bool) {
 
 priv fn is_needed(p: Peer) -> bool { p.heart || p.shared || p.controller || p.seed }
 
+/// Forgets peer `i`. Nothing of it stays in its place in the table, since a heart says that it keeps nothing of clients that are gone.
 priv fn drop_peer(mut n: Node, i: u32) {
     let at = i.to_u64()
     if !n.peers[at].live { return }
     for s in [n.peers[at].current, n.peers[at].previous, n.peers[at].next, n.peers[at].pending] { free_slot(mut n, s) }
     let _ = n.by_x.remove(PeerKey { x: n.peers[at].x })
     if n.peers[at].addr is .Some(a) { let _ = n.by_addr.remove(a) }
-    n.peers[at].live = false
-    n.peers[at].stream = .None
-    n.peers[at].fallen = false
-    n.peers[at].current = NONE
-    n.peers[at].previous = NONE
-    n.peers[at].next = NONE
-    n.peers[at].pending = NONE
-    n.peers[at].waiting.clear()
-    n.peers[at].candidates.clear()
+    let nobody: [u8; 32] = [0; 32]
+    n.peers[at] = Peer { live: false, x: nobody, jar: vein.noise.CookieJar.new(nobody), hand: [], homes: [], candidates: [], card: [], waiting: [] }
     n.free_peers.push(i)
+}
+
+/// Whether we have dealings with `who` beside being its heart: it is a heart, seed or controller of ours, or on a network that we are on or
+/// control, or expected there. All others are strangers, and their addresses are not for a log.
+pub fn Node.knows(n: Node, who: Addr) -> bool {
+    if n.by_addr.get_cloned(who) is .Some(i) && (is_needed(n.peers[i.to_u64()]) || n.peers[i.to_u64()].member) { return true }
+    n.hosted.any({ h => h.applicants.any({ a => a.authorized && a.addr == who }) || h.expected.any({ e => e.addr == who }) })
 }
 
 priv fn may_evict(p: Peer) -> bool { p.live && !is_needed(p) && !p.member }
@@ -2350,11 +2351,18 @@ priv fn put_vessel_in_force(mut n: Node, k: u64, move w: Vessel, signed: [u8]) {
     settle_hearts(mut n)
 }
 
-/// Tells heart or seed `i` which vessels we have, so it can send what is newer.
+/// Whether we would take vessel `o` from the peer with key `x` and address `a`: it is one of its hearts, or the seed that we wait for.
+priv fn may_give(o: Graft, x: [u8; 32], a: Option<Addr>) -> bool {
+    if o.vessel.is_empty() { a is .Some(_) && o.seed == a } else { o.vessel[0].hearts.any({ h => h.key.x == x }) }
+}
+
+/// Tells heart or seed `i` which vessels we have, so it can send what is newer. Only those that we would take from it: which arteries we use
+/// besides is none of its business.
 priv fn tell_vessels(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[i.to_u64()].vessels_sent = now.mono
-    if n.grafts.is_empty() { return }
-    let list = [VesselRef { kind: o.kind, id: o.id, timestamp: version_of(o) } for o in n.grafts]
+    let (x, a) = (n.peers[i.to_u64()].x, n.peers[i.to_u64()].addr)
+    let list = [VesselRef { kind: o.kind, id: o.id, timestamp: version_of(o) } for o in n.grafts if may_give(o, x, a)]
+    if list.is_empty() { return }
     n.message.clear()
     put_vessels(mut n.message, list)
     send_message(mut n, i, .None, now, mut out)
@@ -2585,6 +2593,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     n.probes.retain({ p => p.sent + 5 * SECOND > now.mono })
     for id in n.forgotten { out.events.push(Event.VesselChanged(.Artery, id)) }
     n.forgotten.clear()
+    forget_places(mut n, now.mono)
     if n.moved {
         n.moved = false
         on_moved(mut n, now, mut out)
