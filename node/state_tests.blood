@@ -425,3 +425,38 @@ test "networks that a Vein with config version 2 saved go on: the controller sig
         assert links.len() == 1 && next.config(0) is .Some(x) && x.revision == revision && x.members.len() == 1
     }
 }
+
+test "numbers beyond all clocks in a saved network do not stop a node" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW) && status(mut b, "POST /controller/network/$id/ticket", "{\"once\":false}") == 200
+        b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall)
+        assert status(mut b, "POST /controller/network/$id/member/${identity(2).public.addr()}", "{\"description\":\"a phone\"}") == 200
+        let path = t.join("hosted/$id.json")?
+        let good = std.json.decode<HostedFile>(std.sys.Fs.read_text(path)?)?
+        // All of them at once, and nothing signed, or the revision would have to fit that.
+        let bad = good.clone()
+        bad.signed = ""
+        for i in 0..bad.applicants.len() { bad.applicants[i].until = std.u64.MAX; bad.applicants[i].heard = std.u64.MAX; bad.applicants[i].asked_at = std.u64.MAX; bad.applicants[i].last_seen = std.u64.MAX; bad.applicants[i].stranger = true }
+        for i in 0..bad.tickets.len() { bad.tickets[i].until = std.u64.MAX; bad.tickets[i].made = std.u64.MAX; bad.tickets[i].used = std.u64.MAX }
+        bad.revision = std.u64.MAX
+        bad.changes = std.u64.MAX
+        bad.created_at = std.u64.MAX
+        bad.stranger_hours = std.u64.MAX
+        bad.awake = std.u64.MAX
+        bad.held_since = std.u64.MAX
+        bad.approval_in_rush = true
+        std.sys.write_text(path, std.json.encode(bad))?
+        let again = Bench { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let _ = load_networks(t.path(), mut again.n, NOW, mut again.out)?
+        for s in 1..5u64 { again.n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut again.out) }
+        for path in ["/status", "/controller/network/$id", "/controller/network/$id/member", "/controller/network/$id/ticket"] { assert status(mut again, "GET $path", "") == 200 }
+        // A change makes a revision above all others, and a machine still comes in with the ticket.
+        let had = again.n.hosted[0].revision
+        assert status(mut again, "POST /controller/network/$id", "{\"name\":\"other\"}") == 200 && again.n.hosted[0].revision == had + 1
+        assert again.n.hosted[0].tickets.len() == 1 && again.n.hosted[0].tickets[0].until == vein.END_LATEST
+    }
+}

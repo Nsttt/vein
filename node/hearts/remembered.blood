@@ -28,7 +28,7 @@ priv fn read_remembered(text: str) -> Vec<vein.Remembered> fails { std.json.Bad,
     let list: Vec<vein.Remembered> = []
     for r in std.json.decode<PlacesFile>(text)?.places {
         let .Some(at) = parse_endpoint(r.at) else { fail BadText { message: "\"${shown(r.at)}\" is not IP:PORT" } }
-        if list.len() < vein.MAX_REMEMBERED { list.push(vein.Remembered { who: parse_address(r.address)?, at, reached: r.reached }) }
+        if list.len() < vein.MAX_REMEMBERED { list.push(vein.Remembered { who: parse_address(r.address)?, at, reached: vein.kept_end(r.reached) }) }
     }
     list
 }
