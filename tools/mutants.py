@@ -1881,3 +1881,11 @@ mutant('ED27', 'tickets', 'keep a ticket that is of no use any more',
 mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
        '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    // It may be',
        '    let .Some(k) = network_at(n, net) else { return }\n    // It may be')
+
+# Issue 13: the owner of a machine.
+mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahead',
+       'description: x.description.clone(), owner: x.owner.clone(),\n    })\n    try { h.publish',
+       'description: x.description.clone(),\n    })\n    try { h.publish')
+mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
+       ' && a.description.is_empty() && a.owner.is_empty()',
+       ' && a.description.is_empty()')

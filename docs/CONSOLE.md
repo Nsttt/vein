@@ -270,6 +270,9 @@ console makes whoever guesses wait, by the address they come from. Behind a web 
 
 Passwords are kept as Argon2id hashes in `users.json`.
 
+**Whose machine it is.** Under *More* each member has a field for its owner: the person who answers for it. It is for you, and members do not see it. Below the members the page
+lists those that nobody has seen for 90 days, with their owners, to ask whether they are still needed. Nothing happens to them by itself.
+
 **Who changed what.** Each network has a list *Changes* at its end: who let a machine in, put it out or changed something, and when. The list on the page
 *Networks* has those of all networks, also of deleted ones, and the one under *Users* says who added, removed or changed a user. It has the name that
 somebody was signed in with, and *The command line* for `vein` on the machine itself. `vein net log` prints it. The node keeps the last 500 changes of each network,

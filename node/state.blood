@@ -67,6 +67,7 @@ priv struct ApplicantFile {
     /// On the clock of `awake` too: see rush.blood.
     came: Option<u64> = .None
     invited: str = ""
+    owner: str = ""
 }
 
 @derive(std.Json)
@@ -88,6 +89,7 @@ priv struct ExpectedFile {
     v4: u32
     bridge: bool
     description: str
+    owner: str = ""
 }
 
 @derive(std.Json)
@@ -420,11 +422,11 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
         known: std.enc.hex_str(a.known),
-        stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" }, invited: a.invited.clone(),
+        stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" }, invited: a.invited.clone(), owner: a.owner.clone(),
         came: a.came,
     } for a in h.applicants]
     let expected = [ExpectedFile {
-        address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(),
+        address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(), owner: e.owner.clone(),
     } for e in h.expected]
     let file = HostedFile {
         id: h.id.text(), name: h.name.clone(), open: h.open, mtu: h.mtu, v4_net: h.v4_net, v4_prefix: h.v4_prefix,
@@ -498,7 +500,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
                 known: vein.read_known(std.enc.hex_decode_vec(a.known) ?? []),
-                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, invited: a.invited.clone(),
+                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, invited: a.invited.clone(), owner: a.owner.clone(),
             })
         }
         // It was saved after somebody came and before the revision that has them. Until there is one, they are not in.
@@ -519,7 +521,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.approval_in_rush = f.approval_in_rush
         h.held_since = f.held_since
         for e in f.expected {
-            let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone() }
+            let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(), owner: e.owner.clone() }
             let taken = try h.expect(x.clone())
             // Older versions took routes that lead away from an IPv6 address we keep. That must not stop the start.
             if taken is .Err(.BadRoute) { h.expected.push(move x) } else if taken is .Err(why) { fail why }

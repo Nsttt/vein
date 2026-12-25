@@ -14,6 +14,8 @@ pub struct Applicant {
     pub asked_at: u64
     /// The operator's own note. Nobody else gets it.
     pub description: str = ""
+    /// Who answers for this machine, in the words of the operator. Nobody else gets this either.
+    pub owner: str = ""
     /// The operator does not want to hear of it. It is told that it may not join.
     pub ignored: bool = false
     /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
@@ -46,6 +48,7 @@ pub struct Expected {
     pub v4: u32
     pub bridge: bool
     pub description: str
+    pub owner: str = ""
 }
 
 /// The pieces that lead from one revision to another, cut into chunks as members ask. It stays for a while after `to` was replaced, for
@@ -476,7 +479,7 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
 priv fn untouched(a: Applicant) -> bool {
-    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty()
+    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.owner.is_empty()
 }
 
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
@@ -529,7 +532,7 @@ priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u
     let .Some(x) = h.expected.try_remove(e) else { return .Denied }
     h.applicants.push(Applicant {
         key: who, addr: x.addr, name: x.name.clone(), v4: x.v4, bridge: x.bridge, authorized: true, asked_at: wall / SECOND,
-        description: x.description.clone(),
+        description: x.description.clone(), owner: x.owner.clone(),
     })
     try { h.publish(by, wall)?; NetState.Ok } catch { _ => {
         let _ = try h.applicants.pop()

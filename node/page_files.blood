@@ -1192,6 +1192,9 @@ function waitingPart(n, list) {
 function moreRow(n, m, how) {
   const id = `more-${m.address}`, note = `note-${m.address}`, noteForm = `notes-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`, who = whoIs(m), path = memberPath(n.id, m.address);
   const p = peerAt.get(m.address), fields = [{ id: note, label: "Private note", of: x => x.description }];
+  const owner = `owner-${m.address}`, ownerForm = `owners-${m.address}`, owners = [{ id: owner, label: "Owner", of: x => x.owner || "" }];
+  const saveOwner = () => run(ownerForm, () => sendOver(ownerForm, () => ask("GET", path), learnMember(n.id), owners, () => ask("POST", path, { owner: typed(owner, m.owner).trim() })), x => seen(x.owner) ? `${clean(x.owner)} answers for ${who} now.` : `Nobody answers for ${who} now.`, [owner]);
+  const known = [...new Set((members.get(n.id)?.list || []).map(x => x.owner).filter(seen))].slice(0, 100);
   const saveNote = () => run(noteForm, () => sendOver(noteForm, () => ask("GET", path), learnMember(n.id), fields, () => ask("POST", path, { description: typed(note, m.description).trim() })), "The note is saved.", [note]);
   const [outButton, outAsks] = m.expected ? [] : careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
     () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who);
@@ -1212,9 +1215,13 @@ function moreRow(n, m, how) {
       m.invitedBy && fact("Let in by", "An invite, made by ", named(m.invitedBy)),
       m.stranger && fact("Let in by", "Nobody. The network was open when it came"),
       m.identity && fact("Key", code(m.identity)),
+      !mayChange() && seen(m.owner) && fact("Owner", named(m.owner)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
     mayChange() && [
+      "owner" in m && form(ownerForm, saveOwner,
+        h("div", { class: "fields" }, field(ownerForm, owner, "Owner", { saved: m.owner, list: `${owner}-known`, hint: "Who answers for this machine. Only people who control the network see it." })),
+        h("datalist", { id: `${owner}-known` }, known.map(x => h("option", { key: x, value: x }))), meanwhile(ownerForm, m, owners, saveOwner), submit(ownerForm, "Save owner", "Saving…", drafts.has(owner))),
       "description" in m && form(noteForm, saveNote,
         h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, lines: true, wide: true, hint: "Only people who control the network see it." })), meanwhile(noteForm, m, fields, saveNote), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
@@ -1230,6 +1237,7 @@ function memberRows(n, m) {
       h("td", { role: "cell", class: "m-name" },
         edits ? inPlace(name, seen(m.name) ? "the name" : `the name of ${m.address}`, m.name, seen(m.name) && clean(m.name), { none: "No name" }, now(x => x.name), x => save({ name: x }))
           : seen(m.name) ? named(m.name) : h("span", { class: "soft" }, "No name"),
+        seen(m.owner) && h("p", { class: "note soft" }, "Owner: ", named(m.owner)),
         m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
       h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName))),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
@@ -1275,7 +1283,7 @@ function membersPart(n, list) {
   // Only those that an open network let in by itself, for who wants to see who came.
   const newest = `newest-${n.id}`, came = open.has(newest);
   const all = list.filter(m => m.authorized && (!came || m.stranger)), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
-  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
+  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${m.description || ""} ${m.owner || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
   const rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder), shown = open.has(whole) ? rows : rows.slice(0, SOME);
   const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = came ? "" : sorting.replace("-", ""), down = sorting.startsWith("-");
   const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
@@ -1286,11 +1294,11 @@ function membersPart(n, list) {
         h("select", { id: "sort-by", value: sorting, onchange: e => sortBy(e.target.value) },
           SORTS.flatMap(([x, label]) => [h("option", { key: x, value: x }, x === "seen" ? "Last seen" : label), h("option", { key: `-${x}`, value: `-${x}` }, x === "seen" ? "Last seen, longest ago first" : `${label}, backwards`)]))),
       all.length > 5 && h("div", { class: "row find" }, h("label", { for: filter, class: "unseen" }, "Find a member"),
-        h("input", { id: filter, type: "search", placeholder: "Find by name, address or note", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: typed(filter), oninput: keep(filter, ""), "aria-describedby": `${filter}-found` }),
+        h("input", { id: filter, type: "search", placeholder: "Find by name, address, owner or note", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: typed(filter), oninput: keep(filter, ""), "aria-describedby": `${filter}-found` }),
         h("span", { id: `${filter}-found`, class: "soft num", role: "status" }, word ? `${found.length} of ${all.length}` : `${all.length}`))),
     came && h("div", { class: "row" }, h("p", { class: "soft" }, all.length ? "These got in by themselves, the last one first." : "Nobody who got in by itself is left."), button("Show all members", () => { open.delete(newest); focusNext = "members"; draw(); }, { id: newest })),
     shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
-    word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address or note."),
+    word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address, owner or note."),
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
     !all.length && !came && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them.")),
     full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
@@ -1345,6 +1353,28 @@ function linksGlance(n) {
 }
 /** What "Lost" means, once there is a number. */
 const asLost = v => v.pairs.some(p => p.says.some(s => s && s.asked)) && h("p", { key: "lost", class: "soft" }, "“Lost” counts small questions along the direct path, one every five seconds while the two talk, whose answer never came. One or two say little.");
+
+/** How long a machine may be away before somebody should ask whether it is still needed. */
+const LONG_AWAY = 90 * 86400000;
+/** When we last heard of a member, or when it came if that is not known. */
+const lastOf = m => Math.max(m.lastSeen || 0, peerAt.get(m.address)?.lastReceive || 0) || m.creationTime;
+
+/** Members that nobody has heard of for so long, the longest first. Each could be a machine that was sold or lost. */
+function silentPart(n, list) {
+  const away = list.filter(m => "lastSeen" in m && m.authorized && !m.expected && m.address !== status.address && lastOf(m) > 0 && status.clock - lastOf(m) > LONG_AWAY).sort((a, b) => lastOf(a) - lastOf(b)), id = `silent-${n.id}`;
+  if (!away.length) return null;
+  const row = m => {
+    const out = `silent-out-${m.address}`, who = whoIs(m);
+    const [press, asks] = careful(out, "Put out", `${who} stays out until you let it back in. It keeps its name and address for that.`, "Put it out", "Putting it out…",
+      () => run(out, () => ask("POST", memberPath(n.id, m.address), { authorized: false }), `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who), below = mayChange() && belowRow(`silent-${m.address}`, 4, asks);
+    return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address))),
+      cell("Owner", seen(m.owner) ? named(m.owner) : "–"), cell("Last seen", m.lastSeen > 0 ? when(m.lastSeen) : "Never"), mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" }, press))), below];
+  };
+  return h("section", { key: "silent" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },
+    h("summary", {}, `Not seen for 90 days (${away.length})`),
+    open.has(id) && [h("p", { class: "soft" }, "They can still come back at any time. Put out those that nobody needs any more."), table("Not seen for 90 days", ["Machine", "Owner", "Last seen", ...mayChange() ? [""] : []], away.slice(0, SOME).flatMap(row).filter(Boolean)),
+      away.length > SOME && h("p", { class: "soft" }, `These are the first ${SOME} of ${away.length}.`)]));
+}
 
 /** Who was put out or is ignored, out of the way, and how to take that back. */
 function awayPart(n, list) {
@@ -1723,7 +1753,7 @@ function networkView(id) {
     adding,
     rushPart(n, list),
     crowdPart(n),
-    list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
+    list ? [waitingPart(n, list), membersPart(n, list), silentPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
     aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
   ];
 }

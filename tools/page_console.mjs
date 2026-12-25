@@ -731,6 +731,41 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: who answers for a machine, and those that nobody has seen for 90 days", async () => {
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), at = name => n.members.find(x => x.name === name), day = 86400000;
+    await signIn(v, "admin");
+    await v.click("More about nas");
+    await v.type("Owner", "Ada <b>L</b>");
+    await v.click("Save owner");
+    await v.sees("Owner: Ada <b>L</b>");
+    assert.equal(at("nas").owner, "Ada <b>L</b>");
+    await v.type("Find a member", "ada <b>");
+    await v.sees("1 of 12");
+    await look(v, "console-owner");
+    await v.type("Find a member", "");
+    // Somebody else gives it another owner meanwhile.
+    await v.type("Owner", "Bob");
+    at("nas").owner = "Eve"; n.revision++;
+    await v.sees("Somebody else has changed this while you were typing.");
+    await v.click("Take the new one");
+    await v.sees("Owner: Eve");
+    await v.lacks("Not seen for 90 days");
+    // One day more or less decides. One that never came counts from when it was let in, and one that is expected does not count at all.
+    const gone = { on: false }, old = n.members.filter(x => x.authorized && x !== at("nas")).slice(0, 4);
+    for (const x of old) { Object.assign(x, gone); m.state.peers.delete(x.address); }
+    old[0].lastSeen = Date.now() - 91 * day; old[1].lastSeen = Date.now() - 89 * day; Object.assign(old[2], { lastSeen: 0, creationTime: Date.now() - 200 * day }); Object.assign(old[3], { lastSeen: 0, expected: true, creationTime: 0 });
+    n.revision++;
+    await v.click("Not seen for 90 days (2)");
+    await v.sees("They can still come back at any time.");
+    await v.sees("91 days ago");
+    await look(v, "console-silent");
+    await v.click(`Put out ${old[0].name}`);
+    await v.click("Put it out");
+    await until("it is out", () => !old[0].authorized);
+    await v.sees("Not seen for 90 days (1)");
+    await m.close();
+  });
+
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");

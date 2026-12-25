@@ -391,8 +391,9 @@ pub struct MemberView {
     pub ip_assignments: Vec<str>
     /// When it first asked to join, in Unix milliseconds, or 0.
     pub creation_time: u64
-    /// Only the controller has this.
+    /// Only the controller has these two: a note, and who answers for the machine.
     pub description: str = ""
+    pub owner: str = ""
     /// Nobody wants to hear of it. It is told that it may not join.
     pub ignored: bool = false
     /// It was let in before it asked, and has not come yet. Its key is not known then.
@@ -528,6 +529,7 @@ pub struct MemberBody {
     pub ignored: Option<bool> = .None
     /// As in [[HostBody]].
     pub leave_behind: Option<bool> = .None
+    pub owner: Option<str> = .None
 }
 
 /// What a request that failed says.

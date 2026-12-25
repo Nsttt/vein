@@ -84,6 +84,8 @@ Control a network from the node that made it
                                    lets a machine in before it asks. vein id prints its address there
   vein net ignore NETWORK ADDRESS  turns one away that you do not want to hear of. allow takes it back
   vein net name NETWORK MEMBER NAME
+  vein net owner NETWORK MEMBER NAME
+                                   who answers for the machine. Members do not see it
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
   vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it

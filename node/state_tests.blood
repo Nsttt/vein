@@ -340,9 +340,9 @@ test "strangers, when they were heard and where they came from survive a restart
         // A file of an older version keeps everybody, whatever they are, and nobody in it counts as a stranger.
         let path = t.join("hosted/$id.json")?
         let old = std.sys.Fs.read_text(path)?
-        for gone in ["\"stranger_hours\":1,", "\"awake\":5000,", "\"approval_in_rush\":true,", "\"held_since\":1800000000000,", "\"tickets\":[]", ",\"invited\":\"\"", ",\"came\":4999", ",\"came\":null", ",\"came\":0", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
+        for gone in ["\"stranger_hours\":1,", "\"awake\":5000,", "\"approval_in_rush\":true,", "\"held_since\":1800000000000,", "\"tickets\":[]", ",\"invited\":\"\"", ",\"owner\":\"\"", ",\"came\":4999", ",\"came\":null", ",\"came\":0", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
         old = old.replace(",}", "}")
-        assert !old.contains("stranger") && !old.contains("came") && !old.contains("rush") && !old.contains("tickets") && !old.contains("invited")
+        assert !old.contains("stranger") && !old.contains("came") && !old.contains("rush") && !old.contains("tickets") && !old.contains("invited") && !old.contains("owner")
         std.sys.write_text(path, old)?
         let first = node(1)
         let _ = load_networks(t.path(), mut first, now, mut out)?

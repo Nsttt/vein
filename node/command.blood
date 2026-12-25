@@ -66,7 +66,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers|rush")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|bridge|about|subnet|rules|route|dns|broadcast|links|strangers|rush")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
@@ -78,6 +78,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net ignore" => (4, 4, false, "net ignore NETWORK ADDRESS")
         "net about" => (4, 4, false, "net about NETWORK \"TEXT\"")
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
+        "net owner" => (5, 5, false, "net owner NETWORK MEMBER NAME (or \"\" for nobody)")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
         "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
@@ -232,10 +233,17 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
 
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
-    table(["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
+    let rows: Vec<Vec<str>> = [
         [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { yes(m.authorized) } else { "${yes(m.authorized)}, too old for ${listed(m.too_old_for)}" },
             yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
-    ])
+    ]
+    let head: Vec<str> = ["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"]
+    // Most networks have none.
+    if members.any({ m => !m.owner.is_empty() }) {
+        head.push("OWNER")
+        for i in 0..rows.len() { rows[i].push(or_dash(members[i].owner)) }
+    }
+    table(head, rows)
 }
 
 /// Below the members of an open network: who is not among them because the share of its place is full. Empty when there is nothing to say.
@@ -550,6 +558,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 }
                 "ignore" => b.ignored = .Some(true)
                 "deny" => b.authorized = .Some(false)
+                "owner" => b.owner = .Some(words[4].clone())
                 "bridge" => b.active_bridge = .Some(words[4] == "on")
                 _ => b.name = .Some(words[4].clone())
             }

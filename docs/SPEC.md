@@ -642,7 +642,7 @@ A controller that joins its own network asks itself instead of sending anything.
 again like everybody else.
 
 The controller notes when a member last sent NET_HELLO or NET_FETCH, and from which endpoint if that was not through a heart. This
-stays in memory until the network is saved for another reason.
+stays in memory until the network is saved for another reason, or a day has passed, or the node stops. People decide by it who has been away for months.
 
 ### What a machine says about itself
 

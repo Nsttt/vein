@@ -323,6 +323,8 @@ check "all of them" wait_for 5 no_broadcast
 vein_in ctl net broadcast lab on >/dev/null
 check "peers have the names and addresses of the network" says "'10.77.0.2'" json alice "[p['ipAssignments'] for p in j]" peers
 
+expect "a machine has an owner" 0 ok ctl net owner lab "$(address_of alice)" "Ada Lovelace"
+expect "and the list says it" 0 "Ada Lovelace" ctl net members lab
 expect "the log says that a change came from the command line" 0 "the command line  Let broadcasts pass" ctl net log lab
 api ctl POST "/controller/network/$NET" -H "X-Vein-By: user ada" -d '{"description":"by ada"}' >/dev/null
 expect "and names the user of a UI" 0 "Note of the network changed from changed to by ada" ctl net log lab
@@ -393,7 +395,12 @@ sleep 0.2; check "frames flow while a program guesses tokens" lossless in_ns ali
 wait $GUESSER; check "which got $(cat "$STATE/guesses") answers meanwhile" [ "$(cat "$STATE/guesses")" -gt 100 ]
 # Two thousand applicants make an answer larger than a socket buffer.
 in_ns ctl sysctl -qw net.ipv4.tcp_wmem="4096 16384 65536"
-stop ctl
+# Nothing else has changed since she asked for news, so only the stop writes this down.
+seen_of() { json ctl "[m['lastSeen'] for m in j if m['address'] == '$ALICE'][0]" net members "$NET"; }
+ALICE=$(address_of alice); FIRST=$(seen_of); asked_again() { [ "$(seen_of)" -gt "$FIRST" ]; }
+check "a member asks for news every minute" wait_for 75 asked_again
+SEEN=$(seen_of); stop ctl
+check "and a controller that stops writes down when that was" same "$(python3 -c 'import json, sys; print(max(a["last_seen"] for a in json.load(open(sys.argv[1]))["applicants"] if a["last_seen"] <= int(sys.argv[2])))' "$STATE/ctl/hosted/$NET.json" "$SEEN")" "$SEEN"
 python3 - "$STATE/ctl/hosted/$NET.json" <<'P'
 import json, os, sys
 def b32(b):
