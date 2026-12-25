@@ -70,5 +70,6 @@ test "the log names those a node has dealings with, and no client of a heart" {
     b.n.hosted[0].expect(vein.Expected { addr: member, name: "", v4: 0, bridge: false, description: "" })?
     let at = vein.Endpoint.v4(203, 0, 113, 7, 1)
     assert news_of(b.d, b.n, .PeerUp(member)) == "$member is up" && news_of(b.d, b.n, .PathRelayed(member)) == "$member is relayed" && news_of(b.d, b.n, .PathDirect(member, at)) == "$member is direct at 203.0.113.7:1"
-    for e in [vein.Event.PeerUp(stranger), .PathRelayed(stranger), .PathDirect(stranger, at)] { assert news_of(b.d, b.n, e) == "" }
+    assert news_of(b.d, b.n, .Exposed(member)).starts_with("$member went back to an older Vein: ")
+    for e in [vein.Event.PeerUp(stranger), .PathRelayed(stranger), .PathDirect(stranger, at), .Exposed(stranger)] { assert news_of(b.d, b.n, e) == "" }
 }

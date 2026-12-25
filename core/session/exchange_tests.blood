@@ -1,0 +1,586 @@
+/// The second key exchange: every message of it lost, twice, late or crossed, restarts on either side, and peers that cannot do it.
+namespace vein
+
+/// Makes a node behave like one of a Vein from before the exchange, on the wire and in what it sends when.
+fn play_older(mut n: Node) { n.exchanges = false }
+
+// ---- One line, on which a chosen packet has bad luck ----
+
+@derive(Copy, Eq, Show)
+priv enum Luck {
+    Lost
+    Twice
+    /// It arrives behind those that were sent just after it.
+    Overtaken
+    /// It arrives when everybody has given up on it.
+    Late
+}
+
+priv struct Flying {
+    at: u64
+    parcel: Parcel
+}
+
+/// The rig with time for each packet to travel. It opens each one that arrives, with the key of whoever gets it.
+priv struct Line {
+    r: Rig
+    air: Vec<Flying>
+    /// Datagrams sent so far, and those with bad luck.
+    count: u64 = 0
+    victims: Vec<u64> = []
+    fate: Luck = .Lost
+    /// Messages of each kind that arrived in a bare session, and in a sealed one.
+    bare: Vec<u64>
+    sealed: Vec<u64>
+    /// The longest datagram.
+    longest: u64 = 0
+}
+
+priv const TRAVEL: u64 = 10 * MILLI
+
+priv fn line(move r: Rig) -> Line { Line { r: move r, air: [], bare: Vec.filled(256, 0u64), sealed: Vec.filled(256, 0u64) } }
+
+priv fn fly(mut l: Line, i: u64, out: Outbox) {
+    for d in out.datagrams {
+        let p = Parcel { from: rig_endpoint(i), to: d.to, bytes: out.datagram(d).to_vec() }
+        let at = l.r.now.mono + TRAVEL
+        l.longest = std.num.max(l.longest, p.bytes.len())
+        if l.victims.contains(l.count) {
+            match l.fate {
+                .Lost => {}
+                .Twice => { l.air.push(Flying { at, parcel: p.clone() }); l.air.push(Flying { at: at + 3 * TRAVEL, parcel: move p }) }
+                .Overtaken => l.air.push(Flying { at: at + 3 * TRAVEL, parcel: move p })
+                .Late => l.air.push(Flying { at: at + 2500 * MILLI, parcel: move p })
+            }
+        } else { l.air.push(Flying { at, parcel: move p }) }
+        l.count += 1
+    }
+    for d in out.deliveries { l.r.taps.push((i, out.frame(d).to_vec())) }
+}
+
+/// Counts what is in a packet that node `k` gets, and in the one that a heart passed on in it.
+priv fn look(mut l: Line, k: u64, packet: [u8], depth: u64) {
+    let .Some(plain) = open_outer(l.r.nodes[k], packet) else { return }
+    if plain.is_empty() { return }
+    let slot = slot_of(l.r.nodes[k], vein.session.receiver_index(packet) ?? 0) ?? 0
+    if l.r.nodes[k].slots[slot.to_u64()].sealed == 0 { l.bare[plain[0].to_u64()] += 1 } else { l.sealed[plain[0].to_u64()] += 1 }
+    if depth == 0 && read_message(plain) is .Some(.Relayed { packet: inner, .. }) { look(mut l, k, inner, 1) }
+}
+
+/// Lets `span` pass. Everybody ticks ten times a second.
+priv fn run(mut l: Line, span: u64) {
+    let end = l.r.now.mono + span
+    while l.r.now.mono < end {
+        advance(mut l.r, TRAVEL)
+        let flying = std.mem.take(mut l.air)
+        for f in move flying {
+            if f.at > l.r.now.mono { l.air.push(move f); continue }
+            for k in 0..l.r.nodes.len() {
+                if rig_endpoint(k) != f.parcel.to { continue }
+                look(mut l, k, f.parcel.bytes, 0)
+                let out = Outbox.new()
+                l.r.nodes[k].on_datagram(f.parcel.from, f.parcel.bytes, l.r.now, mut out)
+                fly(mut l, k, out)
+            }
+        }
+        if l.r.now.mono / (100 * MILLI) != (l.r.now.mono - TRAVEL) / (100 * MILLI) {
+            for i in 0..l.r.nodes.len() {
+                let out = Outbox.new()
+                l.r.nodes[i].tick(l.r.now, mut out)
+                fly(mut l, i, out)
+            }
+        }
+    }
+}
+
+priv fn speak(mut l: Line, from: u64, to: u64, mark: u8) {
+    let f = rig_frame(l.r, from, l.r.net.mac(l.r.nodes[to].address()), mark)
+    let buffer: Vec<u8> = Vec.filled(HEADROOM + f.len() + TAILROOM, 0u8)
+    for k in 0..f.len() { buffer[HEADROOM + k] = f[k] }
+    let out = Outbox.new()
+    l.r.nodes[from].on_frame(0, mut buffer, f.len(), l.r.now, mut out)
+    fly(mut l, from, out)
+}
+
+/// Both speak ten times a second. Returns when each has heard the other, in milliseconds, or `limit`.
+priv fn time_to_meet(mut l: Line, limit: u64) -> u64 {
+    l.r.taps.clear()
+    let start = l.r.now.mono
+    while l.r.now.mono - start < limit * MILLI {
+        speak(mut l, 1, 2, 1)
+        speak(mut l, 2, 1, 2)
+        run(mut l, 100 * MILLI)
+        if heard(l.r, 2, 1) > 0 && heard(l.r, 1, 2) > 0 { return (l.r.now.mono - start) / MILLI }
+    }
+    limit
+}
+
+/// What must not pass in a bare session between two that can do better: frames, all about networks, and who asks a heart for whom.
+priv fn leaked(l: Line) -> u64 {
+    let n: u64 = 0
+    for kind in 0..256u64 { if kind >= 0x10 || (kind >= 4 && kind <= 7) || kind == 9 { n += l.bare[kind] } }
+    n
+}
+
+priv fn seal_of(l: Line, i: u64, j: u64) -> u16 {
+    let p = l.r.nodes[i].peers[peer_no(l.r, i, j).to_u64()]
+    if p.current == NONE { 0 } else { l.r.nodes[i].slots[p.current.to_u64()].sealed }
+}
+
+/// Node `i` starts again, with the same keys and other random numbers.
+priv fn restart(mut l: Line, i: u64, start: u8) {
+    let seed: [u8; 32] = [start; 32]
+    let n = Node.new(identity_of((i + 1).to_u8()), Drbg.new(mut seed), i == 0, l.r.now)
+    if i != 0 { n.add_heart(l.r.nodes[0].identity.public, rig_endpoint(0)) }
+    l.r.nodes[i] = move n
+    if i == 0 { return }
+    let signed = config_of(l.r.net, 1, [member_of(l.r.nodes[m].identity.public, m.to_u32()) for m in [1u64, 2]]).sign(l.r.controller)
+    let out = Outbox.new()
+    let _ = l.r.nodes[i].join(l.r.net)
+    let _ = l.r.nodes[i].restore(signed, l.r.controller.public, l.r.now, mut out)
+    fly(mut l, i, out)
+}
+
+/// What happens to the pair before it has to meet, with a line that has been quiet for as long as it takes.
+@derive(Copy, Eq, Show)
+priv enum Case {
+    /// Nobody has talked to anybody.
+    Start
+    /// The pair knows its heart, and has never talked.
+    First
+    /// Both have a key, and one of them starts again.
+    OneRestarts
+    OtherRestarts
+    HeartRestarts
+    /// The session is due for another one.
+    Renewal
+}
+
+priv fn stage(c: Case) -> Line {
+    let l = line(rig(2))
+    if c == .Start { return l }
+    run(mut l, 2 * SECOND)
+    if c == .First { return l }
+    let _ = time_to_meet(mut l, 5000)
+    match c {
+        .OneRestarts => restart(mut l, 1, 101)
+        .OtherRestarts => restart(mut l, 2, 102)
+        .HeartRestarts => restart(mut l, 0, 100)
+        .Renewal => for _ in 0..118u64 { speak(mut l, 1, 2, 9); speak(mut l, 2, 1, 9); run(mut l, SECOND) }
+        _ => {}
+    }
+    l
+}
+
+/// Has each of the first `count` packets after `c` meet with `fate`, one in each run, and returns the longest that the pair took to meet.
+priv fn worst_of(c: Case, fate: Luck, count: u64) -> u64 needs { std.test.Asserts } {
+    let worst: u64 = 0
+    for k in 0..count {
+        let l = stage(c)
+        l.victims = [l.count + k]
+        l.fate = fate
+        let took = time_to_meet(mut l, 30_000)
+        // And they go on, whatever arrives late.
+        for _ in 0..40u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
+        if heard(l.r, 2, 3) < 30 || heard(l.r, 1, 4) < 30 { std.test.fail_msg("$c, packet $k $fate: only ${heard(l.r, 2, 3)} and ${heard(l.r, 1, 4)} of 40 frames after they had met") }
+        if leaked(l) != 0 { std.test.fail_msg("$c, packet $k $fate: ${leaked(l)} messages in a bare session") }
+        if seal_of(l, 1, 2) == 0 || seal_of(l, 1, 2) != seal_of(l, 2, 1) { std.test.fail_msg("$c, packet $k $fate: they ended with ${seal_of(l, 1, 2)} and ${seal_of(l, 2, 1)}") }
+        if took > worst { worst = took }
+    }
+    worst
+}
+
+test "a pair meets although any one packet of its start is lost, comes twice, is overtaken or late" {
+    for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for c in [Case.Start, .First] {
+        let worst = worst_of(c, fate, 40)
+        if worst > 2500 { std.test.fail_msg("$c, $fate: $worst ms") }
+    } }
+}
+
+test "the same after either side or the heart has started again" {
+    for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for c in [Case.OneRestarts, .OtherRestarts, .HeartRestarts] {
+        let worst = worst_of(c, fate, 40)
+        if worst > 2500 { std.test.fail_msg("$c, $fate: $worst ms") }
+    } }
+}
+
+test "a renewal gives a new key and costs no frame, whatever packet of it is lost, comes twice, is overtaken or late" {
+    for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for k in 0..30u64 {
+        let l = stage(.Renewal)
+        let before = seal_of(l, 1, 2)
+        l.r.taps.clear()
+        l.victims = [l.count + 2 * k]
+        l.fate = fate
+        for _ in 0..80u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
+        // At most the one that had bad luck.
+        if heard(l.r, 2, 3) < 78 || heard(l.r, 1, 4) < 78 { std.test.fail_msg("packet $k $fate: ${heard(l.r, 2, 3)} and ${heard(l.r, 1, 4)} of 80 frames") }
+        assert leaked(l) == 0 && seal_of(l, 1, 2) == seal_of(l, 2, 1) && seal_of(l, 1, 2) != before && seal_of(l, 1, 2) != 0
+    } }
+}
+
+test "a pair meets with many packets lost at random, and both opening at once" {
+    for seed in 0..60u64 {
+        let l = stage(if seed % 3 == 0 { Case.Start } else if seed % 3 == 1 { Case.First } else { Case.OneRestarts })
+        let d = random_from(seed.to_u8())
+        l.victims = [l.count + k for k in 0..200u64 if d.u32() % 3 == 0]
+        l.fate = [Luck.Lost, .Twice, .Overtaken, .Late][seed % 4]
+        // Without the exchange the slowest takes 32 seconds: a third of all packets is a lot.
+        let took = time_to_meet(mut l, 60_000)
+        if took > 40_000 { std.test.fail_msg("seed $seed: $took ms") }
+        l.victims.clear()
+        run(mut l, 5 * SECOND)
+        for _ in 0..10u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
+        assert leaked(l) == 0 && heard(l.r, 2, 3) == 10 && heard(l.r, 1, 4) == 10 && seal_of(l, 1, 2) == seal_of(l, 2, 1)
+    }
+}
+
+/// Random numbers that are the same each time.
+priv fn random_from(seed: u8) -> Drbg {
+    let s: [u8; 32] = [seed; 32]
+    Drbg.new(mut s)
+}
+
+test "these messages pass in a bare session, and no others" {
+    let passes = [k for k in 0..256u64 if passes_bare([k.to_u8(), 0, 0, 0])]
+    // HELLO, PROBE, PROBE_ACK, ENDPOINTS, VESSELS, VESSEL, OUTSIDE, OFFER and ANSWER. There is no message 0. A keepalive is empty.
+    assert passes == [0, 1, 2, 3, 8, 10, 11, 12, 13, 14] && passes_bare([])
+}
+
+test "when both offer at the same moment, one of the two exchanges is enough" {
+    let l = stage(.Renewal)
+    let (a, b) = (peer_no(l.r, 1, 2), peer_no(l.r, 2, 1))
+    let before = seal_of(l, 1, 2)
+    let answers = l.sealed[0x0e]
+    for (i, to) in [(1u64, a), (2, b)] {
+        let out = Outbox.new()
+        offer_key(mut l.r.nodes[i], to, .None, l.r.now, mut out)
+        fly(mut l, i, out)
+    }
+    // Two for the exchange, two for the handshake, and one for the first packet of the session.
+    run(mut l, 6 * TRAVEL)
+    assert l.sealed[0x0e] == answers + 1
+    assert seal_of(l, 1, 2) != before && seal_of(l, 1, 2) == seal_of(l, 2, 1)
+}
+
+test "when the side that opened the session makes no offer, the other one does after three seconds" {
+    let l = stage(.First)
+    // Neither may draw a key, so there is a session without one. Then only the side that did not open it may.
+    for i in 1..3u64 { l.r.nodes[i].peers[peer_no(l.r, i, 3 - i).to_u64()].exchange.pairs = std.u64.MAX / 2 }
+    speak(mut l, 1, 2, 3)
+    run(mut l, SECOND)
+    let slot = l.r.nodes[1].peers[peer_no(l.r, 1, 2).to_u64()].current
+    assert slot != NONE && l.r.nodes[1].slots[slot.to_u64()].session[0].initiator && seal_of(l, 1, 2) == 0
+    l.r.nodes[2].peers[peer_no(l.r, 2, 1).to_u64()].exchange.pairs = 0
+    run(mut l, SECOND)
+    assert seal_of(l, 1, 2) == 0
+    run(mut l, 2 * SECOND)
+    assert seal_of(l, 1, 2) != 0 && seal_of(l, 1, 2) == seal_of(l, 2, 1) && heard(l.r, 2, 3) == 1
+}
+
+test "a session without a key says that the peer has lost it, but only if the key was there when its handshake began" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    let i = peer_no(l.r, 1, 2)
+    let at = i.to_u64()
+    let slot = l.r.nodes[1].peers[at].current
+    let born = l.r.nodes[1].peers[at].exchange.proven.born
+    l.r.nodes[1].slots[slot.to_u64()].sealed = 0
+    l.r.nodes[1].slots[slot.to_u64()].began = born - 1
+    settle_keys(mut l.r.nodes[1], i, slot)
+    assert l.r.nodes[1].peers[at].exchange.proven.key != [0; 32]
+    l.r.nodes[1].slots[slot.to_u64()].began = born
+    settle_keys(mut l.r.nodes[1], i, slot)
+    assert l.r.nodes[1].peers[at].exchange.proven.key == [0; 32]
+}
+
+// ---- How long a key is used ----
+
+test "a pair that never stops gets a new key for each session, and none is older than three minutes" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    let ids: Vec<u16> = []
+    let oldest: u64 = 0
+    l.r.taps.clear()
+    for s in 0..600u64 {
+        speak(mut l, 1, 2, 3)
+        speak(mut l, 2, 1, 4)
+        run(mut l, SECOND)
+        let id = seal_of(l, 1, 2)
+        if ids.is_empty() || ids[ids.len() - 1] != id { ids.push(id) }
+        for i in 1..3u64 { oldest = std.num.max(oldest, l.r.now.mono - l.r.nodes[i].peers[peer_no(l.r, i, 3 - i).to_u64()].exchange.proven.born) }
+    }
+    // One each two minutes.
+    assert ids.len() == 5 || ids.len() == 6
+    assert oldest <= 125 * SECOND && leaked(l) == 0
+    assert heard(l.r, 2, 3) == 600 && heard(l.r, 1, 4) == 600
+}
+
+test "the key of a pair that has stopped talking is gone after three minutes, on both sides" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    let (a, b) = (peer_no(l.r, 1, 2).to_u64(), peer_no(l.r, 2, 1).to_u64())
+    let key = l.r.nodes[1].peers[a].exchange.proven.key
+    assert key != [0; 32] && l.r.nodes[2].peers[b].exchange.proven.key == key
+    run(mut l, 181 * SECOND)
+    assert l.r.nodes[1].peers[a].exchange.proven.key == [0; 32] && l.r.nodes[2].peers[b].exchange.proven.key == [0; 32]
+    // And with the next frame there is another one.
+    assert time_to_meet(mut l, 5000) <= 400
+    assert l.r.nodes[1].peers[a].exchange.proven.key != key && leaked(l) == 0
+}
+
+test "a machine that only keeps in touch with its heart makes one key with it in 50 minutes" {
+    let l = line(rig(1))
+    run(mut l, 5 * SECOND)
+    let offers = l.sealed[0x0d] + l.bare[0x0d]
+    assert offers == 1
+    run(mut l, 48 * 60 * SECOND)
+    assert l.sealed[0x0d] + l.bare[0x0d] == 1
+    run(mut l, 12 * 60 * SECOND)
+    assert l.sealed[0x0d] + l.bare[0x0d] == 2 && leaked(l) == 0
+}
+
+test "when no exchange works any more, frames stop after a while and do not go on without a key" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    // Node 2 forgets how: it answers no offer. Nothing says so, as on a path that drops long packets.
+    l.r.taps.clear()
+    let heard_last: u64 = 0
+    for s in 0..500u64 {
+        for i in 1..3u64 { l.r.nodes[i].peers[peer_no(l.r, i, 3 - i).to_u64()].exchange.credit = l.r.now.mono + 3600 * SECOND }
+        speak(mut l, 1, 2, 3)
+        speak(mut l, 2, 1, 4)
+        let before = heard(l.r, 2, 3)
+        run(mut l, SECOND)
+        if heard(l.r, 2, 3) > before { heard_last = s }
+    }
+    // The key opens its last session within three minutes, and that one lasts for three more.
+    assert heard_last > 180 && heard_last < 365 && leaked(l) == 0
+    assert sealing_of(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono) == .Waiting
+}
+
+// ---- Peers that cannot ----
+
+test "a peer with an older Vein talks as before, also through an older heart, and both sides say what that means" {
+    for (one, two, heart) in [(false, true, false), (true, false, false), (false, false, true), (true, true, false), (false, true, true)] {
+        let r = rig(2)
+        if heart { play_older(mut r.nodes[0]) }
+        if one { play_older(mut r.nodes[1]) }
+        if two { play_older(mut r.nodes[2]) }
+        let l = line(move r)
+        run(mut l, 2 * SECOND)
+        assert time_to_meet(mut l, 5000) <= 400
+        for _ in 0..200u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, SECOND) }
+        assert heard(l.r, 2, 3) == 200 && heard(l.r, 1, 4) == 200
+        let old = one || two
+        assert (seal_of(l, 1, 2) == 0) == old
+        let want = if old { Sealing.Bare } else { Sealing.Sealed }
+        if !one { assert sealing_of(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono) == want }
+        if !two { assert sealing_of(l.r.nodes[2], peer_no(l.r, 2, 1), l.r.now.mono) == want }
+        if !one { assert sealing_of(l.r.nodes[1], peer_no(l.r, 1, 0), l.r.now.mono) == (if heart { Sealing.Bare } else { Sealing.Sealed }) }
+    }
+}
+
+test "a peer that goes back to an older Vein goes on without, and not quietly" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    let at = peer_no(l.r, 1, 2)
+    restart(mut l, 2, 102)
+    play_older(mut l.r.nodes[2])
+    assert time_to_meet(mut l, 5000) <= 1000
+    assert sealing_of(l.r.nodes[1], at, l.r.now.mono) == .Exposed
+    let x = at.to_u64()
+    assert l.r.nodes[1].peers[x].exchange.proven.key == [0; 32] && l.r.nodes[1].peers[x].exchange.fresh.key == [0; 32]
+    // The log hears of it once, and not with each HELLO.
+    let out = Outbox.new()
+    let hello = std.bytes.Bytes.new()
+    put_hello_with(mut hello, false, l.r.nodes[2].card, 7, false)
+    let .Some(.Hello { fields, .. }) = read_message(hello) else { std.test.fail_msg("no HELLO"); return }
+    note_exchange(mut l.r.nodes[1], at, field_of(fields, FIELD_EXCHANGE), l.r.now, mut out)
+    assert out.events.is_empty()
+    l.r.nodes[1].peers[x].exchange.exposed = false
+    l.r.nodes[1].peers[x].exchange.proven = SealKey { key: [7; 32], id: 7, born: l.r.now.mono }
+    note_exchange(mut l.r.nodes[1], at, .None, l.r.now, mut out)
+    assert out.events == [Event.Exposed(l.r.nodes[2].address())] && l.r.nodes[1].peers[x].exchange.proven.key == [0; 32]
+    // With a new one it is as it was.
+    restart(mut l, 2, 103)
+    assert time_to_meet(mut l, 5000) <= 1000
+    assert sealing_of(l.r.nodes[1], at, l.r.now.mono) == .Sealed
+}
+
+// ---- What others can make a node do ----
+
+priv fn offer_of(number: u64, seed: u8) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_offer(mut m, number, vein.mlkem.Mlkem768DecapsKey.from_seed([seed; 64]).encaps_key().to_bytes())
+    m
+}
+
+test "a stranger at a heart gets four answers at once and then one a second, and none to a bad key" {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let guest = stranger(1)
+    let entered = intrude(mut r, 0, guest, bystander(1))
+    let .Some(s) = move entered else { std.test.fail_msg("the heart does not answer"); return }
+    let answers: u64 = 0
+    for k in 1..=50u64 { answers += whisper(mut r, 0, mut s, bystander(1), offer_of(k, k.to_u8())).len() }
+    assert answers == 4
+    for k in 51..=60u64 { advance(mut r, SECOND); answers += whisper(mut r, 0, mut s, bystander(1), offer_of(k, k.to_u8())).len() }
+    assert answers == 14
+    advance(mut r, 10 * SECOND)
+    // A number of 3329 in it.
+    let bad = offer_of(100, 1)
+    let first = MESSAGE_HEADER + 9
+    let refused = r.nodes[0].refused
+    bad.put_u16_le(first, 0x0d01)
+    assert whisper(mut r, 0, mut s, bystander(1), bad).is_empty() && r.nodes[0].refused == refused + 1
+    // An answer to nothing, and one of the wrong length.
+    let m = std.bytes.Bytes.new()
+    put_answer(mut m, 7, std.bytes.Bytes.zeroed(1088))
+    assert whisper(mut r, 0, mut s, bystander(1), m).is_empty()
+    m.clear()
+    put_offer(mut m, 101, std.bytes.Bytes.zeroed(1183))
+    assert read_message(m) is .None && whisper(mut r, 0, mut s, bystander(1), m).is_empty()
+}
+
+test "the same offer again gets the same answer until its key is proven, and then none" {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let guest = stranger(1)
+    let entered = intrude(mut r, 0, guest, bystander(1))
+    let .Some(s) = move entered else { std.test.fail_msg("the heart does not answer"); return }
+    let one = whisper(mut r, 0, mut s, bystander(1), offer_of(5, 1))
+    advance(mut r, SECOND)
+    let two = whisper(mut r, 0, mut s, bystander(1), offer_of(5, 1))
+    let (a, b) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    s.open(one[0].bytes, r.now.mono, mut a)?
+    s.open(two[0].bytes, r.now.mono, mut b)?
+    assert a.view_of().eq(b)
+    let i = r.nodes[0].by_x.get_cloned(PeerKey { x: guest.public.x }) ?? 0
+    forget_answer(mut r.nodes[0].peers[i.to_u64()].exchange)
+    advance(mut r, SECOND)
+    assert whisper(mut r, 0, mut s, bystander(1), offer_of(5, 1)).is_empty()
+}
+
+test "a peer that answers falsely does not keep us busy" {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let heart = peer_no(r, 1, 0)
+    let at = heart.to_u64()
+    r.log = true
+    let drawn: Set<u64> = []
+    // For ten seconds the heart answers each offer with rubbish, as soon as it comes.
+    wipe_exchange(mut r.nodes[1].peers[at].exchange)
+    wipe_exchange(mut r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].exchange)
+    let out = Outbox.new()
+    r.nodes[1].peers[at].pending_sent = 0
+    start_handshake(mut r.nodes[1], heart, r.now, mut out)
+    let work: u64 = 0
+    for _ in 0..1000u64 {
+        r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].exchange.credit = std.u64.MAX / 2
+        carry(mut r, 1, move out)
+        let number = r.nodes[1].peers[at].exchange.number
+        out = Outbox.new()
+        if number != 0 {
+            let _ = drawn.insert(number)
+            work += 1
+            let ct: Vec<u8> = Vec.filled(1088, 7u8)
+            on_answer(mut r.nodes[1], heart, number, ct, r.now, mut out)
+        } else { r.nodes[1].tick(r.now, mut out) }
+        // And it answers each handshake, however soon it comes.
+        r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].last_initiation = 0
+        advance(mut r, 10 * MILLI)
+    }
+    assert work >= 5 && drawn.len() <= 15
+}
+
+test "one handshake that names a new key may follow the last one closely, and no more" {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let guest = stranger(1)
+    let jar = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
+    let entered = intrude(mut r, 0, guest, bystander(1))
+    let .Some(s) = move entered else { std.test.fail_msg("the heart does not answer"); return }
+    assert whisper(mut r, 0, mut s, bystander(1), offer_of(5, 1)).len() == 1
+    let i = (r.nodes[0].by_x.get_cloned(PeerKey { x: guest.public.x }) ?? 0).to_u64()
+    let id = r.nodes[0].peers[i].exchange.fresh.id
+    let answers: u64 = 0
+    for k in 0..10u64 {
+        advance(mut r, MILLI)
+        let packet: [u8; 148] = [0; 148]
+        let secret: [u8; 32] = [(k + 1).to_u8(); 32]
+        let tai = vein.noise.tai64n(r.now.wall)
+        name_key(mut tai, id)
+        let h = vein.noise.initiate(guest.noise, r.nodes[0].identity.public.x, vein.noise.Keypair.from_secret(mut secret), k.to_u32() + 500, tai, mut packet)?
+        jar.stamp(mut packet, r.now.mono)
+        answers += poke(mut r, 0, bystander(1), packet).len()
+        h.wipe()
+    }
+    assert id != 0 && answers == 1
+}
+
+test "a peer that was just updated gets a key in the session it has, once it says so" {
+    let r = rig(2)
+    play_older(mut r.nodes[2])
+    let l = line(move r)
+    let _ = time_to_meet(mut l, 5000)
+    assert sealing_of(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono) == .Bare
+    l.r.nodes[2].exchanges = true
+    let out = Outbox.new()
+    say_hello(mut l.r.nodes[2], peer_no(l.r, 2, 1), l.r.now, mut out)
+    fly(mut l, 2, out)
+    run(mut l, 4 * SECOND)
+    assert seal_of(l, 1, 2) != 0 && seal_of(l, 1, 2) == seal_of(l, 2, 1)
+}
+
+test "a peer that goes takes its keys along" {
+    let l = stage(.First)
+    let _ = time_to_meet(mut l, 5000)
+    let at = peer_no(l.r, 1, 2)
+    let out = Outbox.new()
+    let gone = at.to_u64()
+    offer_key(mut l.r.nodes[1], at, .None, l.r.now, mut out)
+    assert l.r.nodes[1].peers[gone].exchange.seed != [0; 64] && l.r.nodes[1].peers[gone].exchange.proven.key != [0; 32]
+    wipe_exchange(mut l.r.nodes[1].peers[gone].exchange)
+    let x = l.r.nodes[1].peers[gone].exchange.proven.key
+    assert x == [0; 32] && l.r.nodes[1].peers[gone].exchange.seed == [0; 64] && l.r.nodes[1].peers[gone].exchange.random == [0; 32]
+}
+
+// ---- Bytes ----
+
+test "a handshake names a key in the last bits of its time, and the time stays one" {
+    for wall in [0u64, 1, 1023, 1024, 999_999_999, 1_797_897_600 * SECOND + 999_999_488, 1_797_897_600 * SECOND + 123_456_789] {
+        for id in [0u16, 1, 512, 1023] {
+            let tai = vein.noise.tai64n(wall)
+            name_key(mut tai, id)
+            assert named_key(tai) == id
+            let ns = std.bytes.load_u32_be(tai, 8).to_u64()
+            assert ns < SECOND && std.num.max(ns, wall % SECOND) - std.num.min(ns, wall % SECOND) < 2048
+            assert tai[0..8].eq(vein.noise.tai64n(wall)[0..8])
+        }
+    }
+}
+
+test "both sides make the same key out of an exchange, and it is the one that docs/SPEC.md describes" {
+    let shared: [u8; 32] = [0; 32]
+    for i in 0..32u64 { shared[i] = i.to_u8() }
+    let ek: Vec<u8> = [(i % 251).to_u8() for i in 0..1184u64]
+    let ct: Vec<u8> = [(i % 241).to_u8() for i in 0..1088u64]
+    let (x, peer): ([u8; 32], [u8; 32]) = ([0; 32], [0; 32])
+    let _ = std.slice.copy_bytes(mut x, unhex(VEC_X))
+    let _ = std.slice.copy_bytes(mut peer, unhex(VEC_PEER_KEYS).view_of()[0..32])
+    let k = SealKey {}
+    seal_key(mut k, 0x0102030405060708, shared, x, peer, ek, ct, 5)
+    assert std.enc.hex_str(k.key) == VEC_SEAL_KEY && k.id == std.bytes.load_u16_be(unhex(VEC_SEAL_ID), 0)
+}
+
+test "an offer goes in one packet of at most 1280 bytes, through a heart too" {
+    let l = stage(.Start)
+    let _ = time_to_meet(mut l, 5000)
+    assert l.longest == 1280
+    let m = offer_of(1, 1)
+    // Directly: the message, a session, and the headers of UDP and IPv6.
+    assert m.len() + vein.session.OVERHEAD + 8 + 40 == 1280
+    let a = std.bytes.Bytes.new()
+    put_answer(mut a, 1, std.bytes.Bytes.zeroed(1088))
+    assert a.len() + vein.session.OVERHEAD == 1136
+}

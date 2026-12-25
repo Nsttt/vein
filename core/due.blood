@@ -56,6 +56,7 @@ priv fn peer_due(n: Node, i: u32, t: u64) -> u64 {
         // Its keys are erased then.
         due = std.num.min(due, n.slots[s.to_u64()].session[0].ends_at())
     }
+    due = std.num.min(due, exchange_due(n, p))
     if p.current == NONE {
         if p.heart || p.previous != NONE { return t }
         return if is_needed(p) { due } else { std.num.min(due, std.num.max(p.last_rx, p.last_initiation) + 300 * SECOND) }
@@ -69,6 +70,13 @@ priv fn peer_due(n: Node, i: u32, t: u64) -> u64 {
     if p.asked != 0 { due = std.num.min(due, p.asked + ASK_TIMEOUT) }
     if p.owed != 0 { due = std.num.min(due, p.owed + KEEPALIVE) }
     std.num.min(due, if p.heart { heart_due(n, i, t) } else if punches(n, i) { path_due(n, i, busy, t) } else { std.u64.MAX })
+}
+
+/// For [[tick_exchange]] and [[tick_keys]].
+priv fn exchange_due(n: Node, p: Peer) -> u64 {
+    // An offer that is out is sent again and again, and so is the first one in a session without a key.
+    if p.current != NONE && (p.exchange.number != 0 || (n.slots[p.current.to_u64()].sealed == 0 && p.exchange.can != .Some(false) && n.exchanges)) { return 0 }
+    std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))
 }
 
 /// For [[tick_heart]] and [[tick_other_home]].
@@ -147,7 +155,7 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
         // Without a session there is nothing to tell, and a new one has it told anew.
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !usable(n, n.peers[i.to_u64()].current, t) { continue }
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) { continue }
         due = std.num.min(due, n.networks[k].ears[m].due(n.networks[k].wanted.number))
     }
     due
@@ -201,6 +209,7 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
             p.other_late, p.vessels_sent, p.owed, p.asked, p.unanswered, p.mute, p.udp_tried, p.offers, p.endpoints_sent, p.direct_ack, p.direct_late, p.next_probe, p.sought,
             p.seek_tries.to_u64(), p.homes.len(), if p.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.direct is .Some(_) { 1 } else { 0 }, if p.fallen { 1 } else { 0 }, if p.reoffer { 1 } else { 0 },
             p.doubt, p.path_sent, p.path_talk.to_u64(), p.apart, p.moved_at, p.spare_sought, p.spare.ack, p.spare.probed, p.spare.missed, p.spare.wins, if p.spare.at is .Some(_) { 1 } else { 0 },
+            p.exchange.number, p.exchange.sent, p.exchange.proven.id.to_u64(), p.exchange.fresh.id.to_u64(), if p.exchange.again { 1 } else { 0 },
         ] { m.push(x) }
     }
     m

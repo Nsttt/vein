@@ -270,8 +270,8 @@ test "a pair whose artery only one side has loses no time on it, and moves there
     turn_sky(mut s)
     s.l.w.graft(s.l.members[0], s.artery, s.artery, false)
     s.l.w.run(8 * vein.SECOND)
-    // Its own heart says at once that the other one is not there.
-    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= 800 * vein.MILLI
+    // Its own heart says at once that the other one is not there. The second key exchange takes two round trips more.
+    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= 1000 * vein.MILLI
     let (a, b) = (slot_at(s.l, s.l.members[0], s.l.members[1]), slot_at(s.l, s.l.members[1], s.l.members[0]))
     let (waits, longest, opened, last): (u64, u64, u64, u64) = (0, 0, 0, 0)
     for _k in 0..6000u64 {
@@ -301,7 +301,7 @@ test "two with several hearts of their own meet at the one they share" {
     for h in [s.l.members[0], s.spare] { assert s.l.w.give_vessel(h, near) }
     for h in [s.l.members[0], s.l.members[1], s.artery] { assert s.l.w.give_vessel(h, far) }
     s.l.w.run(8 * vein.SECOND)
-    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= vein.SECOND
+    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= 1800 * vein.MILLI
     assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
 }
 

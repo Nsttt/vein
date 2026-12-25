@@ -240,7 +240,7 @@ priv fn tick_links(mut n: Node, k: u64, now: Now, mut out: Outbox) {
         n.hosted[h].hear_links(n.identity.public, total, move links, t)
     } else {
         let c = n.by_addr.get_cloned(id.controller) ?? NONE
-        if c == NONE || !n.peers[c.to_u64()].reports || !usable(n, n.peers[c.to_u64()].current, t) { n.networks[k].links_due = t + SECOND + turn; return }
+        if c == NONE || !n.peers[c.to_u64()].reports || !carries(n, c, t) { n.networks[k].links_due = t + SECOND + turn; return }
         let (total, links) = links_of(n, k, now)
         let way = route_to(n, c, t)
         n.message.clear()

@@ -1548,7 +1548,7 @@ mutant('GR02', 'engine', 'send a bridge only what it asks for',
        '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(',
        '.Group(g) => may_want(')
 mutant('GR03', 'engine', 'believe for ever what a member said',
-       '    n.networks[k].ears[m].wants(g, now) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)\n',
+       '    n.networks[k].ears[m].wants(g, now) || !carries(n, n.networks[k].peers[m], now)\n',
        '    n.networks[k].ears[m].wants(g, now)\n')
 mutant('GR04', 'groups', 'send nothing to a member that never said',
        '!e.known || e.all || ',
@@ -2095,3 +2095,56 @@ mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahea
 mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
        ' && a.groups.is_empty() && a.owner.is_empty()',
        ' && a.groups.is_empty()')
+
+# ---- the second key exchange ----
+
+mutant('PQ07', 'exchange', 'send frames in a bare session',
+       '    kind <= 0x03 || kind == 0x08 || (kind >= 0x0a && kind <= 0x0e)\n', '    kind <= 0x03 || kind == 0x08 || kind >= 0x0a\n')
+mutant('PQ08', 'exchange', 'ask a heart for somebody in a bare session',
+       '    kind <= 0x03 || kind == 0x08', '    kind <= 0x08')
+mutant('PQ09', 'exchange', 'take a peer for an older one before its first HELLO',
+       "p.exchange.can == .Some(false) || !n.exchanges)", "p.exchange.can != .Some(true) || !n.exchanges)")
+mutant('PQ10', 'exchange', 'have both sides drop their offers for the one of the other',
+       'let ours_goes = std.bytes.cmp(n.identity.public.x, n.peers[at].x) is .Greater && n.peers[at].exchange.began + LEAVE_IT > now.mono',
+       'let ours_goes = false')
+mutant('PQ11', 'exchange', 'answer the same offer in another way each time',
+       'if !again || round > 0 { n.drbg', 'if true { n.drbg')
+mutant('PQ12', 'exchange', 'use a key that frames went under for an hour',
+       'k.born + (if k.framed { FRAMED_LIFE } else { QUIET_LIFE })', 'k.born + QUIET_LIFE')
+mutant('PQ13', 'exchange', 'make a new key with a heart every two minutes',
+       '|| x.proven.framed || x.proven.born + QUIET_RENEW <= now', '|| true')
+mutant('PQ14', 'exchange', 'say nothing when a peer goes back to an older Vein',
+       'if n.peers[at].addr is .Some(a) { out.events.push(Event.Exposed(a)) }', '')
+mutant('PQ31', 'node/daemon', 'name a client of our heart in the log when it goes back to an older Vein',
+       '.Exposed(a) if n.knows(a) =>', '.Exposed(a) =>')
+mutant('PQ15', 'exchange', 'answer any number of offers',
+       '    if !spend(mut n.peers[at].exchange.credit, OFFER_COST, OFFER_BURST, now.mono) { return }\n', '')
+mutant('PQ16', 'exchange', 'draw keys without end for a peer that answers falsely',
+       '        if !spend(mut n.peers[at].exchange.pairs, OFFER_COST, OFFER_BURST, now.mono) { return }\n', '')
+mutant('PQ17', 'exchange', 'keep the key of a peer that has lost it',
+       '        if n.peers[at].exchange.proven.born <= began { n.peers[at].exchange.proven.wipe() }\n', '')
+mutant('PQ18', 'exchange', 'renew a session with the key it had',
+       '        if n.peers[at].exchange.began + RENEW_PATIENCE > now.mono { return }\n', '')
+mutant('PQ19', 'exchange', 'leave it to the initiator alone to offer',
+       'if n.slots[slot].session[0].initiator || n.slots[slot].session[0].born + LEAVE_IT <= now.mono { offer_key', 'if n.slots[slot].session[0].initiator { offer_key')
+mutant('PQ20', 'exchange', 'take the second handshake for a flood',
+       'id != 0 && x.fresh.id == id && !x.hurried }', 'false }')
+mutant('PQ26', 'exchange', 'let any number of handshakes follow closely that name a new key',
+       'x.fresh.id == id && !x.hurried }', 'x.fresh.id == id }')
+mutant('PQ32', 'engine', 'answer the first handshake of a start again when it is played back',
+       'order is .Equal || init.tai64n == n.peers[at].prior_tai || in_the_way', 'order is .Equal || in_the_way')
+mutant('PQ21', 'exchange', 'answer a late offer whose key is proven',
+       '    if again && !n.peers[at].exchange.again { return }\n', '')
+mutant('PQ22', 'exchange', 'go on without a key when no exchange works',
+       'is_good(x.proven, now) { return x.proven.id }', 'x.proven.id != 0 { return x.proven.id }',
+       equivalent='each tick wipes a key whose time is up, and the other side would not take it')
+mutant('PQ23', 'exchange', 'leave the keys of a peer that went back to an older Vein',
+       '    wipe_exchange(mut n.peers[at].exchange)\n    flush_waiting', '    flush_waiting')
+mutant('PQ24', 'exchange', 'go past the end of a second in the time of a handshake',
+       '    if base + ID_SPACE > 1_000_000_000 { base -= ID_SPACE }\n', '')
+mutant('PQ25', 'noise', 'try only the first of several preshared keys',
+       'mut empty)) is .Err(_) { continue }', 'mut empty)) is .Err(_) { break }')
+mutant('DU53', 'due', 'forget an offer that is out',
+       'p.exchange.number != 0 || ', '')
+mutant('DU54', 'due', 'forget to wipe a key whose time is up',
+       'std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))', 'std.u64.MAX')

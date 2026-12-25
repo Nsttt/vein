@@ -211,6 +211,8 @@ test "the rig carries frames between members" {
 /// Node 2 is hostile: it answers node 1's handshake late, after opening a session of its own, so that node 1's
 /// older session is the current one. Returns the slots node 2 has for the older and the younger session.
 priv fn cross_handshakes(mut r: Rig) -> (u32, u32) {
+    // What follows a session in the second key exchange is for exchange_tests.blood.
+    for i in 0..r.nodes.len() { play_older(mut r.nodes[i]) }
     pass(mut r, 2 * SECOND, [0, 1, 2])
     r.hold = .Some(2)
     say(mut r, 1, 2, 1)
@@ -294,7 +296,8 @@ priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vei
             if p.bytes[0] != 2 { continue }
             let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
             let m = std.bytes.Bytes.new()
-            put_hello(mut m, false, who.card(), 7)
+            // As an older Vein: this one makes no second key exchange, and what it asks would wait for that.
+            put_hello_with(mut m, false, who.card(), 7, false)
             let _ = whisper(mut r, i, mut s, from, m)
             return .Some(move s)
         }
@@ -767,6 +770,7 @@ priv fn snapshot(r: Rig, i: u64) -> str {
     for p in r.nodes[i].peers {
         s.push("${p.current} ${p.previous} ${p.next} ${p.pending} ${p.via} ${p.last_rx} ${p.direct_ack} ${p.backoff_until} ")
         s.push("${p.shared} ${p.live} ${p.candidates.len()} ${p.waiting.len()} ")
+        s.push("${p.exchange.proven.id} ${p.exchange.fresh.id} ${p.exchange.number} ${p.exchange.answered} ")
         if p.direct is .Some(e) { s.push("${e.port} ${e.ip[12]}.${e.ip[13]}.${e.ip[14]}.${e.ip[15]}") }
         s.push("\n")
     }

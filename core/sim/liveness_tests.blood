@@ -145,7 +145,8 @@ test "a session both sides opened is renewed without a gap" {
 
 test "a lost handshake response is made up for" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("lost handshake response", 3 * vein.SECOND) { seed =>
+        // Up to 2.3 s until the handshake is tried again, and then two of them and the second key exchange between.
+        check_bound("lost handshake response", 4500 * vein.MILLI) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
             l.w.cut(HEART, l.members[0], 1000)

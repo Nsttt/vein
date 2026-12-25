@@ -205,6 +205,9 @@ def main():
                            [boss, three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8006, struct.pack(">HH", 1, 300))))])
 
     knows = known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006], range(1, 10), [0, 1])
+    # The second key exchange, with bytes in place of a real public key and ciphertext: here only what is done with them counts.
+    ek, ct = bytes(i % 251 for i in range(1184)), bytes(i % 241 for i in range(1088))
+    seal = blake(b"vein exchange v1", b"\x01", txid, bytes(range(32)), heart.x, peer.x, blake(ek, ct))
     vectors = [
         ("X", heart.x), ("ED", heart.ed), ("ADDR", heart.addr), ("CARD", heart.card),
         ("PEER_KEYS", peer.keys), ("PEER_ADDR", peer.addr), ("PEER_CARD", peer.card),
@@ -213,7 +216,7 @@ def main():
         ("V6", b"\xfd" + blake(b"vein v6 v1", net)[:5] + heart.addr),
         ("TAG", blake(b"vein tag v1", net)[:4]),
         ("HELLO", message(0x01, b"\x02\x02\x01", field(1, heart.card), field(2, txid), field(3, b""), field(9, b""), field(10, b""), field(11, b""), field(12, b""),
-                          field(17, b""))),
+                          field(14, b"\x01"), field(17, b""))),
         ("PROBE", message(0x02, txid)),
         ("PROBE_ACK", message(0x03, txid, v4)),
         ("WHOIS", message(0x04, peer.addr)),
@@ -222,6 +225,9 @@ def main():
         ("RELAYED", message(0x07, heart.addr, b"packet")),
         ("ENDPOINTS", message(0x08, b"\x02", v4, v6)),
         ("UNREACHABLE", message(0x09, peer.addr)),
+        ("OFFER", message(0x0D, b"\x01", txid, ek)),
+        ("ANSWER", message(0x0E, b"\x01", txid, ct)),
+        ("SEAL_KEY", seal), ("SEAL_ID", struct.pack(">H", 1 + struct.unpack(">H", blake(b"vein exchange id v1", seal)[:2])[0] % 1023)),
         ("NET_HELLO", message(0x10, net, rev)),
         ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"),
                                    field(13, knows))),

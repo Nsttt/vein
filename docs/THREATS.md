@@ -26,6 +26,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
 | Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
 | Have a node flood somebody else | `core/sim/attack_tests.blood` |
+| Keep a heart or a controller busy with key exchanges: each session has to be opened first, and gets four answers at once and then one a second | `core/session/exchange_tests.blood` |
 
 They **can**:
 
@@ -52,10 +53,21 @@ They **can**:
 | cannot | shown by |
 |---|---|
 | Read it, or find names or addresses of members in it | `lab/cases/secrecy.sh` |
-| Read old traffic with a key stolen later. Keys change every two minutes and old ones are wiped | `core/session/noise_tests.blood` and `core/session/session_tests.blood` for the change of keys, and that a session that is over holds none. No test searches the memory of a running node for them |
+| Read frames in it on the day that a quantum computer breaks X25519, if both sides have a Vein with the [second key exchange](SPEC.md#the-second-key-exchange), ML-KEM-768. The same holds for what is said about networks, and for who asks a heart for whom | `lab/cases/quantum.sh`, where X25519 hides nothing any more, `core/session/exchange_tests.blood` |
+| Read old traffic with a key stolen later. Keys change every two minutes and old ones are wiped, also those of the second exchange. One that only control messages used, as with a heart, is kept for up to an hour | `core/session/noise_tests.blood` and `core/session/session_tests.blood` for the change of keys, and that a session that is over holds none. No test searches the memory of a running node for them |
 
 They **can** see which machines on the internet talk to each other, when, and how much. And **they can keep all of it until there is a
-quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
+quantum computer that breaks X25519.** Then they learn, also with the second exchange:
+
+- which nodes talked to each other: the keys in a handshake are hidden by X25519 alone;
+- what opens a path: the addresses that a machine has on the internet and on its LAN, and which hearts it uses;
+- everything that was said to a machine with an older Vein. `vein peers` and the page say to whom that applies.
+
+**The second exchange is for traffic that is recorded today, and not for who is there.** Nodes, controllers and lists of hearts still sign with
+Ed25519. On the day that somebody has such a computer they can pose as any node whose keys they have seen, or as a controller.
+
+**Our ML-KEM is our own code, and nobody outside has reviewed it.** It passes the test vectors of NIST and agrees with OpenSSL. If it has a hole, X25519
+still protects the session as before: an attacker has to break both.
 
 ## A member of your network
 
@@ -259,6 +271,7 @@ says what happens then.
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/sim/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/switch/l2_tests.blood` |
 | handovers of a network | anybody with a session | `core/wire_tests.blood`, `core/network/handover_tests.blood`: "no bent handover makes a node trap or follow" |
+| keys and ciphertexts of the second exchange | whoever has a session, so anybody at a heart | changed bits and wrong lengths in `core/session/mlkem_tests.blood`, and in a session `core/session/exchange_tests.blood`, `core/sim/untrusted_tests.blood` |
 | signed configs, the pieces they are made of, and lists of hearts | controllers, hearts | `core/network/netconf_tests.blood`, `core/network/heads_tests.blood`, `core/sim/untrusted_tests.blood`, `core/hearts/vessel_tests.blood`, `tools/fuzz.sh` |
 | questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
 | the groups that members listen to | members | `core/sim/untrusted_tests.blood`, `core/wire_tests.blood` |

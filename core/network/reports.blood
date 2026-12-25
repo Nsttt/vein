@@ -82,7 +82,7 @@ priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
         n.hosted[h].hear_forwarding(n.identity.public, is, now.mono)
     } else {
         let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
-        if !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
+        if !carries(n, c, now.mono) { return }
         n.message.clear()
         put_net_report(mut n.message, id, is)
         send_message(mut n, c, .None, now, mut out)

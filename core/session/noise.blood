@@ -356,6 +356,21 @@ priv fn mix_response(
 pub fn read_response(
     h: Handshake, local: Keypair, psk: [u8; 32], message: [u8],
 ) -> vein.TransportKeys fails { Error } {
+    let one: [[u8; 32]; 1] = [psk]
+    defer std.mem.volatile_zero(mut one[0])
+    let read = read_response_with(h, local, one, message)?
+    read.keys
+}
+
+/// The keys of a session, and which of the preshared keys the other side has used.
+pub struct Response {
+    pub keys: vein.TransportKeys
+    pub which: u64
+}
+
+/// The same for an initiator that does not know which preshared key the other side has: tries each of `psks`. The slow part is the same for
+/// all of them and is done once.
+pub fn read_response_with(h: Handshake, local: Keypair, psks: [[u8; 32]], message: [u8]) -> Response fails { Error } {
     check_shape(message, 2, RESPONSE_LEN)?
     if !mac1_matches(message, hash2(LABEL_MAC1, local.public)) { fail .Mac }
     if h.stage != .AwaitResponse || std.bytes.load_u32_le(message, 8) != h.local { fail .Decrypt }
@@ -372,14 +387,19 @@ pub fn read_response(
     defer std.mem.volatile_zero(mut key)
     diffie_hellman(h.ephemeral.secret, peer_ephemeral, mut ee)?
     diffie_hellman(local.secret, peer_ephemeral, mut se)?
-    mix_response(mut chain, mut hash, peer_ephemeral, ee, se, psk, mut key)
     let empty: [u8; 0] = []
-    open(key, ZERO_NONCE, hash, message[44..60], mut empty)?
-    let keys = vein.TransportKeys {
-        send: chain, recv: [0; 32], local_index: h.local, peer_index: std.bytes.load_u32_le(message, 4),
+    for which in 0..psks.len {
+        chain = h.chain
+        hash = h.hash
+        mix_response(mut chain, mut hash, peer_ephemeral, ee, se, psks[which], mut key)
+        if (try open(key, ZERO_NONCE, hash, message[44..60], mut empty)) is .Err(_) { continue }
+        let keys = vein.TransportKeys {
+            send: chain, recv: [0; 32], local_index: h.local, peer_index: std.bytes.load_u32_le(message, 4),
+        }
+        kdf2(mut keys.send, b"", mut keys.recv)
+        return Response { keys, which }
     }
-    kdf2(mut keys.send, b"", mut keys.recv)
-    keys
+    fail .Decrypt
 }
 
 /// `wall_ns` (Unix time) as a TAI64N label, with the 10 s offset WireGuard uses.

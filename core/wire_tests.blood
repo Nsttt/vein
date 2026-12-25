@@ -8,6 +8,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_HEAD), unhex(VEC_NET_FETCH), unhex(VEC_NET_PART), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
         unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD), unhex(VEC_MSG_HANDOVER),
+        unhex(VEC_OFFER), unhex(VEC_ANSWER),
     ]
 }
 
@@ -64,6 +65,8 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         }
         .Vessel { signed } => put_vessel(mut out, signed)
         .Outside { code } => put_outside(mut out, code)
+        .Offer { algorithm: _, number, key } => put_offer(mut out, number, key)
+        .Answer { algorithm: _, number, ciphertext } => put_answer(mut out, number, ciphertext)
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
         .Wake { net, txid, mac } => put_wake(mut out, net, txid, mac)
         .WakeOk { txid, code, lans } => put_wake_ok(mut out, txid, code, lans)
@@ -125,6 +128,8 @@ test "writers match the vectors" {
     put_groups(mut out, net.tag(), 0x0102030405060708, 8, .All, [])
     put_groups(mut out, net.tag(), 0x0102030405060708, 7, .Heard, [])
     put_handover(mut out, net, 3, unhex(VEC_HANDOVER))
+    put_offer(mut out, 0x0102030405060708, [(i % 251).to_u8() for i in 0..1184u64])
+    put_answer(mut out, 0x0102030405060708, [(i % 241).to_u8() for i in 0..1088u64])
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }

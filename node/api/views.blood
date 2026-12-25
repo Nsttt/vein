@@ -123,6 +123,9 @@ pub struct PeerView {
     pub tx_bytes: u64
     /// Which side has a Vein too old for the other, so that nothing passes: `peer`, `self`, or empty when neither.
     pub outdated: str = ""
+    /// Whether what goes to it is safe from somebody who records it and has a quantum computer later: `yes`, `waiting` while the two agree on
+    /// a key and nothing goes, `no` for one with an older Vein, `lost` if that one had it before, or empty without a session.
+    pub quantum_safe: str = ""
     /// What we passed on for it as a heart.
     pub relayed_bytes: u64 = 0
     /// Why a member is not reached directly, in one sentence, and what would help. Empty when it is, or when there is nothing to say.
