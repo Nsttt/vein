@@ -69,7 +69,7 @@ change what is offered, and cannot sign it.
 
    It takes the last release and what is checked out. Without a release before, it says NOT TESTED and ends with 3: then name two commits.
 3. Merge it. That makes the tag, such as `v0.1.0`, and a **draft** of the release, which nobody else sees. The workflow *release* then builds everything, runs all
-   tests, tries random input for half an hour, and puts the packages into the draft. If it breaks off for a reason that has nothing to do with the code, run its
+   tests, tries random input for half an hour in all, on six machines, and puts the packages into the draft. If it breaks off for a reason that has nothing to do with the code, run its
    failed jobs again. If the code is at fault, delete the draft, leave the tag, and mend it on `main`: the next pull request has the next version.
 4. On your Mac, in a copy of the repository that you trust: `git pull --tags`, and then `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
    what the workflow built from the commit that has the tag *in your copy*. Then it writes [the list](#the-list), signs it, checks the signature
