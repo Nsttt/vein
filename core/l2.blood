@@ -164,7 +164,7 @@ pub struct Switch {
     priv server_mac: u64
     /// Every name, if this node answers for them.
     priv names: Option<vein.NameBook> = .None
-    /// Whether the rules end with a bare `drop`. Then there is a [[Shelf]] for each member, and one more for machines behind some bridge.
+    /// Whether the rules have a bare `drop`, which ends them. Then there is a [[Shelf]] for each member, and one more for machines behind some bridge.
     /// What we opened to them is in the first, and what they opened to us in the second.
     priv closes: bool = false
     priv ours: Vec<Shelf> = []

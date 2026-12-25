@@ -876,7 +876,7 @@ A refused route is left out and the others stay. What is left, and what the user
 - A network can turn broadcast off. Then frames to ff:ff:ff:ff:ff:ff are dropped by the sender and by every receiver,
   except ARP. Multicast still passes, because IPv6 needs it.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
-- Rules run on both ends: before sending and before delivering. First match wins, and the default is accept. If the last rule is a bare
+- Rules run on both ends: before sending and before delivering. First match wins, and the default is accept. If the rules end with a bare
   `drop`, more than the rules counts: see [A network that closes](#a-network-that-closes).
 
 ### Multicast
@@ -997,7 +997,7 @@ out would match more than it says. See section 4.
 
 ### A network that closes
 
-A network **closes** when its last rule is a bare `drop`, without any condition. Then nothing passes that no rule allows. Rules look at one
+A network **closes** when its rules end with a bare `drop`, without any condition. It fits everything, so rules after it never count. Then nothing passes that no rule allows. Rules look at one
 packet at a time, so that alone would drop the answers, too. So a packet that gets as far as this last rule still passes in three cases
 (`core/answers.blood`):
 
@@ -1364,7 +1364,7 @@ not due does something.
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
     pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
     pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool     // the rules alone, without what is remembered
-    pub fn closes(rules: Vec<vein.Rule>) -> bool                   // whether the last one is a bare drop
+    pub fn closes(rules: Vec<vein.Rule>) -> bool                   // whether one is a bare drop
     pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
         Broadcast }
