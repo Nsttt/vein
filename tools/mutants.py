@@ -1782,6 +1782,8 @@ mutant('KN08', 'node/api', 'sign what some members are too old for without a wor
        '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
 mutant('KN09', 'node/state', 'forget over a restart what machines know',
        'known: std.enc.hex_str(a.known),', 'known: "",')
+mutant('KN10', 'engine', 'leave it to the next tick to tell a controller what we know',
+       ' && a != n.addr && n.networks[k].asked != 0 { ask_controller(mut n, k, i, now, mut out) }', ' { n.networks[k].asked = 0 }')
 
 # ---- answers in a network that closes ----
 
