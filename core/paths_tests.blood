@@ -36,6 +36,27 @@ fn ping_for(mut l: Lab, a: u64, b: u64, tenths: u64) -> u64 {
     worst / vein.MILLI
 }
 
+/// Members 0 and 1 ping each other ten times a second. Returns the longest time in which one of them had no answer, in milliseconds.
+fn both_ping(mut l: Lab, tenths: u64) -> u64 {
+    let answered = [l.w.now, l.w.now]
+    let worst: u64 = 0
+    let seen: u64 = 0
+    l.w.arrivals.clear()
+    for _t in 0..tenths {
+        for m in 0..2u64 { let f = frame_to(l, m, mac_of(l, 1 - m), 1); l.w.send_frame(l.members[m], 0, f) }
+        for _k in 0..10u64 {
+            l.w.run(10 * vein.MILLI)
+            for k in seen..l.w.arrivals.len() {
+                let m: u64 = if l.w.arrivals[k].host == l.members[0] { 0 } else { 1 }
+                if l.w.arrivals[k].frame[14] == 1 { let f = frame_to(l, m, mac_of(l, 1 - m), 2); l.w.send_frame(l.members[m], 0, f) } else { answered[m] = l.w.now }
+            }
+            seen = l.w.arrivals.len()
+            for m in 0..2u64 { worst = std.num.max(worst, l.w.now - answered[m]) }
+        }
+    }
+    worst / vein.MILLI
+}
+
 test "the path in use dies without a word, and the second one takes over within a second" {
     for seed in 0..25u64 {
         let l = two_ways(seed)
@@ -74,6 +95,26 @@ test "the same when only one direction dies, and when only one side asks" {
         let worst = ping_for(mut l, 0, 1, 80)
         if worst > 1000 { std.test.fail_msg("seed $seed: $worst ms") }
         assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+    }
+}
+
+test "a path that dies right after both have moved to it takes hardly longer" {
+    for seed in 0..12u64 {
+        let l = two_ways(seed)
+        let m = l.members[0].to_u64()
+        l.w.hosts[m].v4_works = false
+        while !uses_six(l, 0, 1) || !uses_six(l, 1, 0) { both_ping(mut l, 1) }
+        l.w.hosts[m].v4_works = true
+        // They go back to IPv4 while it is all the same to them, and then it only gets packets in, or out.
+        for _k in 0..100u64 { if spare_of(l, 0, 1).missed != 0 || spare_of(l, 1, 0).missed != 0 { both_ping(mut l, 5) } }
+        let at = slot_at(l, l.members[0], l.members[1]).to_u32()
+        l.w.with_node(l.members[0]) { mut n, now, mut out => vein.take_spare(mut n, at, now.mono, mut out) }
+        while !uses_four(l, 1, 0) { both_ping(mut l, 1) }
+        both_ping(mut l, 2)
+        if seed % 2 == 0 { l.w.hosts[m].v4_out = false } else { l.w.hosts[m].v4_in = false }
+        let worst = both_ping(mut l, 60)
+        // One finds out after the other.
+        if worst > 1400 { std.test.fail_msg("seed $seed: $worst ms") }
     }
 }
 

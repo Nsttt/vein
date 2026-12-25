@@ -88,7 +88,9 @@ priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Ou
         return
     }
     n.peers[at].on_path = false
-    if !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at + MOVE_REST > t { return }
+    if !punches(n, i) || !direct_alive(n, i, t) { return }
+    // Both may have moved at the same moment. Then each asks, and stays if its path answers.
+    if n.peers[at].moved_at + MOVE_REST > t { begin_doubt(mut n, i, t); return }
     if route is .Direct(e) {
         if n.peers[at].spare.at == .Some(e) && is_fresh(n.peers[at].spare, t) { take_spare(mut n, i, t, mut out); return }
         begin_doubt(mut n, i, t)

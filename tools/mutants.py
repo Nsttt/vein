@@ -635,8 +635,8 @@ mutant('D02', 'paths', 'do not wonder when nothing comes back',
        '(quiet && spoke) || (late',
        '(late')
 mutant('D03', 'paths', 'do not follow a peer that has left the path',
-       '    if !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at',
-       '    if t > 0 || !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at')
+       '    if !punches(n, i) || !direct_alive(n, i, t) { return }\n    // Both',
+       '    if t > 0 { return }\n    // Both')
 mutant('D04', 'paths', 'use the second path as soon as it is faster once',
        'n.peers[at].spare.wins >= SPARE_WINS',
        'n.peers[at].spare.wins >= 1')
@@ -661,6 +661,9 @@ mutant('D14', 'paths', 'count the wins of the second path, but not in a row',
 mutant('D19', 'paths', 'let a path expire that has only just been taken',
        '    n.peers[at].direct_ack = t\n',
        '    n.peers[at].direct_ack = ack\n')
+mutant('D20', 'paths', 'do nothing when a peer leaves right after we have moved',
+       'MOVE_REST > t { begin_doubt(mut n, i, t); return }',
+       'MOVE_REST > t { return }')
 mutant('D17', 'paths', 'let the two sides use different paths',
        '    if n.peers[at].apart == 0 { n.peers[at].apart = t }\n',
        '    if t > 0 { return }\n')
@@ -680,8 +683,8 @@ mutant('D12', 'engine', 'let a frame keep a path alive',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.on_path || p.direct_late == 0')
 mutant('D13', 'paths', 'follow a peer again and again',
-       ' || n.peers[at].moved_at + MOVE_REST > t { return }',
-       ' { return }')
+       '    if n.peers[at].moved_at + MOVE_REST > t { begin_doubt(mut n, i, t); return }\n',
+       '')
 
 # ---- who may ask what, and the queue behind the Windows driver ----
 
