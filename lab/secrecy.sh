@@ -108,8 +108,11 @@ kill -INT "$P1" "$P2"; wait "$P1" "$P2"
 check "alice and bob lost no ping to it" unbroken "$STATE/direct"
 check "nor did carol and dave" unbroken "$STATE/relayed"
 sniff honest mallory eth0
+START=$(seconds)
 node mallory --heart "$HEART"
-sleep 1
+answered() { [ "$(in_capture honest 'udp and dst host 198.51.100.66')" -gt 0 ]; }
+# A busy machine may take a while to start the program.
+check "an honest handshake from mallory's machine is answered" wait_for 10 answered
+echo "      after $(since "$START") s"
 stop_sniffing honest
-check "an honest handshake from mallory's machine is answered" [ "$(in_capture honest 'udp and dst host 198.51.100.66')" -gt 0 ]
 complete
