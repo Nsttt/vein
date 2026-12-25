@@ -65,4 +65,16 @@ test "the list of members says what a machine calls itself, and a claim does no 
     assert members_text([MemberView { claimed_name: "anna", ..m.clone() }], 0).lines()[1].starts_with("a              anna        -   no")
 }
 
+test "below the members it says who was turned away from an open network" {
+    let h = HostedView { id: "n", nwid: "n", name: "lab", private: false, subnet: "", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
+    let ms: u64 = 1_800_000_000_000
+    assert turned_away_text(h, ms) == ""
+    assert turned_away_text(HostedView { turned_away: 1, last_turned_away: ms - 180_000, full_shares: 1, ..h.clone() }, ms) ==
+        "\n1 machine was turned away since this node started, the last one 3 min ago.\nStrangers from 1 place hold all that one place can have, so the next one from there is turned away.\nTo let one in all the same: vein net expect n ADDRESS\n"
+    assert turned_away_text(HostedView { turned_away: 1744, last_turned_away: ms, ..h.clone() }, ms).starts_with("\n1744 machines were turned away since this node started, the last one 0 min ago.\nTo let")
+    assert turned_away_text(HostedView { full_shares: 2, ..h.clone() }, ms).starts_with("\nStrangers from 2 places hold all that one place can have")
+    // Nobody is turned away from a private one: whoever asks waits on the list.
+    assert turned_away_text(HostedView { turned_away: 5, full_shares: 0, private: true, ..h.clone() }, ms) == ""
+}
+
 test "the help starts with the name of the program" { assert HELP.starts_with("vein: ") && HELP.ends_with("secrets.") }

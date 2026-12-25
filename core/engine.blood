@@ -258,6 +258,8 @@ priv struct Peer {
     sought: u64 = 0
     /// How often we have asked it for this.
     seek_tries: u8 = 0
+    /// The numbers of our networks that had no place left for whoever comes from there.
+    turned_away: Vec<u16> = []
     /// Someone set it as a heart by hand, or a vessel we hold lists it. `settle_hearts` decides.
     heart: bool = false
     aorta: bool = false
@@ -1923,6 +1925,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     }
     let revision = n.hosted[h].revision
     let state = ask_in(mut n, h, who, from, now, mut out)
+    // It waits and is not on the list, so the operator would not see it.
+    if from is .Some(_) && state is .Pending && seat_of(n.hosted[h], who) is .None { note_turned_away(mut n, i, h, now) }
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
     if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }

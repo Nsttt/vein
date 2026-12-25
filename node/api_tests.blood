@@ -859,3 +859,25 @@ test "a network whose name cannot be in DNS has no domain until it gets one" {
     // The gap after the cut goes too.
     assert own_domain("$long bbb") == "$long.internal"
 }
+
+test "an open network says how many strangers were turned away, and from how many places its shares are full" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = "/controller/network/${view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/28\",\"private\":false}")?.id}"
+        let v = view<HostedView>(mut b, "GET $path", "")?
+        assert v.turned_away == 0 && v.last_turned_away == 0 && v.full_shares == 0
+        b.n.hosted[0].turned_away = 7
+        b.n.hosted[0].turned_away_at = 1234
+        let from = vein.Origin { near: [1; 16], wide: [2; 16] }
+        for n in 2..10u8 {
+            assert b.n.hosted[0].admit(identity(n).public, b.n.identity, NOW.wall) == .Ok
+            b.n.hosted[0].applicants[(n - 2).to_u64()].origin = .Some(from)
+        }
+        let w = view<HostedView>(mut b, "GET $path", "")?
+        assert w.turned_away == 7 && w.last_turned_away == 1234 && w.full_shares == 1
+        assert say(mut b, "GET $path", "").body.contains("\"turnedAway\":7,\"lastTurnedAway\":1234,\"fullShares\":1")
+        assert view<HostedView>(mut b, "POST $path", "{\"private\":true}")?.full_shares == 0
+    }
+}

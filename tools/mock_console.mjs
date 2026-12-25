@@ -92,11 +92,11 @@ const gateways = n => [...new Set(n.routes.map(r => r.via).filter(Boolean))].map
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 

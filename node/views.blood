@@ -290,6 +290,12 @@ pub struct HostedView {
     /// How many hours a machine that nobody let in or named keeps its place while it is not heard of and the network is open. 0 is
     /// for ever.
     pub stranger_hours: u64 = 0
+    /// How many strangers had to wait since this node started, because others from the same place hold all that one place can have, and
+    /// when that last happened, in Unix milliseconds, or 0. They are not on the list of members.
+    pub turned_away: u64 = 0
+    pub last_turned_away: u64 = 0
+    /// From how many places strangers hold all that one place can have. 0 while the network is private.
+    pub full_shares: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
     pub invite: str = ""
 }

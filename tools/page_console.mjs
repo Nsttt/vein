@@ -751,6 +751,37 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: an open network says who was turned away, and lets one in by its address", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), minute = 60000;
+    const notice = () => v.eval("document.querySelector('.notice.bad')?.innerText || ''");
+    await signIn(v, "admin");
+    await v.go(`${m.url}/console/#hosted/${n.id}`);
+    await v.sees("Members");
+    assert.equal(await notice(), "");
+    await v.click("Add a machine");
+    await v.lacks("Or let it in before it asks");
+    Object.assign(n, { turnedAway: 1744, lastTurnedAway: Date.now() - 3 * minute - 5000, fullShares: 1 });
+    await v.sees("1744 machines were turned away, the last one 3 min ago.");
+    assert((await notice()).includes("Strangers from 1 internet address hold all that one address can have in an open network. The next one from there has to wait."));
+    // Its address lets one in, also here, now that asking does not.
+    await v.sees("Or let it in before it asks");
+    await v.click("Add a machine");
+    await look(v, "console-crowd");
+    n.turnedAway = 1; n.fullShares = 0;
+    await v.sees("1 machine was turned away, the last one 3 min ago.");
+    await v.sees("There is room again now.");
+    n.turnedAway = 0; n.fullShares = 2;
+    await v.sees("Strangers from 2 internet addresses hold all");
+    await v.lacks("turned away");
+    // A day later nobody has to look any more.
+    Object.assign(n, { turnedAway: 9, lastTurnedAway: Date.now() - 25 * 60 * minute, fullShares: 0 });
+    await until("nothing to say", async () => (await notice()) === "");
+    n.lastTurnedAway = Date.now(); n.private = true;
+    await v.sees("Nobody is waiting");
+    assert.equal(await notice(), "");
+    await m.close();
+  });
+
   side("console: a route says whether the machine it leads through forwards", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);

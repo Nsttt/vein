@@ -406,7 +406,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>, now: vein.Now
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
-        stranger_hours: h.stranger_hours, invite: invite_text(h.id, way),
+        stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(), invite: invite_text(h.id, way),
     }
 }
 

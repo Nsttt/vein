@@ -223,6 +223,18 @@ priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     ])
 }
 
+/// Below the members of an open network: who is not among them because the share of its place is full. Empty when there is nothing to say.
+priv fn turned_away_text(h: HostedView, now: u64) -> str {
+    if h.private || (h.turned_away == 0 && h.full_shares == 0) { return "" }
+    let text = "\n"
+    if h.turned_away > 0 {
+        text.push("${h.turned_away} ${if h.turned_away == 1 { "machine was" } else { "machines were" }} turned away since this node started, the last one ${since_text(h.last_turned_away, now)}.\n")
+    }
+    if h.full_shares > 0 { text.push("Strangers from ${h.full_shares} ${if h.full_shares == 1 { "place hold" } else { "places hold" }} all that one place can have, so the next one from there is turned away.\n") }
+    text.push("To let one in all the same: vein net expect ${h.nwid} ADDRESS\n")
+    text
+}
+
 /// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
 priv fn claim_text(m: MemberView) -> str {
     let runs: Vec<str> = []
@@ -394,7 +406,9 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
     match words[1] {
         "members" => {
             let t = fetch(dir, "GET", "$path/member", "")?
-            return if json { "$t\n" } else { members_text(read_view<Vec<MemberView>>(t)?, std.sys.Clock.wall().ns.to_u64() / vein.MILLI) }
+            if json { return "$t\n" }
+            let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
+            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${turned_away_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?, now)}"
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
