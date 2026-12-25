@@ -77,7 +77,7 @@ the address with the one that the machine shows. Click *Allow*, and they can pin
 
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
-makes a network, and `vein net invite` prints its invite.
+makes a network, and `vein net invite` prints its invite. `vein net invite NETWORK once` prints one that lets a machine in by itself.
 
 ### A heart on a server of its own
 
@@ -319,7 +319,8 @@ system needs in files of its own.
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
   In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
   `lab/mlkem.sh` compares our ML-KEM with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
-  `lab/all.sh` runs thirty-six of them side by side.
+  `lab/tickets.sh` has invites that let a machine in by themselves, and two machines that use one at the same moment.
+  `lab/all.sh` runs thirty-seven of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that

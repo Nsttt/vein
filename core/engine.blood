@@ -143,6 +143,10 @@ pub enum Event {
     Unwelcome(NetId, Addr)
     /// We have a new version of a vessel, or forgot an artery: save `Node.vessel_blob`, or delete it if there is none.
     VesselChanged(VesselType, Addr)
+    /// A ticket has let this machine into a network we host. It is saved with the network.
+    Invited(NetId, Addr)
+    /// The controller of a network has said what came of our ticket. Save [[Node.ticket_of]].
+    TicketHeard(NetId, TicketSays)
     /// A member may have us wake a machine: send the magic packet on the LANs of this one, and call `Node.wake_done` with the number.
     Wake(Addr, u64, Mac)
 }
@@ -255,6 +259,8 @@ priv struct Peer {
     /// When the credit for guessed endpoints and for long answers is whole again.
     guesses: u64 = 0
     answers: u64 = 0
+    /// The same for tickets that it shows us. See tickets.blood.
+    tickets: u64 = 0
     /// The same for what we pass on for it as a heart, and how many bytes that were. See tolls.blood.
     toll: u64 = 0
     carried: u64 = 0
@@ -490,6 +496,8 @@ priv struct Network {
     /// Which groups our system listens to, and which each member does, by member index.
     wanted: Wanted = Wanted {}
     ears: Vec<Ear> = []
+    /// What lets this machine in by itself. See tickets.blood.
+    pass: Pass = Pass {}
 }
 
 /// A vessel we hold, or an artery we want.
@@ -1591,6 +1599,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .NetFetch { net, from, to, chunk } => on_net_fetch(mut n, i, route, net, from, to, chunk, now, mut out)
         .NetPart { net, from, to, size, chunk, bytes } => on_net_part(mut n, i, net, from, to, size, chunk, bytes, now, mut out)
         .NetReport { net, fields } => on_net_report(mut n, i, net, fields, now)
+        .NetTicket { net, mark, says } => on_net_ticket(mut n, i, net, mark, says, mut out)
     }
 }
 
@@ -1792,6 +1801,7 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
     n.networks[k].signed.clear()
     n.networks[k].revision = 0
     n.networks[k].fetch.clear()
+    n.networks[k].pass.drop()
     n.networks[k].id = NetId { controller: Addr { b: [0; 10] }, number: 0 }
     n.networks[k].tag = 0
     drop_wanted(mut n)
@@ -2263,6 +2273,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         send_message(mut n, i, .Some(route), now, mut out)
         return
     }
+    // First, so that it does not wait like a stranger.
+    if field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
     let from: Option<Origin> = .None
     if lets_in(n.hosted[h], who) {
         let again = n.peers[i.to_u64()].seeks is .Some(_)
@@ -2369,6 +2381,10 @@ priv fn tick_own(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let asked = n.networks[k].asked
     if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }
     n.networks[k].asked = now.mono
+    if !n.networks[k].pass.secret.is_empty() {
+        let says = take_ticket(mut n, h, me, n.networks[k].pass.secret.clone(), now, mut out)
+        settle_ticket(mut n, k, says, mut out)
+    }
     let revision = n.hosted[h].revision
     let state = ask_in(mut n, h, me, .None, now, mut out)
     claim_own(mut n, h)
@@ -3181,8 +3197,11 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     n.networks[k].asked = now.mono
     n.networks[k].refused = false
     let have = n.networks[k].revision
+    // Whoever does not read fields yet is asked again as soon as it does.
+    let more = if n.peers[c.to_u64()].net_fields { ticket_field(n, k, c) } else { [] }
+    if !more.is_empty() { note_shown(mut n, k, mut out) }
     n.message.clear()
-    if n.peers[c.to_u64()].net_fields { put_net_hello_with(mut n.message, id, have, n.claim) } else { put_net_hello(mut n.message, id, have) }
+    if n.peers[c.to_u64()].net_fields { put_net_hello_with(mut n.message, id, have, n.claim, more) } else { put_net_hello(mut n.message, id, have) }
     send_message(mut n, c, .None, now, mut out)
 }
 

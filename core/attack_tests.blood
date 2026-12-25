@@ -847,7 +847,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             put_endpoints(mut m, list)
         }
         8 => put_unreachable(mut m, who)
-        9 => if t.below(2) == 0 { put_net_hello(mut m, net, number) } else { put_net_hello_with(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }) }
+        9 => if t.below(2) == 0 { put_net_hello(mut m, net, number) } else { put_net_hello_with(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }, []) }
         10 => if t.below(2) == 0 { put_net_status(mut m, net, state) } else {
             // The true head, one of another revision by the same controller, or noise.
             let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
@@ -1130,7 +1130,7 @@ test "a stranger that changes its name with each request causes no writes and ge
     let out = Outbox.new()
     for k in 0..500u64 {
         let m = std.bytes.Bytes.new()
-        put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} $k"))
+        put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} $k"), [])
         advance(mut r, 10 * MILLI)
         if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
     }
@@ -1141,7 +1141,7 @@ test "a stranger that changes its name with each request causes no writes and ge
     // The same request again is no news.
     let changes = h.changes
     let m = std.bytes.Bytes.new()
-    put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} 499"))
+    put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} 499"), [])
     if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
     assert r.nodes[1].hosted[0].changes == changes
 }
@@ -1150,7 +1150,7 @@ test "a claim keeps nobody on a full list, and nothing is kept for who is not on
     let owner = identity_of(3)
     let h = Hosted.new(NetId { controller: owner.public.addr(), number: 1 }, "n", 0x0a4d_0000, 16, false)?
     let m = std.bytes.Bytes.new()
-    put_net_hello_with(mut m, h.id, 0, called("first"))
+    put_net_hello_with(mut m, h.id, 0, called("first"), [])
     let .Some(.NetHello { fields, .. }) = read_message(m) else { std.test.fail_msg("no message"); return }
     assert !h.note_claim(numbered_key(1), fields)
     for n in 1..=MAX_APPLICANTS + 1 {

@@ -71,12 +71,12 @@ priv fn type_password(name: str) -> str needs { Native } fails { CommandError } 
 priv fn read_line() -> str needs { std.sys.Stdio } fails { CommandError } {
     let all = std.bytes.Bytes.new()
     while all.len() <= 4096 && std.bytes.find_byte(all, 0, all.len(), '\n') == all.len() {
-        let count = std.sys.Stdio.read_in(mut all) catch { _ => fail CommandError { message: "cannot read the password" } }
+        let count = std.sys.Stdio.read_in(mut all) catch { _ => fail CommandError { message: "cannot read standard input" } }
         if count == 0 { break }
     }
     let end = std.bytes.find_byte(all, 0, all.len(), '\n')
     if end > 0 && end <= all.len() && all.view_of()[end - 1] == '\r' { end -= 1 }
-    let line = all.to_str_range(0, end) catch { _ => fail CommandError { message: "that password is not UTF-8" } }
+    let line = all.to_str_range(0, end) catch { _ => fail CommandError { message: "that is not UTF-8" } }
     all.zeroize()
     line
 }

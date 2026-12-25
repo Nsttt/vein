@@ -231,6 +231,9 @@ pub struct NetworkView {
     pub tells_links: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
+    /// What came of an invite that lets in by itself: ASKING, GONE, NOT_FOR_THIS_MACHINE, NO_ROOM, or empty without one and once this
+    /// machine is in.
+    pub invite: str = ""
 }
 
 /// One heart of an artery.
@@ -326,6 +329,8 @@ pub struct HostedView {
     pub approval_since: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
+    /// Invites that let machines in by themselves and are still good. See tickets.blood.
+    pub tickets: Vec<TicketView> = []
 }
 
 /// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.
@@ -414,6 +419,8 @@ pub struct MemberView {
     /// otherwise it only cannot reach the members who have that.
     pub too_old_for: Vec<str> = []
     pub cut_off: bool = false
+    /// Who made the invite that let it in, or empty.
+    pub invited_by: str = ""
 }
 
 /// The body of POST /network/ID.
@@ -428,6 +435,8 @@ pub struct JoinBody {
     /// Turning it on turns it off for every other network.
     pub prefer_for_games: Option<bool>
     pub allow_wake: Option<bool>
+    /// Out of an invite that lets in by itself. It is no setting: it goes to the controller, and is forgotten.
+    pub ticket: Option<str> = .None
 }
 
 /// The body of POST /machine/NAME.

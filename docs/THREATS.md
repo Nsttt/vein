@@ -20,6 +20,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/reports_tests.blood` |
 | Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/known_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
+| Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/tickets_tests.blood`, `lab/tickets.sh` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
 | Go on once the owner of the heart has blocked their address | `core/blocked_tests.blood`, `lab/tolls.sh`, `lab/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
@@ -42,6 +43,7 @@ They **can**:
   last eight places may go without it;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
   says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
+- come in with a **secret invite** that they got hold of, in a chat or in the history of a shell. It is good once or for a short time, the log says that somebody came with it, and *Take back* ends it;
 - learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the
   place of each, the same number for the same place. Over a direct path they would see the address itself.
 
@@ -86,6 +88,7 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | cannot | shown by |
 |---|---|
 | Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/secrecy.sh`, which also searches its memory, `core/groups_tests.blood` |
+| Read an invite that lets in, while a machine shows it to the controller | `core/tickets_tests.blood` |
 | Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
 | Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/quiet.sh`, `core/heart_tests.blood` |
@@ -136,6 +139,7 @@ The state directory can be read by the system and by administrators only. In it 
   answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
 - on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
   into that log. It helps people who trust each other, and it proves nothing;
+- hashes of the invites that let in and are still good. Nobody gets in with those: `node/tickets_tests.blood`, `lab/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
 - on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
 
 `node/remembered_tests.blood` and `lab/alone.sh` test the third, and `lab/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.

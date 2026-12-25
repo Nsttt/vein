@@ -251,6 +251,9 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .pairs th:nth-child(3) { width: 10rem; }
 .pairs th:nth-child(4) { width: 7rem; }
 
+.secret-invites { gap: 1rem; }
+.secret-invites .command code { word-break: break-all; }
+
 /* The log of changes */
 .log { table-layout: fixed; }
 .log th:nth-child(1) { width: 7.5rem; }
