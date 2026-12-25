@@ -48,11 +48,14 @@ unchanged() {
 # It is active a moment before it answers, and longer on a busy machine.
 running='for ((i = 0; i < 100; i++)); do vein status >/dev/null 2>&1 && break; sleep 0.1; done; [ "$(systemctl is-active vein)" = active ] && vein status'
 up='ip -4 addr show dev vein0 | grep -q 10.9.0.1/24'
-same='[ "$(vein id)" = "$(cat /root/id)" ]'
+# Who it is, and what somebody allowed the network.
+same='[ "$(vein id)" = "$(cat /root/id)" ] && [ "$(vein get $(cat /root/net) allowGlobal)" = 1 ]'
+# The name that vein.conf gives this machine, as its controller hears it.
+named='for ((i = 0; i < 50; i++)); do vein net members home | grep -q "box (Linux" && break; sleep 0.1; done; vein net members home | grep "box (Linux"'
 # An opening that a router keeps forever. The one of this network answers nothing.
 left='printf "{\"openings\":[{\"router\":\"%s\",\"device\":\"uuid:1\",\"outside\":31234,\"inside\":\"10.0.0.2\",\"port\":9797,\"name\":\"Vein 0123456789ab\"}]}" "$(ip route show default | cut -d" " -f3)" >/var/lib/vein/openings.json'
 in_time='[ $((SECONDS - from)) -le 20 ] && grep -q "UDP port 31234 to 10.0.0.2:9797" /root/said'
-start_network='vein join $(vein net new home 10.9.0.0/24 open) && vein id >/root/id'
+start_network='vein net new home 10.9.0.0/24 open >/root/net && vein join $(cat /root/net) && vein set $(cat /root/net) allowGlobal=1 && vein id >/root/id'
 kill_it='p=$(systemctl show vein -p MainPID --value); kill -9 $p; ip route add 203.0.113.9 dev lo proto 118; echo $p >/root/pid'
 back='p=$(systemctl show vein -p MainPID --value); [ $p != 0 ] && [ $p != $(cat /root/pid) ] && '
 
@@ -87,10 +90,10 @@ check "on another port the user still finds it" "echo '{\"port\": 9811}' >/var/l
 docker restart -t 20 $box >/dev/null; boot
 wait_for 10 "$up"
 check "still joined after a reboot, as the same node" "$up && $same && $ann vein status"
-check "a new version installs" "cd /root && dpkg-deb -R pkg/vein_*_$arch.deb new && sed -i 's/^Version: .*/&.1/' new/DEBIAN/control &&
+check "a new version installs" "echo '{\"machineName\": \"box\"}' >/var/lib/vein/vein.conf && cd /root && dpkg-deb -R pkg/vein_*_$arch.deb new && sed -i 's/^Version: .*/&.1/' new/DEBIAN/control &&
   dpkg-deb -b new new.deb && systemctl show vein -p MainPID --value >/root/pid && dpkg -i new.deb"
 wait_for 5 "$back $up"
-check "the upgrade restarted it, still joined" "$back $up && $same && $ann vein status"
+check "the upgrade restarted it, still joined and with its settings" "$back $up && $same && $named && $ann vein status"
 check "an upgrade leaves a service the user turned off alone" "systemctl disable --now vein && dpkg -i /root/new.deb && ! systemctl is-active vein && ! systemctl is-enabled vein"
 in_box 'systemctl enable --now vein' >/dev/null 2>&1
 check "a node in a directory of its own" "vein --dir /srv/node service install && vein --dir /srv/node net new home 10.9.1.0/24 && vein --dir /srv/node app allow ann && systemctl restart vein && sleep 1 && $ann vein --dir /srv/node status"
@@ -116,7 +119,7 @@ check "a killed node comes back, still joined" "$back $up && $same"
 docker restart -t 20 $box >/dev/null; boot
 wait_for 10 "$up"
 check "still joined after a reboot, as the same node" "$up && $same"
-check "installing again restarts it, still joined" "systemctl show vein -p MainPID --value >/root/pid && $sh_in && sleep 1 && $back $up && $same"
+check "installing again restarts it, still joined and with its settings" "echo '{\"machineName\": \"box\"}' >/var/lib/vein/vein.conf && systemctl show vein -p MainPID --value >/root/pid && $sh_in && sleep 1 && $back $up && $same && $named"
 check "stops and starts" 'vein service stop && ! systemctl is-active vein && vein service start && systemctl is-active vein'
 check "a program that a user could replace does not become the service" "install -d -o 1000 /srv/user && cp /usr/local/bin/vein /srv/user/ &&
   ! /srv/user/vein service install 2>/root/said && grep -q 'other users can change /srv/user' /root/said && rm -r /srv/user && $running"
