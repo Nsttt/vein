@@ -1,0 +1,254 @@
+/// Waking machines that sleep: the magic packet on the LANs of this machine, the names that people give to MAC addresses, and what
+/// `vein wake` says. Who may ask whom is in core/wake.blood.
+namespace veind
+
+/// Most machines that one node remembers.
+pub const MAX_MACHINES: u64 = 256
+/// UDP port 9, "discard". Nobody has to listen: the network card looks for the packet in every frame.
+priv const WAKE_PORT: u16 = 9
+/// How long the command waits for the outcome. The node gives up before that.
+priv const WAKE_WAIT: u64 = 15 * vein.SECOND
+
+/// A machine to wake, by the name its owner gave it.
+@derive(Eq, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Machine {
+    pub name: str
+    pub mac: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct MachinesFile { machines: Vec<Machine> }
+
+/// Reads a MAC as people write it: 02:11:22:33:44:55, 02-11-22-33-44-55 or 021122334455.
+pub fn parse_mac(text: str) -> Option<vein.Mac> {
+    let digits: str = if text.len() == 17 { text.replace(":", "").replace("-", "") } else { text.clone() }
+    if digits.len() != 12 { return .None }
+    if text.len() == 17 { for i in 0..5u64 { if text.byte(3 * i + 2) != text.byte(2) || (text.byte(2) != ':' && text.byte(2) != '-') { return .None } } }
+    let b: Vec<u8> = std.enc.hex_decode_vec(digits) ?? []
+    if b.len() != 6 { return .None }
+    let m = vein.Mac { b: [b[0], b[1], b[2], b[3], b[4], b[5]] }
+    if m.is_card() { .Some(m) } else { .None }
+}
+
+/// Refuses a name that is a word of the command, a MAC, or no single word.
+priv fn check_machine(name: str) fails { BadText } {
+    let plain = !name.is_empty() && name.len() <= 63
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (i > 0 && (c == '-' || c == '_' || c == '.'))) { plain = false }
+    }
+    if !plain { fail BadText { message: "the name of a machine has 1 to 63 letters, digits, '-', '_' and '.', and starts with a letter or digit" } }
+    if name == "save" || name == "list" || name == "forget" || name == "via" || parse_mac(name) is .Some(_) { fail BadText { message: "\"$name\" means something else in vein wake: take another name" } }
+}
+
+priv fn machines_path(dir: str) -> str { std.path.join(dir, "machines.json") }
+
+/// Reads DIR/machines.json. People may edit it, so a mistake in it stops the start and says where.
+pub fn load_machines(dir: str) -> Vec<Machine> needs { std.sys.Fs } fails { StateError } {
+    let path = machines_path(dir)
+    let .Some(text) = read_if_there(path)? else { return [] }
+    let file = std.json.decode<MachinesFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    for m in file.machines {
+        check_machine(m.name) catch { e => fail StateError { message: "$path: ${e.message}" } }
+        if parse_mac(m.mac) is .None { fail StateError { message: "$path: ${m.name} has no MAC address such as 02:11:22:33:44:55" } }
+    }
+    if file.machines.len() > MAX_MACHINES { fail StateError { message: "$path: more than $MAX_MACHINES machines" } }
+    file.machines.clone()
+}
+
+priv fn save_machines(dir: str, list: Vec<Machine>) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    if list.is_empty() { remove_file(machines_path(dir))?; return }
+    write_file(machines_path(dir), std.json.encode(MachinesFile { machines: list.clone() }))?
+}
+
+/// Runs a request for /machine.
+priv fn route_machine(method: str, parts: Vec<str>, body: [u8], mut d: Desk) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
+    if parts.len() == 1 {
+        if method != "GET" { fail Refusal { status: 405, message: "$method does not go with this path" } }
+        return std.json.encode(d.machines)
+    }
+    let name = parts[1].clone()
+    let next = d.machines.clone()
+    next.retain({ m => m.name != name })
+    if method == "POST" {
+        check_machine(name)?
+        let mac = read_body<MachineBody>(body)?.mac
+        let .Some(m) = parse_mac(mac) else { fail Refusal { status: 400, message: "\"${shown(mac)}\" is not the MAC address of a network card, such as 02:11:22:33:44:55" } }
+        if next.len() >= MAX_MACHINES { fail Refusal { status: 409, message: "this node remembers $MAX_MACHINES machines: forget one first" } }
+        next.push(Machine { name: name.clone(), mac: m.text() })
+        next.sort_by { a, b => a.name.cmp(b.name) }
+        save_machines(d.dir, next)?
+        d.machines = next.clone()
+    }
+    let .Some(i) = d.machines.find_index({ m => m.name == name }) else { fail Refusal { status: 404, message: "no machine is called \"${shown(name)}\" here" } }
+    if method == "DELETE" {
+        save_machines(d.dir, next)?
+        d.machines = move next
+        return done()
+    }
+    std.json.encode(d.machines[i])
+}
+
+/// Runs a request for /wake.
+priv fn route_wake(method: str, parts: Vec<str>, body: [u8], mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+    fails { Refusal, BadText, std.json.Bad } {
+    let wrong = Refusal { status: 405, message: "$method does not go with this path" }
+    if parts.len() == 2 {
+        if method != "GET" { fail move wrong }
+        let bytes: Vec<u8> = std.enc.hex_decode_vec(parts[1]) ?? []
+        if bytes.len() == 8 && wake_view(n, std.bytes.load_u64_be(bytes, 0)) is .Some(v) { return std.json.encode(v) }
+        fail Refusal { status: 404, message: "nothing is known of that any more" }
+    }
+    if method != "POST" { fail move wrong }
+    let b = read_body<WakeBody>(body)?
+    let .Some(mac) = parse_mac(b.mac) else { fail Refusal { status: 400, message: "\"${shown(b.mac)}\" is not the MAC address of a network card, such as 02:11:22:33:44:55" } }
+    let started = if b.via is .Some(via) { let who = parse_address(via)?; try n.wake_through(who, mac, now, mut out) } else { try n.wake_behind_bridges(mac, now, mut out) }
+    let group = match started {
+        .Ok(g) => g
+        .Err(e) => fail match e {
+            .NotMember => Refusal { status: 404, message: "that is no other member of a network that is up on this machine" }
+            .NoBridge => Refusal { status: 409, message: "no member of the networks here bridges a LAN, so nobody can pass the packet on. Name a member that is on the LAN of the sleeping machine: vein wake MAC via MEMBER" }
+            .Busy => Refusal { status: 409, message: "this node is waking ${vein.MAX_WAKES} machines already: try again in a moment" }
+            .BadMac => Refusal { status: 400, message: "that is not the MAC address of a network card" }
+        }
+    }
+    std.json.encode(wake_view(n, group) ?? WakeView { id: "", ways: [] })
+}
+
+priv fn wake_view(n: vein.Node, group: u64) -> Option<WakeView> {
+    let list = n.wake_infos(group)
+    if list.is_empty() { return .None }
+    let ways: Vec<WayView> = []
+    let infos = n.network_infos()
+    for w in list {
+        let v = WayView { address: w.who.text(), network: w.net.text(), bridge: w.bridge, state: woken_word(w.state), lans: if w.state is .Sent(lans) { lans.to_u64() } else { 0 } }
+        for i in infos {
+            if i.id != w.net { continue }
+            let .Some(c) = n.config(i.number) else { continue }
+            v.network_name = c.name.clone()
+            for m in c.members { if m.key.addr() == w.who { v.name = m.name.clone() } }
+        }
+        ways.push(move v)
+    }
+    let id: [u8; 8] = [0; 8]
+    std.bytes.store_u64_be_slice(mut id, 0, group)
+    .Some(WakeView { id: std.enc.hex_str(id), ways })
+}
+
+/// What the API calls `w`.
+priv fn woken_word(w: vein.Woken) -> str {
+    match w {
+        .Asking => "ASKING"
+        .Sent(_) => "SENT"
+        .Bridged => "BRIDGED"
+        .NotAllowed => "NOT_ALLOWED"
+        .TooOften => "TOO_OFTEN"
+        .NoLan => "NO_LAN"
+        .TooOld => "TOO_OLD"
+        .Away => "AWAY"
+        .NoBroadcast => "NO_BROADCAST"
+        .Rule => "RULE"
+        .Unknown => "UNKNOWN"
+    }
+}
+
+/// Where a broadcast to everybody on LAN `c` goes. Nothing for IPv6, or for a range that is too small to have such an address.
+priv fn broadcast_of(c: vein.Cidr) -> Option<[u8; 16]> {
+    if !is_mapped(c.ip) || c.prefix <= 96 || c.prefix > 126 { return .None }
+    let ip = c.ip
+    for i in 12..16u64 {
+        let keep = c.prefix.to_u64().saturating_sub(8 * i)
+        if keep < 8 { ip[i] |= (0xffu32 >> keep.to_u32()).to_u8() }
+    }
+    .Some(ip)
+}
+
+/// The places to send to: from each of our own IPv4 addresses `own`, to everybody on its LAN. `links` are the LANs. Neither has what
+/// belongs to a network of ours, or to an interface that the owner wants left alone.
+priv fn wake_places(own: Vec<vein.Endpoint>, links: Vec<vein.Cidr>) -> Vec<(vein.Endpoint, vein.Endpoint)> {
+    let list: Vec<(vein.Endpoint, vein.Endpoint)> = []
+    for l in links {
+        let .Some(ip) = broadcast_of(l) else { continue }
+        // One of our addresses there is enough.
+        let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }
+        list.push((vein.Endpoint { ip: own[i].ip, port: 0 }, vein.Endpoint { ip, port: WAKE_PORT }))
+    }
+    list
+}
+
+/// Sends the magic packet for `mac` on every LAN of this machine. Returns on how many that worked.
+pub fn send_magic(mac: vein.Mac, own: Vec<vein.Endpoint>, links: Vec<vein.Cidr>) -> u64 needs { Native } {
+    let sent: u64 = 0
+    for p in wake_places(own, links) {
+        let made = try std.sys.bind_udp(socket_addr(p.0))
+        if move made is .Ok(fd) {
+            // SO_BROADCAST.
+            let _ = option_set(fd, std.os.SOL_SOCKET, if std.os.target() is .Linux { 6 } else { 0x20 }, 1)
+            if (try std.sys.Net.send_to(fd, socket_addr(p.1), vein.magic_packet(mac))) is .Ok(_) { sent += 1 }
+            std.sys.Net.close_quiet(move fd)
+        }
+    }
+    sent
+}
+
+// ---- The command ----
+
+/// Runs `vein wake`.
+priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
+    match name_of(words) {
+        "wake save" => {
+            check_machine(words[2])?
+            let m = read_view<Machine>(fetch(dir, "POST", "/machine/${words[2]}", std.json.encode(MachineBody { mac: words[3].clone() }))?)?
+            return "${m.name} is ${m.mac}\n"
+        }
+        "wake forget" => {
+            check_machine(words[2])?
+            let _ = fetch(dir, "DELETE", "/machine/${words[2]}", "")?
+            return "forgot ${words[2]}\n"
+        }
+        "wake list" => {
+            let t = fetch(dir, "GET", "/machine", "")?
+            if json { return "$t\n" }
+            let list = read_view<Vec<Machine>>(t)?
+            return if list.is_empty() { "no machines: vein wake save NAME MAC\n" } else { table(["NAME", "MAC"], [[m.name.clone(), m.mac.clone()] for m in list]) }
+        }
+        _ => {}
+    }
+    let mac: str = if parse_mac(words[1]) is .Some(m) { m.text() } else {
+        let list = read_view<Vec<Machine>>(fetch(dir, "GET", "/machine", "")?)?
+        let .Some(i) = list.find_index({ m => m.name == words[1] }) else { fail CommandError { message: "\"${shown(words[1])}\" is neither a MAC address nor a machine that was saved here: vein wake save NAME MAC" } }
+        list[i].mac.clone()
+    }
+    let via: Option<str> = if words.len() < 4 { .None } else { .Some(find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[3])?.address) }
+    let v = read_view<WakeView>(fetch(dir, "POST", "/wake", std.json.encode(WakeBody { mac, via }))?)?
+    let end = std.sys.Clock.now() + WAKE_WAIT
+    while v.ways.any({ w => w.state == "ASKING" }) && std.sys.Clock.now() < end {
+        std.sys.Clock.sleep(std.time.millis(100))
+        v = read_view<WakeView>(fetch(dir, "GET", "/wake/${v.id}", "")?)?
+    }
+    let said = std.text.join([wake_text(w) for w in v.ways], "\n")
+    // One way that worked is enough.
+    if !v.ways.any({ w => w.state == "SENT" || w.state == "BRIDGED" }) { fail CommandError { message: move said } }
+    "$said\nThe machine takes a moment to start. It wakes only if that is turned on in it: see docs/BRIDGE.md.\n"
+}
+
+/// What came of one way, for people.
+priv fn wake_text(w: WayView) -> str {
+    let who = if w.name.is_empty() { w.address.clone() } else { shown(w.name) }
+    let net = if w.network_name.is_empty() { w.network.clone() } else { shown(w.network_name) }
+    match w.state {
+        "SENT" => "$who sent the packet on ${if w.lans == 1 { "its LAN" } else { "${w.lans} LANs" }}"
+        "BRIDGED" => "sent to the LAN behind $who, who bridges $net. Nobody says whether it arrived there"
+        "NOT_ALLOWED" => "$who does not let members of $net wake machines there. To allow it, type on that machine: vein set ${w.network} allowWake=1"
+        "TOO_OFTEN" => "too many machines were woken through $who in a short time: try again in ten seconds"
+        "NO_LAN" => "$who is on no LAN with IPv4, so it has nowhere to send the packet"
+        "TOO_OLD" => "$who has a version of Vein that cannot do this: update it there"
+        "AWAY" | "ASKING" => "$who does not answer, so nothing was sent. vein path ${w.address} may say why"
+        "NO_BROADCAST" => "$net carries no broadcasts, so nothing passes the bridge of $who. Allow them with vein net broadcast ${w.network} on, or name a member on that LAN with via"
+        "RULE" => "a rule of $net stops the packet on its way to $who"
+        _ => "$who answered something that this version does not know: update Vein here"
+    }
+}

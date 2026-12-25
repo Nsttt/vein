@@ -23,9 +23,18 @@ change what is offered, and cannot sign it.
 
 1. Put the new version into `package.blood` of `core`, `node`, and into the README. Describe what changed, and above all whether old and
    new nodes understand each other.
-2. Merge that, and push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow *release* builds everything, runs all tests, tries
+2. Find out whether it is slower than the last release, on a Linux machine or a Mac with Docker that has little else to do:
+
+   ```sh
+   BLOOD_LINUX=DIR tools/compare.sh LAST_TAG main
+   ```
+
+   DIR has the Linux `blood` for the processor of that machine: `tools/ci/get-blood.sh DIR linux-x86_64` fills it, or `linux-arm64`. It takes about
+   five minutes. If a line says WORSE, find out why before you go on, or write into the notes of the release what got slower and what people get
+   for it. Before the first release there is nothing to compare with.
+3. Merge that, and push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow *release* builds everything, runs all tests, tries
    random input for half an hour, and makes a **draft** with the packages. Nobody else sees it.
-3. On your Mac, in a copy of the repository that you trust: `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
+4. On your Mac, in a copy of the repository that you trust: `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
    what the workflow built from the commit that has the tag *in your copy*. Then it writes `SHA256SUMS`, signs it, checks the signature
    against `docs/release-signers`, and puts both into the draft. With certificates of Apple, it also makes the package for the Mac again,
    from that commit, and signs it:
@@ -34,7 +43,7 @@ change what is offered, and cannot sign it.
    SIGN_APP="Developer ID Application: ..." SIGN_PKG="Developer ID Installer: ..." NOTARY=vein tools/release.sh v0.1.0 KEY
    ```
 
-4. Install it on a machine of each kind, over the release before. Then publish the draft on GitHub.
+5. Install it on a machine of each kind, over the release before. Then publish the draft on GitHub.
 
 ## How people check it
 

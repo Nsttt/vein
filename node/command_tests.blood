@@ -2,7 +2,7 @@ namespace veind
 
 test "check_words knows every command, its length and its choices" {
     for good in ["up", "id", "status", "info", "peers", "path bob", "listpeers", "networks", "listnetworks", "arteries", "listmoons", "orbit I", "deorbit I", "join N", "leave N",
-        "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
+        "set N allowDefault=1", "set N allowDNS=false", "set N preferForGames=1", "get N preferForGames", "set N allowWake=1", "get N allowWake", "wake M", "wake M via B", "wake save N M", "wake list", "wake forget N", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
         "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net new N S", "net new N S open", "net list", "net invite N", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net subnet N S", "net subnet N S P", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
         "net route N del T", "net dns N D", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
@@ -13,13 +13,13 @@ test "check_words knows every command, its length and its choices" {
         "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne",
         "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net subnet N", "net subnet N S P x", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N",
-        "net dns N D 1 2 3 4 5", "watch x", "health x", "app", "app frob", "app allow a b", "app forbid", "app list x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "net strangers", "net strangers N 30", "net strangers N 0d", "net strangers N d", "net strangers N 5m", "net strangers N 4000d", "net strangers N 30d x", "service", "service frob", "service install x", "resolve x", "help", "ui",
+        "net dns N D 1 2 3 4 5", "watch x", "health x", "wake", "wake M by B", "wake M via", "wake M via B x", "wake save N", "wake save N M x", "wake list x", "wake forget", "app", "app frob", "app allow a b", "app forbid", "app list x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "net strangers", "net strangers N 30", "net strangers N 0d", "net strangers N d", "net strangers N 5m", "net strangers N 4000d", "net strangers N 30d x", "service", "service frob", "service install x", "resolve x", "help", "ui",
         "console x", "console install", "console service", "console user", "console user frob", "console user list x", "console user add", "console user add ann admin", "console user add ann viewer x", "console user password", "console user remove ann x"] {
         assert (try check_words(bad.split(" "), false)).is_err()
     }
     assert (try check_words([], false)).is_err()
-    for has in ["id", "status", "peers", "path bob", "networks", "arteries", "listpeers", "net list", "net members N", "net subnet N S"] { assert (try check_words(has.split(" "), true)).is_ok() }
-    for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS", "console", "watch", "health", "app list", "console user list"] { assert (try check_words(lacks.split(" "), true)).is_err() }
+    for has in ["id", "status", "peers", "path bob", "networks", "arteries", "listpeers", "net list", "net members N", "net subnet N S", "wake list"] { assert (try check_words(has.split(" "), true)).is_ok() }
+    for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS", "console", "watch", "health", "app list", "console user list", "wake M", "wake save N M"] { assert (try check_words(lacks.split(" "), true)).is_err() }
 }
 
 test "days and hours read back as they are shown" {
@@ -63,6 +63,18 @@ test "the list of members says what a machine calls itself, and a claim does no 
         MemberView { claimed_system: "Linux", ..m.clone() }, m.clone(), MemberView { claimed_name: "a\x1b[2J\u{202e}b", claimed_system: "\n", ..m.clone() }]]
     assert said == ["anna-laptop (macOS, vein 0.1.0)", "anna", "- (Linux)", "-", "a?[2J?b (?)"]
     assert members_text([MemberView { claimed_name: "anna", ..m.clone() }], 0).lines()[1].starts_with("a              anna        -   no")
+}
+
+test "below the members it says who was turned away from an open network" {
+    let h = HostedView { id: "n", nwid: "n", name: "lab", private: false, subnet: "", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
+    let ms: u64 = 1_800_000_000_000
+    assert turned_away_text(h, ms) == ""
+    assert turned_away_text(HostedView { turned_away: 1, last_turned_away: ms - 180_000, full_shares: 1, ..h.clone() }, ms) ==
+        "\n1 machine was turned away since this node started, the last one 3 min ago.\nStrangers from 1 place hold all that one place can have, so the next one from there is turned away.\nTo let one in all the same: vein net expect n ADDRESS\n"
+    assert turned_away_text(HostedView { turned_away: 1744, last_turned_away: ms, ..h.clone() }, ms).starts_with("\n1744 machines were turned away since this node started, the last one 0 min ago.\nTo let")
+    assert turned_away_text(HostedView { full_shares: 2, ..h.clone() }, ms).starts_with("\nStrangers from 2 places hold all that one place can have")
+    // Nobody is turned away from a private one: whoever asks waits on the list.
+    assert turned_away_text(HostedView { turned_away: 5, full_shares: 0, private: true, ..h.clone() }, ms) == ""
 }
 
 test "the help starts with the name of the program" { assert HELP.starts_with("vein: ") && HELP.ends_with("secrets.") }

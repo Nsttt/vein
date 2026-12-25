@@ -1,0 +1,252 @@
+/// More than one way out of this machine. docs/SPEC.md, "More than one way out", has the whole story.
+///
+/// The caller has a socket for each network card and gives each a number, its lane. An [[Endpoint]] says with its lane from which
+/// socket a packet leaves or came in, so a peer over another card is a path like any other. Here is what a lane is worth, how a heart
+/// is asked over each, and when a card for emergencies may be used.
+namespace vein
+
+/// How long nobody may answer before a card for emergencies is used.
+priv const RESERVE_AFTER: u64 = 2 * SECOND
+/// How often to ask on better lanes while we use one for emergencies.
+priv const RESERVE_PROBE: u64 = 5 * SECOND
+/// How long peers may still use a card for emergencies after a heart has answered on another one.
+priv const RESERVE_REST: u64 = 60 * SECOND
+
+/// One socket of the caller. The main one has the number 0 and goes where the system sends it.
+@derive(Copy, Eq)
+pub struct Lane {
+    pub number: u8
+    /// The network card. Two lanes on one card die together.
+    pub card: u32
+    /// Only for when nothing else works.
+    pub reserve: bool = false
+}
+
+/// What a node knows about one heart over a lane that it does not use for it.
+@derive(Copy)
+priv struct Way {
+    lane: u8
+    /// Where the heart answered last.
+    at: Option<Endpoint> = .None
+    ack: u64 = 0
+    rtt: u64 = 0
+    probed: u64 = 0
+    /// PROBEs since its last answer, answers in a row, and PROBEs in all.
+    missed: u64 = 0
+    runs: u64 = 0
+    turn: u64 = 0
+    /// Our address on this lane, as in [[Peer]].
+    seen: [Option<Endpoint>; 2] = [.None, .None]
+}
+
+/// `e` without its lane.
+priv fn on_main(e: Endpoint) -> Endpoint { Endpoint { lane: 0, ..e } }
+
+priv fn lane_of(n: Node, number: u8) -> Option<Lane> {
+    if number == 0 { return .Some(n.main) }
+    for l in n.lanes { if l.number == number { return .Some(l) } }
+    .None
+}
+
+/// What a lane is worth: 2 for the card that the system uses, 1 for another, and 0 for one that is for emergencies or gone.
+priv fn rank_of(n: Node, e: Endpoint) -> u64 {
+    let .Some(l) = lane_of(n, e.lane) else { return 0 }
+    if l.reserve { 0 } else if l.card == n.main.card { 2 } else { 1 }
+}
+
+priv fn card_of(n: Node, e: Endpoint) -> Option<u32> { if lane_of(n, e.lane) is .Some(l) { .Some(l.card) } else { .None } }
+
+/// The lanes to look for paths on, beside the main one.
+priv fn may_use(n: Node, l: Lane) -> bool { l.card != n.main.card && (!l.reserve || n.reserve_on) }
+
+/// Sets the lanes: `main` for the main socket, whose card changes when the system chooses another way out, and `list` for the others. What
+/// went through a lane that is gone goes another way at once.
+pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox) {
+    if main == n.main && list == n.lanes { return }
+    let elsewhere = main.card != n.main.card
+    n.main = main
+    n.lanes = move list
+    drop_lanes(mut n, now, mut out)
+    if !elsewhere { return }
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        if n.peers[i].home is .Some(e) && e.lane == 0 { n.peers[i].probed = 0 }
+        if n.peers[i].direct is .Some(e) && e.lane == 0 && !e.is_stream() && punches(n, i.to_u32()) && direct_alive(n, i.to_u32(), now.mono) { begin_doubt(mut n, i.to_u32(), now.mono) }
+    }
+}
+
+/// Whether nothing may go through lane `number` any more.
+priv fn is_shut(n: Node, number: u8) -> bool { if lane_of(n, number) is .Some(l) { number != 0 && l.reserve && !n.reserve_on } else { true } }
+
+/// Takes back everything that goes through a lane which is shut.
+priv fn drop_lanes(mut n: Node, now: Now, mut out: Outbox) {
+    let t = now.mono
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        if n.peers[i].last_direct is .Some(e) && is_shut(n, e.lane) { n.peers[i].last_direct = .Some(on_main(e)) }
+        if n.peers[i].trying is .Some(e) && is_shut(n, e.lane) { n.peers[i].trying = .None }
+        if n.peers[i].spare.at is .Some(e) && is_shut(n, e.lane) { n.peers[i].spare = Spare {} }
+        if n.peers[i].direct is .Some(e) && is_shut(n, e.lane) {
+            if is_fresh(n.peers[i].spare, t) { take_spare(mut n, i.to_u32(), t, mut out) } else {
+                n.peers[i].direct = .None
+                settle_path(mut n, i.to_u32())
+                n.peers[i].offers = 0
+                if n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
+            }
+        }
+        // The lane that the second path is on may be gone, or on the card of the first now.
+        if n.peers[i].spare.at is .Some(s) && (is_shut(n, s.lane) || (n.peers[i].direct is .Some(_) && !is_elsewhere(n, n.peers[i].direct, s))) { n.peers[i].spare = Spare {} }
+        if n.peers[i].home is .Some(e) && is_shut(n, e.lane) {
+            let w = way_to(mut n, i, 0)
+            let way = Way { at: .Some(on_main(e)), ..n.peers[i].ways[w] }
+            move_home(mut n, i.to_u32(), way, now, mut out)
+        }
+        let ways = std.mem.take(mut n.peers[i].ways)
+        ways.retain({ w => !is_shut(n, w.lane) })
+        n.peers[i].ways = move ways
+    }
+}
+
+// ---- Hearts ----
+
+/// Asks heart `i` over the lanes that we do not use for it, and changes to one of them when the one in use says nothing.
+priv fn tick_ways(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let t = now.mono
+    let .Some(home) = n.peers[at].home else { return }
+    if n.lanes.is_empty() || n.is_heart || n.peers[at].fallen { return }
+    let asked = n.peers[at].asked
+    let step = PATH_QUIET + n.peers[at].rtt
+    let late = asked != 0 && asked + step <= t
+    let own = rank_of(n, home)
+    let sent = false
+    for k in 0..=n.lanes.len() {
+        let l = if k == 0 { n.main } else { n.lanes[k - 1] }
+        if l.number == home.lane || card_of(n, home) == .Some(l.card) || (l.number != 0 && !may_use(n, l)) { continue }
+        let w = way_to(mut n, at, l.number)
+        let way = n.peers[at].ways[w]
+        let better = rank_of(n, Endpoint { lane: l.number, ..home }) > own
+        if late && way.ack >= asked { continue }
+        // Without anybody to talk to, only a lane that we would rather use is worth a packet.
+        if !late && !n.talks && !better { continue }
+        let gap = if late { DOUBT_EVERY } else if own == 0 { RESERVE_PROBE } else if way.missed > 0 && way.missed < SPARE_TRIES { SECOND } else { SPARE_PROBE }
+        if way.probed != 0 && way.probed + gap > t { continue }
+        let to = way_home(n, at, way)
+        n.peers[at].ways[w].probed = t
+        n.peers[at].ways[w].missed += 1
+        n.peers[at].ways[w].turn += 1
+        if way.missed > 0 { n.peers[at].ways[w].runs = 0 }
+        probe(mut n, i, Endpoint { lane: l.number, ..to }, now, mut out)
+        sent = true
+    }
+    // Silence there says nothing about the lane in use.
+    n.peers[at].asked = asked
+    // The heart follows every packet, so the last one goes where we want its own to come.
+    if sent || (late && n.peers[at].probed + DOUBT_EVERY <= t) { n.peers[at].probed = 0 }
+    if best_way(n, at, own, if asked != 0 && asked + 2 * step <= t { asked } else { 0 }) is .Some(w) {
+        let way = n.peers[at].ways[w]
+        move_home(mut n, i, way, now, mut out)
+    }
+}
+
+/// The lane to go on with for the heart in slot `at`: any that has answered since `asked`, or, when that is 0, one worth more than
+/// `own` that has answered for a while.
+priv fn best_way(n: Node, at: u64, own: u64, asked: u64) -> Option<u64> {
+    let best: Option<u64> = .None
+    let worth: u64 = 0
+    for w in 0..n.peers[at].ways.len() {
+        let way = n.peers[at].ways[w]
+        let .Some(e) = way.at else { continue }
+        let rank = rank_of(n, e)
+        let good = if asked != 0 { way.ack >= asked } else { rank > own && way.runs >= SPARE_WINS }
+        if good && (best is .None || rank > worth) { best = .Some(w); worth = rank }
+    }
+    best
+}
+
+/// Where in `ways` lane `lane` is, for the heart in slot `at`.
+priv fn way_to(mut n: Node, at: u64, lane: u8) -> u64 {
+    if n.peers[at].ways.find_index({ w => w.lane == lane }) is .Some(w) { return w }
+    n.peers[at].ways.push(Way { lane })
+    n.peers[at].ways.len() - 1
+}
+
+/// The place of the heart in slot `at` to ask over another lane: that in use, and every second time one of the other kind if it has
+/// both IPv4 and IPv6, since peers may have only that.
+priv fn way_home(n: Node, at: u64, w: Way) -> Endpoint {
+    let home = on_main(n.peers[at].home ?? Endpoint { ip: [0; 16], port: 0 })
+    if w.turn % 2 == 0 { return home }
+    for e in homes_of(n, at) { if e.is_v4() != home.is_v4() { return e } }
+    home
+}
+
+/// Heart `i` answered a PROBE to `to`, on a lane that we do not use for it, and saw us at `seen`. True when that is news.
+priv fn note_way(mut n: Node, i: u32, to: Endpoint, seen: Endpoint, rtt: u64, t: u64) -> bool {
+    let at = i.to_u64()
+    if is_shut(n, to.lane) { return false }
+    let w = way_to(mut n, at, to.lane)
+    let f = family(to)
+    let news = !seen.is_stream() && n.peers[at].ways[w].seen[f] != .Some(seen)
+    n.peers[at].ways[w].at = .Some(to)
+    n.peers[at].ways[w].ack = t
+    n.peers[at].ways[w].rtt = rtt
+    n.peers[at].ways[w].missed = 0
+    n.peers[at].ways[w].runs += 1
+    if news { n.peers[at].ways[w].seen[f] = .Some(seen) }
+    // It may have come later than the one after it. Then the heart uses this lane now, until it hears from us on the other.
+    if n.peers[at].asked == 0 { n.peers[at].probed = 0 }
+    news
+}
+
+/// From now on everything for heart `i` goes over the lane of `way`.
+priv fn move_home(mut n: Node, i: u32, way: Way, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let (.Some(old), .Some(to)) = (n.peers[at].home, way.at) else { return }
+    n.peers[at].ways.retain({ w => w.lane != way.lane && w.lane != old.lane })
+    if !is_shut(n, old.lane) { n.peers[at].ways.push(Way { lane: old.lane, seen: n.peers[at].seen, probed: now.mono, missed: SPARE_TRIES }) }
+    n.peers[at].home = .Some(to)
+    n.peers[at].seen = way.seen
+    if way.rtt != 0 { n.peers[at].rtt = way.rtt }
+    n.peers[at].asked = 0
+    n.peers[at].mute = 0
+    n.peers[at].probed = 0
+    n.peers[at].trying = .None
+    n.peers[at].other_probed = 0
+    n.peers[at].other_late = 0
+    // It answers at the place from which it last heard something other than a PROBE, if that was IPv6 and this is IPv4.
+    if usable(n, n.peers[at].current, now.mono) { let _ = send_on(mut n, i, Route.Direct(to), "", now.mono, mut out) }
+    offer_again(mut n, now, mut out)
+}
+
+/// The places of the heart in slot `at` for handshakes, on every lane, the main one first.
+priv fn landings(n: Node, at: u64) -> u64 { n.peers[at].homes.len() * (1 + n.lanes.len()) }
+priv fn landing(n: Node, at: u64, k: u64) -> Endpoint {
+    let e = n.peers[at].homes[k % n.peers[at].homes.len()]
+    let lane = k / n.peers[at].homes.len()
+    if lane == 0 { e } else { Endpoint { lane: n.lanes[lane - 1].number, ..e } }
+}
+
+// ---- Cards for emergencies ----
+
+/// Decides whether cards for emergencies may be used.
+priv fn tick_reserve(mut n: Node, now: Now, mut out: Outbox) {
+    if !n.lanes.any({ l => l.reserve }) { return }
+    let t = now.mono
+    if !n.reserve_on {
+        if n.answered_well + RESERVE_AFTER > t || !n.peers.any({ p => p.live && owes(p) != 0 && owes(p) + RESERVE_AFTER <= t }) { return }
+        n.reserve_on = true
+        n.reserve_until = 0
+        return
+    }
+    // Back once every heart that answers does so elsewhere.
+    let needed = n.peers.any({ p => p.live && is_lifeline(p) && p.home is .Some(e) && (rank_of(n, e) == 0 || p.asked != 0) })
+    if needed { n.reserve_until = 0; return }
+    if n.reserve_until == 0 { n.reserve_until = t + RESERVE_REST }
+    let peers = n.peers.any({ p => p.live && p.direct is .Some(e) && !e.is_stream() && rank_of(n, e) == 0 })
+    if peers && t < n.reserve_until { return }
+    n.reserve_on = false
+    drop_lanes(mut n, now, mut out)
+}
+
+/// Since when `p` has owed us an answer on the way in use, or 0.
+priv fn owes(p: Peer) -> u64 { if p.heart || p.seed { if p.asked != 0 { p.asked } else { p.mute } } else { p.doubt } }

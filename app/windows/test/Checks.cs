@@ -41,9 +41,9 @@ static class Checks {
                 var v = On(Net("home", "ok", "Connected", ""), Net("work", "wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is ab12."));
                 Same("menu", Texts(Words.Menu(v, false, d)), "Connected .\n-\nhome: Connected (10.77.0.2)\nwork: Waiting for approval\n-\n&Join a network…\n&Copy the address of this machine\n&Open the page of your networks…\n-\n&Quit");
                 var inside = Words.Menu(v, true, d)[3].Inside;
-                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to let this machine in. Its .\naddress is ab12. .\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\n-\n&Leave…");
+                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to let this machine in. Its .\naddress is ab12. .\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…");
                 foreach (var e in inside.Concat(Words.Menu(v, true, d))) if (e.Do != null) e.Do();
-                Same("deeds", string.Join(";", d.Done), "copy 10.77.0.2;copy fd00::1;set 0123456789abcdefgh00 allowManaged False;set 0123456789abcdefgh00 allowGlobal True;set 0123456789abcdefgh00 allowDefault False;set 0123456789abcdefgh00 allowDNS True;leave 0123456789abcdefgh00;join;copy ab12;page;change;quit");
+                Same("deeds", string.Join(";", d.Done), "copy 10.77.0.2;copy fd00::1;set 0123456789abcdefgh00 allowManaged False;set 0123456789abcdefgh00 allowGlobal True;set 0123456789abcdefgh00 allowDefault False;set 0123456789abcdefgh00 allowDNS True;set 0123456789abcdefgh00 preferForGames True;leave 0123456789abcdefgh00;join;copy ab12;page;change;quit");
             });
             check("the name of a network is text and nothing else", () => {
                 var bad = On(Net("a&b\\tc\\nd\\u202Ee {0} %s", "ok", "Connected", ""));
@@ -77,7 +77,7 @@ static class Checks {
             });
             check("questions come only before what is risky", () => {
                 var n = On(Net("home", "ok", "Connected", "")).Networks[0];
-                Same("asks", string.Join(",", new[] { "allowManaged", "allowGlobal", "allowDefault", "allowDNS" }.Where(s => Words.Question(n, s) != null)), "allowGlobal,allowDefault");
+                Same("asks", string.Join(",", new[] { "allowManaged", "allowGlobal", "allowDefault", "allowDNS", "preferForGames" }.Where(s => Words.Question(n, s) != null)), "allowGlobal,allowDefault");
                 foreach (var s in new[] { "allowGlobal", "allowDefault" }) if (!Words.Question(n, s).Contains("home") || !Words.Question(n, s).Contains("everybody")) throw new Exception(s);
             });
             check("only web pages open", () => {

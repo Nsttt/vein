@@ -5,7 +5,7 @@ Package {
     // Only the console uses tls, and no other file may.
     deps: [Dep { name: "vein" }, Dep { name: "tls", source: .Blood, caps: [.Fs] }]
     test_deps: [Dep { name: "verify", source: .Blood }]
-    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2", "fchown",
+    ffi: Ffi { symbols: ["ioctl", "read", "write", "recvmmsg", "sendmmsg", "memset", "sysctl", "sysctlbyname", "bind", "connect", "pipe", "dup2", "fchown", "setsockopt",
         // Windows. The last three are ours, called back by it.
         "CM_*", "Cancel*", "Change*", "Close*", "Control*", "Convert*", "Create*", "Delete*", "DeviceIoControl", "Di*", "Format*", "Free*", "Get*", "Initialize*",
         "LocalFree", "Lookup*", "Open*", "QueryServiceStatus", "ReadFile", "Reg*", "RtlCopyMemory", "RtlMoveMemory", "Set*", "Sleep", "StartService*", "Virtual*",

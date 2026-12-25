@@ -126,10 +126,36 @@ the network. It takes three things on that side, and Vein does none of them for 
 3. The firewall of that member has to let the packets through. On Linux, ufw and Docker may both stop them.
 
 Vein cannot see the last two. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`. That needs no
-forwarding.
+forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step. Machines
+on the LAN keep their MTU of 1500. All members need a Vein that can carry that, and `vein status` says when frames were too long. Between two
+LANs, TCP is about a quarter faster if their machines have an MTU of 1320, which a DHCP server can hand out (option 26).
+
+**Games and other programs that look around** find each other between members, as on one LAN, and also machines behind a bridge. Printers
+and media servers announce themselves by mDNS (Bonjour) and SSDP, which works without any setting. Many games send to 255.255.255.255
+instead, and name no interface. Windows and Linux pass that only to the network that comes first, which is your LAN. If a game does not list
+the others, say on the machine that looks for them that the Vein network comes first:
+
+```sh
+vein set NETWORK preferForGames=1
+```
+
+On Windows it is in the menu of the app, too. One network at a time can have it. While it is on, such programs do not find what is on your
+own LAN, so turn it off when you are done. On a Mac it does not work. A game that lets you type an address needs none of this.
 
 **Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it. The member
 needs the same three things.
+
+**Wake a machine that sleeps,** such as the desktop at home. Somebody on its LAN has to be awake, such as a server or a small computer that is
+always on:
+
+```sh
+vein set NETWORK allowWake=1            # once, on the machine that is always on
+vein wake save desktop 02:11:22:33:44:55
+vein wake desktop via MEMBER            # the name of the machine that is always on, or its address on the network
+```
+
+It takes the MAC address of the desktop's real network card, and that waking is turned on in the desktop itself:
+[docs/BRIDGE.md](docs/BRIDGE.md#wake-a-machine) says where. Behind a member who bridges, `vein wake desktop` is enough.
 
 **Names:** a machine called `nas` in the network `home` is `nas.home.internal`, on each machine with `vein set NETWORK allowDNS=1`.
 Nobody has to run a name server: each node answers its own machine from the signed list of members. `vein net dns NETWORK home.example` takes
@@ -148,7 +174,7 @@ drop tcp dport 23
 ```
 
 **Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
-stay away from. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
+stay away from, and those to use only in emergencies. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
 machine that shares a router with its heart, because the heart cannot tell anyone how such a machine looks from outside:
 
 ```json
@@ -175,6 +201,18 @@ the routes that this machine does not use, and why it dropped frames.
 ```json
 { "tcpPorts": [443] }
 ```
+
+**Your own hearts come first.** A node uses those of its arteries before those of the aorta, also when they are farther away. With this it uses
+no others at all:
+
+```json
+{ "ownHeartsOnly": true }
+```
+
+[docs/ARTERIES.md](docs/ARTERIES.md#your-own-hearts-first) says what that costs.
+
+**Run a heart for many.** `vein status` there says how full it is and what it passed on, `{ "maxClients": 10000 }` makes room for more than 4096 machines, and
+`vein block 203.0.113.0/24` turns somebody away at once: [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many).
 
 **Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
@@ -228,14 +266,20 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   minutes, and old ones are wiped.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
-  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
-  traffic goes back to the heart.
+  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If
+  no heart answers, a node looks for the others where it last reached them, also after a restart. While
+  two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
+  through the heart, within about a second. With a cable and Wi-Fi, or
+  with a mobile card beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
+  `vein.conf` saves such a card for when nothing else works.
 - **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
   hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
   interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
   addresses inside Vein networks, IPv6 addresses that start with `fe80`, that are temporary, or that are not ready or on their way
   out, and those on interfaces in `interfacePrefixBlacklist`. If a heart sees a temporary address, members hear of that one all the
   same: it is the way in from outside.
+  They also learn which multicast groups its system listens to on the interface of the network, so that a stream goes only to those
+  who want it.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
@@ -254,15 +298,23 @@ system needs in files of its own.
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
-  brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
+  `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
   miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
+  `lab/quiet.sh` looks for clients in the log and on the disk of their heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
-  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
-  members by name without a name server. `lab/all.sh` runs twenty-five of them side by side.
+  both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
+  members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
+  members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
+  ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
+  that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
+  In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
+  `lab/all.sh` runs thirty-five of them side by side.
+- `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -278,6 +330,8 @@ system needs in files of its own.
   Mac, the second in Wine, and the third on Debian, Ubuntu and Fedora in containers. The apps for macOS and Linux and the one for
   Windows have joined real nodes there, but nobody has used the Windows one on a real Windows yet.
 - `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
+- `tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than
+  chance. It runs before each release. `docs/SPEED.md` has how fast Vein is, and where the time goes.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a
@@ -319,7 +373,6 @@ What ZeroTier has and this does not:
 - Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - Using more than one path at once.
 - Tags and capabilities in rules, and single sign-on.
-- Multicast only to those who want it. Here the sender sends a copy to every member.
 - Signed installers.
 
 ## Limits
@@ -335,10 +388,11 @@ What ZeroTier has and this does not:
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
   replaces the oldest.
 - A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
-  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. A stranger that is silent for 30 days
-  loses its place: `vein net strangers` changes that. Whom you allow, name or give a note stays. Networks made before this
-  version keep everybody until you say otherwise, and whoever was in one by then does not count as a stranger.
-- A heart sees who talks to whom, when, and how much. It does not see what.
+  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. The page and `vein net members` say
+  how many were turned away. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
+  name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
+  does not count as a stranger.
+- A heart sees who talks to whom, when, and how much. It does not see what. [docs/HEARTS.md](docs/HEARTS.md) has all that it learns and keeps.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
@@ -346,6 +400,21 @@ What ZeroTier has and this does not:
   routers give them one.
 - On a LAN with the same range as a network, a machine gets no IPv4 address on that network, only the IPv6 one. A machine that
   moves to such a LAN, or away from one, notices within about 35 seconds.
+- A game or another program that sends to 255.255.255.255 or to a multicast group and names no interface does not reach the network on its
+  own: on Linux and Windows it takes `preferForGames`, and on a Mac it does not work. One that asks at every interface, or sends to the
+  range of the network, works everywhere.
+- Finding devices through a bridge is tested in a lab on Linux, with a printer, media servers and a game made of software. On a real Windows
+  PC, broadcasts, multicasts, and Windows' own search by mDNS and SSDP found another member. Not tried yet: a real printer through a
+  bridge, a real game between two homes, and any of this on a Mac.
+- A device behind a bridge that announces itself in one UDP packet of more than 1292 bytes may not be found, since the network carries packets
+  of 1320 bytes.
+- `vein wake` is tested with network cards made of software, and a real Windows PC sent the packet on its LAN. Nobody has woken a real machine
+  that slept yet. It works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
+  the member who is asked. Nobody hears whether a machine really woke.
+- A second network card helps only if the system has a default route over it too. On Linux, `rp_filter` must not be 1 for it, or the system
+  drops the answers that come in there. With 0 or 2 it takes them. With a VPN that takes all
+  traffic of the machine, Vein goes through that and uses no other card. TCP to a heart, where UDP is
+  blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.

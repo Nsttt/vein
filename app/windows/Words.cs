@@ -80,6 +80,7 @@ static class Words {
         setting("Also use ranges on the &public internet", "allowGlobal", n.AllowGlobal);
         setting("Send all &internet traffic through the network", "allowDefault", n.AllowDefault);
         setting("Look up &names of the network", "allowDNS", n.AllowDns);
+        setting("Prefer this network for &games", "preferForGames", n.ForGames);
         menu.Add(Entry.Line);
         menu.Add(new Entry { Text = "&Leave…", Do = () => d.LeaveNetwork(n) });
         return menu;

@@ -104,6 +104,8 @@ priv const V6: u16 = 23
 /// Higher than Windows gives to any real network, so that broadcasts and names go to those first. The routes of a
 /// network we carry win anyway, since they are narrower.
 priv const OUR_METRIC: u32 = 100
+/// Lower than Windows gives to any. A program that names no network card sends broadcasts and multicasts only to the first one.
+priv const GAMES_METRIC: u32 = 1
 /// Marks host routes around the tunnel as ours, together with a number for the interface. No person picks this.
 priv const HOST_METRIC: u32 = 0x5600_0000
 /// `MIB_IPPROTO_NETMGMT`: a route that a program or a person made.
@@ -332,7 +334,7 @@ pub fn WindowsSetup.configure(mut l: WindowsSetup, c: LinkConfig) needs { Fittin
     // A machine without IPv6 still gets IPv4.
     let six: Option<WinInterface> = if l.no_v6 { .None } else { wait_interface(l.luid, V6) }
     l.no_v6 = six is .None
-    for row in [four, six] { if row is .Some(r) { set_interface(l.name, r, c.mtu)? } }
+    for row in [four, six] { if row is .Some(r) { set_interface(l.name, r, c.mtu, if c.games { GAMES_METRIC } else { OUR_METRIC })? } }
     no_dhcp(l, c.v4)?
     set_name(l)?
     let wanted: Vec<(WinInet, u8)> = []
@@ -366,16 +368,16 @@ priv fn wait_interface(luid: u64, family: u16) -> Option<WinInterface> needs { W
 }
 
 /// MTU, metric, and nothing learned from other members: no router and no configuration.
-priv fn set_interface(name: str, row: WinInterface, mtu: u16) needs { WinSys } fails { TapError } {
+priv fn set_interface(name: str, row: WinInterface, mtu: u16, metric: u32) needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { return }
     let size = std.num.min(mtu, TAP_WINDOWS_MTU).to_u32()
-    if row.router_discovery == 0 && row.auto_metric == 0 && row.metric == OUR_METRIC && row.mtu == size && row.dad == 0 && row.managed == 0 { return }
+    if row.router_discovery == 0 && row.auto_metric == 0 && row.metric == metric && row.mtu == size && row.dad == 0 && row.managed == 0 { return }
     let r = row
     r.router_discovery = 0
     r.managed = 0
     r.other = 0
     r.auto_metric = 0
-    r.metric = OUR_METRIC
+    r.metric = metric
     r.mtu = size
     // Addresses are derived from keys, so looking for a duplicate would only delay the first packet.
     r.dad = 0

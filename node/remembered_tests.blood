@@ -1,0 +1,55 @@
+namespace veind
+
+priv fn a_place(k: u8, last: u8, reached: u64) -> vein.Remembered { vein.Remembered { who: identity(k).public.addr(), at: vein.Endpoint.v4(203, 0, 113, last, 9797), reached } }
+
+test "places are read as they were written, and a damaged file is left aside" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        assert load_remembered(t.path()).is_empty()
+        let path = t.join("places.json")?
+        std.sys.write_text(path, "{\"places\":[{\"address\":\"${identity(7).public.addr()}\",\"at\":\"203.0.113.5:9797\",\"reached\":12},{\"address\":\"${identity(8).public.addr()}\",\"at\":\"[2001:db8::7]:1\",\"reached\":3}]}")?
+        let list = load_remembered(t.path())
+        assert list.len() == 2 && list[0] == a_place(7, 5, 12) && list[1].at.port == 1 && !list[1].at.is_v4()
+        for bad in ["", "[]", "{\"places\":[{\"address\":\"x\",\"at\":\"203.0.113.5:1\",\"reached\":1}]}", "{\"places\":[{\"address\":\"${identity(7).public.addr()}\",\"at\":\"home\",\"reached\":1}]}"] {
+            std.sys.write_text(path, bad)?
+            assert load_remembered(t.path()).is_empty()
+        }
+        let long = std.text.join(Vec.filled(400, "{\"address\":\"${identity(7).public.addr()}\",\"at\":\"203.0.113.5:9797\",\"reached\":12}"), ",")
+        std.sys.write_text(path, "{\"places\":[$long]}")?
+        assert load_remembered(t.path()).len() == vein.MAX_REMEMBERED
+    }
+}
+
+test "the file is private, is not written all the time, and forgets who is out at once" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = t.join("places.json")?
+        // A member of a network of this node that it has reached, as the engine would remember it.
+        let him = identity(7).public
+        let net = b.n.host("lab", 0x0a4d_0000, 24, true, NOW)?
+        let me = identity(1)
+        let _ = b.n.join(net)
+        for k in [b.n.identity.public, him] { let _ = b.n.hosted[0].ask(k, .None, me, NOW.wall); b.n.hosted[0].authorize(k.addr(), 0, me, NOW.wall)? }
+        b.n.announce(0, NOW, mut b.out)
+        b.n.remember([a_place(7, 5, 12), a_place(9, 6, 12)])
+        assert b.n.remembered() == [a_place(7, 5, 12)]
+        keep_remembered(mut b.d, b.n, false, 100 * vein.SECOND)
+        assert load_remembered(t.path()) == [a_place(7, 5, 12)] && mode_of(path)? == 384
+        // What is the same is not written again, and what is new waits for its minute, unless the node stops.
+        std.sys.Fs.remove(path)?
+        keep_remembered(mut b.d, b.n, true, 101 * vein.SECOND)
+        assert !std.sys.Fs.exists(path)?
+        b.d.remembered = [a_place(7, 4, 12)]
+        keep_remembered(mut b.d, b.n, false, 102 * vein.SECOND)
+        assert !std.sys.Fs.exists(path)?
+        keep_remembered(mut b.d, b.n, true, 102 * vein.SECOND)
+        assert load_remembered(t.path()) == [a_place(7, 5, 12)]
+        b.n.hosted[0].deauthorize(him.addr(), me, NOW.wall)?
+        b.n.announce(0, vein.Now { mono: NOW.mono + vein.SECOND, wall: NOW.wall + vein.SECOND }, mut b.out)
+        keep_remembered(mut b.d, b.n, false, 103 * vein.SECOND)
+        assert !std.sys.Fs.exists(path)? && b.d.remembered.is_empty()
+    }
+}

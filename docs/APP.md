@@ -33,6 +33,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
   | Also use ranges on the public internet | whoever runs the network could then draw in traffic for public addresses they pick |
   | Send all internet traffic through the network | the machine at the other end sees where your traffic goes |
   | Look up names of the network | names that end in the domain of the network then lead to its members, or to what its name server says if it has one |
+  | Prefer this network for games | only on Windows. For games that do not list the others: what they send to everybody then goes to this network, and no more to your LAN. One network at a time |
 
   These count for the whole machine, so for everybody who uses it.
 - **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what

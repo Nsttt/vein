@@ -681,6 +681,19 @@ function inPlace(id, what, saved, shown, o, now, save) {
     newer && h("div", { class: "row" }, button("Take the new one", () => end(true), { id: `${id}-take`, class: "small" }), button("Replace it", () => { began.set(id, saved); send(true); }, { id: `${id}-mine`, class: "small" })));
 }
 
+/** Somebody has to look at who comes into this open network: strangers from one place hold their share, or were turned away today. */
+const isCrowded = n => !n.private && (n.fullShares > 0 || (n.turnedAway > 0 && status.clock - n.lastTurnedAway < 86400000));
+
+/** Who was turned away is not on any list, so this is all there is to see of them. */
+function crowdPart(n) {
+  if (!isCrowded(n)) return null;
+  const strong = text => h("strong", {}, text), away = n.turnedAway > 0, hold = `Strangers from ${plural(n.fullShares, "internet address", "internet addresses")} hold all that one address can have in an open network.`;
+  return h("section", { key: "crowd" }, h("div", { class: "notice bad" },
+    h("p", {}, away && [strong(`${plural(n.turnedAway, "machine was", "machines were")} turned away, the last one ${since(n.lastTurnedAway)}.`), " "],
+      n.fullShares > 0 ? [away ? hold : strong(hold), " The next one from there has to wait."] : "Strangers from one internet address can hold only a part of an open network. There is room again now."),
+    mayChange() && h("p", {}, "If you know such a machine, let it in by its address, under “Add a machine”. If you do not know who comes, choose “Machines you approve” below.")));
+}
+
 function waitingPart(n, list) {
   // Who asks last comes last, or anybody who knows the ID could move the rows under a pointer.
   const wait = list.filter(isWaiting).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)), whole = `waiting-all-${n.id}`, shown = open.has(whole) ? wait : wait.slice(0, 100);
@@ -838,11 +851,11 @@ if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
 
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
 const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
-const isInvite = t => /^vein1\/[0-9a-z]{20}\/[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}\/$/.test(t);
+const isInvite = t => /^vein1\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/$/.test(t);
 const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
 
 /** Why there is no invite, and how to change that. */
-const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller is on no artery. "),
+const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller has no list of hearts. "),
   "A new machine has to know a heart that the controller knows too. Without one the two never find each other."), arterySteps());
 
 /** For a node from before invites. */
@@ -887,7 +900,7 @@ function addPart(n, list) {
           h("summary", {}, "Without the icon, on a server"), command("copy-join", `${s.sudo}vein join ${n.invite}`))] : noInvite())
         : [h("li", { key: "graft" }, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)), h("li", { key: "join" }, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`))],
       h("li", {}, h("p", {}, !n.private ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
-    mayChange() && modern() && n.private && form(early, () => run(early, async () => {
+    mayChange() && modern() && (n.private || isCrowded(n)) && form(early, () => run(early, async () => {
       const at = tidy(typed(who)), called = typed(name).trim();
       if (!ADDRESS.test(at)) throw wrong(!at ? "Type the address of the machine." : at.length === 20 ? "This is the ID of a network. The address of a machine has 16 characters." : at.length === 16 ? "This is not an address. They have digits and small letters, but no i, l, o or u." : `An address has 16 characters. This has ${at.length}.`, who);
       if (list && list.some(m => m.address === at && m.authorized)) throw wrong("This machine is a member already.", who);
@@ -1126,6 +1139,7 @@ function networkView(id) {
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`))),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
     adding,
+    crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
     aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), mayChange() && deletePart(n),
   ];

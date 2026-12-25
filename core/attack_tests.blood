@@ -16,6 +16,8 @@ struct Rig {
     log: bool
     /// Frames that reached a TAP: which node, and the frame.
     taps: Vec<(u64, Vec<u8>)>
+    /// Machines that a node is to wake: which node, who asked, the number and the MAC.
+    wakes: Vec<(u64, Addr, u64, Mac)> = []
 }
 
 struct Parcel {
@@ -106,6 +108,7 @@ priv fn collect(mut r: Rig, i: u64, out: Outbox, mut queue: Vec<Parcel>) {
         if r.hold == .Some(i) { r.held.push(move p) } else { queue.push(move p) }
     }
     for d in out.deliveries { r.taps.push((i, out.frame(d).to_vec())) }
+    for e in out.events { if e is .Wake(who, txid, mac) { r.wakes.push((i, who, txid, mac)) } }
 }
 
 /// Puts one datagram on the wire as if it came from `from`.
@@ -332,13 +335,13 @@ test "a crowd of strangers does not push out a heart's clients" {
     pass(mut r, 2 * SECOND, [0, 1, 2])
     let client = r.nodes[1].address()
     // More identities than the table holds, all from one machine, within the time between two probes.
-    for n in 0..MAX_PEERS + 200 {
+    for n in 0..DEFAULT_ROOM + 200 {
         advance(mut r, 3 * MILLI)
         // Below the rate at which the node asks for cookies.
         if n % 90 == 0 { advance(mut r, SECOND / 50); r.nodes[0].handshakes = 0 }
         let _ = intrude(mut r, 0, stranger(n + 1), bystander(9))
     }
-    assert r.nodes[0].peers.len() <= MAX_PEERS
+    assert r.nodes[0].peers.len() <= DEFAULT_ROOM
     assert r.nodes[0].by_addr.contains(client)
     assert usable(r.nodes[0], r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current, r.now.mono)
     check_tables(r.nodes[0])
@@ -491,6 +494,36 @@ test "a list of endpoints does not turn a member into a flood" {
     assert hits > 0 && hits < 600
 }
 
+test "a member whose frames jump from one address to another makes a node ask little, and nobody else suffers" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 2, 1, 1)
+    say(mut r, 1, 2, 1)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    let v = peer_no(r, 1, 2)
+    assert direct_alive(r.nodes[1], v, r.now.mono)
+    let slot = r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].current
+    let elsewhere = bystander(7)
+    let hits: u64 = 0
+    let all: u64 = 0
+    // Ten frames in each tenth of a second, for 20 s. Every second one says that it comes from somebody else's machine.
+    for _k in 0..200u64 {
+        for w in 0..10u64 {
+            let plain = std.bytes.Bytes.new()
+            put_frame(mut plain, r.net.tag(), rig_frame(r, 2, r.net.mac(r.nodes[1].address()), 2))
+            let packet = forge(mut r, 2, slot, plain)
+            let out = Outbox.new()
+            r.nodes[1].on_datagram(if w % 2 == 0 { rig_endpoint(2) } else { elsewhere }, packet, r.now, mut out)
+            all += out.datagrams.len()
+            for d in out.datagrams { if d.to == elsewhere { hits += 1 } }
+            carry(mut r, 1, move out)
+        }
+        pass(mut r, 100 * MILLI, [0, 1, 2])
+    }
+    if hits == 0 || hits >= 300 || all >= 400 { std.test.fail_msg("$hits packets to somebody else, $all in all, for 2000 frames") }
+    assert route_to(r.nodes[1], v, r.now.mono) == .Some(.Direct(rig_endpoint(2))) && heard(r, 1, 2) == 2000
+}
+
 test "a member that provokes probes does not hide the answers to ours" {
     let r = rig(4)
     pass(mut r, 2 * SECOND, [0, 1, 2, 3, 4])
@@ -633,8 +666,8 @@ test "a new config does not cost members their sessions when the table is full" 
     let two = peer_no(r, 0, 2).to_u64()
     assert usable(r.nodes[0], r.nodes[0].peers[two].current, r.now.mono)
     // Strangers that spoke more recently than any member.
-    for n in 0..MAX_PEERS {
-        if r.nodes[0].by_x.len() == MAX_PEERS { break }
+    for n in 0..DEFAULT_ROOM {
+        if r.nodes[0].by_x.len() == DEFAULT_ROOM { break }
         let i = peer_for(mut r.nodes[0], stranger(n + 1).public.x) ?? NONE
         r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + 1
     }
@@ -796,7 +829,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Ok, .Pending, .Denied, .Unknown][t.below(4)]
-    match t.below(19) {
+    match t.below(23) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -819,6 +852,10 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         16 => put_vessel(mut m, if t.below(2) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
         // Of a network that node 1 hosts, or it would go no further than that.
         17 => put_net_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, Forwarding { v4: .Some(number > 3), v6: if number == 0 { .None } else { .Some(true) } })
+        18 => put_wake(mut m, net, number, if t.below(4) == 0 { Mac.BROADCAST } else { CARD_OF_PC })
+        19 => put_wake_ok(mut m, number, (t.next() & 3).to_u8(), (t.next() & 255).to_u8())
+        20 => put_frame_part(mut m, r.net.tag(), (number & 0xffff_ffff).to_u32(), t.below(2) == 0, noise)
+        21 => put_groups(mut m, r.net.tag(), if t.below(2) == 0 { r.nodes[1].boot } else { number }, (number & 0xffff_ffff).to_u32(), [GroupsKind.These, .All, .Heard][t.below(3)], [])
         _ => m.push_bytes(noise)
     }
     m

@@ -86,6 +86,10 @@ pub struct Hosted {
     /// When strangers last changed the config, and what `awake` was when it was last saved for them.
     priv turned: u64 = 0
     pub kept: u64 = 0
+    /// How many strangers found the share of their place full since this node started, and when that last happened, in Unix
+    /// milliseconds, or 0. See joins.blood.
+    pub turned_away: u64 = 0
+    pub turned_away_at: u64 = 0
     /// What members say about the routes that lead through them. See reports.blood.
     priv heard: Vec<Heard> = []
 }

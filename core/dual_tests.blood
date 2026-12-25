@@ -142,8 +142,8 @@ test "another IPv6 address is no other IPv4 address" {
         say(mut l, 0, 2)
     }
     assert seen_of(l, 0, 0) == .Some(later) && seen_of(l, 0, 1) == four
-    // Only the one that is reached over IPv6 has to hear of it.
-    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent == offered
+    // Both hear of it, since it can be a second path as well.
+    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent > offered
     assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[2])].endpoints_sent > told
 }
 
