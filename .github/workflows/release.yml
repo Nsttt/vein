@@ -1,9 +1,9 @@
-# For a tag such as v0.1.0: builds and tests everything, and makes a draft of the release. A person signs and publishes it, as
-# docs/RELEASING.md says.
+# For a tag such as v0.1.0: builds and tests everything, and puts the packages into the draft of the release. A person signs and publishes
+# it, as docs/RELEASING.md says. release-please.yml makes the tag and the draft, and starts this: GitHub starts nothing by itself for a tag
+# that a workflow has made. If a run breaks off, run its failed jobs again.
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: |
+          [ "$GITHUB_REF_TYPE" = tag ] || { echo "::error::this is for a tag, and $GITHUB_REF_NAME is none"; exit 1; }
           version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' node/package.blood)
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, and node/package.blood says $version"; exit 1; }
           grep -qx "pub const VERSION: str = \"$version\"" node/main.blood || { echo "::error::node/main.blood has another version, so each new Vein would say that there is a newer one"; exit 1; }
@@ -55,4 +56,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         # tools/release.sh compares these with the sums in the logs of the jobs that made them.
-        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Vein ${GITHUB_REF_NAME#v}" --generate-notes out/linux/* out/macos/* out/windows/*
+        run: |
+          [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ] || { echo "::error::$GITHUB_REF_NAME has no draft, or is published already"; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" --clobber out/linux/* out/macos/* out/windows/*

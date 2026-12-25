@@ -1,11 +1,15 @@
 #!/bin/bash
-# Builds the container image from the programs in out/linux: packaging/container/build.sh [TAG]
-# It is for the processor of this machine. PLATFORMS=linux/amd64,linux/arm64 with OUT=FILE.tar makes one for both, as an
-# OCI archive.
+# Builds the container image from the programs in out/linux: packaging/container/build.sh [TAG...]
+# It is for the processor of this machine. PLATFORMS=linux/amd64,linux/arm64 makes one for both: with OUT=FILE.tar as an OCI archive, and
+# with PUSH=yes in the registry that the tags name.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-tag=${1:-vein}
+[ $# -gt 0 ] || set -- vein
+tags=(); for t in "$@"; do tags+=(-t "$t"); done
+if [ -n "${PLATFORMS:-}" ]; then
+  if [ "${PUSH:-}" = yes ]; then to=(--push); else to=(--output "type=oci,dest=${OUT:?name the archive to write in OUT, or say PUSH=yes}"); fi
+fi
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 if [ -n "${PLATFORMS:-}" ]; then archs=$(sed 's/,/ /g; s|linux/||g' <<<"$PLATFORMS"); else archs=$(docker version -f '{{.Server.Arch}}'); fi
 for arch in $archs; do
@@ -17,6 +21,5 @@ for arch in $archs; do
   grep -q VEIN_JOIN "$work/vein-$arch" || { echo "$pack is from before VEIN_JOIN: run packaging/linux/build.sh $arch" >&2; exit 1; }
 done
 install -m 644 "$here/Dockerfile" "$root/LICENSE" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
-if [ -n "${PLATFORMS:-}" ]; then
-  docker buildx build --platform "$PLATFORMS" -t "$tag" --output "type=oci,dest=${OUT:?name the archive to write in OUT}" "$work"
-else docker build -t "$tag" "$work"; fi
+if [ -n "${PLATFORMS:-}" ]; then docker buildx build --platform "$PLATFORMS" "${tags[@]}" "${to[@]}" "$work"
+else docker build "${tags[@]}" "$work"; fi

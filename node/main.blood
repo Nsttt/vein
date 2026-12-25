@@ -3,8 +3,10 @@ namespace veind
 
 priv const DEFAULT_PORT: u64 = 9797
 
+// x-release-please-start-version
 /// The version of this program.
 pub const VERSION: str = "0.1.0"
+// x-release-please-end
 
 priv const HELP: str = """
 vein: a virtual Ethernet switch across the internet

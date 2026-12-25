@@ -19,7 +19,7 @@ which page. The menu follows from that list. Change the text there and not here.
 **A release.** Put the address of each file into `src/data/release.json`, such as `"pkg": "https://…/vein-0.1.0.pkg"`, and set `out` to
 `true`. The pages then have the downloads, and nothing says any more that they are on their way. Cloudflare takes files of up to 25 MiB here.
 `container` is a `compose.yaml` that names an image in a registry, so that Docker fetches it. The one in `packaging/container` names an
-image that was built on the same machine, so push the image first and put its name there.
+image that was built on the same machine, so put `ghcr.io/nsttt/vein` there. A release pushes it.
 
 **What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
 

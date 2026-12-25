@@ -261,6 +261,7 @@ says what happens then.
 - Somebody who has the key of a machine. They are that machine. While both are on, the controller and other members notice it: see below. While the true one is off, nobody can. Give the machine a new key: remove `identity` from its state
   directory and restart it. Then *Replace the key* on the page, or `vein net replace`, puts the old key out and gives the new one its place, in one step
   (`core/network/replace_tests.blood`, `lab/cases/revoke.sh`). Do it on the controller of each network that it is on. If it is a heart, sign a new list without the old key.
+- An image of the container from the registry that somebody tampered with: [nobody signs it](RELEASING.md#the-image-of-the-container).
 - A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
   build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest: [RELEASING.md](RELEASING.md#building-a-release-again).
 - Programs on a member that trust everybody who reaches them.

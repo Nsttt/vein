@@ -1,0 +1,43 @@
+# Keeps one pull request open that has the next version and what is new in it, by the commits on main. When that is merged, this makes the tag
+# and an empty draft of the release, and release.yml fills the draft. docs/RELEASING.md says what a person does then.
+name: release please
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: release-please
+jobs:
+  propose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.release_created == 'true' && steps.release.outputs.tag_name || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # release.yml refuses a tag without them, and a tag cannot be taken back.
+      - id: keys
+        run: |
+          if [ "$(sort -u docs/release-signers 2>/dev/null | grep -c '^releases@vein ')" -ge 2 ]; then echo "there=yes" >>"$GITHUB_OUTPUT"
+          else echo "::warning::no release is proposed before docs/release-signers has two keys: docs/RELEASING.md says how to make them"; fi
+      - id: release
+        if: steps.keys.outputs.there == 'yes'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+
+  build:
+    needs: propose
+    if: needs.propose.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.propose.outputs.tag }}
+        run: gh workflow run release.yml -R "$GITHUB_REPOSITORY" --ref "$TAG"

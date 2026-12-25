@@ -13,7 +13,7 @@
 #                                      has 9797 already
 #   VEIN_CONSOLE_HOSTS                 other names that people type to get to the console, for its first start
 #   VEIN_UI                            a directory with a page of your own, such as ./my-page or /srv/my-page
-#   VEIN_IMAGE                         the image, if it is not called vein
+#   VEIN_IMAGE                         the image, if it is not called vein, such as ghcr.io/nsttt/vein from the first release on
 name: vein
 services:
   # Holds the network of the other two and does nothing else. If it were the node's own, the console would lose it whenever

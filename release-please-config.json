@@ -1,0 +1,18 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "include-component-in-tag": false,
+  "bump-minor-pre-major": true,
+  "draft": true,
+  "force-tag-creation": true,
+  "pull-request-title-pattern": "chore: release ${version}",
+  "packages": {
+    ".": {
+      "extra-files": [
+        { "type": "generic", "path": "core/package.blood" },
+        { "type": "generic", "path": "node/package.blood" },
+        { "type": "generic", "path": "node/main.blood" }
+      ]
+    }
+  }
+}
