@@ -448,8 +448,8 @@ priv fn send_train(mut u: Udp, i: u64) -> u64 needs { std.os.Libc, UdpSys } fail
     let count: u64 = 1
     let total = size
     let to = name_at(u.tx.names, i)
-    // Only the last one may be shorter.
-    while u.train.works && size > 0 && i + count < u.queued && u.tx.iov[i + count - 1].len == size && u.tx.iov[i + count].len > 0
+    // Only the last one may be shorter. macOS comes here too, and sends one at a time.
+    while std.os.target() is .Windows && u.train.works && size > 0 && i + count < u.queued && u.tx.iov[i + count - 1].len == size && u.tx.iov[i + count].len > 0
         && u.tx.iov[i + count].len <= size && total + u.tx.iov[i + count].len <= TRAIN_MAX && name_at(u.tx.names, i + count) == to {
         total += u.tx.iov[i + count].len
         count += 1
