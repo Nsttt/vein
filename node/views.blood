@@ -326,6 +326,9 @@ pub struct HostedView {
     /// Unix milliseconds, or 0. Until the operator ends that, whoever is new waits.
     pub approval_in_rush: bool = false
     pub approval_since: u64 = 0
+    /// The version that members should have, and how many say that they have an older one: see behind.blood.
+    pub newest_version: str = ""
+    pub behind_members: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
 }
@@ -416,6 +419,8 @@ pub struct MemberView {
     /// otherwise it only cannot reach the members who have that.
     pub too_old_for: Vec<str> = []
     pub cut_off: bool = false
+    /// That version is older than what others have: see behind.blood.
+    pub behind: bool = false
 }
 
 /// The body of POST /network/ID.

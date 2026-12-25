@@ -117,10 +117,10 @@ function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
-    authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
+    authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -128,7 +128,7 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, dnsName: "", dnsNameShared: false,
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, dnsName: "", dnsNameShared: false,
     // One with `old` knows no rules.
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
@@ -136,7 +136,7 @@ function memberView(state, n, m) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
   return v;
 }
 

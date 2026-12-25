@@ -36,7 +36,7 @@ Linux it is a package of its own, so that servers do without it. Not every Linux
 **Update** by installing the new package over the old one, with the same command. The machine keeps its identity, its networks and its settings.
 Before that, `vein check FILE` says whether the package is ours, with `vein-release.txt` and `vein-release.txt.sig` of the release beside it. `sudo vein newer`
 asks whether there is a newer version, and `sudo vein newer on` has the app in the tray ask once a day. Until you turn that on, nothing
-asks, and nothing ever installs itself.
+asks, and nothing ever installs itself. Whoever runs a network sees on its page, and with `vein net members`, which members say that they have an older version than the others.
 
 There is a package for Linux on arm64 too. On Windows the processor needs AVX2, which most have had since 2013.
 

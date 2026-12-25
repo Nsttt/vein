@@ -269,7 +269,7 @@ priv fn rush_state(h: HostedView, now: u64) -> str {
 priv fn claim_text(m: MemberView) -> str {
     let runs: Vec<str> = []
     if !m.claimed_system.is_empty() { runs.push(shown(m.claimed_system)) }
-    if !m.claimed_version.is_empty() { runs.push("vein ${shown(m.claimed_version)}") }
+    if !m.claimed_version.is_empty() { runs.push("vein ${shown(m.claimed_version)}${if m.behind { ": old" } else { "" }}") }
     if runs.is_empty() { return or_dash(m.claimed_name) }
     "${or_dash(m.claimed_name)} (${std.text.join(runs, ", ")})"
 }
@@ -458,7 +458,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             if json { return "$t\n" }
             let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
             let h = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
-            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${rush_note(h, now)}${turned_away_text(h, now)}"
+            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${older_text(h)}${rush_note(h, now)}${turned_away_text(h, now)}"
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()

@@ -697,6 +697,26 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: which members have an older Vein than the others", async () => {
+    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), all = n.members.filter(x => x.authorized).length;
+    await signIn(v, "admin");
+    await v.sees("Members");
+    await v.lacks("older");
+    Object.assign(nas, { claimedVersion: "0.1.0", behind: true });
+    n.newestVersion = "0.2.0"; n.changes = (n.changes || 0) + 1; n.revision++;
+    await v.sees("1 member has an older Vein than 0.2.0, by what they say.");
+    await v.sees("Vein 0.1.0, older than others");
+    const rows = () => v.eval("document.querySelectorAll('.people tbody tr').length");
+    assert.equal(await rows(), all);
+    await look(v, "console-behind");
+    await v.click("Show them");
+    await until("only that one", async () => await rows() === 1);
+    await v.sees(`1 of ${all}`);
+    nas.behind = false; n.revision++;
+    await v.lacks("older Vein");
+    await m.close();
+  });
+
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");

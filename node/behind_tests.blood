@@ -1,0 +1,70 @@
+namespace veind
+
+/// Lets machine `seed` into the first network of `b`, and has it say that it has `version`.
+priv fn arrive(mut b: Bench, seed: u8, version: str) fails { vein.HostError } {
+    let who = identity(seed).public
+    let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
+    b.n.hosted[0].authorize(who.addr(), 0, b.n.identity, NOW.wall)?
+    claims(mut b, seed, version)
+}
+priv fn claims(mut b: Bench, seed: u8, version: str) {
+    let who = identity(seed).public
+    for a in mut b.n.hosted[0].applicants { if a.key == who { a.claim = vein.Claim { name: "m$seed", system: "Linux", version: version.clone() } } }
+}
+priv fn behind_now(mut b: Bench) -> (str, u64, Vec<str>) needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let v = view<Vec<HostedView>>(mut b, "GET /controller/network", "")?[0].clone()
+    let rows = view<Vec<MemberView>>(mut b, "GET /controller/network/${v.id}/member", "")?
+    (v.newest_version, v.behind_members, [m.claimed_name.clone() for m in rows if m.behind])
+}
+
+test "members with an older version than two others have are behind, and one alone changes nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let _ = b.n.host("lab", 0x0a4d_0000, 24, false, NOW)?
+        assert behind_now(mut b)? == (VERSION, 0, [])
+        arrive(mut b, 20, VERSION)?
+        arrive(mut b, 21, "0.0.9")?
+        // Nothing said, something odd, and an older format.
+        arrive(mut b, 22, "")?
+        arrive(mut b, 23, "my own")?
+        assert behind_now(mut b)? == (VERSION, 1, ["m21"])
+        // One says that it has something that nobody ever made.
+        arrive(mut b, 24, "99.0")?
+        assert behind_now(mut b)? == (VERSION, 1, ["m21"])
+        // A second one is newer than this node, too. What both have at least is what counts.
+        arrive(mut b, 25, "0.2.0")?
+        assert behind_now(mut b)? == ("0.2.0", 2, ["m20", "m21"])
+        // The same when the older of the two comes first on the list.
+        claims(mut b, 24, "0.2.0")
+        claims(mut b, 25, "99.0")
+        assert behind_now(mut b)? == ("0.2.0", 2, ["m20", "m21"])
+        claims(mut b, 25, "0.2.0")
+        assert behind_now(mut b)? == ("0.2.0", 2, ["m20", "m21"])
+        // Who is put out counts for nothing, neither as one of two nor as one behind.
+        b.n.hosted[0].deauthorize(identity(25).public.addr(), b.n.identity, NOW.wall)?
+        b.n.hosted[0].deauthorize(identity(21).public.addr(), b.n.identity, NOW.wall)?
+        assert behind_now(mut b)?.0 == VERSION && behind_now(mut b)?.1 == 0
+        // Nor do strangers.
+        b.n.hosted[0].authorize(identity(25).public.addr(), 0, b.n.identity, NOW.wall)?
+        for a in mut b.n.hosted[0].applicants { if a.key == identity(25).public { a.stranger = true } }
+        assert behind_now(mut b)?.0 == VERSION
+        // The signed list of the newest release is as good as two.
+        b.d.newer.held = .Some(read_release_list(list_of("0.1.5", "2027-01-10T08:00:00Z"))?)
+        assert behind_now(mut b)?.0 == "0.1.5" && behind_now(mut b)?.2.contains("m20")
+    }
+}
+
+test "the list for people names who is behind, and says how many" {
+    let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, claimed_name: "nas", claimed_system: "Linux", claimed_version: "0.1.0" }
+    assert claim_text(m) == "nas (Linux, vein 0.1.0)" && claim_text(dated(m, "0.2.0")) == "nas (Linux, vein 0.1.0: old)" && claim_text(dated(m, "0.1.0")) == claim_text(m)
+    provide { std.sys.Host, std.os.Libc } {
+        let b = bench("/nowhere")
+        let _ = b.n.host("lab", 0x0a4d_0000, 24, false, NOW)?
+        let h = view<Vec<HostedView>>(mut b, "GET /controller/network", "")?[0].clone()
+        assert older_text(h) == ""
+        assert older_text(HostedView { behind_members: 1, newest_version: "0.2.0", ..h.clone() }) == "\n1 member has an older Vein than 0.2.0, by what they say.\n"
+        assert older_text(HostedView { behind_members: 3, newest_version: "0.2.0", ..h.clone() }).contains("3 members have")
+    }
+}
