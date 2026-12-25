@@ -27,8 +27,12 @@ heals() { while in_ns "$1" iptables -D FORWARD -i lan -j DROP 2>/dev/null || in_
 over() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg c "$3" 'any(.[]; .address == $a and .paths[0].card == $c)'; } # FROM TO CARD, or "" for that of the system
 second() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg c "$3" 'any(.[]; .address == $a and any(.paths[]; .preferred == false and .card == $c))'; }
 pinger() { background "$1-$2" "$1" ping -D -i0.1 "$3"; } # FROM TO ADDRESS
-gap() { longest_gap "$STATE/$1" "$2"; } # FILE FROM
-below() { awk -v g="$1" -v m="$2" 'BEGIN { exit !(g >= 0 && g < m) }'; }
+# The longest silence since FROM, with the one that is not over yet. Without that, pings that never come back would look well.
+gap() { # FILE FROM
+  tr -d '[]' <"$STATE/$1" | awk -v from="$2" -v now="$(seconds)" '/ time=/ { if (last && $1 > from && $1 - last > gap) gap = $1 - last; last = $1 }
+    END { if (now - last > gap) gap = now - last; printf "%.1f", gap }'
+}
+below() { awk -v g="$1" -v m="$2" 'BEGIN { exit !(g > 0 && g < m) }'; }
 sent_over() { in_ns "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
 
 check "alice knows both ways out" eval 'vein_in alice status | grep -q "^ways out: eth0 (used by the system), wlan0$"'
