@@ -308,3 +308,22 @@ test "the field for the limit, against another program, and the values that it m
     // An older Vein would go on where its owner thinks that it stops, so it has to know this.
     assert knows(own_known(), Kind { part: .Charter, number: CHARTER_LIMIT }) && !knows([], Kind { part: .Charter, number: CHARTER_LIMIT })
 }
+
+test "a network that stopped because its controller is gone is up again once a member has taken it over" {
+    let l = lab_with_key(1012, 3)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_limit(1, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(5 * SECOND)
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    l.w.run(2 * 3600 * SECOND)
+    for m in l.members { assert state_at(l, m) == .Stale }
+    takes_over(mut l, LAB_A, 1)
+    assert state_at(l, LAB_A) == .Ok
+    l.w.run(30 * SECOND)
+    for m in l.members { assert state_at(l, m) == .Ok && boss_of(l, m) == address_of(l.w, LAB_A) }
+    // The limit stays, and the new controller signs the dates.
+    l.w.run(2 * 3600 * SECOND)
+    for m in l.members { assert state_at(l, m) == .Ok && config_at(l.w, m).limit == 1 }
+}

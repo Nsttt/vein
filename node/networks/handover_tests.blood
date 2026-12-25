@@ -175,3 +175,60 @@ test "an end date that nobody could show is kept as one that people can see, als
         assert again.d.log.rows.any({ x => x.what == "until" && x.was == "2201-01-01 00:00 UTC" && x.now.is_empty() })
     }
 }
+
+test "only an administrator of the machine names a handover key, on a network without one and on one that has it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let v = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        let path = "/controller/network/${v.id}"
+        for ours in ["", vein.base32(std.crypto.ed25519_public_slice(OWNER))] {
+            if !ours.is_empty() { assert as_console(mut b, "", .Full, "POST $path/handover", "{\"key\":\"${key_line(OWNER)}\"}").status == 200 }
+            let revision = b.n.hosted[0].revision
+            let rows = b.d.log.rows.len()
+            // A program with the token of the controller, an admin of the console, and a console that somebody gave the full token.
+            for (who, access) in [("", Access.Controller), ("ann", Access.Controller), ("ann", Access.Full)] {
+                // Their own, the one that is there, and none at all.
+                for body in ["{\"key\":\"${key_line([6u8; 32])}\"}", "{\"key\":\"${key_line(OWNER)}\"}", ""] {
+                    for method in ["POST", "PUT"] {
+                        let r = as_console(mut b, who, access, "$method $path/handover", body)
+                        assert r.status == 403 && r.body.contains("vein net handover ${v.id} KEY")
+                    }
+                }
+                // Nor beside the settings, which they may change.
+                assert as_console(mut b, who, access, "POST $path", "{\"handoverKey\":\"${key_line([6u8; 32])}\"}").status == 400
+                let seen = std.json.decode<HostedView>(as_console(mut b, who, access, "GET $path", "").body)?
+                assert seen.handover_key == ours && b.n.hosted[0].revision == revision && b.d.log.rows.len() == rows
+            }
+        }
+        // Whoever is one is still told that it stays as it is.
+        assert as_console(mut b, "", .Full, "POST $path/handover", "{\"key\":\"${key_line([6u8; 32])}\"}").status == 409
+    }
+}
+
+test "with the token of the controller nobody takes over more than the owner of the handover key has signed" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let net = vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+        let signed: Vec<u8> = []
+        let b = member_bench(t.path(), mut net, mut signed)
+        let ask = std.json.decode<AskView>(as_console(mut b, "ann", .Controller, "GET /controller/handover/$net", "").body)?
+        let h = sign_ask(owner_file(), ask.request)?
+        // Signed with a key of their own, for another node, for another number, and for a network that this machine is not on.
+        let elsewhere = vein.NetId { controller: identity(4).public.addr(), number: 7 }
+        for (bad, status) in [
+            (vein.Handover { by: std.crypto.ed25519_public_slice([6u8; 32]), ..h }.sign([6u8; 32]), 400u16), (vein.Handover { to: identity(3).public, ..h }.sign(OWNER), 400),
+            (vein.Handover { number: 2, ..h }.sign(OWNER), 409), (vein.Handover { id: elsewhere, ..h }.sign(OWNER), 404),
+        ] {
+            assert as_console(mut b, "ann", .Controller, "POST /controller/handover", "{\"handover\":\"${signed_line(bad)}\"}").status == status && b.n.hosted.is_empty()
+        }
+        assert as_console(mut b, "ann", .Controller, "GET /controller/handover/$elsewhere", "").status == 404
+        // What the owner has signed is good, and the owner's key stays the one that can do it again.
+        let line = signed_line(h.sign(OWNER))
+        let v = std.json.decode<HostedView>(as_console(mut b, "ann", .Controller, "POST /controller/handover", "{\"handover\":\"$line\"}").body)?
+        assert v.handovers == 1 && v.handover_key == vein.base32(std.crypto.ed25519_public_slice(OWNER))
+        assert as_console(mut b, "ann", .Controller, "POST /controller/network/$net/handover", "{\"key\":\"${key_line([6u8; 32])}\"}").status == 403
+    }
+}
