@@ -82,6 +82,10 @@ All are caught. CV48 survived at first, and the test goes on until the controlle
 C09 had survived since open networks let people in by a way of their own: its test went only there. It tries the operator's way too now, and J22 is
 the same fault in the other way. Only these two were run then, and both are caught.
 
+Rules for groups of machines added 39: KN01 to KN09 for what members know, AN01 to AN15 for answers in a network that closes, and GN01 to GN15 for groups. Only
+these, and CV02, CV04, L05 and R01, whose text had changed, were run then. All are caught. GN04 survived at first: the switch was tested for whom a frame may
+go to, and not the engine that sends it.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
