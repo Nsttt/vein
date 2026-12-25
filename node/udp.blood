@@ -11,6 +11,11 @@ pub const UDP_PACKET_MAX: u64 = 2048
 priv const NAME_STRIDE: u64 = 32
 priv const NAME_LEN: u32 = 28
 
+/// Datagrams go in rows only while fewer bytes than this wait in the machine, as the kernel counts them: two or so. What waits
+/// says that the link is slower than we are. There a row would hold up others, and a queue with a limit in packets would let in
+/// eight times the bytes.
+priv const QUIET: i32 = 4_000
+
 /// Asked of the kernel for each direction, so a burst survives while the daemon encrypts.
 priv const SOCKET_BUFFER: i32 = 8_388_608
 
@@ -43,6 +48,11 @@ pub struct BatchHeader {
 @derive(Copy)
 @repr(C)
 pub struct WinFlag { pub value: u32 }
+
+/// Bytes that a socket has sent and that have not left the machine.
+@derive(Copy)
+@repr(C)
+pub struct Waiting { pub value: i32 }
 
 /// A length that a Windows socket call reads and writes.
 @derive(Copy)
@@ -83,6 +93,8 @@ pub shareable extern service UdpSys {
     fn sendmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32) -> i32 fails { std.os.Errno } = "sendmmsg";
     @target(os: "linux")
     fn set_text(fd: i32, level: i32, name: i32, @ptr value: [u8], len: u32) -> i32 fails { std.os.Errno } = "setsockopt";
+    @target(os: "linux")
+    fn waiting(fd: i32, request: u64, ...mut value: Waiting) -> i32 fails { std.os.Errno } = "ioctl";
     @target(os: "windows")
     fn socket_error() -> i32 = "WSAGetLastError";
     @target(os: "windows")
@@ -169,6 +181,64 @@ priv fn new_train() -> Train needs { UdpSys } {
     Train { pieces, pieces_at, control, control_at, works: true }
 }
 
+/// The same for Linux: messages for `sendmmsg` that each hold a row of datagrams. A row goes through the kernel as one packet and
+/// is cut into datagrams at the end of the way. The kernel has the addresses, so none may grow.
+priv struct Rows {
+    headers: Vec<BatchHeader>
+    /// How many datagrams are in each.
+    counts: Vec<u64>
+    /// A control message for each, of 3 words.
+    control: Vec<u64>
+    control_at: u64
+    /// Linux before 4.18 cannot do this, and would send a row as one long datagram.
+    able: bool
+    /// Whether rows are sent. Not before somebody has said so: see [[Udp.allow_rows]].
+    works: bool
+    /// How many have gone.
+    gone: u64
+    /// See [[QUIET]]. Tests set another.
+    quiet: i32
+}
+
+/// SOL_UDP and UDP_SEGMENT.
+priv const SOL_UDP: i32 = 17
+priv const UDP_SEGMENT: i32 = 103
+
+priv fn new_rows(fd: std.os.Fd) -> Rows needs { std.os.Libc, UdpSys } {
+    let able = std.os.target() is .Linux && (try std.os.get_option(fd, SOL_UDP, UDP_SEGMENT)) is .Ok(_)
+    let size = if able { UDP_BATCH } else { 0 }
+    // cmsghdr: a length of 18, SOL_UDP and UDP_SEGMENT, and then the length of one datagram.
+    let control: Vec<u64> = Vec.with_capacity(size * 3)
+    for _i in 0..size { for w in [18u64, SOL_UDP.to_u64() | UDP_SEGMENT.to_u64() << 32, 0] { control.push(w) } }
+    let control_at = UdpSys.address_words(mut control, 0, std.ffi.CSize.from_u64(0)).raw()
+    let blank = BatchHeader { name: 0, name_len: NAME_LEN, pad0: 0, iov: 0, iov_len: 1, control: 0, control_len: 0, flags: 0, pad1: 0, len: 0, pad2: 0 }
+    Rows { headers: Vec.filled(size, blank), counts: Vec.filled(size, 0u64), control, control_at, able, works: false, gone: 0, quiet: QUIET }
+}
+
+/// Lets `u` send rows of datagrams as one message, if the system can. Without this each goes alone.
+pub fn Udp.allow_rows(mut u: Udp, yes: bool) { u.rows.works = yes && u.rows.able }
+
+/// Whether a Linux whose `uname -r` is `release` sends rows as they are. Since 7.0 it wrote a wrong length into each datagram of a row for some
+/// network cards, if all of the row have one length, and nobody hears of it: the packets are only lost. The fixes are the commits
+/// 5f17ae0f595a and 78effd896eee. 7.0.11 has them, but the name of a distribution's kernel often stays at 7.0.0, so all of 7.0 counts as bad.
+/// Tailscale takes 7.1.4 for the last bad one, and so do we.
+pub fn sends_rows_well(release: str) -> bool {
+    let numbers: Vec<u64> = []
+    let digits = ""
+    for c in std.bytes.of_str("$release.") {
+        if c >= '0' && c <= '9' { digits.push(std.text.show(c - '0')); continue }
+        let n: Option<u64> = try std.num.parse_u64(digits)
+        let .Some(n) = n else { break }
+        numbers.push(n)
+        digits = ""
+        if c != '.' { break }
+    }
+    // Nobody knows what this is.
+    if numbers.len() < 2 { return false }
+    let patch = if numbers.len() > 2 { numbers[2] } else { 0 }
+    !(numbers[0] == 7 && (numbers[1] == 0 || (numbers[1] == 1 && patch <= 4)))
+}
+
 /// A bound, non-blocking UDP socket with its receive and send batches.
 pub linear struct Udp {
     priv fd: std.os.Fd
@@ -178,6 +248,7 @@ pub linear struct Udp {
     priv rx: Ring
     priv tx: Ring
     priv train: Train
+    priv rows: Rows
     /// Shorter ways to busy peers, on macOS.
     priv links: UdpLinks
     priv queued: u64
@@ -257,7 +328,8 @@ pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fai
         e => { std.sys.Net.close_quiet(move fd); fail e },
     }
     let socket = if std.os.target() is .Windows { windows_socket(fd) } else { 0 }
-    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), links: UdpLinks.new(), queued: 0, dropped: 0, last_errno: 0 }
+    let rows = new_rows(fd)
+    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), rows: move rows, links: UdpLinks.new(), queued: 0, dropped: 0, last_errno: 0 }
 }
 
 /// The port the socket is bound to.
@@ -474,14 +546,96 @@ priv fn send_train(mut u: Udp, i: u64) -> u64 needs { std.os.Libc, UdpSys } fail
 /// Sends everything queued. Never waits and never fails: a packet the kernel refuses (no route,
 /// a firewall, a bad address from a peer) is dropped and counted, and the rest still go.
 pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
-    let sent: u64 = 0
-    while sent < u.queued {
+    let done = if std.os.target() is .Linux && u.rows.works && u.queued > 1 { send_rows(mut u) } else { 0 }
+    let all = u.queued
+    send_each(mut u, done, all)
+    u.queued = 0
+}
+
+/// Datagrams in a row. A queue on the way counts it as one packet and lets nobody else in between, so on a slow link a long one holds
+/// up all others. This many save nearly as much as 64, and take a millisecond at 100 Mbit/s.
+priv const ROW_MOST: u64 = 8
+
+/// How many datagrams from slot `i` on go in one row on Linux: they have one destination and one length, and only the last one may
+/// be shorter.
+priv fn row_at(u: Udp, i: u64) -> u64 {
+    let size = u.tx.iov[i].len
+    let to = name_at(u.tx.names, i)
+    let count: u64 = 1
+    while size > 0 && count < ROW_MOST && i + count < u.queued && u.tx.iov[i + count - 1].len == size {
+        let next = u.tx.iov[i + count].len
+        if next == 0 || next > size || name_at(u.tx.names, i + count) != to { break }
+        count += 1
+    }
+    count
+}
+
+/// How many bytes of this socket wait in the machine, as the kernel counts them.
+priv fn still_waiting(u: Udp) -> i32 needs { UdpSys } {
+    let w = Waiting { value: 0 }
+    if std.os.target() is .Linux {
+        // SIOCOUTQ.
+        let _ = try UdpSys.waiting(Udp.fd(u), 0x5411, mut w)
+    }
+    w.value
+}
+
+/// Sends what is queued on Linux in rows, and returns how many slots are done. The caller sends the rest one by one.
+priv fn send_rows(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
+    let rows: u64 = 0
+    let at: u64 = 0
+    while at < u.queued {
+        let count = row_at(u, at)
+        let one = u.tx.headers[at]
+        u.rows.headers[rows] = if count == 1 { one } else { BatchHeader { iov_len: count, control: u.rows.control_at + rows * 24, control_len: 24, ..one } }
+        u.rows.control[rows * 3 + 2] = u.tx.iov[at].len
+        u.rows.counts[rows] = count
+        rows += 1
+        at += count
+    }
+    // Nothing to gain, or something to lose.
+    if rows == at || still_waiting(u) >= u.rows.quiet { return 0 }
+    let done: u64 = 0
+    let row: u64 = 0
+    while row < rows {
+        let failed: i32 = try {
+            if std.os.target() is .Linux {
+                let gone = UdpSys.sendmmsg(Udp.fd(u), mut u.rows.headers.items.slice_mut(row, rows), (rows - row).to_u32(), 0x4040)?.to_u64()
+                for k in row..row + gone { done += u.rows.counts[k]; if u.rows.counts[k] > 1 { u.rows.gone += 1 } }
+                row += gone
+            }
+            0
+        } catch { std.os.Errno { code } => code }
+        if failed == 0 || failed == std.os.EINTR { continue }
+        if failed == std.os.EAGAIN {
+            let lost = u.queued - done
+            drop_packets(mut u, lost, failed)
+            return u.queued
+        }
+        // An interface that cannot do it, or one with a small MTU. Datagrams alone still pass there.
+        if u.rows.counts[row] > 1 && (failed == std.os.EIO || failed == std.os.EINVAL || failed == std.os.EMSGSIZE || failed == std.os.ENOTSUP) {
+            u.rows.works = false
+            return done
+        }
+        // One by one, so that no more than the bad one is lost.
+        let next = done + u.rows.counts[row]
+        send_each(mut u, done, next)
+        done = next
+        row += 1
+    }
+    done
+}
+
+/// Sends the slots from `start` up to `end`, each as a datagram of its own.
+priv fn send_each(mut u: Udp, start: u64, end: u64) needs { std.os.Libc, UdpSys } {
+    let sent = start
+    while sent < end {
         let failed: i32 = try {
             if std.os.target() is .Linux {
                 // MSG_DONTWAIT | MSG_NOSIGNAL. A short count means the packet after it failed,
                 // and the next call reports why.
-                let left = (u.queued - sent).to_u32()
-                sent += UdpSys.sendmmsg(Udp.fd(u), mut u.tx.headers.items.slice_mut(sent, u.queued), left, 0x4040)?.to_u64()
+                let left = (end - sent).to_u32()
+                sent += UdpSys.sendmmsg(Udp.fd(u), mut u.tx.headers.items.slice_mut(sent, end), left, 0x4040)?.to_u64()
             } else {
                 sent += send_train(mut u, sent)?
             }
@@ -489,9 +643,8 @@ pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
         } catch { std.os.Errno { code } => code }
         if failed == 0 || failed == std.os.EINTR { continue }
         // A full socket buffer refuses the rest of the batch too.
-        let lost: u64 = if failed == std.os.EAGAIN { u.queued - sent } else { 1 }
+        let lost: u64 = if failed == std.os.EAGAIN { end - sent } else { 1 }
         drop_packets(mut u, lost, failed)
         sent += lost
     }
-    u.queued = 0
 }

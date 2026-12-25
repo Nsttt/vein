@@ -143,6 +143,27 @@ that is what to do first. A second thread for packets would use more processors,
 (The parts are rounded, and so do not always add up.) Both ends are in one machine here. So the time for `sendmmsg` has some of the work of
 the receiving system in it, and `write` that of the program that gets the data. Between two machines these two are smaller.
 
+### Rows of datagrams
+
+Since then a node on Linux gives the system up to 8 datagrams for one peer as one message (`UDP_SEGMENT`). `tools/compare.sh` on the server,
+with 14 rounds: 29% more Mbit/s out on the direct way and 18% through a heart, for 20% less processor time for each GB on both.
+
+It does that only while nothing of its own waits in the machine. What waits says that the link is slower than we are, and there a row does
+harm: a plain queue has a limit in packets and counts a row as one, so it takes in far more bytes, and a ping waits behind them all.
+`lab/queue.sh` looks into the queue. On the server, during an upload:
+
+| | main before | rows always | rows while nothing waits |
+|---|---|---|---|
+| Ping, 100 Mbit/s with a plain queue | 92 ms | 153 ms | 92 ms |
+| What waits there | 1.16 MB | 1.95 MB | 1.16 MB |
+| Ping, 20 Mbit/s with fq_codel | 7.8 ms | 9.2 ms | 7.8 ms |
+| Processor time of the sender at 300 Mbit/s, for each byte | 6.9 ns | 5.1 ns | 5.2 ns |
+
+So a link that is full saves next to nothing. All of it is from network namespaces: we have not measured rows on a network card of metal.
+
+Linux 7.0, and 7.1 before 7.1.5, get no rows, since they damage them on some network cards. `sendRows` in
+[vein.conf](PARITY.md#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
+
 ## Has it become slower?
 
 `tools/compare.sh OLD NEW` compares two revisions on one machine, and runs before each release. This is how well it does:

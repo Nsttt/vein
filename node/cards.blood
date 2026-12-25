@@ -200,7 +200,7 @@ pub fn Cards.tick(mut c: Cards, conf: Conf, hearts: Vec<vein.Endpoint>, devices:
     }
     for w in found {
         if w.name == main.name || c.list.len_linear() >= MAX_CARDS || has_card(c, w) { continue }
-        if add_card(mut c, w, conf.emergency.any({ p => w.name.starts_with(p) }), mut poll) { changed = true }
+        if add_card(mut c, w, conf.emergency.any({ p => w.name.starts_with(p) }), may_send_rows(conf), mut poll) { changed = true }
     }
     if changed { c.news = true }
     let lanes: Vec<vein.Lane> = []
@@ -214,9 +214,10 @@ priv fn has_card(c: Cards, w: WayOut) -> bool {
 }
 
 /// Opens a socket on card `w`. Without one everything works as before, so nobody has to hear of a failure but the log.
-priv fn add_card(mut c: Cards, w: WayOut, reserve: bool, mut poll: std.sys.Poller) -> bool needs { Native } {
+priv fn add_card(mut c: Cards, w: WayOut, reserve: bool, rows: bool, mut poll: std.sys.Poller) -> bool needs { Native } {
     let opened = try Udp.open(0)
     let .Ok(udp) = move opened else { return false }
+    udp.allow_rows(rows)
     let raw = udp.fd()
     if !bind_card(udp, w) || (try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: TOKEN_CARD + raw.to_u64() }, std.sys.Interest.of(.Readable))) is .Err(_) {
         Udp.close(move udp)

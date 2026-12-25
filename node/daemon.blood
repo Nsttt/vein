@@ -232,6 +232,7 @@ priv fn serve(o: Options) needs { Native }
     n.remember(remembered)
 
     let Doors { udp, api } = open_doors(o.port)?
+    udp.allow_rows(may_send_rows(o.conf))
     defer Udp.close(move udp)
     defer std.sys.Net.close_quiet(move api)
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
