@@ -5,7 +5,7 @@ test "routes that are not used and frames that were dropped are listed with the 
     assert refused_text([quiet.clone()]) == ""
     let n = NetworkView { refused_routes: [RefusedRouteView { target: "0.0.0.0/0", via: .None, reason: refusal_text(.Default) }], dropped: 5, dropped_by: DropsView { oversize: 3, rule: 2 }, ..quiet.clone() }
     let id = quiet.nwid.clone()
-    assert refused_text([quiet, n]) == "\n$id: route 0.0.0.0/0 is not used: it is for all traffic, which takes allowDefault\n$id: frames dropped: 3 longer than the 1320 bytes that the network carries, 2 stopped by a rule\n"
+    assert refused_text([quiet, n]) == "\n$id: route 0.0.0.0/0 is not used: it is for all traffic, which takes allowDefault\n$id: frames dropped: 3 longer than 1500 bytes, or than 1320 to a machine whose Vein is older, 2 stopped by a rule\n"
 }
 
 test "each reason of the switch has a place of its own in the API" {

@@ -87,11 +87,11 @@ test "TCP takes over 5 s after the first sign of trouble, whenever UDP is blocke
         let l = walled(100 + k, 2)
         l.w.run(5 * vein.SECOND)
         assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
-        // Up to 5 s until the next look at the direct path, one until it is in doubt, and 5 in which the heart is silent.
+        // A quarter of a second and a round trip until the path is in doubt, and 5 s in which the heart is silent.
         chatter(mut l, 0, 1, 3 * k, 2)
         worst = std.num.max(worst, gap_without_udp(mut l, 3))
     }
-    assert worst > 8000 && worst <= 11600
+    assert worst > 5400 && worst <= 6200
 }
 
 test "a second heart does not keep a relayed pair waiting" {
@@ -133,8 +133,8 @@ test "a path that has gone silent costs a heart that answers one probe" {
         chatter(mut l, 0, 1, 1, 2)
         for p in l.w.hosts[l.members[0].to_u64()].node.peers { if p.heart && !asked.contains(p.probed) { asked.push(p.probed) } }
     }
-    // The last one from before, one at once, and those of a heart that relays, every 5 s.
-    assert asked.len() >= 3 && asked.len() <= 4
+    // The last one from before, one for each time that the path was in doubt, and those of a heart that relays, every 5 s.
+    assert asked.len() >= 3 && asked.len() <= 5
 }
 
 test "a heart that restarts is found again over TCP" {

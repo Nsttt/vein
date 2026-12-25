@@ -1,0 +1,104 @@
+/// What a node does when no heart answers it. It remembers where it last reached each member directly, also across a restart, since its caller saves
+/// that. While it is alone it calls them there, one after the other.
+///
+/// Two behind routers find each other in this way if both call at about the same time: each packet opens the router of its sender for the
+/// answers of the other. So a node calls everybody every 20 seconds, whether anybody here wants to talk to them or not, as routers close such an
+/// opening after half a minute.
+///
+/// If the only heart of the aorta was replaced while a node was off, no heart that it knows has the new list. A member may have it. Whoever hands it over, only the
+/// signature decides.
+namespace vein
+
+/// Most members whose place is remembered, and most to call.
+pub const MAX_REMEMBERED: u64 = 256
+priv const MAX_CALLED: u64 = 64
+/// How long no heart may answer before we call. At the start a heart takes a moment.
+priv const ALONE_AFTER: u64 = 3 * SECOND
+priv const CALL_EVERY: u64 = 20 * SECOND
+priv const CALL_GAP: u64 = 250 * MILLI
+/// A session in which nothing has come for this long is opened anew: the peer may have started again.
+priv const CALL_ANEW: u64 = 60 * SECOND
+
+/// Where a member was last reached directly, and when, in Unix seconds.
+@derive(Copy, Eq)
+pub struct Remembered {
+    pub who: Addr
+    pub at: Endpoint
+    pub reached: u64
+}
+
+/// Whether we call `p` when we are alone.
+priv fn is_called(p: Peer) -> bool { p.live && p.shared && !p.heart && p.reached != 0 && p.last_direct is .Some(e) && !e.is_stream() }
+
+/// Where members were last reached directly, the latest first, for the caller to save. A heart has nothing to save: its clients come to it.
+pub fn Node.remembered(n: Node) -> Vec<Remembered> {
+    let list: Vec<Remembered> = []
+    if n.is_heart { return list }
+    for p in n.peers {
+        if is_called(p) && p.last_direct is .Some(e) && p.addr is .Some(who) { list.push(Remembered { who, at: on_main(e), reached: p.reached }) }
+    }
+    list.sort_by { a, b => if a.reached != b.reached { b.reached.cmp(a.reached) } else { a.who.cmp(b.who) } }
+    list.truncate(MAX_REMEMBERED)
+    list
+}
+
+/// Takes back what [[Node.remembered]] said before a restart. Call it once the networks are there: only a member of one has a place.
+pub fn Node.remember(mut n: Node, list: [Remembered]) {
+    for r in list {
+        let .Some(i) = n.by_addr.get_cloned(r.who) else { continue }
+        let at = i.to_u64()
+        if !n.peers[at].shared || n.peers[at].heart || n.peers[at].last_direct is .Some(_) || !may_probe(r.at) || is_overlay(n, r.at) { continue }
+        n.peers[at].last_direct = .Some(on_main(r.at))
+        n.peers[at].reached = std.num.max(r.reached, 1)
+    }
+}
+
+/// Calls the members that we remember, while no heart answers.
+priv fn tick_alone(mut n: Node, now: Now, mut out: Outbox) {
+    let t = now.mono
+    if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) {
+        n.alone_since = 0
+        n.calls.clear()
+        return
+    }
+    if n.alone_since == 0 { n.alone_since = t; n.next_round = t + ALONE_AFTER }
+    if n.calls.is_empty() && n.next_round <= t {
+        n.next_round = t + CALL_EVERY
+        let list: Vec<(u64, u32)> = []
+        for i in 0..n.peers.len() { if is_called(n.peers[i]) { list.push((n.peers[i].reached, i.to_u32())) } }
+        // The one that was reached last is called first, so it is at the end.
+        list.sort_by { a, b => a.0.cmp(b.0) }
+        for k in list.len().saturating_sub(MAX_CALLED)..list.len() { n.calls.push(list[k].1) }
+    }
+    if n.calls.is_empty() || n.next_call > t { return }
+    n.next_call = t + CALL_GAP
+    if (try n.calls.pop()) is .Ok(i) { call(mut n, i, now, mut out) }
+}
+
+/// Peer `i` has a new session with us, which it opened or answered from `from`. Without a heart that place is all we know of it: what we remember
+/// may be a port that its router has given away. So we ask there, and an answer makes it the path.
+priv fn meet(mut n: Node, i: u32, from: Endpoint, now: Now, mut out: Outbox) {
+    if from.is_stream() || !punches(n, i) || !is_on_its_own(n, i, now.mono) || direct_alive(n, i, now.mono) || is_overlay(n, from) { return }
+    add_candidate(mut n, i, from)
+    probe(mut n, i, from, now, mut out)
+    ask_for_aorta(mut n, i, now, mut out)
+}
+
+/// Tells member `i` which version of the aorta we have, so that it can send a newer one. Nothing about arteries: those are nobody's business.
+priv fn ask_for_aorta(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let .Some(k) = n.grafts.find_index({ o => o.kind is .Aorta && !o.vessel.is_empty() }) else { return }
+    n.message.clear()
+    put_vessels(mut n.message, [VesselRef { kind: .Aorta, id: n.grafts[k].id, timestamp: version_of(n.grafts[k]) }])
+    send_message(mut n, i, .None, now, mut out)
+}
+
+/// Whether peer `i` and we may tell each other of a newer version of vessel `o` although neither is a heart.
+priv fn may_share(n: Node, i: u32, o: Graft) -> bool { o.kind is .Aorta && n.peers[i.to_u64()].shared }
+
+priv fn call(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let p = n.peers[i.to_u64()]
+    // A pair that talks looks after its path by itself.
+    if !is_called(p) || is_busy(n, i, now.mono) { return }
+    let .Some(e) = p.last_direct else { return }
+    if usable(n, p.current, now.mono) && p.last_rx + CALL_ANEW > now.mono { let _ = send_on(mut n, i, Route.Direct(e), "", now.mono, mut out) } else { start_handshake(mut n, i, now, mut out) }
+}

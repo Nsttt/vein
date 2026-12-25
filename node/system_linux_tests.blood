@@ -119,3 +119,17 @@ test "only a real domain goes to resolvectl" {
     for good in ["lan", "corp.example", "xn--bcher-kva.example", "_tcp.a-b.c"] { assert linux_domain_ok(good) }
     for bad in ["", ".", "..", "-", "a b", "~.", "a\n", "é"] { assert !linux_domain_ok(bad) }
 }
+
+test "the network for games gets what programs send without naming an interface, and nothing else changes" {
+    let c = linux_test_link([linux_test_route("192.168.9.0/24", "")], [])
+    let plain = linux_test_commands(c)
+    c.games = true
+    let more = linux_test_commands(c)
+    assert more[0..plain.len()] == plain[0..plain.len()] && more.len() == plain.len() + 2
+    assert more[plain.len()] == "-4 route replace 255.255.255.255/32 dev vein0 proto 118 metric 5009"
+    assert more[plain.len() + 1] == "-4 route replace 224.0.0.0/4 dev vein0 proto 118 metric 5009"
+    // As iproute2 6.15 lists them, they are ours, so they go when the setting does.
+    let listed = linux_listed_routes("224.0.0.0/4 dev vein0 proto 118 scope link metric 5009 \n255.255.255.255 dev vein0 proto 118 scope link metric 5009 \n", false)
+    let wanted = linux_tunnel_routes(c, "vein0", 5009)
+    assert listed.len() == 2 && listed.all({ r => wanted.contains(r) })
+}

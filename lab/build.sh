@@ -8,3 +8,4 @@ cd /root/vein-src
 [ -d .blood ] || blood pkg fetch
 blood build veind.main -o /root/vein-bin
 blood build crowd_check.main -o /root/vein-crowd
+blood build many_check.main -o /root/vein-many

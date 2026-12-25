@@ -62,6 +62,24 @@ check "alice does not notice 60 connections from one stranger" lossless in_ns al
 wait $P
 check "28 were turned away and the rest dropped soon: $(cat "$STATE/strangers")" grep -qx '28 60' "$STATE/strangers"
 
+# One whose address the owner of the heart has blocked gets no connection, and loses those it has.
+cat >"$STATE/blocked.py" <<'P'
+import select, socket, time
+s = socket.create_connection(("198.51.100.1", 443), 3)
+print("in", flush=True)
+start = time.time()
+select.select([s], [], [], 8)
+print("out", time.time() - start < 7)
+try: again = socket.create_connection(("198.51.100.1", 443), 3); again.settimeout(3); print("again", again.recv(1))
+except OSError: print("again", b"")
+P
+background blocked evil python3 "$STATE/blocked.py"; P=$LAST_PID
+wait_for 3 grep -q in "$STATE/blocked"
+vein_in heart block 198.51.100.64/30 >/dev/null
+wait $P
+check "a blocked address is cut off over TCP and gets nothing after that: $(xargs <"$STATE/blocked")" [ "$(xargs <"$STATE/blocked")" = "in out True again b" ]
+check "alice, who is on TCP too, stays" lossless in_ns alice ping -c5 -i0.2 -W2 10.77.0.2
+
 wall -D
 check "UDP is allowed again, and the pair becomes direct" wait_for 30 pings_to alice 10.77.0.2 direct bob
 check "both ways" wait_for 5 path_is bob alice direct
@@ -76,6 +94,6 @@ sleep 20
 check "UDP is blocked again under a direct pair, and TCP takes over" says alice .tcpFallbackActive
 kill -INT $P; wait $P
 GAP=$(longest_gap "$STATE/ping" "$START")
-# At most 11.5 s by design: docs/SPEC.md, "Hearts over TCP", has the parts. Twenty runs took 9.1 to 9.6 s, ten side by side.
-check "silent for $GAP s" awk -v g="$GAP" 'BEGIN { exit !(g > 0 && g < 12) }'
+# At most 6.5 s by design: docs/SPEC.md, "Hearts over TCP", has the parts. The rest is for a busy machine.
+check "silent for $GAP s" awk -v g="$GAP" 'BEGIN { exit !(g > 0 && g < 8) }'
 complete

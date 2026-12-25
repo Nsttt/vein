@@ -1,6 +1,6 @@
 /// The aorta and arteries a node keeps on disk.
 ///
-///     DIR/aorta                 the signed list of the hearts everybody uses, if there is one
+///     DIR/aorta                 the signed list of the hearts everybody uses, if there is one. With `ownHeartsOnly` in vein.conf nobody reads it
 ///     DIR/arteries.d/ID.artery  an artery, as its owner signed it. Put one here, then `vein graft ID` or restart
 ///     DIR/grafts.json           the arteries somebody asked for, and where to get each
 namespace veind
@@ -79,10 +79,11 @@ pub fn save_grafts(dir: str, grafts: Vec<Graft>) needs { std.os.Libc } fails { S
 }
 
 /// Gives a new node its aorta and arteries, and answers which arteries were asked for. A damaged artery is reported and
-/// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error.
-pub fn load_vessels(dir: str, mut n: vein.Node, now: vein.Now) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
+/// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error. With `own_only` the node never
+/// hears of the aorta, so nothing can go to its hearts, and none can send a later version.
+pub fn load_vessels(dir: str, own_only: bool, mut n: vein.Node, now: vein.Now) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "aorta")
-    if read_bytes_if_there(path)? is .Some(signed) {
+    if !own_only && read_bytes_if_there(path)? is .Some(signed) {
         let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false }
         if !good || !n.add_vessel(signed, now) { fail StateError { message: "$path: not a signed aorta" } }
     }

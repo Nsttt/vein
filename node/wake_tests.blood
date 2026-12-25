@@ -1,0 +1,108 @@
+namespace veind
+
+test "a MAC is read as people write it, and nothing else is one" {
+    for good in ["02:11:22:33:44:5a", "02-11-22-33-44-5A", "02112233445a", "02:11:22:33:44:5A"] { assert parse_mac(good) is .Some(m) && m.text() == "02:11:22:33:44:5a" }
+    for bad in ["", "02:11:22:33:44", "02:11:22:33:44:5", "02:11:22:33:44:5g", "02:11-22:33:44:5a", "02.11.22.33.44.5a", "0:211:22:33:44:5a", "02:11:22:33:44:5a:00", "02112233445", "desktop",
+        // Everybody, a group, and nobody.
+        "ff:ff:ff:ff:ff:ff", "01:00:5e:00:00:01", "00:00:00:00:00:00"] { assert parse_mac(bad) is .None }
+}
+
+test "the packet goes to each LAN once, and never into a network of ours or a range without broadcasts" {
+    let own: Vec<vein.Endpoint> = [vein.Endpoint.v4(192, 168, 1, 20, 9797), vein.Endpoint.v4(192, 168, 1, 21, 9797), vein.Endpoint.v4(172, 20, 5, 1, 9797), parse_place_of("2001:db8::7")]
+    let links: Vec<vein.Cidr> = [parse_cidr("192.168.1.0/24")?, parse_cidr("172.20.0.0/14")?, parse_cidr("2001:db8::/64")?, parse_cidr("10.0.0.0/8")?, parse_cidr("172.20.5.0/31")?]
+    let said = ["${endpoint_text(p.0)} ${endpoint_text(p.1)}" for p in wake_places(own, links)]
+    assert said == ["192.168.1.20:0 192.168.1.255:9", "172.20.5.1:0 172.23.255.255:9"]
+    assert wake_places([], links).is_empty() && wake_places(own, []).is_empty()
+}
+
+priv fn parse_place_of(text: str) -> vein.Endpoint { endpoint_of(text, 9797) ?? vein.Endpoint { ip: [0; 16], port: 0 } }
+
+test "names of machines are kept, changed and forgotten, and only good ones are taken" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        assert say(mut b, "GET /machine", "").body == "[]"
+        assert view<Machine>(mut b, "POST /machine/desktop", "{\"mac\":\"02-11-22-33-44-55\"}")?.mac == "02:11:22:33:44:55"
+        assert view<Machine>(mut b, "POST /machine/a.nas-2", "{\"mac\":\"021122334456\"}")?.name == "a.nas-2"
+        assert view<Machine>(mut b, "POST /machine/desktop", "{\"mac\":\"02:11:22:33:44:57\"}")?.mac == "02:11:22:33:44:57"
+        let list = view<Vec<Machine>>(mut b, "GET /machine", "")?
+        assert [m.name.clone() for m in list] == ["a.nas-2", "desktop"] && load_machines(t.path())? == list
+        for bad in ["save", "list", "forget", "via", "-x", "a%20b", "021122334455", ""] { assert status(mut b, "POST /machine/$bad", "{\"mac\":\"02:11:22:33:44:55\"}") == 400 }
+        for bad in ["{}", "{\"mac\":\"x\"}", "{\"mac\":\"ff:ff:ff:ff:ff:ff\"}", "{\"mac\":\"02:11:22:33:44:55\",\"x\":1}"] { assert status(mut b, "POST /machine/pc", bad) == 400 }
+        assert status(mut b, "DELETE /machine/pc", "") == 404 && status(mut b, "GET /machine/pc", "") == 404 && status(mut b, "DELETE /machine", "") == 405
+        assert status(mut b, "DELETE /machine/desktop", "") == 200 && status(mut b, "DELETE /machine/a.nas-2", "") == 200
+        assert load_machines(t.path())?.is_empty() && !std.sys.Fs.exists(t.join("machines.json")?)?
+        // The file has a limit too, and a mistake in it is said.
+        for i in 0..MAX_MACHINES { b.d.machines.push(Machine { name: "m$i", mac: "02:11:22:33:44:55" }) }
+        assert status(mut b, "POST /machine/more", "{\"mac\":\"02:11:22:33:44:55\"}") == 409 && status(mut b, "POST /machine/m1", "{\"mac\":\"02:11:22:33:44:56\"}") == 200
+        for bad in ["", "[]", "{\"machines\":[{\"name\":\"pc\",\"mac\":\"x\"}]}", "{\"machines\":[{\"name\":\"a b\",\"mac\":\"02:11:22:33:44:55\"}]}"] {
+            std.sys.write_text(t.join("machines.json")?, bad)?
+            assert (try load_machines(t.path())) is .Err(e) && e.message.starts_with(t.join("machines.json")?)
+        }
+    }
+}
+
+test "a name that cannot be saved is not kept" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        b.d.dir = t.join("blocked")?
+        std.sys.write_text(b.d.dir, "")?
+        assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\"}") == 500 && b.d.machines.is_empty()
+    }
+}
+
+test "who may wake is set for each network, kept, and told to the node" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+        assert !view<NetworkView>(mut b, "POST /network/$id", "")?.allow_wake && !b.n.lets_wake(id)
+        assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowWake\":true}")?.allow_wake && b.n.lets_wake(id) && may_wake(load_permits(t.path())?, id)
+        // Another setting leaves it alone.
+        assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowDNS\":true}")?.allow_wake && b.n.lets_wake(id)
+        assert !view<NetworkView>(mut b, "POST /network/$id", "{\"allowWake\":false}")?.allow_wake && !b.n.lets_wake(id)
+        // Joined again, it starts without.
+        assert status(mut b, "POST /network/$id", "{\"allowWake\":true}") == 200 && status(mut b, "DELETE /network/$id", "") == 200
+        assert !view<NetworkView>(mut b, "POST /network/$id", "")?.allow_wake && !b.n.lets_wake(id)
+        // Joining with it works in one step.
+        let other = vein.NetId { controller: identity(9).public.addr(), number: 2 }
+        assert view<NetworkView>(mut b, "POST /network/$other", "{\"allowWake\":true}")?.allow_wake && b.n.lets_wake(other)
+    }
+}
+
+test "a request that nobody can carry out says why" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let who = identity(2).public.addr().text()
+        let mac = "\"mac\":\"02:11:22:33:44:55\""
+        let none = say(mut b, "POST /wake", "{$mac}")
+        assert none.status == 409 && none.body.contains("bridges a LAN") && none.body.contains("via MEMBER")
+        let stranger = say(mut b, "POST /wake", "{$mac,\"via\":\"$who\"}")
+        assert stranger.status == 404 && stranger.body.contains("no other member")
+        for bad in ["{}", "{\"mac\":\"x\"}", "{$mac,\"via\":\"x\"}"] { assert status(mut b, "POST /wake", bad) == 400 }
+        assert status(mut b, "GET /wake", "") == 405 && status(mut b, "POST /wake/0011223344556677", "") == 405
+        for gone in ["0011223344556677", "xyz", "00"] { assert status(mut b, "GET /wake/$gone", "") == 404 }
+        // Only the token of an administrator is for this.
+        for access in [Access.User, .Controller] {
+            for line in ["/wake", "/machine"] { assert serve_request("POST", line, "{$mac}", access, mut b.d, mut b.n, NOW, mut b.out).status == 403 }
+        }
+    }
+}
+
+test "each outcome is a sentence that says what to do" {
+    let w = WayView { address: "abc", name: "nas", network: "n1", network_name: "home", bridge: false, state: "SENT", lans: 1 }
+    assert wake_text(w) == "nas sent the packet on its LAN" && wake_text(WayView { lans: 2, name: "", ..w.clone() }) == "abc sent the packet on 2 LANs"
+    for (state, says) in [("NOT_ALLOWED", "vein set n1 allowWake=1"), ("TOO_OFTEN", "in ten seconds"), ("NO_LAN", "no LAN"), ("TOO_OLD", "update it there"), ("AWAY", "nothing was sent"), ("ASKING", "nothing was sent"),
+        ("BRIDGED", "Nobody says whether it arrived"), ("NO_BROADCAST", "vein net broadcast n1 on"), ("RULE", "a rule of home"), ("LATER", "update Vein here")] {
+        let text = wake_text(WayView { state: state.clone(), ..w.clone() })
+        assert text.contains(says) && text.contains(if state == "NO_BROADCAST" || state == "RULE" { "home" } else { "nas" })
+    }
+    // The name comes from whoever runs the network.
+    assert !wake_text(WayView { name: "a\x1b[2J", ..w.clone() }).contains("\x1b")
+}

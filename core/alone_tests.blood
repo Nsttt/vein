@@ -1,0 +1,103 @@
+/// Members that find each other again when nobody is left to introduce them.
+namespace vein.sim
+
+/// A pair behind gateways of `kinds` that has found its direct path. Then the heart and the controller go away for good.
+fn left_alone(seed: u64, kinds: [Nat]) -> Lab {
+    let l = lab(seed, kinds)
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 50, 1)
+    for h in [HEART, CONTROLLER] { l.w.hosts[h.to_u64()].online = false }
+    l
+}
+
+fn node_at(l: Lab, m: u64) -> u64 { l.members[m].to_u64() }
+
+/// Datagrams that member `m` sends in `span`.
+fn sent_in(mut l: Lab, m: u64, span: u64) -> u64 {
+    let before = l.w.hosts[node_at(l, m)].sent
+    l.w.run(span)
+    l.w.hosts[node_at(l, m)].sent - before
+}
+
+test "after a restart without any heart, a pair finds each other where it last was" {
+    for (kinds, off) in [([Nat.PortRestricted, Nat.PortRestricted], 5u64), ([.AddressRestricted, .FullCone], 5), ([.PortRestricted, .Open], 900), ([.Open, .Symmetric], 900), ([.Symmetric, .Open], 900), ([.Open, .Open], 900)] {
+        for seed in 0..4u64 {
+            let l = left_alone(300 + seed, kinds)
+            assert path_is_direct(l, 0, 1)
+            for m in l.members.clone() { l.w.hosts[m.to_u64()].online = false }
+            l.w.run(off * vein.SECOND)
+            // The second comes some seconds after the first.
+            l.w.reboot(l.members[0])
+            l.w.hosts[node_at(l, 0)].online = true
+            l.w.run((3 + seed * 5) * vein.SECOND)
+            l.w.reboot(l.members[1])
+            l.w.hosts[node_at(l, 1)].online = true
+            // Nobody has anything to say. They find each other all the same, so that who speaks first does not wait.
+            l.w.run(45 * vein.SECOND)
+            assert time_to_talk(mut l, 0, 1, 10 * vein.SECOND) <= vein.SECOND
+        }
+    }
+}
+
+test "without what was saved they do not find each other" {
+    let l = left_alone(310, [.PortRestricted, .PortRestricted])
+    for m in l.members.clone() { l.w.reboot(m) }
+    for m in l.members.clone() { l.w.with_node(m) { mut n, _now, mut _out => vein.forget_places_of_members(mut n) } }
+    l.w.run(45 * vein.SECOND)
+    assert time_to_talk(mut l, 0, 1, 20 * vein.SECOND) > 20 * vein.SECOND
+}
+
+test "an idle pair without a heart keeps its routers open, at the cost of three packets a minute" {
+    let l = left_alone(311, [.PortRestricted, .PortRestricted])
+    l.w.run(300 * vein.SECOND)
+    // Ten minutes, with a new session every three.
+    let count = sent_in(mut l, 0, 600 * vein.SECOND)
+    let tries: u64 = 0
+    // It also asks its heart all the while.
+    for t in 0..600u64 { if t % 5 == 0 { tries += 1 } }
+    assert count < tries + 200
+    assert time_to_talk(mut l, 0, 1, 10 * vein.SECOND) <= vein.SECOND
+}
+
+test "nobody is called while a heart answers" {
+    let l = lab(312, [.PortRestricted, .PortRestricted])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 50, 1)
+    assert l.w.hosts[node_at(l, 0)].node.remembered().len() == 1
+    l.w.run(300 * vein.SECOND)
+    let node = l.w.hosts[node_at(l, 0)].node
+    assert node.alone_since == 0 && node.calls.is_empty()
+    // A PROBE to the heart every 20 seconds, a session with it every two minutes, and a question to the controller each minute.
+    assert sent_in(mut l, 0, 600 * vein.SECOND) < 100
+    l.w.hosts[HEART.to_u64()].online = false
+    l.w.run(60 * vein.SECOND)
+    assert l.w.hosts[node_at(l, 0)].node.alone_since != 0
+    l.w.hosts[HEART.to_u64()].online = true
+    l.w.run(20 * vein.SECOND)
+    assert l.w.hosts[node_at(l, 0)].node.alone_since == 0
+}
+
+test "whoever is put out is not remembered, and what was saved for them does not count" {
+    let l = lab(313, [.PortRestricted, .PortRestricted])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 50, 1)
+    let who = addr_of(l, 1)
+    let saved = l.w.hosts[node_at(l, 0)].node.remembered()
+    assert saved.len() == 1 && saved[0].who == who && Option.Some(saved[0].at) == l.w.hosts[node_at(l, 0)].node.peers[slot_at(l, l.members[0], l.members[1])].last_direct
+    // The heart is a member of nothing and saves nothing.
+    assert l.w.hosts[HEART.to_u64()].node.remembered().is_empty()
+    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].deauthorize(who, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(5 * vein.SECOND)
+    assert l.w.hosts[node_at(l, 0)].node.remembered().is_empty()
+    l.w.hosts[node_at(l, 0)].node.remember(saved)
+    assert l.w.hosts[node_at(l, 0)].node.remembered().is_empty()
+    // The controller is a peer, and no member of its network.
+    let ctl = l.w.hosts[CONTROLLER.to_u64()].node.address()
+    let at = slot_at(l, l.members[0], CONTROLLER)
+    assert l.w.hosts[node_at(l, 0)].node.peers[at].last_direct is .None
+    l.w.hosts[node_at(l, 0)].node.remember([vein.Remembered { who: ctl, at: vein.Endpoint.v4(203, 0, 113, 99, 1), reached: 5 }])
+    assert l.w.hosts[node_at(l, 0)].node.peers[at].last_direct is .None
+}

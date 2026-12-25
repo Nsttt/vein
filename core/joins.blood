@@ -28,15 +28,17 @@ priv const ORIGIN_TRIES: u8 = 5
 priv const DEAF_AFTER: u64 = 180 * SECOND
 /// How often to save when strangers were heard, in seconds that count. See [[Hosted.awake]].
 priv const KEEP_EVERY: u64 = 3600
+/// In how many of our networks one peer can be counted as turned away.
+priv const MOST_TURNED: u64 = 8
 /// The first bytes of an [[Origin]] that is no address: the tag a heart gave us, or the heart itself.
 priv const TAGGED: [u8; 8] = [0xfe, 0xff, 0, 0, 0, 0, 0, 0]
 
 /// Where somebody joined from: an IPv4 address in both, or an IPv6 /64 and its /56. A heart does not tell whose address it is and
 /// says two numbers instead, which are the same for all who are at one place.
-@derive(Copy, Eq)
+@derive(Copy, Eq, Ord)
 pub struct Origin {
-    pub near: [u8; 16]
     pub wide: [u8; 16]
+    pub near: [u8; 16]
 }
 
 priv fn origin_at(e: Endpoint) -> Origin {
@@ -81,6 +83,9 @@ priv fn share_of(h: Hosted, part: u64) -> u64 {
     std.num.max(std.num.min(MAX_MEMBERS, host_bits(h.v4_prefix).to_u64() - 1) / part, LEAST_PART)
 }
 
+/// The same for all from the IPv4 address or IPv6 /56 of `from`, or behind its heart if that says nothing.
+priv fn wide_share(h: Hosted, from: Origin) -> u64 { share_of(h, if from.near[0] == 0xfe && from.near[1] == 0xfe { PART_HEART } else { PART_WIDE }) }
+
 /// Whether strangers from `from` hold all the places they can have.
 priv fn is_crowd(h: Hosted, from: Origin) -> bool {
     let near: u64 = 0
@@ -91,8 +96,31 @@ priv fn is_crowd(h: Hosted, from: Origin) -> bool {
         if o.near == from.near { near += 1 }
         if o.wide == from.wide { wide += 1 }
     }
-    let silent = from.near[0] == 0xfe && from.near[1] == 0xfe
-    wide >= share_of(h, if silent { PART_HEART } else { PART_WIDE }) || (from.near != from.wide && near >= share_of(h, PART_NEAR))
+    wide >= wide_share(h, from) || (from.near != from.wide && near >= share_of(h, PART_NEAR))
+}
+
+/// From how many places strangers hold all that they can have, so that the next one from there has to wait. A /56 that is full counts
+/// once, whatever its /64s hold.
+pub fn Hosted.full_shares(h: Hosted) -> u64 {
+    if !h.open { return 0 }
+    let from: Vec<Origin> = []
+    for a in h.applicants { if a.stranger && a.authorized && a.origin is .Some(o) { from.push(o) } }
+    // One /56 after the other, and in each one /64 after the other.
+    from.sort()
+    let full: u64 = 0
+    let i: u64 = 0
+    while i < from.len() {
+        let end = i
+        let nears: u64 = 0
+        while end < from.len() && from[end].wide == from[i].wide {
+            let start = end
+            while end < from.len() && from[end] == from[start] { end += 1 }
+            if from[start].near != from[start].wide && end - start >= share_of(h, PART_NEAR) { nears += 1 }
+        }
+        full += if end - i >= wide_share(h, from[i]) { 1 } else { nears }
+        i = end
+    }
+    full
 }
 
 /// Whether this network would let `who` in by itself, so that it matters where it comes from.
@@ -212,6 +240,17 @@ priv fn hear_origin(mut n: Node, heart: u32, who: Public, fields: [u8], now: Now
     n.peers[at].origin = .Some(if field_of(fields, FIELD_PLACE) is .Some(tags) { tagged_origin(tags) } else { heart_origin(place) })
     // What it said about itself comes with its next NET_HELLO: a request that says nothing takes nothing back.
     on_net_hello(mut n, i, sought.1, sought.0, 0, [], now, mut out)
+}
+
+/// Counts peer `i`, which found the share of its place in hosted network `h` full. It asks again every few seconds and counts once, for
+/// as long as we know it. Nothing else is kept, and nothing is saved.
+priv fn note_turned_away(mut n: Node, i: u32, h: u64, now: Now) {
+    n.hosted[h].turned_away_at = now.wall / MILLI
+    let number = n.hosted[h].id.number
+    let at = i.to_u64()
+    if n.peers[at].turned_away.contains(number) || n.peers[at].turned_away.len() >= MOST_TURNED { return }
+    n.peers[at].turned_away.push(number)
+    n.hosted[h].turned_away += 1
 }
 
 /// Signs what the strangers of hosted network `h` have changed, unless that was done a moment ago. True if there is a new revision to

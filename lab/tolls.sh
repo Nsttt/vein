@@ -31,4 +31,19 @@ member carol 5; member dave 6
 check "two new machines find each other" wait_for 10 pings_to carol 10.77.0.6 relayed dave
 check "in $(($(date +%s) - START)) s" [ $(($(date +%s) - START)) -le 20 ]
 check "the flood goes on all the while" bash -c "kill -0 ${PIDS[-1]} && ! grep -q error '$STATE/flood' '$STATE/flood2'"
+
+# The owner of the heart has enough of eve and mallory, and does not restart it for that.
+check "the owner blocks the two" eval 'vein_in heart block 198.51.100.11 && vein_in heart block 198.51.100.12/32'
+check "eve has no heart any more" wait_for 60 eval 'vein_in eve status | grep -q "hearts 0 of 1"'
+check "and passes nothing through it" fails in_ns eve ping -c2 -i0.3 -W1 10.77.0.2
+R=$(heart .relayedBytes); sleep 3
+check "its line is free again: $((($(heart .relayedBytes) - R) / 3000)) kB/s" [ $(($(heart .relayedBytes) - R)) -lt 30000 ]
+check "alice and bob notice nothing" lossless in_ns alice ping -c10 -i0.2 -W2 10.77.0.4
+check "it says how much that was, and names nobody" eval 'vein_in heart status | tee /dev/stderr | grep -q "^heart: .* 2 ranges blocked, [1-9][0-9]* packets from there dropped$" && ! vein_in heart status | grep -q 198.51.100.11'
+crash heart; node heart --serve-heart; wait_for 5 vein_in heart status
+check "after a restart they are still blocked" [ "$(vein_in heart blocked | xargs)" = "198.51.100.11 198.51.100.12" ]
+check "alice comes back" wait_for 30 pings_to alice 10.77.0.4 relayed bob
+check "and eve does not" eval 'vein_in eve status | grep -q "hearts 0 of 1"'
+vein_in heart unblock 198.51.100.11 >/dev/null
+check "until she is unblocked" wait_for 30 eval 'vein_in eve status | grep -q "hearts 1 of 1"'
 complete

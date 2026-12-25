@@ -34,4 +34,29 @@ check "both ways" wait_for 10 talks_at frank 5 erin 192.168.13.2
 quick() { in_ns "$1" ping -q -c10 -i0.1 "$2" | tee /dev/stderr | awk -F/ '/^rtt/ { ok = $5 < 15 } END { exit !ok }'; } # NAME ADDRESS
 check "carol's pings take the fast way" quick carol 10.77.0.4
 check "and erin's" quick erin 10.77.0.6
+
+# IPv6 dies between carol and dave without a word. First both ways, then only towards dave.
+six_dies() { for m in "$@"; do in_ns "$m" ip6tables -I INPUT -i eth0 -p udp -j DROP; done; }
+six_lives() { for m in "$@"; do in_ns "$m" ip6tables -D INPUT -i eth0 -p udp -j DROP; done; }
+gap_when() { # COMMAND...
+  background ping carol ping -D -i0.1 10.77.0.4; local p=$LAST_PID start
+  sleep 1; start=$(seconds); "$@"; sleep 4
+  kill -INT $p; wait $p
+  GAP=$(longest_gap "$STATE/ping" "$start")
+}
+short() { awk -v g="$GAP" 'BEGIN { exit !(g > 0 && g < 1) }'; }
+second() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg p "$3" 'any(.[]; .address == $a and any(.paths[]; .preferred == false and (.address | contains($p))))'; }
+check "carol has IPv4 as a second path" wait_for 20 second carol dave 192.168.12.3
+gap_when six_dies carol dave
+check "IPv6 dies, and pings go over IPv4 after $GAP s" short
+check "carol and dave are direct there" eval 'at carol dave 192.168.12.3 && at dave carol 192.168.12.2'
+six_lives carol dave
+check "IPv6 is back, and is the second path now" wait_for 25 second carol dave '[fd00:12::3]'
+in_ns carol ping -c20 -i0.1 10.77.0.4 >/dev/null
+crash carol; node carol --heart "$HEART"
+check "carol starts again, and takes IPv6" wait_for 20 talks_at carol 4 dave '[fd00:12::3]'
+check "with IPv4 as a second path" wait_for 20 second carol dave 192.168.12.3
+check "and dave has one too" wait_for 20 second dave carol 192.168.12.2
+gap_when six_dies dave
+check "IPv6 dies in one direction, and pings go over IPv4 after $GAP s" short
 complete

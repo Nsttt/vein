@@ -81,7 +81,8 @@ def run_tests(tree, group):
     except json.JSONDecodeError:
         return None, "no report: " + (err or out)[-300:]
     if report["refused"] or report["refusals"] or report["skipped"]:
-        return None, "tests refused or skipped"
+        why = json.dumps(report["refusals"] or [c for c in report["choices"] if c["observation"]["stop"] != "Complete"])
+        return None, "tests refused or skipped: " + why[:600]
     failed = [c["name"] for c in report["choices"] if c["observation"]["stop"] != "Complete"]
     if len(failed) != report["failed"] or report["executed"] != report["picked"]:
         return None, "the report does not add up"
@@ -154,6 +155,8 @@ def worker(tree, first, jobs, results, lock, state):
     """Tries mutants until none is left. The copies are the same, so only the first worker runs the unchanged code."""
     try:
         if first:
+            # The groups start at the same moment, and in a new copy one could look for its lock before the other has made this.
+            (tree / ".blood" / "store-main").mkdir(parents=True, exist_ok=True)
             state["baseline"] = run_baseline(tree, state["groups"])
             state["ready"].set()
         state["ready"].wait()

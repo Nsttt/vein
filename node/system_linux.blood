@@ -24,6 +24,12 @@ priv struct LinuxRoute {
     ours: bool
 }
 
+/// 255.255.255.255 and all multicast. A program that names no interface would send both along the default route.
+priv const LINUX_GAMES: [vein.Cidr; 2] = [
+    vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255], prefix: 128 },
+    vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 224, 0, 0, 0], prefix: 100 },
+]
+
 priv const LINUX_V4_MAPPED: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255]
 
 priv fn linux_is_v4(ip: [u8; 16]) -> bool {
@@ -137,6 +143,9 @@ priv fn linux_tunnel_routes(c: LinkConfig, dev: str, metric: u64) -> Vec<LinuxRo
             let s = LinuxRoute { to: half, via: via.clone(), dev: dev.clone(), src: "", onlink: false, metric, ours: true }
             if !list.contains(s) { list.push(move s) }
         }
+    }
+    if c.games {
+        for to in LINUX_GAMES { list.push(LinuxRoute { to, via: "", dev: dev.clone(), src: "", onlink: false, metric, ours: true }) }
     }
     list
 }
