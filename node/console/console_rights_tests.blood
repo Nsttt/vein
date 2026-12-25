@@ -43,4 +43,6 @@ test "of a list only their networks are left, and of the status nothing that nam
     assert left == "{\"address\":\"a\",\"publicIdentity\":\"k\",\"version\":\"1\",\"online\":true,\"isHeart\":true,\"hearts\":2,\"heartsOnline\":1,\"ownHeartsOnly\":false,\"aorta\":\"\",\"port\":9,\"clock\":10,\"apiVersion\":1,\"tcpFallbackActive\":false,\"access\":\"controller\",\"problems\":[]}"
     for bad in ["", "{", "null", "7", "[", "\"$MINE\""] { assert narrowed(bad, .Own, own) is .None && narrowed(bad, .Status, own) is .None }
     assert narrowed("{}", .Own, own) is .None && narrowed("[]", .Status, own) is .None
+    // A status without any field that they may see is still one.
+    assert narrowed("{\"x\":1}", .Status, own) == .Some("{\"access\":\"controller\",\"problems\":[]}")
 }
