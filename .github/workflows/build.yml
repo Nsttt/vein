@@ -71,10 +71,22 @@ jobs:
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: BLOOD_LINUX=$RUNNER_TEMP/blood packaging/linux/build.sh
       - run: tools/ci/built.sh out/linux/*
-      # Somebody else has to get the same bytes. One processor is enough to see that.
-      - run: FIRST=out/linux BLOOD_LINUX=$RUNNER_TEMP/blood PATH=$RUNNER_TEMP/blood:$PATH tools/repeat.sh linux amd64
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", path: out/linux, enableCrossOsArchive: true }
+
+  linux-again:
+    name: Linux packages again
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "linux-${{ github.run_id }}-", path: out/linux, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+      # Somebody else has to get the same bytes. One processor is enough to see that, and what uses the packages need not wait for it.
+      - run: FIRST=out/linux BLOOD_LINUX=$RUNNER_TEMP/blood PATH=$RUNNER_TEMP/blood:$PATH tools/repeat.sh linux amd64
 
   linux-tests:
     name: ${{ matrix.name }}
