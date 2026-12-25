@@ -38,10 +38,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One after the other, not lab/all.sh: they measure time, and these machines are small. Both take about as long.
+        # One after the other, not lab/all.sh: they measure time, and these machines are small. All parts take about as long. The first has
+        # the labs that want programs of their own, so that no other part builds those.
         include:
-          - { part: 1, labs: basic symmetric lan rules revoke bridge loss failover secrecy hostile homes discover wake own quiet alone tickets quantum ends }
-          - { part: 2, labs: recovery cli exit tcp map conf tolls range dual lan6 both subnet crowd names uplinks fresh moved long groups mlkem twins handover }
+          - { part: 1, labs: crowd mlkem quantum hostile homes fresh }
+          - { part: 2, labs: cli discover conf basic moved }
+          - { part: 3, labs: uplinks tolls lan long }
+          - { part: 4, labs: tcp twins dual quiet failover }
+          - { part: 5, labs: exit loss lan6 wake recovery }
+          - { part: 6, labs: own range both bridge handover }
+          - { part: 7, labs: map revoke tickets groups subnet ends }
+          - { part: 8, labs: rules alone symmetric secrecy names }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
