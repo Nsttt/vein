@@ -148,6 +148,9 @@ It knows nothing but its invite. For a network that was never handed over the ID
 invite also has the key of the present controller, and is marked `vein2`, so that an older Vein says that it has to be updated. An old invite then leads to the old
 controller, which leads on to the new one if it is on and honest. Give out no old invites after a theft.
 
+An invite that lets in by itself has the key too, and is marked `vein2-secret`. The machine shows its ticket to that controller and to nobody else. The ones that the old
+controller made are good for nothing after a handover, since the new one never had them.
+
 An invite never changes the controller of a network that a machine is on already. Otherwise a false invite could take over what works.
 
 ### Networks from before this
