@@ -115,8 +115,8 @@ priv fn may_share(n: Node, i: u32, o: Graft) -> bool { o.kind is .Aorta && n.pee
 
 priv fn call(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let p = n.peers[i.to_u64()]
-    // A pair that talks looks after its path by itself.
-    if !is_called(n, p) || is_busy(n, i, now.mono) { return }
+    // A pair that talks looks after its path by itself. One that could not reach the other a moment ago has given up.
+    if !is_called(n, p) || (is_busy(n, i, now.mono) && (usable(n, p.current, now.mono) || !p.waiting.is_empty())) { return }
     let .Some(e) = p.last_direct else { return }
     if usable(n, p.current, now.mono) && p.last_rx + CALL_ANEW > now.mono { let _ = send_on(mut n, i, Route.Direct(e), "", now.mono, mut out) } else { start_handshake(mut n, i, now, mut out) }
 }

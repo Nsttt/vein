@@ -355,7 +355,7 @@ A node remembers where it last reached each member of its networks directly, and
 `places.json`, so it works after a restart too.
 
 - When no heart has answered for 3 s, the node **calls** the 64 members that it reached last, one every 250 ms, and all of them again every 20 s. A call is a handshake, or an empty
-  packet if there is a session in which something has come within 60 s. It does this whether anybody wants to talk or not, since two behind routers find each other
+  packet if there is a session in which something has come within 60 s. A pair that talks is left out. It does this whether anybody wants to talk or not, since two behind routers find each other
   only if both send at about the same time, and a router closes such an opening after half a minute.
 - The place that a new session came from is asked with a PROBE. So one side may have a new address, or a new port, as long as the other is where it was.
 - This finds nobody who has moved while the other one moved too, nobody behind two routers that both pick a new port, and no two that are both behind a Linux gateway without a firewall,
@@ -497,7 +497,8 @@ Limits on what others can make a node do:
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
-- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last.
+- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last. If that one went straight to the peer's old
+  place as well, its answer still counts until the next handshake: the heart may be nearer than the peer.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
 - Multicast groups: 64 for each member of a network, and only what members say of themselves.
