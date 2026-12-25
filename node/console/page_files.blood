@@ -733,9 +733,10 @@ function say(text) {
 // ---- Parts ----
 
 const typed = (id, saved = "") => drafts.has(id) ? drafts.get(id) : saved;
-const keep = (id, saved) => e => {
+const keep = (id, saved, form = "") => e => {
   if (!drafts.has(id) || !began.has(id)) began.set(id, saved);
-  if (e.target.value === saved) drafts.delete(id); else drafts.set(id, e.target.value);
+  // While something is saved, `saved` may be what was there before, and then this is news. The next `field` after that sorts it out.
+  if (e.target.value === saved && !busy.has(form)) drafts.delete(id); else drafts.set(id, e.target.value);
   draw();
 };
 
@@ -784,7 +785,8 @@ function field(form, id, label, o = {}) {
   const saved = o.saved || "", e = errors.get(form);
   const about = [o.hint && `${id}-hint`, e && `${form}-error`].filter(Boolean).join(" ");
   labels.set(id, label);
-  const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved) };
+  if (!busy.has(form) && drafts.get(id) === saved) drafts.delete(id);
+  const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved, form) };
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
     o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0), 2), 8)) }) : h("input", {
@@ -1162,7 +1164,7 @@ function inPlace(id, what, saved, shown, o, now, save) {
     h("label", { for: id, class: "unseen" }, labels.get(id)),
     h("input", {
       id, type: "text", class: o.mono ? "place mono" : "place", value: typed(id, saved), autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-busy": busy.has(id) ? "true" : undefined,
-      "aria-describedby": e && `${id}-error`, "aria-invalid": e ? "true" : undefined, oninput: keep(id, saved),
+      "aria-describedby": e && `${id}-error`, "aria-invalid": e ? "true" : undefined, oninput: keep(id, saved, id),
       onkeydown: k => { if (k.key === "Enter" && !k.isComposing) { k.preventDefault(); send(true); } else if (k.key === "Escape") { k.preventDefault(); end(true); } },
       // Another window or our own drawing can take the focus too.
       onblur: k => { if (!drawing && document.hasFocus() && cells.has(id) && !document.getElementById(`${id}-place`)?.contains(k.relatedTarget)) send(false); },
@@ -1854,14 +1856,14 @@ function rulesPart(n, list) {
     area.setSelectionRange(from, from + (lines[e.line - 1] || "").length);
   });
   return h("section", { key: "rules", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Rules"), h("p", { class: "soft" }, "What may pass between members, one rule on each line. The first one that fits decides. ", closed ? ["What fits none before the line with only ", h("code", {}, "drop"), " does not pass."] : "What fits none passes.")),
-    n.groups && startPart(`start-${n.id}`, "Without a rule", closed, on => { errors.delete(id); keep(box, saved)({ target: { value: started(text, on) } }); }),
+    n.groups && startPart(`start-${n.id}`, "Without a rule", closed, on => { errors.delete(id); keep(box, saved, id)({ target: { value: started(text, on) } }); }),
     form(id, save,
       h("label", { for: box, class: "unseen" }, "Rules, one on each line"),
       h("div", { class: "rules" },
         h("div", { class: "gutter", "aria-hidden": "true" }, Array.from({ length: Math.max(count, 5) }, (_, i) => h("span", { class: i + 1 === line ? "wrong" : undefined }, String(i + 1)))),
         h("div", { class: "paper" }, line > 0 && h("div", { key: "stripe", class: "stripe", "data-line": String(line) }),
           h("textarea", { key: "text", id: box, rows: String(Math.max(count, 5)), wrap: "off", spellcheck: "false", autocapitalize: "off", autocomplete: "off", value: text, placeholder: "drop tcp dport 23",
-            "aria-invalid": bad ? "true" : undefined, "aria-describedby": bad ? `${id}-error` : undefined, oninput: e => { errors.delete(id); keep(box, saved)(e); } }))),
+            "aria-invalid": bad ? "true" : undefined, "aria-describedby": bad ? `${id}-error` : undefined, oninput: e => { errors.delete(id); keep(box, saved, id)(e); } }))),
       meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save rules", "Saving…", drafts.has(box)), drafts.has(box) && button("Undo changes", () => { drafts.delete(box); errors.delete(id); focusNext = box; draw(); }), h("span", { class: "hint" }, "Comments are not kept."))),
     h("details", { open: open.has("grammar"), ontoggle: e => { if (e.target.open) open.add("grammar"); else open.delete("grammar"); } }, h("summary", {}, "How to write rules"),
