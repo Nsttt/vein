@@ -40,7 +40,7 @@ unit() { # FILE CONSTANT NAME LINE
   grep -qxF "$4" "$work/$3" && ! grep -q '@' <(grep -v SystemCallFilter "$work/$3") ||
     { echo "$1 no longer has the unit where this script looks" >&2; exit 1; }
 }
-unit node/service_linux.blood LINUX_UNIT vein.service 'ExecStart="/usr/bin/vein" --dir "/var/lib/vein" up'
+unit node/system/service_linux.blood LINUX_UNIT vein.service 'ExecStart="/usr/bin/vein" --dir "/var/lib/vein" up'
 
 for arch in "$@"; do
   case $arch in arm64) target=aarch64-unknown-linux-gnu ;; amd64) target=x86_64-unknown-linux-gnu ;; esac
@@ -53,7 +53,7 @@ for arch in "$@"; do
   mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/systemd/system" "$root/usr/share/doc/vein"
   install -m 755 "$work/vein-$arch" "$root/usr/bin/vein"
   install -m 644 "$work/vein.service" "$root/usr/lib/systemd/system/"
-  install -m 644 README.md THIRD-PARTY.md docs/SPEC.md docs/APP.md docs/CONSOLE.md docs/API.md "$root/usr/share/doc/vein/"
+  packaging/linux/docs.sh "$root/usr/share/doc/vein"
   # Where Debian looks for the license.
   install -m 644 LICENSE "$root/usr/share/doc/vein/copyright"
   install -m 755 packaging/linux/deb/{postinst,prerm,postrm} "$root/DEBIAN/"
@@ -80,7 +80,8 @@ END
   mkdir -p "$work/$name"
   install -m 755 "$work/vein-$arch" "$work/$name/vein"
   install -m 755 packaging/linux/install.sh "$work/$name/"
-  install -m 644 README.md LICENSE THIRD-PARTY.md docs/APP.md docs/CONSOLE.md docs/API.md "$work/$name/"
+  install -m 644 LICENSE "$work/$name/"
+  packaging/linux/docs.sh "$work/$name"
   cp -R app/linux "$work/$name/app"
   # Not the tests, nor what the tar of a Mac puts beside a file.
   rm -f "$work/$name"/app/test*

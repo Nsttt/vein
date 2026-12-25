@@ -1,6 +1,6 @@
 # Vein: protocol and module contract
 
-Vein is a virtual Ethernet switch that spans the internet, in the spirit of ZeroTier. Machines join a
+Vein is a virtual Ethernet switch that spans the internet. Machines join a
 network by id and behave as if they were plugged into the same switch. Every frame is end-to-end encrypted.
 
 - **VL1** (peer to peer): identities, sessions, relaying through hearts, NAT hole punching.
@@ -29,7 +29,7 @@ simulator, in a browser and in the daemon (`node/`, package `veind`).
 The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, the
 construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
 preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake, and
-`lab/wireguard.sh` does that with a plain WireGuard peer built on these two modules (`checks/wireguard`).
+`lab/cases/wireguard.sh` does that with a plain WireGuard peer built on these two modules (`lab/checks/wireguard`).
 
 Timers start from the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, keepalive after
 10 s of one-way frames, new handshake after 15 s without an answer to a frame. These differ:
@@ -113,7 +113,7 @@ answers the HELLO of the other with its own, so both know, and takes nothing els
 the two is too old.
 
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
-test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/vectors_tests.blood` the exact bytes of
+test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/sim/vectors_tests.blood` the exact bytes of
 today's, so that nobody changes them by accident.
 
 NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
@@ -212,7 +212,7 @@ endpoints that a peer only named.
 
 ### Without any heart
 
-A node remembers where it last reached each member of its networks directly, and tries that when no heart answers (`core/alone.blood`). The daemon saves these places in
+A node remembers where it last reached each member of its networks directly, and tries that when no heart answers (`core/paths/alone.blood`). The daemon saves these places in
 `places.json`, so it works after a restart too.
 
 - When no heart has answered for 3 s, the node **calls** the 64 members that it reached last, one every 250 ms, and all of them again every 20 s. A call is a handshake, or an empty
@@ -231,7 +231,7 @@ A node remembers where it last reached each member of its networks directly, and
 
 While frames flow, a node keeps a **second path** to a peer: another endpoint that has answered a PROBE and has another IP address than
 the one in use, such as IPv6 beside IPv4. It looks for one when it finds the first, and asks it every 15 s. The peer sees nothing
-but PROBEs, so this works with every version, and each side decides for itself (`core/paths.blood`).
+but PROBEs, so this works with every version, and each side decides for itself (`core/paths/paths.blood`).
 
 1. **Doubt.** Frames went out on the path in use and nothing has come from there for 250 ms and a round trip. Or a PROBE there had no answer
    for as long. From then on the node asks this path and the second one every 200 ms, and every heart once.
@@ -282,7 +282,7 @@ card" is a path like any other, and all of [When a path dies](#when-a-path-dies)
   and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
 - **A VPN that takes all traffic** may not be gone around, or hearts and members would see an address that it hides. It may use a default route, two routes
   for a half each, or rules with a table of its own, so the node does not guess from routes. It asks the system over which interface it would reach
-  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/exits.blood`). Every answer has to be the card of the cheapest default route of that kind, and that no
+  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/net/exits.blood`). Every answer has to be the card of the cheapest default route of that kind, and that no
   tunnel. Otherwise, or when the system does not say, the node closes all lanes: a VPN for IPv4 alone also counts for IPv6, and the other way round. It asks once a
   second, and again right before anything leaves on a lane. If the answer has changed, nothing leaves. What remains is the moment between that answer and
   the call that sends, some microseconds.
@@ -304,7 +304,7 @@ goes where the system sends it.
 
 ### Why a path is relayed
 
-`vein path` says why a pair has no direct path (`core/outside.blood`), and says so when nobody can know. Two routers that give every
+`vein path` says why a pair has no direct path (`core/paths/outside.blood`), and says so when nobody can know. Two routers that give every
 connection another port cannot be punched. Whether one does that shows only when hearts at two places see the same node:
 
 - **Changes:** two hearts see it at the same IPv4 address and at different ports, and both did so at the same time. That is why a node keeps
@@ -339,7 +339,7 @@ Limits on what others can make a node do:
 - It keeps 4096 peers, or up to 65,536 if its owner says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
   that a full heart does not look at everybody for each stranger. Whoever speaks after that look stays.
-- Nothing counts from an address that the owner has blocked (`core/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
+- Nothing counts from an address that the owner has blocked (`core/hearts/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
@@ -358,7 +358,7 @@ Limits on what others can make a node do:
 
 ### Hearts over TCP
 
-Where UDP is blocked, a node talks to its hearts over TCP (`core/streams.blood` decides when, `node/tcp.blood` has the
+Where UDP is blocked, a node talks to its hearts over TCP (`core/paths/streams.blood` decides when, `node/net/tcp.blood` has the
 sockets). A heart listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
 and 443 for each endpoint of a heart, because a vessel has no place for TCP ports. In the stream each packet is
 
@@ -474,7 +474,7 @@ But with a new version it can:
 
 A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node.
 
-**When the key has changed more than once** (`core/versions.blood`). A node takes a version only by the key that its own names, so one that has missed two changes of the key needs the version
+**When the key has changed more than once** (`core/hearts/versions.blood`). A node takes a version only by the key that its own names, so one that has missed two changes of the key needs the version
 between them. Each node keeps, beside the version in force, the last one that each key before has signed, as far as they lead to it step by step: at most 16, the oldest goes first. It
 answers VESSELS with every version it has that is newer than the one named, the oldest first, each in a VESSEL of its own and out of the allowance for long answers. For timestamp 0 it
 sends the one in force alone. A node that has taken a version asks the same heart again at once, since there may be more and packets get lost. Nothing on the wire is new, so an older
@@ -531,7 +531,7 @@ to write each piece. A value of another length or form than here is refused. A n
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
 Section 5 has the rule. To add a field: take the next free number of that table, with the bit if a node that skips the field would be less
-safe than its owner thinks, and write it down here. One with the bit also goes into `core/known.blood`. No number is used both with and without the bit.
+safe than its owner thinks, and write it down here. One with the bit also goes into `core/network/known.blood`. No number is used both with and without the bit.
 
 **What a node does not know and must:**
 
@@ -544,7 +544,7 @@ safe than its owner thinks, and write it down here. One with the bit also goes i
 ### What a member knows
 
 A field that must be known costs a member the network if its Vein is older than the field. So a member says in each NET_HELLO that has
-fields which of them it knows, and the operator hears who would be left behind before anything is signed (`core/known.blood`):
+fields which of them it knows, and the operator hears who would be left behind before anything is signed (`core/network/known.blood`):
 
     knows = kinds of the charter | kinds of a certificate | kinds of a rule | actions of a rule
     kinds = count u8 | kind u16be [count], rising
@@ -561,7 +561,7 @@ fields which of them it knows, and the operator hears who would be left behind b
 **Before a change is signed for members**, `Hosted.left_behind` compares the signed config with the one before. It finds each member that
 would lose the network, because something is new in the charter, a rule or its own certificate, and each that would lose other members, because
 of something new in theirs. The API refuses such a change with their names, unless it is told to leave them behind. That looks at the bytes that were signed, so a new kind needs nothing but its
-number in `core/known.blood` and its word in `node/known.blood`. Nobody is kept out for being too old: whoever comes later shows as too old in the list.
+number in `core/network/known.blood` and its word in `node/networks/known.blood`. Nobody is kept out for being too old: whoever comes later shows as too old in the list.
 
 A member that lies about this harms itself, or has the operator asked once more. One that has not been heard of since the
 controller was updated counts as older than it may be.
@@ -630,7 +630,7 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
-A network can move to another IPv4 subnet (`core/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
+A network can move to another IPv4 subnet (`core/network/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
 those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
 subnet stays, and otherwise its host part does. A range in a rule follows if it is the whole old subnet or the address of
 somebody on the list. Whatever else would change its meaning is a reason to refuse: a part of the old subnet, a wider range that
@@ -692,7 +692,7 @@ It is only for people. A member can lie about it, and then the operator reads so
 
 ### How members reach each other
 
-A network may ask its members whom they talk to and how that works (`core/links.blood`). **It shows who talks to whom.** So it is off unless
+A network may ask its members whom they talk to and how that works (`core/network/links.blood`). **It shows who talks to whom.** So it is off unless
 the operator turns it on, the setting is in the charter where every member can see it, and each machine can refuse.
 
 - **The setting** is field 11 of the charter, without the bit for what must be known: an older node that skips it says nothing, and that is
@@ -760,7 +760,7 @@ It is for people, like FORWARDING. A member can lie about its own side, and noth
 ### Strangers in an open network
 
 A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address or the right
-to bridge, or puts it out. `core/joins.blood` has all that is special about them. In a private network nothing of this happens.
+to bridge, or puts it out. `core/network/joins.blood` has all that is special about them. In a private network nothing of this happens.
 
 **Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
 with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, the head. It is not saved
@@ -786,7 +786,7 @@ works out from the list how many places have their share full: a /56 that is ful
 saved, and none of it is a change of the network.
 
 **A rush.** The shares stop one address, and not somebody who has five. Nothing on the wire tells those from honest newcomers, except that
-they are many at once. So an open network can ask for approval by itself when it fills up quickly (`core/rush.blood`). The operator turns that on
+they are many at once. So an open network can ask for approval by itself when it fills up quickly (`core/network/rush.blood`). The operator turns that on
 for each network (`approval_in_rush`), and it is off otherwise, because honest newcomers have to wait then too. It belongs to the
 controller. Members do not see it, and it is not in the config.
 
@@ -850,7 +850,7 @@ DNS that also means:
 
 A controller can send new routes at any moment, so a member judges every revision again, and takes nothing the user has
 not allowed. The system always uses the narrowest route that fits, so a small route does more harm than a big one.
-What a hostile controller would try, and what stops it (`core/routes.blood`):
+What a hostile controller would try, and what stops it (`core/network/routes.blood`):
 
 | attack | answer |
 |---|---|
@@ -868,7 +868,7 @@ What a hostile controller would try, and what stops it (`core/routes.blood`):
 | Send a member's traffic to another member | such a config is refused |
 | Put commands into the domain name | such a config is refused |
 
-The daemon (`node/lan.blood`) reads the machine's own network from the system's tables every 30 seconds, for IPv4 and
+The daemon (`node/net/lan.blood`) reads the machine's own network from the system's tables every 30 seconds, for IPv4 and
 IPv6, and leaves its own interfaces out:
 
 - Subnets: each range the system reaches without a gateway and in which the machine has an address. If the system tells
@@ -917,10 +917,10 @@ A refused route is left out and the others stay. What is left, and what the user
 
 ### Multicast
 
-A frame for a multicast group goes to the members that listen to it, to every bridge, and to members that never said (`core/groups.blood`).
+A frame for a multicast group goes to the members that listen to it, to every bridge, and to members that never said (`core/switch/groups.blood`).
 
 **What a machine listens to** is not guessed from IGMP and MLD. Each system keeps the list for its interface, also of groups that are not
-IP, and the daemon reads it once a second (`node/listening.blood`):
+IP, and the daemon reads it once a second (`node/net/listening.blood`):
 
 | system | from | wants everything when |
 |---|---|---|
@@ -953,7 +953,7 @@ A group that is not IP has no such report, and whoever joins one hears it up to 
 A switch has to send 224.0.0.0/24 to everybody (RFC 4541), because not every machine reports those groups. Here the list comes from the system
 and has them, so mDNS goes to listeners only as well. Behind a bridge nobody has a list, so a bridge gets everything.
 
-A stream of one frame a second for five minutes to five listeners, in the simulator (`core/groups_tests.blood`):
+A stream of one frame a second for five minutes to five listeners, in the simulator (`core/switch/groups_tests.blood`):
 
 | members | | copies of frames | all packets of the sender | frames for who does not listen |
 |---|---|---|---|---|
@@ -977,7 +977,7 @@ of a card goes on using that card, as the node itself does when it looks for the
 ### Waking a machine that sleeps
 
 A network card wakes its machine when it sees a magic packet: six bytes of 0xff and then its MAC sixteen times, in any frame. Only
-somebody who is awake on that LAN can put it there (`core/wake.blood`). There are two ways:
+somebody who is awake on that LAN can put it there (`core/switch/wake.blood`). There are two ways:
 
 - **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most, and
   only to a peer whose HELLO has the field WAKE. The one that is asked does it if its owner has allowed it for that network
@@ -993,7 +993,7 @@ somebody who is awake on that LAN can put it there (`core/wake.blood`). There ar
 
 The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that
 anybody can find hashes to it. Then the node of each member answers its own machine, inside the interface, and nothing goes on the wire
-(`core/names.blood`). It is a `Dns` like any other in the config: the controller puts the address in when the operator names a domain and no
+(`core/switch/names.blood`). It is a `Dns` like any other in the config: the controller puts the address in when the operator names a domain and no
 server, and a new network gets the domain `NAME.internal`. An older node tells its system to ask there, and nobody answers.
 
 - A neighbour solicitation for the address is answered with the MAC that `NetId.mac` gives for it. Every other packet to it is a question
@@ -1039,7 +1039,7 @@ The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IP
 ### Long frames
 
 A machine behind a bridge sends packets of up to 1500 bytes, as on any LAN. So every network carries those, whatever its MTU, and more if
-its MTU is higher. A packet longer than the MTU goes in two pieces (`core/parts.blood`), each in a FRAME_PART:
+its MTU is higher. A packet longer than the MTU goes in two pieces (`core/switch/parts.blood`), each in a FRAME_PART:
 
 - Piece 0 has the first half of the frame, rounded up, and piece 1 the rest. With an Ethernet header and two VLAN tags a frame has at most
   1522 bytes, so a piece has at most 761 and is shorter than the longest frame that goes whole.
@@ -1058,7 +1058,7 @@ The interface of a member that bridges has an MTU of at least 1500, or the syste
 the network, so frames between them stay whole. The sender counts what is longer than all of this, and `problems` names it for ten minutes.
 
 If one of two pieces is lost, so is the frame: with 1% loss almost 2% of them. The other way is to have the bridge lower the segment size
-that TCP announces, so that one packet is enough, and to answer other long packets with "too big". `lab/speed.sh` compares the two, here in
+that TCP announces, so that one packet is enough, and to answer other long packets with "too big". `lab/speed/speed.sh` compares the two, here in
 a virtual machine with four processors, as medians of four runs of 3 seconds:
 
 | TCP between machines with an MTU of 1500 | in two pieces | shorter segments |
@@ -1081,7 +1081,7 @@ the revision before fetches the head and at most 255 bytes of pieces, for as lon
 Every signature here is public and must keep its name, order and types. Add private helpers freely. One file per
 module, with tests beside it in `*_tests.blood`.
 
-### core/drbg.blood, `namespace vein`
+### core/session/drbg.blood, `namespace vein`
 
     pub struct Drbg                                     // ChaCha20 keystream generator that rekeys itself
     pub fn Drbg.new(mut seed: [u8; 32]) -> Drbg         // wipes seed
@@ -1089,7 +1089,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Drbg.u32(mut d: Drbg) -> u32
     pub fn Drbg.u64(mut d: Drbg) -> u64
 
-### core/noise.blood, `namespace vein.noise`
+### core/session/noise.blood, `namespace vein.noise`
 
     pub const INITIATION_LEN: u64 = 148; RESPONSE_LEN = 92; COOKIE_LEN = 64
     @derive(Copy, Eq, Show) pub enum Error { Length, Type, Mac, Decrypt, LowOrder }
@@ -1123,7 +1123,7 @@ module, with tests beside it in `*_tests.blood`.
     pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64)
     pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error }
 
-### core/mlkem.blood, `namespace vein.mlkem`
+### core/session/mlkem.blood, `namespace vein.mlkem`
 
 ML-KEM-768 of FIPS 203, with the names that Blood's own is going to have. It is ours, and nobody outside has reviewed it.
 
@@ -1134,15 +1134,15 @@ ML-KEM-768 of FIPS 203, with the names that Blood's own is going to have. It is 
     // Never says that a ciphertext was not made for this key. The secret is then one that nobody else has.
     pub fn mlkem768_decaps_into(dk: Mlkem768DecapsKey, ct: [u8], mut ss_out: [u8]) fails { Mlkem768Error }
 
-No branch, no address and no division depends on a secret. `lab/mlkem.sh` checks that on the compiled program: valgrind takes the secrets for
+No branch, no address and no division depends on a secret. `lab/cases/mlkem.sh` checks that on the compiled program: valgrind takes the secrets for
 memory that was never written, and reports each branch and each address that depends on one. Reading the machine code finds no division. This
 holds for the processor and the compiler it ran with, so the lab runs again with each change, on x86-64 in CI and on arm64 on a Mac. It says
 nothing about what a processor gives away in other ways, such as its power use.
 
 On an Apple M1 Max a key pair takes 18 microseconds, and so does opening a ciphertext. Checking a public key and making a secret for it takes 21.
-An X25519 takes 9 there, and a handshake has five of them on each side (`blood bench core/mlkem_bench.blood`).
+An X25519 takes 9 there, and a handshake has five of them on each side (`blood bench core/session/mlkem_bench.blood`).
 
-### core/session.blood, `namespace vein.session`
+### core/session/session.blood, `namespace vein.session`
 
     pub const OVERHEAD: u64 = 32                        // 16-byte header, 16-byte tag
     @derive(Copy, Eq, Show) pub enum Error { Length, Type, Decrypt, Replay, Expired }
@@ -1162,7 +1162,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Session.wipe(mut s: Session)
     pub fn receiver_index(packet: [u8]) -> Option<u32>          // of a type 2, 3 or 4 message
 
-### core/identity.blood and core/wire.blood, `namespace vein`
+### core/session/identity.blood and core/wire.blood, `namespace vein`
 
     pub struct Identity { pub noise: vein.noise.Keypair, priv seed: [u8; 32], pub public: Public }  // not Copy
     pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity    // wipes the argument
@@ -1206,7 +1206,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
-### core/netconf.blood, `namespace vein`
+### core/network/netconf.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Cidr { pub ip: [u8; 16], pub prefix: u8 }     // IPv4-mapped, prefix 0..=128
     @derive(Copy, Eq) pub struct Rule { pub accept: bool, pub syn: bool, pub ethertype: Option<u16>,
@@ -1233,7 +1233,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     // In config2.blood: what an older Vein saved.
     pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
 
-### core/known.blood, `namespace vein`
+### core/network/known.blood, `namespace vein`
 
     pub enum Part { Charter, Certificate, Rule, Action }
     @derive(Copy, Eq) pub struct Kind { pub part: Part, pub number: u16 }
@@ -1244,13 +1244,13 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks>                          // everybody on the list, for the network as it is
     pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks>        // members, and only what is new since `before`
 
-### core/versions.blood, `namespace vein`
+### core/hearts/versions.blood, `namespace vein`
 
     pub const MAX_OLDER: u64 = 16
     pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>>        // to save
     pub fn Node.add_older(mut n: Node, kind: VesselType, id: Addr, move list: Vec<Vec<u8>>)   // after a restart, once the vessel is there
 
-### core/routes.blood, `namespace vein`
+### core/network/routes.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
         pub dns: bool = false }
@@ -1261,20 +1261,20 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
-### core/outside.blood, `namespace vein`
+### core/paths/outside.blood, `namespace vein`
 
     pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
     pub enum Obstacle { Nothing, ... }                           // why there is no direct path
     pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
 
-### core/reports.blood, `namespace vein`
+### core/network/reports.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Forwarding { pub v4: Option<bool> = .None, pub v6: Option<bool> = .None }
     pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
     pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
     pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
 
-### core/links.blood, `namespace vein`
+### core/network/links.blood, `namespace vein`
 
     pub const MAX_LINKS: u64 = 64
     @derive(Copy, Eq) pub struct Link { pub peer: Addr, pub why: Obstacle, pub tenths: u16, pub asked: u8, pub lost: u8 }
@@ -1288,19 +1288,19 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn put_links_report(mut out, net: NetId, total: u64, links: [Link]) // only after a HELLO with FIELD_REPORTS
     pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)>               // of a NetReport
 
-### core/paths.blood and core/lanes.blood, `namespace vein`
+### core/paths/paths.blood and core/paths/lanes.blood, `namespace vein`
 
     // In types.blood: Endpoint has `pub lane: u8 = 0` beside `ip` and `port`. It is never on the wire.
     @derive(Copy, Eq) pub struct Lane { pub number: u8, pub card: u32, pub reserve: bool = false }
     pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox)   // the caller's sockets beside the main one
     // A datagram in the [[Outbox]] leaves from the socket that `to.lane` names, and `from.lane` says where one came in.
 
-### core/groups.blood, `namespace vein`
+### core/switch/groups.blood, `namespace vein`
 
     // In engine.blood. What the system listens to on the interface, about once a second. `.None` is everything.
     pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now, mut out: Outbox)
 
-### core/streams.blood, `namespace vein`
+### core/paths/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
     pub fn stream_endpoint(at: Endpoint, number: u16) -> Endpoint           // for connection `number` with the machine at `at`
@@ -1324,26 +1324,26 @@ A tick that comes before that does nothing, so a caller may leave it out. It sho
 of any packet, frame or change. Whoever adds a timer to a tick adds it here too: the tests run every tick, and stop when one that was
 not due does something.
 
-### core/alone.blood, `namespace vein`
+### core/paths/alone.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Remembered { pub who: Addr, pub at: Endpoint, pub reached: u64 }   // Unix seconds
     pub fn Node.remembered(n: Node) -> Vec<Remembered>                      // to save
     pub fn Node.remember(mut n: Node, list: [Remembered])                   // after a restart, once the networks are there
 
-### core/blocked.blood, `namespace vein`
+### core/hearts/blocked.blood, `namespace vein`
 
     pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox)     // takes nothing from there, and forgets the strangers that are there
     pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
     pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
 
-### core/names.blood, `namespace vein`
+### core/switch/names.blood, `namespace vein`
 
     pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
     pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
     pub fn dns_label(name: str) -> str                              // what a name is in DNS, or nothing
     pub fn Node.use_v4(mut n: Node, net: u32, on: bool)             // in engine.blood: whether names lead to IPv4 addresses
 
-### core/controller.blood, `namespace vein`
+### core/network/controller.blood, `namespace vein`
 
     // Each signs a new revision, or fails and changes nothing.
     pub fn Hosted.set_routes(mut h, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError }
@@ -1364,13 +1364,13 @@ not due does something.
     pub fn Node.unhost(mut n, h: u64, now: Now, mut out: Outbox)            // stop hosting a network, and tell everyone
     pub fn Node.ask_again(mut n, id: NetId)                                 // this node was taken off the list of its own network
 
-### core/rush.blood, `namespace vein`
+### core/network/rush.blood, `namespace vein`
 
     pub fn Hosted.set_approval_in_rush(mut h, on: bool)                     // members do not see it: no new revision
     pub fn Hosted.is_holding(h: Hosted) -> bool                             // open, and asks for approval by itself now
     pub fn Hosted.end_hold(mut h)                                           // the operator has looked
 
-### core/rules.blood and core/l2.blood, `namespace vein.l2`
+### core/switch/rules.blood and core/switch/l2.blood, `namespace vein.l2`
 
     pub struct RuleError { pub line: u64, pub message: str }
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
@@ -1392,7 +1392,7 @@ not due does something.
     // Frames dropped, by reason. The node keeps one for each network.
     pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
 
-### node/tap.blood, node/udp.blood, `namespace veind`
+### node/system/tap.blood, node/net/udp.blood, `namespace veind`
 
     pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds         // slow: { tap: Tap, setup: TapSetup }
     pub linear struct Tap;  Tap.read(t, mut buf: [u8]) -> Option<u64>      // .None: nothing ready. Nothing in Tap waits
@@ -1425,17 +1425,17 @@ not due does something.
 - `proof.blood` is how a node shows that it knows a token without a word about it: `GET /proof`. `console_link.blood` is the
   console's side: it finds the node, by name if it has to, and believes a proof for one second. The token goes out in a
   second connection after that. The file says what the proof cannot stop.
-- `page.blood` has the page of the console, which is written in `node/page/`. `tools/page.sh` puts those files into
+- `page.blood` has the page of the console, which is written in `web/console/page/`. `tools/page.sh` puts those files into
   `page_files.blood`, and `tools/test.sh` checks that they are the same. The page asks the console, at `/api/`, and a cookie says who
   asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
-  `tools/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
-  `tools/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
+  `web/console/test/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
+  `web/console/test/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client, a DNS server or a program it
-  started. (It does wait for the disk when a network changes.) The local API is in API.md and PARITY.md section 3. It
+  started. (It does wait for the disk when a network changes.) The local API is in API.md. It
   has room for 32 clients. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `places.blood` decides who gets those places. When all are taken, the client that has kept the node waiting longest without
   showing a token makes room. Guests are clients with the token of the controller or of users, and all that come through the gate. While they
@@ -1487,7 +1487,7 @@ not due does something.
 ### Who else could change what the node runs and believes
 
 The node runs as root or as the system. So before it uses its state directory, it checks who could have prepared it
-(`node/guard.blood`), and refuses with a message that says what to do:
+(`node/system/guard.blood`), and refuses with a message that says what to do:
 
 - one that belongs to another user, who could open it again at any time. On Windows the owner has to be the system or
   the administrators. C:\ProgramData lets every user make directories, so this is where somebody would try.

@@ -1,7 +1,7 @@
 # Security
 
-Vein is an experiment. Nobody outside has audited it, nor the cryptography of the language it is written in. Do not trust it with
-anything that matters. [docs/THREATS.md](docs/THREATS.md) says what it is meant to withstand, and what not.
+[docs/THREATS.md](docs/THREATS.md) says what Vein is meant to withstand, with the test that shows it, and what not. Nobody outside has audited
+Vein yet, nor the cryptography of Blood, the language that it is written in. Weigh that before you trust it with something that matters.
 
 ## Report a hole
 

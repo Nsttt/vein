@@ -28,8 +28,8 @@ controller had no tests and missed 5 of 7, and three faults in the simulated int
 
 - `core/engine_tests.blood` plays the hostile or unlucky peer: it hands a node messages from a peer that has a session but
   no right to say them, and looks at time, paths and tables.
-- `core/controller_tests.blood` checks admission, addresses, revisions and limits.
-- `core/sim_tests.blood` now checks the gateways, loss and duplication by themselves.
+- `core/network/controller_tests.blood` checks admission, addresses, revisions and limits.
+- `core/sim/sim_tests.blood` now checks the gateways, loss and duplication by themselves.
 
 Three mutants survive, and no test can or should see them. N01 compares `mac1` with an ordinary comparison: only the
 time differs, so it takes a measurement or a review. E13 and E20 each remove one of two safeguards that do the same

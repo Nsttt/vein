@@ -302,7 +302,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
 }
 ```
 
-[examples/ui](../examples/ui) has a longer one that approves members.
+[web/example](../web/example) has a longer one that approves members.
 
 - `/api/PATH` is what [API.md](API.md) has at `/PATH`. The console sends the token. The page never sees it.
 - An answer of 401 means the login is over. Go to `/console/login?to=PLACE`, where `PLACE` is
@@ -320,7 +320,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
 - An admin can do with `/console/user` what the page does. `GET` has all users, `DELETE /console/user/NAME` removes one, and `POST /console/user/NAME` takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs)
   and `until`, a time in Unix milliseconds or 0 for no end.
 
-To work on a page without a node, `node tools/mock_console.mjs --ui DIR` plays a console with made-up data.
+To work on a page without a node, `node web/console/test/mock_console.mjs --ui DIR` plays a console with made-up data.
 
 Names come from other machines. Put them into a page as text, never as HTML.
 

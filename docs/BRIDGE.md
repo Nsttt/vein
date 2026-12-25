@@ -4,12 +4,12 @@ One machine at home can put its whole LAN on a Vein network, as if a cable led t
 media server and the games at home by itself, and they find the laptop. None of them needs Vein. That is a **bridge**.
 
 If you only want to reach machines at home by their address, a route is simpler, and works on every system:
-[Reach a whole LAN](../README.md#more-you-can-do). Nothing finds each other through a route.
+[Reach a whole LAN](GUIDE.md#reach-a-whole-lan). Nothing finds each other through a route.
 
 ## What it takes
 
-- **A Linux machine at home that is always on, with a network cable.** Wi-Fi does not let a machine bridge. This guide is tested on Linux.
-  Windows and macOS can bridge too, but nobody has tried that with Vein.
+- **A Linux machine at home that is always on, with a network cable.** Wi-Fi does not let a machine bridge. This guide is for Linux, where it is
+  tested. Windows and macOS have bridges too, which are not tested with Vein yet.
 - **Trust.** Everybody on the network then reaches every device at home, and every device at home reaches them. A device at home can also
   say that it has any address that no member has. Use a network of its own for this, and let in only who may come into your home.
 - **One home for each network.** Two homes with a router each would give out addresses to each other's machines.
@@ -138,7 +138,7 @@ From the laptop, somewhere else:
 
 - `ping 192.168.77.1` reaches the router at home.
 - A Mac lists printers under *Printers & Scanners*. On Linux, `avahi-browse -art` lists all that announces itself.
-- For games, see [Games and other programs](../README.md#more-you-can-do) in the README: some take one more setting on the laptop.
+- For games, see [Games and other programs](GUIDE.md#games-and-other-programs-that-look-around): some take one more setting on the laptop.
 
 If nothing at home answers:
 

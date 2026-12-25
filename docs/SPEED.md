@@ -1,9 +1,9 @@
 # How fast Vein is
 
 Measured on 25 December 2026 with Vein 0.1.0 at commit `fa2e22c`, built with Blood 0.0.22. Every number here comes from a command that is
-written beside it. They are for comparing: your machines and your line will give others.
+written beside it, so you can measure your own machines the same way.
 
-In short: a direct connection carries about 1.1 Gbit/s on an old server and 3.5 on a fast laptop, and through a heart 0.9 and 2.2. A
+In short: a direct connection carries about 1.1 Gbit/s on an older server and 3.5 on a fast laptop, and through a heart 0.9 and 2.2. A
 Windows PC that sends fills its card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The
 WireGuard of the Linux kernel is up to two and a half times as fast on the server, and slower on the laptop.
 
@@ -14,13 +14,12 @@ hearts here have the network themselves, so nothing of that is in the numbers.
 
 | | what it is |
 |---|---|
-| **Server** | A virtual machine with 4 processors on an old x86-64 server, Linux 7.0 |
-| **ARM container** | Linux 7.0 on arm64, in Docker on a Mac laptop of 2021 with 10 processors |
-| **Windows PC** | Windows 11 on a fast desktop of 2024 with 8 cores, with a network card of 1 Gbit/s |
-| **Mac** | Not measured. Making an interface takes an administrator, and we had none there. The ARM container runs on the same processor, but it is Linux |
-| **Small ARM board** | Not measured. We have none |
+| **Server** | Linux 7.0 on x86-64: a virtual machine with 4 processors of an older generation |
+| **ARM container** | Linux 7.0 on arm64: Docker on a laptop with Apple silicon and 10 processors |
+| **Windows PC** | Windows 11 on x86-64: a recent desktop with 8 cores and a network card of 1 Gbit/s |
 
-If you have one of the last two, or anything else, run the commands below and send us what they print.
+macOS itself and small ARM boards have not been measured yet. If you have one of them, or anything else, run the commands below and send us what
+they print.
 
 ## One machine, both ends
 
@@ -83,11 +82,11 @@ With the bytes that Vein adds to each packet, 875 Mbit/s is all that such a card
 **What these numbers are worth.** The way into and out of a container on a Mac loses packets, with Vein or without: 1% to 2% of what came
 in, and about a fifth of what went out. One TCP connection gets slow from that, whoever loses the packets, and had only 88 Mbit/s out. 16 of
 them together fill the card. For *in* even they had only 229, so the table has the best round of an earlier run that day, and says *at
-least*. **For a real number there, the other end has to be a Linux machine of its own on the same cable.** We had none.
+least*. **For a real number there, the other end has to be a Linux machine of its own on the same cable.**
 
 *Processor* is that of `vein.exe`. What Windows and the driver of the adapter do is not in it.
 
-On the Linux member, with a network whose ID is NET: `python3 lab/load.py serve`. On Windows, as an administrator, after `vein join NET`:
+On the Linux member, with a network whose ID is NET: `python3 lab/speed/load.py serve`. On Windows, as an administrator, after `vein join NET`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File lab\windows\speed.ps1 -Tunnel ADDRESS_IN_THE_NETWORK -Bare ADDRESS_ON_THE_LAN
@@ -150,7 +149,7 @@ with 14 rounds: 29% more Mbit/s out on the direct way and 18% through a heart, f
 
 It does that only while nothing of its own waits in the machine. What waits says that the link is slower than we are, and there a row does
 harm: a plain queue has a limit in packets and counts a row as one, so it takes in far more bytes, and a ping waits behind them all.
-`lab/queue.sh` looks into the queue. On the server, during an upload:
+`lab/speed/queue.sh` looks into the queue. On the server, during an upload:
 
 | | main before | rows always | rows while nothing waits |
 |---|---|---|---|
@@ -162,7 +161,7 @@ harm: a plain queue has a limit in packets and counts a row as one, so it takes 
 So a link that is full saves next to nothing. All of it is from network namespaces: we have not measured rows on a network card of metal.
 
 Linux 7.0, and 7.1 before 7.1.5, get no rows, since they damage them on some network cards. `sendRows` in
-[vein.conf](PARITY.md#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
+[vein.conf](COMMANDS.md#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
 
 ## Has it become slower?
 

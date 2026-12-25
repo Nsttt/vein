@@ -1,7 +1,7 @@
 # What a heart learns
 
 A **heart** is a server that introduces machines to each other, and passes on what they send while they have no direct path. Whoever runs one learns something
-about its clients. This page says what, how long it is kept, and what a heart never learns. `core/heart_tests.blood` and `lab/quiet.sh` hold the
+about its clients. This page says what, how long it is kept, and what a heart never learns. `core/hearts/heart_tests.blood` and `lab/cases/quiet.sh` hold the
 program to it.
 
 It is about the program as it is. Somebody who runs a heart can change theirs, or write down what comes over its line. So read *learns* as what whoever runs a

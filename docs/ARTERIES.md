@@ -1,70 +1,39 @@
-# Arteries: what ZeroTier's moons do, and what Vein does
+# Hearts and arteries
 
-This is from reading ZeroTierOne at commit `899352e` (July 2026): `node/World.hpp`, `node/Topology.cpp`,
-`node/IncomingPacket.cpp`, `one.cpp` and `service/OneService.cpp`. No code was copied.
+Two machines behind home routers cannot find each other alone. Both keep a connection to a server with a public address, the **heart**. It
+introduces them, passes their first packets along, and keeps doing so if no direct path opens. It never has their keys, so it cannot read
+anything.
 
-## The names
+If the hearts are gone, new connections fail and relayed ones stop. So it matters who runs them, and with Vein that is you, or someone you trust.
 
-Vein names these things after the body. ZeroTier takes its names from the sky.
+| | what it is |
+|---|---|
+| **heart** | a server with a public address that introduces machines to each other |
+| **artery** | a signed list of hearts that you make |
+| **aorta** | the list of hearts that everybody uses, where there is one |
+| **vessel** | either of these lists |
+| **graft** | start to use an artery |
+| **sever** | stop using it |
 
-| Vein | ZeroTier | what it is |
-|---|---|---|
-| **heart** | root | a server with a public address that introduces machines to each other. Everything passes through it at first |
-| **artery** | moon | a list of hearts that you make |
-| **aorta** | planet | the list of hearts that everybody uses |
-| **vessel** | world | either of these lists |
-| **graft** | orbit | start to use an artery |
-| **sever** | deorbit | stop using it |
+## Make an artery
 
-This file says root, moon and planet where it is about ZeroTier.
+Run `vein artery init HOST:PORT` and `vein artery sign artery.json` on its first heart.
+[A heart on a server of its own](../README.md#a-heart-on-a-server-of-its-own) has every step.
 
-## Why hearts exist
+- `vein graft ID KEY@HOST:PORT` uses it. The key and the address are enough, and no other heart is needed for that.
+- `vein arteries` lists those in use, and `vein sever ID` stops.
 
-Two machines behind home routers cannot find each other alone. Both keep a connection to a server with a public
-address, the **heart**. It introduces them, passes their first packets along, and keeps doing so if no direct path opens.
-It never has their keys, so it cannot read anything.
+A list has up to 4 hearts, with up to 8 addresses each. A node that finds its own key in a list is a heart, and needs no other setting.
 
-If the hearts are gone, new connections fail and relayed ones stop. So who runs them matters.
+**To change it,** put `artery-next.json` beside `artery.json`, edit the second, sign it again and give the signed file to one heart. It spreads from there by itself, so an artery can move to
+new servers without anybody touching the other machines. A node takes a new version only if it is newer and signed with the key that the version
+before it names, which is [another one each time](#two-keys).
 
-## Planets and moons in ZeroTier
-
-ZeroTier calls such a server a root, and a list of roots a **world**. There are two kinds:
-
-- The **planet** is the list everybody uses. It is built into the program, ZeroTier's company runs the servers, and a file
-  named `planet` can replace it.
-- A **moon** is a list a user makes. Its roots are used *as well as* the planet's. People make moons to have a root
-  nearby, or one that still works when the company's do not.
-
-A world has an id, a timestamp, up to 4 roots with up to 32 fixed addresses each, a signature, and the public key that must
-sign the **next** version. A node accepts a new version only if the id is the same, the timestamp is higher, and that
-key signed it.
-
-To make one: `zerotier-idtool initmoon identity.public` writes a JSON file with a new signing key. The user adds
-the fixed addresses, `zerotier-idtool genmoon moon.json` signs it, and the result goes into `moons.d/` on the roots.
-
-To use one: `zerotier-cli orbit MOON SEED`. The moon's id is normally the address of its first root, which is why people
-type the same thing twice. The node asks the seed for the moon and saves it. After that, each greeting to a root says
-which versions the node has, and the root sends newer ones. So a moon can move to new servers without anyone
-touching the clients.
-
-A node that finds its own identity in a world acts as a root. Nothing else has to be set.
-
-ZeroTier's current documentation no longer explains moons. The page about roots leads to an offer for companies. The code
-is still there and works.
-
-## What Vein does the same
-
-- An artery is a moon, and an aorta is a planet: seeds, a directory for the files (`arteries.d/`), updates that spread by
-  themselves, and hearts that know they are hearts.
-- Arteries are used beside the aorta. Vein can also do [without the aorta](#only-your-own-hearts).
-- The key that signs the next version is part of the current one, so it can be changed. In Vein it is another one from the start: see [Two keys](#two-keys).
-
-To make an artery, run `vein artery init HOST:PORT` and `vein artery sign artery.json` on its first heart. The README has every
-step. `vein graft ID KEY@HOST:PORT` uses it, `vein arteries` lists those in use, and `vein sever ID` stops.
-
-To make an aorta of your own, run `vein artery init --aorta HOST:PORT` and `vein artery sign aorta.json`. That writes a file
+**An aorta of your own** is made with `vein artery init --aorta HOST:PORT` and `vein artery sign aorta.json`. That writes a file
 named `aorta`, which goes into the state directory of every machine once. Later versions spread from its hearts, as with
 an artery. `vein artery sign` refuses a version that nodes with the old one would not take.
+
+Arteries are used beside the aorta, and [before it](#your-own-hearts-first). Vein can also do [without the aorta](#only-your-own-hearts).
 
 ### Two keys
 
@@ -87,21 +56,6 @@ itself.
 **Who was off** while the list changed twice needs the version between, since each names the key of the next one only. Nodes keep the last version that each key has signed, up to 16,
 in `ID.older` beside the artery, and a heart sends them one after the other. A machine that has missed more than that, or whose hearts have all been replaced by some that never had those
 versions, needs the file again.
-
-## What is different
-
-| | ZeroTier | Vein |
-|---|---|---|
-| Who runs the planet, or aorta | ZeroTier's company | You, or someone you trust. Vein has no servers of its own. |
-| Address of a node | 40 bits, so a collision can be searched for | 80 bits |
-| First copy of a moon, or artery | accepted if it names the seed among its roots | the same, and it must carry a valid signature by the key it names |
-| Finding the seed | through the planet | through a heart it knows, or directly: `vein graft ID KEY@HOST:PORT` |
-| Which one relays | the best by its measure, whoever runs it | your own before those of the aorta, also when they are farther away |
-| Fixed addresses per root, or heart | 32 | 8, so that a vessel always fits in one packet |
-
-The row about finding the seed matters most. With ZeroTier, `orbit` finds the seed through the planet, so the first
-contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
-with the seed's key and address is enough, and there may be no aorta at all.
 
 ## When no heart answers
 
@@ -159,7 +113,7 @@ ports in its firewall.
 A heart keeps 4096 machines at one time. For more, up to 65,536, put `{"maxClients": 10000}` into its `vein.conf` and restart it. A machine takes memory only once it
 is there. When all places are taken, a new one pushes out a stranger: first one that never finished its handshake, then the quietest from the address that has the most.
 
-**What idle machines cost.** `lab/many.sh` plays them, each with its own keys, address and port, and measures the heart for 30 seconds. On one x86-64 virtual
+**What idle machines cost.** `lab/speed/many.sh` plays them, each with its own keys, address and port, and measures the heart for 30 seconds. On one x86-64 virtual
 machine on 25 December 2026:
 
 | | nobody there | 10,000 idle machines | each of them |
