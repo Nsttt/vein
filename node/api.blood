@@ -257,6 +257,7 @@ priv fn state_word(s: vein.NetState) -> str {
         .Pending => "AUTHORIZATION_PENDING"
         .Denied => "ACCESS_DENIED"
         .Unknown => "REQUESTING_CONFIGURATION"
+        .Outdated => "VEIN_TOO_OLD"
     }
 }
 

@@ -51,6 +51,8 @@ pub enum BadInput {
     Length
     Digit
     Value
+    /// It is as it should be, but says something that only a newer Vein knows.
+    Unknown
 }
 
 pub const Mac.BROADCAST: Mac = Mac { b: [255; 6] }

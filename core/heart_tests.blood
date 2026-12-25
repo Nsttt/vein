@@ -153,10 +153,11 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
 test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {
     let (r, _) = a_day_at_the_heart()
     for i in 1..4u64 {
-        let ears = r.nodes[i].networks[0].ears.clone()
-        let known: u64 = 0
-        for m in 0..ears.len() { if ears[m].known && ears[m].groups.contains(mac_number(group_of_member(m + 1, 1).b)) { known += 1 } }
-        assert known == 2
+        for other in 1..4u64 {
+            if other == i { continue }
+            let ear = ear_of(r, i, other)
+            assert ear.known && ear.groups.contains(mac_number(group_of_member(other, 1).b))
+        }
     }
 }
 

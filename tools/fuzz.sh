@@ -6,11 +6,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 minutes=${1:-5}
 [[ $minutes =~ ^[0-9]+$ ]] || { echo "usage: fuzz.sh [MINUTES]" >&2; exit 2; }
-files="core/attack_tests.blood core/sim_tests.blood core/vessel_tests.blood"
+files="core/attack_tests.blood core/sim_tests.blood core/vessel_tests.blood core/heads_tests.blood"
 tests=("nothing a member, a heart or a stranger can say in a session stops a node" "random and mutated datagrams never crash a node"
-  "random and damaged vessels are refused or mean exactly their bytes" "random vessels come and go, and the tables stay whole")
+  "random and damaged vessels are refused or mean exactly their bytes" "random vessels come and go, and the tables stay whole"
+  "random and damaged pieces of a config are refused or mean exactly their bytes")
 # How many seeds each takes at a time: about ten seconds of work, so that little of the time goes into starting `blood`.
-counts=(100 2000 2000 400)
+counts=(100 2000 2000 400 100)
 # Blood runs a batch again in parts when it takes longer than this. The usual 30 seconds are too short on a slow machine.
 export BLOOD_NO_VERDICT_CACHE=1 BLOOD_TEST_TIMEOUT_MS=300000
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT

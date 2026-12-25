@@ -280,8 +280,8 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   same: it is the way in from outside.
   They also learn which multicast groups its system listens to on the interface of the network, so that a stream goes only to those
   who want it.
-- **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
-  and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
+- **Networks.** The controller signs the settings and the rules, and a certificate with the keys of each member. Members hold all of
+  them, and fetch only what has changed. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
   can use another member's. ARP is answered locally. Rules run at the sender and again at the receiver.
 
@@ -364,7 +364,8 @@ What is different:
 - Sessions are WireGuard's, so a key that leaks later does not open old traffic. ZeroTier 1.x does not promise that.
 - Addresses have 80 bits instead of 40.
 - There are no public hearts, and no company runs a controller for you. You run both yourself.
-- Members get the full member list with keys, signed. ZeroTier gives each member a certificate of its own.
+- Every member has the certificates of all others, and not only its own. So it knows who has which address without asking anybody, and
+  somebody who is put out is out as soon as the others hear of it. [docs/CERTIFICATES.md](docs/CERTIFICATES.md) says why.
 - The page to manage networks is yours, in a container. ZeroTier's is a website of the company, or a program from others.
 
 What ZeroTier has and this does not:
@@ -380,6 +381,8 @@ What ZeroTier has and this does not:
 - 1024 members and 256 rules in a network.
 - One controller per network, with no spare. While it is off the network keeps working, but nobody can be added or
   removed.
+- When a network uses something that the Vein on a machine is too old for, that machine turns the network off and says so, or leaves
+  alone the one member it cannot understand. It does not go on with half of the rules.
 - The controller tells everyone about a change at once, and repeats it to those who do not react. Members also ask
   every 60 seconds. A member that cannot reach the controller keeps the
   list it has, for as long as that takes.
