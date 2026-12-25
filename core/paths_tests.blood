@@ -230,6 +230,41 @@ test "the second path is never one that leads into a network of ours" {
     assert spare_of(l, 0, 1).at is .None && uses_four(l, 0, 1)
 }
 
+/// Two members on one LAN without internet. The LAN loses everything for `out` tenths of a second, and with `new_place` member 0 has another
+/// address when it is back. Returns how long the pair is silent after that, in milliseconds.
+fn after_outage(seed: u64, out: u64, new_place: bool) -> u64 {
+    let l = lab(seed, [])
+    let g = l.w.add_gateway(.PortRestricted)
+    for _i in 0..2u64 {
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
+        l.w.introduce(h, HEART)
+        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
+        l.members.push(h)
+    }
+    let _ = talk_for(mut l, 0, 1, 10 + seed % 5)
+    assert path_is_direct(l, 0, 1)
+    l.w.hosts[HEART.to_u64()].online = false
+    // On a LAN the internet is not missed.
+    assert talk_for(mut l, 0, 1, 10 + seed % 7) <= 200 * vein.MILLI
+    let (a, b) = (l.members[0], l.members[1])
+    l.w.cut(a, b, 1000)
+    l.w.cut(b, a, 1000)
+    let _ = talk_for(mut l, 0, 1, out / 10)
+    l.w.run(out % 10 * 100 * vein.MILLI)
+    l.w.heal()
+    if new_place { l.w.place_host(a, 77) }
+    talk_for(mut l, 0, 1, 40) / vein.MILLI
+}
+
+test "a LAN without internet that fails for a moment is used again as soon as it is back" {
+    for seed in 0..4u64 {
+        for out in [5u64, 15, 25, 38, 60, 200] {
+            assert after_outage(seed, out, false) <= 300
+            assert after_outage(seed, out, true) <= 1500
+        }
+    }
+}
+
 namespace vein
 
 test "another port of the same machine is no second path" {

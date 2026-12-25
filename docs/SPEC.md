@@ -180,7 +180,8 @@ arrives before the peer has sent anything would move the peer to another port. A
 proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
 the direct path every 5 s, and sooner when nothing comes back: see [When a path dies](#when-a-path-dies). A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
-With no heart left, the last direct endpoint that worked is used.
+With no heart left, or none that has answered within a second of being asked, the last direct endpoint that worked is used. So two machines on a
+LAN without internet go on as soon as the LAN works again, though a heart counts as there for 45 s.
 
 ### When a path dies
 

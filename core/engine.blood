@@ -690,6 +690,9 @@ priv fn is_silent(n: Node, i: u32, now: u64) -> bool {
     p.asked != 0 && p.asked + ASK_TIMEOUT <= now
 }
 
+/// Whether `p` has let a request wait for so long that something seems wrong.
+priv fn owes_answer(p: Peer, now: u64) -> bool { p.asked != 0 && p.asked + DOUBT_AFTER <= now }
+
 priv fn heart_answers(n: Node, i: u32, now: u64) -> bool { heart_alive(n, i, now) && !is_silent(n, i, now) }
 
 /// The round trip to a heart. One we have not measured yet is far away.
@@ -734,9 +737,11 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     if direct && !is_doubted(p, now) { return .Some(Route.Direct(p.direct?)) }
     let heart = relay_heart(n, prefer, now)
     if direct && !is_passed_by(n, p, heart, now) { return .Some(Route.Direct(p.direct?)) }
-    if heart != NONE && p.addr is .Some(addr) { return .Some(Route.Relay { heart, addr }) }
+    // A heart that owes us an answer may be out of reach, for example because the internet is gone and the LAN is not. Then the path that
+    // worked last is the better guess, and two that both wait there find each other again.
+    let lost = heart == NONE || owes_answer(n.peers[heart.to_u64()], now)
+    if (!lost || p.last_direct is .None) && heart != NONE && p.addr is .Some(addr) { return .Some(Route.Relay { heart, addr }) }
     if outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
-    // With no heart left, the path that worked last is the only one there is to try.
     if p.last_direct is .Some(e) { .Some(Route.Direct(e)) } else { .None }
 }
 

@@ -676,6 +676,9 @@ mutant('D16', 'paths', 'count each of many answers at one moment as a win',
 mutant('D15', 'paths', 'go back at once to a path that has died',
        ' && !n.peers[at].spare.died)) { return true }',
        ')) { return true }')
+mutant('D21', 'engine', 'send to a heart that does not answer although a direct path has worked',
+       'let lost = heart == NONE || owes_answer(n.peers[heart.to_u64()], now)',
+       'let lost = heart == NONE')
 mutant('D11', 'engine', 'keep a second path that leads into a network of ours',
        '        if n.peers[i].spare.at is .Some(e) && is_overlay(n, e) { n.peers[i].spare = Spare {} }\n',
        '')
