@@ -494,7 +494,8 @@ that come through that heart are one origin, which gets half of the places. Thos
 
 **Turned away.** Whoever finds the share of its place full is not on the list, so the controller counts it: how many there were since it
 started, and when the last one asked. A machine asks again every few seconds and counts once for each network, for as long as the
-controller knows it as a peer. It remembers at most 8 networks for each peer, and does not count it in others. `Hosted.full_shares` works
+controller knows it as a peer. It remembers at most 8 networks for each peer, and does not count it in others. One that comes
+through a heart counts when that heart has said where it is, so in a crowd that is faster than a heart answers, some are not counted yet. `Hosted.full_shares` works
 out from the list how many places have their share full: a /56 that is full counts once, whatever its /64s hold. None of this is saved, and
 none of it is a change of the network.
 
