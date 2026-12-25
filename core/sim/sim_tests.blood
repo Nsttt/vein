@@ -120,6 +120,27 @@ test "two new machines find each other in seconds through a heart that drops mos
     assert joined <= 20 * vein.SECOND && talked <= vein.SECOND
 }
 
+/// How long two new machines need for their first config through a heart that is full, up to 30 s.
+fn time_to_join(mut l: Lab, passes: u64) -> u64 {
+    let start = l.w.now
+    while members_up(l) < 2 && l.w.now < start + 30 * vein.SECOND { run_full(mut l, 100 * vein.MILLI, passes) }
+    l.w.now - start
+}
+
+test "a new member gets its config through a heart that lets nothing long pass" {
+    let (small, large): (u64, u64) = (0, 0)
+    for seed in 1..=10u64 {
+        let l = lab(730 + seed, [.Symmetric, .Symmetric])
+        l.w.skip(seed * vein.SECOND)
+        small = std.num.max(small, time_to_join(mut l, 0))
+        // 24 KB, so it takes many pieces.
+        l = lab(740 + seed, [.Symmetric, .Symmetric])
+        crowd(mut l, 100)
+        large = std.num.max(large, time_to_join(mut l, 0))
+    }
+    if small > 3 * vein.SECOND || large > 5 * vein.SECOND { std.test.fail_msg("${small / vein.MILLI} and ${large / vein.MILLI} ms") }
+}
+
 test "a pair that talks goes on through a full heart, with a new key every two minutes" {
     let l = lab(721, [.Symmetric, .Symmetric])
     l.w.run(5 * vein.SECOND)
