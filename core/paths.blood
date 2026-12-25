@@ -185,12 +185,13 @@ priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
     is_doubted(n.peers[at], t) || n.peers[at].spare.wins >= SPARE_WINS
 }
 
-priv fn take_spare(mut n: Node, i: u32, t: u64, mut out: Outbox) {
+fn take_spare(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     let s = n.peers[i.to_u64()].spare
     if s.at is .Some(e) { move_to(mut n, i, e, s.ack, s.rtt, t, mut out) }
 }
 
-/// Uses the direct path to `to` from now on, which answered at `ack`. The one before it becomes the second path.
+/// Uses the direct path to `to` from now on, which answered at `ack`. If that was a while ago it is asked at once, and has as long to answer as
+/// any. The one before it becomes the second path.
 priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, mut out: Outbox) {
     let at = i.to_u64()
     let alive = direct_alive(n, i, t)
@@ -209,8 +210,8 @@ priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, m
     }
     n.peers[at].direct = .Some(to)
     n.peers[at].last_direct = .Some(to)
-    n.peers[at].direct_ack = ack
-    n.peers[at].next_probe = t + DIRECT_PROBE
+    n.peers[at].direct_ack = t
+    n.peers[at].next_probe = if ack + SECOND <= t { t } else { t + DIRECT_PROBE }
     n.peers[at].offers = 0
     n.peers[at].rtt = rtt
     settle_path(mut n, i)

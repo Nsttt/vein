@@ -18,6 +18,24 @@ fn spare_of(l: Lab, a: u64, b: u64) -> vein.Spare { l.w.hosts[l.members[a].to_u6
 /// How often members 0 and 1 have changed their direct path.
 fn moves(l: Lab) -> u64 { l.w.events.filter({ e => e.2 is .PathDirect(_, _) && (e.1 == l.members[0] || e.1 == l.members[1]) }).len() }
 
+/// Member `a` pings member `b` ten times a second, `tenths` times. Returns the longest time without an answer, in milliseconds.
+fn ping_for(mut l: Lab, a: u64, b: u64, tenths: u64) -> u64 {
+    let worst: u64 = 0
+    let last = l.w.now
+    let seen: u64 = 0
+    l.w.arrivals.clear()
+    for _t in 0..tenths {
+        say(mut l, a, b)
+        for _k in 0..10u64 {
+            l.w.run(10 * vein.MILLI)
+            for k in seen..l.w.arrivals.len() { if l.w.arrivals[k].host == l.members[b] { say(mut l, b, a) } else { last = l.w.now } }
+            seen = l.w.arrivals.len()
+            worst = std.num.max(worst, l.w.now - last)
+        }
+    }
+    worst / vein.MILLI
+}
+
 test "the path in use dies without a word, and the second one takes over within a second" {
     for seed in 0..25u64 {
         let l = two_ways(seed)
@@ -35,29 +53,26 @@ test "the path in use dies without a word, and the second one takes over within 
     }
 }
 
+test "a second path that answered a while ago lasts when the peer comes along it" {
+    for seed in 0..8u64 {
+        let l = two_ways(seed)
+        while l.w.now - spare_of(l, 1, 0).ack < 13 * vein.SECOND + 600 * vein.MILLI { let _ = ping_for(mut l, 0, 1, 1) }
+        l.w.events.clear()
+        // It changes without need, so nothing is silent and nobody asks anything.
+        let at = slot_at(l, l.members[0], l.members[1]).to_u32()
+        l.w.with_node(l.members[0]) { mut n, now, mut out => vein.take_spare(mut n, at, now.mono, mut out) }
+        assert ping_for(mut l, 0, 1, 80) <= 300
+        assert !l.w.events.any({ e => e.2 is .PathRelayed(_) }) && uses_six(l, 1, 0)
+    }
+}
+
 test "the same when only one direction dies, and when only one side asks" {
     for seed in 0..24u64 {
         let l = two_ways(seed)
         let m = l.members[seed / 2 % 2].to_u64()
         if seed % 2 == 0 { l.w.hosts[m].v4_out = false } else { l.w.hosts[m].v4_in = false }
-        // Each frame of member 0 has an answer, as with a ping.
-        let worst: u64 = 0
-        let last = l.w.now
-        let end = l.w.now + 8 * vein.SECOND
-        let seen: u64 = 0
-        l.w.arrivals.clear()
-        while l.w.now < end {
-            say(mut l, 0, 1)
-            for _k in 0..10u64 {
-                l.w.run(10 * vein.MILLI)
-                for k in seen..l.w.arrivals.len() {
-                    if l.w.arrivals[k].host == l.members[1] { say(mut l, 1, 0) } else { last = l.w.now }
-                }
-                seen = l.w.arrivals.len()
-                worst = std.num.max(worst, l.w.now - last)
-            }
-        }
-        if worst > 1000 * vein.MILLI { std.test.fail_msg("seed $seed: ${worst / vein.MILLI} ms") }
+        let worst = ping_for(mut l, 0, 1, 80)
+        if worst > 1000 { std.test.fail_msg("seed $seed: $worst ms") }
         assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
     }
 }

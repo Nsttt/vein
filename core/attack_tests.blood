@@ -494,6 +494,36 @@ test "a list of endpoints does not turn a member into a flood" {
     assert hits > 0 && hits < 600
 }
 
+test "a member whose frames jump from one address to another makes a node ask little, and nobody else suffers" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 2, 1, 1)
+    say(mut r, 1, 2, 1)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    let v = peer_no(r, 1, 2)
+    assert direct_alive(r.nodes[1], v, r.now.mono)
+    let slot = r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].current
+    let elsewhere = bystander(7)
+    let hits: u64 = 0
+    let all: u64 = 0
+    // Ten frames in each tenth of a second, for 20 s. Every second one says that it comes from somebody else's machine.
+    for _k in 0..200u64 {
+        for w in 0..10u64 {
+            let plain = std.bytes.Bytes.new()
+            put_frame(mut plain, r.net.tag(), rig_frame(r, 2, r.net.mac(r.nodes[1].address()), 2))
+            let packet = forge(mut r, 2, slot, plain)
+            let out = Outbox.new()
+            r.nodes[1].on_datagram(if w % 2 == 0 { rig_endpoint(2) } else { elsewhere }, packet, r.now, mut out)
+            all += out.datagrams.len()
+            for d in out.datagrams { if d.to == elsewhere { hits += 1 } }
+            carry(mut r, 1, move out)
+        }
+        pass(mut r, 100 * MILLI, [0, 1, 2])
+    }
+    if hits == 0 || hits >= 300 || all >= 400 { std.test.fail_msg("$hits packets to somebody else, $all in all, for 2000 frames") }
+    assert route_to(r.nodes[1], v, r.now.mono) == .Some(.Direct(rig_endpoint(2))) && heard(r, 1, 2) == 2000
+}
+
 test "a member that provokes probes does not hide the answers to ours" {
     let r = rig(4)
     pass(mut r, 2 * SECOND, [0, 1, 2, 3, 4])

@@ -658,6 +658,9 @@ mutant('D10', 'paths', 'forget the path that was left',
 mutant('D14', 'paths', 'count the wins of the second path, but not in a row',
        '            if s.missed > 0 { n.peers[at].spare.wins = 0 }\n',
        '')
+mutant('D19', 'paths', 'let a path expire that has only just been taken',
+       '    n.peers[at].direct_ack = t\n',
+       '    n.peers[at].direct_ack = ack\n')
 mutant('D17', 'paths', 'let the two sides use different paths',
        '    if n.peers[at].apart == 0 { n.peers[at].apart = t }\n',
        '    if t > 0 { return }\n')
