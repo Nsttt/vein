@@ -62,6 +62,8 @@ struct Ear {
     /// When to tell it again, and how often we have.
     priv next: u64 = 0
     priv tries: u32 = 0
+    /// When a frame of this network last went either way between us, or 0. See links.blood.
+    talked: u64 = 0
 }
 
 /// Notes what the system listens to now: `list`, or everything. True when the others have to hear of it.

@@ -79,6 +79,8 @@ pub struct Hosted {
     pub dns: Option<Dns> = .None
     /// Whether members may send Ethernet broadcasts other than ARP.
     pub broadcast: bool = true
+    /// Whether members are asked how they reach each other. See links.blood.
+    pub ask_links: bool = false
     pub applicants: Vec<Applicant>
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
@@ -108,6 +110,8 @@ pub struct Hosted {
     pub turned_away_at: u64 = 0
     /// What members say about the routes that lead through them. See reports.blood.
     priv heard: Vec<Heard> = []
+    /// And how they reach each other.
+    priv told: Vec<Told> = []
 }
 
 @derive(Copy, Eq, Show)
@@ -274,7 +278,7 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links,
     }
 }
 
@@ -291,6 +295,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     h.signed = move signed
     for i in 0..h.applicants.len() { h.applicants[i].unsigned = false }
     h.drop_heard()
+    h.drop_told()
 }
 
 /// Remembers what is new in `signed`, which becomes revision `next`.

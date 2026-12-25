@@ -1,0 +1,307 @@
+/// How the members of a network reach each other, for whoever runs it: the second field of NET_REPORT.
+///
+/// It shows who talks to whom. So a member says it only if the signed config asks for it, where every member can see that, and only
+/// if the owner of the machine has nothing against it: [[Node.set_tells_links]]. It speaks for itself alone, about those it has exchanged
+/// frames with on that very network in the last minute. The controller hears each pair from both ends, and the two may disagree.
+///
+/// Nothing here sends a packet from one member to another. Round trips and losses come from what goes between them anyway: the PROBE
+/// every 5 s on a direct path in use, and the handshake every two minutes through a heart.
+namespace vein
+
+/// Most members that one report names, so that it always fits into one packet.
+pub const MAX_LINKS: u64 = 64
+/// Bytes of each: address, how it is reached, round trip, questions and how many of them were lost.
+priv const LINK_LEN: u64 = 15
+/// In a report the controller has from each member this much of the minute for itself: with 1024 members about 17 come each second.
+priv const LINK_TURN: u64 = 60 * MILLI
+/// The controller takes one from each member in this time.
+priv const LINKS_REST: u64 = 10 * SECOND
+/// The highest bit of how a member is reached: it is not. The rest is why.
+priv const NOT_REACHED: u8 = 0x80
+
+/// How one member reaches another one.
+@derive(Copy, Eq)
+pub struct Link {
+    pub peer: Addr
+    /// `Nothing` for a direct path. See [[Link.is_up]].
+    pub why: Obstacle
+    /// The round trip in tenths of a millisecond, or 0 if it is not known.
+    pub tenths: u16 = 0
+    /// How many of the last PROBEs on the direct path counted, 64 at most, and how many of those had no answer.
+    pub asked: u8 = 0
+    pub lost: u8 = 0
+}
+
+/// Whether there is any connection, direct or through a heart.
+pub fn Link.is_up(l: Link) -> bool { !(l.why is .Away | .NoHeart | .Versions) }
+
+/// What one member said last, and when.
+struct Told {
+    who: Addr
+    at: u64
+    /// How many it talks to. More than are in `links` when they did not all fit.
+    total: u64
+    links: Vec<Link>
+}
+
+/// Two members that talk to each other, and what each says about it. `.None` if it has not named the other lately.
+@derive(Copy)
+pub struct Pair {
+    /// The lower address, and the higher one.
+    pub a: Addr
+    pub b: Addr
+    pub from_a: Option<Link>
+    pub from_b: Option<Link>
+}
+
+/// All that the members of a network have said lately.
+pub struct Links {
+    pub pairs: Vec<Pair>
+    /// Who has said something, also if that was "nobody". In rising order.
+    pub telling: Vec<Addr>
+    /// How many more they talk to, and did not name.
+    pub unnamed: u64
+}
+
+// ---- What a direct path loses ----
+
+/// The answers to the last 64 PROBEs on the path in use to a peer.
+@derive(Copy)
+struct Tally {
+    at: Option<Endpoint> = .None
+    /// One bit for each, the latest lowest. 1: it had no answer.
+    priv lost: u64 = 0
+    priv count: u64 = 0
+    /// The one that we wait for, or 0.
+    priv open: u64 = 0
+}
+
+fn Tally.settle(mut t: Tally, lost: bool) {
+    t.lost = (t.lost << 1) | if lost { 1 } else { 0 }
+    t.count = std.num.min(t.count + 1, 64)
+    t.open = 0
+}
+
+/// Counts the PROBE with number `txid` to `to`, which is the path in use. Only the one that comes every 5 s is worth counting: those that
+/// follow when it has no answer are sent because something is wrong, and would make a short trouble look like a bad path.
+fn Tally.ask(mut t: Tally, to: Endpoint, txid: u64) {
+    if t.at != .Some(to) { t = Tally { at: .Some(to) } }
+    if t.open != 0 { t.settle(true) }
+    t.open = txid
+}
+
+fn Tally.answer(mut t: Tally, txid: u64) { if t.open == txid && txid != 0 { t.settle(false) } }
+
+// ---- On the wire ----
+
+priv fn code_of(why: Obstacle) -> u8 {
+    match why {
+        .Nothing => 0
+        .Looking | .Idle => 2
+        .Heart => 3
+        .NoUdpHere => 4
+        .NoUdpThere => 5
+        .NoAddresses => 6
+        .AllLeftOut => 7
+        .OneWay => 8
+        .OnlyNear => 9
+        .OtherFamily => 10
+        .BothChange => 11
+        .HereChanges => 12
+        .ThereChanges => 13
+        .Filtered => 14
+        .Unknown | .Stranger => 1
+        .Away => NOT_REACHED
+        .NoHeart => NOT_REACHED + 1
+        .Versions => NOT_REACHED + 2
+    }
+}
+
+/// A later version may know more reasons. Then this one still knows whether there is a connection.
+priv fn why_of(code: u8) -> Obstacle {
+    match code {
+        0 => .Nothing
+        2 => .Looking
+        3 => .Heart
+        4 => .NoUdpHere
+        5 => .NoUdpThere
+        6 => .NoAddresses
+        7 => .AllLeftOut
+        8 => .OneWay
+        9 => .OnlyNear
+        10 => .OtherFamily
+        11 => .BothChange
+        12 => .HereChanges
+        13 => .ThereChanges
+        14 => .Filtered
+        129 => .NoHeart
+        130 => .Versions
+        _ => if code >= NOT_REACHED { .Away } else { .Unknown }
+    }
+}
+
+/// Appends a NET_REPORT with the first [[MAX_LINKS]] of `links`, for a node whose HELLO has FIELD_REPORTS. `total` is how many there are.
+pub fn put_links_report(mut out: std.bytes.Bytes, net: NetId, total: u64, links: [Link]) {
+    let count = std.num.min(links.len(), MAX_LINKS)
+    let len = 12 + FIELD_HEAD + 2 + count * LINK_LEN
+    if !open_message(mut out, MSG_NET_REPORT, len) { return }
+    out.push_bytes(net.octets())
+    push_field_head(mut out, REPORT_LINKS, 2 + count * LINK_LEN)
+    out.push_u16_be(std.num.min(total, 0xffff).to_u16())
+    for l in links[..count] {
+        out.push_bytes(l.peer.b)
+        out.push_byte(code_of(l.why))
+        out.push_u16_be(l.tenths)
+        out.push_byte(l.asked)
+        out.push_byte(l.lost)
+    }
+    close_message(mut out, len)
+}
+
+/// What the fields of a NET_REPORT say about links: how many there are, and those that are named. `.None` if they do not mention it, or
+/// not in this form.
+pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)> {
+    let v = field_of(fields, REPORT_LINKS)?
+    if v.len() < 2 || (v.len() - 2) % LINK_LEN != 0 || v.len() > 2 + MAX_LINKS * LINK_LEN { return .None }
+    let r = std.bytes.Reader.new(v)
+    let total = r.u16_be()?.to_u64()
+    let list: Vec<Link> = Vec.with_capacity(v.len() / LINK_LEN)
+    for _ in 0..(v.len() - 2) / LINK_LEN {
+        let l = Link { peer: take_addr(mut r)?, why: why_of(r.u8()?), tenths: r.u16_be()?, asked: r.u8()?, lost: r.u8()? }
+        // Nobody loses more than was sent.
+        if l.asked > 64 || l.lost > l.asked { l.asked = 0; l.lost = 0 }
+        list.push(l)
+    }
+    .Some((std.num.max(total, list.len()), list))
+}
+
+// ---- The member ----
+
+/// Whether this machine tells the controllers that ask how it reaches others. Until somebody says so it does not.
+pub fn Node.set_tells_links(mut n: Node, tells: bool) { n.tells_links = tells }
+
+/// How we reach peer `i`.
+priv fn link_to(n: Node, i: u32, peer: Addr, now: Now) -> Link {
+    let p = n.peers[i.to_u64()]
+    let l = Link { peer, why: obstacle(n, i, now) }
+    if !l.is_up() { return l }
+    let rtt = if l.why == .Nothing { p.rtt } else { p.far_rtt }
+    // One that is too short to measure is still known.
+    if rtt != 0 { l.tenths = std.num.clamp(rtt / (MILLI / 10), 1, 0xffff).to_u16() }
+    if l.why == .Nothing && p.tally.at == p.direct {
+        l.asked = p.tally.count.to_u8()
+        l.lost = p.tally.lost.popcount().to_u8()
+    }
+    l
+}
+
+/// Those that we have exchanged frames with on network `k` in the last minute. First come those that need a heart, then those with a direct
+/// path, and last those that do not answer, who may just be off. Among each the ones with the most traffic come first.
+priv fn links_of(n: Node, k: u64, now: Now) -> Vec<Link> {
+    let rows: Vec<(u8, u64, u64)> = []
+    let links: Vec<Link> = []
+    for m in 0..n.networks[k].ears.len() {
+        let talked = n.networks[k].ears[m].talked
+        let i = n.networks[k].peers[m]
+        if i == NONE || talked == 0 || talked + BUSY_FOR <= now.mono { continue }
+        let l = link_to(n, i, n.networks[k].config[0].members[m].key.addr(), now)
+        let p = n.peers[i.to_u64()]
+        let rank: u8 = if !l.is_up() { 2 } else if l.why == .Nothing { 1 } else { 0 }
+        rows.push((rank, std.u64.MAX - p.rx_bytes.saturating_add(p.tx_bytes), links.len()))
+        links.push(l)
+    }
+    rows.sort()
+    [links[r.2] for r in rows]
+}
+
+/// How long the member at `a` waits first. All of them hear of the setting, and of a controller that is back, at about the same time, and
+/// would all report at once.
+priv fn turn_of(a: Addr, members: u64) -> u64 { std.bytes.load_u64_be(a.b, 2) % (std.num.max(members, 1) * LINK_TURN) + 1 }
+
+/// Tells the controller of network `k` how we reach the others, once a minute, if it asks and we may.
+priv fn tick_links(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    if !n.tells_links || n.networks[k].config.is_empty() || !n.networks[k].config[0].ask_links { n.networks[k].links_due = 0; return }
+    let t = now.mono
+    let turn = turn_of(n.addr, n.networks[k].config[0].members.len())
+    if n.networks[k].links_due == 0 { n.networks[k].links_due = t + turn }
+    if n.networks[k].links_due > t { return }
+    let id = n.networks[k].id
+    if id.controller == n.addr {
+        let .Some(h) = hosted_at(n, id) else { return }
+        let links = links_of(n, k, now)
+        let total = links.len()
+        links.truncate(MAX_LINKS)
+        n.hosted[h].hear_links(n.identity.public, total, move links, t)
+    } else {
+        let c = n.by_addr.get_cloned(id.controller) ?? NONE
+        if c == NONE || !n.peers[c.to_u64()].reports || !usable(n, n.peers[c.to_u64()].current, t) { n.networks[k].links_due = t + SECOND + turn; return }
+        let links = links_of(n, k, now)
+        let way = route_to(n, c, t)
+        n.message.clear()
+        put_links_report(mut n.message, id, links.len(), links)
+        // On the way that is there. This alone is no reason to open a new session.
+        if way is .Some(_) { send_message(mut n, c, way, now, mut out) }
+    }
+    n.networks[k].links_due = t + REPORT_EVERY
+}
+
+// ---- The controller ----
+
+/// Has the members say how they reach each other, or not any more. They see it in the config.
+pub fn Hosted.set_ask_links(mut h: Hosted, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.ask_links, on)
+    h.publish(by, wall) catch { e => { h.ask_links = old; fail e } }
+    if !on { h.told.clear() }
+}
+
+/// Keeps what `who` says about itself, in place of what it said before. So there is one report for each member at most, with
+/// [[MAX_LINKS]] others in it. Those have to be members too, and each counts once.
+fn Hosted.hear_links(mut h: Hosted, who: Public, total: u64, move links: Vec<Link>, now: u64) {
+    if !h.ask_links || !h.is_member(who) { return }
+    let .Some(i) = seat_of(h, who) else { return }
+    let me = h.applicants[i].addr
+    let had = h.told.find_index({ t => t.who == me })
+    if had is .Some(t) && h.told[t].at + LINKS_REST > now { return }
+    // Whom we leave out here is nobody that it failed to name.
+    let rest = total.saturating_sub(links.len())
+    let good: Vec<Link> = Vec.with_capacity(links.len())
+    for l in links {
+        if l.peer == me || good.any({ g => g.peer == l.peer }) { continue }
+        if h.find(l.peer) is .Some(p) && h.applicants[p].authorized { good.push(l) }
+    }
+    let told = Told { who: me, at: now, total: good.len() + std.num.min(rest, MAX_MEMBERS), links: move good }
+    if had is .Some(t) { h.told[t] = move told } else { h.told.push(move told) }
+}
+
+/// Forgets what somebody said who is not a member any more, and what others said about them.
+fn Hosted.drop_told(mut h: Hosted) {
+    if h.told.is_empty() { return }
+    let in: Vec<Addr> = []
+    for a in h.applicants { if a.authorized { in.push(a.addr) } }
+    in.sort()
+    h.told.retain({ t => (try in.binary_search(t.who)) is .Ok(_) })
+    for t in 0..h.told.len() { h.told[t].links.retain({ l => (try in.binary_search(l.peer)) is .Ok(_) }) }
+}
+
+/// What the members have said in the last three minutes, by pairs.
+pub fn Hosted.links(h: Hosted, now: u64) -> Links {
+    let all = Links { pairs: [], telling: [], unnamed: 0 }
+    let rows: Vec<Pair> = []
+    for t in h.told {
+        if t.at + REPORT_TTL <= now { continue }
+        all.telling.push(t.who)
+        all.unnamed += t.total.saturating_sub(t.links.len())
+        for l in t.links {
+            rows.push(if t.who < l.peer { Pair { a: t.who, b: l.peer, from_a: .Some(l), from_b: .None } } else { Pair { a: l.peer, b: t.who, from_a: .None, from_b: .Some(l) } })
+        }
+    }
+    all.telling.sort()
+    rows.sort_by { x, y => if x.a == y.a { std.bytes.cmp(x.b.b, y.b.b) } else { std.bytes.cmp(x.a.b, y.a.b) } }
+    for r in rows {
+        let last = all.pairs.len()
+        if last > 0 && all.pairs[last - 1].a == r.a && all.pairs[last - 1].b == r.b {
+            if r.from_a is .Some(_) { all.pairs[last - 1].from_a = r.from_a } else { all.pairs[last - 1].from_b = r.from_b }
+        } else { all.pairs.push(r) }
+    }
+    all
+}

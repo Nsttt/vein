@@ -1,0 +1,329 @@
+/// How members reach each other, as the controller hears it: between nodes that talk, and from members that say what they like.
+namespace vein
+
+/// What `x` and `y` say about each other, by their places in `l.members`.
+priv fn ends_of(l: vein.sim.Lab, x: u64, y: u64) -> (Option<Link>, Option<Link>) {
+    let (a, b) = (vein.sim.addr_of(l, x), vein.sim.addr_of(l, y))
+    for p in links_at(l).pairs {
+        if p.a == a && p.b == b { return (p.from_a, p.from_b) }
+        if p.a == b && p.b == a { return (p.from_b, p.from_a) }
+    }
+    (.None, .None)
+}
+
+priv fn links_at(l: vein.sim.Lab) -> Links { l.w.hosts[1].node.hosted[0].links(l.w.clock().mono) }
+
+/// Has the network ask, or not any more.
+priv fn net_asks(mut l: vein.sim.Lab, on: bool) {
+    l.w.with_node(1) { mut n, now, mut out =>
+        let done = try n.hosted[0].set_ask_links(on, n.identity, now.wall)
+        assert done is .Ok
+        n.announce(0, now, mut out)
+    }
+}
+
+priv fn tells(mut l: vein.sim.Lab, who: Vec<u64>) { for m in who { l.w.hosts[l.members[m].to_u64()].node.set_tells_links(true) } }
+
+/// Members 0 and 1 find a direct path, and the router of member 2 gives every place another port. There are two hearts, so that shows.
+priv fn three(seed: u64) -> vein.sim.Lab { vein.sim.seen_lab(seed, [.PortRestricted, .PortRestricted, .Symmetric], true) }
+
+/// Member 0 talks to both others for `seconds`.
+priv fn talk_to_both(mut l: vein.sim.Lab, seconds: u64) {
+    for _ in 0..seconds { vein.sim.chatter(mut l, 0, 1, 2, 1); vein.sim.chatter(mut l, 0, 2, 3, 1) }
+}
+
+test "the controller hears of a direct and of a relayed pair from both ends, with the reason and the round trip" {
+    for seed in 1..4u64 {
+        let l = three(seed)
+        tells(mut l, [0, 1, 2])
+        net_asks(mut l, true)
+        talk_to_both(mut l, 150)
+        let (.Some(a), .Some(b)) = ends_of(l, 0, 1) else { std.test.fail_msg("nobody spoke of the direct pair, seed $seed"); return }
+        assert a.why == .Nothing && b.why == .Nothing && a.is_up()
+        // 20 ms from each to the middle of the internet. The simulator adds a little.
+        for x in [a, b] { assert x.tenths >= 800 && x.tenths < 1000 && x.asked >= 10 && x.asked <= 64 && x.lost == 0 }
+        let (.Some(c), .Some(d)) = ends_of(l, 0, 2) else { std.test.fail_msg("nobody spoke of the relayed pair, seed $seed"); return }
+        assert c.why == .ThereChanges && d.why == .HereChanges && c.is_up() && d.is_up()
+        // Whoever opened the session knows how long the way there and back takes, and nobody counts what gets lost on it.
+        assert (c.tenths == 0) != (d.tenths == 0) && c.tenths + d.tenths >= 1200 && c.tenths + d.tenths < 1500 && c.asked == 0 && d.asked == 0
+        // The other two have never exchanged a frame.
+        assert ends_of(l, 1, 2) == (.None, .None) && links_at(l).pairs.len() == 2 && links_at(l).telling.len() == 3 && links_at(l).unnamed == 0
+    }
+}
+
+test "nobody says anything unless the config asks, and one that refuses says nothing then either" {
+    let l = three(1)
+    tells(mut l, [0, 1])
+    // The controller would listen, but no member has seen that it asks.
+    l.w.hosts[1].node.hosted[0].ask_links = true
+    talk_to_both(mut l, 150)
+    assert links_at(l).telling.is_empty() && l.w.hosts[1].node.hosted[0].told.is_empty()
+    net_asks(mut l, true)
+    talk_to_both(mut l, 150)
+    let two = vein.sim.addr_of(l, 2)
+    assert links_at(l).telling.len() == 2 && !links_at(l).telling.contains(two)
+    assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_some() && ends_of(l, 0, 2).0.is_some() && ends_of(l, 0, 2).1.is_none()
+    // Its owner changes their mind, and then that of the network.
+    tells(mut l, [2])
+    talk_to_both(mut l, 70)
+    assert ends_of(l, 0, 2).1.is_some()
+    net_asks(mut l, false)
+    assert links_at(l).telling.is_empty()
+    l.w.hosts[1].node.hosted[0].ask_links = true
+    talk_to_both(mut l, 150)
+    assert links_at(l).telling.is_empty()
+}
+
+test "a pair sends no more because of it: one packet a minute goes to the controller, and none to each other" {
+    for busy in [false, true] {
+        let sent: Vec<u64> = []
+        let between: Vec<u64> = []
+        for does in [false, true] {
+            let l = vein.sim.seen_lab(3, [.PortRestricted, .PortRestricted], true)
+            if does { tells(mut l, [0, 1]) }
+            net_asks(mut l, true)
+            vein.sim.chatter(mut l, 0, 1, 25, 1)
+            l.w.run(100 * SECOND)
+            let before = l.w.hosts[l.members[0].to_u64()].sent
+            if busy { vein.sim.chatter(mut l, 0, 1, 3000, 1) } else { l.w.run(600 * SECOND) }
+            sent.push(l.w.hosts[l.members[0].to_u64()].sent - before)
+            l.w.log_hops = true
+            if busy { vein.sim.chatter(mut l, 0, 1, 500, 1) } else { l.w.run(100 * SECOND) }
+            let (x, y) = (l.members[0], l.members[1])
+            assert l.w.hops.len() < 4096
+            between.push(l.w.hops.filter({ p => (p.from == x && p.to == y) || (p.from == y && p.to == x) }).len())
+            assert links_at(l).telling.len() == if does { 2 } else { 0 }
+            // One that is idle says so, and that is something else than saying nothing.
+            assert links_at(l).pairs.len() == if does && busy { 1 } else { 0 }
+        }
+        if between[0] != between[1] || (between[0] > 0) != busy { std.test.fail_msg("busy $busy: ${between[0]} between them without, ${between[1]} with") }
+        // Ten reports in ten minutes. They go through the heart here, which gets a PROBE when nothing comes back from it.
+        if sent[1] < sent[0] + 9 || sent[1] > sent[0] + 20 { std.test.fail_msg("busy $busy: ${sent[0]} without, ${sent[1]} with") }
+    }
+}
+
+test "what is lost on a direct path shows, and a short trouble does not count many times" {
+    let total: u64 = 0
+    for seed in 1..5u64 {
+        let l = vein.sim.seen_lab(seed, [.PortRestricted, .PortRestricted], true)
+        tells(mut l, [0, 1])
+        net_asks(mut l, true)
+        vein.sim.chatter(mut l, 0, 1, 25, 1)
+        l.w.cut(l.members[0], l.members[1], 100)
+        l.w.cut(l.members[1], l.members[0], 100)
+        vein.sim.chatter(mut l, 0, 1, 2200, 1)
+        let (.Some(a), .Some(b)) = ends_of(l, 0, 1) else { std.test.fail_msg("seed $seed"); return }
+        assert a.why == .Nothing && a.asked == 64 && b.asked == 64
+        total += a.lost.to_u64() + b.lost.to_u64()
+    }
+    // A tenth is lost each way, so 19 in 100 questions have no answer: about 97 of 512.
+    if total < 60 || total > 140 { std.test.fail_msg("$total of 512 were lost") }
+    let l = vein.sim.seen_lab(1, [.PortRestricted, .PortRestricted], true)
+    tells(mut l, [0, 1])
+    net_asks(mut l, true)
+    vein.sim.chatter(mut l, 0, 1, 300, 1)
+    l.w.cut(l.members[0], l.members[1], 1000)
+    vein.sim.chatter(mut l, 0, 1, 7, 1)
+    l.w.heal()
+    vein.sim.chatter(mut l, 0, 1, 400, 1)
+    let (.Some(a), .Some(b)) = ends_of(l, 0, 1) else { std.test.fail_msg("after the trouble"); return }
+    assert a.lost <= 1 && b.lost <= 1 && a.asked > 10
+}
+
+test "what two members do on another network of theirs stays there" {
+    let l = vein.sim.seen_lab(1, [.PortRestricted, .PortRestricted], true)
+    tells(mut l, [0, 1])
+    let now = l.w.clock()
+    let other = l.w.hosts[1].node.host("other", 0x0a4e_0000, 24, true, now) ?? l.net
+    assert other != l.net
+    for m in l.members { let _ = l.w.hosts[m.to_u64()].node.join(other) }
+    l.w.run(10 * SECOND)
+    l.w.with_node(1) { mut n, now, mut out =>
+        let done = try n.hosted[1].set_ask_links(true, n.identity, now.wall)
+        assert done is .Ok
+        n.announce(1, now, mut out)
+    }
+    // The frames of these are on the first one.
+    vein.sim.chatter(mut l, 0, 1, 500, 1)
+    let heard = l.w.hosts[1].node.hosted[1].links(l.w.clock().mono)
+    assert heard.telling.len() == 2 && heard.pairs.is_empty() && links_at(l).telling.is_empty()
+}
+
+test "versions without it: a member that says nothing is not known and works, and a controller that reads no reports gets none" {
+    let l = vein.sim.seen_lab(2, [.PortRestricted, .PortRestricted], true)
+    // The second one never sends the field, as one from before it.
+    tells(mut l, [0])
+    net_asks(mut l, true)
+    vein.sim.chatter(mut l, 0, 1, 500, 2)
+    assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_none() && vein.sim.got(l, 1, 2) > 480 && vein.sim.members_up(l) == 2
+    // Now the controller is put back. Its HELLO names no REPORTS any more.
+    let m = l.members[0].to_u64()
+    let c = l.w.hosts[m].node.by_addr.get_cloned(l.net.controller) ?? NONE
+    l.w.hosts[1].node.hosted[0].told.clear()
+    for _ in 0..1300u64 { l.w.hosts[m].node.peers[c.to_u64()].reports = false; l.w.run(100 * MILLI) }
+    assert l.w.hosts[1].node.hosted[0].told.is_empty()
+    // Updated again, it says so with the next session.
+    l.w.run(250 * SECOND)
+    assert links_at(l).telling.len() == 1
+}
+
+/// An open network that asks, with `count` members.
+priv fn crowd_of(count: u64) -> (Hosted, Identity) fails { HostError } {
+    let owner = identity_of(3)
+    let h = open_network(NetId { controller: owner.public.addr(), number: 1 }, owner)?
+    for n in 0..count { let _ = h.ask(numbered_key(n), .None, owner, 0) }
+    let _ = h.turn(owner, 0)
+    h.set_ask_links(true, owner, 0)?
+    (move h, move owner)
+}
+
+priv fn a_link(n: u64, why: Obstacle) -> Link { Link { peer: numbered_key(n).addr(), why, tenths: 7, asked: 9, lost: 1 } }
+
+test "a member speaks only for itself, about members, once about each, and only so often" {
+    let (h, owner) = crowd_of(6)?
+    let t = 1000 * SECOND
+    // Itself, a stranger, and one of them twice.
+    h.hear_links(numbered_key(0), 6, [a_link(1, .Nothing), a_link(0, .Nothing), a_link(77, .Nothing), a_link(2, .Filtered), a_link(1, .Heart)], t)
+    let is = h.links(t)
+    assert is.pairs.len() == 2 && is.telling == [numbered_key(0).addr()] && is.unnamed == 1
+    for p in is.pairs { assert (p.from_a is .Some(_)) != (p.from_b is .Some(_)) }
+    assert h.told.len() == 1 && h.told[0].links[0].why == .Nothing && h.told[0].links.len() == 2
+    // More of it at once changes nothing. A later one takes the place of the one before.
+    let changes = h.changes
+    for k in 0..500u64 { h.hear_links(numbered_key(0), 0, [], t + k * 10 * MILLI) }
+    assert h.links(t).pairs.len() == 2
+    h.hear_links(numbered_key(0), 1, [a_link(3, .Nothing)], t + 10 * SECOND)
+    assert h.links(t + 10 * SECOND).pairs.len() == 1 && h.told.len() == 1 && h.changes == changes
+    // Whoever is no member, or not yet, is not heard.
+    h.hear_links(numbered_key(50), 1, [a_link(1, .Nothing)], t)
+    h.deauthorize(numbered_key(4).addr(), owner, 0)?
+    h.hear_links(numbered_key(4), 1, [a_link(1, .Nothing)], t)
+    assert h.told.len() == 1
+    // Nor anybody, once the network does not ask.
+    h.set_ask_links(false, owner, 0)?
+    h.hear_links(numbered_key(1), 1, [a_link(2, .Nothing)], t)
+    assert h.told.is_empty()
+}
+
+test "the two ends may disagree, an old answer goes, and so does one of whoever is put out" {
+    let (h, owner) = crowd_of(4)?
+    let t = 1000 * SECOND
+    h.hear_links(numbered_key(0), 2, [a_link(1, .Nothing), a_link(2, .Filtered)], t)
+    h.hear_links(numbered_key(1), 1, [a_link(0, .Filtered)], t + 30 * SECOND)
+    let (zero, one) = (numbered_key(0).addr(), numbered_key(1).addr())
+    let both = h.links(t + 30 * SECOND).pairs.filter({ p => (p.a == zero && p.b == one) || (p.a == one && p.b == zero) })
+    assert both.len() == 1
+    let (.Some(a), .Some(b)) = (both[0].from_a, both[0].from_b) else { std.test.fail_msg("only one end"); return }
+    let (from_zero, from_one) = if both[0].a == zero { (a, b) } else { (b, a) }
+    assert from_zero.why == .Nothing && from_one.why == .Filtered && from_zero.peer == one && from_one.peer == zero
+    // Three minutes after the first, only the second counts.
+    assert h.links(t + 179 * SECOND).pairs.len() == 2
+    let later = h.links(t + 180 * SECOND)
+    assert later.pairs.len() == 1 && later.telling == [one] && (later.pairs[0].from_a.is_none() || later.pairs[0].from_b.is_none())
+    assert h.links(t + 210 * SECOND).telling.is_empty()
+    // What they said goes, and what others said about them.
+    h.deauthorize(zero, owner, 0)?
+    assert h.told.len() == 1 && h.told[0].who == one && h.told[0].links.is_empty() && h.links(t).pairs.is_empty()
+    h.authorize(zero, 0, owner, 0)?
+    assert !h.links(t).telling.contains(zero)
+}
+
+test "what a whole network makes its controller hold, and when its reports come" {
+    let (h, _) = crowd_of(200)?
+    let many: Vec<Link> = [a_link(n, .Nothing) for n in 0..200u64]
+    let m = std.bytes.Bytes.new()
+    // The largest report. A session, UDP and IPv6 add 80 bytes, and a heart 46 more.
+    put_links_report(mut m, h.id, many.len(), many)
+    assert m.len() == 992
+    let .Some(.NetReport { fields, .. }) = read_message(m) else { std.test.fail_msg("it does not decode"); return }
+    let .Some((total, links)) = links_in(fields) else { std.test.fail_msg("it says nothing"); return }
+    assert total == 200 && links.len() == MAX_LINKS
+    for n in 0..200u64 { for round in 0..3u64 { h.hear_links(numbered_key(n), total, links.clone(), (100 + 10 * round) * SECOND) } }
+    assert h.told.len() == 200 && h.told.all({ t => t.links.len() <= MAX_LINKS })
+    let is = h.links(130 * SECOND)
+    assert is.telling.len() == 200 && is.unnamed >= 200 * 136 && is.pairs.len() <= 200 * MAX_LINKS
+    // With 1024 members every second has its share, and with five nobody waits.
+    let seconds: Vec<u64> = Vec.filled(62, 0)
+    for n in 0..1024u64 { seconds[turn_of(numbered_key(n).addr(), 1024) / SECOND] += 1 }
+    for s in seconds { assert s <= 40 }
+    for n in 0..5u64 { assert turn_of(numbered_key(n).addr(), 5) <= 300 * MILLI + 1 }
+}
+
+test "when they do not all fit, those that need a heart are named first, and those that do not answer last" {
+    let r = rig(3)
+    let members = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in 1..=3u64]
+    for n in 0..90u64 { members.push(member_of(numbered_key(n), 100 + n.to_u32())) }
+    let signed = config_of(r.net, 2, move members).sign(r.controller)
+    for i in 1..=3u64 { put_config(mut r, i, signed) }
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    for a in [2u64, 3] { say(mut r, 1, a, 1); pass(mut r, SECOND, [0, 1, 2, 3]); say(mut r, a, 1, 1) }
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3])
+    // Node 1 loses the direct path to node 3.
+    r.nodes[1].peers[peer_no(r, 1, 3).to_u64()].direct = .None
+    r.nodes[1].peers[peer_no(r, 1, 3).to_u64()].last_direct = .None
+    // A frame for everybody has gone to all the others, who are off.
+    let now = r.now.mono
+    for m in 0..93u64 {
+        r.nodes[1].networks[0].ears[m].talked = now
+        let i = r.nodes[1].networks[0].peers[m]
+        if i != NONE { r.nodes[1].peers[i.to_u64()].last_traffic = now }
+    }
+    let links = links_of(r.nodes[1], 0, r.now)
+    assert links.len() == 92 && links[0].peer == r.nodes[3].address() && links[0].why != .Nothing && links[0].is_up()
+    assert links[1].peer == r.nodes[2].address() && links[1].why == .Nothing
+    for l in links[2..] { assert !l.is_up() && l.tenths == 0 && l.asked == 0 }
+    // A minute after the last frame it is not talking to them.
+    pass(mut r, 61 * SECOND, [0, 1, 2, 3])
+    assert links_of(r.nodes[1], 0, r.now).is_empty()
+}
+
+priv fn links_said(plain: [u8]) -> Option<(u64, Vec<Link>)> { if read_message(plain) is .Some(.NetReport { fields, .. }) { links_in(fields) } else { .None } }
+
+test "every reason comes out as it went in, and what a later version may say is read for what we know" {
+    let all: [Obstacle; 17] = [.Nothing, .Looking, .Heart, .NoUdpHere, .NoUdpThere, .NoAddresses, .AllLeftOut, .OneWay, .OnlyNear, .OtherFamily, .BothChange, .HereChanges,
+        .ThereChanges, .Filtered, .Unknown, .NoHeart, .Versions]
+    let m = std.bytes.Bytes.new()
+    let links: Vec<Link> = [Link { peer: numbered_key(i).addr(), why: all[i], tenths: (i * 3000).to_u16(), asked: 64, lost: i.to_u8() } for i in 0..17u64]
+    put_links_report(mut m, vector_net(), 17, links)
+    assert links_said(m) is .Some((17, back)) && back == links
+    for code in 0..=255u8 { let l = Link { peer: numbered_key(1).addr(), why: why_of(code) }; assert l.is_up() == (code < 128) && (l.why == .Nothing) == (code == 0) }
+    // Both kinds in one message, each read by itself. Older controllers read only the first.
+    let one: [u8; 17] = [0, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 99, 0, 5, 10, 11]
+    let both = reporting([(1, [1, 2]), (2, one)])
+    assert said_in(both) is .Some(f) && f.v4 == .Some(true)
+    // More lost than asked counts as not known.
+    assert links_said(both) is .Some((1, list)) && list.len() == 1 && list[0].why == .Unknown && list[0].tenths == 5 && list[0].asked == 0 && list[0].lost == 0
+    let long: Vec<u8> = Vec.filled(2 + 65 * 15, 0u8)
+    for n in 0..long.len() + 1 {
+        let fits = n >= 2 && (n - 2) % 15 == 0 && (n - 2) / 15 <= MAX_LINKS
+        assert links_said(reporting([(2, long[..n])])).is_some() == fits
+    }
+    assert links_said(reporting([(1, [1, 2])])) is .None
+}
+
+test "the bytes of a report, and of a charter that asks, are those of another implementation" {
+    let first = Link { peer: vector_peer().public.addr(), why: .Nothing, tenths: 234, asked: 64, lost: 2 }
+    let last = Link { peer: Addr { b: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] }, why: .Away }
+    let links = [first, Link { peer: vector_identity().public.addr(), why: .BothChange, tenths: 871 }, last]
+    let m = std.bytes.Bytes.new()
+    put_links_report(mut m, vector_net(), 5, links)
+    assert m.into_vec() == unhex(VEC_LINKS_REPORT)
+    assert links_said(unhex(VEC_LINKS_REPORT)) is .Some((5, back)) && back == links
+    let me = vector_identity()
+    let c = NetConfig { ask_links: true, ..vector_config() }
+    assert c.sign(me) == unhex(VEC_ASKING)
+    assert open_config(unhex(VEC_ASKING), me.public)?.ask_links && !open_config(unhex(VEC_CONFIG), me.public)?.ask_links
+    // It has no value. One with a value would be a new form, and that is a new kind.
+    let charter = std.bytes.Bytes.new()
+    write_charter(mut charter, c)
+    let at: u64 = 0
+    while std.bytes.load_u32_be(charter, at) != 0x000b_0000 { at += 1 }
+    let odd = std.bytes.Bytes.new()
+    odd.push_bytes(charter.view_of()[..at])
+    odd.push_u32_be(0x000b_0001)
+    odd.push_byte(1)
+    odd.push_bytes(charter.view_of()[at + 4..])
+    for _ in 0..64u64 { odd.push_byte(0) }
+    let into = bare_config()
+    assert read_charter(mut into, odd) is .None
+}
