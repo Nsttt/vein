@@ -1,11 +1,17 @@
 // Puts what `pnpm build` has made into node/console/page_files.blood, so that the page is part of the program. tools/page.sh runs it:
 //   node scripts/pack.mjs SUM      SUM stands for the files that the page was built from
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "../../.."), built = join(import.meta.dirname, "../dist/client"), page = join(import.meta.dirname, "../page");
 const fail = why => { console.error(`the page cannot be packed: ${why}`); process.exit(1); };
 const once = (text, what, found) => found.length === 1 ? found[0] : fail(`${text} has ${found.length} of ${what}, and not one`);
+
+// Names from the network become text and nothing else. The policy sees to that in a browser, and this before it gets there.
+for (const f of readdirSync(page, { recursive: true }).filter(f => /\.tsx?$/.test(f))) {
+  const word = /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|https?:/i.exec(readFileSync(join(page, f), "utf8"));
+  if (word) fail(`page/${f} has ${word[0]}`);
+}
 
 let html = readFileSync(join(built, "_shell.html"), "utf8");
 // The policy of the page allows no script inside the document, so the one that starts the app goes into a file.

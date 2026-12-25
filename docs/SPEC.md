@@ -1875,8 +1875,10 @@ not due does something.
 - `proof.blood` is how a node shows that it knows a token without a word about it: `GET /proof`. `console_link.blood` is the
   console's side: it finds the node, by name if it has to, and believes a proof for one second. The token goes out in a
   second connection after that. The file says what the proof cannot stop.
-- `page.blood` has the page of the console, which is written in `web/console/page/`. `tools/page.sh` puts those files into
-  `page_files.blood`, and `tools/test.sh` checks that they are the same. The page asks the console, at `/api/`, and a cookie says who
+- `page.blood` has the page of the console. It is an app with TanStack Start in `web/console/`, which runs in the browser alone: there is no
+  Node.js where the console runs, and the page has no server of its own. `tools/page.sh` builds it and puts its files into `page_files.blood`.
+  `tools/test.sh` checks that this was made from what is there now, and CI builds it again and compares. Each view has an address, such as
+  `/console/peers`, and all of them get the same document. The page asks the console, at `/api/`, and a cookie says who
   asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
   `web/console/test/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
   `web/console/test/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.

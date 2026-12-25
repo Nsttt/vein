@@ -30,8 +30,11 @@ program, runs in a container of their own, and loads nothing from anywhere else.
 
 ## Capabilities and Constraints
 
-- One HTML file, one stylesheet, one script, no framework and no build step. `tools/page.sh` puts them into
-  `node/console/page_files.blood`, so they become part of the program and their size counts.
+- An app with TanStack Start and React, which runs in the browser alone. `tools/page.sh` builds it and puts it into
+  `node/console/page_files.blood`, so it becomes part of the program and its size counts. No package more without a good reason.
+- In `page/`, `routes/` has the addresses, `views/` what they show, `parts.tsx` what all views are made of, `state.ts` what the page knows
+  and what somebody is typing, and `ask.ts` how it asks the console and the node.
+- To work on it: `node test/mock_console.mjs`, and beside it `pnpm dev`, which shows each change at once at `/console/`.
 - The content security policy allows only files from the page's own origin, and no inline styles or scripts.
 - Names and messages come from other machines. They are shown as text, never as HTML.
 - The words are Vein's own: heart, artery, aorta, graft, controller, member.
