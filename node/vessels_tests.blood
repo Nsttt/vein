@@ -30,14 +30,33 @@ test "an aorta is read at the start, and a damaged one stops it" {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let n = node(1)
-        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().is_empty()
+        assert load_vessels(t.path(), false, mut n, NOW)?.is_empty() && n.vessel_infos().is_empty()
         std.os.save_atomic(t.join("aorta")?, signed_aorta(identity(4).public)?)?
-        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].kind is .Aorta
+        assert load_vessels(t.path(), false, mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].kind is .Aorta
         // An artery is not an aorta, whatever its file is called.
-        for bad in ["x", ""] { std.os.save_atomic(t.join("aorta")?, bad)?; let m = node(1); assert (try load_vessels(t.path(), mut m, NOW)).is_err() }
+        for bad in ["x", ""] { std.os.save_atomic(t.join("aorta")?, bad)?; let m = node(1); assert (try load_vessels(t.path(), false, mut m, NOW)).is_err() }
         std.os.save_atomic(t.join("aorta")?, signed_artery(identity(4).public, 1)?)?
         let m = node(1)
-        assert (try load_vessels(t.path(), mut m, NOW)).is_err()
+        assert (try load_vessels(t.path(), false, mut m, NOW)).is_err()
+    }
+}
+
+test "with own hearts only, nobody looks at the aorta" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        std.os.save_atomic(t.join("aorta")?, signed_aorta(identity(4).public)?)?
+        let n = node(1)
+        assert load_vessels(t.path(), true, mut n, NOW)?.is_empty() && n.vessel_infos().is_empty() && n.peer_infos(NOW).is_empty()
+        // What asks the system for the way to a heart, and what keeps its address out of a network, know of none either.
+        assert heart_addresses(Desk.new(t.path(), 1, []), n).is_empty()
+        // Arteries still count.
+        std.os.save_atomic(t.join("arteries.d/c.artery")?, signed_artery(identity(5).public, 1)?)?
+        assert load_vessels(t.path(), true, mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].kind is .Artery
+        // A damaged one is no reason to stop, when nobody wants it.
+        std.os.save_atomic(t.join("aorta")?, "x")?
+        let m = node(1)
+        assert load_vessels(t.path(), true, mut m, NOW)?.is_empty()
     }
 }
 
@@ -47,17 +66,17 @@ test "a damaged artery is skipped, and damaged grafts are not" {
         defer std.test.TempDir.close_quiet(move t)
         let first = node(1)
         // The first start makes the place for arteries.
-        assert load_vessels(t.path(), mut first, NOW)?.is_empty() && mode_of(t.join("arteries.d")?)? == 448
+        assert load_vessels(t.path(), false, mut first, NOW)?.is_empty() && mode_of(t.join("arteries.d")?)? == 448
         std.os.save_atomic(t.join("arteries.d/a.artery")?, "x")?
         std.os.save_atomic(t.join("arteries.d/b.artery")?, signed_aorta(identity(4).public)?)?
         std.os.save_atomic(t.join("arteries.d/c.artery")?, signed_artery(identity(4).public, 1)?)?
         std.os.save_atomic(t.join("arteries.d/notes.txt")?, "x")?
         let n = node(1)
-        assert load_vessels(t.path(), mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].id == identity(4).public.addr()
+        assert load_vessels(t.path(), false, mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].id == identity(4).public.addr()
         for bad in ["", "[]", "{", "{\"grafts\":[{\"id\":\"x\"}]}", "{\"grafts\":[{\"id\":\"${identity(4).public.addr()}\",\"seed\":\"x\"}]}", "{\"grafts\":[],\"more\":1}"] {
             std.sys.write_text(t.join("grafts.json")?, bad)?
             let m = node(1)
-            assert (try load_vessels(t.path(), mut m, NOW)).is_err()
+            assert (try load_vessels(t.path(), false, mut m, NOW)).is_err()
         }
     }
 }

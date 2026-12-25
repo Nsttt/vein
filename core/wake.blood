@@ -1,0 +1,275 @@
+/// Waking a machine that sleeps, with a magic packet (Wake-on-LAN).
+///
+/// Its network card hears that packet only on its own LAN, so somebody awake has to put it there. There are two ways. A member of a
+/// network of ours sends it on the LANs that it is on itself, when it is asked with WAKE and its owner allows that. Or it goes as a
+/// frame to a member who bridges, whose bridge passes it on. This file has both, and what a node does that is asked. The daemon sends the
+/// packet on the LAN.
+namespace vein
+
+/// Bytes of a magic packet.
+pub const MAGIC_LEN: u64 = 102
+/// The Ethernet type of a frame with a magic packet and nothing around it.
+priv const ETHER_WAKE: u16 = 0x0842
+/// How long we try to reach the other side.
+priv const WAKE_PATIENCE: u64 = 12 * SECOND
+/// How long the outcome stays for whoever asks.
+priv const WAKE_KEPT: u64 = 60 * SECOND
+/// Ways that one node tries at a time, or remembers.
+pub const MAX_WAKES: u64 = 16
+/// One member may have five machines woken at once, then one every ten seconds. All together twenty, then one a second.
+priv const WAKE_COST: u64 = 10 * SECOND
+priv const WAKE_BURST: u64 = 5 * WAKE_COST
+priv const WAKE_COST_ALL: u64 = SECOND
+priv const WAKE_BURST_ALL: u64 = 20 * WAKE_COST_ALL
+
+/// Six bytes of 0xff, then the MAC sixteen times.
+pub fn magic_packet(m: Mac) -> [u8; 102] {
+    let p: [u8; 102] = [255; 102]
+    for i in 6..MAGIC_LEN { p[i] = m.b[i % 6] }
+    p
+}
+
+/// Whether a network card can have this MAC.
+pub fn Mac.is_card(m: Mac) -> bool { !m.is_group() && m != Mac { b: [0; 6] } }
+
+/// What came of one way to wake a machine.
+@derive(Copy, Eq, Show)
+pub enum Woken {
+    /// Not known yet.
+    Asking
+    /// The member sent the packet on this many LANs.
+    Sent(u8)
+    /// The packet is on its way to the LAN behind the bridge. Nobody says whether it arrived.
+    Bridged
+    /// The owner of that machine does not let members of this network do it.
+    NotAllowed
+    TooOften
+    /// It is on no LAN where the packet could go.
+    NoLan
+    /// Its version of Vein cannot do it.
+    TooOld
+    /// It does not answer.
+    Away
+    /// The network carries no broadcasts, so nothing passes a bridge.
+    NoBroadcast
+    /// A rule of the network stops it.
+    Rule
+    /// It said something that this version does not know.
+    Unknown
+}
+
+/// What WAKE_OK says on the wire. A later version may have more.
+priv fn wake_code(w: Woken) -> u8 { match w { .Sent(_) => 0, .NotAllowed => 1, .TooOften => 2, .NoLan => 3, _ => 255 } }
+priv fn woken_of(code: u8, lans: u8) -> Woken { match code { 0 => .Sent(lans), 1 => .NotAllowed, 2 => .TooOften, 3 => .NoLan, _ => .Unknown } }
+
+/// One way that is being tried.
+priv struct WakeAsk {
+    /// The same for all ways of one request.
+    group: u64
+    txid: u64
+    mac: Mac
+    who: Addr
+    /// The networks we share with it, the one we are at first.
+    nets: Vec<NetId>
+    bridge: bool
+    state: Woken = .Asking
+    started: u64
+    sent: u64 = 0
+    ended: u64 = 0
+}
+
+/// How far one way is.
+pub struct WakeInfo {
+    pub who: Addr
+    pub net: NetId
+    pub bridge: bool
+    pub state: Woken
+}
+
+/// Why nobody was asked.
+@derive(Copy, Eq, Show)
+pub enum WakeError {
+    BadMac
+    /// It is on no network that is up here, or it is this node.
+    NotMember
+    /// No member of our networks bridges.
+    NoBridge
+    Busy
+}
+
+/// What a member asked for last, and what came of it. It asks again when it hears nothing.
+@derive(Copy)
+priv struct WakeDone {
+    txid: u64 = 0
+    state: Woken = .Unknown
+    /// When its allowance is whole again.
+    whole: u64 = 0
+}
+
+/// Lets members of network `id` wake machines on the LANs of this one, or stops that.
+pub fn Node.let_wake(mut n: Node, id: NetId, on: bool) { if network_at(n, id) is .Some(k) { n.networks[k].may_wake = on } }
+
+/// Whether they may.
+pub fn Node.lets_wake(n: Node, id: NetId) -> bool { n.networks.any({ w => w.id == id && w.may_wake }) }
+
+/// Room for one more, if need be in the place of the oldest that is over.
+priv fn wake_room(mut n: Node) -> bool {
+    if n.asks.len() < MAX_WAKES { return true }
+    let .Some(old) = n.asks.find_index({ a => a.state != .Asking }) else { return false }
+    let _ = n.asks.try_remove(old)
+    true
+}
+
+/// Has member `who` wake the machine with `mac`. The answer is a number for [[Node.wake_infos]].
+pub fn Node.wake_through(mut n: Node, who: Addr, mac: Mac, now: Now, mut out: Outbox) -> u64 fails { WakeError } {
+    if !mac.is_card() { fail .BadMac }
+    let .Some(i) = n.by_addr.get_cloned(who) else { fail .NotMember }
+    let nets = [w.id for w in n.networks if !w.config.is_empty() && w.seats.contains(i)]
+    if nets.is_empty() { fail .NotMember }
+    if !wake_room(mut n) { fail .Busy }
+    let group = n.drbg.u64()
+    n.asks.push(WakeAsk { group, txid: n.drbg.u64(), mac, who, nets: move nets, bridge: false, started: now.mono })
+    tick_wakes(mut n, now, mut out)
+    group
+}
+
+/// Has the packet go to the LAN behind every member who bridges, on all our networks.
+pub fn Node.wake_behind_bridges(mut n: Node, mac: Mac, now: Now, mut out: Outbox) -> u64 fails { WakeError } {
+    if !mac.is_card() { fail .BadMac }
+    let ways: Vec<(Addr, NetId)> = []
+    for w in n.networks {
+        if w.config.is_empty() { continue }
+        for m in 0..w.config[0].members.len() {
+            if w.config[0].members[m].bridge && m != w.me.to_u64() && ways.len() < MAX_WAKES { ways.push((w.config[0].members[m].key.addr(), w.id)) }
+        }
+    }
+    if ways.is_empty() { fail .NoBridge }
+    let group = n.drbg.u64()
+    let some = false
+    for w in ways {
+        if !wake_room(mut n) { break }
+        some = true
+        n.asks.push(WakeAsk { group, txid: 0, mac, who: w.0, nets: [w.1], bridge: true, started: now.mono })
+    }
+    if !some { fail .Busy }
+    tick_wakes(mut n, now, mut out)
+    group
+}
+
+/// How far the ways of one request are. Nothing a minute after the last one ended.
+pub fn Node.wake_infos(n: Node, group: u64) -> Vec<WakeInfo> {
+    [WakeInfo { who: a.who, net: a.nets[0], bridge: a.bridge, state: a.state } for a in n.asks if a.group == group]
+}
+
+/// Goes on with each way that has no end yet.
+priv fn tick_wakes(mut n: Node, now: Now, mut out: Outbox) {
+    n.asks.retain({ a => a.state == .Asking || a.ended + WAKE_KEPT > now.mono })
+    for a in 0..n.asks.len() {
+        if n.asks[a].state != .Asking { continue }
+        let state = step_wake(mut n, a, now, mut out)
+        if state == .Asking && n.asks[a].started + WAKE_PATIENCE <= now.mono { state = .Away }
+        if state != .Asking { n.asks[a].state = state; n.asks[a].ended = now.mono }
+    }
+}
+
+priv fn step_wake(mut n: Node, a: u64, now: Now, mut out: Outbox) -> Woken {
+    // It may have been put out, or we may have left, since.
+    let .Some(k) = network_at(n, n.asks[a].nets[0]) else { return .Away }
+    let .Some(i) = n.by_addr.get_cloned(n.asks[a].who) else { return .Away }
+    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .Away }
+    if n.networks[k].config.is_empty() { return .Away }
+    if n.asks[a].bridge && !n.networks[k].config[0].broadcast { return .NoBroadcast }
+    let at = i.to_u64()
+    if !usable(n, n.peers[at].current, now.mono) {
+        n.peers[at].last_traffic = now.mono
+        start_handshake(mut n, i, now, mut out)
+        return .Asking
+    }
+    if n.asks[a].bridge { return hand_to_bridge(mut n, a, k, m, now, mut out) }
+    match n.peers[at].wakes {
+        // Its HELLO is still on the way.
+        .None => return .Asking
+        .Some(false) => return .TooOld
+        .Some(true) => {}
+    }
+    if n.asks[a].sent != 0 && n.asks[a].sent + SECOND > now.mono { return .Asking }
+    n.asks[a].sent = now.mono
+    n.peers[at].last_traffic = now.mono
+    n.message.clear()
+    put_wake(mut n.message, n.asks[a].nets[0], n.asks[a].txid, n.asks[a].mac)
+    send_message(mut n, i, .None, now, mut out)
+    .Asking
+}
+
+/// Sends the packet as a broadcast to member `m`, who bridges, and to nobody else. It passes the same checks as any frame.
+priv fn hand_to_bridge(mut n: Node, a: u64, k: u64, m: u32, now: Now, mut out: Outbox) -> Woken {
+    let frame: [u8; 116] = [255; 116]
+    let own = n.networks[k].id.mac(n.addr)
+    let magic = magic_packet(n.asks[a].mac)
+    for i in 0..6u64 { frame[6 + i] = own.b[i] }
+    frame[12] = (ETHER_WAKE >> 8).to_u8()
+    frame[13] = (ETHER_WAKE & 255).to_u8()
+    for i in 0..MAGIC_LEN { frame[14 + i] = magic[i] }
+    n.reply.clear()
+    let plan = n.networks[k].switch.outbound(n.networks[k].config[0], frame, now.mono, mut n.reply)
+    if plan is .Drop(why) {
+        n.networks[k].drops.note(why)
+        return match why { .Rule => .Rule, .Broadcast => .NoBroadcast, .Storm => .TooOften, _ => .Away }
+    }
+    let plain = std.bytes.Bytes.with_capacity(256)
+    put_frame(mut plain, n.networks[k].tag, frame)
+    send_frame(mut n, k, m, plain, now, mut out)
+    .Bridged
+}
+
+/// Peer `i` asks us to wake a machine. Only a member of that network hears anything back.
+priv fn on_wake(mut n: Node, i: u32, net: NetId, txid: u64, mac: Mac, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let .Some(k) = network_at(n, net) else { return }
+    if n.networks[k].config.is_empty() || !n.networks[k].seats.contains(i) || !mac.is_card() { return }
+    if n.peers[at].waked.txid == txid {
+        // It did not hear the answer. Without one yet, it comes by itself.
+        if n.peers[at].waked.state != .Asking { answer_wake(mut n, i, now, mut out) }
+        return
+    }
+    let whole = n.peers[at].waked.whole
+    let state: Woken = if !n.networks[k].may_wake { .NotAllowed }
+        else if !spend(mut whole, WAKE_COST, WAKE_BURST, now.mono) || !spend(mut n.wake_whole, WAKE_COST_ALL, WAKE_BURST_ALL, now.mono) { .TooOften }
+        else { .Asking }
+    n.peers[at].waked = WakeDone { txid, state, whole }
+    if state is .Asking {
+        if n.peers[at].addr is .Some(who) { out.events.push(Event.Wake(who, txid, mac)) }
+    } else { answer_wake(mut n, i, now, mut out) }
+}
+
+/// The daemon did what `Event.Wake` asked for: the packet went out on `lans` LANs.
+pub fn Node.wake_done(mut n: Node, who: Addr, txid: u64, lans: u64, now: Now, mut out: Outbox) {
+    let .Some(i) = n.by_addr.get_cloned(who) else { return }
+    if n.peers[i.to_u64()].waked.txid != txid || n.peers[i.to_u64()].waked.state != .Asking { return }
+    n.peers[i.to_u64()].waked.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) }
+    answer_wake(mut n, i, now, mut out)
+}
+
+priv fn answer_wake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let w = n.peers[i.to_u64()].waked
+    n.message.clear()
+    put_wake_ok(mut n.message, w.txid, wake_code(w.state), if w.state is .Sent(lans) { lans } else { 0 })
+    send_message(mut n, i, .None, now, mut out)
+}
+
+/// Peer `i` answers. What it was not asked, or not in time, says nothing.
+priv fn on_wake_ok(mut n: Node, i: u32, txid: u64, code: u8, lans: u8, now: Now, mut out: Outbox) {
+    let .Some(a) = n.asks.find_index({ a => a.txid == txid && !a.bridge && a.state == .Asking }) else { return }
+    if n.peers[i.to_u64()].addr != .Some(n.asks[a].who) { return }
+    let state = woken_of(code, lans)
+    // Its owner may allow it for another network that we share.
+    if state is .NotAllowed && n.asks[a].nets.len() > 1 {
+        let _ = try n.asks[a].nets.remove(0)
+        n.asks[a].txid = n.drbg.u64()
+        n.asks[a].sent = 0
+        tick_wakes(mut n, now, mut out)
+        return
+    }
+    n.asks[a].state = state
+    n.asks[a].ended = now.mono
+}

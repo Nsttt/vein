@@ -1,0 +1,74 @@
+/// Which network cards lead out, and sockets that are bound to one.
+namespace veind
+
+priv fn way(name: str, index: u32, cost: u64) -> WayOut { WayOut { name: name.clone(), index, cost } }
+
+priv const WAYS_FOUR: str = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\neth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\nwwan0\t00000000\t00000000\t0001\t0\t0\t700\t00000000\t0\t0\t0\ndown0\t00000000\t0101A8C0\t0002\t0\t0\t1\t00000000\t0\t0\t0\nvein0\t00000000\t01004D0A\t0003\t0\t0\t0\t00000000\t0\t0\t0\neth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0\n"
+priv const WAYS_SIX: str = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wlan0\n00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo\n20010db8000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001 eth0\n"
+
+test "Linux tells every default route that is up, and IPv6 counts after IPv4" {
+    assert linux_ways(WAYS_FOUR, WAYS_SIX) == [way("eth0", 0, 100), way("wwan0", 0, 700), way("wlan0", 0, ONLY_SIX + 1024)]
+    for junk in ["", "a", "a\tb\tc\td\te\tf\tg\t00000000", "eth0\t00000000\t0\tzz\t0\t0\tx\t00000000"] { assert linux_ways(junk, junk).is_empty() }
+}
+
+test "macOS tells one default route that counts and a scoped one for each other card" {
+    let one = MacRoute { ip: mac_mapped(0, 0, 0, 0), prefix: 96, via: .Some(mac_mapped(192, 168, 1, 1)), link: 1, reject: false }
+    let six = MacRoute { ip: [0; 16], prefix: 0, ..one }
+    let all = MacLinks { links: [MacLink { name: "en0", index: 1, mac: [0; 6] }, MacLink { name: "en5", index: 2, mac: [0; 6] }, MacLink { name: "utun3", index: 3, mac: [0; 6] }, MacLink { name: "feth${FIRST_PAIR}", index: 4, mac: [0; 6] }], addresses: [] }
+    let routes: Vec<MacRoute> = [
+        MacRoute { scoped: true, link: 2, ..one }, one, MacRoute { link: 3, ..six }, MacRoute { link: 4, ..one }, MacRoute { reject: true, link: 2, ..one },
+        MacRoute { prefix: 97, link: 2, ..one }, MacRoute { via: .None, link: 2, ..one }, MacRoute { link: 2, ..six },
+    ]
+    assert mac_ways(all, routes) == [WayOut { scoped: true, ..way("en5", 2, 1) }, way("en0", 1, 0), way("en5", 2, ONLY_SIX)]
+    // A VPN that takes all of IPv4 is one of them, for choose_cards to see.
+    assert mac_ways(all, [MacRoute { link: 3, ..one }]) == [way("utun3", 3, 0)]
+}
+
+test "the system's card comes first, each counts once, and tunnels and those to leave alone get none" {
+        assert choose_cards([way("wlan0", 2, 600), way("eth0", 1, ONLY_SIX), way("eth0", 1, 100), way("docker0", 7, 900)], []) == [way("eth0", 1, 100), way("wlan0", 2, 600)]
+    assert choose_cards([way("wlan0", 2, 600), way("eth0", 1, 100)], ["wl"]) == [way("eth0", 1, 100)]
+    // What the system itself uses stays the first, whatever the owner says of it.
+    assert choose_cards([way("wlan0", 2, 600), way("eth0", 1, 100)], ["eth"]) == [way("eth0", 1, 100), way("wlan0", 2, 600)]
+    // Somebody sends everything through a VPN, and a socket on a card would go around that.
+    assert choose_cards([way("tun0", 9, 1), way("eth0", 1, 100), way("wwan0", 3, 50)], []).is_empty()
+    assert choose_cards([], []).is_empty()
+}
+
+test "the bytes of an interface number are turned around" {
+    assert swapped(1) == 16_777_216 && swapped(0x0102_0304) == 0x0403_0201 && swapped(255) == -16_777_216 && swapped(0) == 0
+}
+
+test "a socket that is bound to a card reaches nothing beyond it" {
+    provide { Native } {
+        let near = Udp.open(0)?
+        defer Udp.close(move near)
+        let bound = Udp.open(0)?
+        defer Udp.close(move bound)
+        let lo: WayOut = if std.os.target() is .Linux { WayOut { name: "lo", index: 1, cost: 0 } } else {
+            let all = read_links(kernel_table(3))
+            let found = [WayOut { name: l.name.clone(), index: l.index.to_u32(), cost: 0 } for l in all.links if l.name == "lo0"]
+            found.get_cloned(0) ?? way("lo0", 1, 0)
+        }
+        assert bind_card(bound, lo)
+        // IPv4 and IPv6 on the loopback interface arrive.
+        for to in [vein.Endpoint.v4(127, 0, 0, 1, near.local_port()), vein.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: near.local_port() }] {
+            bound.queue(to, b"hello")
+            bound.flush()
+            let end = std.perf.now_ns() + vein.SECOND
+            let count: u64 = 0
+            while count == 0 && std.perf.now_ns() < end { count = near.receive() }
+            assert count == 1 && near.datagram(0) == b"hello"[..] && near.source(0).port == bound.local_port()
+        }
+        // The internet is not there, whatever other routes this machine has. The kernel says so at once.
+        let before = bound.dropped()
+        bound.queue(vein.Endpoint.v4(192, 0, 2, 1, 9), b"lost")
+        bound.flush()
+        assert bound.dropped() == before + 1 || std.os.target() is .Linux
+    }
+}
+
+test "status names the ways out only if there is a choice" {
+    let eth = CardView { name: "eth0", main: true }
+    assert cards_text([eth.clone()]) == "" && cards_text([]) == ""
+    assert cards_text([eth, CardView { name: "wlan0", main: false }, CardView { name: "ww\u{1b}0", main: false, emergency: true }]) == "ways out: eth0 (used by the system), wlan0, ww?0 (for emergencies only)\n"
+}

@@ -1,0 +1,123 @@
+/// Long frames in two pieces. A machine on a LAN sends packets of up to 1500 bytes, and a frame with one of those does not fit into
+/// one packet of ours. So it goes in two, each sealed by itself, and here they are put together again.
+///
+/// What a peer can make us hold has a limit: [[PLACES]] pieces for each, and [[MAX_SHELVES]] peers at once.
+namespace vein
+
+/// The longest packet of a LAN, and the least that every network carries.
+pub const FULL_MTU: u16 = 1500
+/// The longest frame that goes in two pieces: such a packet behind an Ethernet header with two VLAN tags.
+pub const MAX_SPLIT: u64 = 1522
+priv const PIECE_ROOM: u64 = MAX_SPLIT / 2
+/// Frames of one peer that can wait for their other piece. The two leave one after the other, so this is for a path that
+/// mixes them up with those of other frames.
+priv const PLACES: u64 = 16
+/// Peers whose pieces are kept at once. Each takes 12 KiB, so all of them 3 MiB.
+priv const MAX_SHELVES: u64 = 256
+/// How long a piece waits for the other one.
+priv const PIECE_TTL: u64 = SECOND
+/// How long the memory for a peer stays after its last piece.
+priv const SHELF_TTL: u64 = 10 * SECOND
+priv const NOBODY: u32 = 0xffff_ffff
+
+/// Bytes in piece 0 or 1 of a frame of `size` bytes.
+pub fn piece_len(size: u64, second: bool) -> u64 { if second { size / 2 } else { size - size / 2 } }
+
+/// One piece as it came.
+@derive(Copy)
+struct Piece {
+    /// The index of the session it came in. Both pieces come in the same one.
+    session: u32
+    tag: u32
+    number: u32
+    second: bool
+    /// Bytes of the whole frame.
+    size: u64
+    bytes: [u8]
+}
+
+/// What waits in one place.
+@derive(Copy)
+priv struct Place {
+    taken: bool
+    session: u32
+    tag: u32
+    number: u32
+    second: bool
+    size: u64
+    since: u64
+}
+
+priv const EMPTY: Place = Place { taken: false, session: 0, tag: 0, number: 0, second: false, size: 0, since: 0 }
+
+/// The places of one peer.
+priv struct Shelf {
+    /// The slot of the peer, or [[NOBODY]].
+    owner: u32
+    used: u64
+    places: [Place; 16]
+    bytes: Vec<u8>
+}
+
+struct Shelves {
+    priv list: Vec<Shelf>
+}
+
+fn Shelves.new() -> Shelves { Shelves { list: [] } }
+
+/// The shelf of peer `owner`, which had shelf `last`. When all are taken it gets the one that was quiet for the longest time.
+fn Shelves.of(mut s: Shelves, owner: u32, last: u32, now: u64) -> u32 {
+    if last.to_u64() < s.list.len() && s.list[last.to_u64()].owner == owner { return last }
+    let at = s.list.len()
+    for i in 0..s.list.len() {
+        if s.list[i].owner == NOBODY { at = i; break }
+        if s.list.len() == MAX_SHELVES && (at == s.list.len() || s.list[i].used < s.list[at].used) { at = i }
+    }
+    if at == s.list.len() { s.list.push(Shelf { owner, used: now, places: [EMPTY; 16], bytes: [] }) }
+    s.list[at].owner = owner
+    s.list[at].used = now
+    s.list[at].places = [EMPTY; 16]
+    if s.list[at].bytes.is_empty() { s.list[at].bytes = Vec.filled(PLACES * PIECE_ROOM, 0u8) }
+    at.to_u32()
+}
+
+/// Takes in a piece on shelf `at`. True when that makes a frame whole, which is then in `whole`.
+fn Shelves.take(mut s: Shelves, at: u32, p: Piece, now: u64, mut whole: std.bytes.Bytes) -> bool {
+    let i = at.to_u64()
+    if i >= s.list.len() || p.size > MAX_SPLIT || p.bytes.len != piece_len(p.size, p.second) { return false }
+    let k = p.number.to_u64() % PLACES
+    let start = k * PIECE_ROOM
+    let x = s.list[i].places[k]
+    s.list[i].used = now
+    if x.taken && x.session == p.session && x.since + PIECE_TTL > now {
+        if x.number == p.number && x.tag == p.tag && x.size == p.size && x.second != p.second {
+            s.list[i].places[k].taken = false
+            let held = s.list[i].bytes.view_of()[start..start + piece_len(x.size, x.second)]
+            whole.clear()
+            if x.second { whole.push_bytes(p.bytes) }
+            whole.push_bytes(held)
+            if !x.second { whole.push_bytes(p.bytes) }
+            return true
+        }
+        // A piece that was overtaken does not push out one of a later frame.
+        if x.number.wrapping_sub(p.number) < 0x8000_0000 { return false }
+    }
+    s.list[i].places[k] = Place { taken: true, session: p.session, tag: p.tag, number: p.number, second: p.second, size: p.size, since: now }
+    for b in 0..p.bytes.len { s.list[i].bytes[start + b] = p.bytes[b] }
+    false
+}
+
+/// Empties shelf `at` if it is that of `owner`, who is gone.
+fn Shelves.drop(mut s: Shelves, owner: u32, at: u32) {
+    if at.to_u64() < s.list.len() && s.list[at.to_u64()].owner == owner { clear_shelf(mut s.list[at.to_u64()]) }
+}
+
+/// Gives back the memory of peers that send no pieces any more.
+fn Shelves.tick(mut s: Shelves, now: u64) {
+    for i in 0..s.list.len() { if s.list[i].owner != NOBODY && s.list[i].used + SHELF_TTL < now { clear_shelf(mut s.list[i]) } }
+}
+
+priv fn clear_shelf(mut x: Shelf) {
+    x.owner = NOBODY
+    x.bytes = []
+}

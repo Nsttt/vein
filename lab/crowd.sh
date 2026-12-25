@@ -46,6 +46,12 @@ echo "      $(cat "$STATE/crowd"), in $(($(date +%s) - START)) s"
 check "2000 have asked" grep -q '^2000 asked' "$STATE/crowd"
 STRANGERS=$(hosted .authorizedMembers)
 check "a quarter of the network is all that they have: $STRANGERS places are taken" [ "$STRANGERS" -ge 250 -a "$STRANGERS" -le 260 ]
+# The heart says where 300 of them are at once, and then 30 a second. The others still wait to hear that, and are not refused.
+AWAY=$(hosted .turnedAway)
+check "the operator sees that $AWAY of them were turned away" [ "$AWAY" -ge 500 -a "$AWAY" -le 1750 ]
+check "that one share is full, and that this was within the last minute" [ "$(hosted '.fullShares == 1 and (now - .lastTurnedAway / 1000 | . >= -1 and . < 60)')" = true ]
+says_away() { vein_in ctl net members "$NET" | grep -F "$AWAY machines were turned away since this node started"; }
+check "and vein net members says it too" says_away
 ALL=$(sort -u "$STATE/revisions" | wc -l)
 check "all of it was $ALL revisions" [ "$ALL" -le 15 ]
 kill -INT "$PINGS"; wait "$PINGS"

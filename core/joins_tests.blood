@@ -124,6 +124,38 @@ test "strangers from one address hold a quarter of the places, and others still 
     assert h.ask(key_no(1998), .Some(here), by, DAWN) == .Ok
 }
 
+test "a share that is full is counted once, whatever the number of /64s in it, and not when there is room again" {
+    let by = vector_identity()
+    let h = open_host()?
+    let here = origin_at(Endpoint.v4(203, 0, 113, 9, 1))
+    for n in 1..MANY_WIDE { let _ = h.ask(key_no(n), .Some(here), by, DAWN) }
+    assert h.full_shares() == 0
+    let _ = h.ask(key_no(MANY_WIDE), .Some(here), by, DAWN)
+    assert h.full_shares() == 1
+    // One /64 of a /56, and then another one, which fills the /56.
+    for n in 1..=MANY_NEAR { let _ = h.ask(key_no(1000 + n), .Some(origin_at(six_at(1, 1, 1, n.to_u8()))), by, DAWN) }
+    assert h.full_shares() == 2
+    for n in 1..MANY_NEAR { let _ = h.ask(key_no(2000 + n), .Some(origin_at(six_at(1, 1, 2, n.to_u8()))), by, DAWN) }
+    assert h.full_shares() == 2
+    let _ = h.ask(key_no(2000 + MANY_NEAR), .Some(origin_at(six_at(1, 1, 2, 200))), by, DAWN)
+    assert count_in(h) == 2 * MANY_WIDE && h.full_shares() == 2
+    // Whoever the operator names is no stranger any more.
+    h.set_member(key_no(1).addr(), false, "one", by, DAWN)?
+    assert h.full_shares() == 1
+    h.set_open(false)
+    assert h.full_shares() == 0
+}
+
+test "all behind a heart that says nothing have a share of their own size" {
+    let by = vector_identity()
+    let h = open_host()?
+    let silent = heart_origin(key_no(9999).addr())
+    for n in 1..MANY_HEART { let _ = h.ask(key_no(n), .Some(silent), by, DAWN) }
+    assert h.full_shares() == 0
+    let _ = h.ask(key_no(MANY_HEART), .Some(silent), by, DAWN)
+    assert h.full_shares() == 1
+}
+
 test "nobody uses up the addresses of a small subnet either" {
     let by = vector_identity()
     // The size of the subnet, and how many of its addresses one place gets.
@@ -340,12 +372,50 @@ test "one address behind a heart fills its share, and others behind that heart g
     let nobody = vector_identity()
     for n in 1..MANY_WIDE { let _ = r.nodes[1].hosted[0].ask(key_no(n), a.origin, nobody, r.now.wall) }
     assert apply(mut r, stranger(2), bystander(1), net) == .Some(.Pending)
-    assert !r.nodes[1].hosted[0].applicants.any({ x => x.key == stranger(2).public })
+    assert !r.nodes[1].hosted[0].applicants.any({ x => x.key == stranger(2).public }) && r.nodes[1].hosted[0].turned_away == 1
     assert apply(mut r, stranger(3), bystander(2), net) == .Some(.Ok)
     // A closed network does not ask the heart where anybody is.
     r.nodes[1].hosted[0].set_open(false)
     assert apply(mut r, stranger(4), bystander(3), net) == .Some(.Pending)
     assert r.nodes[1].hosted[0].applicants.any({ x => x.key == stranger(4).public && x.origin is .None && !x.stranger })
+}
+
+test "who is turned away is counted once, however often it asks, and nothing is kept or saved for it" {
+    let r = rig(1)
+    pass(mut r, SECOND, [0, 1])
+    let nets = [host_on(mut r, 0, true) for _ in 0..10u64]
+    let nobody = vector_identity()
+    for h in 0..10u64 { for n in 1..=MANY_WIDE { let _ = r.nodes[0].hosted[h].ask(key_no(n), .Some(origin_at(bystander(1))), nobody, r.now.wall) } }
+    pass(mut r, 5 * SECOND, [0, 1])
+    assert r.nodes[0].hosted.all({ h => h.turned_away == 0 && h.turned_away_at == 0 && h.full_shares() == 1 })
+    let _ = intrude(mut r, 0, stranger(1), bystander(1))
+    let .Some(i) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(1).public.x }) else { assert false; return }
+    let before = r.nodes[0].hosted[0].clone()
+    let out = Outbox.new()
+    let route = Route.Direct(bystander(1))
+    // It goes from one network to the next and back.
+    for _ in 0..100u64 { for net in nets { advance(mut r, 10 * MILLI); on_net_hello(mut r.nodes[0], i, route, net, 0, [], r.now, mut out) } }
+    let counts = [h.turned_away for h in r.nodes[0].hosted]
+    // For the last two it has no room to be remembered, and then it is not counted either.
+    assert counts == [1, 1, 1, 1, 1, 1, 1, 1, 0, 0] && r.nodes[0].hosted[9].turned_away_at == r.now.wall / MILLI
+    let h = r.nodes[0].hosted[0].clone()
+    assert out.events.is_empty() && h.revision == before.revision && h.changes == before.changes && h.applicants.len() == before.applicants.len()
+    // The next one counts, and one from elsewhere gets in and does not.
+    let _ = intrude(mut r, 0, stranger(2), bystander(1))
+    let _ = intrude(mut r, 0, stranger(3), bystander(2))
+    let .Some(j) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(2).public.x }) else { assert false; return }
+    let .Some(k) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(3).public.x }) else { assert false; return }
+    on_net_hello(mut r.nodes[0], j, route, nets[0], 0, [], r.now, mut out)
+    on_net_hello(mut r.nodes[0], k, .Direct(bystander(2)), nets[0], 0, [], r.now, mut out)
+    assert r.nodes[0].hosted[0].turned_away == 2 && seat_of(r.nodes[0].hosted[0], stranger(3).public) is .Some(_)
+    // Whom the operator expects gets in, and one that waits in a private network is on the list.
+    r.nodes[0].hosted[0].expect(Expected { addr: stranger(4).public.addr(), name: "", v4: 0, bridge: false, description: "" })?
+    let _ = intrude(mut r, 0, stranger(4), bystander(1))
+    let .Some(l) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(4).public.x }) else { assert false; return }
+    on_net_hello(mut r.nodes[0], l, route, nets[0], 0, [], r.now, mut out)
+    r.nodes[0].hosted[1].set_open(false)
+    on_net_hello(mut r.nodes[0], j, route, nets[1], 0, [], r.now, mut out)
+    assert r.nodes[0].hosted[0].is_member(stranger(4).public) && r.nodes[0].hosted[0].turned_away == 2 && r.nodes[0].hosted[1].turned_away == 1
 }
 
 test "a heart says where a client is only to the one it writes to" {

@@ -1,0 +1,128 @@
+/// `many`: plays idle machines that use one heart, to see what they cost it. Each runs the real node code, with keys, an IPv4 address and a socket of its
+/// own. It exists for `lab/many.sh` and for nothing outside a lab.
+///
+///     many HEART_KEY IP:PORT COUNT RAMP SECONDS
+///
+/// brings COUNT of them in within RAMP seconds, prints `ready`, and leaves them alone for SECONDS. Their addresses are 10.9.0.1 and so on, which the
+/// system has to give to this machine.
+///
+/// A session is renewed every two minutes, so a run of one minute would see nothing of that. Therefore the clock of each machine jumps ahead once, by
+/// up to two minutes, right after it has come. From then on as many renew in each second as would after an hour.
+namespace many_check
+
+/// Each looks at its timers once a second. Nothing of an idle one needs more.
+priv const TURNS: u64 = 10
+priv const TURN: u64 = 100 * vein.MILLI
+priv const RENEWAL: u64 = 120 * vein.SECOND
+
+priv struct Failure { message: str }
+
+priv linear struct Machine {
+    node: vein.Node
+    fd: std.os.Fd
+    /// When it came, and how far its clock is ahead.
+    since: u64
+    ahead: u64
+    jump: u64
+}
+
+priv fn read_clock() -> vein.Now needs { std.sys.Clock } {
+    vein.Now { mono: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns.to_u64() }
+}
+
+priv fn later(now: vein.Now, ahead: u64) -> vein.Now { vein.Now { mono: now.mono + ahead, wall: now.wall + ahead } }
+
+priv fn read_number(text: str) -> u64 fails { Failure } { std.num.parse_u64(text) catch { _ => fail Failure { message: "\"$text\" is not a number" } } }
+
+priv fn machine(k: u64, heart: vein.Public, at: vein.Endpoint, now: vein.Now, mut random: std.rand.Rng, mut poll: std.sys.Poller) -> Machine needs { std.sys.Host } fails { std.sys.IoError } {
+    let secret: [u8; 64] = [0; 64]
+    let seed: [u8; 32] = [0; 32]
+    for i in 0..64u64 { secret[i] = (random.next() & 255).to_u8() }
+    for i in 0..32u64 { seed[i] = (random.next() & 255).to_u8() }
+    let n = vein.Node.new(vein.Identity.from_secret(mut secret), vein.Drbg.new(mut seed), false, now)
+    n.add_heart(heart, at)
+    let fd = std.sys.Net.socket(.V4, .Datagram)?
+    errdefer std.sys.Net.close_quiet(move fd)
+    std.sys.Net.set_nonblocking(fd, true)?
+    std.sys.Net.bind(fd, std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x0a09_0001 + k.to_u32() }, port: 9797 })?
+    std.sys.Poll.register(mut poll, std.os.Fd.borrow(fd).raw_fd(), std.sys.Token { raw: k }, std.sys.Interest.of(.Readable))?
+    Machine { node: move n, fd: move fd, since: now.mono, ahead: 0, jump: random.next() % RENEWAL }
+}
+
+priv fn send(m: Machine, to: std.sys.SocketAddr, mut out: vein.Outbox) needs { std.sys.Net } {
+    for d in out.datagrams { if !d.short { let _ = try std.sys.Net.send_to(m.fd, to, out.datagram(d)) } }
+    out.clear()
+}
+
+priv fn run(args: Vec<str>) needs { std.sys.Host } fails { Failure, std.sys.IoError } {
+    if args.len() != 5 { fail Failure { message: "usage: many HEART_KEY IP:PORT COUNT RAMP SECONDS" } }
+    let heart = vein.Public.parse(args[0]) catch { _ => fail Failure { message: "that is no key" } }
+    let to = std.sys.SocketAddr.parse(args[1]) catch { _ => fail Failure { message: "that is no IPv4 address and port" } }
+    let .V4 { ip, port } = to else { fail Failure { message: "that is no IPv4 address" } }
+    let o = ip.octets()
+    let at = vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)
+    let count = read_number(args[2])?
+    let ramp = std.num.max(read_number(args[3])?, 1) * vein.SECOND
+    let stay = read_number(args[4])? * vein.SECOND
+    let random = std.rand.seeded(1)
+    let poll = std.sys.Poll.open()?
+    let events: Vec<std.sys.PollEvent> = []
+    let out = vein.Outbox.new()
+    let buffer = std.bytes.Bytes.with_capacity(2048)
+    let here = Vec.new_linear<Machine>()
+    defer Vec.drain_with(move here) { move m => let Machine { fd, .. } = move m; std.sys.Net.close_quiet(move fd) }
+    let start = read_clock().mono
+    let (turn, next, ready): (u64, u64, u64) = (0, start, 0)
+    while ready == 0 || read_clock().mono < ready + stay {
+        let now = read_clock()
+        while here.len_linear() < count && start + ramp / count * here.len_linear() <= now.mono {
+            let k = here.len_linear()
+            let m = machine(k, heart, at, now, mut random, mut poll)?
+            m.node.tick(now, mut out)
+            send(m, to, mut out)
+            here.push_linear(move m)
+        }
+        if next <= now.mono {
+            next += TURN
+            turn += 1
+            let k = turn % TURNS
+            while k < here.len_linear() {
+                if here[k].ahead == 0 && here[k].since + 2 * vein.SECOND < now.mono { here[k].ahead = here[k].jump }
+                here[k].node.tick(later(now, here[k].ahead), mut out)
+                send(here[k], to, mut out)
+                k += TURNS
+            }
+        }
+        if ready == 0 && here.len_linear() == count && here[count - 1].ahead != 0 {
+            std.sys.Stdio.write_out("ready\n")?
+            ready = now.mono
+        }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next.saturating_sub(read_clock().mono)))?
+        for e in events {
+            let k = e.token.raw
+            loop {
+                buffer.clear()
+                if (try std.sys.Net.recv_from(here[k].fd, mut buffer, 2048)) is .Err(_) { break }
+                here[k].node.on_datagram(at, buffer, later(read_clock(), here[k].ahead), mut out)
+                send(here[k], to, mut out)
+            }
+        }
+    }
+    let now = read_clock()
+    let up: u64 = 0
+    for k in 0..here.len_linear() { if here[k].node.peer_infos(later(now, here[k].ahead)).any({ p => p.answers }) { up += 1 } }
+    std.sys.Stdio.write_out("$up of $count have a heart that answers\n")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let why = try { run(std.os.args())?; "" } catch {
+            Failure { message } => message
+            std.sys.IoError { kind, path } => "$path: $kind"
+        }
+        if why.is_empty() { return 0 }
+        std.sys.Stdio.eprintln("many: $why")
+        1
+    }
+}

@@ -23,7 +23,8 @@ test "with broadcast off only ARP and multicast reach everyone" {
         for on in [true, false] {
             c.broadcast = on
             let dropped = group && stops && !on
-            assert out(mut s, c, frame_to(to, 1, kind), T0) == if dropped { .Drop(.Broadcast) } else { .Flood }
+            let plan = out(mut s, c, frame_to(to, 1, kind), T0)
+            assert if dropped { plan == .Drop(.Broadcast) } else if to == BROADCAST { plan == .Flood } else { plan is .Group(_) }
             // Members enforce it too, because the sender may not.
             assert s.inbound(c, 1, frame_to(to, 2, kind), T0) == if dropped { .Some(.Broadcast) } else { .None }
         }
