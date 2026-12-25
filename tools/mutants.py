@@ -659,8 +659,8 @@ mutant('D14', 'paths', 'count the wins of the second path, but not in a row',
        '            if s.missed > 0 { n.peers[at].spare.wins = 0 }\n',
        '')
 mutant('D19', 'paths', 'let a path expire that has only just been taken',
-       '    n.peers[at].direct_ack = t\n',
-       '    n.peers[at].direct_ack = ack\n')
+       '    n.peers[at].direct_ack = t\n    n.peers[at].next_probe = if ack + SECOND <= t { t } else { t + DIRECT_PROBE }\n',
+       '    n.peers[at].direct_ack = ack\n    n.peers[at].next_probe = t + DIRECT_PROBE\n')
 mutant('D20', 'paths', 'do nothing when a peer leaves right after we have moved',
        'MOVE_REST > t { begin_doubt(mut n, i, t); return }',
        'MOVE_REST > t { return }')
