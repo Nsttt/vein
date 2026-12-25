@@ -42,6 +42,8 @@ pub const FIELD_GROUPS: u16 = 10
 pub const FIELD_REPORTS: u16 = 12
 /// The field of NET_HELLO with the kinds in a config that its sender knows. See known.blood.
 pub const FIELD_KNOWS: u16 = 13
+/// The field of HELLO whose sender reads NET_ASK and NET_NEWS. What it holds does not matter.
+pub const FIELD_PASSES: u16 = 15
 /// The field of HELLO whose sender reads HANDOVER. What it holds does not matter.
 pub const FIELD_HANDOVER: u16 = 17
 /// The field of NET_HELLO with a ticket: see tickets.blood.
@@ -77,6 +79,8 @@ priv const MSG_NET_PART: u8 = 0x16
 priv const MSG_HANDOVER: u8 = 0x17
 priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_NET_TICKET: u8 = 0x19
+priv const MSG_NET_ASK: u8 = 0x1a
+priv const MSG_NET_NEWS: u8 = 0x1b
 priv const MSG_FRAME: u8 = 0x20
 priv const MSG_FRAME_PART: u8 = 0x21
 priv const MSG_GROUPS: u8 = 0x22
@@ -169,6 +173,10 @@ pub enum Message {
     NetReport { net: NetId, fields: [u8] }
     /// What came of the ticket with this mark.
     NetTicket { net: NetId, mark: [u8; 32], says: TicketSays }
+    /// A member asks another one for news of a network. It knows of `number` handovers and has revision `have` of the config.
+    NetAsk { net: NetId, number: u32, have: u64 }
+    /// A member says which head it has, and of how many handovers it knows.
+    NetNews { number: u32, signed: [u8] }
     Frame { tag: u32, frame: [u8] }
     /// Please wake the machine with this MAC on your LAN. See wake.blood.
     Wake { net: NetId, txid: u64, mac: Mac }
@@ -270,6 +278,12 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         MSG_NET_REPORT => .NetReport { net: take_net_id(mut r)?, fields: take_own_fields(mut r, body)? }
         // A word that we do not know leaves the ticket as it is.
         MSG_NET_TICKET => .NetTicket { net: take_net_id(mut r)?, mark: take_32(mut r)?, says: match r.u8()? { 0 => .Taken, 1 => .Gone, 2 => .NotYou, 3 => .Full, _ => .Later } }
+        MSG_NET_ASK => .NetAsk { net: take_net_id(mut r)?, number: r.u32_be()?, have: r.u64_be()? }
+        MSG_NET_NEWS => {
+            let number = r.u32_be()?
+            if r.remaining() != HEAD_LEN { return .None }
+            .NetNews { number, signed: take_rest(mut r, body) }
+        }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
         MSG_WAKE_OK => .WakeOk { txid: r.u64_be()?, code: r.u8()?, lans: r.u8()? }
@@ -341,7 +355,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
 
 /// The same, with or without the field for the second key exchange.
 fn put_hello_with(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64, exchanges: bool) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 6 * FIELD_HEAD + (if exchanges { FIELD_HEAD + 1 } else { 0 })
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 7 * FIELD_HEAD + (if exchanges { FIELD_HEAD + 1 } else { 0 })
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -359,6 +373,7 @@ fn put_hello_with(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64, 
         push_field_head(mut out, FIELD_EXCHANGE, 1)
         out.push_byte(ML_KEM_768)
     }
+    push_field_head(mut out, FIELD_PASSES, 0)
     push_field_head(mut out, FIELD_HANDOVER, 0)
     close_message(mut out, len)
 }
@@ -531,6 +546,23 @@ pub fn put_handover(mut out: std.bytes.Bytes, net: NetId, number: u32, signed: [
     out.push_u32_be(number)
     out.push_bytes(signed)
     close_message(mut out, len)
+}
+
+/// Appends a NET_ASK, for a member whose HELLO has FIELD_PASSES.
+pub fn put_net_ask(mut out: std.bytes.Bytes, net: NetId, number: u32, have: u64) {
+    if !open_message(mut out, MSG_NET_ASK, 24) { return }
+    out.push_bytes(net.octets())
+    out.push_u32_be(number)
+    out.push_u64_be(have)
+    close_message(mut out, 24)
+}
+
+/// Appends a NET_NEWS, for a member whose HELLO has FIELD_PASSES.
+pub fn put_net_news(mut out: std.bytes.Bytes, number: u32, signed: [u8]) {
+    if signed.len() != HEAD_LEN || !open_message(mut out, MSG_NET_NEWS, 4 + HEAD_LEN) { return }
+    out.push_u32_be(number)
+    out.push_bytes(signed)
+    close_message(mut out, 4 + HEAD_LEN)
 }
 
 /// Appends a NET_REPORT, for a node whose HELLO has FIELD_REPORTS.

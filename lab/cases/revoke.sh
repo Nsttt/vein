@@ -1,6 +1,6 @@
 #!/bin/bash
 # Removing a member: it loses the network at once, nobody listens to it, and it can come back as it was. And another machine gets the place of one
-# whose key was stolen.
+# whose key was stolen. One that cannot reach the controller hears of a removal, and of somebody new, from a third one.
 LAB=${LAB:-revok}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12; nat gw3 13
@@ -73,4 +73,39 @@ sleep 1
 check "she still has the interface" has_interface alice
 refute "nobody answers her" pings alice 10.77.0.2
 refute "and nobody reaches her" pings dave 10.77.0.1
+
+# Now neither she nor bob can hear it. Erin can. Bob and erin share another heart, which the controller does not know, and he talks to her.
+unstrand gw1
+vein_in ctl net allow "$NET" "$ALICE" >/dev/null
+nat gw4 14; behind erin gw4 2; member erin 5
+public heart2 3; HEART2="$(key_of heart2)@198.51.100.3:9797"
+node heart2 --serve-heart; wait_for 5 vein_in heart2 status
+for m in bob erin; do eval "p=\$PID_$m"; kill "$p"; wait "$p" 2>/dev/null; node $m --heart "$HEART" --heart "$HEART2"; done
+check "she is back" wait_for 20 pings_to alice 10.77.0.2 direct bob
+check "bob and erin talk" wait_for 20 pings_to bob 10.77.0.5 direct erin
+strand gw1; strand gw2
+sleep 5
+lists() { vein_in "$1" peers | grep -q "$2"; } # NAME ADDRESS
+check "bob still knows alice" lists bob "$ALICE"
+START=$(seconds)
+check "the controller removes her" vein_in ctl net deny "$NET" "$ALICE"
+check "bob hears of it from erin" wait_for 10 fails lists bob "$ALICE"
+echo "      $(since "$START") s after the command"
+check "she still has the interface" has_interface alice
+refute "and bob does not answer her" pings alice 10.77.0.2
+crash bob; node bob --heart "$HEART" --heart "$HEART2"
+wait_for 5 vein_in bob status
+check "he starts again without the controller" wait_for 10 has_addresses bob 2
+sleep 3
+refute "and still does not answer her" pings alice 10.77.0.2
+check "but talks to erin" wait_for 20 in_ns bob ping -c1 -W1 10.77.0.5
+
+nat gw5 15; behind frank gw5 2
+node frank --heart "$HEART" --heart "$HEART2"; wait_for 5 vein_in frank status
+vein_in frank join "$NET" >/dev/null; wait_for 10 has_asked frank
+START=$(seconds)
+check "the controller lets frank in" vein_in ctl net allow "$NET" "$(address_of frank)" 10.77.0.4
+check "bob lets him in too, though he cannot reach the controller" wait_for 20 in_ns frank ping -c1 -W1 10.77.0.2
+echo "      $(since "$START") s after the command"
+refute "nor can he now" eval 'in_ns bob ping -c1 -W1 198.51.100.2 || in_ns bob ping -c1 -W1 198.51.100.1'
 complete

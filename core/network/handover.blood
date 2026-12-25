@@ -244,6 +244,8 @@ priv fn on_handover(mut n: Node, i: u32, route: Route, net: NetId, number: u32, 
         return
     }
     if raw.is_empty() {
+        // Another member, or somebody who asks the controller before.
+        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && number < n.networks[k].reign.number() { say_steps(mut n, i, .Some(route), net, n.networks[k].reign.clone(), .Some(number), now, mut out); return }
         if handed_at(n, net) is .Some(o) && number < n.handed[o].reign.number() { say_steps(mut n, i, .Some(route), net, n.handed[o].reign.clone(), .Some(number), now, mut out) }
         return
     }
@@ -258,7 +260,11 @@ priv fn on_handover(mut n: Node, i: u32, route: Route, net: NetId, number: u32, 
         n.networks[k].reign.split = true
         out.events.push(Event.TwoHandovers(net))
     }
-    if moved { follow(mut n, k, move r, now, mut out) }
+    if moved {
+        follow(mut n, k, move r, now, mut out)
+        // Whoever brought it may have what the new controller has signed since.
+        if is_mate(n, k, i) && n.peers[at].passes { send_ask(mut n, k, i, .Some(route), now, mut out) }
+    }
         // The controller calls as long as it does not hear from us.
         else if n.peers[at].addr == .Some(n.networks[k].controller) && n.networks[k].asked + 5 * SECOND < now.mono { n.networks[k].asked = 0 }
     if gap && may_answer(mut n, i, 0, now.mono) {
@@ -270,7 +276,6 @@ priv fn on_handover(mut n: Node, i: u32, route: Route, net: NetId, number: u32, 
 
 /// Network `k` has another controller. What we have stays in force until that one has something, and nothing of the old one compares with it.
 priv fn follow(mut n: Node, k: u64, move r: Reign, now: Now, mut out: Outbox) {
-    let _ = now
     set_reign(mut n, k, move r)
     n.networks[k].fetch.clear()
     n.networks[k].head = .None
@@ -282,6 +287,8 @@ priv fn follow(mut n: Node, k: u64, move r: Reign, now: Now, mut out: Outbox) {
     n.networks[k].asked = 0
     n.networks[k].answered = 0
     n.networks[k].reported = 0
+    n.networks[k].kept.clear()
+    pass_handover(mut n, k, now)
     out.events.push(Event.HandedOver(n.networks[k].id))
 }
 

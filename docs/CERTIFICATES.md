@@ -1,7 +1,7 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
 [SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
-gets another controller, and about two steps that are not built yet.
+gets another controller, about how members pass its config on, and about a step that is not built yet.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
@@ -96,7 +96,7 @@ and the handovers that it has followed. It takes a handover only if all of this 
 Then `to` is the controller and `next` is the key for the number after it. Several handovers are followed one after the other, so a member that was
 off during two of them needs both. Each node keeps the last 64.
 
-**Who brings it does not matter.** Everything in it is checked by itself. So #8 can let members pass it on.
+**Who brings it does not matter.** Everything in it is checked by itself. So [members pass it on](#members-pass-it-on).
 
 **The first key that a member hears of stays.** If it took each new one that the charter names, whoever steals the controller's key could name their own,
 and the owner's key would be worth nothing. So the key changes only with a handover. The controller refuses to name another one, and a member
@@ -164,21 +164,92 @@ Members write it down when they get that charter. One that is off until after a 
 the thief reached first. An older Vein skips the field, and stays with the old controller until it is updated. Its saved charter has the key, so it can
 follow then.
 
-## Next: members pass it on (#8)
+## Members pass it on
 
-To other members only. A head with the same revision and a later `issued_at` would say "revision N was still the newest then". How a node picks
-between several members that offer something is to be written with this step. Whatever it is, it has to keep this:
+A member hands what it has to other members of the network, and to nobody else. So one that cannot reach the controller still hears that somebody was put out
+or let in, from a third one that can. The code is in `core/network/passing.blood`, and the bytes are in [SPEC.md](SPEC.md#members-pass-it-on).
 
-- **The first head comes from the controller.** An old one has a good signature too, and could still list somebody who was put out. A node with
-  nothing in force cannot tell. After that it only goes forward. "Denied" and "no such network" count only from the controller. A node that was
-  refused has to remember the head it had across a restart, which it does not do today.
-- **A head proves what is right, and not that the sender has it.** A member can offer a true head and then send rubbish or nothing. That must
-  not keep a node from a newer revision that somebody else can deliver, nor make it fetch without end.
-- Two different heads with one revision are reported, wherever they come from.
+It takes two small messages. NET_NEWS says "this is the head that I have", and NET_ASK "I have revision N: have you a newer one?". The pieces travel as they do
+from the controller. Nothing new is signed: a head proves by itself that the controller said it.
 
-It has a price. A member that cannot reach the controller may hear of revision 11, which lets somebody in, and not yet of 12, which puts them out
-again. Until 12 arrives it talks to them. Today it would not have heard of 11 either. We would take that: the same way brings it 12, and without
-it nobody could be let in while the controller is out of reach, which #8 asks for.
+**Why not NET_HELLO and NET_HEAD?** An older member answers a NET_HELLO with "no such network", since it controls none. And with messages of their own nobody can take
+what a member says for the word of the controller.
+
+### What stays with the controller
+
+- **The first head.** An old one has a good signature too, and could still list somebody who was put out. A node with nothing in force cannot tell. So it takes no
+  head from a member, and has nobody to take one from: who is a member is in the config in force.
+- **"Denied" and "no such network".** From a member they mean nothing.
+- **It only goes forward.** A lower revision changes nothing, wherever it comes from. A node that was turned away saves the head that it had, so a restart does not make it
+  take an older one.
+- **The controller goes first.** A member fetches from it for as long as it answers, and from another member only when it has been silent for 3 seconds, or has not brought
+  within 2 seconds what that member offers.
+
+After a handover, a member does take the first head of the new controller from another member. What it has in force is from the old controller, so it is older than anything that the new
+one says.
+
+### Who says what, and when
+
+1. **Once, when something is new.** Whoever puts a newer revision in force tells members that it has a session with, at a random moment within the next second, and at most 16 of
+   them. First come those that have asked, then others at random. It leaves out who has shown meanwhile that they have it.
+2. **When the controller does not answer.** After 3 seconds a member asks up to 8 others that it has a session with. It asks another one whenever a session with it begins,
+   which is every two minutes for a pair that talks. Whoever is asked remembers it, and tells that one first.
+3. **When a stranger knocks** and the controller does not answer, it asks 4 members, at most every 10 seconds. The stranger may have been let in.
+4. **When it talks to somebody and has asked nobody for 5 minutes,** it opens a session with 2 members at random. Otherwise one that talks only to a machine that was put out would never
+   hear of it.
+
+Nothing of this happens while the controller answers and nothing changes. A machine that talks to nobody has no session with a member, so also without a controller it sends
+what it always did.
+
+**Handovers** go the same way. NET_NEWS and NET_ASK say how many handovers their sender knows of. Whoever knows of more sends them.
+
+### Picking between several that offer something
+
+A head proves what is right, and not that the sender has the pieces. So a member can offer a true head, and then send rubbish or nothing. A node cannot see that in
+a single piece, only once it has all of them. So it takes all pieces from one member at a time:
+
+- It keeps the newest offer of each member, at most 32, and takes the one with the highest revision. Among equal ones, that whose sender has failed the least.
+- A member **fails** if it sends nothing for 4 seconds, if it needs more than 10 seconds and a tenth of a second for each piece of 1024 bytes, or if what it sent is not what the head stands
+  for. What came from it goes, and the next offer is taken at once, also one with a lower revision if it is newer than what is in force.
+- Whoever has failed rests for 10 seconds, then 20, and so on up to 5 minutes. It starts anew when it delivers something. So a member with a bad line gets another chance soon.
+- When the controller answers, it takes over from any member.
+
+Two true heads with one revision are reported, wherever they come from. The one in force stays.
+
+### What a member can make another one do
+
+| by | at most |
+|---|---|
+| sending heads | 32 signatures checked at once, then one a second. That is the allowance of that member alone, the same as for its handovers, so it does not use up the one for the controller |
+| offering a true head and sending rubbish | one fetch, or two if it was asked for what is new only, then the rest above. What it may send has a limit from the number of members: 70 KB in a network of 5, 1.1 MB in one of 1024 |
+| offering a true head and sending nothing | 4 seconds in which nobody else is asked |
+| sending it as slowly as it may | 17 seconds in a network of 5, and two minutes in one of 1024 |
+| asking for pieces | 300 at once, then 30 a second, and all members together 600 and then 100 a second. It is what they have anyway |
+| asking for news, or saying it has something newer | an answer of 208 bytes, out of the same allowance |
+
+It cannot make anybody believe a revision that there is not, or go back to an older one.
+
+**The price.** A member that cannot reach the controller may hear of revision 11, which lets somebody in, and not yet of 12, which puts them out again. Until 12 arrives it
+talks to them. Before, it would not have heard of 11 either. We take that: the same way brings it 12, and without it nobody could be let in while the controller is out of reach.
+
+A member learns from another one no more than before: all of them have the whole list. It does learn that the other one cannot reach the controller.
+
+### What a change costs
+
+One change, such as a new name for the network, when all members talk to each other. Each message has 208 bytes of UDP payload. The numbers for 5 and 100 members were
+measured in the simulator, those for 1024 follow from the limit of 16.
+
+| members | the controller sends, for each member | a member tells others, at most | all of them together |
+|---|---|---|---|
+| 5 | 3 packets, as before | 4 packets, 832 bytes | 11 packets, 2.3 KB |
+| 100 | 3 packets, as before | 16 packets, 3.3 KB | 1600 packets, 333 KB |
+| 1024 | 3 packets, as before | 16 packets, 3.3 KB | 16,384 packets, 3.4 MB, within a second |
+
+A member hears about as many as it tells. Most talk to a few others only, and then it is that few. To compare: the traffic of the change itself, with the polls and paths of those three
+seconds, was 13 KB with 5 members and 909 KB with 100. When the controller is out of reach, a question has 64 bytes, and the pieces come from one other member instead of from the controller:
+one packet of 336 bytes for one certificate, and 279 KB for everything in a network of 1024.
+
+An older member neither says nor hears any of this. It goes on with the controller alone.
 
 ## Later: networks where members do not hold everything
 

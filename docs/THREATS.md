@@ -87,6 +87,9 @@ still protects the session as before: an attacker has to break both.
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/cases/range.sh` |
 | Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/hearts/heart_tests.blood`: "members hand each other the aorta, only with the signature that has to be on it, and nothing about arteries" |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
+| Make up a change of the network, bring back an older one, or have somebody turned away, by [passing it on](CERTIFICATES.md#members-pass-it-on) | `core/network/passing_tests.blood` |
+| Keep a change from others that somebody else can deliver, by offering it and sending rubbish, nothing, or one piece at a time: that costs them 17 seconds in a network of 5, and two minutes in one of 1024 | `core/network/passing_tests.blood` |
+| Have others fetch or check without end by offering changes, or have one give out pieces without end by asking for them | `core/network/passing_tests.blood` |
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/switch/wake_tests.blood`, `lab/cases/wake.sh` |
 | Keep multicast from others, or have others get more of it: each speaks only for itself | `core/switch/groups_tests.blood` |
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/switch/parts_tests.blood` |
@@ -103,8 +106,9 @@ closes. They can also see which multicast groups each of the others listens to, 
 **A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
 send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
 address that no member has, and for no other: `core/switch/l2_tests.blood`. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
-that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again,
-and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". Only an end date works without it, by the clock of each member.
+that is what a bridge is for. A member that is cut off from the controller hears from another member that somebody was put out. One that is cut off from all of them as well
+does not, until it reaches one again,
+and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". Only an end date works without that, by the clock of each member. A member can also keep to itself what it has heard, and it learns which others cannot reach the controller, since those ask it.
 
 ## Whoever runs a heart
 
@@ -296,6 +300,7 @@ how much got past the first check, and fail when it is too little.
 | frames in a network that closes, which remembers what may be answered | members, and programs here | `core/switch/answers_tests.blood`: "a network that closes stays whole through any frames, rules and members, one after the other", "no frame makes the memory trap", "the memory answers like a plain list, as long as there is room" |
 | questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
 | handovers of a network | anybody with a session, before any signature is checked. The tests sign with the right key and with wrong ones | `core/network/handover_tests.blood`: "whatever handovers come, a node follows only those that the key of the owner leads to", "no bent handover makes a node trap or follow" |
+| questions and answers of members about the config of a network, in NET_ASK and NET_NEWS, and the pieces that they pass on | whoever has a session. What is in them counts only from a member, and a head only with the signature of the controller. The tests send heads that it signed and heads that it did not | `core/network/passing_tests.blood`: "random and damaged questions, news and pieces change nothing but what they may", and those for all messages above |
 | the pieces of a config, with the groups of members in the charter, in certificates and in rules | the controller. A hash in a head that it signed has to fit them. The tests sign what they damaged | `core/network/heads_tests.blood`: "random and damaged pieces of a config are refused or mean exactly their bytes", `core/network/netconf_tests.blood`: "random pieces are refused or canonical", "random signed bytes never trap". What a node then does with it: `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
 | configs of version 2 | the disk, after an update, with the signature of the controller | `core/network/config2_tests.blood`: "random and damaged configs of version 2 are refused or mean exactly their bytes" |
 | lists of hearts | hearts and members, with the signature that the last one asks for. The tests sign what they damaged | `core/hearts/vessel_tests.blood`: "random and damaged vessels are refused or mean exactly their bytes", "random vessels come and go, and the tables stay whole" |

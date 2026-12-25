@@ -197,7 +197,8 @@ test "a refusal in the middle of a fetch stays a refusal, until the controller a
         let _ = told(mut l, head_message(next))
         let out = told(mut l, say_status(l.net, state))
         assert out.events == [Event.NetworkDown(l.net)] && fetches(l) == 0 && !is_up(l) && state_of_a(l) == state
-        assert l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) is .None
+        // Nothing but the head that it had, to compare.
+        assert (l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []).len() == HEAD_LEN
         // What was on its way.
         assert told(mut l, part_message(l.net, FUTURE, next)).events.is_empty()
         assert told(mut l, head_message(next)).datagrams.is_empty() && fetches(l) == 0 && state_of_a(l) == state
