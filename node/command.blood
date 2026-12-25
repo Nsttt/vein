@@ -66,7 +66,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers|rush")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
@@ -86,6 +86,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "net links" => (3, 4, true, "net links NETWORK [on|off]")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
+        "net rush" => (3, 4, false, "net rush NETWORK [on|off|over]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
         "console user" => (3, 3, false, "console user add|password|remove|list")
         "console user add" => (4, 5, false, "console user add NAME [viewer]")
@@ -113,6 +114,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net broadcast" | "net links" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
+        "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "set" => words.len() == 3 && read_setting(words[2]) is .None
@@ -223,7 +225,7 @@ priv fn arteries_text(arteries: Vec<ArteryView>) -> str {
 
 priv fn hosted_text(networks: Vec<HostedView>) -> str {
     table(["NETWORK", "NAME", "SUBNET", "MEMBERS", "ACCESS"], [
-        [h.nwid.clone(), shown(h.name), h.subnet.clone(), "${h.authorized_members}", if h.private { "by approval" } else { "open" }] for h in networks
+        [h.nwid.clone(), shown(h.name), h.subnet.clone(), "${h.authorized_members}", if h.private { "by approval" } else if h.approval_since > 0 { "open, by approval for now" } else { "open" }] for h in networks
     ])
 }
 
@@ -245,6 +247,19 @@ priv fn turned_away_text(h: HostedView, now: u64) -> str {
     if h.full_shares > 0 { text.push("Strangers from ${h.full_shares} ${if h.full_shares == 1 { "place hold" } else { "places hold" }} all that one place can have, so the next one from there is turned away.\n") }
     text.push("To let one in all the same: vein net expect ${h.nwid} ADDRESS\n")
     text
+}
+
+/// Below the members of an open network that asks for approval by itself: since when, and how to end it. Empty for all others.
+priv fn rush_note(h: HostedView, now: u64) -> str {
+    if h.approval_since == 0 { return "" }
+    "\nThis network began to ask for approval by itself ${since_text(h.approval_since, now)}, because strangers took half of its free places within a day.\nThose who came last are at the end of the list. To let one in: vein net allow ${h.nwid} ADDRESS\nWhen you have looked, and newcomers can get in again: vein net rush ${h.nwid} over\n"
+}
+
+/// Whether an open network asks for approval by itself, and what that means for others. Without this nobody would think of them.
+priv fn rush_state(h: HostedView, now: u64) -> str {
+    if h.approval_since > 0 { return "on. Newcomers wait for approval now: that began ${since_text(h.approval_since, now)}\n" }
+    if !h.approval_in_rush { return "off\n" }
+    "on: when strangers have taken half of the free places within a day, whoever is new waits for approval until you say that it is over. Honest newcomers wait too.\n${if h.private { "This network is private, so everybody waits for approval anyway.\n" } else { "" }}"
 }
 
 /// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
@@ -437,7 +452,8 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             let t = fetch(dir, "GET", "$path/member", "")?
             if json { return "$t\n" }
             let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
-            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${turned_away_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?, now)}"
+            let h = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
+            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${rush_note(h, now)}${turned_away_text(h, now)}"
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
@@ -471,6 +487,12 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
         "strangers" => {
             if words.len() == 3 { return "${hours_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?.stranger_hours)}\n" }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { stranger_hours: read_hours(words[3]), ..empty }))?
+        }
+        "rush" => {
+            let b = empty.clone()
+            if words.len() == 4 { if words[3] == "over" { b.approval_since = .Some(0) } else { b.approval_in_rush = .Some(words[3] == "on") } }
+            let h = read_view<HostedView>(if words.len() == 3 { fetch(dir, "GET", path, "")? } else { fetch(dir, "POST", path, std.json.encode(b))? })?
+            if words.len() == 3 || words[3] == "on" { return rush_state(h, std.sys.Clock.wall().ns.to_u64() / vein.MILLI) }
         }
         "broadcast" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { enable_broadcast: .Some(words[3] == "on"), ..empty }))?

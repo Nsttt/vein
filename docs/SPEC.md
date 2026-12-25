@@ -768,7 +768,7 @@ Through a heart the controller sees no address. It sends WHOIS for the stranger 
 and answers it when the heart has. WHOIS_OK then has PLACE: the first 8 bytes each of `BLAKE2s-256("vein place v1" || Ed25519 seed
 of the heart || address of who asks || ip[16])`, for the IPv4 address or /64 and for the IPv4 address or /56 (with 56 in the
 last byte). Two clients at one place have the same numbers, and they mean nothing to anybody else, nor to another node that asks.
-A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE, from an older heart, all
+A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE all
 that come through that heart are one origin, which gets half of the places. Those who come another way are not touched by that.
 
 **Turned away.** Whoever finds the share of its place full is not on the list, so the controller counts it: how many there were since it
@@ -777,6 +777,36 @@ knows it as a peer. It remembers at most 8 networks for each peer, and does not 
 when that heart has said where it is, so in a crowd that is faster than a heart answers, some are not counted yet. `Hosted.full_shares`
 works out from the list how many places have their share full: a /56 that is full counts once, whatever its /64s hold. None of this is
 saved, and none of it is a change of the network.
+
+**A rush.** The shares stop one address, and not somebody who has five. Nothing on the wire tells those from honest newcomers, except that
+they are many at once. So an open network can ask for approval by itself when it fills up quickly (`core/rush.blood`). The operator turns that on
+for each network (`approval_in_rush`), and it is off otherwise, because honest newcomers have to wait then too. It belongs to the
+controller. Members do not see it, and it is not in the config.
+
+- **When.** Strangers who came within a day have as many places as are left, so they took half of what was free, and they are at least 8. The next one waits,
+  and from then on everybody who is new. What was free is what 1024 members and the addresses of the subnet leave. A stranger whom the operator
+  has allowed, named or put out does not count. The day is counted like the time for *Leaving* below, so not while the controller is off.
+  Those who came before the setting was turned on count too, so it helps in the middle of a flood.
+- **Why half.** An empty network with 1024 places holds after 512 strangers in one day, and a /24 after 127. No evening among friends does that. One
+  address has at most a quarter, so it cannot do it alone while more than half of the places are free. When fewer are, one address could take
+  half of those, and it is right to ask. In a network as small as a /28 the 8 places that one address always gets are enough. The other half is there for those whom the operator lets in.
+- **Why a day.** Nobody else gets in after that, so the operator can take as long as they like to react. In a shorter time somebody could stay
+  below the limit and be done in the same night. Whoever takes a little less than half of the rest each day is not stopped, and needs
+  most of a week. The list of members shows that.
+- **Why 8.** That is what one household can always have. So the last 8 free places can go before the network asks, and a /29 or /30
+  never asks.
+- **While it holds** the network lets in nobody by itself, as a private one. Newcomers are on the list and hear NET_STATUS 1. The list holds
+  2048, and then a new one replaces the one that has waited longest, which asks again within a minute. Members, strangers who are in, and
+  whom the operator expects notice nothing. The time for silent strangers goes on.
+- **The end** comes only when the operator says that it is over, makes the network private, or turns the setting off. To say again that the
+  network is open ends nothing. Those who wait then go from the list, ask again within a minute, and get in like anyone new. In a private
+  network they go on waiting. Those who came before do not count any more. So if the flood goes on, the network holds again
+  after half of what is left by then: 512 of 1024, then 256, then 128.
+- **A restart** changes nothing. The setting, since when the network holds, and when each stranger came are saved with it. That it holds is on the disk before
+  the first one hears that it has to wait. Those who only wait cause no write of their own while it holds, since very many can come. After a crash
+  some are missing on the list until they ask again.
+- **On purpose.** Whoever has enough addresses can set it off, and then newcomers wait until the operator has looked. That is all it does: nobody
+  loses a place, and without the setting the same flood would have kept the newcomers out altogether.
 
 **Leaving.** `stranger_hours` belongs to the controller and is not in the config. A stranger that has not been heard of for longer goes
 in the next revision, and gets a new place when it asks again. The time is a count of seconds in which the controller could hear
@@ -1320,6 +1350,12 @@ not due does something.
     pub fn Node.announce(mut n, h: u64, now: Now, mut out: Outbox)          // tell everyone about a new revision
     pub fn Node.unhost(mut n, h: u64, now: Now, mut out: Outbox)            // stop hosting a network, and tell everyone
     pub fn Node.ask_again(mut n, id: NetId)                                 // this node was taken off the list of its own network
+
+### core/rush.blood, `namespace vein`
+
+    pub fn Hosted.set_approval_in_rush(mut h, on: bool)                     // members do not see it: no new revision
+    pub fn Hosted.is_holding(h: Hosted) -> bool                             // open, and asks for approval by itself now
+    pub fn Hosted.end_hold(mut h)                                           // the operator has looked
 
 ### core/rules.blood and core/l2.blood, `namespace vein.l2`
 

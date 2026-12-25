@@ -125,7 +125,7 @@ pub fn Hosted.full_shares(h: Hosted) -> u64 {
 
 /// Whether this network would let `who` in by itself, so that it matters where it comes from.
 priv fn lets_in(h: Hosted, who: Public) -> bool {
-    if !h.open { return false }
+    if !h.open || h.is_holding() { return false }
     if seat_of(h, who) is .Some(i) { return untouched(h.applicants[i]) }
     let a = who.addr()
     !h.expected.any({ e => e.addr == a })
@@ -146,6 +146,7 @@ priv fn let_in(mut h: Hosted, i: u64, by: Identity) fails { HostError } {
     // The machine that runs the network does not ask itself for news, and nobody would hear of it.
     h.applicants[i].stranger = h.applicants[i].key != by.public
     h.applicants[i].heard = h.awake
+    h.applicants[i].came = .Some(h.awake)
 }
 
 /// Whether the settings of the network name an address of `a`: as a gateway, a name server, or in a rule for one machine. The operator

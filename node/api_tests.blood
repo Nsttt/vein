@@ -887,6 +887,37 @@ test "an open network says how many strangers were turned away, and from how man
     }
 }
 
+test "a network asks for approval by itself where that is set, says so everywhere, and goes on when the operator says it is over" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let new = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/28\",\"private\":false}")?
+        let path = "/controller/network/${new.id}"
+        assert !new.approval_in_rush && new.approval_since == 0
+        assert view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"b\",\"subnet\":\"10.78.0.0/24\",\"private\":false,\"approvalInRush\":true}")?.approval_in_rush
+        let set = view<HostedView>(mut b, "POST $path", "{\"approvalInRush\":true}")?
+        assert set.approval_in_rush && set.revision == new.revision && set.changes > new.changes
+        for n in 2..10u8 { assert b.n.hosted[0].admit(identity(n).public, b.n.identity, NOW.wall) == .Ok }
+        assert view<StatusView>(mut b, "GET /status", "")?.problems.len() == 1
+        assert b.n.hosted[0].admit(identity(10).public, b.n.identity, NOW.wall) == .Pending
+        let v = view<HostedView>(mut b, "GET $path", "")?
+        assert v.approval_since == NOW.wall / vein.MILLI && !v.private && v.authorized_members == 8 && v.waiting_members == 1
+        assert say(mut b, "GET $path", "").body.contains("\"approvalInRush\":true,\"approvalSince\":1800000000000")
+        assert view<StatusView>(mut b, "GET /status", "")?.problems[1] == "Network lab (${new.id}) has asked for approval by itself since 2027-01-15 08:00 UTC, because strangers took half of its free places within a day. Look at who came, on its page or with vein net members ${new.id}. When it is over: vein net rush ${new.id} over"
+        // Other changes do not end it, nor does a time that somebody makes up.
+        assert view<HostedView>(mut b, "POST $path", "{\"private\":false,\"description\":\"x\"}")?.approval_since == v.approval_since
+        for bad in ["1", "1800000000000", "-1", "true"] { assert status(mut b, "POST $path", "{\"approvalSince\":$bad}") == 400 }
+        let over = view<HostedView>(mut b, "POST $path", "{\"approvalSince\":0}")?
+        assert over.approval_since == 0 && over.approval_in_rush && over.waiting_members == 0 && view<StatusView>(mut b, "GET /status", "")?.problems.len() == 1
+        assert b.n.hosted[0].admit(identity(10).public, b.n.identity, NOW.wall) == .Ok
+        let out = vein.Outbox.new()
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut out)?
+        assert again.hosted.all({ h => h.approval_in_rush && !h.is_holding() })
+    }
+}
+
 priv fn long_news(v: StatusView) -> Vec<str> { v.problems.filter({ p => p.contains("longer than") }) }
 
 test "the status names long frames that were dropped, for ten minutes" {

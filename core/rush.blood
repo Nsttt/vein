@@ -1,0 +1,51 @@
+/// An open network that fills up quickly asks for approval by itself, if its operator wants that, until the operator says that it is over.
+///
+/// joins.blood keeps one place on the internet from taking every place in a network. Somebody with many addresses still can. Nothing tells
+/// those from honest newcomers, except that they are many at once. So then a person has to look, and until that has happened whoever is new
+/// waits like in a private network. Nobody who is in, or is expected, notices anything.
+namespace vein
+
+/// In how much time the places are counted that strangers have taken, in seconds of [[Hosted.awake]].
+priv const RUSH_TIME: u64 = 86_400
+/// Fewer strangers than this are never a rush, however small the network is. One household can have so many machines.
+priv const RUSH_LEAST: u64 = 8
+
+/// Whether strangers have taken as many places within a day as are left now, so half of those that were free.
+priv fn is_rush(h: Hosted) -> bool {
+    let came: u64 = 0
+    let held: u64 = h.expected.len()
+    for a in h.applicants {
+        if a.stranger && a.authorized && a.came is .Some(at) && h.awake.saturating_sub(at) < RUSH_TIME { came += 1 }
+        // Who was put out keeps its address.
+        if a.v4 != 0 { held += 1 }
+    }
+    if came < RUSH_LEAST { return false }
+    let addresses = (host_bits(h.v4_prefix).to_u64() - 1).saturating_sub(held)
+    came >= std.num.min(MAX_MEMBERS.saturating_sub(seats_taken(h)), addresses)
+}
+
+/// Whether whoever is new has to wait for the operator now, although the network is open.
+pub fn Hosted.is_holding(h: Hosted) -> bool { h.held_since != 0 }
+
+/// Somebody new is about to get a place in an open network. Begins to hold if too many have come before.
+priv fn mind_rush(mut h: Hosted, wall: u64) { if h.approval_in_rush && !h.is_holding() && is_rush(h) { h.held_since = std.num.max(wall / MILLI, 1) } }
+
+/// Lets a network ask for approval by itself, or not any more. Members do not see this, so there is no new revision.
+pub fn Hosted.set_approval_in_rush(mut h: Hosted, on: bool) {
+    h.approval_in_rush = on
+    if !on { h.end_hold() }
+}
+
+/// The operator has looked. Those who wait ask again within a minute, and get in like anyone new. If they go on coming, it takes half of
+/// what is left now until the network holds again.
+pub fn Hosted.end_hold(mut h: Hosted) {
+    if !h.is_holding() { return }
+    forget_rush(mut h)
+    h.applicants.retain({ a => !untouched(a) })
+}
+
+/// Begins to count anew.
+priv fn forget_rush(mut h: Hosted) {
+    h.held_since = 0
+    for i in 0..h.applicants.len() { h.applicants[i].came = .None }
+}

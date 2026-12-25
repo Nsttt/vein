@@ -23,6 +23,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
 | Go on once the owner of the heart has blocked their address | `core/blocked_tests.blood`, `lab/tolls.sh`, `lab/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
+| Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/rush_tests.blood`, `lab/crowd.sh` |
 | Have a node flood somebody else | `core/attack_tests.blood` |
 
 They **can**:
@@ -32,9 +33,13 @@ They **can**:
 - with many addresses, use up what a heart passes on for strangers, or take all its places, 4096 or what `maxClients` says, so that others have to go. Members of the
   heart's own networks are not touched by that. `vein status` on the heart shows both, and `vein block` turns single addresses and ranges away;
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
-  /56 gets a quarter of the places, so with five of them they can fill it, and behind a heart of an older version one gets half. The
+  /56 gets a quarter of the places, so with five of them they can fill it. The
   places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were
-  turned away and that a share is full. Stopping somebody with many addresses is up to the operator, who can have newcomers wait for approval;
+  turned away and that a share is full. The operator can have the network ask for approval by itself when strangers take half of the
+  free places within a day. That is off unless they turn it on: `vein net rush`;
+- where that is on, set it off with enough addresses. Then all newcomers wait until the operator has looked, also honest ones. Members and
+  those who are expected do not notice. Whoever takes a little less than half of the free places each day does not set it off, and the
+  last eight places may go without it;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
   says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
 - learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the
@@ -88,7 +93,8 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | Get a packet from a machine that has `ownHeartsOnly` on, if the heart is only in the aorta | `lab/own.sh`, `node/vessels_tests.blood`, `node/conf_tests.blood` |
 
 They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, and one for each network card that leads out (none but that of a VPN while one takes all traffic), which nodes talk to each other, when and how much, and write that down. They can drop or
-delay what they pass on. [HEARTS.md](HEARTS.md) has all that they learn, and what the program keeps of it.
+delay what they pass on. To the controller of an open network they can say wrong places for their clients, so that one stranger gets more
+than its share there. [HEARTS.md](HEARTS.md) has all that they learn, and what the program keeps of it.
 
 ## Whoever runs a controller
 

@@ -348,6 +348,8 @@ async function realTests(b) {
     await c.sees("Keep the place of a machine that is silent");
     await c.eval(`(e => { e.value = "168"; e.dispatchEvent(new Event("change")); })(document.querySelector("select[id^=stay-]"))`);
     await until("a week", () => now().strangerHours === 168);
+    await c.click("Ask for approval when it fills up quickly");
+    await until("it is on", () => now().approvalInRush);
     await c.click("Remove the route to 192.168.50.0/24");
     await until("no routes", () => now().routes.length === 0);
     // The node was open before the page heard of it. Until then the page shows the old choice, and a click on that is none.

@@ -646,7 +646,7 @@ function hostedView() {
       cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500, true)))),
       cell("Network ID", copied(n.id, "network ID")), cell("Range", code(n.subnet), sharing(n.subnet, n.id).length > 0 && h("p", { class: "clash" }, "Overlaps with another")),
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
-      cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
+      cell("Who gets in", getsIn(n)))), "nets")),
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
       h("p", {}, ofSome() ? "An admin chooses the networks that you manage." : mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
     isAdmin() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
@@ -728,8 +728,25 @@ function inPlace(id, what, saved, shown, o, now, save) {
     newer && h("div", { class: "row" }, button("Take the new one", () => end(true), { id: `${id}-take`, class: "small" }), button("Replace it", () => { began.set(id, saved); send(true); }, { id: `${id}-mine`, class: "small" })));
 }
 
+/** This open network has filled up quickly, and asks for approval by itself until somebody has looked. */
+const isHolding = n => !n.private && n.approvalSince > 0;
+/** Whoever is new waits. */
+const asksFirst = n => n.private || isHolding(n);
+const getsIn = n => n.private ? "By approval" : isHolding(n) ? "By approval for now" : "Anyone with the ID";
+
+function rushPart(n, list) {
+  if (!isHolding(n)) return null;
+  const id = `over-${n.id}`, newest = `newest-${n.id}`, wait = n.waitingMembers;
+  const [over, asks] = careful(id, "Let newcomers in again", `${wait ? `${plural(wait, "machine waits", "machines wait")} now, and ${wait === 1 ? "gets" : "get"} in within a minute, like every other that has the ID.` : "Every machine that has the ID gets in at once again."} If strangers go on coming, the network asks again when they have taken half of what is left.`, "Let them in", "Letting them in…",
+    () => run(id, () => ask("POST", `/controller/network/${n.id}`, { approvalSince: 0 }), "Anyone with the ID now gets in again.", [], "members"));
+  return h("section", { key: "rush" }, h("div", { class: "notice bad" },
+    h("p", {}, h("strong", {}, `This network began to ask for approval by itself ${since(n.approvalSince)}.`), " Strangers took half of its free places within a day. Whoever is new has to wait now, also those you know. Members stay in."),
+    mayChange() && h("p", {}, "Look at who came. If you know them, let newcomers in again. If not, choose “Machines you approve” below, and put out whom you do not want."),
+    h("div", { class: "row" }, list && button("See who came", () => { open.add(newest); focusNext = "members"; draw(); }, { id: `see-${n.id}` }), mayChange() && over), mayChange() && asks));
+}
+
 /** Somebody has to look at who comes into this open network: strangers from one place hold their share, or were turned away today. */
-const isCrowded = n => !n.private && (n.fullShares > 0 || (n.turnedAway > 0 && status.clock - n.lastTurnedAway < 86400000));
+const isCrowded = n => !asksFirst(n) && (n.fullShares > 0 || (n.turnedAway > 0 && status.clock - n.lastTurnedAway < 86400000));
 
 /** Who was turned away is not on any list, so this is all there is to see of them. */
 function crowdPart(n) {
@@ -744,7 +761,7 @@ function crowdPart(n) {
 function waitingPart(n, list) {
   // Who asks last comes last, or anybody who knows the ID could move the rows under a pointer.
   const wait = list.filter(isWaiting).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)), whole = `waiting-all-${n.id}`, shown = open.has(whole) ? wait : wait.slice(0, 100);
-  if (!wait.length) return n.private && h("section", { key: "wait" }, h("h2", { id: "waiting", tabindex: "-1" }, "Nobody is waiting"),
+  if (!wait.length) return asksFirst(n) && h("section", { key: "wait" }, h("h2", { id: "waiting", tabindex: "-1" }, "Nobody is waiting"),
     h("p", { class: "soft" }, mayChange() ? "When a machine joins with the invite, it appears here until you let it in." : "When a machine joins with the invite, it appears here until an admin lets it in."));
   const row = m => {
     const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
@@ -771,7 +788,7 @@ function moreRow(n, m, how) {
   const saveNote = () => run(noteForm, () => sendOver(noteForm, () => ask("GET", path), learnMember(n.id), fields, () => ask("POST", path, { description: typed(note, m.description).trim() })), "The note is saved.", [note]);
   const [outButton, outAsks] = m.expected ? [] : careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
     () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who);
-  const [forgetButton, forgetAsks] = careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
+  const [forgetButton, forgetAsks] = careful(forget, "Forget", `${who} loses the network, its name and its address. ${asksFirst(n) ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
     () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who);
   return h("tr", { key: id, class: "edit", role: "row" }, h("td", { colspan: "6", role: "cell" },
     h("dl", { class: "facts" },
@@ -833,36 +850,41 @@ function inOrder(list) {
 
 let placed = { key: "", at: new Map() };
 /** Sorted as the person wants it. Nothing jumps while they are typing in a row. */
-function arranged(key, list) {
+function arranged(key, list, order = inOrder) {
   if (placed.key === key && (cells.size || asking)) {
     const at = m => placed.at.has(m.address) ? placed.at.get(m.address) : 1e9;
     return [...list].sort((a, b) => at(a) - at(b));
   }
-  const now = inOrder(list);
+  const now = order(list);
   placed = { key, at: new Map(now.map((m, i) => [m.address, i])) };
   return now;
 }
 
+const lastFirst = list => [...list].sort((a, b) => b.creationTime - a.creationTime || (a.address < b.address ? -1 : 1));
+
 const SOME = 200;
 function membersPart(n, list) {
-  const all = list.filter(m => m.authorized), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
+  // Only those that an open network let in by itself, for who wants to see who came.
+  const newest = `newest-${n.id}`, came = open.has(newest);
+  const all = list.filter(m => m.authorized && (!came || m.stranger)), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
   const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
-  const rows = arranged(`${n.id} ${sorting} ${word}`, found), shown = open.has(whole) ? rows : rows.slice(0, SOME);
-  const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = sorting.replace("-", ""), down = sorting.startsWith("-");
+  const rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder), shown = open.has(whole) ? rows : rows.slice(0, SOME);
+  const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = came ? "" : sorting.replace("-", ""), down = sorting.startsWith("-");
   const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
-    h("button", { type: "button", class: "sort", title: x === "seen" ? "Sort by when it was last seen" : `Sort by ${label === "Name" ? "name" : label}`, onclick: () => sortBy(x === by && !down ? `-${x}` : x) }, label)));
+    h("button", { type: "button", class: "sort", title: x === "seen" ? "Sort by when it was last seen" : `Sort by ${label === "Name" ? "name" : label}`, onclick: () => { open.delete(newest); sortBy(x === by && !down ? `-${x}` : x); } }, label)));
   return h("section", { key: "members", class: "members" },
     h("div", { class: "row apart tools" }, h("h2", { id: "members", tabindex: "-1" }, "Members"),
-      all.length > 1 && h("div", { class: "row order" }, h("label", { for: "sort-by" }, "Sort by"),
+      !came && all.length > 1 && h("div", { class: "row order" }, h("label", { for: "sort-by" }, "Sort by"),
         h("select", { id: "sort-by", value: sorting, onchange: e => sortBy(e.target.value) },
           SORTS.flatMap(([x, label]) => [h("option", { key: x, value: x }, x === "seen" ? "Last seen" : label), h("option", { key: `-${x}`, value: `-${x}` }, x === "seen" ? "Last seen, longest ago first" : `${label}, backwards`)]))),
       all.length > 5 && h("div", { class: "row find" }, h("label", { for: filter, class: "unseen" }, "Find a member"),
         h("input", { id: filter, type: "search", placeholder: "Find by name, address or note", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: typed(filter), oninput: keep(filter, ""), "aria-describedby": `${filter}-found` }),
         h("span", { id: `${filter}-found`, class: "soft num", role: "status" }, word ? `${found.length} of ${all.length}` : `${all.length}`))),
+    came && h("div", { class: "row" }, h("p", { class: "soft" }, all.length ? "These got in by themselves, the last one first." : "Nobody who got in by itself is left."), button("Show all members", () => { open.delete(newest); focusNext = "members"; draw(); }, { id: newest })),
     shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
     word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address or note."),
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
-    !all.length && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them.")),
+    !all.length && !came && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them.")),
     full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
       button(busy.has(self) ? "Joining…" : "Put it on the network", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
 }
@@ -922,7 +944,7 @@ function awayPart(n, list) {
   if (!away.length) return null;
   const row = m => {
     const back = `back-${m.address}`, forget = `forget-${m.address}`, path = memberPath(n.id, m.address), who = whoIs(m);
-    const [press, asks] = careful(forget, "Forget", `${who} loses its name and address here. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
+    const [press, asks] = careful(forget, "Forget", `${who} loses its name and address here. ${asksFirst(n) ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
       () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who), below = mayChange() && belowRow(m.address, 4, asks, errorLine(back));
     return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address), says(m) && h("span", { class: "soft" }, says(m)), m.description && h("p", { class: "note soft" }, clean(m.description, 500, true)))),
       cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
@@ -996,8 +1018,8 @@ function addPart(n, list) {
         h("p", { class: "hint" }, "It is the same for every machine, and no secret."), h("details", { key: "terminal", class: "how", open: open.has("terminal"), ontoggle: e => { if (e.target.open) open.add("terminal"); else open.delete("terminal"); } },
           h("summary", {}, "Without the icon, on a server"), command("copy-join", `${s.sudo}vein join ${n.invite}`))] : noInvite())
         : [h("li", { key: "graft" }, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)), h("li", { key: "join" }, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`))],
-      h("li", {}, h("p", {}, !n.private ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
-    mayChange() && modern() && (n.private || isCrowded(n)) && form(early, () => run(early, async () => {
+      h("li", {}, h("p", {}, !asksFirst(n) ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
+    mayChange() && modern() && (asksFirst(n) || isCrowded(n)) && form(early, () => run(early, async () => {
       const at = tidy(typed(who)), called = typed(name).trim();
       if (!ADDRESS.test(at)) throw wrong(!at ? "Type the address of the machine." : at.length === 20 ? "This is the ID of a network. The address of a machine has 16 characters." : at.length === 16 ? "This is not an address. They have digits and small letters, but no i, l, o or u." : `An address has 16 characters. This has ${at.length}.`, who);
       if (list && list.some(m => m.address === at && m.authorized)) throw wrong("This machine is a member already.", who);
@@ -1034,6 +1056,10 @@ function stayPart(n, path) {
     h("p", { class: "hint", id: `${id}-hint` }, "This is about machines that got in by themselves. One that you name, or give a note or an address, stays."), errorLine(id));
 }
 
+const rushText = on => on ? "The network asks for approval by itself when it fills up quickly." : "The network does not ask for approval by itself.";
+const rushTick = (n, path) => !n.private && "approvalInRush" in n && tick(`rush-${n.id}`, "Ask for approval when it fills up quickly", "When strangers have taken half of the free places within a day, whoever is new waits on this page until you have looked. Honest newcomers wait then too.",
+  n.approvalInRush, on => ask("POST", path, { approvalInRush: on }), rushText);
+
 function aboutPart(n) {
   const path = `/controller/network/${n.id}`, id = `rename-${n.id}`, title = `title-${n.id}`, about = `about-${n.id}`, mtu = `mtu-${n.id}`;
   const free = `free-${n.id}`, wait = n.waitingMembers, came = cameIn.get(n.id);
@@ -1051,6 +1077,7 @@ function aboutPart(n) {
   }, "Anyone with the ID now gets in.", [], free);
   if (!mayChange()) return h("section", { key: "access", class: "rail" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
     !n.private && "strangerHours" in n && fact("Silent machines", sentence(`Those that got in by themselves keep their place ${stayText(n.strangerHours)}`).slice(0, -1)),
+    !n.private && "approvalInRush" in n && fact("When it fills up quickly", n.approvalInRush ? "New machines wait for approval" : "Anyone with the ID still gets in"),
     fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"),
     "askLinks" in n && fact("Connections", n.askLinks ? "Members are asked how they reach each other" : "Members are not asked how they reach each other"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
   const fields = [{ id: title, label: "Name of the network", of: x => x.name }, { id: about, label: "Description", of: x => x.description || "" }, { id: mtu, label: "MTU", of: x => String(x.mtu) }];
@@ -1072,6 +1099,7 @@ function aboutPart(n) {
     h("fieldset", { class: "ticks" }, h("legend", {}, "Who gets in"),
       who(true, "Machines you approve", "Each new machine waits on this page until you let it in."),
       who(false, "Anyone with the network ID", "They get in at once. Machines you put out stay out."),
+      rushTick(n, path),
       stayPart(n, path),
       asking === free && question(free, "Anyone with the network ID", `${wait ? `${plural(wait, "machine waits", "machines wait")} for approval now, and ${wait === 1 ? "gets" : "get"} in at once, like every other that has the ID.` : "Nobody waits for approval now, but every machine that has the ID gets in at once."} Whoever came in stays a member when you switch back.`, "Open the network", "Opening it…", openUp),
       came && h("div", { key: "came", class: "notice", role: "status" }, h("p", {}, h("strong", {}, `${plural(came.length, "machine", "machines")} became ${came.length === 1 ? "a member" : "members"} while the network was open: `),
@@ -1252,10 +1280,11 @@ function networkView(id) {
   const adding = addPart(n, list);
   return [
     h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft lines" }, clean(n.description, 500, true))),
-    h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
+    h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", getsIn(n)),
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`)), linksGlance(n)),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
     adding,
+    rushPart(n, list),
     crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
     aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
@@ -1603,7 +1632,9 @@ function troubles() {
   const says = /does not answer/.test(lostSays) ? sentence(clean(lostSays)) : "The node does not answer.";
   if (problem === "lost" && lostSays && !/does not answer/.test(lostSays)) return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, "Nothing comes from the node. "), sentence(clean(lostSays))));
   if (problem === "lost") return h("div", { key: "lost", class: "notice bad", role: "alert" }, h("p", {}, h("strong", {}, says, " "), status ? "What you see is from before. " : "", "Where the container runs, ", h("code", {}, "docker compose logs node"), " says why. If the node is not in the container, start it with ", h("code", {}, "sudo vein service start"), ", and ", h("code", {}, "node"), " in console.conf has to name its address and port. The page goes on by itself when it is back."));
-  return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
+  // The network on the screen says this itself, with a button.
+  const here = hosted.find(n => n.id === shownNetwork() && isHolding(n)), list = status ? status.problems.filter(t => !here || !t.includes(`(${here.id}) has asked for approval by itself`)) : [];
+  return list.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, list.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }
 
 /** For somebody who may do less than before: that it is so, and what they were typing. */
