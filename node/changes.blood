@@ -122,6 +122,9 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     note(mut out, "name", a.name, b.name)
     note(mut out, "description", a.description, b.description)
     note(mut out, "access", access_word_of(a.open), access_word_of(b.open))
+    note(mut out, "rush", on_word(a.approval_in_rush), on_word(b.approval_in_rush))
+    // Turning it off or making the network private ends a rush as well, and says so by itself.
+    if a.is_holding() && !b.is_holding() && b.open && b.approval_in_rush { out.push(ChangeRow { what: "rushOver" }) }
     note(mut out, "strangers", stay_word(a.stranger_hours), stay_word(b.stranger_hours))
     note(mut out, "mtu", "${a.mtu}", "${b.mtu}")
     note(mut out, "broadcast", on_word(a.broadcast), on_word(b.broadcast))
@@ -220,6 +223,8 @@ pub fn change_text(r: ChangeRow) -> str {
         "bridge" => if r.now == "on" { "Made $who a bridge" } else { "$who is no bridge any more" }
         "subnet" => "Range ${from_to(r)}"
         "access" => if r.now == "open" { "Opened the network to anyone with its ID" } else { "New machines have to wait for approval" }
+        "rush" => if r.now == "on" { "Had the network ask for approval when it fills up quickly" } else { "Had the network not ask for approval when it fills up quickly" }
+        "rushOver" => "Let newcomers in again after a rush"
         "strangers" => "Silent machines keep their place: ${r.now}. It was ${r.was}"
         "mtu" => "MTU ${from_to(r)}"
         "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
