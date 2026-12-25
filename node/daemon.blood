@@ -44,6 +44,8 @@ priv const HEART_PATIENCE: u64 = 15 * vein.SECOND
 priv linear struct Port {
     net: u32
     id: vein.NetId
+    /// Ours on this network. It takes a hash, and [[pump_tap]] needs it each time.
+    mac: vein.Mac
     tap: Tap
 }
 
@@ -315,6 +317,8 @@ priv fn attend(
     let next_six: u64 = 0
     // When to listen for clients again after the system ran out of descriptors, or 0.
     let deaf_until: u64 = 0
+    // How often in a row nothing was waiting.
+    let in_vain: u64 = 0
     while true {
         let now = read_clock()
         if now.mono >= next_tick {
@@ -372,8 +376,11 @@ priv fn attend(
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()
-        // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without.
-        if std.sys.Poll.wait(mut poll, mut events, .Some(0))? == 0 {
+        // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without. One that
+        // has looked in vain many times in a row looks only now and then.
+        let looks = in_vain < 8 || in_vain % 16 == 0
+        if looks && std.sys.Poll.wait(mut poll, mut events, .Some(0))? > 0 { in_vain = 0 } else {
+            in_vain = in_vain.wrapping_add(1)
             let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
         }
         for e in events {
@@ -441,7 +448,7 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
     let now = read_clock()
     for i in 0..ports.open.len_linear() {
         if ports.open[i].net != net { continue }
-        let mac = ports.open[i].id.mac(n.address())
+        let mac = ports.open[i].mac
         for _k in 0..TAP_BURST {
             let room = buffer.slice_mut(vein.HEADROOM, vein.HEADROOM + FRAME_ROOM)
             let .Some(len) = ports.open[i].tap.read(mut room) else {
@@ -739,7 +746,7 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
             let came = tap.len_linear() > 0
             // It was left while the fitter set it up again: the answer to .Lower follows.
             if ports.fits[k].stage is .Leaving { close_taps(move tap); continue }
-            let trouble = take_in(id, ports.fits[k].net, move tap, mut ports, mut poll)
+            let trouble = take_in(id, ports.fits[k].net, id.mac(n.address()), move tap, mut ports, mut poll)
             if trouble.is_empty() { trouble = move problem }
             if ports.fits[k].unwanted {
                 ports.fits[k].stage = .Failed
@@ -757,14 +764,14 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
 }
 
 /// Puts the packet end of a new interface to work. Returns what is wrong, or nothing.
-priv fn take_in(id: vein.NetId, net: u32, move taps: Vec<Tap>, mut ports: Ports, mut poll: std.sys.Poller) -> str needs { Native } {
+priv fn take_in(id: vein.NetId, net: u32, mac: vein.Mac, move taps: Vec<Tap>, mut ports: Ports, mut poll: std.sys.Poller) -> str needs { Native } {
     let problem: str = ""
     while taps.len_linear() > 0 {
         let first = taps.try_remove(0)
         if move first is .Some(tap) {
             let watched = try tap.watch(mut poll, std.sys.Token { raw: TOKEN_TAP + net.to_u64() })
             if watched is .Err(e) { problem = "cannot watch it: ${e.kind}" }
-            ports.open.push_linear(Port { net, id, tap: move tap })
+            ports.open.push_linear(Port { net, id, mac, tap: move tap })
         }
     }
     close_taps(move taps)
