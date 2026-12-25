@@ -39,6 +39,8 @@ priv const OTHER_TRIES: u64 = 5
 /// How often to check a heart that is carrying our traffic.
 priv const HEART_PROBE_BUSY: u64 = 5 * SECOND
 priv const HEART_TTL: u64 = 45 * SECOND
+/// How long after one of our own hearts has come a pair moves there from one of the aorta. By then the peer is likely there too.
+priv const HOMEWARD: u64 = 2 * SECOND
 priv const PUNCH_FOR: u64 = 5 * SECOND
 /// How long real probes wait after the short ones. By then the peer has our endpoints and has opened its NAT too.
 priv const PUNCH_WAIT: u64 = 600 * MILLI
@@ -264,6 +266,8 @@ priv struct Peer {
     heart: bool = false
     aorta: bool = false
     artery: bool = false
+    /// When this heart began to answer after an absence, or 0.
+    arrived: u64 = 0
     /// We want an artery from it.
     seed: bool = false
     /// Shares a network with us.
@@ -761,6 +765,18 @@ priv fn opening_heart(n: Node, i: u32, now: u64) -> u32 {
     if distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via } else { best }
 }
 
+/// Whether peer `i` is reached through a heart of the aorta although one of our own has come since we last opened a session. At a start
+/// the nearest heart answers first, and that may be one of the aorta. Each arrival of a heart sets off one handshake for each peer in use.
+priv fn goes_home(n: Node, i: u32, now: u64) -> bool {
+    let p = n.peers[i.to_u64()]
+    if p.heart || p.via == NONE || !n.peers[p.via.to_u64()].heart || is_own(n.peers[p.via.to_u64()]) || !(route_to(n, i, now) is .Some(.Relay { .. })) { return false }
+    let since: u64 = 0
+    for r in n.hearts { if is_own(n.peers[r.to_u64()]) && heart_answers(n, r, now) { since = std.num.max(since, n.peers[r.to_u64()].arrived) } }
+    // Not all at the same moment.
+    let turn = since + HOMEWARD + i.to_u64() % 32 * 100 * MILLI
+    since != 0 && turn <= now && p.pending_sent < turn
+}
+
 priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, i, n.peers[i.to_u64()].via, now) }
 
 /// The route to peer `i`, by the heart `prefer` if it takes one.
@@ -1162,6 +1178,7 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
         if n.peers[at].addr is .Some(a) { out.events.push(Event.PeerUp(a)) }
         // We may have been away ourselves, and missed announcements or failed to make them.
         if n.peers[at].heart { catch_up(mut n, now.mono) }
+        n.peers[at].arrived = now.mono
         n.peers[at].other_probed = 0
         n.peers[at].other_late = 0
         n.peers[at].vessels_sent = 0
@@ -1591,6 +1608,7 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
         // An answer over IPv4 does not say that IPv6 works, nor the other way round.
         if udp && n.peers[at].home is .Some(e) && family(e) != f { n.peers[at].other_late = 0 } else {
             n.peers[at].rtt = rtt
+            if is_silent(n, i, now.mono) { n.peers[at].arrived = now.mono }
             n.peers[at].asked = 0
             if n.peers[at].path_talk > 0 { n.peers[at].path_talk -= 1 }
         }
@@ -2582,7 +2600,7 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // The peer never took up the session we opened: it restarted, or dropped it for another.
     let ignored = opened_by_us && !n.peers[at].helloed && age > 5 * SECOND
     let lost = n.peers[at].unanswered != 0 && n.peers[at].unanswered + DEAD_AFTER < t
-    if due || ignored || lost || is_silent(n, i, t) { start_handshake(mut n, i, now, mut out) }
+    if due || ignored || lost || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) }
     if n.peers[at].owed != 0 && n.peers[at].owed + KEEPALIVE < t {
         if route_to(n, i, t) is .Some(route) { let _ = send_on(mut n, i, route, "", t, mut out) }
         n.peers[at].owed = 0

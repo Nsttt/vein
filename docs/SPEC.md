@@ -168,14 +168,15 @@ once, over the direct path too, so a peer on the LAN finds the new one without a
 Hearts are asked in one order. **A node's own come first**: those set by hand and those of its arteries, also one that is in the aorta as well.
 Those that are in the aorta alone come after them, whatever is nearer, and help out while none of its own answers. Among its own, and among the others, the one
 with the lowest round trip comes first. A session is opened through the first, and both sides then relay through that one while it answers. A
-renewal, every 120 s, goes back to a heart of its own, or to one that is more than a fifth nearer.
+renewal, every 120 s, goes back to a heart of its own, or to one that is more than a fifth nearer. When a heart of its own begins to answer, a node that talks
+to a peer through one of the aorta does not wait for that: it opens a new session 2 to 5 s later, once for each time that the heart comes.
 
 A heart knows only who has a session with it. If the peer is not there, the heart says so, and the handshake goes to the next one after 100 ms:
 
 - **Both have the artery:** they meet at its heart.
 - **Only one has it:** they meet at a heart that both have, such as the aorta's. The one with the artery asks its own heart first, at the
   start and at each renewal, which costs a round trip there. No way leads through the artery until the other one has it too, because its heart has
-  no session with that one. Then the next renewal moves there.
+  no session with that one. Then the pair moves there within seconds.
 - **They have none in common:** they cannot reach each other, unless a direct endpoint of an earlier session still works.
 
 While a pair moves to another heart, packets of the session before are still on their way through the old one. They say nothing about where the peer is

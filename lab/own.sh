@@ -48,16 +48,14 @@ check "both ways" goes_by far near bob 10.77.0.1
 # Only alice has the artery, so its heart does not know carol.
 check "alice and carol, who has not got it, meet at the heart that both have" wait_for 20 goes_by near far alice 10.77.0.3
 graft carol; wait_for 10 has_artery carol
-# The next session comes after two minutes at the latest, or now. The simulator waits for it: core/vessel_sim_tests.blood.
-crash alice; node alice
-check "carol gets the artery, and the next session goes through it" wait_for 20 goes_by far near alice 10.77.0.3
+check "carol gets the artery, and the two move to its heart" wait_for 20 goes_by far near alice 10.77.0.3
 
 stop() { local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null; return 0; }
 stop far
 helps() { local before; before=$(passed_on near); in_ns alice ping -q -c5 -i0.2 -W2 -s 1000 10.77.0.2 && [ $(($(passed_on near) - before)) -gt 8000 ]; }
 check "the heart of the artery is off, and the aorta's helps out" wait_for 30 helps
-node far; crash alice; node alice
-check "it is back, and the next session goes through it again" wait_for 20 goes_by far near alice 10.77.0.2
+node far
+check "it is back, and the pair goes back to it" wait_for 20 goes_by far near alice 10.77.0.2
 
 # dave has the aorta like everybody, and does not want it. Everything that he sends on either of his two network cards is written down, from
 # before his node starts.

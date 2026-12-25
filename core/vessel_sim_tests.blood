@@ -190,9 +190,29 @@ test "our own heart goes before a nearer one of the aorta, which helps out while
     let _ = talk(mut s, 2, 0)
     assert talk(mut s, 3, 45) && relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
     s.l.w.hosts[s.artery.to_u64()].online = true
-    // The next renewal goes back.
-    for _k in 0..15u64 { assert talk(mut s, 4, 45) }
+    // The pair goes back some seconds after its heart, and not only with the next renewal.
+    for _k in 0..3u64 { assert talk(mut s, 4, 45) }
     assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
+test "a pair that starts through the aorta, which answers first, moves to its own heart once" {
+    let s = sky(17, 2)
+    turn_sky(mut s)
+    for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45)
+    // Its own heart comes a second after everybody else.
+    s.l.w.hosts[s.artery.to_u64()].online = false
+    for m in s.l.members.clone() { s.l.w.reboot(m) }
+    s.l.w.run(vein.SECOND)
+    s.l.w.hosts[s.artery.to_u64()].online = true
+    for _k in 0..3u64 { assert talk(mut s, 2, 40) }
+    assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+    // Nothing more is opened until the renewal.
+    let at = slot_at(s.l, s.l.members[0], s.l.members[1])
+    let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].pending_sent
+    for _k in 0..5u64 { assert talk(mut s, 3, 45) }
+    assert s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].pending_sent == sent
 }
 
 test "a heart set by hand is our own as well" {
@@ -236,7 +256,7 @@ test "a pair whose artery only one side has loses no time on it, and moves there
     assert longest > 0 && longest <= 6
     assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
     s.l.w.graft(s.l.members[1], s.artery, s.artery, false)
-    for _k in 0..15u64 { assert talk(mut s, 4, 45) }
+    for _k in 0..2u64 { assert talk(mut s, 4, 45) }
     assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
 }
 

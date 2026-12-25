@@ -1107,3 +1107,7 @@ mutant('OH07', 'node/vessels', 'load the aorta all the same',
        'if !own_only && read_bytes_if_there(path)? is .Some(signed) {', 'if read_bytes_if_there(path)? is .Some(signed) {')
 mutant('OH08', 'node/conf', 'use the aorta when the file has a mistake',
        'Conf { own_hearts_only: own, problem', 'Conf { own_hearts_only: false, problem')
+mutant('OH09', 'engine', 'wait for the renewal when our own heart comes',
+       ' || (in_use && goes_home(n, i, t)) {', ' {')
+mutant('OH10', 'engine', 'open one session after the other when our own heart has come',
+       'since != 0 && turn <= now && p.pending_sent < turn', 'since != 0 && turn <= now')

@@ -88,7 +88,7 @@ out when none does, and for whoever is not at yours.
 
 A heart can only pass something on to a machine that is connected to it. So **both machines need the artery** for their traffic to go through your heart. If only
 one has it, the two meet at the aorta, if both have that. Nothing is lost by that but one question to your heart. As soon as the other machine gets the
-artery, the two move to your heart, within about two minutes.
+artery, the two move to your heart, within seconds if they are talking.
 
 ### Only your own hearts
 
