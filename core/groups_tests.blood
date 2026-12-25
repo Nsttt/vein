@@ -301,6 +301,8 @@ priv struct Load {
 /// others has a config with only itself and the sender in it, or a thousand of them would not fit into memory.
 priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
     let w = vein.sim.World.new(77)
+    // To check each tick that has nothing to do takes most of the time with many nodes. The stream among 100 has them all checked.
+    w.rests = count > 100
     w.skip(1_000_000 * SECOND)
     let _ = w.add_host(.None, true, 10 * MILLI)
     for _ in 0..count { let _ = w.add_host(.None, false, 20 * MILLI) }
