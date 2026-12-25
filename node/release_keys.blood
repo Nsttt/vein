@@ -1,0 +1,4 @@
+/// The keys that sign releases, as tools/release_keys.sh put them here from docs/release-signers. Change that and run it again.
+namespace veind
+
+priv const RELEASE_SIGNERS: str = r###""###

@@ -131,6 +131,8 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein leave NETWORK
     vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
+    vein newer [on|off|read FILE]      asks whether there is a newer Vein, has the app do it once a day, or reads the signed list from a file
+    vein check FILE                    whether a package is ours, by the signed list beside it
     vein app allow [USER] | forbid USER | list
                                        who may use the app in the tray, and all of the commands above but peers and path without
                                        administrator rights
@@ -154,7 +156,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `changes.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `changes.json`, `newer.json`, `release-signers`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 
@@ -176,6 +178,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6. `false` also refuses what the next one does |
 | `reportLinks` | `true` | when a network asks for it, tell its controller once a minute which of its members this machine has talked to, and how it reaches them. `vein networks` says whether one asks |
 | `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. Without this key it does so unless the kernel is a 7.0 or a 7.1 before 7.1.5: those damage such rows on some network cards. Say `true` if your distribution has mended its 7.0, and `false` if sending is far slower than it should be |
+| `newerFrom` | | `"https://..."`: where to ask for the list of the newest release, for whoever makes packages of their own. The public keys for that go into the file `release-signers` in the state directory, in the form of `docs/release-signers`, and then count in place of ours |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |

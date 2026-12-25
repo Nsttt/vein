@@ -680,6 +680,23 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: whether there is a newer Vein, as far as the controller has heard", async () => {
+    const m = await startMock(), v = await visit(m, "/console/#machine"), said = "Vein 0.2.0 is out since 2027-01-02, and this machine has 0.1.0. Its README says how to update";
+    await signIn(v, "admin");
+    await v.sees("Version");
+    await v.lacks("newer Vein");
+    m.state.newer = { on: false, state: "newer", line: said, newest: "0.2.0", released: "2027-01-02", signed: 1, asked: 1, from: "" };
+    m.state.problems = [`${said}.`];
+    // Once at the top of each page, and once at the version.
+    await until("both lines", async () => (await v.text()).split("Vein 0.2.0 is out since 2027-01-02").length === 3);
+    await look(v, "console-newer");
+    m.state.problems = [];
+    m.state.newer = { ...m.state.newer, state: "current", line: "Vein 0.1.0 is the newest one that this machine knows of, by a list from 2027-01-02", newest: "0.1.0" };
+    await v.sees("is the newest one that this machine knows of, by a list from 2027-01-02.");
+    await v.lacks("is out since");
+    await m.close();
+  });
+
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");

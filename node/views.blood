@@ -57,6 +57,8 @@ pub struct StatusView {
     pub cards: Vec<CardView> = []
     /// Members that this machine is talking to through a heart, because no direct path was found. At most 8: `relayed` counts them all.
     pub slow: Vec<SlowView> = []
+    /// Whether there is a newer Vein, as far as this machine knows. It asks nobody by itself.
+    pub newer: NewerView = NewerView {}
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
     pub api_version: u32 = API_VERSION
     /// What the token of this request may do: `full`, `controller` or `user`.

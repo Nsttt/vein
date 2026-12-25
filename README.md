@@ -33,6 +33,11 @@ On a Mac, a Windows PC and a Linux desktop this brings [an app in the tray](docs
 Linux it is a package of its own, so that servers do without it. Not every Linux desktop shows such icons:
 [docs/APP.md](docs/APP.md#linux-desktops-with-and-without-a-tray) says which, and what to do there.
 
+**Update** by installing the new package over the old one, with the same command. The machine keeps its identity, its networks and its settings.
+Before that, `vein check FILE` says whether the package is ours, with `vein-release.txt` and `vein-release.txt.sig` of the release beside it. `sudo vein newer`
+asks whether there is a newer version, and `sudo vein newer on` has the app in the tray ask once a day. Until you turn that on, nothing
+asks, and nothing ever installs itself.
+
 There is a package for Linux on arm64 too. On Windows the processor needs AVX2, which most have had since 2013.
 
 ## Set up your first network
@@ -324,6 +329,8 @@ system needs in files of its own.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
+- `tools/release_test.sh` signs a release that is made up and tries to have it sign what it should not. `tools/newer_test.mjs` has a node hear of a
+  newer version from a server of its own, which looks at every byte of the question and gives old, false and endless answers.
 - `tools/user_test.mjs` joins, changes and leaves networks as the app does, with the token of a user, and takes that away again.
 - `tools/console_test.mjs` runs a real node and real consoles, and treats them as browsers and attackers would: logins, other
   sites, slow and idle connections, paths that lead out of a directory. Build `out/vein` first, then run

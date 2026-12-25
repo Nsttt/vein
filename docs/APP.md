@@ -42,6 +42,8 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 - **Copy the address of this machine.**
 - **Open the page of your networks.** The first time, it asks where your container is, such as `http://localhost:9798`. After that there
   is one more entry to change it.
+- **Whether there is a newer Vein,** once an administrator has typed `sudo vein newer on`. The app then asks once a day. It does not install
+  anything.
 - **Quit.** The icon goes away. The machine stays on its networks, since the node is a service of its own.
 
 ## Linux: desktops with and without a tray

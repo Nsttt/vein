@@ -1758,7 +1758,8 @@ function machineView() {
       fact("Port", `${status.port}, UDP. Other machines reach it better if the router forwards it.`),
       fact("Router", status.mappedEndpoint ? `Forwards ${status.mappedEndpoint} to the controller.` : status.portMapping === "off" ? "Not asked to forward the port, because vein.conf says so." : `The port is not forwarded: ${clean(status.portMapping)}.`),
       status.tcpFallbackActive && fact("UDP", `Blocked here. ${HERE} reaches its hearts over TCP, which is slower.`),
-      fact("Version", status.version)),
+      // A node from before this has no `newer`, and one that has heard nothing has no `newest`.
+      fact("Version", status.version, status.newer?.newest && h("p", { class: "hint" }, sentence(clean(status.newer.line, 300))))),
   ];
 }
 const online = () => problem ? state("off", "No answer") : status.online ? state("good", status.isHeart ? "Online, serves as a heart" : "Online") : status.hearts ? state("bad", "Offline: no heart answers") : state("wait", "Has no heart");

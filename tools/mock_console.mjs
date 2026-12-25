@@ -143,9 +143,9 @@ function memberView(state, n, m) {
 function statusView(state) {
   const v = {
     address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 1, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
-    tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [],
+    tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Nobody has asked yet whether there is a newer Vein", newest: "", released: "", signed: 0, asked: 0, from: "" },
   };
-  if (state.old) { delete v.apiVersion; delete v.access; }
+  if (state.old) { delete v.apiVersion; delete v.access; delete v.newer; }
   return v;
 }
 

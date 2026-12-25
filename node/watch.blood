@@ -66,9 +66,13 @@ pub struct WatchNetwork {
 pub fn run_watch(dir: str) needs { Native } fails { std.sys.IoError } {
     let last: str = ""
     let at: u64 = 0
+    let asking = Asking { child: Vec.new_linear<std.sys.IoChild>(), next: 0 }
+    defer Asking.close(move asking)
     while true {
-        let line = std.json.encode(look_at(dir))
+        let (view, due) = look_at(dir)
+        let line = std.json.encode(view)
         let now = std.sys.Clock.now()
+        asking.tick(dir, due, now)
         if line != last || now >= at + WATCH_QUIET {
             std.sys.Stdio.write_out("$line\n")?
             last = move line
@@ -78,10 +82,47 @@ pub fn run_watch(dir: str) needs { Native } fails { std.sys.IoError } {
     }
 }
 
-/// How the node in `dir` is doing now.
-priv fn look_at(dir: str) -> WatchView needs { Native } {
-    try {
+/// The other copy of this program that asks for the newest release, if it runs: see newer.blood.
+priv linear struct Asking {
+    child: Vec<std.sys.IoChild>
+    /// When to start one again. It does not work at once on a machine without internet, and need not.
+    next: u64
+}
+
+/// How soon to ask again after no answer came.
+priv const ASK_NEWER_AGAIN: u64 = 3600 * vein.SECOND
+
+/// Never waits for it, since the app waits for us.
+priv fn Asking.tick(mut a: Asking, dir: str, due: bool, now: u64) needs { std.sys.Process, std.os.Libc } {
+    if a.child.len_linear() > 0 {
+        if (try a.child[0].try_wait()) is .Ok(.None) { return }
+        let gone = a.child.try_remove(0)
+        if move gone is .Some(c) { std.sys.IoChild.abort(move c) }
+    }
+    if !due || now < a.next { return }
+    a.next = now + ASK_NEWER_AGAIN
+    // It may work in an hour.
+    let _started: Option<()> = try a.start(dir)
+}
+
+priv fn Asking.start(mut a: Asking, dir: str) needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
+    for w in ["--dir", dir.clone(), "newer"] { std.sys.arg(mut cmd, w) }
+    std.sys.timeout(mut cmd, 120 * vein.SECOND)
+    a.child.push_linear(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })?)
+}
+
+priv fn Asking.close(move a: Asking) needs { std.sys.Process } {
+    let Asking { child, .. } = move a
+    Vec.drain_with(move child) { move c => std.sys.IoChild.abort(move c) }
+}
+
+/// How the node in `dir` is doing now, and whether it is time to ask for a newer version.
+priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
+    let due = false
+    let view = try {
         let status = std.json.decode<StatusView>(watch_ask(dir, "/status")?)?
+        due = newer_due(status.newer, status.clock / 1000)
         watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
     } catch {
         AskError { message, why } => match why {
@@ -91,6 +132,7 @@ priv fn look_at(dir: str) -> WatchView needs { Native } {
         }
         std.json.Bad { .. } => WatchView { state: "off", line: "Vein gives an answer that makes no sense", help: "Restart the machine after an update of Vein." }
     }
+    (view, due)
 }
 
 priv fn watch_ask(dir: str, path: str) -> str needs { Native } fails { AskError } {

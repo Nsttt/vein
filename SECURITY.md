@@ -15,4 +15,5 @@ You should hear back within a week. There is no bounty. When it is mended, a rel
 
 ## Which versions get mended
 
-The newest release only. There is no way yet for a node to learn that a newer one exists, so watch the releases of the repository.
+The newest release only. `vein newer` says whether there is a newer one than yours, and `sudo vein newer on` has the app in the tray ask once a day.
+It is off until then, and nothing installs itself. Or watch the releases of the repository.

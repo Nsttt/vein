@@ -1,0 +1,415 @@
+/// Whether there is a newer Vein: DIR/newer.json, `GET /newer`, `vein newer` and `vein check`.
+///
+/// The node runs with all rights, so it does not ask the internet itself: the only HTTPS that Blood has is young, and the service may not
+/// even start something with fewer rights than its own. `vein newer` asks, with the curl of the system and as somebody without rights, and
+/// `vein watch` of the app in the tray has it do so once a day after `vein newer on`. What came is handed to the node as it is. The node
+/// believes only the signature, by a key that it brought along, and remembers the newest list, so that nobody can show it an older one
+/// later. Nobody installs anything.
+///
+/// Whoever is asked learns that some machine asked: no version, no address of the node, not even the version of curl.
+/// docs/RELEASING.md has the list, which tools/release.sh makes and signs.
+namespace veind
+
+priv const RELEASES: str = "https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt"
+priv const LIST_MOST: u64 = 16_384
+priv const SIGNATURE_MOST: u64 = 1024
+priv const MOST_FILES: u64 = 64
+priv const DAY: u64 = 86_400
+/// We sign the list again at least every two months. After three, somebody forgot it or keeps the newer one back.
+priv const LIST_LASTS: u64 = 90 * DAY
+/// How far ahead the clock of whoever signed may be.
+priv const CLOCKS_DIFFER: u64 = DAY
+/// How often to ask, and after how long without an answer people hear of it.
+priv const ASK_EVERY: u64 = DAY
+priv const SILENT_AFTER: u64 = 7 * DAY
+
+/// A public key of Ed25519.
+@derive(Copy)
+priv struct SignerKey { key: [u8; 32] }
+
+priv struct ReleaseFile { system: str, hash: str, name: str }
+
+/// The signed list of the newest release.
+priv struct ReleaseList {
+    version: str
+    /// The day when it came out, as YYYY-MM-DD.
+    released: str
+    /// When the list was signed, in Unix seconds.
+    signed: u64
+    files: Vec<ReleaseFile>
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct NewerFile {
+    on: bool = false
+    /// Unix seconds: when it was turned on, and when somebody last brought a good list.
+    since: u64 = 0
+    asked: u64 = 0
+    list: str = ""
+    signature: str = ""
+}
+
+/// What the node knows of releases.
+pub struct Newer {
+    priv file: NewerFile = NewerFile {}
+    priv held: Option<ReleaseList> = .None
+    priv keys: Vec<SignerKey> = []
+    priv from: str = RELEASES
+    /// Somebody brought a list that is older than ours, and since then nobody a good one.
+    priv went_back: bool = false
+    /// What is wrong with the files, or empty.
+    priv trouble: str = ""
+}
+
+/// GET /newer.
+@derive(std.Json)
+pub struct NewerView {
+    /// Whether the app in the tray asks once a day.
+    pub on: bool = false
+    /// `newer`, `current`, `old` when the list says nothing about today any more, or `unknown`.
+    pub state: str = "unknown"
+    /// That in words, or empty.
+    pub line: str = ""
+    /// The newest release that we know of, the day when it came out, and when the list was signed, in Unix milliseconds. Empty and 0 when unknown.
+    pub newest: str = ""
+    pub released: str = ""
+    pub signed: u64 = 0
+    /// When a good list last came, in Unix milliseconds, or 0.
+    pub asked: u64 = 0
+    /// Where to ask.
+    pub from: str = ""
+}
+
+/// The body of POST /newer.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct NewerBody {
+    on: Option<bool> = .None
+    list: Option<str> = .None
+    signature: Option<str> = .None
+}
+
+// ---- The signature ----
+
+/// Reads the lines of docs/release-signers, which are what `ssh-keygen` wants, and in that one form only.
+priv fn read_signers(text: str) -> Vec<SignerKey> fails { BadText } {
+    let list: Vec<SignerKey> = []
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let start = "releases@vein namespaces=\"vein-release\" ssh-ed25519 "
+        if !line.starts_with(start) || list.len() >= 8 { fail BadText { message: "not a line of release-signers: \"${shown(line)}\"" } }
+        let blob = std.enc.base64_decode_vec(line[start.len()..], .Standard) catch { _ => fail BadText { message: "not a key: \"${shown(line)}\"" } }
+        if blob.len() != 51 || !blob.view_of()[..19].eq(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20") { fail BadText { message: "not an Ed25519 key: \"${shown(line)}\"" } }
+        let key: [u8; 32] = [0; 32]
+        for i in 0..32u64 { key[i] = blob[19 + i] }
+        list.push(SignerKey { key })
+    }
+    list
+}
+
+/// All of a signature that `ssh-keygen -Y sign` makes with this key and for a release, but for the last 64 bytes. PROTOCOL.sshsig has the
+/// format. With so much fixed there is nothing in it to read, only to compare.
+priv fn signature_start(k: SignerKey) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("SSHSIG")
+    out.push_u32_be(1)
+    out.push_u32_be(51)
+    put_ssh_text(mut out, "ssh-ed25519")
+    out.push_u32_be(32)
+    out.push_bytes(k.key)
+    put_ssh_text(mut out, "vein-release")
+    put_ssh_text(mut out, "")
+    put_ssh_text(mut out, "sha512")
+    out.push_u32_be(83)
+    put_ssh_text(mut out, "ssh-ed25519")
+    out.push_u32_be(64)
+    out
+}
+
+/// What such a signature signs.
+priv fn signed_text(list: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("SSHSIG")
+    put_ssh_text(mut out, "vein-release")
+    put_ssh_text(mut out, "")
+    put_ssh_text(mut out, "sha512")
+    out.push_u32_be(64)
+    out.push_bytes(std.crypto.sha512(list))
+    out
+}
+
+priv fn put_ssh_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+}
+
+/// The bytes in a signature file.
+priv fn unarmored(text: str) -> Option<Vec<u8>> {
+    let (head, tail) = ("-----BEGIN SSH SIGNATURE-----", "-----END SSH SIGNATURE-----")
+    // Windows may have put a carriage return behind each line.
+    let whole = text.replace("\r", "").trim()
+    if text.len() > SIGNATURE_MOST || whole.len() < head.len() + tail.len() || !whole.starts_with(head) || !whole.ends_with(tail) { return .None }
+    let inside: str = whole[head.len()..whole.len() - tail.len()].clone()
+    (try std.enc.base64_decode_vec(inside.replace("\n", ""), .Standard)).ok()
+}
+
+/// Whether one of `keys` signed exactly `list`.
+priv fn is_signed(list: [u8], signature: str, keys: Vec<SignerKey>) -> bool {
+    let .Some(blob) = unarmored(signature) else { return false }
+    for k in keys {
+        let start = signature_start(k)
+        if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { continue }
+        if std.crypto.ed25519_verify_bytes(k.key, signed_text(list), blob.view_of()[start.len()..]) is .Valid { return true }
+    }
+    false
+}
+
+// ---- The list ----
+
+/// Whether `text` has only these characters: letters without accents, digits, and those in `more`.
+priv fn has_only(text: str, more: str) -> bool {
+    if text.is_empty() { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let known = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        if !known && !more.contains(text[i..i + std.text.scalar_len(c)]) { return false }
+    }
+    true
+}
+
+/// The numbers of a version such as 1.2.3.
+priv fn version_numbers(text: str) -> Option<Vec<u64>> {
+    let list: Vec<u64> = []
+    for part in text.split(".") {
+        if part.is_empty() || part.len() > 9 || list.len() >= 4 { return .None }
+        for i in 0..part.len() { if part.byte(i) < '0' || part.byte(i) > '9' { return .None } }
+        list.push((try std.num.parse_u64(part)).ok()?)
+    }
+    .Some(list)
+}
+
+/// Whether version `a` is newer than `b`. A number that is missing is 0. One that is no version is newer than nothing.
+pub fn is_newer(a: str, b: str) -> bool {
+    let (.Some(x), .Some(y)) = (version_numbers(a), version_numbers(b)) else { return false }
+    for i in 0..4u64 {
+        let (m, n) = (x.get_cloned(i) ?? 0, y.get_cloned(i) ?? 0)
+        if m != n { return m > n }
+    }
+    false
+}
+
+/// What stands behind `name` on a line of its own.
+priv fn value_after(line: str, name: str) -> Option<str> { if line.starts_with("$name ") { .Some(line[name.len() + 1..].clone()) } else { .None } }
+
+/// Reads a list whose signature was good. Any change of the format gets another number in the first line, so nothing else is taken.
+priv fn read_release_list(text: str) -> ReleaseList fails { BadText } {
+    let bad = BadText { message: "this is not a list of a release that this Vein can read" }
+    if text.len() > LIST_MOST || !text.ends_with("\n") { fail move bad }
+    let whole: str = text[..text.len() - 1].clone()
+    let lines = whole.split("\n")
+    if lines.len() < 5 || lines.len() > 4 + MOST_FILES || lines[0] != "vein-release 1" { fail move bad }
+    let (.Some(version), .Some(released), .Some(signed)) = (value_after(lines[1], "version"), value_after(lines[2], "released"), value_after(lines[3], "signed")) else { fail move bad }
+    if version_numbers(version) is .None { fail move bad }
+    // To the second and in UTC, which is all that the script writes.
+    if signed.len() != 20 || !signed.ends_with("Z") || released.len() != 10 { fail move bad }
+    let at = std.time.parse_rfc3339(signed) catch { _ => fail move bad }
+    let _ = std.time.parse_rfc3339("${released}T00:00:00Z") catch { _ => fail move bad }
+    if at.ns < 0 { fail move bad }
+    let files: Vec<ReleaseFile> = []
+    for i in 4..lines.len() {
+        let parts = lines[i].split(" ")
+        if parts.len() != 4 || !parts[2].is_empty() || !has_only(parts[0], "-") || !has_only(parts[1], "") || parts[1].len() != 64 || !has_only(parts[3], "._-") || parts[3].starts_with("-") || parts[3].starts_with(".") { fail move bad }
+        if files.any({ f => f.name == parts[3] }) { fail move bad }
+        files.push(ReleaseFile { system: parts[0].clone(), hash: parts[1].clone(), name: parts[3].clone() })
+    }
+    ReleaseList { version, released, signed: at.ns.to_u64() / vein.SECOND, files }
+}
+
+/// Reads `list` if somebody whom we know has signed it.
+priv fn open_release_list(list: str, signature: str, keys: Vec<SignerKey>) -> ReleaseList fails { BadText } {
+    if keys.is_empty() { fail BadText { message: "this Vein was built without the keys of the releases, so it cannot check one" } }
+    if list.len() > LIST_MOST || !is_signed(list, signature, keys) { fail BadText { message: "nobody whom this Vein knows has signed this list" } }
+    read_release_list(list)?
+}
+
+// ---- What the node keeps ----
+
+priv fn newer_path(dir: str) -> str { std.path.join(dir, "newer.json") }
+
+/// The keys that sign releases: those in DIR/release-signers, for whoever makes packages of their own, or those that this program was built with.
+priv fn release_keys(dir: str) -> Vec<SignerKey> needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "release-signers")
+    let own = read_if_there(path)?
+    read_signers(own ?? RELEASE_SIGNERS) catch { e => fail StateError { message: "${if own is .Some(_) { path } else { "the keys of the releases" }}: ${e.message}" } }
+}
+
+/// What was saved in `dir`. `from` is where to ask, or empty for our own releases. No mistake in here is a reason not to start.
+pub fn load_newer(dir: str, from: str) -> Newer needs { std.sys.Fs } {
+    let n = Newer { from: if from.is_empty() { RELEASES } else { from.clone() } }
+    try {
+        n.keys = release_keys(dir)?
+        if read_if_there(newer_path(dir))? is .Some(text) {
+            n.file = std.json.decode<NewerFile>(text) catch { b => fail StateError { message: "${newer_path(dir)}: ${b.format()}" } }
+            // No time that makes sense is longer, and these are added to.
+            n.file.asked = std.num.min(n.file.asked, 1 << 40)
+            n.file.since = std.num.min(n.file.since, 1 << 40)
+        }
+    } catch { StateError { message } => n.trouble = message }
+    // With other keys than before, what the old ones signed does not count.
+    if !n.file.list.is_empty() { n.held = (try open_release_list(n.file.list, n.file.signature, n.keys)).ok() }
+    n
+}
+
+/// Takes a list that somebody brought, if it is good and not older than ours. `now` is Unix seconds.
+priv fn hear_list(mut d: Desk, list: str, signature: str, now: u64) needs { std.os.Libc } fails { Refusal, StateError } {
+    let new = open_release_list(list, signature, d.newer.keys) catch { e => fail Refusal { status: 400, message: e.message } }
+    if new.signed > now + CLOCKS_DIFFER { fail Refusal { status: 409, message: "the list is from the future: the clock of this machine is wrong" } }
+    if d.newer.held is .Some(h) && (new.signed < h.signed || (new.signed == h.signed && list != d.newer.file.list)) {
+        d.newer.went_back = true
+        fail Refusal { status: 409, message: went_back_text() }
+    }
+    let next = NewerFile { asked: now, list: list.clone(), signature: signature.clone(), ..d.newer.file.clone() }
+    write_file(newer_path(d.dir), std.json.encode(next))?
+    d.newer.file = move next
+    d.newer.held = .Some(move new)
+    d.newer.went_back = false
+}
+
+priv fn went_back_text() -> str { "The list of releases that came last is older than one that this machine has seen. Somebody may be keeping a newer one from it" }
+
+priv fn day_text(seconds: u64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: seconds.to_i64().saturating_mul(1_000_000_000) })[..10].clone() }
+
+/// What the node knows, at `now` in Unix seconds.
+priv fn newer_view(n: Newer, now: u64) -> NewerView {
+    let v = NewerView { on: n.file.on, asked: n.file.asked * 1000, from: n.from.clone() }
+    if n.keys.is_empty() { v.line = "This Vein was built without the keys of the releases, so it cannot tell whether there is a newer one"; return v }
+    let .Some(h) = n.held else { v.line = "Nobody has asked yet whether there is a newer Vein"; return v }
+    v.newest = h.version.clone()
+    v.released = h.released.clone()
+    v.signed = h.signed * 1000
+    if is_newer(h.version, VERSION) {
+        v.state = "newer"
+        v.line = "Vein ${h.version} is out since ${h.released}, and this machine has $VERSION. Its README says how to update"
+    } else if h.signed + LIST_LASTS < now {
+        v.state = "old"
+        v.line = "The list of releases is from ${day_text(h.signed)}, so it does not say whether there is a newer Vein today"
+    } else {
+        v.state = "current"
+        v.line = "Vein $VERSION is the newest one that this machine knows of, by a list from ${day_text(h.signed)}"
+    }
+    v
+}
+
+/// What the owner of this machine should know of it. Nothing but a newer version while nobody has turned it on.
+priv fn newer_problems(n: Newer, now: u64) -> Vec<str> {
+    let list: Vec<str> = []
+    if !n.trouble.is_empty() { list.push("${n.trouble}.") }
+    let v = newer_view(n, now)
+    if v.state == "newer" { list.push("${v.line}.") }
+    if !n.file.on { return list }
+    if v.state == "old" { list.push("${v.line}. Ask again with vein newer. If it stays old, look at the page of the releases.") }
+    if n.went_back { list.push("${went_back_text()}.") }
+    if now > std.num.max(n.file.asked, n.file.since) + SILENT_AFTER { list.push("Nobody has asked for a week whether there is a newer Vein. The app in the tray does, or a timer that runs vein newer.") }
+    list
+}
+
+/// Whether the app should ask now.
+priv fn newer_due(v: NewerView, now: u64) -> bool {
+    let asked = v.asked / 1000
+    // The clock may have gone back since.
+    v.on && (now >= asked + ASK_EVERY || asked > now + CLOCKS_DIFFER)
+}
+
+/// Runs a request for /newer.
+priv fn route_newer(method: str, body: [u8], access: Access, mut d: Desk, now: u64) -> str needs { std.os.Libc } fails { Refusal, StateError, std.json.Bad } {
+    if method != "GET" && method != "POST" { fail Refusal { status: 405, message: "$method does not go with this path" } }
+    if method == "POST" {
+        let b = read_body<NewerBody>(body)?
+        if b.on is .Some(on) && on != d.newer.file.on {
+            if access is .User { fail Refusal { status: 403, message: "an administrator of this machine decides whether it asks" } }
+            if on && d.newer.keys.is_empty() { fail Refusal { status: 409, message: "this Vein was built without the keys of the releases, so it could not check what it hears" } }
+            let next = NewerFile { on, since: now, ..d.newer.file.clone() }
+            write_file(newer_path(d.dir), std.json.encode(next))?
+            d.newer.file = move next
+        }
+        if b.list is .Some(list) { hear_list(mut d, list, b.signature ?? "", now)? }
+    }
+    std.json.encode(newer_view(d.newer, now))
+}
+
+// ---- The commands ----
+
+/// Loads `url`, at most `most` bytes, with the curl of the system.
+///
+/// Nothing in here may say who asks. `-q` comes first, or curl would read a file of settings. An administrator asks as nobody, since curl
+/// reads what strangers send. Windows has no such user, so there it runs with the rights of whoever typed the command.
+priv fn load_public(url: str, most: u64) -> str needs { Native } fails { CommandError } {
+    let root = std.os.current_euid() == .Some(0)
+    let cmd = match std.os.target() {
+        .Windows => std.sys.command(tool_path("curl.exe"))
+        .MacOs => std.sys.command(if root { "/usr/bin/sudo" } else { "/usr/bin/curl" })
+        _ => std.sys.command(if root { "/usr/bin/setpriv" } else { "/usr/bin/curl" })
+    }
+    if root && std.os.target() is .MacOs { for a in ["-n", "-u", "nobody", "/usr/bin/curl"] { std.sys.arg(mut cmd, a) } }
+    if root && std.os.target() is .Linux { for a in ["--reuid=65534", "--regid=65534", "--clear-groups", "--no-new-privs", "/usr/bin/curl"] { std.sys.arg(mut cmd, a) } }
+    for a in ["-q", "-sSfgL", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5", "--max-time", "30", "--max-filesize", "$most", "-A", "", "--url", url.clone()] { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, 40 * vein.SECOND)
+    let out = std.sys.run_bytes(cmd, most) catch { e => fail CommandError { message: "cannot run curl, which this takes: ${e.kind.message()}" } }
+    if out.truncated { fail CommandError { message: "$url is longer than a list of a release" } }
+    if out.status != std.sys.Exit.Code(0) {
+        let said = shown_line(((try std.bytes.to_str(out.stderr)).ok() ?? "").trim())
+        fail CommandError { message: "cannot load $url: ${if said.is_empty() { "${out.status}" } else { said }}" }
+    }
+    std.bytes.to_str(out.stdout) catch { _ => fail CommandError { message: "$url is not text" } }
+}
+
+/// `vein newer`.
+priv fn run_newer(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
+    let body = NewerBody {}
+    if words.len() == 1 {
+        let from = read_view<NewerView>(fetch(dir, "GET", "/newer", "")?)?.from
+        body.list = .Some(load_public(from, LIST_MOST)?)
+        body.signature = .Some(load_public("$from.sig", SIGNATURE_MOST)?)
+    } else if words[1] == "read" {
+        body.list = .Some(read_public(words[2], LIST_MOST)?)
+        body.signature = .Some(read_public("${words[2]}.sig", SIGNATURE_MOST)?)
+    } else { body.on = .Some(words[1] == "on") }
+    let t = fetch(dir, "POST", "/newer", std.json.encode(body))?
+    if json { return "$t\n" }
+    if body.on is .Some(on) { return if on { "on: the app in the tray asks once a day. Where there is none, have a timer run vein newer\n" } else { "off: nothing asks by itself\n" } }
+    "${read_view<NewerView>(t)?.line}\n"
+}
+
+priv fn read_public(path: str, most: u64) -> str needs { std.sys.Fs } fails { CommandError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, most) catch { std.sys.IoError { kind, .. } => fail CommandError { message: "$path: $kind" } }
+    std.bytes.to_str(bytes) catch { _ => fail CommandError { message: "$path is not text" } }
+}
+
+/// `vein check FILE`: whether FILE is what the signed list beside it says. No node has to run.
+priv fn run_check(dir: str, path: str, now: u64) -> str needs { std.sys.Fs } fails { CommandError } {
+    let beside = std.path.parent(path) ?? "."
+    let list_path = std.path.join(if beside.is_empty() { "." } else { beside }, "vein-release.txt")
+    // Not everybody may look into the directory of the node. Then what the program was built with counts.
+    let own = (try read_if_there(std.path.join(dir, "release-signers"))).ok() ?? .None
+    let list = try {
+        let keys = if own is .Some(_) { release_keys(dir)? } else { read_signers(RELEASE_SIGNERS)? }
+        open_release_list(read_public(list_path, LIST_MOST)?, read_public("$list_path.sig", SIGNATURE_MOST)?, keys)?
+    } catch {
+        BadText { message } => fail CommandError { message: "$list_path: $message. Do not install ${shown(path)}" }
+        StateError { message } => fail CommandError { message }
+        CommandError { message } => fail CommandError { message }
+    }
+    let name = std.path.file_name(path) ?? ""
+    let .Some(i) = list.files.find_index({ f => f.name == name }) else { fail CommandError { message: "the list of Vein ${list.version} has no file ${shown(name)}. Do not install it" } }
+    if hash_of(path)? != list.files[i].hash { fail CommandError { message: "${shown(path)} is not the file that was signed. Do not install it" } }
+    let old = if list.signed + LIST_LASTS < now { "\nThe list is from ${day_text(list.signed)}. There may be a newer Vein, and somebody may be keeping it from you: look at the page of the releases" } else { "" }
+    "$name is good: Vein ${list.version} for ${list.files[i].system}, released ${list.released}$old\n"
+}
+
+/// The SHA-256 of a file of any size, in hex.
+priv fn hash_of(path: str) -> str needs { std.sys.Fs } fails { CommandError } {
+    try {
+        std.enc.hex_str(std.crypto.sha256(std.sys.Fs.read(path)?))
+    } catch { std.sys.IoError { kind, .. } => fail CommandError { message: "$path: $kind" } }
+}
