@@ -30,6 +30,8 @@ membership is a certificate for each member instead of today's signed list of al
 - `app/`: the apps in the tray, for macOS, Linux and Windows. `packaging/`: packages, installers and the container.
 - `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
 - `checks/`: programs that try one thing alone, such as our sessions against the kernel's WireGuard. `tools/`: tests, fuzzing, releases.
+- `.repos/blood`: the source of Blood as it is being made, a submodule that is only there to read. Nothing here builds with it.
+  `docs/BLOOD.md` says how to get it and see what is new.
 - `web/`: the engine as WebAssembly in a demo page. `site/`: the public site, Astro and Starlight, which uses that same engine.
 
 ## What to read
