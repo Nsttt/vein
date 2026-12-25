@@ -96,7 +96,23 @@ jobs:
         with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "linux-${{ github.run_id }}-", path: out/linux, enableCrossOsArchive: true, fail-on-cache-miss: true }
       - run: ${{ matrix.run }}
 
+  macos-tests:
+    name: macOS tests ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # All of them at once take five minutes on one of these, which have three processors. No more than five of them run at a time.
+      matrix: { part: [1/2, 2/2] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: blood pkg fetch
+      - run: tools/test.sh ${{ matrix.part }}
+
   macos:
+    # tools/release.sh takes the sums of the package from the job with this name.
     name: macOS
     # The app wants Swift 6.2, which the runner for macOS 15 may not have.
     runs-on: macos-26
@@ -108,7 +124,6 @@ jobs:
         with: { node-version: 22 }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: tools/test.sh
       - run: mkdir -p out && blood build veind.main -o out/vein
       - run: VEIN=$PWD/out/vein tools/ci/forwarding-mac.sh
       - run: VEIN=$PWD/out/vein app/macos/test.sh
