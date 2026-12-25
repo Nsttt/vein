@@ -93,6 +93,24 @@ priv fn is_closed(fd: std.os.Fd) -> bool needs { std.sys.Net } {
     }
 }
 
+/// Runs the heart, for which no time passes, until it has `count` connections. The kernel takes a moment to hand one over, and longer on a
+/// busy machine. After five seconds this gives up, and the test says what is missing.
+priv fn await_pipes(mut e: Ends, count: u64) needs { Native } fails { std.sys.IoError } {
+    let end = std.perf.now_ns() + 5 * vein.SECOND
+    while e.serves.pipes.len_linear() != count && std.perf.now_ns() < end { pass_moment(mut e)? }
+}
+
+/// The same until the heart has closed the connection that `fd` is the other end of.
+priv fn await_closed(mut e: Ends, fd: std.os.Fd) needs { Native } fails { std.sys.IoError } {
+    let end = std.perf.now_ns() + 5 * vein.SECOND
+    while !is_closed(fd) && std.perf.now_ns() < end { pass_moment(mut e)? }
+}
+
+priv fn pass_moment(mut e: Ends) needs { Native } fails { std.sys.IoError } {
+    turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
+    std.sys.Clock.sleep(std.time.nanos(200_000))
+}
+
 test "a node whose UDP is lost gets a session over TCP and keeps it" {
     provide { Native } {
         let e = ends()?
@@ -176,20 +194,29 @@ test "strangers lose their connections: too many, no key, or rubbish" {
         defer Vec.drain_with(move calls) { move c => std.sys.Net.close_quiet(move c) }
         for _k in 0..40u64 { calls.push_linear(call(e.port)?) }
         pass_heart(mut e, vein.SECOND)?
+        await_pipes(mut e, MAX_PIPES_EACH)?
         assert e.serves.pipes.len_linear() == MAX_PIPES_EACH
         // One that tells of a packet of 3 bytes and sends 2, then a length that nobody uses, then a whole packet of rubbish.
         let kept: Vec<u64> = []
-        for i in 0..calls.len_linear() { if !is_closed(calls[i]) { kept.push(i) } }
+        let end = std.perf.now_ns() + 5 * vein.SECOND
+        loop {
+            kept.clear()
+            for i in 0..calls.len_linear() { if !is_closed(calls[i]) { kept.push(i) } }
+            if kept.len() <= MAX_PIPES_EACH || std.perf.now_ns() >= end { break }
+            pass_moment(mut e)?
+        }
         assert kept.len() == MAX_PIPES_EACH
         std.sys.Net.send(calls[kept[0]], [0, 3, 1, 2])?
         std.sys.Net.send(calls[kept[1]], [8, 1])?
         std.sys.Net.send(calls[kept[2]], [0, 0])?
         std.sys.Net.send(calls[kept[3]], [0, 4, 1, 0, 0, 0])?
         pass_heart(mut e, 500 * vein.MILLI)?
+        await_closed(mut e, calls[kept[1]])?
+        await_closed(mut e, calls[kept[2]])?
         assert !is_closed(calls[kept[0]]) && is_closed(calls[kept[1]]) && is_closed(calls[kept[2]]) && !is_closed(calls[kept[3]])
         pass_heart(mut e, 16 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 0
-        for i in 0..calls.len_linear() { assert is_closed(calls[i]) }
+        for i in 0..calls.len_linear() { await_closed(mut e, calls[i])?; assert is_closed(calls[i]) }
     }
 }
 
@@ -200,11 +227,12 @@ test "a full house takes from the crowd" {
         e.serves.room = 4
         let calls = Vec.new_linear<std.os.Fd>()
         defer Vec.drain_with(move calls) { move c => std.sys.Net.close_quiet(move c) }
-        for _k in 0..4u64 { calls.push_linear(call(e.port)?); pass_heart(mut e, 200 * vein.MILLI)? }
+        for k in 0..4u64 { calls.push_linear(call(e.port)?); pass_heart(mut e, 200 * vein.MILLI)?; await_pipes(mut e, k + 1)? }
         assert e.serves.pipes.len_linear() == 4
         // One more from the same address does not get in.
         calls.push_linear(call(e.port)?)
         pass_heart(mut e, 200 * vein.MILLI)?
+        await_closed(mut e, calls[4])?
         assert is_closed(calls[4]) && !is_closed(calls[0])
         // From another one does, and the quietest of the crowd goes.
         let other = std.sys.Net.connect(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, e.port), .None)?
@@ -212,6 +240,7 @@ test "a full house takes from the crowd" {
         calls.push_linear(move other)
         assert quiet.is_ok()
         pass_heart(mut e, 200 * vein.MILLI)?
+        await_closed(mut e, calls[0])?
         assert e.serves.pipes.len_linear() == 4 && is_closed(calls[0]) && !is_closed(calls[1]) && !is_closed(calls[5])
     }
 }
@@ -243,8 +272,7 @@ test "what was sent arrives whole and in order through full buffers" {
         defer close_ends(move e)
         let c = call(e.port)?
         defer std.sys.Net.close_quiet(move c)
-        // The kernel hands over the call within a moment, or after some on a busy machine.
-        for _i in 0..5000u64 { if e.serves.pipes.len_linear() == 0 { pass_heart(mut e, 200 * vein.MILLI)? } }
+        await_pipes(mut e, 1)?
         assert e.serves.pipes.len_linear() == 1
         let id = e.serves.pipes[0].id
         let want = std.bytes.Bytes.new()
