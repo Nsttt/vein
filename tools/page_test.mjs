@@ -72,7 +72,15 @@ async function browser() {
     const v = JSON.parse(m.data);
     if (v.id) { const c = calls.get(v.id); calls.delete(v.id); if (v.error) c.no(new Error(v.error.message)); else c.yes(v.result); } else for (const l of listeners) l(v);
   };
-  const send = (method, params = {}, sessionId) => new Promise((yes, no) => { const id = ++last; calls.set(id, { yes, no }); socket.send(JSON.stringify({ id, method, params, sessionId })); });
+  // A tab that hangs never answers. Without a limit nothing would say which check that was.
+  const send = (method, params = {}, sessionId) => {
+    const id = ++last, e = new Error(`the browser did not answer ${method} for a minute: ${JSON.stringify(params).slice(0, 200)}`);
+    return new Promise((yes, no) => {
+      const limit = setTimeout(() => { calls.set(id, { yes() {}, no() {} }); no(e); }, 60000), end = f => v => { clearTimeout(limit); f(v); };
+      calls.set(id, { yes: end(yes), no: end(no) });
+      socket.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+  };
   return { send, listen: f => listeners.push(f) };
 }
 
