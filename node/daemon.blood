@@ -38,6 +38,8 @@ priv const ANSWER_TIME: u64 = 30 * vein.SECOND
 priv const LEAVE_TIME: u64 = 2 * vein.SECOND
 /// How often to try again to make a missing interface, or to save what could not be saved.
 priv const MEND_EVERY: u64 = 5 * vein.SECOND
+/// How often to save when members were seen, though nothing else has changed.
+priv const FULL_EVERY: u64 = 86_400 * vein.SECOND
 /// Log lines per second about peers. Strangers can cause those, and must not fill the disk.
 priv const LOG_LINES: u64 = 20
 /// How long no heart may answer before the log says so. It takes a few seconds at the start, and longer where UDP is blocked.
@@ -123,6 +125,8 @@ pub struct Desk {
     pub author: Author = .Program
     /// What is wrong with the invites that this node was started with.
     pub asked_problems: Vec<str>
+    /// When to save all hosted networks again.
+    priv next_full: u64 = 0
     /// Since when no heart answers, or 0, whether the log says so, and when to look again.
     priv lost_since: u64
     priv lost_told: bool
@@ -302,7 +306,7 @@ priv fn serve(o: Options) needs { Native }
         let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true, joined: false, listened: 0 }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut cards, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // When strangers were last heard, or the time until now would not count for them.
-        for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
+        store_all(mut d, n)
         keep_remembered(mut d, n, true, read_clock().mono)
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
@@ -664,6 +668,10 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
     }
 }
 
+/// Saves every network that this node controls. When members were last seen changes all the time and is not worth a write of its own, but people
+/// decide by it who has been away for months.
+priv fn store_all(mut d: Desk, n: vein.Node) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } { for id in [h.id for h in n.hosted] { store_hosted(mut d, n, id) } }
+
 /// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
 /// interface depends on beside its own network: the others, the hearts and the peers. Looks whether this machine forwards, too, and
 /// has the controllers hear it if we `may`.
@@ -672,6 +680,8 @@ priv fn mend(mut d: Desk, mut n: vein.Node, mut ports: Ports, may: bool, now: u6
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
     keep_remembered(mut d, n, false, now)
     store_changes(mut d)
+    if d.next_full == 0 { d.next_full = now + FULL_EVERY }
+    if now >= d.next_full { d.next_full = now + FULL_EVERY; store_all(mut d, n) }
     raise_all(mut d, n, mut ports, true)
     let through = passages(n, d.links)
     d.unforwarded = not_forwarding(through)

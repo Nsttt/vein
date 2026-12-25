@@ -2008,6 +2008,8 @@ mutant('HO27', 'replace', 'forget the right to bridge',
        '        h.applicants[i].bridge = place.bridge\n', '')
 mutant('HO28', 'replace', 'forget the groups',
        '        h.applicants[i].groups = place.groups.clone()\n', '')
+mutant('HO29', 'replace', 'forget whose machine it is',
+       '        h.applicants[i].owner = place.owner.clone()\n', '')
 # ---- another controller for a network: handover.blood ----
 
 mutant('HO01', 'handover', 'follow a handover without a look at its signature',
@@ -2083,3 +2085,11 @@ mutant('ED27', 'tickets', 'keep a ticket that is of no use any more',
        '')
 mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
        '    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n', '')
+
+# Issue 13: the owner of a machine.
+mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahead',
+       'groups: x.groups.clone(), owner: x.owner.clone(),\n    })\n    try { h.publish',
+       'groups: x.groups.clone(),\n    })\n    try { h.publish')
+mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
+       ' && a.groups.is_empty() && a.owner.is_empty()',
+       ' && a.groups.is_empty()')

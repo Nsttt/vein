@@ -240,7 +240,7 @@ test "someone who was let in before asking is a member at once" {
     let h = hosted(false)?
     h.publish(by, WALL)?
     let revision = h.revision
-    h.expect(Expected { bridge: true, description: "in the attic", ..expected(1, 0x0a4d_0007, "nas") })?
+    h.expect(Expected { bridge: true, description: "in the attic", owner: "Ada", ..expected(1, 0x0a4d_0007, "nas") })?
     h.expect(expected(2, 0, ""))?
     // A config lists keys, so there is nothing to sign yet.
     assert h.revision == revision && signed_members(h)?.is_empty() && h.applicants.is_empty()
@@ -252,7 +252,7 @@ test "someone who was let in before asking is a member at once" {
     assert signed_members(h)? == [(applicant(3).addr(), 0x0a4d_0002)]
     assert h.admit(applicant(1), by, WALL) == .Ok && h.is_member(applicant(1)) && h.expected.len() == 1
     let a = h.applicants[1]
-    assert a.key == applicant(1) && a.name == "nas" && a.bridge && a.v4 == 0x0a4d_0007 && a.description == "in the attic" && a.asked_at == WALL / SECOND
+    assert a.key == applicant(1) && a.name == "nas" && a.bridge && a.v4 == 0x0a4d_0007 && a.description == "in the attic" && a.owner == "Ada" && a.asked_at == WALL / SECOND
     let c = open_config(h.signed, by.public)?
     assert c.revision == h.revision && c.members[1].name == "nas" && c.members[1].bridge && c.members[1].v4 == 0x0a4d_0007
     // Asking again changes nothing.
@@ -328,9 +328,12 @@ test "one that is ignored is turned away, keeps its place and does not wait" {
     h.set_open(true)
     assert h.applicants.len() == 1 && h.admit(who, by, WALL) == .Denied && h.admit(applicant(2), by, WALL) == .Ok
     h.set_open(false)
-    // Newcomers push out the ones that wait, and not this one, though it is the oldest.
+    // Newcomers push out the ones that wait, and not this one, though it is the oldest. Nor one that waits and has an owner already.
+    let owned = applicant(3)
+    assert h.admit(owned, by, WALL) == .Pending
+    h.applicants[h.find(owned.addr()) ?? 9].owner = "Ada"
     for n in 10..10 + MAX_APPLICANTS + 5 { assert h.admit(applicant(n), by, WALL + n * SECOND) == .Pending }
-    assert h.applicants.len() == MAX_APPLICANTS && h.standing(who) == .Denied && h.find(applicant(10).addr()) is .None
+    assert h.applicants.len() == MAX_APPLICANTS && h.standing(who) == .Denied && h.find(applicant(10).addr()) is .None && h.find(owned.addr()) is .Some(_)
     h.authorize(who.addr(), 0, by, WALL)?
     assert h.is_member(who) && !h.applicants[0].ignored && h.admit(who, by, WALL) == .Ok
     // A member is put out, and keeps its address.
