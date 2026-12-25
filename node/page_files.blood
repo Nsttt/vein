@@ -434,6 +434,9 @@ function update(node, v) {
     } else if (name === "value" || name === "checked") {
       // Setting a field to what it has would move the cursor.
       if (value !== undefined && node[name] !== value) node[name] = value;
+    } else if (name === "open") {
+      // The browser folds out by itself, and says so a moment later. What has not changed here is not put back before that.
+      if (!was.open !== !value) node.open = !!value;
     } else if (value === undefined || value === null || value === false) node.removeAttribute(name);
     else if (was[name] !== value) node.setAttribute(name, value === true ? "" : value);
   }
