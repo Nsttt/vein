@@ -78,6 +78,9 @@ now there is one. CV43 to CV49 came with the merge, for a network that is off wi
 still has version 2. Only these, and E06, AL04, CV01, CV24, CV34, CV36 and CV37 beside them, were run then.
 All are caught. CV48 survived at first, and the test goes on until the controller refuses us now.
 
+C09 had survived since open networks let people in by a way of their own: its test went only there. It tries the operator's way too now, and J22 is
+the same fault in the other way. Only these two were run then, and both are caught.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
@@ -321,6 +324,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | J14 | controller.blood | drop a stranger that the operator has named | - | caught | a stranger that is not heard of loses its place, and whom the operator touched does not (+1) |
 | J15 | engine.blood | tell everybody where a client is | - | caught | a heart says where a client is only to the one it writes to |
 | J16 | state.blood | take somebody for a member who is in no config yet | - | caught | strangers, when they were heard and where they came from survive a restart |
+| J22 | joins.blood | let in a stranger under the MAC of someone who is expected | - | caught | nobody gets in under the MAC of someone we expect |
 | DN01 | names.blood | find the first of two members with one name | - | caught | a name that two members have finds neither, and an address always finds its node |
 | DN02 | names.blood | give an IPv4 address to a machine that is not in the range | - | caught | a name leads to no IPv4 address while the machine is not in the range of the network |
 | DN03 | names.blood | follow a label past its longest | - | caught | a label longer than DNS allows, or a pointer in its place, is no name |
