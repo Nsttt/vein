@@ -88,6 +88,7 @@ let problem = "", heard = false, epoch = 0, focusNext = "", noteTimer = 0;
 let status = null, networks = [], peers = [], arteries = [], hosted = [];
 let peersAt = -Infinity, peerAt = new Map(); // address -> peer
 let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
+let handed = [], handedAt = -Infinity; // networks that this node controlled until they were handed over
 const members = new Map();            // network id -> { mark, at, list }
 const links = new Map();              // network id -> { at, says }: how its members reach each other, where the network asks
 const drafts = new Map();             // field id -> what was typed
@@ -236,8 +237,10 @@ async function refresh() {
       if (s.apiVersion >= 1 && !("invite" in net) && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
     }
     if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
+    const gone = s.apiVersion >= 1 && !id && !ofSome() && older(handedAt, 30000) ? (await ask("GET", "/controller")).handedOver || [] : null;
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
+    if (gone) { handed = gone; handedAt = performance.now(); }
     status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
     if (!keepPeers) { peersAt = performance.now(); peerAt = new Map(peers.map(p => [p.address, p])); }
     if (list) members.set(id, list);
@@ -653,6 +656,11 @@ function hostedView() {
       cell("Who gets in", getsIn(n)))), "nets")),
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
       h("p", {}, ofSome() ? "An admin chooses the networks that you manage." : mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
+    handed.length > 0 && h("section", { key: "handed" }, h("h2", {}, "Handed over"),
+      h("p", {}, "Another node controls these now. This one leads on whoever still asks here, so keep it running until all members have followed. The page of the new controller says who has not."),
+      table("Handed over", ["Name", "Network ID", "Controller"], handed.map(n => h("tr", { key: n.id, role: "row" },
+        cell("", labelOf(n)), cell("Network ID", copied(n.id, "network ID")), cell("Controller", copied(n.controller, "address of the controller"))))),
+    ),
     isAdmin() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
     !ofSome() && logPart("all", "Changes", "Who changed what in all networks, also in those that are deleted."),
   ];
@@ -695,6 +703,7 @@ function howIs(m) {
   const at = (up && p.paths.length && p.paths[0].address) || m.physicalAddress || "";
   if (problem) return { kind: "off", word: m.expected ? "Not here yet" : "Not known now", more: "", at, rank: m.address === status.address ? 3e15 : up || m.online ? 2e15 : last };
   if (m.address === status.address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
+  if (m.notFollowed) return { kind: "wait", word: "Has not followed yet", more: "", at, rank: last };
   if (m.authorized && m.cutOff) return { kind: "bad", word: "Its Vein is too old", more: "", at, rank: up || m.online ? 2e15 : last };
   if (isTwice(m)) return { kind: "out", word: "Two machines have its key", more: "", at, rank: 2e15 };
   if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
@@ -1011,7 +1020,7 @@ if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
 
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
 const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
-const isInvite = t => /^vein1\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/$/.test(t);
+const isInvite = t => /^(?:vein1|vein2(?=.*\/[0-9a-z]{103}\/$))\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/([0-9a-z]{103}\/)?$/.test(t);
 const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
 
 /** Why there is no invite, and how to change that. */
@@ -1382,6 +1391,34 @@ function logPart(id, title, about) {
 }
 
 /** Deleting is for good, so it takes the name of the network and not only a second click. */
+/** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
+function reignPart(n) {
+  if (!("handoverKey" in n)) return null;
+  const id = `heir-${n.id}`, line = `heir-key-${n.id}`, sudo = system === "windows" ? "" : "sudo ";
+  const save = () => run(id, async () => {
+    const want = typed(line).replace(/\s/g, "");
+    if (!/^vein-key1\/[0-9a-z]+\/$/i.test(want)) throw wrong("Paste the whole line. It starts with vein-key1/ and ends with a slash.", line);
+    await ask("POST", `/controller/network/${n.id}/handover`, { key: want });
+  }, "The network has a handover key. Keep handover.json safe.", [line]);
+  return h("section", { key: "reign", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "If this controller is lost or stolen"),
+      h("p", { class: "soft" }, "A handover key gives the network another controller. Its ID stays, and members follow by themselves.")),
+    n.handoverKey ? h("div", { class: "stack" },
+      h("dl", { class: "facts" }, fact("Handover key", copied(n.handoverKey, "handover key")), n.handovers > 0 && fact("Handed over", n.handovers === 1 ? "Once" : `${n.handovers} times`)),
+      isAdmin() && h("p", {}, "To use it, pick a member that is to be the controller, and run this there. It says how to go on:"),
+      isAdmin() && command(`copy-take-${n.id}`, `${sudo}vein net take ${n.id}`))
+    : h("div", { class: "stack" },
+      h("p", {}, h("strong", {}, "This network has no handover key."), " If the key of this controller is lost or stolen, every machine has to join a new network.", !isAdmin() && " Only an admin of all networks can set one."),
+      isAdmin() && h("p", {}, "Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line to paste here:"),
+      isAdmin() && command(`copy-heir-${n.id}`, "vein handover init"),
+      isAdmin() && form(id, save, h("div", { class: "fields" }, field(id, line, "Line with the handover key", { mono: true, wide: true, hint: "It cannot be changed later, because members keep to the first one." })),
+        submit(id, "Set the handover key", "Setting it…", drafts.has(line)))));
+}
+
+/** After a handover: who still goes by the controller before. */
+const followPart = n => n.notFollowed > 0 && h("div", { key: "follow", class: "notice" }, h("p", {},
+  h("strong", {}, `${plural(n.notFollowed, "member has", "members have")} not followed yet. `),
+  `This controller took the network over. ${n.notFollowed === 1 ? "It goes" : "They go"} on with the one before until this one reaches ${n.notFollowed === 1 ? "it" : "them"}, which it tries again and again. A machine that is off follows when it is back. One with an older Vein has to be updated.`));
+
 function deletePart(n) {
   // A name that nobody can see is not one to type.
   const id = `delete-${n.id}`, sure = `sure-${n.id}`, byName = Boolean(seen(n.name)), stop = () => { asking = ""; drafts.delete(sure); errors.delete(id); focusNext = id; draw(); };
@@ -1412,11 +1449,12 @@ function networkView(id) {
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", getsIn(n)),
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`)), linksGlance(n)),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
+    followPart(n),
     adding,
     rushPart(n, list),
     crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), groupsPart(n, list || []), rulesPart(n, list || []), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), groupsPart(n, list || []), rulesPart(n, list || []), reignPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
   ];
 }
 

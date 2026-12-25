@@ -42,6 +42,8 @@ pub const FIELD_GROUPS: u16 = 10
 pub const FIELD_REPORTS: u16 = 12
 /// The field of NET_HELLO with the kinds in a config that its sender knows. See known.blood.
 pub const FIELD_KNOWS: u16 = 13
+/// The field of HELLO whose sender reads HANDOVER. What it holds does not matter.
+pub const FIELD_HANDOVER: u16 = 17
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
@@ -66,6 +68,7 @@ priv const MSG_NET_STATUS: u8 = 0x11
 priv const MSG_NET_HEAD: u8 = 0x14
 priv const MSG_NET_FETCH: u8 = 0x15
 priv const MSG_NET_PART: u8 = 0x16
+priv const MSG_HANDOVER: u8 = 0x17
 priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_FRAME: u8 = 0x20
 priv const MSG_FRAME_PART: u8 = 0x21
@@ -148,6 +151,8 @@ pub enum Message {
     NetFetch { net: NetId, from: u64, to: u64, chunk: u16 }
     /// `size` is how long all the chunks are together.
     NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] }
+    /// Who controls a network: signed handovers, and how many the sender knows of.
+    Handover { net: NetId, number: u32, raw: [u8] }
     /// What a member tells the controller. `fields` have numbers of their own: see [[forwarding_in]] and [[links_in]].
     NetReport { net: NetId, fields: [u8] }
     Frame { tag: u32, frame: [u8] }
@@ -230,6 +235,12 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             if r.remaining() == 0 || r.remaining() > CHUNK_LEN { return .None }
             .NetPart { net, from, to, size, chunk, bytes: take_rest(mut r, body) }
         }
+        MSG_HANDOVER => {
+            let net = take_net_id(mut r)?
+            let number = r.u32_be()?
+            if r.remaining() % HANDOVER_LEN != 0 || r.remaining() > MAX_HANDOVERS * HANDOVER_LEN { return .None }
+            .Handover { net, number, raw: take_rest(mut r, body) }
+        }
         MSG_NET_REPORT => .NetReport { net: take_net_id(mut r)?, fields: take_own_fields(mut r, body)? }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
@@ -299,7 +310,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 5 * FIELD_HEAD
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 6 * FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -313,6 +324,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     push_field_head(mut out, FIELD_GROUPS, 0)
     push_field_head(mut out, FIELD_WAKE, 0)
     push_field_head(mut out, FIELD_REPORTS, 0)
+    push_field_head(mut out, FIELD_HANDOVER, 0)
     close_message(mut out, len)
 }
 
@@ -456,6 +468,17 @@ pub fn put_net_part(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, si
     out.push_u16_be(chunk)
     out.push_bytes(bytes)
     close_message(mut out, 34 + len)
+}
+
+/// Appends a HANDOVER, for a node whose HELLO has FIELD_HANDOVER: how many handovers the sender knows of for `net`, and signed ones one after
+/// the other.
+pub fn put_handover(mut out: std.bytes.Bytes, net: NetId, number: u32, signed: [u8]) {
+    let len = 16 + signed.len()
+    if signed.len() % HANDOVER_LEN != 0 || signed.len() > MAX_HANDOVERS * HANDOVER_LEN || !open_message(mut out, MSG_HANDOVER, len) { return }
+    out.push_bytes(net.octets())
+    out.push_u32_be(number)
+    out.push_bytes(signed)
+    close_message(mut out, len)
 }
 
 /// Appends a NET_REPORT, for a node whose HELLO has FIELD_REPORTS.

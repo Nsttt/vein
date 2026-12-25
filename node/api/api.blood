@@ -96,6 +96,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
+        "controller" if parts.len() >= 2 && parts[1] == "handover" => route_handover(method, parts, body, mut d, mut n, now, mut out)?
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
@@ -170,6 +171,11 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     if twice.len() > TWICE_TOLD { list.push("The same is so for ${twice.len() - TWICE_TOLD} more.") }
     if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
     list.append_move(newer_problems(d.newer, now.wall / vein.SECOND))
+    for w in n.network_infos() {
+        let text = reign_problem(w)
+        if !text.is_empty() { list.push(text) }
+    }
+    for h in n.hosted { if h.reign.split && !n.network_infos().any({ w => w.id == h.id }) { list.push("Two different handovers of network ${h.id} were signed with one number. If you did not sign both, somebody else has the handover key.") } }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }
@@ -300,7 +306,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
-            prefer_for_games: is_for_games(d.permits, w.id), allow_wake: may_wake(d.permits, w.id),
+            prefer_for_games: is_for_games(d.permits, w.id), allow_wake: may_wake(d.permits, w.id), controller: w.controller.text(),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -350,6 +356,11 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     let wake = b.allow_wake ?? had_wake
     if games && !had_games && std.os.target() is .MacOs { fail Refusal { status: 501, message: "macOS sends such broadcasts to its first network service whatever we say, so preferForGames does not work on a Mac" } }
     let joins = link_at(d.links, id) is .None
+    let by: Option<vein.Public> = if b.controller is .Some(text) { .Some(vein.Public.parse(text) catch { _ => fail Refusal { status: 400, message: "the key of the controller is not one" } }) } else { .None }
+    // Whoever writes a false invite must not get what works.
+    if by is .Some(key) && !joins && n.controller_key(id) != by {
+        fail Refusal { status: 409, message: "this machine is on network $id already, with another controller than ${key.addr()}. If whoever runs it says that it has moved there, leave it first: vein leave $id" }
+    }
     if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
     let name = free_name(d.links)
     // First, because removing a file works when writing one does not.
@@ -363,6 +374,7 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
         for o in changed { if n.network_infos().any({ w => w.id == o && w.up }) { out.events.push(vein.Event.NetworkUp(o)) } }
     }
     if joins { let _ = n.join(id) }
+    if joins && by is .Some(key) && key.addr() != id.controller { n.resume(id, vein.Reign { controller: .Some(key) }) }
     n.let_wake(id, wake)
     if !joins { return }
     d.links.push(Link { net: id, name, problem: "" })
@@ -441,7 +453,7 @@ priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
         for r in w.hearts { for e in r.endpoints { seeds.push("${r.key.text()}@${endpoint_text(e)}") } }
         arteries.push(SeedView { id: w.id.text(), seeds })
     }
-    ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries }
+    ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries, handed_over: handed_views(n) }
 }
 
 /// Whether the gateways of the routes do their job, as far as they have said so.
@@ -465,7 +477,8 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
         stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
-        approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, way),
+        approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, h.reign.controller, way),
+        handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(),
     }
 }
 
@@ -485,7 +498,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
-        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
+        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version), not_followed: a.behind && a.authorized,
         groups: names_of(h, a.groups),
         used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] },
     }
@@ -553,6 +566,12 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         if !post { fail move wrong }
         return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
+    if parts[3] == "handover" && parts.len() == 4 {
+        // Not with the settings: whoever names this key can take the network for good, and an admin of single networks may not.
+        if !post { fail move wrong }
+        change_hosted(h, .Heir { line: read_body<HeirBody>(body)?.key }, mut d, mut n, now, mut out)?
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+    }
     if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
     if parts[3] == "test" && parts.len() == 4 {
         if !post { fail move wrong }
@@ -600,6 +619,7 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .Clash => (409, "it has the same key or MAC address as another member")
         .BadRoute => (400, "the network cannot have these routes: via must be a member's address or one in the subnet, and a route may not take over a member's address")
         .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
+        .HasKey => (409, "the network has a handover key already. Members go on with that one, so it cannot be changed")
         .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
         .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
         .NoGroup => (404, "there is no such group: make it first")
@@ -654,6 +674,8 @@ priv enum Change {
     Settings { body: HostBody }
     Member { who: vein.Addr, body: MemberBody }
     Dismiss { who: vein.Addr }
+    /// Names the handover key, given as the line for it.
+    Heir { line: str }
 }
 
 /// Makes a change to hosted network `h`. Members hear of it only once it is on the disk. Otherwise a crash could
@@ -663,7 +685,7 @@ priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now
     let before = n.hosted[h].clone()
     // One that is ignored hears of it now, though the config is the same.
     let news = change is .Member { body, .. } && body.ignored is .Some(_)
-    let leaves = match change { .Settings { body } => body.leave_behind == .Some(true), .Member { body, .. } => body.leave_behind == .Some(true), .Dismiss { .. } => true }
+    let leaves = match change { .Settings { body } => body.leave_behind == .Some(true), .Member { body, .. } => body.leave_behind == .Some(true), .Dismiss { .. } => true, .Heir { .. } => false }
     try {
         match change {
             .Settings { body } => change_settings(mut n.hosted[h], body, n.identity, now.wall)?
@@ -673,6 +695,10 @@ priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now
                     n.hosted[h].deauthorize(who, n.identity, now.wall) catch { e => fail host_refusal(e) }
                 }
                 let _ = n.hosted[h].unexpect(who)
+            }
+            .Heir { line } => {
+                let key = read_key_line(line)?
+                n.hosted[h].set_heir(key, n.identity, now.wall) catch { e => fail host_refusal(e) }
             }
         }
         if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
@@ -684,7 +710,7 @@ priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now
     }
     if news || n.hosted[h].revision != before.revision { n.announce(h, now, mut out) }
     let rows: Vec<ChangeRow> = match change {
-        .Settings { .. } => setting_changes(before, n.hosted[h])
+        .Settings { .. } | .Heir { .. } => setting_changes(before, n.hosted[h])
         // One step for whoever did it, so one line.
         .Member { who, body } if body.replaced_by is .Some(_) => replaced_changes(before, who, body.replaced_by ?? "")
         .Member { who, .. } => member_changes(before, n.hosted[h], who)

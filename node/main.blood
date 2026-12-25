@@ -120,6 +120,14 @@ Control a network from the node that made it
                                    its free places within a day (off). Honest newcomers wait then too, until you
                                    say that it is over
 
+Give a network another controller, when the key of this one is stolen or lost
+  vein handover init               before that, on another machine: makes the key for it, in handover.json
+  vein net handover NETWORK [KEY]  on the controller: names that key, or shows it
+  vein net take NETWORK            on a member that is to be the controller: prints what to sign
+  vein handover sign handover.json REQUEST
+                                   where handover.json is: signs that, and prints the last step
+  vein net take HANDOVER
+
 The page with a login runs in a container: see docs/CONSOLE.md. In there these say who may use it
   vein console user add NAME [viewer]
                                    asks for a password. An admin may do everything, a viewer may only look
@@ -276,7 +284,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let o = Options { dir, port: number.to_u16(), hearts: move hearts, is_heart, advertise: move advertise, conf: move conf, asked: std.sys.Env.var(ASKED) ?? "" }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
-        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "artery" {
+        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "handover" { run_handover(words)? } else if words[0] == "artery" {
             let places: Vec<str> = []
             for i in 2..words.len() { places.push(words[i].clone()) }
             if words[1] == "init" { init_vessel(dir, if aorta { .Aorta } else { .Artery }, places)? } else { sign_vessel(words[2])? }

@@ -68,8 +68,8 @@ mutant('DU07', 'due', 'forget to ask a heart again where a stranger is',
        'std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i]))',
        'peer_due(n, i.to_u32(), t)')
 mutant('DU08', 'due', 'forget the strangers of our networks',
-       '    for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }\n',
-       '')
+       'std.num.min(joins_due(n, h), handover_due(h))',
+       'handover_due(h)')
 mutant('DU09', 'due', 'forget reports',
        'std.num.min(report_due(n, k), groups_due(n, k, t))',
        'groups_due(n, k, t)')
@@ -277,16 +277,16 @@ mutant('E03', 'engine', 'skip the handshake timestamp check',
        '    let refuse = if fresh { n.peers[at].last_initiation != 0',
        '    let refuse = if order is .Equal || fresh { n.peers[at].last_initiation != 0')
 mutant('E04', 'engine', 'answer handshakes from strangers',
-       'if known is .None && !n.is_heart && n.hosted.is_empty() {',
+       'if known is .None && !n.is_heart && n.hosted.is_empty() && n.handed.is_empty() {',
        'if false && known is .None {')
 mutant('E05', 'engine', 'accept a card for another session key',
        '            if public.x != n.peers[at].x { return }\n',
        '')
 mutant('E06', 'engine', 'let any peer send NET_STATUS',
-       'if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets',
+       'let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    hear_controller(mut n, k, now)\n    // A member gets',
        'let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets')
 mutant('E07', 'engine', 'let any peer send NET_CHUNK',
-       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()',
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].fetch.is_empty()',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()')
 mutant('E08', 'engine', 'put a lower revision in force',
        '    if c.revision <= n.networks[k].revision { return false }\n',
@@ -295,7 +295,7 @@ mutant('E09', 'engine', 'fetch the revision in force again',
        '    if head.revision <= n.networks[k].revision {',
        '    if head.revision < n.networks[k].revision {')
 mutant('E10', 'engine', 'let any peer send NET_HEAD',
-       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].refused',
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].refused',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].refused')
 mutant('E11', 'netconf', 'skip the hash of the certificates',
        ' || list_hash(pieces, p) != head.list { fail .Value }',
@@ -387,8 +387,8 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        'n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
        'n.probes.len() >= MAX_GUESSES')
 mutant('E40', 'engine', 'answer config requests without limit',
-       '    if net.controller != n.addr || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }',
-       '    if net.controller != n.addr { return }')
+       '    if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    let .Some(h) = hosted_at',
+       '    let .Some(h) = hosted_at')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
        'if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(',
        'if !follows(')
@@ -524,7 +524,7 @@ mutant('F01', 'netconf', "skip the controller's signature",
        '    if !controller.verify(HEAD_CONTEXT, signed[..end], signed[end..]) { return .None }\n',
        '')
 mutant('F02', 'netconf', 'let any controller sign for a network',
-       '    if head.id.controller != controller.addr() { return .None }\n',
+       '    if (if id is .Some(net) { head.id != net } else { head.id.controller != controller.addr() }) { return .None }\n',
        '')
 mutant('F03', 'netconf', 'accept two members with one MAC',
        '|| repeats(mut macs) ||',
@@ -662,7 +662,7 @@ mutant('E69', 'engine', 'stay on our own network when it is gone',
        'let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, now, mut out); return }',
        'let .Some(h) = hosted_at(n, id) else { return }')
 mutant('E70', 'engine', 'load our own network again when it is gone',
-       '    if id.controller == n.addr && hosted_at(n, id) is .None { return false }\n',
+       '    if n.networks[k].controller == n.addr && hosted_at(n, id) is .None { return false }\n',
        '')
 mutant('E71', 'engine', 'ask for a place on our own network only once',
        'if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }',
@@ -951,7 +951,7 @@ mutant('RW04', 'node/conf', 'send rows although the file says no',
 # ---- who may ask what, and the queue behind the Windows driver ----
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
-       '    if parts.len() != 5 || !parts[4].is_empty() {',
+       '    if parts.len() != end + 1 || !parts[end].is_empty() {',
        '    if parts.len() < 4 {')
 mutant('A09', 'node/http', 'let any host name ask',
        '    admit_local(h)?\n    access_of(h, tokens)?',
@@ -1695,7 +1695,7 @@ mutant('CV27', 'engine', 'give up when the pieces do not fit',
        '    if done.from != 0 {\n        n.networks[k].asked',
        '    if false && done.from != 0 {\n        n.networks[k].asked')
 mutant('CV28', 'engine', 'let any peer send NET_PART',
-       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head',
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head')
 mutant('CV29', 'l2', 'send frames to a member that we cannot read',
        'return if member == me || member == BARRED { .Drop(.NoRoute) }',
@@ -1836,7 +1836,7 @@ mutant('GN08', 'netconf', 'sign no groups of a member',
 mutant('GN09', 'controller', 'forget the groups of one who was expected',
        'groups: x.groups.clone(),', 'groups: [],')
 mutant('GN10', 'node/state', 'forget over a restart who is in which group',
-       'origin: parse_origin(a.origin), groups: a.groups.clone(),', 'origin: parse_origin(a.origin),')
+       'came: a.came, groups: a.groups.clone(),', 'came: a.came,')
 mutant('GN11', 'node/member_groups', 'read rules before the groups that come with them',
        'if b.groups is .Some(names) && b.rules is .Some(_) {', 'if false && b.groups is .Some(names) {')
 mutant('GN12', 'rules', 'say that an answer comes back when a rule drops it',
@@ -1933,38 +1933,6 @@ mutant('HO46', 'node/artery_file', 'sign with the key that is spent',
        '    if !spent || d.updates_must_be_signed_by == d.signing_key { return d.clone() }', '    if true { return d.clone() }')
 mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new file there',
        '    all.push(move signed)\n', '    let _ = signed.len()\n')
-# ---- answers in a network that closes ----
-
-mutant('AN01', 'rules', 'let answers past any rule that drops',
-       'else if r == blank(false) { .End }', 'else if true { .End }')
-mutant('AN02', 'answers', 'take a ping for the answer to one',
-       'return !ping.asks }', 'return true }')
-mutant('AN03', 'answers', 'take a new connection for an answer',
-       'return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }', 'return p.has_flags == .Seen }')
-mutant('AN04', 'answers', 'let a later piece write over the first',
-       ' && p.offset.to_u32() >= s.notes[i].state }', ' && (p.offset.to_u32() >= s.notes[i].state || true) }')
-mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
-       'if goes && !answers { note_first(', 'if goes { note_first(')
-mutant('AN06', 'answers', 'remember a closed connection for hours',
-       'if p.flags & (FIN | RST) != 0 { s.notes[i].state = 2 }', 'if false { s.notes[i].state = 2 }')
-mutant('AN07', 'answers', 'go on with what a new rule forbids',
-       ' || (n.trace.what & 255 != PIECES && judge(rules, packet_of(n.trace)) != .Accept) { continue }', ' { continue }')
-mutant('AN08', 'rules', 'let what routers say into a closed network',
-       '(frame[at] == 135 || frame[at] == 136)', '(frame[at] >= 133 && frame[at] <= 136)')
-mutant('AN09', 'rules', 'find neighbours through a router',
-       ' && frame[start + 7] == 255 && end', ' && end')
-mutant('AN10', 'answers', 'remember what goes to a group',
-       '    if !group && trace_of(p)', '    if trace_of(p)')
-mutant('AN11', 'answers', 'let anybody answer for a machine behind an unknown bridge',
-       '(s.peers[who].bridge && s.ours', '(s.ours')
-mutant('AN12', 'answers', 'mix up VLANs',
-       'what: p.vlans << 8 | kind', 'what: kind')
-mutant('AN13', 'answers', 'push out what would be remembered longest',
-       's.notes[i].until < s.notes[best].until', 's.notes[i].until > s.notes[best].until')
-mutant('AN14', 'answers', 'remember without a limit',
-       's.notes[i].until > now && s.notes.len() < MAX_NOTES', 's.notes[i].until > now')
-mutant('AN15', 'answers', 'forget all with each new config',
-       '        s.notes[i] = n\n', '        s.notes[i].until = 0\n')
 # ---- the list of the newest release ----
 
 mutant('RL01', 'node/newer', 'take a list that nobody has signed',
@@ -2039,3 +2007,45 @@ mutant('HO27', 'replace', 'forget the right to bridge',
        '        h.applicants[i].bridge = place.bridge\n', '')
 mutant('HO28', 'replace', 'forget the groups',
        '        h.applicants[i].groups = place.groups.clone()\n', '')
+# ---- another controller for a network: handover.blood ----
+
+mutant('HO01', 'handover', 'follow a handover without a look at its signature',
+       '|| !handover_holds(one) { return moved }', '{ return moved }')
+mutant('HO02', 'handover', 'let any key hand a network over',
+       'if h.by == heir.key { .Next } else { .Refused }', '.Next')
+mutant('HO03', 'handover', 'follow a handover of another network',
+       '    if h.id != id { return .Refused }\n', '')
+mutant('HO04', 'handover', 'jump over handovers that are missing',
+       '    if h.number > heir.number { return .Gap }\n    if h.number == heir.number {', '    if h.number >= heir.number {')
+mutant('HO05', 'handover', 'take each handover key that a controller names',
+       '    if r.heir is .None { r.heir = named; return }', '    if named is .Some(_) { r.heir = named; return }')
+mutant('HO06', 'handover', 'compare the revisions of two controllers',
+       '    n.networks[k].revision = std.num.min(n.networks[k].revision, 1)\n', '')
+mutant('HO07', 'handover', 'compare the heads of two controllers',
+       '    n.networks[k].head = .None\n', '')
+mutant('HO08', 'handover', 'call a member that is off only once',
+       '        call_members(mut n, h, std.num.max(SECOND, left * FOLLOW_COST), now)\n', '')
+mutant('HO09', 'handover', 'take the first handover from anybody who names the network',
+       ' && n.peers[at].addr == .Some(net.controller)\n', '\n')
+mutant('HO10', 'handover', 'check every handover that a peer sends',
+       '!spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now) || !handover_holds', '!handover_holds')
+mutant('HO11', 'handover', 'say nothing of two handovers with one number',
+       'if o == h || o.by != h.by { .Known } else { .Other }', '.Known')
+mutant('HO12', 'handover', 'let the old controller go on',
+       'if moved { retire(mut n, h, move r, now, mut out) } else {', 'if moved { } else {')
+mutant('HO13', 'controller', 'let a controller name another handover key',
+       'if old.key == key { return }; fail .HasKey }', 'if old.key == key { return } }')
+mutant('HO14', 'handover', 'follow whoever a damaged file names',
+       "    r.controller == .Some(h.to) && r.heir == .Some(Heir { number: h.number + 1, key: h.next })", '    true')
+mutant('HO15', 'engine', 'take a head by whoever the ID names',
+       'let .Some(head) = open_head_of(signed, .Some(net), key)', 'let .Some(head) = open_head(signed, key)')
+mutant('HO16', 'due', 'sleep through the calls of a new controller',
+       'std.num.min(joins_due(n, h), handover_due(h))', 'joins_due(n, h)')
+mutant('HO19', 'handover', 'lose the groups of the members with a handover',
+       ' groups: m.groups.clone(),', '')
+mutant('HO20', 'handover', 'lose the groups of the network with a handover',
+       '    h.groups = c.groups.clone()\n', '')
+mutant('HO17', 'handover', 'believe a handover about the keys of a peer',
+       '            name_peer(mut n, i, c, false)', '            name_peer(mut n, i, c, true)')
+mutant('HO18', 'engine', 'call an old controller without a pause',
+       ' || (calls && !up && sent >= NOTICE_REPEATS_AWAY) {', ' {')

@@ -59,6 +59,8 @@ priv const CHARTER_NAME: u16 = 1
 priv const CHARTER_ROUTES: u16 = 2
 priv const CHARTER_DNS: u16 = 3
 priv const CHARTER_GROUPS: u16 = 9
+// 9 and 12 are given out.
+priv const CHARTER_HANDOVER_KEY: u16 = 10
 priv const CHARTER_ASK_LINKS: u16 = 11
 priv const CHARTER_MTU: u16 = 0x8004
 priv const CHARTER_SUBNET: u16 = 0x8005
@@ -149,6 +151,8 @@ pub struct NetConfig {
     pub ask_links: bool = false
     /// What the groups are called, by number. Rules and members have only the numbers.
     pub groups: Vec<NamedGroup> = []
+    /// The key that may hand the network over to another controller. See handover.blood.
+    pub heir: Option<Heir> = .None
 }
 
 /// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
@@ -182,8 +186,15 @@ pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8>
 /// kept to every limit. With `.Unknown` all of that is so, but the charter has something that this Vein would have to know. A
 /// controller may run several networks with one key, so the caller must also compare `id` with the network it asked for.
 pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput } {
+    let c = open_config_of(signed, .None, controller)?
+    c
+}
+
+/// The same for network `id`, when the caller knows that `controller` runs it: the ID names the first controller only. Without an `id` it has
+/// to be that one.
+pub fn open_config_of(signed: [u8], id: Option<NetId>, controller: Public) -> NetConfig fails { BadInput } {
     if signed.len() < HEAD_LEN || signed.len() > MAX_CONFIG_LEN { fail .Length }
-    let .Some(head) = open_head(signed[..HEAD_LEN], controller) else { fail .Value }
+    let .Some(head) = open_head_of(signed[..HEAD_LEN], id, controller) else { fail .Value }
     open_pieces(head, signed[HEAD_LEN..])?
 }
 
@@ -207,7 +218,10 @@ priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
 }
 
 /// Reads a signed head. `.None` unless `controller` runs its network and signed it.
-pub fn open_head(signed: [u8], controller: Public) -> Option<Head> {
+pub fn open_head(signed: [u8], controller: Public) -> Option<Head> { open_head_of(signed, .None, controller) }
+
+/// The same for network `id`, whose controller is known to be `controller`. See [[open_config_of]].
+pub fn open_head_of(signed: [u8], id: Option<NetId>, controller: Public) -> Option<Head> {
     if signed.len() != HEAD_LEN { return .None }
     let end = HEAD_LEN - SIGNATURE_LEN
     if !controller.verify(HEAD_CONTEXT, signed[..end], signed[end..]) { return .None }
@@ -216,7 +230,7 @@ pub fn open_head(signed: [u8], controller: Public) -> Option<Head> {
     let head = Head {
         id: take_net_id(mut r)?, revision: r.u64_be()?, issued_at: r.u64_be()?, members: r.u32_be()?, charter: take_32(mut r)?, list: take_32(mut r)?,
     }
-    if head.id.controller != controller.addr() { return .None }
+    if (if id is .Some(net) { head.id != net } else { head.id.controller != controller.addr() }) { return .None }
     .Some(head)
 }
 
@@ -377,6 +391,7 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     for r in c.rules { if !rule_ok(r) { fail .Value } }
     if c.dns is .Some(d) && !dns_ok(d) { fail .Value }
     if !groups_ok(c) { fail .Value }
+    if c.heir is .Some(h) && h.number == 0 { fail .Value }
     let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let eds: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
@@ -605,6 +620,11 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         for ip in d.servers { out.push_bytes(ip) }
     }
     if !c.groups.is_empty() { push_groups(mut out, c.groups) }
+    if c.heir is .Some(h) {
+        push_field_head(mut out, CHARTER_HANDOVER_KEY, 36)
+        out.push_u32_be(h.number)
+        out.push_bytes(h.key)
+    }
     if c.ask_links { push_field_head(mut out, CHARTER_ASK_LINKS, 0) }
     push_field_head(mut out, CHARTER_MTU, 2)
     out.push_u16_be(c.mtu)
@@ -754,6 +774,13 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
             }
             CHARTER_DNS => c.dns = .Some(read_dns(v)?)
             CHARTER_GROUPS => c.groups = read_groups(v)?
+            CHARTER_HANDOVER_KEY => {
+                if v.len() != 36 { return .None }
+                let r = std.bytes.Reader.new(v)
+                let h = Heir { number: r.u32_be()?, key: take_32(mut r)? }
+                if h.number == 0 { return .None }
+                c.heir = .Some(h)
+            }
             CHARTER_ASK_LINKS => {
                 if !v.is_empty() { return .None }
                 c.ask_links = true

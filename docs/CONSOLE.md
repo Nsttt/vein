@@ -86,6 +86,15 @@ are on the volume `console`, and not in it:
 docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-node.tar
 ```
 
+**A key for when it is lost or stolen.** Without one, that is the end of its networks. On another machine, not on the controller, run `vein handover init`. It writes
+`handover.json`. Keep that secret, and where you find it in some years, such as with your passwords. Then paste the line that it prints into the page, under
+*If this controller is lost or stolen*. Do this for each network. One key can serve several.
+
+**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
+ID, and nobody joins again. Members that are off follow when they are back. The page of the new controller says who has not. It does not know your notes, whom you
+expected and whom you turned away, and it starts with approval for each new machine. If the key of the old one was stolen, put it out of the network too, and give out new
+invites.
+
 **A new version.** Build the image again, then `docker compose up -d`. The volumes stay.
 
 **Commands** go to the node with `docker compose exec node vein status` and so on.
@@ -325,7 +334,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
   addresses of your files with `/`, because on such a path `app.js` would be another file.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
-- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs. `GET /api/controller/network` has only
+- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs, and for naming a handover key. `GET /api/controller/network` has only
   theirs, and `GET /api/status` only what is about the controller itself. In `/console/session` the role is `networks` then, with the IDs in `networks`. Whoever has an end date finds it in `until`.
 - An admin can do with `/console/user` what the page does. `GET` has all users, `DELETE /console/user/NAME` removes one, and `POST /console/user/NAME` takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs)
   and `until`, a time in Unix milliseconds or 0 for no end.

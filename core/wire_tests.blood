@@ -7,7 +7,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
         unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_HEAD), unhex(VEC_NET_FETCH), unhex(VEC_NET_PART), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
-        unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD),
+        unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD), unhex(VEC_MSG_HANDOVER),
     ]
 }
 
@@ -49,6 +49,7 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .NetHead { signed } => put_net_head(mut out, signed)
         .NetFetch { net, from, to, chunk } => put_net_fetch(mut out, net, from, to, chunk)
         .NetPart { net, from, to, size, chunk, bytes } => put_net_part(mut out, net, from, to, size, chunk, bytes)
+        .Handover { net, number, raw } => put_handover(mut out, net, number, raw)
         .NetReport { net, fields } => {
             let body = std.bytes.Bytes.new()
             body.push_bytes(net.octets())
@@ -122,6 +123,7 @@ test "writers match the vectors" {
     put_groups(mut out, net.tag(), 0x0102030405060708, 7, .These, [0x0100_5e00_00fb, 0x3333_0000_00fb])
     put_groups(mut out, net.tag(), 0x0102030405060708, 8, .All, [])
     put_groups(mut out, net.tag(), 0x0102030405060708, 7, .Heard, [])
+    put_handover(mut out, net, 3, unhex(VEC_HANDOVER))
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -149,6 +151,7 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[15]) is .Some(.NetReport { net: n, fields }) && n == net && forwarding_in(fields) == .Some(Forwarding { v4: .Some(true), v6: .Some(false) })
     assert read_message(v[16]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
     assert read_message(v[17]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
+    assert read_message(v[24]) is .Some(.Handover { net: n, number, raw }) && n == net && number == 3 && std.bytes.eq(raw, unhex(VEC_HANDOVER))
     assert read_message(v[18]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
     assert read_message(v[19]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
     assert read_message(v[20]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60

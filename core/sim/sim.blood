@@ -434,11 +434,12 @@ pub fn World.copy_key(mut w: World, host: u32, of: u32) {
 /// from disk.
 pub fn World.reboot(mut w: World, host: u32) {
     let i = host.to_u64()
-    let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>)> = []
+    let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>, vein.Reign)> = []
     for n in w.hosts[i].node.network_infos() {
-        joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
+        joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.signer(n.id), w.hosts[i].node.reign(n.id) ?? vein.Reign {}))
     }
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
+    let handed = std.mem.take(mut w.hosts[i].node.handed)
     let places = w.hosts[i].node.remembered()
     let vessels = w.hosts[i].node.vessel_infos()
     let blobs = [w.hosts[i].node.vessel_blob(o.kind, o.id) ?? [] for o in vessels]
@@ -446,6 +447,7 @@ pub fn World.reboot(mut w: World, host: u32) {
     let seeds = w.hosts[i].seeds.clone()
     w.restart(host)
     w.hosts[i].node.hosted = move hosted
+    w.hosts[i].node.handed = move handed
     let now = w.clock_of(host)
     for k in 0..vessels.len() {
         if !vessels[k].waiting {
@@ -462,6 +464,7 @@ pub fn World.reboot(mut w: World, host: u32) {
     w.with_node(host) { mut n, now, mut out =>
         for j in joined {
             let _ = n.join(j.0)
+            n.resume(j.0, j.3.clone())
             if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
         }
         n.remember(places)
