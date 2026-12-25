@@ -624,6 +624,12 @@ def main():
 
         until("it suggests one", lambda: typed() == "http://localhost:9798")
         for bad in ("file:///etc/passwd", "localhost:9798", "javascript:alert(1)", "http://", "http://a b/"):
+            # In a window of its own each time. GTK presses the button a quarter of a second after Enter, and then the text is selected. With
+            # what the window said about the last address still there, we would type the next one while that happens.
+            key("Escape")
+            until("only the main window", lambda: windows() == 1)
+            desk.click("Open the page of your networks")
+            until("it suggests one again", lambda: typed() == "http://localhost:9798")
             write(bad)
             key("Return")
             says("An address starts with http:// or https://")

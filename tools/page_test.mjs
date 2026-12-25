@@ -62,7 +62,8 @@ async function browser() {
   children.push(child);
   let said = "";
   child.stderr.on("data", d => { said += d; });
-  const url = await until("the browser starts", () => /ws:\/\/\S+/.exec(said)?.[0]);
+  // The first start on a new machine reads all of it from the disk.
+  const url = await until("the browser starts", () => /ws:\/\/\S+/.exec(said)?.[0], 60000).catch(e => { throw new Error(`${e.message}. It says:\n${said}`); });
   const socket = new WebSocket(url);
   await new Promise((yes, no) => { socket.onopen = yes; socket.onerror = no; });
   let last = 0;
@@ -426,7 +427,11 @@ async function realTests(b) {
   await test("a hostile name from another machine stays text", async () => {
     vein("ctl", "net", "name", net.id, alice, "<img src=x onerror=alert(1)>");
     await c.sees("<img src=x onerror=alert(1)>");
+    // Only who is in the network itself knows the names of its members among its peers.
+    vein("ctl", "net", "expect", net.id, address);
+    vein("ctl", "join", net.id);
     await c.click("Peers");
+    await c.sees("Machines the controller talks to.");
     await c.sees("<img src=x onerror=alert(1)>");
     await look(c, "real-peers");
     assert.equal(await c.eval("[...document.images].filter(i => !i.src.endsWith('/mark.svg')).length"), 0);
