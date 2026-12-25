@@ -21,25 +21,6 @@ fn main_uplink(mut l: Lab, sends: bool, hears: bool) {
     l.w.hosts[l.members[0].to_u64()].v4_in = hears
 }
 
-/// Member 0 pings member 1 ten times a second. Returns the longest time without an answer, in milliseconds.
-fn ping_for(mut l: Lab, seconds: u64) -> u64 {
-    let worst: u64 = 0
-    let last = l.w.now
-    let end = l.w.now + seconds * vein.SECOND
-    let seen: u64 = 0
-    l.w.arrivals.clear()
-    while l.w.now < end {
-        say(mut l, 0, 1)
-        for _k in 0..10u64 {
-            l.w.run(10 * vein.MILLI)
-            for k in seen..l.w.arrivals.len() { if l.w.arrivals[k].host == l.members[1] { say(mut l, 1, 0) } else { last = l.w.now } }
-            seen = l.w.arrivals.len()
-            worst = std.num.max(worst, l.w.now - last)
-        }
-    }
-    worst / vein.MILLI
-}
-
 test "one of two uplinks dies without a word, and pings go on over the other within a second" {
     for seed in 0..30u64 {
         let l = two_uplinks(seed, false)
@@ -47,17 +28,17 @@ test "one of two uplinks dies without a word, and pings go on over the other wit
         l.w.run(seed * 37 * vein.MILLI)
         // Both directions, only out, or only in.
         main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
-        let gap = ping_for(mut l, 10)
+        let gap = ping_for(mut l, 0, 1, 100)
         if gap >= 1000 { std.test.fail_msg("seed $seed: $gap ms") }
         assert lane_used(l, 0, 1) == .Some(1) && path_is_direct(l, 1, 0) && home_lane(l, 0) == 1
         // It lives again. Traffic goes back there, but not at once, and loses nothing.
         main_uplink(mut l, true, true)
         l.w.events.clear()
-        assert ping_for(mut l, 25) <= 300 && lane_used(l, 0, 1) == .Some(1)
-        assert ping_for(mut l, 60) <= 300 && lane_used(l, 0, 1) == .Some(0) && home_lane(l, 0) == 0
+        assert ping_for(mut l, 0, 1, 250) <= 300 && lane_used(l, 0, 1) == .Some(1)
+        assert ping_for(mut l, 0, 1, 600) <= 300 && lane_used(l, 0, 1) == .Some(0) && home_lane(l, 0) == 0
         assert moves(l) <= 4
         l.w.events.clear()
-        assert ping_for(mut l, 60) <= 300 && moves(l) == 0
+        assert ping_for(mut l, 0, 1, 600) <= 300 && moves(l) == 0
     }
 }
 
@@ -71,11 +52,11 @@ test "a relayed pair survives the same" {
         assert !path_is_direct(l, 0, 1) && home_lane(l, 0) == 0
         l.w.run(seed * 41 * vein.MILLI)
         main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
-        let gap = ping_for(mut l, 10)
+        let gap = ping_for(mut l, 0, 1, 100)
         if gap >= 1500 { std.test.fail_msg("seed $seed: $gap ms") }
         assert home_lane(l, 0) == 1
         main_uplink(mut l, true, true)
-        assert ping_for(mut l, 80) <= 400 && home_lane(l, 0) == 0
+        assert ping_for(mut l, 0, 1, 800) <= 400 && home_lane(l, 0) == 0
     }
 }
 
@@ -84,7 +65,7 @@ test "an uplink that comes and goes is left alone" {
     l.w.events.clear()
     for k in 0..16u64 {
         main_uplink(mut l, k % 2 == 1, k % 2 == 1)
-        let _ = ping_for(mut l, 20)
+        let _ = ping_for(mut l, 0, 1, 200)
     }
     assert lane_used(l, 0, 1) == .Some(1) && moves(l) <= 3
 }
@@ -92,29 +73,29 @@ test "an uplink that comes and goes is left alone" {
 test "a faster uplink is no reason to leave the card that the system chose" {
     let l = two_uplinks(4, false)
     l.w.hosts[l.members[0].to_u64()].uplinks[0].delay = vein.MILLI
-    let _ = ping_for(mut l, 150)
+    let _ = ping_for(mut l, 0, 1, 1500)
     assert lane_used(l, 0, 1) == .Some(0) && home_lane(l, 0) == 0
 }
 
 test "a card for emergencies carries nothing until everything else is dead, and rests again after" {
     for seed in 0..9u64 {
         let l = two_uplinks(seed, true)
-        let _ = ping_for(mut l, 120)
+        let _ = ping_for(mut l, 0, 1, 1200)
         // The direct path alone dies, and the heart helps out.
         l.w.cut(l.members[1], l.members[0], 1000)
         l.w.cut(l.members[0], l.members[1], 1000)
-        let _ = ping_for(mut l, 20)
+        let _ = ping_for(mut l, 0, 1, 200)
         l.w.heal()
-        let _ = ping_for(mut l, 20)
+        let _ = ping_for(mut l, 0, 1, 200)
         assert over_uplink(l, 0) == 0
         main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
-        let gap = ping_for(mut l, 20)
+        let gap = ping_for(mut l, 0, 1, 200)
         if gap >= 4500 { std.test.fail_msg("seed $seed: $gap ms") }
         assert over_uplink(l, 0) > 0 && home_lane(l, 0) == 1
         main_uplink(mut l, true, true)
-        assert ping_for(mut l, 100) <= 500 && home_lane(l, 0) == 0 && lane_used(l, 0, 1) == .Some(0)
+        assert ping_for(mut l, 0, 1, 1000) <= 500 && home_lane(l, 0) == 0 && lane_used(l, 0, 1) == .Some(0)
         let used = over_uplink(l, 0)
-        let _ = ping_for(mut l, 60)
+        let _ = ping_for(mut l, 0, 1, 600)
         assert over_uplink(l, 0) == used
     }
 }
@@ -156,14 +137,14 @@ test "a cable that is pulled takes its lane along, and one that the system chang
         let l = two_uplinks(seed, false)
         let m = l.members[0]
         main_uplink(mut l, false, false)
-        let _ = ping_for(mut l, 10)
+        let _ = ping_for(mut l, 0, 1, 100)
         assert lane_used(l, 0, 1) == .Some(1)
         // The main one is back, and at the same moment somebody pulls the other cable.
         main_uplink(mut l, true, true)
         l.w.hosts[m.to_u64()].uplinks[0].there = false
         l.w.tell_lanes(m, 0)
         assert lane_used(l, 0, 1) != .Some(1) && home_lane(l, 0) == 0
-        assert ping_for(mut l, 10) <= 1500
+        assert ping_for(mut l, 0, 1, 100) <= 1500
         assert lane_used(l, 0, 1) == .Some(0)
     }
     // Lane 0 and lane 1 are on one card now, so they are one way.
@@ -171,7 +152,7 @@ test "a cable that is pulled takes its lane along, and one that the system chang
     l.w.tell_lanes(l.members[0], 1)
     let before = over_uplink(l, 0)
     vein.forget_spare(mut l.w.hosts[l.members[0].to_u64()].node, slot_at(l, l.members[0], l.members[1]))
-    let _ = ping_for(mut l, 60)
+    let _ = ping_for(mut l, 0, 1, 600)
     assert spare_of(l, 0, 1).at is .None && over_uplink(l, 0) <= before + 30
 }
 
