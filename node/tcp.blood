@@ -319,6 +319,7 @@ pub fn Streams.knock(mut s: Streams, raw: i32, mut n: vein.Node, mut poll: std.s
 /// Keeps a new connection, if there is room for it.
 priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: std.sys.Poller) needs { Native } {
     let .Some(at) = far_end(fd) else { std.sys.Net.close_quiet(move fd); return }
+    if n.turns_away(at) { std.sys.Net.close_quiet(move fd); return }
     let ip = vein.stream_endpoint(at, 0).ip
     let all: u64 = 0
     let same: u64 = 0
@@ -496,7 +497,7 @@ priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint
     if p.connecting { return p.since + DIAL_TIME <= t }
     if p.sent < p.out.len() && p.moved + PIPE_STALL <= t { return true }
     if p.heart is .Some(_) { return !n.stream_needed(p.id, now) }
-    if p.heard + PIPE_IDLE <= t { return true }
+    if p.heard + PIPE_IDLE <= t || n.turns_away(p.at) { return true }
     if used is .Some(list) { p.since + PROOF_TIME <= t && !list.contains(p.id) } else { false }
 }
 

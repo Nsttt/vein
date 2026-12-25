@@ -81,6 +81,8 @@ pub shareable extern service UdpSys {
     fn recvmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32, timeout: u64) -> i32 fails { std.os.Errno } = "recvmmsg";
     @target(os: "linux")
     fn sendmmsg(fd: i32, @ptr mut headers: [BatchHeader], count: u32, flags: i32) -> i32 fails { std.os.Errno } = "sendmmsg";
+    @target(os: "linux")
+    fn set_text(fd: i32, level: i32, name: i32, @ptr value: [u8], len: u32) -> i32 fails { std.os.Errno } = "setsockopt";
     @target(os: "windows")
     fn socket_error() -> i32 = "WSAGetLastError";
     @target(os: "windows")

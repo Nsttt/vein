@@ -17,8 +17,8 @@ docker compose logs console
 The log has the password of the user `admin`. Open `http://localhost:9798`, and change the password under *Your account*. All commands
 below are for this directory, too.
 
-**A heart.** Machines find each other through a heart: a node with a public address. The page has no invites before there is one. There
-are two ways:
+**A heart.** Machines find each other through a heart: a node with a public address. The page has no invites before there is one, unless the
+node has an `aorta`, a [common list of hearts](ARTERIES.md#invites). There are two ways:
 
 - **The container is the heart.** If its host has a public address, write that into a file `.env` beside `compose.yaml`, open port 9797
   for UDP and TCP in the firewall, and run `docker compose up -d` again:

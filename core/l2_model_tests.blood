@@ -81,7 +81,7 @@ priv fn spread(m: Mesh, mut a: Air, from: u64, except: u64) {
 priv fn transmit(m: Mesh, mut a: Air, from: u64) {
     let s = m.switches[from].clone()
     match out(mut s, m.config, broadcast_of(a), T0) {
-        .Flood => spread(m, mut a, from, from),
+        .Flood | .Group(_) => spread(m, mut a, from, from),
         .Drop(_) => {},
         // Anything else would be a broken switch, so make it break a law.
         _ => a.sent = 15,

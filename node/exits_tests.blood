@@ -1,0 +1,144 @@
+/// Where the system would send things, and what follows from that.
+namespace veind
+
+priv const NEAR: Exit = .Card(1)
+
+/// One default route for each kind over card 1 "eth0", and a dearer one over card 2 "wlan0".
+priv fn two_cards(six: bool) -> Vec<WayOut> {
+    let list = [way("eth0", 1, 100), way("wlan0", 2, 600)].to_vec()
+    if six { list.push(way("eth0", 1, ONLY_SIX + 100)); list.push(way("wlan0", 2, ONLY_SIX + 600)) }
+    list
+}
+
+test "a second card is used only while the system sends everything over its cheapest default route" {
+    let four = two_cards(false)
+    let both = two_cards(true)
+    // The test address and a heart, over IPv4 alone and with IPv6.
+    assert is_plain_way([(false, NEAR), (true, .Nowhere), (false, NEAR)], four)
+    assert is_plain_way([(false, NEAR), (true, NEAR), (false, NEAR), (true, NEAR)], both)
+    // A VPN that nobody sees in the default routes: two halves, or rules with a table of their own. What its interface is called does not matter.
+    assert !is_plain_way([(false, .Card(7)), (true, .Nowhere)], four)
+    // One that takes only IPv4, only IPv6, or treats a heart in its own way.
+    assert !is_plain_way([(false, .Card(7)), (true, NEAR)], both) && !is_plain_way([(false, NEAR), (true, .Card(7))], both)
+    assert !is_plain_way([(false, NEAR), (true, NEAR), (false, .Card(7))], both) && !is_plain_way([(false, NEAR), (true, NEAR), (true, .Card(7))], both)
+    // Rules that send things over the dearer card.
+    assert !is_plain_way([(false, .Card(2)), (true, .Nowhere)], four)
+    // There are routes, and nothing goes out: a VPN that is down and lets nothing around it.
+    assert !is_plain_way([(false, .Nowhere), (true, .Nowhere)], four) && !is_plain_way([(false, NEAR), (true, .Nowhere)], both)
+    // An answer that says nothing.
+    assert !is_plain_way([(false, .Card(0)), (true, .Nowhere)], four) && !is_plain_way([], four) && !is_plain_way([(false, .Nowhere)], [])
+}
+
+test "a VPN that has the cheapest default route is found too, for either kind" {
+    let vpn = two_cards(true)
+    vpn.push(way("wg0", 7, 0))
+    assert !is_plain_way([(false, .Card(7)), (true, NEAR)], vpn)
+    let six = two_cards(true)
+    six.push(way("tun0", 7, ONLY_SIX))
+    assert !is_plain_way([(false, NEAR), (true, .Card(7))], six)
+    // Two that cost the same: the system takes either. And a scoped one on macOS is not what it takes.
+    let twins = [way("eth0", 1, 100), way("eth1", 2, 100)].to_vec()
+    assert is_plain_way([(false, .Card(2))], twins) && is_plain_way([(false, NEAR)], twins)
+    let mac = [way("en0", 1, 0), WayOut { scoped: true, ..way("en5", 2, 1) }, WayOut { scoped: true, ..way("en5", 2, ONLY_SIX + 1) }].to_vec()
+    assert is_plain_way([(false, NEAR), (true, .Nowhere)], mac) && !is_plain_way([(false, .Card(2)), (true, .Nowhere)], mac)
+}
+
+test "a network of ours that has the default route is no VPN, but then a heart has to show the way out" {
+    let all = two_cards(false)
+    assert is_plain_way([(false, .Ours), (true, .Nowhere), (false, NEAR)], all)
+    assert is_plain_way([(false, .Ours), (true, .Ours), (false, NEAR), (true, NEAR)], two_cards(true))
+    // Behind ours is somebody else's, and that has the heart.
+    assert !is_plain_way([(false, .Ours), (true, .Nowhere), (false, .Card(7))], all)
+    // Without a heart on the internet nobody can tell.
+    assert !is_plain_way([(false, .Ours), (true, .Nowhere)], all) && !is_plain_way([(false, .Ours), (true, .Ours), (false, NEAR)], two_cards(true))
+}
+
+test "an answer is an interface, one of ours, or not known" {
+    let a = vein.Endpoint.v4(192, 168, 1, 2, 0).ip
+    let b = vein.Endpoint.v4(10, 77, 0, 1, 0).ip
+    let c = vein.Endpoint.v4(192, 168, 1, 9, 0).ip
+    let all = [Holder { ip: a, index: 4, ours: false }, Holder { ip: b, index: 9, ours: true }, Holder { ip: c, index: 4, ours: false }, Holder { ip: c, index: 5, ours: false }].to_vec()
+    assert exit_of(.Some(a), all, false) == .Card(4) && exit_of(.Some(b), all, false) == .Ours && exit_of(.None, all, false) == .Nowhere
+    assert exit_of(.Some(c), all, false) == .Card(0) && exit_of(.Some(NO_ANSWER), all, false) == .Card(0) && exit_of(.Some(vein.Endpoint.v4(1, 1, 1, 1, 0).ip), all, false) == .Card(0)
+    let linux = [Holder { ip: number_ip(9), index: 9, ours: true }].to_vec()
+    assert exit_of(.Some(number_ip(300)), linux, true) == .Card(300) && exit_of(.Some(number_ip(9)), linux, true) == .Ours && exit_of(.Some(NO_ANSWER), linux, true) == .Card(0)
+}
+
+test "some hearts are asked about, but none in a LAN" {
+    let near = [vein.Endpoint.v4(192, 168, 1, 1, 9797), vein.Endpoint.v4(10, 0, 0, 1, 9797), vein.Endpoint.v4(100, 64, 0, 1, 9797), vein.Endpoint { ip: parse_ip("fd00::1")?, port: 1 }].to_vec()
+    assert places_to_ask(near).len() == 2 && places_to_ask([]).len() == 2
+    let six = vein.Endpoint { ip: parse_ip("2001:db8::1")?, port: 1 }
+    near.append_cloned([vein.Endpoint.v4(198, 51, 100, 1, 9797), vein.Endpoint.v4(198, 51, 100, 2, 9797), vein.Endpoint.v4(198, 51, 100, 3, 9797), six])
+    assert places_to_ask(near).len() == 5 && places_to_ask(near)[2] == vein.Endpoint.v4(198, 51, 100, 1, 9797) && places_to_ask(near)[4] == six
+}
+
+test "the question to Linux and its answer have the shape that rtnetlink(7) gives them" {
+    assert route_question(vein.Endpoint.v4(192, 0, 2, 1, 9)).view_of() == [36u8, 0, 0, 0, 26, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 1, 0, 192, 0, 2, 1][..]
+    assert route_question(vein.Endpoint { ip: parse_ip("2000::1")?, port: 9 }).len() == 48
+    // RTM_NEWROUTE of type RTN_UNICAST with RTA_TABLE 254, RTA_DST and RTA_OIF 259.
+    let good: Vec<u8> = [52, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 0, 254, 0, 0, 1, 0, 2, 0, 0, 8, 0, 15, 0, 254, 0, 0, 0, 8, 0, 1, 0, 192, 0, 2, 1, 8, 0, 4, 0, 3, 1, 0, 0]
+    assert read_route_answer(good) == .Some(number_ip(259))
+    let swallowed = good.clone()
+    swallowed[23] = 6
+    assert read_route_answer(swallowed) is .None
+    // Errors: ENETUNREACH is a place that nothing goes to, and EPERM no answer.
+    let refusal: Vec<u8> = [36, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 155, 255, 255, 255]
+    assert read_route_answer(refusal) is .None
+    refusal[16] = 255
+    assert read_route_answer(refusal) == .Some(NO_ANSWER)
+    // However it is cut or bent, it is an answer, no answer or a refusal, and never a trap.
+    for n in 0..good.len() { assert read_route_answer(good.view_of()[..n]) == .Some(NO_ANSWER) }
+    for i in 0..good.len() { for v in [0u8, 1, 3, 255] { let bad = good.clone(); bad[i] = v; let _ = read_route_answer(bad) } }
+}
+
+test "this system answers" {
+    provide { Native } {
+        let a = Asker.new()
+        defer Asker.close(move a)
+        let near = a.ask(vein.Endpoint.v4(127, 0, 0, 1, 9))
+        let want: str = if std.os.target() is .Linux { "lo" } else { "lo0" }
+        let index: u32 = if std.os.target() is .Linux { linux_index(want) } else {
+            let found = [l.index.to_u32() for l in read_links(kernel_table(3)).links if l.name == want]
+            found.get_cloned(0) ?? 0
+        }
+        assert index != 0 && exit_of(near, holders([]), std.os.target() is .Linux) == .Card(index)
+        // Asked again it says the same, or nothing would ever leave on a second card.
+        for e in places_to_ask([]) { let first = a.ask(e); for _k in 0..20u64 { assert a.ask(e) == first && first != .Some(NO_ANSWER) } }
+    }
+}
+
+test "nothing leaves on a card once the system says something else than before" {
+    provide { Native } {
+        let near = Udp.open(0)?
+        defer Udp.close(move near)
+        let udp = Udp.open(0)?
+        let c = Cards.new()
+        defer Cards.close(move c)
+        c.list.push_linear(CardSocket { lane: vein.Lane { number: 3, card: 1 }, name: "lo", udp: move udp })
+        let to = vein.Endpoint { lane: 3, ..vein.Endpoint.v4(127, 0, 0, 1, near.local_port()) }
+        c.places = [vein.Endpoint.v4(127, 0, 0, 1, 9)]
+        c.answers = [c.asker.ask(c.places[0])]
+        // As the last look had it.
+        c.send(to, false, b"one")
+        c.flush()
+        assert waits_for(mut near) == 1 && !c.halted
+        // A tunnel has come up since. Neither a queued packet leaves, nor a full batch of them, nor a short one.
+        c.answers = [.Some(number_ip(4242))]
+        c.send(to, false, b"two")
+        c.flush()
+        assert waits_for(mut near) == 0 && c.halted
+        for _k in 0..200u64 { c.halted = false; c.send(to, false, b"three") }
+        c.halted = false
+        c.send(to, true, b"four")
+        c.flush()
+        assert waits_for(mut near) == 0
+    }
+}
+
+/// How many datagrams arrive within a moment.
+priv fn waits_for(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
+    let end = std.perf.now_ns() + 50 * vein.MILLI
+    let count: u64 = 0
+    while count == 0 && std.perf.now_ns() < end { count = u.receive() }
+    count
+}

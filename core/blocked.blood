@@ -1,0 +1,60 @@
+/// Addresses that this node takes nothing from, because its owner says so. For whoever runs a heart and has a guest who does harm.
+///
+/// This is about where a packet comes from and not about keys, since anybody can make new keys. What comes over TCP has a made-up address here,
+/// so the caller asks [[Node.turns_away]] with the true one.
+namespace vein
+
+/// Most ranges in the list.
+pub const MAX_BLOCKED: u64 = 1024
+
+/// From the first to the last address of one range, or of several that touch.
+@derive(Copy)
+priv struct Span {
+    first: [u8; 16]
+    last: [u8; 16]
+}
+
+priv fn span_of(c: Cidr) -> Span {
+    let s = Span { first: c.ip, last: c.ip }
+    for i in 0..16u64 {
+        let keep = c.prefix.to_u64().saturating_sub(i * 8)
+        if keep < 8 { s.last[i] |= (0xffu32 >> keep.to_u32()).to_u8() }
+    }
+    s
+}
+
+/// Takes nothing from the ranges in `list` from now on, and forgets the strangers that are there. A member of our networks that is there
+/// loses its direct path.
+pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox) {
+    // Sorted and without overlaps, so a packet costs a few comparisons and not one for each range.
+    let all = [span_of(c) for c in list]
+    all.sort_by { a, b => std.bytes.cmp(a.first, b.first) }
+    n.blocked.clear()
+    for s in all {
+        let k = n.blocked.len()
+        if k > 0 && !(std.bytes.cmp(s.first, n.blocked[k - 1].last) is .Greater) {
+            if std.bytes.cmp(s.last, n.blocked[k - 1].last) is .Greater { n.blocked[k - 1].last = s.last }
+        } else { n.blocked.push(s) }
+    }
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        let .Some(e) = n.peers[i].direct else { continue }
+        if e.is_stream() || !n.turns_away(e) { continue }
+        if may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()); continue }
+        n.peers[i].direct = .None
+        settle_path(mut n, i.to_u32())
+        if n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
+    }
+}
+
+/// Whether nothing from `e` counts.
+pub fn Node.turns_away(n: Node, e: Endpoint) -> bool {
+    let low: u64 = 0
+    let high = n.blocked.len()
+    // The first range that does not end before it.
+    while low < high {
+        let middle = low + (high - low) / 2
+        if std.bytes.cmp(n.blocked[middle].last, e.ip) is .Less { low = middle + 1 } else { high = middle }
+    }
+    low < n.blocked.len() && !(std.bytes.cmp(n.blocked[low].first, e.ip) is .Greater)
+}
