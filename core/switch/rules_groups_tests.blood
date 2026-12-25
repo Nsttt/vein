@@ -133,3 +133,26 @@ test "trying out agrees with the switches of both ends" {
         went == (said.passes, said.passes) && (!said.passes || came == (said.answered, said.answered))
     }
 }
+
+test "rules with groups allocate nothing once warm, also for what goes to several" {
+    let w = grouped("drop udp from @none\naccept udp from @laptops to @servers\naccept tcp from @laptops to @servers dport 443\ndrop", [])?
+    let one = v4(1, 2, 6, tcp(5000, 443, ACK))
+    let all = to_group(0x2000, udp(5353, 5353))
+    let reply = std.bytes.Bytes.with_capacity(128)
+    let targets: Vec<u32> = Vec.with_capacity(2)
+    let before: u64 = 0
+    let passed: u64 = 0
+    for round in 0..200u64 {
+        if round == 1 { before = std.perf.heap_allocs() }
+        let now = T0 + round * vein.SECOND
+        if w.ends[0].outbound(w.c, one, now, mut reply) == .Unicast(1) && w.ends[1].inbound(w.c, 0, one, now) is .None { passed += 1 }
+        if !(w.ends[0].outbound(w.c, all, now, mut reply) is .Drop(_)) { passed += 1 }
+        targets.clear()
+        targets.push(1)
+        targets.push(2)
+        w.ends[0].pick(w.c, all, now, mut targets)
+        if targets.len() == 1 && w.ends[2].inbound(w.c, 0, all, now) == .Some(.Rule) { passed += 1 }
+    }
+    let spent = std.perf.heap_allocs() - before
+    assert spent == 0 && passed == 600
+}
