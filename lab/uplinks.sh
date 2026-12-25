@@ -75,20 +75,21 @@ done
 
 # A VPN that takes everything, while frames go over the second card: with rules and a table of its own, as wg-quick has it, and with two
 # routes that cover a half each. Its interface has a name that tells nothing. From then on not one packet may leave on that card.
-nat vpn 20
-tunnel() { # NAME CARD H
-  wire "$1" "$2" vpn "h$3"; in_ns vpn ip link set "h$3" master lan
-  in_ns "$1" ip addr add "192.168.20.$3/24" dev "$2"
+# Each has a router of its own at the other end. Behind one they would have the same port, and that router would have to change one.
+nat vpn1 20; nat vpn2 21
+tunnel() { # NAME CARD ROUTER
+  wire "$1" "$2" "$3" h2; in_ns "$3" ip link set h2 master lan
+  in_ns "$1" ip addr add "192.168.${LAN_OF[$3]}.2/24" dev "$2"
   in_ns "$1" sysctl -qw "net.ipv4.conf.$2.rp_filter=2"
 }
-tunnel alice corp0 2; tunnel erin corp0 3
+tunnel alice corp0 vpn1; tunnel erin corp0 vpn2
 rules_on() {
   in_ns alice ip route add default via 192.168.20.1 dev corp0 table 51820
   in_ns alice ip rule add not fwmark 51820 table 51820
   in_ns alice ip rule add table main suppress_prefixlength 0
 }
 rules_off() { in_ns alice ip rule del table main suppress_prefixlength 0; in_ns alice ip rule del not fwmark 51820 table 51820; }
-halves_on() { in_ns erin ip route add 0.0.0.0/1 via 192.168.20.1 dev corp0; in_ns erin ip route add 128.0.0.0/1 via 192.168.20.1 dev corp0; }
+halves_on() { in_ns erin ip route add 0.0.0.0/1 via 192.168.21.1 dev corp0; in_ns erin ip route add 128.0.0.0/1 via 192.168.21.1 dev corp0; }
 halves_off() { in_ns erin ip route del 0.0.0.0/1; in_ns erin ip route del 128.0.0.0/1; }
 left_on() { awk -v from="$2" -v to="$3" '$1 > from && $1 <= to { n++ } END { print n + 0 }' "$STATE/$1-wlan0"; } # NAME FROM TO: datagrams that left on its second card
 sleep 3; kills gw1 both; kills gw6 both; sleep 3
@@ -104,7 +105,8 @@ for m in "alice rules $A" "erin halves $E"; do
   check "$1 sent $(left_on "$1" "$BEFORE" "$3") packets there in the seconds before" [ "$(left_on "$1" "$BEFORE" "$3")" -gt 10 ]
   check "a VPN takes everything ($2), and $(left_on "$1" "$3" "$END") leave there after that" [ "$(left_on "$1" "$3" "$END")" = 0 ]
   check "$1 names no other way out" eval "vein_in $1 status >'$STATE/status' && ! grep -q '^ways out' '$STATE/status'"
-  check "and reaches bob through the VPN" wait_for 10 eval "over $1 bob '' && in_ns $1 ping -c1 -W1 10.77.0.2"
+  check "and reaches bob through the VPN" in_ns "$1" ping -c5 -i0.2 -W1 10.77.0.2
+  check "directly, too" wait_for 15 over "$1" bob ""
 done
 rules_off; halves_off
 check "without the VPN alice uses her second card again" wait_for 25 over alice bob wlan0
