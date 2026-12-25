@@ -1,0 +1,348 @@
+/// A network that closes, seen from both ends.
+namespace vein.l2
+
+/// Members 1, 2 and 3 with their switches, and what each hands to its system.
+priv struct Closed {
+    c: vein.NetConfig
+    ends: Vec<Switch>
+    now: u64
+}
+
+priv fn closed_with(rules: str, bridges: [u8]) -> Closed fails { RuleError } {
+    let c = network([1, 2, 3], bridges)
+    c.rules = parse_rules(rules)?
+    Closed { ends: [switch_of(1, c), switch_of(2, c), switch_of(3, c)], c, now: T0 }
+}
+
+priv fn closed(rules: str) -> Closed fails { RuleError } { closed_with(rules, [])? }
+
+/// Whether member `from` may send `frame`, and whether member `to` takes it. Each decides for itself.
+priv fn both(mut w: Closed, from: u64, to: u64, frame: [u8]) -> (bool, bool) {
+    w.now += vein.MILLI
+    let reply = std.bytes.Bytes.new()
+    let sent = !(w.ends[from - 1].outbound(w.c, frame, w.now, mut reply) is .Drop(_))
+    (sent, w.ends[to - 1].inbound(w.c, (from - 1).to_u32(), frame, w.now) is .None)
+}
+
+priv fn passes(mut w: Closed, from: u64, to: u64, frame: [u8]) -> bool { both(mut w, from, to, frame) == (true, true) }
+
+priv fn stopped(mut w: Closed, from: u64, to: u64, frame: [u8]) -> bool { both(mut w, from, to, frame) == (false, false) }
+
+/// An IPv4 packet from 10.0.0.`from` to 10.0.0.`to`, between their MACs.
+priv fn v4(from: u8, to: u8, proto: u8, body: [u8]) -> std.bytes.Bytes { piece4(from, to, proto, 0, 0, body) }
+
+/// The same as one piece of packet `number`.
+priv fn piece4(from: u8, to: u8, proto: u8, number: u16, fragment: u16, body: [u8]) -> std.bytes.Bytes {
+    let f = hex("${MACS[to.to_u64()]}${MACS[from.to_u64()]}")
+    f.push_bytes(packet4(.{ proto, from: [10, 0, 0, from], to: [10, 0, 0, to], fragment }, body).view_of()[12..])
+    f.put_u16_be(18, number)
+    f
+}
+
+priv fn v6(from: u8, to: u8, next: u8, body: [u8]) -> std.bytes.Bytes {
+    let f = hex("${MACS[to.to_u64()]}${MACS[from.to_u64()]}")
+    f.push_bytes(packet6(next, body).view_of()[12..22])
+    f.push_bytes(net().v6(key(from).addr()))
+    f.push_bytes(net().v6(key(to).addr()))
+    f.push_bytes(body)
+    f
+}
+
+priv fn h8(n: u8) -> str { std.enc.hex_str([n]) }
+priv fn h16(n: u16) -> str { std.enc.hex_str([(n >> 8).to_u8(), (n & 255).to_u8()]) }
+
+priv fn udp(sport: u16, dport: u16) -> std.bytes.Bytes { hex("${h16(sport)}${h16(dport)}00100000aabbccddeeff0011") }
+
+priv fn echo(kind: u8, number: u16) -> std.bytes.Bytes { hex("${h8(kind)}000000${h16(number)}0001aabbccdd") }
+
+priv const ONE_PORT: str = "accept tcp from 10.0.0.1 dport 443\naccept udp from 10.0.0.1 dport 443\naccept icmp from 10.0.0.1\naccept udp from 10.0.0.1 dport 53\ndrop"
+
+test "with one open port, TCP goes there and back, and nothing goes the other way" {
+    let w = closed(ONE_PORT)?
+    // Nothing yet to answer.
+    assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN)))
+    assert passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, ACK)))
+    assert passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, ACK)))
+    assert passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, RST | ACK)))
+    // No new connection from there, not even with the same ports, nor to or from another port or machine.
+    assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN)))
+    assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5001, ACK))) && stopped(mut w, 2, 1, v4(2, 1, 6, tcp(444, 5000, ACK)))
+    assert stopped(mut w, 3, 1, v4(3, 1, 6, tcp(443, 5000, ACK))) && stopped(mut w, 2, 3, v4(2, 3, 6, tcp(443, 5000, ACK)))
+    assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(5000, 443, SYN))) && stopped(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN)))
+    // The other protocol with the same ports is something else.
+    assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+}
+
+test "UDP and pings the same" {
+    let w = closed(ONE_PORT)?
+    assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+    assert passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+    assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5001))) && stopped(mut w, 2, 1, v4(2, 1, 17, udp(5000, 443)))
+    assert stopped(mut w, 2, 1, v4(2, 1, 1, echo(0, 7)))
+    assert passes(mut w, 1, 2, v4(1, 2, 1, echo(8, 7))) && passes(mut w, 2, 1, v4(2, 1, 1, echo(0, 7)))
+    // A question is no answer, though it has the same number.
+    assert stopped(mut w, 2, 1, v4(2, 1, 1, echo(8, 7))) && stopped(mut w, 2, 1, v4(2, 1, 1, echo(0, 8)))
+}
+
+test "the same over IPv6" {
+    let w = closed("accept ipv6 udp dport 443\naccept icmp6 from ${std.sys.Ipv6Addr.from_octets(net().v6(key(1).addr())).text()}\ndrop")?
+    assert passes(mut w, 1, 2, v6(1, 2, 17, udp(5000, 443))) && passes(mut w, 2, 1, v6(2, 1, 17, udp(443, 5000)))
+    assert stopped(mut w, 2, 1, v6(2, 1, 17, udp(443, 5001)))
+    assert passes(mut w, 1, 2, v6(1, 2, 58, echo(128, 7))) && passes(mut w, 2, 1, v6(2, 1, 58, echo(129, 7)))
+    assert stopped(mut w, 2, 1, v6(2, 1, 58, echo(128, 7)))
+    // IPv4 with the same numbers was not asked.
+    assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+}
+
+/// 16 bytes from the middle of a packet.
+priv const REST: str = "01020304050607080910111213141516"
+
+/// A later piece of packet `number` from member 1 to member 2.
+priv fn later(number: u16, fragment: u16) -> std.bytes.Bytes { piece4(1, 2, 17, number, fragment, hex(REST)) }
+
+test "all pieces of a large packet pass, and a piece that writes over the first one does not" {
+    let w = closed(ONE_PORT)?
+    // More to come, and the last one. Offsets count 8 bytes.
+    let first = piece4(1, 2, 17, 77, 0x2000, udp(5000, 443))
+    assert stopped(mut w, 1, 2, later(77, 0x2002))
+    assert passes(mut w, 1, 2, first) && passes(mut w, 1, 2, later(77, 0x2002)) && passes(mut w, 1, 2, later(77, 0x0004))
+    // The first one had 16 bytes, so a piece at 8 would change what is in there.
+    assert stopped(mut w, 1, 2, later(77, 0x2001)) && stopped(mut w, 1, 2, later(78, 0x2002))
+    // The answer is large too. Nobody asked for the pieces of another one.
+    assert stopped(mut w, 2, 1, piece4(2, 1, 17, 9, 0x2002, hex(REST)))
+    assert passes(mut w, 2, 1, piece4(2, 1, 17, 9, 0x2000, udp(443, 5000))) && passes(mut w, 2, 1, piece4(2, 1, 17, 9, 2, hex(REST)))
+    assert stopped(mut w, 2, 1, piece4(2, 1, 17, 10, 0x2000, udp(443, 5001))) && stopped(mut w, 2, 1, piece4(2, 1, 17, 10, 2, hex(REST)))
+    // A large ping.
+    assert passes(mut w, 1, 2, piece4(1, 2, 1, 5, 0x2000, echo(8, 3))) && passes(mut w, 1, 2, piece4(1, 2, 1, 5, 2, hex(REST)))
+    // Pieces wait for a minute.
+    w.now += 61 * vein.SECOND
+    assert stopped(mut w, 1, 2, later(77, 0x0006))
+}
+
+/// One piece of an IPv6 packet: `at` has the offset, and 1 if there are more.
+priv fn piece6(from: u8, to: u8, next: u8, at: str, body: [u8]) -> std.bytes.Bytes {
+    let b = hex("${h8(next)}00${at}00010203")
+    b.push_bytes(body)
+    v6(from, to, 44, b)
+}
+
+test "the pieces of an IPv6 packet too" {
+    let w = closed("accept udp dport 443\ndrop")?
+    let rest = hex("0102030405060708")
+    assert passes(mut w, 1, 2, piece6(1, 2, 17, "0001", udp(5000, 443)))
+    assert passes(mut w, 1, 2, piece6(1, 2, 17, "0010", rest)) && stopped(mut w, 1, 2, piece6(1, 2, 17, "0009", rest))
+    // A header in between is no way around that: the later pieces name it and not UDP.
+    let long = hex("1100000000000000")
+    long.push_bytes(udp(5000, 443))
+    assert passes(mut w, 1, 2, piece6(1, 2, 60, "0001", long)) && stopped(mut w, 1, 2, piece6(1, 2, 60, "0009", rest)) && passes(mut w, 1, 2, piece6(1, 2, 60, "0018", rest))
+    assert passes(mut w, 2, 1, piece6(2, 1, 17, "0001", udp(443, 5000))) && passes(mut w, 2, 1, piece6(2, 1, 17, "0010", rest))
+}
+
+/// An ICMPv6 message from member 2 to member 1 with this hop limit.
+priv fn icmp6(kind: u8, hops: str) -> std.bytes.Bytes {
+    let text = std.enc.hex_str(v6(2, 1, 58, hex("${h8(kind)}00000000000000fd0000000000000000000000000000aa")))
+    hex("${text[0..42]}$hops${text[44..]}")
+}
+
+test "a closed network still finds its machines, and takes no router's word" {
+    let w = closed_with("drop", [2, 3])?
+    let ask = "${BROADCAST}${STATION}${ARP_ASK[24..44]}02aaaaaaaa010a0000630000000000000a000001"
+    assert w.ends[0].inbound(w.c, 1, hex(ask), w.now) is .None
+    let reply = std.bytes.Bytes.new()
+    assert w.ends[0].outbound(w.c, hex("${BROADCAST}${MACS[1]}${ARP_ASK[24..76]}0a000063"), w.now, mut reply) == .Flood
+    for (kind, hops, passes) in [(135u8, "ff", true), (136, "ff", true), (133, "ff", false), (134, "ff", false), (137, "ff", false), (135, "40", false)] {
+        assert (w.ends[0].inbound(w.c, 1, icmp6(kind, hops), w.now) is .None) == passes
+    }
+    // And nothing else.
+    assert stopped(mut w, 2, 1, v4(2, 1, 1, echo(8, 1)))
+}
+
+test "a rule that drops counts for answers too, and only the last one lets them back" {
+    let w = closed("drop from 10.0.0.2 to 10.0.0.1\naccept udp dport 443\ndrop")?
+    assert passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+    let arp = closed("drop arp\naccept udp\ndrop")?
+    assert arp.ends[0].inbound(arp.c, 1, hex("${BROADCAST}${MACS[2]}${ARP_ASK[24..]}"), arp.now) is .Some(_)
+    // Without a bare drop at the end, rules do what they always did.
+    let open = closed("accept udp dport 443\ndrop udp")?
+    assert passes(mut open, 1, 2, v4(1, 2, 17, udp(5000, 443))) && stopped(mut open, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+    assert !open.ends[0].closes && open.ends[0].ours.is_empty()
+}
+
+test "what is silent is forgotten, and what goes on is not" {
+    let w = closed(ONE_PORT)?
+    let there = v4(1, 2, 17, udp(5000, 443))
+    let back = v4(2, 1, 17, udp(443, 5000))
+    assert passes(mut w, 1, 2, there)
+    for _ in 0..5u64 { w.now += 170 * vein.SECOND; assert passes(mut w, 2, 1, back) }
+    w.now += 181 * vein.SECOND
+    assert stopped(mut w, 2, 1, back)
+    // A connection that is up may be silent for two hours, until the systems ask.
+    let ack = v4(2, 1, 6, tcp(443, 6000, ACK))
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6000, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 6000, SYN | ACK)))
+    w.now += 7201 * vein.SECOND
+    assert passes(mut w, 2, 1, ack)
+    // One that was closed may not.
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6000, 443, FIN | ACK))) && passes(mut w, 2, 1, ack)
+    w.now += 241 * vein.SECOND
+    assert stopped(mut w, 2, 1, ack)
+    // Nor one that nobody answered.
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6001, 443, SYN)))
+    w.now += 241 * vein.SECOND
+    assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 6001, SYN | ACK)))
+    assert passes(mut w, 1, 2, v4(1, 2, 1, echo(8, 7)))
+    w.now += 61 * vein.SECOND
+    assert stopped(mut w, 2, 1, v4(2, 1, 1, echo(0, 7)))
+}
+
+test "whoever fills the memory pushes out only their own" {
+    let w = closed("accept udp dport 443\ndrop")?
+    // Member 3 has something open with us, we have something open with 2, and 2 with us.
+    assert passes(mut w, 3, 1, v4(3, 1, 17, udp(5000, 443))) && passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut w, 2, 1, v4(2, 1, 17, udp(5000, 443)))
+    let answer = std.bytes.Bytes.new()
+    for n in 0..20_000u64 {
+        let port = (10_000 + n).to_u16()
+        w.now += 1000
+        assert w.ends[0].inbound(w.c, 1, v4(2, 1, 17, udp(port, 443)), w.now) is .None
+        // Our answers are at its cost, and so are the pieces of a large one.
+        answer.clear()
+        assert w.ends[0].outbound(w.c, piece4(1, 2, 17, n.to_u16(), 0x2000, udp(443, port)), w.now, mut answer) is .Unicast(_)
+    }
+    assert w.ends[0].theirs[1].notes.len() == MAX_NOTES && w.ends[0].ours[1].notes.len() == WAYS && w.ends[0].theirs[2].notes.len() == WAYS
+    assert passes(mut w, 1, 3, v4(1, 3, 17, udp(443, 5000))) && passes(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
+    // Its own first one is gone.
+    assert stopped(mut w, 1, 2, v4(1, 2, 17, udp(443, 5000))) || both(mut w, 1, 2, v4(1, 2, 17, udp(443, 5000))) == (false, true)
+}
+
+test "a long connection outlives many short ones" {
+    let w = closed("accept tcp dport 443\ndrop")?
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
+    for n in 0..5000u16 {
+        assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(10_000 + n, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 10_000 + n, SYN | ACK)))
+        assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(10_000 + n, 443, FIN | ACK)))
+    }
+    assert passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, ACK)))
+}
+
+/// The same as [[both]] for a frame from member 2 to member 1, after they have changed places.
+priv fn through(mut w: Closed, frame: [u8]) -> (bool, bool) {
+    let reply = std.bytes.Bytes.new()
+    (w.ends[1].outbound(w.c, frame, w.now, mut reply) is .Unicast(_), w.ends[0].inbound(w.c, 2, frame, w.now) is .None)
+}
+
+test "a new rule counts for what is running, and any other change leaves it alone" {
+    let w = closed("accept udp dport 443\naccept tcp dport 80\ndrop")?
+    let back = v4(2, 1, 17, udp(443, 5000))
+    let web = v4(2, 1, 6, tcp(80, 5000, ACK))
+    assert passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN)))
+    // Somebody new, and all are in other places than before.
+    let c = network([3, 4, 2, 1], [])
+    c.rules = w.c.rules.clone()
+    for i in 0..2u64 { w.ends[i].configure(c, w.now) }
+    w.c = c
+    assert through(mut w, back) == (true, true) && through(mut w, web) == (true, true)
+    w.c.rules = parse_rules("accept tcp dport 80\ndrop")?
+    for i in 0..2u64 { w.ends[i].configure(w.c, w.now) }
+    assert through(mut w, back) == (false, false) && through(mut w, web) == (true, true)
+    // One that opens again has forgotten all.
+    w.c.rules = []
+    for i in 0..2u64 { w.ends[i].configure(w.c, w.now) }
+    assert w.ends[0].ours.is_empty() && w.ends[0].theirs.is_empty()
+}
+
+test "what we opened to a machine behind an unknown bridge is answered by the bridge that has it" {
+    let w = closed_with("accept udp dport 443\ndrop", [3])?
+    let there = hex("$STATION${MACS[1]}")
+    there.push_bytes(packet4(.{ proto: 17, from: [10, 0, 0, 1], to: [10, 0, 0, 9] }, udp(5000, 443)).view_of()[12..])
+    let back = hex("${MACS[1]}$STATION")
+    back.push_bytes(packet4(.{ proto: 17, from: [10, 0, 0, 9], to: [10, 0, 0, 1] }, udp(443, 5000)).view_of()[12..])
+    let reply = std.bytes.Bytes.new()
+    assert w.ends[0].inbound(w.c, 2, back, w.now) == .Some(.Rule)
+    assert w.ends[0].outbound(w.c, there, w.now, mut reply) == .Bridges
+    // Member 2 is no bridge, but may speak for an address that nobody has.
+    let other = hex("${MACS[1]}${MACS[2]}")
+    other.push_bytes(back.view_of()[12..])
+    assert w.ends[0].inbound(w.c, 1, other, w.now) == .Some(.Rule)
+    assert w.ends[0].inbound(w.c, 2, back, w.now) is .None && w.ends[0].outbound(w.c, there, w.now, mut reply) == .Unicast(2)
+}
+
+/// Member 1 asks 224.0.0.251.
+priv fn to_group(fragment: u16, body: [u8]) -> std.bytes.Bytes {
+    let f = hex("01005e0000fb${MACS[1]}")
+    f.push_bytes(packet4(.{ proto: 17, to: [224, 0, 0, 251], fragment }, body).view_of()[12..])
+    f
+}
+
+test "a question to a group is no connection, and its later pieces pass" {
+    let w = closed("accept udp dport 5353\ndrop")?
+    assert passes(mut w, 1, 2, to_group(0x2000, udp(5353, 5353))) && passes(mut w, 1, 2, to_group(2, hex("0102030405060708")))
+    let held: u64 = 0
+    for n in w.ends[0].ours[3].notes { if n.until != 0 { held += 1 } }
+    assert held == 1 && w.ends[0].ours[1].notes.is_empty()
+}
+
+test "a VLAN of its own is another place" {
+    let w = closed("accept udp dport 443\ndrop")?
+    let there = tagged("81000005", v4(1, 2, 17, udp(5000, 443)))
+    assert passes(mut w, 1, 2, there)
+    assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000))) && stopped(mut w, 2, 1, tagged("81000006", v4(2, 1, 17, udp(443, 5000))))
+    assert passes(mut w, 2, 1, tagged("8100e005", v4(2, 1, 17, udp(443, 5000))))
+    // Number 0 is none.
+    assert passes(mut w, 1, 2, tagged("81000000", v4(1, 2, 17, udp(5001, 443)))) && passes(mut w, 2, 1, v4(2, 1, 17, udp(443, 5001)))
+}
+
+// The list is what is remembered, and nothing is ever pushed out of it.
+test "the memory answers like a plain list, as long as there is room" {
+    verify.property(seed: 31, trials: 60) { mut t =>
+        let w = closed("accept udp dport 443\ndrop") catch { _ => return false }
+        let open: Vec<(u64, u64, u16, u64)> = []
+        let good = true
+        for _ in 0..200u64 {
+            w.now += t.pick(40) * vein.SECOND
+            let from = 1 + t.pick(3)
+            let to = 1 + (from + t.pick(2)) % 3
+            let port = 5000 + t.pick(6).to_u16()
+            let asks = t.pick(2) == 0
+            let frame = v4(from.to_u8(), to.to_u8(), 17, if asks { udp(port, 443) } else { udp(443, port) })
+            let got = both(mut w, from, to, frame)
+            let who = if asks { (from, to, port) } else { (to, from, port) }
+            let at = open.find_index({ o => (o.0, o.1, o.2) == who })
+            let fresh = at is .Some(i) && open[i].3 + UDP_IDLE > w.now
+            good = good && got == (asks || fresh, asks || fresh)
+            if asks || fresh { if at is .Some(i) { open[i].3 = w.now } else { open.push((who.0, who.1, who.2, w.now)) } }
+        }
+        good
+    }
+}
+
+test "no frame makes the memory trap" {
+    verify.property(seed: 32, trials: 4000) { mut t =>
+        let w = closed_with("accept udp dport 443\naccept icmp\naccept icmp6\ndrop", [2]) catch { _ => return false }
+        let start = [v4(2, 1, 17, udp(5000, 443)), piece4(2, 1, 17, 7, 0x2000, udp(5000, 443)), v6(2, 1, 44, hex("1100000100010203${std.enc.hex_str(udp(5000, 443))}")),
+            v6(2, 1, 58, echo(128, 7)), v6(2, 1, 0, hex("2c00000000000000110000010001020313881388")), tagged("8100000588a80006", v4(2, 1, 1, echo(8, 7)))]
+        let f = start[t.pick(6)].clone()
+        for _ in 0..1 + t.pick(4) { f.put_u16_be(12 + t.pick(f.len() - 13), t.pick(65536).to_u16()) }
+        let cut = if t.bool() { f.len() } else { 14 + t.pick(f.len() - 13) }
+        for _ in 0..2u64 { let _ = both(mut w, 2, 1, f.view_of()[..cut]) }
+        true
+    }
+}
+
+test "answers allocate nothing once warm" {
+    let w = closed_with(ONE_PORT, [3])?
+    let there: Vec<std.bytes.Bytes> = [v4(1, 2, 6, tcp(5000, 443, ACK)), v4(1, 2, 17, udp(5000, 443)), v4(1, 2, 1, echo(8, 7)), piece4(1, 2, 17, 9, 0x2000, udp(5000, 443)), piece4(1, 2, 17, 9, 2, udp(1, 2)), v4(1, 2, 6, tcp(1, 2, SYN))]
+    let back: Vec<std.bytes.Bytes> = [v4(2, 1, 6, tcp(443, 5000, ACK)), v4(2, 1, 17, udp(443, 5000)), v4(2, 1, 1, echo(0, 7)), piece4(2, 1, 17, 9, 0x2000, udp(443, 5000)), piece4(2, 1, 17, 9, 2, udp(1, 2)), v4(2, 1, 6, tcp(1, 2, SYN))]
+    let reply = std.bytes.Bytes.with_capacity(128)
+    let passed: u64 = 0
+    let before: u64 = 0
+    for round in 0..200u64 {
+        if round == 1 { before = std.perf.heap_allocs() }
+        for i in 0..there.len() {
+            if !(w.ends[0].outbound(w.c, there[i], T0 + round, mut reply) is .Drop(_)) && w.ends[1].inbound(w.c, 0, there[i], T0 + round) is .None { passed += 1 }
+            if !(w.ends[1].outbound(w.c, back[i], T0 + round, mut reply) is .Drop(_)) && w.ends[0].inbound(w.c, 1, back[i], T0 + round) is .None { passed += 1 }
+        }
+    }
+    let spent = std.perf.heap_allocs() - before
+    assert spent == 0 && passed == 2000
+}
