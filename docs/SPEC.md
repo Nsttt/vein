@@ -135,7 +135,9 @@ today's, so that nobody changes them by accident. `lab/cases/mixed.sh` runs the 
 
 NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
 last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon
-as it comes. A new field in NET_HELLO needs none of this: every reader of NET_FIELDS skips what it does not know.
+as it comes. And it says all of it once more when it hears of its first config, before it asks for the pieces: in an open network the controller may first have to
+[ask a heart](#strangers-in-an-open-network) where the newcomer is, and keeps nothing of a stranger meanwhile. So it knows what a member knows by the time
+that this one has the network. A new field in NET_HELLO needs none of this: every reader of NET_FIELDS skips what it does not know.
 
 Of a HELLO with a version below 2 only that byte counts. No release had one.
 

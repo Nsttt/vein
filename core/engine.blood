@@ -2111,6 +2111,9 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
     if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }
     // Pieces of version 2 are no use.
     let from = if n.networks[k].head is .Some(_) { n.networks[k].revision } else { 0 }
+    // Our first one. A controller that had to ask a heart where we are has let us in without what we said meanwhile. It hears that before we have the
+    // network, since we ask for the pieces after this.
+    if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() && n.peers[i.to_u64()].net_fields { ask_controller(mut n, k, i, now, mut out) }
     start_fetch(mut n, k, head, signed, from, now, mut out)
 }
 
