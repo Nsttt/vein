@@ -22,6 +22,8 @@ pub struct LinkConfig {
     /// Addresses that must keep using the old default route: hearts and direct peers.
     pub underlay: Vec<vein.Endpoint>
     pub dns: Option<vein.Dns>
+    /// Broadcasts and multicasts of programs that name no interface go here.
+    pub games: bool = false
 }
 
 /// Why a TAP interface could not be opened or configured.
@@ -202,6 +204,16 @@ pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { std.sys.Poll } 
 /// Whether the machine's own network changed since the last call, so that [[TapSetup.follow]] has something to do.
 /// Only macOS tells us; elsewhere the node looks from time to time.
 pub fn Tap.moved(mut t: Tap) -> bool { if std.os.target() is .MacOs { t.mac[0].moved() } else { false } }
+
+/// Which multicast groups the system listens to on the interface, or `.None` for everything. See listening.blood.
+pub fn Tap.groups(t: Tap) -> Option<Vec<vein.Mac>> needs { Fitting } {
+    match std.os.target() {
+        .Linux => linux_groups(t.linux[0].name())
+        .MacOs => mac_groups(t.mac[0].name())
+        .Windows => windows_groups(t.windows[0].guid)
+        .Wasm => .None
+    }
+}
 
 /// Closes this end. Do it before [[TapSetup.close]]: on Windows an open adapter cannot be removed.
 pub fn Tap.close(move t: Tap) needs { Fitting } {

@@ -38,4 +38,15 @@ check "alice and bob stayed direct" path_is alice bob direct
 check "carol and dave stayed relayed" path_is carol dave relayed
 DROPPED=$(in_ns net tc -s qdisc show dev p12 | grep -o 'dropped [0-9]*' | cut -d' ' -f2)
 check "the link to bob's gateway dropped $DROPPED packets" [ "$DROPPED" -gt 20 ]
+
+# A better internet, with 1%. The interfaces of those who may bridge take 1500 bytes, and such a frame goes in two pieces: if one is
+# lost, so is the frame. Of the pings, that is one frame each way.
+for port in 1 2 11 12 13 14; do in_ns net tc qdisc replace dev p$port root netem delay 10ms loss 1%; done
+for m in alice bob; do vein_in ctl net bridge "$NET" "$(address_of $m)" on >/dev/null; done
+takes_long() { [ "$(in_ns "$1" cat /sys/class/net/vein0/mtu)" = 1500 ]; }
+check "alice and bob may bridge now" wait_for 15 eval 'takes_long alice && takes_long bob'
+in_ns alice ping -q -M do -s 1292 -c2000 -i0.005 -W1 10.77.0.2 >"$STATE/ping.1292" & A=$!
+in_ns alice ping -q -M do -s 1472 -c2000 -i0.005 -W1 10.77.0.2 >"$STATE/ping.1472" & wait $A $!
+lost() { grep -o '[0-9.]*% packet loss' "$STATE/ping.$1" | cut -d% -f1; }
+check "with 1% loss, $(lost 1292)% of pings with whole frames get lost, and $(lost 1472)% in two pieces" awk -v a="$(lost 1292)" -v b="$(lost 1472)" 'BEGIN { exit !(a > 0.5 && b > a && b < 8) }'
 complete

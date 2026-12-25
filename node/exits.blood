@@ -1,0 +1,198 @@
+/// Where the system would send what this machine sends to the internet. Asking sends nothing.
+///
+/// A VPN that takes all traffic can do that in many ways: a default route, two routes that cover a half each, or rules with a table of
+/// their own. So nobody reads routes here. The system is asked, for a few places, over which interface it would reach them.
+///
+/// Linux answers with the interface itself. The others are asked with a UDP socket that is connected to the place: it gets the address of
+/// ours that they would send from, and that is on the interface.
+namespace veind
+
+/// What the system says of one place.
+@derive(Copy, Eq)
+pub enum Exit {
+    /// It would not send anything there.
+    Nowhere
+    /// Into one of our own networks. That says nothing about the machine's own way out.
+    Ours
+    /// Over the interface with this number, or 0 for one that we do not know.
+    Card(u32)
+}
+
+/// An answer as it came: our address, or on Linux the number of the interface in the last four bytes. Two that are equal mean the same.
+priv const NO_ANSWER: [u8; 16] = [255; 16]
+
+/// What asks. On Linux it keeps a socket.
+pub linear struct Asker { priv raw: i32 }
+
+pub fn Asker.new() -> Asker { Asker { raw: -1 } }
+pub fn Asker.close(move a: Asker) needs { std.os.Libc } { let Asker { raw } = move a; if raw >= 0 { std.os.close_quiet(std.os.from_raw(raw)) } }
+
+/// Hearts to ask about, of each kind.
+priv const ASKED_HEARTS: u64 = 2
+
+/// Whether `ip` is an address on the internet. A heart in somebody's LAN or VPN says nothing about the way out.
+priv fn is_internet(ip: [u8; 16]) -> bool {
+    if !is_mapped(ip) { return ip[0] & 0xe0 == 0x20 }
+    let (a, b) = (ip[12], ip[13])
+    is_plain(ip) && a != 10 && !(a == 172 && b & 0xf0 == 16) && !(a == 192 && b == 168) && !(a == 100 && b & 0xc0 == 64)
+}
+
+/// The places to ask about: one that is nobody's for IPv4 and one for IPv6, and some hearts, since a VPN may treat those differently.
+priv fn places_to_ask(hearts: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
+    let list: Vec<vein.Endpoint> = [vein.Endpoint.v4(192, 0, 2, 1, 9), vein.Endpoint { ip: [0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 9 }]
+    for v4 in [true, false] {
+        let count: u64 = 0
+        for e in hearts {
+            if e.is_v4() != v4 || !is_internet(e.ip) || count == ASKED_HEARTS || list.any({ x => x.ip == e.ip }) { continue }
+            list.push(e)
+            count += 1
+        }
+    }
+    list
+}
+
+/// Asks about one place. `.None` when the system would send nothing there, and [[NO_ANSWER]] when it does not say.
+pub fn Asker.ask(mut a: Asker, to: vein.Endpoint) -> Option<[u8; 16]> needs { std.sys.Net, std.os.Libc, UdpSys } {
+    if std.os.target() is .Linux { return ask_linux(mut a, to) }
+    let opened = try std.sys.Net.socket(if to.is_v4() { .V4 } else { .V6 }, .Datagram)
+    let .Ok(fd) = move opened else { return .Some(NO_ANSWER) }
+    defer std.sys.Net.close_quiet(move fd)
+    if (try std.sys.Net.connect_fd(fd, socket_addr(to))) is .Err(_) { return .None }
+    if near_end(fd) is .Some(e) { .Some(e.ip) } else { .Some(NO_ANSWER) }
+}
+
+/// AF_NETLINK, and SOCK_RAW with SOCK_CLOEXEC and SOCK_NONBLOCK.
+priv fn ask_linux(mut a: Asker, to: vein.Endpoint) -> Option<[u8; 16]> needs { std.os.Libc } {
+    try {
+        if a.raw < 0 { a.raw = std.os.Libc.socket(16, 3 | 0x80000 | 0x800, 0)? }
+        let _ = std.os.Libc.write(a.raw, route_question(to))?
+        // The kernel has answered before `write` returns.
+        let room: [u8; 1024] = [0; 1024]
+        let got = std.os.Libc.read(a.raw, mut room)?.to_u64()
+        read_route_answer(room[..std.num.min(got, 1024)])
+    } catch { std.os.Errno { .. } => {
+        // What was asked last may still be on its way, and must not be taken for the next answer.
+        if a.raw >= 0 { std.os.close_quiet(std.os.from_raw(a.raw)); a.raw = -1 }
+        .Some(NO_ANSWER)
+    } }
+}
+
+/// RTM_GETROUTE for one address: `struct nlmsghdr`, `struct rtmsg` and RTA_DST, as in rtnetlink(7).
+priv fn route_question(to: vein.Endpoint) -> std.bytes.Bytes {
+    let v4 = to.is_v4()
+    let m = std.bytes.Bytes.with_capacity(64)
+    m.push_u32_le(if v4 { 36 } else { 48 })
+    // The type and NLM_F_REQUEST, then a number and a sender that nobody needs.
+    m.push_u16_le(26)
+    m.push_u16_le(1)
+    m.push_u64_le(0)
+    // AF_INET or AF_INET6, and all bits of the address. The rest is for answers.
+    m.push_bytes([if v4 { 2 } else { 10 }, if v4 { 32 } else { 128 }, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    m.push_u16_le(if v4 { 8 } else { 20 })
+    m.push_u16_le(1)
+    if v4 { m.push_bytes(to.ip[12..16]) } else { m.push_bytes(to.ip) }
+    m
+}
+
+/// The number of the interface in the answer, in the last four bytes. `.None` for a refusal, and for a route that swallows.
+priv fn read_route_answer(b: [u8]) -> Option<[u8; 16]> {
+    if b.len < 20 { return .Some(NO_ANSWER) }
+    let (len, kind) = (u32_at(b, 0).to_u64(), mac_u16_at(b, 4))
+    // NLMSG_ERROR has a negative errno. ENETUNREACH, EHOSTUNREACH, EACCES and EINVAL are routes that lead nowhere, and EOPNOTSUPP and
+    // EAFNOSUPPORT a kernel without IPv6.
+    if kind == 2 {
+        let code = (u32_at(b, 16).to_i64() - (1 << 32)).abs()
+        for known in [101i64, 113, 13, 22, 95, 97] { if code == known { return .None } }
+        return .Some(NO_ANSWER)
+    }
+    if kind != 24 || len > b.len || len < 28 { return .Some(NO_ANSWER) }
+    // RTN_UNICAST, or RTN_LOCAL for an address of our own.
+    if b[23] != 1 && b[23] != 2 { return .None }
+    let at: u64 = 28
+    while at + 4 <= len {
+        let size = mac_u16_at(b, at).to_u64()
+        if size < 4 || at + size > len { break }
+        // RTA_OIF.
+        if mac_u16_at(b, at + 2) == 4 && size >= 8 {
+            let ip: [u8; 16] = [0; 16]
+            for i in 0..4u64 { ip[12 + i] = b[at + 7 - i] }
+            return .Some(ip)
+        }
+        at += (size + 3) / 4 * 4
+    }
+    .Some(NO_ANSWER)
+}
+
+/// An address of this machine, the number of its interface, and whether that is one of ours.
+@derive(Copy)
+priv struct Holder { ip: [u8; 16], index: u32, ours: bool }
+
+/// Who has which address. On Linux only our own interfaces, whose names are in `devices`, in the form of its answers.
+priv fn holders(devices: Vec<str>) -> Vec<Holder> needs { Native } {
+    match std.os.target() {
+        .Linux => {
+            let list: Vec<Holder> = []
+            for name in devices {
+                let index = linux_index(name)
+                if index != 0 { list.push(Holder { ip: number_ip(index), index, ours: true }) }
+            }
+            list
+        }
+        .MacOs => {
+            let all = read_links(kernel_table(3))
+            let list: Vec<Holder> = []
+            for a in all.addresses { list.push(Holder { ip: a.ip, index: a.link.to_u32(), ours: all.links.any({ l => l.index == a.link && pair_of(l.name) is .Some(_) }) }) }
+            list
+        }
+        .Windows => [Holder { ip: octets(a.at), index: a.index, ours: is_ours(a.luid) } for a in all_addresses()]
+        .Wasm => []
+    }
+}
+
+priv fn linux_index(name: str) -> u32 needs { std.os.Libc } { (std.num.parse_u64(table_text("/sys/class/net/$name/ifindex").trim()) ?? 0).to_u32() }
+
+priv fn number_ip(index: u32) -> [u8; 16] {
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..4u64 { ip[15 - i] = (index >> (8 * i.to_u32()) & 255).to_u8() }
+    ip
+}
+
+/// What an answer means. An address on two interfaces does not say which.
+priv fn exit_of(answer: Option<[u8; 16]>, all: Vec<Holder>, linux: bool) -> Exit {
+    let .Some(ip) = answer else { return .Nowhere }
+    if ip == NO_ANSWER { return .Card(0) }
+    let has = all.filter({ h => h.ip == ip })
+    if !has.is_empty() && has.all({ h => h.ours }) { return .Ours }
+    if linux { return .Card(std.bytes.load_u32_be(ip, 12)) }
+    if has.is_empty() || has.any({ h => h.index != has[0].index }) { .Card(0) } else { .Card(has[0].index) }
+}
+
+/// Whether the system sends everything over its cheapest default route, and that is no tunnel. If not, some VPN takes the traffic of this
+/// machine, or some of it, and a socket that is bound to a card would go around it. `asked` has the exit of each place, and whether that was IPv6.
+/// In doubt the answer is no: then a second card is no help, but nothing leaves where the owner does not want it.
+priv fn is_plain_way(asked: Vec<(bool, Exit)>, all: Vec<WayOut>) -> bool {
+    let known = false
+    for six in [false, true] {
+        let ways = all.filter({ w => !w.scoped && (w.cost >= ONLY_SIX) == six })
+        let low = std.u64.MAX
+        for w in ways { low = std.num.min(low, w.cost) }
+        let seen = false
+        let hidden = false
+        for a in asked {
+            if a.0 != six { continue }
+            match a.1 {
+                // There is a default route, and all the same nothing goes out: somebody has turned that off.
+                .Nowhere => { if !ways.is_empty() { return false } }
+                .Ours => { hidden = true }
+                .Card(i) => {
+                    seen = true
+                    if !ways.any({ w => w.index == i && w.cost == low && !is_inner_card(w.name) }) { return false }
+                }
+            }
+        }
+        // All of it goes into a network of ours, and no heart says what is behind that.
+        if hidden && !seen { return false }
+        if seen { known = true }
+    }
+    known
+}

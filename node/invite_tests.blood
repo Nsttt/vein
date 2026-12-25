@@ -7,13 +7,39 @@ priv fn seed_at(place: str) -> str { "${identity(3).public.text()}@$place" }
 
 test "an invite is read back as it was written" {
     for place in ["203.0.113.7:9797", "[2001:db8::7]:1", "heart.example.com:65535"] {
-        let i = Invite { net: parse_network(NET)?, artery: parse_address(ARTERY)?, seed: seed_at(place) }
+        let i = Invite { net: parse_network(NET)?, way: .Artery { id: parse_address(ARTERY)?, seed: seed_at(place) } }
         let text = i.text()
         assert text == "vein1/$NET/$ARTERY/${seed_at(place)}/" && is_invite(text)
         let back = read_invite(text)?
-        assert back.net == i.net && back.artery == i.artery && back.seed == i.seed
+        assert back.net == i.net && back.way is .Artery { id, seed } && id.text() == ARTERY && seed == seed_at(place)
     }
     assert !is_invite(NET) && !is_invite("home")
+}
+
+test "an invite without an artery names the aorta" {
+    let text = "vein1/$NET/aorta/$ARTERY/"
+    let i = Invite { net: parse_network(NET)?, way: .Aorta(parse_address(ARTERY)?) }
+    assert i.text() == text && is_invite(text)
+    for odd in [text.clone(), " \"$text\"\n", std.text.upper(text), "${text[0..30]}\r\n  ${text[30..]}"] {
+        let back = read_invite(odd)?
+        assert back.net == i.net && back.way is .Aorta(id) && id.text() == ARTERY && back.text() == text
+    }
+    let cases: Vec<(str, str)> = [
+        (text[0..text.len() - 1].clone(), "a part of this invite is missing"), (text[0..40].clone(), "a part of this invite is missing"), ("vein1/$NET/aorta/", "a part of this invite is missing"),
+        ("vein1/$NET/aorta//", "not a node address"), ("vein1/$NET/aorta/${ARTERY[1..]}/", "not a node address"), ("vein1/$NET/aorta/${seed_at("203.0.113.7:9797")}/", "not a node address"), ("vein1/$NET/planet/$ARTERY/", "not a node address"),
+    ]
+    for c in cases { assert (try read_invite(c.0)) is .Err(e) && e.message.contains(c.1) }
+}
+
+test "a machine says why an invite with the aorta does not help it" {
+    let (net, id) = (parse_network(NET)?, parse_address(ARTERY)?)
+    assert aorta_problem(net, id, ARTERY, false) == ""
+    let other = identity(3).public.addr().text()
+    let another = aorta_problem(net, id, other, false)
+    assert another.contains(ARTERY) && another.contains(other) && another.contains("uses another one")
+    assert aorta_problem(net, id, "", false).contains("this machine has none")
+    // It has not loaded any then, and says the true reason.
+    for has in ["", ARTERY] { assert aorta_problem(net, id, has, true).contains("ownHeartsOnly") && aorta_problem(net, id, has, true).contains("vein join $NET") }
 }
 
 test "an invite survives what mail programs and chats do to it" {

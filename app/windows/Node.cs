@@ -59,6 +59,7 @@ sealed class Network {
     [DataMember(Name = "allowGlobal")] public bool AllowGlobal;
     [DataMember(Name = "allowDefault")] public bool AllowDefault;
     [DataMember(Name = "allowDNS")] public bool AllowDns;
+    [DataMember(Name = "preferForGames")] public bool ForGames;
 
     [OnDeserialized] void Fill(StreamingContext _) {
         Id = Id ?? ""; Name = Name ?? Id; State = State ?? ""; Line = Line ?? ""; Help = Help ?? ""; Addresses = Addresses ?? new List<string>();

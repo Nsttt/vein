@@ -25,6 +25,7 @@ priv const MANY: u64 = 64
 /// The first words of a command, with one name for each that has several.
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
+        "wake" => if words.len() > 1 && (words[1] == "save" || words[1] == "list" || words[1] == "forget") { "wake ${words[1]}" } else { "wake" }
         "net" | "artery" | "service" | "app" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "console" => if words.len() > 2 && words[1] == "user" { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
@@ -49,10 +50,17 @@ priv fn form_of(name: str) -> Option<Form> {
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
         "health" => (1, 1, false, "health")
+        "block" => (2, 2, false, "block ADDRESS|RANGE")
+        "unblock" => (2, 2, false, "unblock ADDRESS|RANGE")
+        "blocked" => (1, 1, true, "blocked")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
-        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
-        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS")
+        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
+        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
+        "wake" => (2, 4, false, "wake MAC|NAME [via MEMBER]")
+        "wake save" => (4, 4, false, "wake save NAME MAC")
+        "wake list" => (2, 2, true, "wake list")
+        "wake forget" => (3, 3, false, "wake forget NAME")
         "graft" => (2, 3, false, "graft ID [SEED]")
         "sever" => (2, 2, false, "sever ID")
         "artery" => (2, 2, false, "artery init|sign")
@@ -107,13 +115,14 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "set" => words.len() == 3 && read_setting(words[2]) is .None
         "get" => words.len() == 3 && !is_setting(words[2])
+        "wake" => words.len() > 2 && (words.len() != 4 || words[2] != "via")
         _ => false
     }
     if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: vein ${f.usage}" } }
     if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
-priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" }
+priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "allowWake" || name == "preferForGames" }
 
 /// Reads how long, in days or hours. 0 is for ever.
 priv fn read_hours(text: str) -> Option<u64> {
@@ -165,14 +174,20 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 
 priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
 
+/// The ways out of this machine in one line, if there is a choice.
+priv fn cards_text(cards: Vec<CardView>) -> str {
+    if cards.len() < 2 { return "" }
+    "ways out: ${std.text.join(["${shown(c.name)}${if c.main { " (used by the system)" } else if c.emergency { " (for emergencies only)" } else { "" }}" for c in cards], ", ")}\n"
+}
+
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}${if s.own_hearts_only { " (only its own)" } else { "" }}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${heart_text(s)}${cards_text(s.cards)}${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
     table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "PATH"], [
         [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}",
-            if p.outdated == "peer" { "none: its Vein is too old" } else if p.outdated == "self" { "none: this Vein is too old" } else if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
+            if p.outdated == "peer" { "none: its Vein is too old" } else if p.outdated == "self" { "none: this Vein is too old" } else if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}${if p.paths[0].card.is_empty() { "" } else { " over ${shown(p.paths[0].card)}" }}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
     ])
 }
 
@@ -215,6 +230,18 @@ priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
         [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
             yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ])
+}
+
+/// Below the members of an open network: who is not among them because the share of its place is full. Empty when there is nothing to say.
+priv fn turned_away_text(h: HostedView, now: u64) -> str {
+    if h.private || (h.turned_away == 0 && h.full_shares == 0) { return "" }
+    let text = "\n"
+    if h.turned_away > 0 {
+        text.push("${h.turned_away} ${if h.turned_away == 1 { "machine was" } else { "machines were" }} turned away since this node started, the last one ${since_text(h.last_turned_away, now)}.\n")
+    }
+    if h.full_shares > 0 { text.push("Strangers from ${h.full_shares} ${if h.full_shares == 1 { "place hold" } else { "places hold" }} all that one place can have, so the next one from there is turned away.\n") }
+    text.push("To let one in all the same: vein net expect ${h.nwid} ADDRESS\n")
+    text
 }
 
 /// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
@@ -281,12 +308,14 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 "joined $id on ${v.port_device_name}\n"
             }
             "health" => run_health(dir)?
+            "block" | "unblock" | "blocked" => run_blocked(dir, words, json)?
             "leave" => {
                 let id = parse_network(words[1])?
                 let _ = fetch(dir, "DELETE", "/network/$id", "")?
                 "left $id\n"
             }
             "set" | "get" => run_setting(dir, words)?
+            "wake" | "wake save" | "wake list" | "wake forget" => run_wake(dir, words, json)?
             "graft" => {
                 let id = parse_address(words[1])?
                 let seed: Option<str> = if words.len() > 2 { .Some(words[2].clone()) } else { .None }
@@ -310,14 +339,24 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
     }
 }
 
-/// Has the node find the artery of an invite, and answers the network to join.
+/// Has the node find the hearts of an invite, and answers the network to join.
 priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails { CommandError } {
-    // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
-    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == i.artery.text() && !a.waiting })
-    if here && read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?.online { return i.net }
-    let grafted = try fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))
-    // A user may not change an artery that an administrator put there, but may join all the same.
-    if grafted is .Err(e) && !here { fail e.clone() }
+    let status = read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?
+    match i.way {
+        .Artery { id, seed } => {
+            // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
+            let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == id.text() && !a.waiting })
+            if here && status.online { return i.net }
+            let grafted = try fetch(dir, "POST", "/artery/$id", std.json.encode(GraftBody { seed: .Some(seed.clone()) }))
+            // A user may not change an artery that an administrator put there, but may join all the same.
+            if grafted is .Err(e) && !here { fail e.clone() }
+        }
+        .Aorta(id) => {
+            let problem = aorta_problem(i.net, id, status.aorta, status.own_hearts_only)
+            // One that this machine is on already has found its controller some other way.
+            if !problem.is_empty() && (try fetch(dir, "GET", "/network/${i.net}", "")) is .Err(_) { fail CommandError { message: problem } }
+        }
+    }
     i.net
 }
 
@@ -329,6 +368,8 @@ priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { C
             "allowManaged" => v.allow_managed
             "allowGlobal" => v.allow_global
             "allowDefault" => v.allow_default
+            "preferForGames" => v.prefer_for_games
+            "allowWake" => v.allow_wake
             _ => v.allow_dns
         }
         return if on { "1\n" } else { "0\n" }
@@ -385,11 +426,13 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
     match words[1] {
         "members" => {
             let t = fetch(dir, "GET", "$path/member", "")?
-            return if json { "$t\n" } else { members_text(read_view<Vec<MemberView>>(t)?, std.sys.Clock.wall().ns.to_u64() / vein.MILLI) }
+            if json { return "$t\n" }
+            let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
+            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${turned_away_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?, now)}"
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
-            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
+            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
         }
         "subnet" => {

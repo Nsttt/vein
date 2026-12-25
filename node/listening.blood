@@ -1,0 +1,122 @@
+/// Which multicast groups this system listens to on an interface of ours, as MAC addresses. Every system keeps that list for its
+/// network cards, also of groups that are not IP, so nothing has to be guessed from what passes.
+///
+/// `.None` means everything: the system does not say, or somebody watches the interface, as tcpdump does and a bridge.
+namespace veind
+
+/// IFF_PROMISC and IFF_ALLMULTI, on Linux and on macOS.
+priv const TAKES_ALL: u32 = 0x100 | 0x200
+
+/// Whether `frame`, from an interface with address `mac`, is a report of this system about its groups: IGMP, or MLD, which always
+/// comes behind a hop-by-hop header. It sends one as soon as a program joins a group. What the report says does not matter, only that the
+/// list is worth another look.
+pub fn is_report(frame: [u8], mac: vein.Mac) -> bool {
+    if frame.len < 34 || frame[0] & 1 == 0 || !std.slice.eq(frame[6..12], mac.b) { return false }
+    let kind = std.bytes.load_u16_be(frame, 12)
+    if kind == 0x0800 { return frame[23] == 2 }
+    // Version 1, leaving, and version 2.
+    kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58 && (frame[62] == 131 || frame[62] == 132 || frame[62] == 143)
+}
+
+/// The groups of `name` on Linux.
+pub fn linux_groups(name: str) -> Option<Vec<vein.Mac>> needs { std.os.Libc } {
+    let text = table_text("/sys/class/net/$name/flags")
+    read_dev_mcast(name, text.trim(), table_text("/proc/net/dev_mcast"))
+}
+
+/// Reads /proc/net/dev_mcast: number and name of the interface, two counts, and the address in hex. `flags` are those of the
+/// interface, such as 0x1003. One that is up is always in some group, so nothing about it means that we cannot tell.
+priv fn read_dev_mcast(name: str, flags: str, table: str) -> Option<Vec<vein.Mac>> {
+    if !flags.starts_with("0x") || table.len() >= MAX_TABLE { return .None }
+    let .Some(bits) = table_number(flags[2..]) else { return .None }
+    if bits & TAKES_ALL != 0 { return .None }
+    let list: Vec<vein.Mac> = []
+    for line in table.lines() {
+        let w = words_of(line)
+        if w.len() != 5 || w[1] != name { continue }
+        let b: Vec<u8> = std.enc.hex_decode_vec(w[4]) ?? []
+        if b.len() == 6 { list.push(mac_of_bytes(b)) }
+    }
+    if list.is_empty() { .None } else { .Some(move list) }
+}
+
+priv fn mac_of_bytes(b: [u8]) -> vein.Mac {
+    let m = vein.Mac { b: [0; 6] }
+    for i in 0..6u64 { m.b[i] = b[i] }
+    m
+}
+
+/// The groups of `name` on macOS. NET_RT_IFLIST2 is what getifmaddrs reads.
+pub fn mac_groups(name: str) -> Option<Vec<vein.Mac>> needs { MacSys } { read_mac_groups(name, kernel_table(6)) }
+
+priv const RTM_IFINFO2: u8 = 0x12
+priv const RTM_NEWMADDR2: u8 = 0x13
+/// Bytes of `struct ifma_msghdr2`.
+priv const GROUP_HEADER: u64 = 20
+
+/// Reads the list of interfaces and groups. Each group comes with the name of its interface, and the flags of that have its number.
+priv fn read_mac_groups(name: str, table: [u8]) -> Option<Vec<vein.Mac>> {
+    let list: Vec<vein.Mac> = []
+    let flags: Vec<(u16, u32)> = []
+    let link: Option<u16> = .None
+    let at: u64 = 0
+    while at + 4 <= table.len {
+        let len = mac_u16_at(table, at).to_u64()
+        if len < 4 || at + len > table.len { break }
+        let m = table[at..at + len]
+        at += len
+        if m[3] == RTM_IFINFO2 && len >= 14 { flags.push((mac_u16_at(m, 12), u32_at(m, 8))) }
+        if m[3] != RTM_NEWMADDR2 || len < GROUP_HEADER { continue }
+        let ours = false
+        let group: Option<vein.Mac> = .None
+        let next = GROUP_HEADER
+        for bit in 0..8u32 {
+            if u32_at(m, 4) & (1u32 << bit) == 0 || next + 8 > len { continue }
+            // `struct sockaddr_dl`: a name, then an address.
+            if m[next + 1] == AF_LINK {
+                let start = next + 8 + m[next + 5].to_u64()
+                if bit == 4 && start <= len { ours = (std.bytes.to_str(m[next + 8..start]) ?? "") == name }
+                else if m[next + 6] == 6 && start + 6 <= len && m[start] & 1 == 1 { group = .Some(mac_of_bytes(m[start..start + 6])) }
+            }
+            next += stride(m, next)
+        }
+        if !ours { continue }
+        link = .Some(mac_u16_at(m, 12))
+        if group is .Some(g) && !list.contains(g) { list.push(g) }
+    }
+    let .Some(index) = link else { return .None }
+    let .Some(k) = flags.find_index({ f => f.0 == index }) else { return .None }
+    if flags[k].1 & TAKES_ALL != 0 || list.is_empty() { .None } else { .Some(move list) }
+}
+
+/// IOCTL_NDIS_QUERY_GLOBAL_STATS, which only reads.
+priv const IOCTL_ASK_CARD: u32 = 0x17_0002
+/// OID_802_3_MULTICAST_LIST and OID_GEN_CURRENT_PACKET_FILTER.
+priv const OID_GROUPS: u32 = 0x0101_0103
+priv const OID_FILTER: u32 = 0x0001_010e
+/// NDIS_PACKET_TYPE_ALL_MULTICAST, PROMISCUOUS and ALL_LOCAL.
+priv const FILTER_ALL: u32 = 0x04 | 0x20 | 0x80
+
+/// The groups of the adapter with GUID `guid` on Windows. The functions of the system that list groups know only those of IP, and the
+/// list of the adapter itself has all.
+pub fn windows_groups(guid: str) -> Option<Vec<vein.Mac>> needs { WinSys } {
+    if !(std.os.target() is .Windows) { return .None }
+    // No access to anything but its answers, for others to open too, OPEN_EXISTING.
+    let card = WinSys.open_device(wide("\\\\.\\$guid"), 0, 3, .None, 3, 0, 0)
+    if card == std.u64.MAX { return .None }
+    let filter: [u8; 4] = [0; 4]
+    let answer: Vec<u8> = Vec.zeroed_u8(4096)
+    let count: u32 = 0
+    let ok = WinSys.control(card, IOCTL_ASK_CARD, oid_bytes(OID_FILTER), 4, mut filter, 4, mut count, .None) != 0 && count == 4
+        && WinSys.control(card, IOCTL_ASK_CARD, oid_bytes(OID_GROUPS), 4, mut answer, 4096, mut count, .None) != 0
+    let _ = WinSys.close_handle(card)
+    if ok { read_card_groups(filter, answer, count.to_u64()) } else { .None }
+}
+
+priv fn oid_bytes(oid: u32) -> [u8; 4] { [(oid & 255).to_u8(), ((oid >> 8) & 255).to_u8(), ((oid >> 16) & 255).to_u8(), (oid >> 24).to_u8()] }
+
+/// The first `count` bytes of `answer`, 6 for each group.
+priv fn read_card_groups(filter: [u8; 4], answer: [u8], count: u64) -> Option<Vec<vein.Mac>> {
+    if std.bytes.load_u32_le(filter, 0) & FILTER_ALL != 0 || count == 0 || count > answer.len || count % 6 != 0 { return .None }
+    .Some([mac_of_bytes(answer[6 * i..6 * i + 6]) for i in 0..count / 6])
+}

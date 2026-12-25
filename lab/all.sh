@@ -2,11 +2,11 @@
 # Runs every lab, or those that are named, side by side and prints one line for each: lab/all.sh [LAB]...
 # Each builds its own little internet, so they cannot meet. Fails if any lab fails, or leaves a namespace behind.
 here=$(cd "$(dirname "$0")" && pwd)
-labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual lan6 both subnet crowd names)
+labs=(basic symmetric lan rules revoke bridge loss failover secrecy hostile recovery cli exit tcp map conf tolls range homes dual lan6 both subnet crowd names discover wake uplinks own fresh quiet alone moved long groups)
 # The others, like speed, measure what a neighbour would disturb.
 for l in "$@"; do [[ " ${labs[*]} " = *" $l "* ]] || { echo "$l does not run beside others: run it alone, or all with SERIAL=1 lab/docker.sh" >&2; exit 2; }; done
 [ $# = 0 ] || labs=("$@")
-[ ${#labs[@]} -le 26 ] || { echo "at most 26 labs at a time: each has a letter" >&2; exit 2; }
+[ ${#labs[@]} -le 52 ] || { echo "at most 52 labs at a time: each has a letter" >&2; exit 2; }
 # Lab names are at most five characters. Four from our process id keep two runs apart.
 tag=$(printf '%04d' $(($$ % 10000)))
 out=$(mktemp -d "/tmp/all.$tag.XXXX")
@@ -22,9 +22,9 @@ run() { # LETTER SCRIPT
   [ $word = ok ] || { touch "$out/failed"; grep -A3 '^FAIL' "$out/$1" | sed 's/^/      /'; }
 }
 
-letters=({a..z})
+letters=({a..z} {A..Z})
 for i in "${!labs[@]}"; do run "${letters[$i]}" "${labs[$i]}" & done
 wait
-left=$(ip netns list | grep "^$tag[a-z]-")
+left=$(ip netns list | grep "^$tag[a-zA-Z]-")
 [ -z "$left" ] || { echo "FAIL  left behind: $left"; touch "$out/failed"; }
 [ ! -e "$out/failed" ]

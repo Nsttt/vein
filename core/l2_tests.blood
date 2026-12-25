@@ -112,7 +112,7 @@ test "neighbour solicitations for members are answered" {
     assert answer_to(mut s, c, NS_ASK) == NA_ANSWER
     assert answer_to(mut s, c, NS_PROBE) == NA_PROBE_ANSWER
     assert answer_to(mut s, c, NS_OWN_PROBE) == ""
-    assert out(mut s, c, hex(NS_OWN_PROBE), T0) == .Flood
+    assert out(mut s, c, hex(NS_OWN_PROBE), T0) is .Group(_)
 }
 
 test "a checked kernel cache entry is asked by unicast and answered too" {
@@ -129,7 +129,7 @@ test "questions about unknown addresses and malformed ones go out unanswered" {
     let c = network([1, 3], [])
     let s = switch_of(1, c)
     assert out(mut s, c, hex(ARP_ASK), T0) == .Flood
-    assert out(mut s, c, hex(NS_ASK), T0) == .Flood
+    assert out(mut s, c, hex(NS_ASK), T0) is .Group(_)
 
     let full = network([1, 2, 3], [])
     s.configure(full, T0)
@@ -154,8 +154,8 @@ test "questions about unknown addresses and malformed ones go out unanswered" {
     assert !(out(mut s, full, ns, T0) is .Answer)
     ns.set(14, 0x60)
     // Right checksums, but RFC 4861 section 7.1.1 refuses both.
-    assert out(mut s, full, hex(NS_PROBE_WITH_MAC), T0) == .Flood
-    assert out(mut s, full, hex(NS_EMPTY_OPTION), T0) == .Flood
+    assert out(mut s, full, hex(NS_PROBE_WITH_MAC), T0) is .Group(_)
+    assert out(mut s, full, hex(NS_EMPTY_OPTION), T0) is .Group(_)
     for n in 14..42u64 { assert !(out(mut s, full, arp.view_range(0, n), T0) is .Answer) }
     for n in 14..86u64 { assert !(out(mut s, full, ns.view_range(0, n), T0) is .Answer) }
     assert out(mut s, full, arp, T0) == .Answer
@@ -174,7 +174,7 @@ test "frames go to the owner of the destination" {
     assert out(mut s, c, eth(MACS[2], MACS[1]), T0) == .Unicast(1)
     assert out(mut s, c, eth(MACS[3], MACS[1]), T0) == .Unicast(2)
     assert out(mut s, c, eth(BROADCAST, MACS[1]), T0) == .Flood
-    assert out(mut s, c, eth("333300000001", MACS[1]), T0) == .Flood
+    assert out(mut s, c, eth("333300000001", MACS[1]), T0) == .Group(0x3333_0000_0001)
     assert out(mut s, c, eth(MACS[1], MACS[1]), T0) == .Drop(.NoRoute)
     assert out(mut s, c, eth(STATION, MACS[1]), T0) == .Drop(.NoRoute)
     assert out(mut s, c, eth(MACS[2], STATION), T0) == .Drop(.SpoofedSource)
@@ -203,37 +203,47 @@ test "nothing passes without membership" {
     assert s.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .None
 }
 
-test "frame sizes are limited to the MTU" {
+/// Which sizes pass on a network with this MTU, when `most` is the longest packet.
+priv fn check_sizes(mtu: u16, most: u64) needs { std.test.Asserts } {
     let c = network([1, 2], [])
+    c.mtu = mtu
     let s = switch_of(1, c)
     let f = eth(MACS[1], MACS[2])
     for (size, tag, expect) in [
         (13u64, false, Option.Some(DropReason.Runt)),
         (14, false, .None),
-        (1334, false, .None),
-        (1335, false, .Some(.Oversize)),
+        (14 + most, false, .None),
+        (15 + most, false, .Some(.Oversize)),
         (17, true, .Some(.Runt)),
         (18, true, .None),
-        (1338, true, .None),
-        (1339, true, .Some(.Oversize)),
+        (18 + most, true, .None),
+        (19 + most, true, .Some(.Oversize)),
     ] {
         f.resize(size, 0)
         if size > 13 { f.put_u16_be(12, if tag { 0x8100 } else { 0x88b5 }) }
         assert s.inbound(c, 1, f, T0) == expect
     }
     // Two tags still fit. No LAN sends three, and Linux would look through them.
-    f.resize(1342, 0)
+    f.resize(22 + most, 0)
     f.put_u32_be(12, 0x88a8_0000)
     f.put_u32_be(16, 0x8100_0000)
     f.put_u16_be(20, 0x88b5)
     assert s.inbound(c, 1, f, T0) == .None
-    f.resize(1343, 0)
+    f.resize(23 + most, 0)
     assert s.inbound(c, 1, f, T0) == .Some(.Oversize)
     f.put_u32_be(20, 0x8100_0000)
     assert s.inbound(c, 1, f, T0) == .Some(.Runt)
     let empty: [u8; 0] = []
     assert s.inbound(c, 1, empty, T0) == .Some(.Runt)
     assert out(mut s, c, empty, T0) == .Drop(.Runt)
+}
+
+test "every network carries the packets of a LAN, and longer ones if its MTU says so" {
+    check_sizes(1280, 1500)
+    check_sizes(1320, 1500)
+    check_sizes(1500, 1500)
+    check_sizes(1501, 1501)
+    check_sizes(1900, 1900)
 }
 
 test "members send only from their own MAC" {
@@ -442,6 +452,23 @@ test "broadcast is limited to 1000 a second after a burst of 2000" {
     // A clock that jumps back or far ahead does no harm.
     assert s.inbound(c, 1, theirs, 0) == .Some(.Storm)
     assert s.inbound(c, 1, theirs, std.u64.MAX) == .None
+}
+
+test "copies are limited to 10000 a second after a burst of 20000" {
+    let c = network([1, 2, 3], [])
+    let s = switch_of(1, c)
+    for _ in 0..20u64 { assert s.may_copy(1000, T0) }
+    assert !s.may_copy(1, T0) && s.may_copy(0, T0)
+    // A tenth of a millisecond for each. A frame goes to everybody or to nobody.
+    assert !s.may_copy(10, T0 + 999_999) && s.may_copy(10, T0 + vein.MILLI) && !s.may_copy(1, T0 + vein.MILLI)
+    s.configure(c, T0 + vein.MILLI)
+    assert !s.may_copy(1, T0 + vein.MILLI)
+    // The largest network there is, from rest.
+    let later = T0 + 60 * vein.SECOND
+    for _ in 0..19u64 { assert s.may_copy(1023, later) }
+    assert !s.may_copy(1023, later) && s.may_copy(563, later) && !s.may_copy(1, 0)
+    // Frames have the limit they had, and one that goes to one member costs no copies.
+    assert out(mut s, c, eth(BROADCAST, MACS[1]), later) == .Flood && out(mut s, c, eth(MACS[2], MACS[1]), later) == .Unicast(1)
 }
 
 test "random frames never trap" {

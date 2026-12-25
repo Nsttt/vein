@@ -85,6 +85,19 @@ priv fn place_within(e: Endpoint, keep: u64) -> Source {
     s
 }
 
+/// Forgets the addresses that the last limits were for, once nobody owes anything there. The next packet or handshake would do that too, but
+/// there may not be one for long.
+priv fn forget_places(mut n: Node, now: u64) {
+    if n.tolls.places_since + 2 * TOLL_BURST <= now && !(n.tolls.places.is_empty() && n.tolls.places_before.is_empty()) {
+        n.tolls.places.clear()
+        n.tolls.places_before.clear()
+    }
+    if n.second + 1 < now / SECOND {
+        if !n.sources.is_empty() { n.sources.clear() }
+        if !n.victims.is_empty() { n.victims.clear() }
+    }
+}
+
 /// How long an allowance of `rate` takes to earn `bytes`.
 priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * SECOND / rate } }
 
@@ -133,10 +146,17 @@ pub struct RelayInfo {
     pub refused: u64
     /// Nodes that are here now.
     pub clients: u64
+    /// Places for nodes that are taken, also by some that are only just coming or have gone, and how many there are.
+    pub places: u64
+    pub room: u64
+    /// Strangers that had to make room for others.
+    pub pushed_out: u64
+    /// Packets from addresses that the owner has blocked.
+    pub blocked: u64
 }
 
 pub fn Node.relay_info(n: Node, now: Now) -> RelayInfo {
     let clients: u64 = 0
     if n.is_heart { for p in n.peers { if p.live && !p.heart && usable(n, p.current, now.mono) { clients += 1 } } }
-    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients }
+    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients, places: n.peers.len() - n.free_peers.len(), room: n.room, pushed_out: n.pushed_out, blocked: n.blocked_packets }
 }

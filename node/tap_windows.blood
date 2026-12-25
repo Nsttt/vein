@@ -304,6 +304,7 @@ priv const IOCTL_PRIORITY: u32 = 0x22_002c
 /// One open adapter. `device` is 0 while it is not open.
 pub linear struct WindowsTap {
     priv name: str
+    priv guid: str
     priv bell: std.os.Fd
     priv bell_socket: u64
     priv wait: u64
@@ -362,7 +363,7 @@ pub fn WindowsTap.open(name: str, guid: str, mac: vein.Mac) -> WindowsTap needs 
         fail move e
     }
     let t = WindowsTap {
-        name: name.clone(), bell: move bell, bell_socket: socket, wait, device: 0, memory: 0, queue: FairQueue.new(), next_read: 0,
+        name: name.clone(), guid: guid.clone(), bell: move bell, bell_socket: socket, wait, device: 0, memory: 0, queue: FairQueue.new(), next_read: 0,
         next_write: 0, events: [], busy: Vec.filled(READS + WRITES, false), dead: false,
     }
     let made = try { attach_adapter(mut t, guid, mac)? }

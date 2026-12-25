@@ -47,7 +47,7 @@ priv fn open_with(key: [u8; 32], packet: [u8], mut out: std.bytes.Bytes) -> bool
 /// Opens a packet addressed to `n`, as `n` will when it arrives.
 priv fn open_as(n: vein.Node, packet: [u8], mut out: std.bytes.Bytes) -> bool {
     let .Some(index) = vein.session.receiver_index(packet) else { return false }
-    let at = (index & 0x3fff).to_u64()
+    let at = (index & n.slot_mask).to_u64()
     at < n.slots.len() && n.slots[at].index == index && n.slots[at].session.len() == 1
         && open_with(n.slots[at].session[0].keys.recv, packet, mut out)
 }
