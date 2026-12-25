@@ -941,8 +941,8 @@ mutant('RW03', 'node/udp', 'send rows to a system that nobody knows',
        'if numbers.len() < 2 { return false }',
        'if numbers.len() < 2 { return true }')
 mutant('RW04', 'node/conf', 'send rows although the file says no',
-       'return c.send_rows ?? sends',
-       'return c.send_rows.is_some() || sends')
+       'c.send_rows ?? sends',
+       'c.send_rows.is_some() || sends')
 
 # ---- who may ask what, and the queue behind the Windows driver ----
 

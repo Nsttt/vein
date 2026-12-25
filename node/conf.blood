@@ -142,9 +142,11 @@ pub fn may_report_links(c: Conf) -> bool { c.report_links && may_report(c) }
 
 /// Whether sockets may send rows of datagrams on this machine.
 pub fn may_send_rows(c: Conf) -> bool needs { std.sys.Fs } {
-    if std.os.target() is .Linux { return c.send_rows ?? sends_rows_well((try std.sys.Fs.read_text("/proc/sys/kernel/osrelease")).ok() ?? "") }
-    false
+    std.os.target() is .Linux && wants_rows(c, (try std.sys.Fs.read_text("/proc/sys/kernel/osrelease")).ok() ?? "")
 }
+
+/// The same on a Linux whose `uname -r` is `release`.
+priv fn wants_rows(c: Conf, release: str) -> bool { c.send_rows ?? sends_rows_well(release) }
 
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
