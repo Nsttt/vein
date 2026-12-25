@@ -10,7 +10,8 @@ thing. GitHub runs nearly all of this for every pull request, and `.github/workf
   nodes across every pair of routers, and throw random and damaged packets at them.
 - **The kernel's WireGuard.** `lab/cases/wireguard.sh` lets it talk to our sessions, in both directions.
 - **ML-KEM.** `lab/cases/mlkem.sh` compares ours with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
-- **Random input.** `tools/fuzz.sh` throws it at a node, with new seeds each time. It runs for half an hour before each release.
+- **Random input.** `tools/fuzz.sh` throws it at everything that reads bytes from others, with new seeds each time. It runs for an hour in all before each
+  release. [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.
 - **Broken on purpose.** `tools/mutate.py` changes the code in one small way at a time, and checks that a test notices.
   [MUTATIONS.md](MUTATIONS.md) has the result.
 
