@@ -17,7 +17,7 @@ jobs:
           version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' node/package.blood)
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, and node/package.blood says $version"; exit 1; }
           [ -s LICENSE ] || { echo "::error::there is no LICENSE, so nobody may use what this would release"; exit 1; }
-          [ -s docs/release-signers ] || { echo "::error::there is no docs/release-signers, so nobody could check the release"; exit 1; }
+          [ "$(sort -u docs/release-signers | grep -c '^releases@vein ')" -ge 2 ] || { echo "::error::docs/release-signers needs two keys, or nobody could check the release"; exit 1; }
 
   build:
     needs: ready
