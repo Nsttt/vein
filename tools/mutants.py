@@ -1841,7 +1841,7 @@ mutant('AN02', 'answers', 'take a ping for the answer to one',
 mutant('AN03', 'answers', 'take a new connection for an answer',
        'return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }', 'return p.has_flags == .Seen }')
 mutant('AN04', 'answers', 'let a later piece write over the first',
-       ' && p.offset.to_u32() >= s.notes[i].state }', ' }')
+       ' && p.offset.to_u32() >= s.notes[i].state }', ' && (p.offset.to_u32() >= s.notes[i].state || true) }')
 mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
        'if goes && !answers { note_first(', 'if goes { note_first(')
 mutant('AN06', 'answers', 'remember a closed connection for hours',
