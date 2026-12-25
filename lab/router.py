@@ -69,7 +69,8 @@ def rubbish(data, client):
     if kind == 1: return bytes(good)
     if kind == 2: return bytes(good[:random.randrange(len(good))])
     if kind == 3: return struct.pack(">BBHI", 0, 128, 0, 1) + socket.inet_aton(random.choice(["127.0.0.1", "0.0.0.0", "239.1.1.1", "192.168.1.1"]))
-    good[random.randrange(len(good))] ^= 1 << random.randrange(8)
+    # Not in the first byte of the address, where one bit makes 111.0.0.1 of 127.0.0.1. Nobody can tell that this is a lie.
+    good[random.choice([i for i in range(len(good)) if i != 56])] ^= 1 << random.randrange(8)
     return bytes(good)
 
 
