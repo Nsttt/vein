@@ -31,7 +31,7 @@ membership is a certificate for each member instead of today's signed list of al
 - `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
 - `checks/`: programs that try one thing alone, such as our sessions against the kernel's WireGuard. `tools/`: tests, fuzzing, releases.
 - `.repos/blood`: the source of Blood as it is being made, a submodule that is only there to read. Nothing here builds with it.
-  `docs/BLOOD.md` says how to get it and see what is new.
+  See *What is new in Blood*.
 - `web/`: the engine as WebAssembly in a demo page. `site/`: the public site, Astro and Starlight, which uses that same engine.
 
 ## What to read
@@ -41,6 +41,21 @@ membership is a certificate for each member instead of today's signed list of al
 - `docs/PARITY.md`: how the program has to behave beside ZeroTier's. `docs/API.md`: the local API. `docs/BLOOD.md`: new things in Blood.
 - `docs/SPEED.md`: how fast it is and where the time goes. Before and after a change to the packet path, run `tools/compare.sh`.
 - `PRODUCT.md` and `DESIGN.md`: the console, for whom it is and how it looks. The site has its own look, in `site/DESIGN.md`.
+
+## What is new in Blood
+
+`.repos/blood` follows Blood's branch `dev`, since it has no `main`. Look there for how something in `std` works, whether a fault is fixed
+already, and what the next release brings. It is empty in a new clone or worktree. To fill it, or to move it to the newest commit:
+
+```sh
+git submodule update --init --remote --filter=blob:none .repos/blood
+git -C .repos/blood log --oneline v0.0.23.. -- std pkg/tls   # new since our release: take the version from workspace.blood
+```
+
+- Move it along with each move to a new Blood, and commit the new pointer. Without `--remote` you get the commit that is noted here.
+- Never edit it, and never build with it. Leave it out of whatever packs the checkout, as `lab/docker.sh` does with `--exclude=.repos`.
+- What we could use or wait for goes into the lists of `docs/BLOOD.md`.
+- Git removes a worktree in which it is filled only with `--force`, which also drops what is not committed there: look first.
 
 ## Rules
 
