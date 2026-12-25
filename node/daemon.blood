@@ -317,6 +317,8 @@ priv fn attend(
     let next_six: u64 = 0
     // When to listen for clients again after the system ran out of descriptors, or 0.
     let deaf_until: u64 = 0
+    // How often in a row nothing was waiting.
+    let in_vain: u64 = 0
     while true {
         let now = read_clock()
         if now.mono >= next_tick {
@@ -374,8 +376,11 @@ priv fn attend(
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
         }
         events.clear()
-        // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without.
-        if std.sys.Poll.wait(mut poll, mut events, .Some(0))? == 0 {
+        // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without. One that
+        // has looked in vain many times in a row looks only now and then.
+        let looks = in_vain < 8 || in_vain % 16 == 0
+        if looks && std.sys.Poll.wait(mut poll, mut events, .Some(0))? > 0 { in_vain = 0 } else {
+            in_vain = in_vain.wrapping_add(1)
             let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
         }
         for e in events {
