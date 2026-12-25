@@ -56,6 +56,8 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 |---|---|
 | Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/hostile.sh`, `core/l2_tests.blood` |
 | Get around the rules: they are checked where a packet arrives, too | `lab/rules.sh`, `lab/hostile.sh` |
+| Open a connection in a network that closes by saying that it is an answer, or change the ports of a packet with a later piece of it | `core/answers_tests.blood`, `lab/rules.sh` |
+| Fill the memory for answers so that others lose their connections | `core/answers_tests.blood`: "whoever fills the memory pushes out only their own" |
 | Become the IPv6 router of the others | `lab/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
@@ -72,7 +74,8 @@ They **can** say that they pass on what a route leads through them, and not do i
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
-**A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
+**A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
+send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
 address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
 that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
 

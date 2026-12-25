@@ -55,6 +55,73 @@ tr -d '[]' <"$STATE/ping" | awk -v start="$START" -v end="$END" '/ time=/ { if (
 check "each change took effect in under a second" [ $? = 0 ]
 cat "$STATE/timing"
 
+# A network that closes: only what somebody may open passes, and what belongs to it.
+for m in alice bob; do
+  background "$m-tcp443" $m socat TCP6-LISTEN:443,ipv6only=0,fork,reuseaddr SYSTEM:'echo hello'
+  wait_for 3 listening $m 443
+  for port in 53 443; do background "$m-udp$port" $m socat -b 9000 "UDP6-RECVFROM:$port,ipv6only=0,fork,reuseaddr" EXEC:cat; done
+done
+V6A=$(v6_of alice)
+echoes() { # FROM ADDRESS PORT BYTES: sends one packet, and has all of it back
+  [ "$(head -c "$4" /dev/zero | tr '\0' x | in_ns "$1" timeout 4 socat -b 9000 -t 1.5 - "UDP:$2:$3" 2>/dev/null | wc -c)" = "$4" ]
+}
+large_ping() { in_ns "$1" ping -c2 -i0.2 -W1 -s 4000 "$2"; }
+finds() { # MACHINE ADDRESS: asks who has it, and hears
+  in_ns "$1" ip neigh flush dev vein0; in_ns "$1" ping -c1 -W1 "$2"; in_ns "$1" ip neigh show "$2" dev vein0 | grep -q lladdr
+}
+check "all of that works without rules: a large UDP packet" echoes bob 10.77.0.1 443 4000
+check "and a large ping" large_ping bob 10.77.0.1
+check "rules: alice may reach port 443 and ping, and nothing else passes" rules "accept tcp from 10.77.0.1 dport 443
+accept udp from 10.77.0.1 dport 443
+accept icmp from 10.77.0.1
+accept tcp from $V6A dport 443
+accept udp from $V6A dport 443
+accept icmp6 from $V6A
+drop" alice bob
+for to in 10.77.0.2 "[$V6]"; do
+  check "alice reaches port 443 of $to over TCP" says_hello alice "$to:443"
+  check "over UDP" echoes alice "$to" 443 100
+  check "with a packet in four pieces, and so is the answer" echoes alice "$to" 443 4000
+  refute "but not port 80" says_hello alice "$to:80"
+  refute "nor UDP port 53" echoes alice "$to" 53 100
+done
+for to in 10.77.0.1 "[$V6A]"; do
+  refute "bob cannot reach port 443 of $to over TCP" says_hello bob "$to:443"
+  refute "nor over UDP" echoes bob "$to" 443 100
+  refute "nor with a packet in pieces" echoes bob "$to" 443 4000
+done
+check "alice pings bob" pings alice 10.77.0.2
+check "with 4000 bytes too" large_ping alice 10.77.0.2
+check "and over IPv6" large_ping alice "$V6"
+refute "bob cannot ping alice" pings bob 10.77.0.1
+refute "nor over IPv6" pings bob "$V6A"
+# Addresses that no member has, so that no node answers for them and the question has to cross.
+in_ns bob ip addr add 10.77.0.200/24 dev vein0
+in_ns bob ip addr add "${V6%:*}:beef/48" dev vein0 nodad
+check "alice finds a machine by ARP" finds alice 10.77.0.200
+check "and by neighbour discovery" finds alice "${V6%:*}:beef"
+check "bob finds one of alice's too" bash -c "$(declare -f in_ns ns finds); LAB=$LAB; in_ns alice ip addr add 10.77.0.201/24 dev vein0; finds bob 10.77.0.201"
+in_ns bob ip addr del 10.77.0.200/24 dev vein0; in_ns bob ip addr del "${V6%:*}:beef/48" dev vein0; in_ns alice ip addr del 10.77.0.201/24 dev vein0
+
+# A connection that is up, on which only bob says something, and rules that change under it.
+background stream alice bash -c 'exec 3<>/dev/tcp/10.77.0.2/444; cat <&3'
+background "bob-tcp444" bob socat TCP-LISTEN:444,reuseaddr SYSTEM:'while echo tick; do sleep 0.1; done'
+refute "port 444 is closed" grep -q tick "$STATE/stream"
+check "rules: port 444 opens" rules "accept tcp dport 444
+drop" alice bob
+background stream2 alice bash -c 'exec 3<>/dev/tcp/10.77.0.2/444; cat <&3'
+check "bob goes on saying something" wait_for 5 grep -q tick "$STATE/stream2"
+grows() { local n; n=$(wc -c <"$STATE/stream2"); sleep 1.5; [ "$(wc -c <"$STATE/stream2")" -gt "$n" ]; }
+check "another rule leaves the connection alone" rules "accept udp dport 53
+accept tcp dport 444
+drop" alice bob
+check "so it goes on" grows
+check "the rule for it goes" rules "accept udp dport 53
+drop" alice bob
+sleep 0.5
+refute "and it stops, though it was open" grows
+check "no rules" rules "" alice bob
+
 # Bob stops hearing from the controller, so only alice knows the next rule. She must enforce it both ways.
 strand gw2
 check "rule: drop tcp dport 22, and only alice hears of it" rules "drop tcp dport 22" alice

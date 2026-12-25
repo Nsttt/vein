@@ -1,0 +1,60 @@
+/// What rules cost for each frame: the whole way through the switch, without the cipher.
+namespace vein.l2
+
+/// A packet of `len` bytes from member 1 to member 2, over UDP to port 443, or back.
+priv fn bench_frame(id: vein.NetId, keys: Vec<vein.Public>, back: bool, len: u64) -> std.bytes.Bytes {
+    let f = std.bytes.Bytes.with_capacity(len)
+    let (a, b): (u64, u64) = if back { (1, 0) } else { (0, 1) }
+    f.push_bytes(id.mac(keys[b].addr()).b)
+    f.push_bytes(id.mac(keys[a].addr()).b)
+    f.push_u16_be(IPV4)
+    f.push_u32_be(0x4500_0000 + (len - 14).to_u32())
+    f.push_u32_be(0)
+    f.push_u32_be(0x4011_0000)
+    f.push_u32_be(0x0a00_0001 + a.to_u32())
+    f.push_u32_be(0x0a00_0001 + b.to_u32())
+    f.push_u32_be(if back { 443 << 16 | 50_000 } else { 50_000 << 16 | 443 })
+    f.push_u32_be((len - 34).to_u32() << 16)
+    while f.len() < len { f.push_byte(0) }
+    f
+}
+
+/// Passes one request and one answer each step through the switches of both ends, in a network of 100 members with these rules, and counts
+/// those that arrive.
+priv fn bench_rules(text: str, mut b: std.perf.Bencher) -> u64 {
+    let id = vein.NetId { controller: vein.Addr { b: [7; 10] }, number: 1 }
+    let c = vein.NetConfig { id, revision: 1, issued_at: 0, mtu: 1320, v4_net: 0x0a00_0000, v4_prefix: 24, name: "", rules: parse_rules(text) ?? [], members: [] }
+    let keys = [vein.Public { x: [n + 1; 32], ed: [n + 101; 32] } for n in 0..100u8]
+    for i in 0..100u64 { c.members.push(vein.Member { key: keys[i], v4: 0x0a00_0001 + i.to_u32(), bridge: false, name: "" }) }
+    let one = Switch.new(id, keys[0].addr())
+    let two = Switch.new(id, keys[1].addr())
+    one.configure(c, 0)
+    two.configure(c, 0)
+    let ask = bench_frame(id, keys, false, 1334)
+    let say = bench_frame(id, keys, true, 1334)
+    let reply = std.bytes.Bytes.with_capacity(128)
+    let passed: u64 = 0
+    let now: u64 = vein.SECOND
+    while b.step() {
+        now += 1000
+        if one.outbound(c, ask, now, mut reply) is .Unicast(_) && two.inbound(c, 0, ask, now) is .None { passed += 1 }
+        if two.outbound(c, say, now, mut reply) is .Unicast(_) && one.inbound(c, 1, say, now) is .None { passed += 1 }
+    }
+    passed
+}
+
+pub fn bench_no_rules(mut b: std.perf.Bencher) -> u64 { bench_rules("", mut b) }
+
+pub fn bench_one_drop(mut b: std.perf.Bencher) -> u64 { bench_rules("drop tcp dport 23", mut b) }
+
+/// As one had to write it so far: a rule for each way.
+pub fn bench_both_ways(mut b: std.perf.Bencher) -> u64 { bench_rules("accept arp\naccept udp dport 443\naccept udp sport 443\ndrop", mut b) }
+
+pub fn bench_closed(mut b: std.perf.Bencher) -> u64 { bench_rules("accept udp dport 443\ndrop", mut b) }
+
+/// Twenty rules that fit nothing before the one that does.
+pub fn bench_closed_twenty(mut b: std.perf.Bencher) -> u64 {
+    let text: str = ""
+    for i in 0..20u64 { text.push("accept tcp dport ${1000 + i}\n") }
+    bench_rules("${text}accept udp dport 443\ndrop", mut b)
+}

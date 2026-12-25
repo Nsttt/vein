@@ -876,7 +876,8 @@ A refused route is left out and the others stay. What is left, and what the user
 - A network can turn broadcast off. Then frames to ff:ff:ff:ff:ff:ff are dropped by the sender and by every receiver,
   except ARP. Multicast still passes, because IPv6 needs it.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
-- Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
+- Rules run on both ends: before sending and before delivering. First match wins, and the default is accept. If the last rule is a bare
+  `drop`, more than the rules counts: see [A network that closes](#a-network-that-closes).
 
 ### Multicast
 
@@ -993,6 +994,42 @@ and `dport` need `tcp` or `udp`. A fragment other than the first never matches a
 
 IPv4 CIDRs are IPv4-mapped, with 96 added to the prefix. **All kinds and actions must be known,** without any bit: a rule with a condition left
 out would match more than it says. See section 4.
+
+### A network that closes
+
+A network **closes** when its last rule is a bare `drop`, without any condition. Then nothing passes that no rule allows. Rules look at one
+packet at a time, so that alone would drop the answers, too. So a packet that gets as far as this last rule still passes in three cases
+(`core/answers.blood`):
+
+1. **It finds a machine:** ARP, or a neighbour solicitation or advertisement with a hop limit of 255 and no header between. What a router
+   says is not among them.
+2. **It belongs to something that a rule let somebody open:** TCP, UDP, or a ping. Both ways: an answer has the addresses and ports the other way
+   round. A TCP packet with SYN and without ACK is never an answer, and a question of a ping is not either.
+3. **It is a later piece of a packet whose first piece passed.** Later pieces have no ports, so no rule with a port fits them. A piece that begins before the
+   end of the first one does not pass: it could write over the ports that the rules have seen. A piece that comes before the first one does not either, which costs that packet.
+
+**A rule that names something and drops it counts for answers, too.** `drop from A to B` before the end holds for all that A sends, whoever has
+asked. So a list of rules that was written before this lets nothing more through, unless it ends with a bare `drop`.
+
+- Each end remembers by itself, and by what it sees pass. An older Vein drops the answers as before. It is stricter, so nothing on the wire
+  says that a node can do this.
+- For each member there are two places: for what that member opened to this machine, and for what this machine opened to it. Each has room for 1024 of
+  these, and takes memory as it needs it, 64 KiB at most. When one is full, the one that would be forgotten first makes room. So **whoever fills the
+  memory pushes out only their own.** Our answers, and their pieces, count for whoever asked. All machines behind one bridge or router are one member here.
+- Addresses, ports, protocol and VLAN are kept whole and compared whole. With a hash, a member could look for two connections that have the
+  same.
+- An answer has to come from the member that the question went to. If the question went to all bridges, because nobody knew where the machine is, any
+  bridge may answer.
+- Silence ends it: after 3 minutes for UDP, 1 minute for pings and for pieces, and 4 minutes for TCP that nobody has answered or that one side has closed. Other TCP may be
+  silent for 2 hours and 4 minutes, since systems ask after 2 hours.
+- When the rules change, what they would not let anybody open now is forgotten, so a new rule also ends what is running. All else goes on. After a restart of Vein
+  nothing is known. A connection is known again when the side that opened it says something.
+- A question to a group or to everybody opens nothing, since the answer comes from another address. It takes a rule for each way, and so does every
+  protocol that is not TCP, UDP or a ping, and an error message such as "port unreachable".
+
+There is no timer. What is silent for too long does not count, and makes room when room is needed.
+
+What it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).
 
 ## 6. Sizes
 
@@ -1326,7 +1363,8 @@ not due does something.
     pub struct RuleError { pub line: u64, pub message: str }
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
     pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
-    pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool
+    pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool     // the rules alone, without what is remembered
+    pub fn closes(rules: Vec<vein.Rule>) -> bool                   // whether the last one is a bare drop
     pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
         Broadcast }

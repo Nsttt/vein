@@ -1,0 +1,256 @@
+/// How answers find their way back in a network that closes.
+///
+/// A network **closes** when its last rule is a bare `drop`. Only what comes to that rule is looked at here. A frame that any rule before it
+/// drops stays dropped, also when it is an answer. The last rule lets through:
+///
+/// - ARP and neighbour discovery, or nobody would find anybody,
+/// - what belongs to a connection that the other rules let somebody open: TCP, UDP and pings, both ways,
+/// - the later pieces of a packet whose first piece has passed. They have no ports, so no rule with a port fits them.
+///
+/// Each end remembers for itself, by what it sees pass. A member has a place of its own for what it opened to us, and one for what we opened
+/// to it. So whoever fills one harms only their own. The whole of each connection is kept and compared, not a hash of it: a member could
+/// look for two that have the same.
+namespace vein.l2
+
+/// Connections and packets in pieces that are remembered for each member and direction. 64 bytes each.
+pub const MAX_NOTES: u64 = 1024
+/// A new one goes into one of this many places, and the one there that would be forgotten first makes room.
+priv const WAYS: u64 = 8
+
+// How long after its last packet something is remembered. RFC 5382 has the first two, RFC 4787 asks for at least two minutes, and RFC 5508
+// for one.
+/// TCP that was answered. A connection may be silent for long, and both ends ask after two hours.
+priv const TCP_OPEN: u64 = 7440 * vein.SECOND
+/// TCP that was not answered yet, or that one side has closed.
+priv const TCP_ELSE: u64 = 240 * vein.SECOND
+priv const UDP_IDLE: u64 = 180 * vein.SECOND
+priv const PING_IDLE: u64 = 60 * vein.SECOND
+/// As long as systems wait for the pieces of a packet, or longer.
+priv const PIECES_IDLE: u64 = 60 * vein.SECOND
+
+priv const FIN: u8 = 1
+priv const SYN: u8 = 2
+priv const RST: u8 = 4
+priv const ACK: u8 = 16
+
+/// What something is remembered by. `a` opened it, or sends the pieces.
+@derive(Copy, Eq)
+priv struct Trace {
+    a_hi: u64
+    a_lo: u64
+    b_hi: u64
+    b_lo: u64
+    /// The ports, the number of a ping, or that of a packet in pieces.
+    ports: u32
+    /// The protocol or [[PIECES]], and above it the VLANs.
+    what: u32
+    v6: bool
+}
+
+/// In place of a protocol. 255 is reserved.
+priv const PIECES: u32 = 255
+
+@derive(Copy)
+priv struct Note {
+    trace: Trace
+    /// When it is forgotten. 0 for a place that is free.
+    until: u64
+    /// For TCP: 0 not answered yet, 1 answered, 2 closed. For a packet in pieces, where the first one ended, in units of 8 bytes.
+    state: u32
+}
+
+/// What is remembered of one member in one direction. It grows as it is needed, and `notes` is empty or has a power of two times
+/// [[WAYS]].
+priv struct Shelf { notes: Vec<Note> = [] }
+
+priv fn nothing() -> Note { Note { trace: Trace { a_hi: 0, a_lo: 0, b_hi: 0, b_lo: 0, ports: 0, what: 0, v6: false }, until: 0, state: 0 } }
+
+priv fn Trace.turned(t: Trace) -> Trace {
+    // The number of a ping is the same both ways.
+    let ports = if t.what & 255 == ICMP.to_u32() || t.what & 255 == ICMP6.to_u32() { t.ports } else { t.ports << 16 | t.ports >> 16 }
+    Trace { a_hi: t.b_hi, a_lo: t.b_lo, b_hi: t.a_hi, b_lo: t.a_lo, ports, what: t.what, v6: t.v6 }
+}
+
+/// Spreads traces over the places. It needs no secret: a member that finds many for one place pushes out its own.
+@overflow(wrap)
+priv fn Trace.spread(t: Trace) -> u64 {
+    let h = (t.a_hi ^ t.b_lo) * 0x9e37_79b9_7f4a_7c15
+    h = (h ^ h >> 32 ^ t.a_lo) * 0xbf58_476d_1ce4_e5b9
+    h = (h ^ h >> 32 ^ t.b_hi ^ (t.ports.to_u64() << 32 | t.what.to_u64())) * 0x94d0_49bb_1331_11eb
+    h ^ h >> 32
+}
+
+/// Where `t` is, unless it is forgotten.
+priv fn Shelf.find(s: Shelf, t: Trace, now: u64) -> Option<u64> {
+    if s.notes.is_empty() { return .None }
+    let at = t.spread() & (s.notes.len() / WAYS - 1)
+    for i in at * WAYS..at * WAYS + WAYS { if s.notes[i].until > now && s.notes[i].trace == t { return .Some(i) } }
+    .None
+}
+
+/// Writes `t` down, or finds it, and answers where it is.
+priv fn Shelf.keep(mut s: Shelf, t: Trace, now: u64) -> u64 {
+    if s.find(t, now) is .Some(i) { return i }
+    if s.notes.is_empty() { for _ in 0..WAYS { s.notes.push(nothing()) } }
+    let i = s.oldest(t)
+    if s.notes[i].until > now && s.notes.len() < MAX_NOTES { s.grow(); i = s.oldest(t) }
+    s.notes[i] = Note { trace: t, until: now + 1, state: 0 }
+    i
+}
+
+/// The place for `t` that would be free first.
+priv fn Shelf.oldest(s: Shelf, t: Trace) -> u64 {
+    let at = (t.spread() & (s.notes.len() / WAYS - 1)) * WAYS
+    let best = at
+    for i in at + 1..at + WAYS { if s.notes[i].until < s.notes[best].until { best = i } }
+    best
+}
+
+/// Doubles the room. What was together in eight places goes to two times eight, so all of it fits.
+priv fn Shelf.grow(mut s: Shelf) {
+    let half = s.notes.len()
+    s.notes.reserve(half)
+    for _ in 0..half { s.notes.push(nothing()) }
+    for i in 0..half {
+        if s.notes[i].trace.spread() & (2 * half / WAYS - 1) < half / WAYS { continue }
+        s.notes[i + half] = s.notes[i]
+        s.notes[i] = nothing()
+    }
+}
+
+/// What a frame is remembered by: `ports` and `kind` as in [[Trace]].
+priv fn trace_with(p: Packet, ports: u32, kind: u32) -> Trace {
+    Trace { a_hi: p.from_hi, a_lo: p.from_lo, b_hi: p.to_hi, b_lo: p.to_lo, ports, what: p.vlans << 8 | kind, v6: p.family == 6 }
+}
+
+/// The connection or ping that a frame is part of, if it can be remembered.
+priv fn trace_of(p: Packet) -> Option<Trace> {
+    if p.has_ports == .Seen { return .Some(trace_with(p, p.sport.to_u32() << 16 | p.dport.to_u32(), p.proto.to_u32())) }
+    if p.ping is .Some(ping) { return .Some(trace_with(p, ping.number.to_u32(), p.proto.to_u32())) }
+    .None
+}
+
+/// Whether `p` can be an answer to what the other side has opened: not a new connection, and to a ping only its answer.
+priv fn may_answer(p: Packet) -> bool {
+    if p.proto == TCP { return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }
+    if p.ping is .Some(ping) { return !ping.asks }
+    true
+}
+
+/// Whether `p` can open something, or go on with what its sender has opened.
+priv fn may_open(p: Packet) -> bool { if p.ping is .Some(ping) { ping.asks } else { p.proto != TCP || p.has_flags == .Seen } }
+
+/// Notes that `p` passed, if `t` is remembered, and answers whether it is. `back` says that `p` is an answer.
+priv fn Shelf.goes_on(mut s: Shelf, t: Trace, p: Packet, back: bool, now: u64) -> bool {
+    let .Some(i) = s.find(t, now) else { return false }
+    let last = UDP_IDLE
+    if p.proto == TCP {
+        if p.flags & (FIN | RST) != 0 { s.notes[i].state = 2 }
+        else if p.flags & (SYN | ACK) == SYN { s.notes[i].state = 0 }
+        else if back && s.notes[i].state == 0 { s.notes[i].state = 1 }
+        last = if s.notes[i].state == 1 { TCP_OPEN } else { TCP_ELSE }
+    } else if p.ping.is_some() { last = PING_IDLE }
+    s.notes[i].until = now + last
+    true
+}
+
+/// Whether a frame passes between us and member `who`, or a machine behind some bridge if that is the number after the last member. `p` is the frame, and
+/// `goes` says that we send it. One to a group opens nothing: whoever answers does it from another address.
+fn Switch.lets_through(mut s: Switch, rules: Vec<vein.Rule>, p: Packet, who: u64, goes: bool, group: bool, now: u64) -> bool {
+    let v = judge(rules, p)
+    if v == .Drop { return false }
+    if v == .End && is_finding(p) { return true }
+    if p.offset != 0 {
+        let t = trace_with(p, p.number, PIECES)
+        return v == .Accept || is_later(s.ours[who], t, p, now) || is_later(s.theirs[who], t, p, now)
+    }
+    // Whoever opened something pays for all that comes of it, also for the pieces of our answers.
+    let answers = false
+    let known = false
+    if !group && trace_of(p) is .Some(t) {
+        if may_answer(p) {
+            let back = t.turned()
+            if goes { answers = s.theirs[who].goes_on(back, p, true, now) } else {
+                answers = s.ours[who].goes_on(back, p, true, now) || (s.peers[who].bridge && s.ours[s.peers.len()].goes_on(back, p, true, now))
+            }
+            known = answers
+        }
+        if !known && may_open(p) {
+            // The end of a connection opens none.
+            if v == .Accept && (p.proto != TCP || p.flags & (FIN | RST) == 0) { let _ = if goes { s.ours[who].keep(t, now) } else { s.theirs[who].keep(t, now) } }
+            known = if goes { s.ours[who].goes_on(t, p, false, now) } else { s.theirs[who].goes_on(t, p, false, now) }
+        }
+    }
+    if v == .End && !known { return false }
+    if p.more {
+        let t = trace_with(p, p.number, PIECES)
+        if goes && !answers { note_first(mut s.ours[who], t, p, now) } else { note_first(mut s.theirs[who], t, p, now) }
+    }
+    true
+}
+
+/// Remembers a packet by its first piece, which has passed.
+priv fn note_first(mut s: Shelf, t: Trace, p: Packet, now: u64) {
+    let i = s.keep(t, now)
+    s.notes[i].until = now + PIECES_IDLE
+    s.notes[i].state = p.ends.to_u32()
+}
+
+/// Whether `p` is a later piece of a packet in `s`. One that would write over the first piece is not: it could change the ports.
+priv fn is_later(s: Shelf, t: Trace, p: Packet, now: u64) -> bool { s.find(t, now) is .Some(i) && p.offset.to_u32() >= s.notes[i].state }
+
+/// ARP, and the question and answer of neighbour discovery. Not what a router says: that would give the others addresses and routes.
+priv fn is_finding(p: Packet) -> bool { p.ethertype == ARP || p.finds }
+
+/// Takes the memory over into a new config. `moved` says where each old member is now. What the rules of now would not let anybody open
+/// is forgotten, so a new rule counts for what is running, too.
+fn Switch.settle_answers(mut s: Switch, c: vein.NetConfig, moved: Vec<Option<u32>>, now: u64) {
+    let ours = std.mem.take(mut s.ours)
+    let theirs = std.mem.take(mut s.theirs)
+    s.closes = closes(c.rules)
+    if !s.closes || s.index.is_none() { return }
+    for _ in 0..=c.members.len() {
+        s.ours.push(Shelf {})
+        s.theirs.push(Shelf {})
+    }
+    for i in 0..ours.len() {
+        // The last one is for whoever is behind some bridge.
+        let who = if i == moved.len() { c.members.len() } else if moved[i] is .Some(m) { m.to_u64() } else { continue }
+        refit(mut s.ours[who], ours[i], c.rules, now)
+        refit(mut s.theirs[who], theirs[i], c.rules, now)
+    }
+}
+
+/// Puts what is in `old` and still allowed into the empty shelf `s`.
+priv fn refit(mut s: Shelf, old: Shelf, rules: Vec<vein.Rule>, now: u64) {
+    for n in old.notes {
+        // The later pieces of a packet are nothing without the first, so they need no rule.
+        if n.until <= now || (n.trace.what & 255 != PIECES && judge(rules, packet_of(n.trace)) != .Accept) { continue }
+        let i = s.keep(n.trace, now)
+        s.notes[i] = n
+    }
+}
+
+/// The packet that opened `t`, as far as rules look at it.
+priv fn packet_of(t: Trace) -> Packet {
+    let p = nothing_seen()
+    let proto = (t.what & 255).to_u8()
+    p.ethertype = if t.v6 { IPV6 } else { IPV4 }
+    p.family = if t.v6 { 6 } else { 4 }
+    p.from_hi = t.a_hi
+    p.from_lo = t.a_lo
+    p.to_hi = t.b_hi
+    p.to_lo = t.b_lo
+    p.has_proto = .Seen
+    p.proto = proto
+    if proto == TCP || proto == UDP {
+        p.has_ports = .Seen
+        p.sport = (t.ports >> 16).to_u16()
+        p.dport = (t.ports & 0xffff).to_u16()
+    }
+    if proto == TCP {
+        p.has_flags = .Seen
+        p.flags = SYN
+    }
+    p
+}

@@ -173,6 +173,17 @@ names something that Vein cannot place, nothing changes and it says what to do f
 drop tcp dport 23
 ```
 
+The first rule that fits decides, and what fits none passes. End the list with a bare `drop`, and it is the other way round: only what a rule allows
+passes. Answers find their way back by themselves, over TCP and UDP and for pings, and so do large packets in pieces. Machines still find each other:
+
+```
+accept tcp from 10.77.0.5 to 10.77.0.80 dport 443
+accept icmp from 10.77.0.5
+drop
+```
+
+Update Vein on every machine first: an older one lets no answers back.
+
 **Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
 stay away from, and those to use only in emergencies. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
 machine that shares a router with its heart, because the heart cannot tell anyone how such a machine looks from outside:

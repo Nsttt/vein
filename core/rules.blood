@@ -331,6 +331,24 @@ priv struct Packet {
     dport: u16
     has_flags: Sight
     flags: u8
+    // Only for networks that close: see answers.blood.
+    /// Of a packet in pieces: its number, where this piece starts and the first one ends in units of 8 bytes, and whether there are more.
+    number: u32
+    offset: u16
+    ends: u16
+    more: bool
+    ping: Option<Ping>
+    /// Neighbour discovery asks or answers here.
+    finds: bool
+    /// The numbers of up to two VLANs, 12 bits each.
+    vlans: u32
+}
+
+/// An echo request or its answer.
+@derive(Copy)
+priv struct Ping {
+    asks: bool
+    number: u16
 }
 
 /// The frame type behind up to two VLAN tags, and where its payload starts. `.None` for a runt, and for more tags,
@@ -345,8 +363,8 @@ priv fn ether(frame: [u8]) -> Option<(u16, u64)> {
     .None
 }
 
-priv fn examine(frame: [u8]) -> Packet {
-    let p = Packet {
+priv fn nothing_seen() -> Packet {
+    Packet {
         ethertype: 0,
         family: 0,
         from_hi: 0,
@@ -360,9 +378,23 @@ priv fn examine(frame: [u8]) -> Packet {
         dport: 0,
         has_flags: .Absent,
         flags: 0,
+        number: 0,
+        offset: 0,
+        ends: 0,
+        more: false,
+        ping: .None,
+        finds: false,
+        vlans: 0,
     }
+}
+
+priv fn examine(frame: [u8]) -> Packet {
+    let p = nothing_seen()
     let .Some((ethertype, at)) = ether(frame) else { return p }
     p.ethertype = ethertype
+    // Each tag is 4 bytes, with the VLAN in the last 12 bits.
+    if at >= 18 { p.vlans = (std.bytes.load_u16_be(frame, 14) & 0xfff).to_u32() }
+    if at == 22 { p.vlans = p.vlans << 12 | (std.bytes.load_u16_be(frame, 18) & 0xfff).to_u32() }
     if ethertype == IPV4 {
         examine_v4(mut p, frame, at)
     } else if ethertype == IPV6 {
@@ -383,7 +415,9 @@ priv fn examine_v4(mut p: Packet, frame: [u8], at: u64) {
     p.to_lo = 0xffff_0000_0000 | std.bytes.load_u32_be(frame, at + 16).to_u64()
     p.has_proto = .Seen
     p.proto = frame[at + 9]
-    let offset = std.bytes.load_u16_be(frame, at + 6) & 0x1fff
+    let pieces = std.bytes.load_u16_be(frame, at + 6)
+    let offset = pieces & 0x1fff
+    if pieces & 0x3fff != 0 { note_piece(mut p, std.bytes.load_u16_be(frame, at + 4).to_u32(), offset, pieces & 0x2000 != 0, total - header) }
     examine_transport(mut p, frame, at + header, at + total, offset)
 }
 
@@ -405,7 +439,36 @@ priv fn examine_v6(mut p: Packet, frame: [u8], start: u64) {
     }
     p.has_proto = .Seen
     p.proto = next
+    if at != start + 40 { find_piece(mut p, frame, start, end) }
     examine_transport(mut p, frame, at, end, offset)
+    // Whoever looks for a neighbour does so without any header between, and with a hop limit that no router leaves as it is.
+    p.finds = next == ICMP6 && at == start + 40 && frame[start + 7] == 255 && end - at >= 24 && (frame[at] == 135 || frame[at] == 136) && frame[at + 1] == 0
+}
+
+/// Notes that a packet comes in pieces. This one starts at `offset` and has `size` bytes.
+priv fn note_piece(mut p: Packet, number: u32, offset: u16, more: bool, size: u64) {
+    p.number = number
+    p.offset = offset
+    p.more = more
+    p.ends = (size / 8).to_u16()
+}
+
+/// Looks for the fragment header of an IPv6 packet whose headers [[v6_transport]] has walked, so they are whole.
+priv fn find_piece(mut p: Packet, frame: [u8], start: u64, end: u64) {
+    let next = frame[start + 6]
+    let at = start + 40
+    while is_extension(next) && end - at >= 8 {
+        if next == 44 {
+            let pieces = std.bytes.load_u16_be(frame, at + 2)
+            // One piece that is all of the packet is none.
+            if pieces & 0xfff9 != 0 { note_piece(mut p, std.bytes.load_u32_be(frame, at + 4), pieces >> 3, pieces & 1 != 0, end - at - 8) }
+            return
+        }
+        let size = if next == 51 { (frame[at + 1].to_u64() + 2) * 4 } else { (frame[at + 1].to_u64() + 1) * 8 }
+        next = frame[at]
+        at += size
+        if at > end { return }
+    }
 }
 
 /// Walks the extension headers of the IPv6 packet from `start` to `end`: the transport protocol, where it begins, and
@@ -440,7 +503,10 @@ priv fn is_extension(next: u8) -> bool {
 
 /// `offset` is the fragment offset in units of 8 bytes.
 priv fn examine_transport(mut p: Packet, frame: [u8], at: u64, end: u64, offset: u16) {
-    if p.proto != TCP && p.proto != UDP { return }
+    if p.proto != TCP && p.proto != UDP {
+        if offset == 0 && end - at >= 8 && frame[at + 1] == 0 { p.ping = ping_of(p.proto, p.family, frame[at], std.bytes.load_u16_be(frame, at + 4)) }
+        return
+    }
     if offset != 0 {
         // The fragment at offset 1 covers the TCP flags and can replace the ones a rule saw (RFC 3128).
         if offset == 1 && p.proto == TCP { p.has_flags = .Hidden }
@@ -461,6 +527,12 @@ priv fn examine_transport(mut p: Packet, frame: [u8], at: u64, end: u64, offset:
     } else {
         p.has_flags = .Hidden
     }
+}
+
+/// An echo request or answer, of the protocol that goes with the version of IP.
+priv fn ping_of(proto: u8, family: u8, kind: u8, number: u16) -> Option<Ping> {
+    let (asks, answers): (u8, u8) = if proto == ICMP && family == 4 { (8, 0) } else if proto == ICMP6 && family == 6 { (128, 129) } else { return .None }
+    if kind == asks || kind == answers { .Some(Ping { asks: kind == asks, number }) } else { .None }
 }
 
 priv fn same_prefix(a: u64, b: u64, bits: u64) -> bool { bits == 0 || (a ^ b) >> (64 - bits) == 0 }
@@ -515,19 +587,32 @@ priv fn fit(r: vein.Rule, p: Packet) -> Fit {
     answer
 }
 
-/// Whether the rules let `frame` through. The first match decides, and no match accepts.
+/// What a list of rules says about a packet.
+@derive(Copy, Eq)
+priv enum Verdict {
+    Accept
+    Drop
+    /// It has come to the last rule of a network that closes.
+    End
+}
+
+/// Whether the last rule is a bare `drop`.
+pub fn closes(rules: Vec<vein.Rule>) -> bool { !rules.is_empty() && rules[rules.len() - 1] == blank(false) }
+
+/// The first match decides, and no match accepts.
 ///
 /// A packet that hides a field the deciding rule names is dropped: tiny and overlapping fragments
 /// exist only to get past filters (RFC 1858, RFC 7112).
-pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool {
-    if rules.len() == 0 { return true }
-    let p = examine(frame)
-    for r in rules {
-        match fit(r, p) {
-            .Yes => return r.accept,
-            .Unknown => return false,
+priv fn judge(rules: Vec<vein.Rule>, p: Packet) -> Verdict {
+    for i in 0..rules.len() {
+        match fit(rules[i], p) {
+            .Yes => return if rules[i].accept { .Accept } else if i + 1 == rules.len() && rules[i] == blank(false) { .End } else { .Drop },
+            .Unknown => return .Drop,
             .No => {},
         }
     }
-    true
+    .Accept
 }
+
+/// Whether the rules alone let `frame` through. In a network that closes, [[Switch]] also lets answers through: see answers.blood.
+pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool { rules.is_empty() || judge(rules, examine(frame)) == .Accept }
