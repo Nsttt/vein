@@ -103,7 +103,8 @@ test "two equal paths do not take turns, nor does one that comes and goes" {
         l.w.events.clear()
         for k in 0..20u64 {
             l.w.hosts[l.members[0].to_u64()].v4_works = k % 2 == 1
-            let _ = talk_for(mut l, 0, 1, 7)
+            // Now and then it is there for long enough to answer twice.
+            let _ = talk_for(mut l, 0, 1, 7 + k / 10 * 13)
         }
         // Each side has moved once, and stays.
         assert moves(l) == 2 && uses_six(l, 0, 1) && uses_six(l, 1, 0)

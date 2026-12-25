@@ -205,7 +205,7 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
   1 s, and then asks the path in use alone first.
 - The path that was left becomes the second one, and is asked every 15 s. There is no way back only because it answers again: both work, so nothing is
   gained. A node moves to its second path only if that was a quarter faster four times in a row, which takes 45 s, or once while it looks
-  for paths because an address has changed.
+  for paths because an address has changed. The second does not hold for one that has died before.
   So two equal paths do not take turns, nor does one that comes and goes.
 - A pair that has sent no frame for 60 s asks nothing of this. An idle machine sends what it always did.
 

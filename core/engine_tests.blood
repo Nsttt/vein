@@ -602,10 +602,15 @@ test "traffic moves to a path only if it is a fifth faster, and to the second on
     l.w.hosts[LAB_A.to_u64()].node.peers[b].punch_until = 0
     let third = Endpoint.v4(192, 0, 2, 10, 9)
     for rtt in [80u64, 64, 63, 63, 63, 64, 63, 63, 63] {
-        ack_after(mut l.w, other, rtt * MILLI)
+        l.w.skip(15 * SECOND)
+        l.w.hosts[LAB_A.to_u64()].node.peers[b].direct_ack = l.w.clock().mono
+        // Several answers at one moment count once.
+        for _k in 0..5u64 { ack_after(mut l.w, other, rtt * MILLI) }
         assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
         assert l.w.hosts[LAB_A.to_u64()].node.peers[b].spare.at == .Some(other)
     }
+    l.w.skip(15 * SECOND)
+    l.w.hosts[LAB_A.to_u64()].node.peers[b].direct_ack = l.w.clock().mono
     ack_after(mut l.w, other, 63 * MILLI)
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
     // The one before stays as the second.

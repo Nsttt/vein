@@ -38,6 +38,10 @@ struct Spare {
     missed: u64 = 0
     /// Answers in a row that were clearly faster than those of the path in use.
     wins: u64 = 0
+    /// When the last of those counted. Many answers at one moment are one.
+    won: u64 = 0
+    /// We used it, and it died. So it has to win every time.
+    died: bool = false
 }
 
 /// Whether the second path can be used without asking.
@@ -123,6 +127,7 @@ priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         let due = (s.probed == 0 || s.probed + gap <= t) && !(doubt != 0 && s.ack >= doubt)
         if due {
             n.peers[at].spare.probed = t
+            if s.missed > 0 { n.peers[at].spare.wins = 0 }
             n.peers[at].spare.missed += 1
             probe(mut n, i, e, now, mut out)
         }
@@ -143,7 +148,7 @@ priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
     let quicker = rtt + rtt / 4 < n.peers[at].rtt
     let known = n.peers[at].spare.at == .Some(to)
     // While we look around, because something has changed, one answer is enough.
-    if quicker && (!known || t < n.peers[at].punch_until) { return true }
+    if quicker && (!known || (t < n.peers[at].punch_until && !n.peers[at].spare.died)) { return true }
     if !known {
         if !is_elsewhere(n.peers[at].direct, to) || is_fresh(n.peers[at].spare, t) { return is_doubted(n.peers[at], t) }
         n.peers[at].spare = Spare { at: .Some(to), probed: t }
@@ -152,7 +157,10 @@ priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
     n.peers[at].spare.rtt = rtt
     n.peers[at].spare.missed = 0
     // Two equal paths must not take turns, nor may one that comes and goes be used each time it is back.
-    n.peers[at].spare.wins = if quicker { n.peers[at].spare.wins + 1 } else { 0 }
+    if !quicker { n.peers[at].spare.wins = 0 } else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {
+        n.peers[at].spare.wins += 1
+        n.peers[at].spare.won = t
+    }
     is_doubted(n.peers[at], t) || n.peers[at].spare.wins >= SPARE_WINS
 }
 
@@ -168,7 +176,7 @@ priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, m
     if n.peers[at].direct is .Some(old) && old != to {
         let works = alive && n.peers[at].doubt == 0
         n.peers[at].spare = Spare {
-            at: .Some(old), ack: if works { n.peers[at].direct_ack } else { 0 }, rtt: n.peers[at].rtt, probed: t, missed: if works { 0 } else { SPARE_TRIES },
+            at: .Some(old), ack: if works { n.peers[at].direct_ack } else { 0 }, rtt: n.peers[at].rtt, probed: t, missed: if works { 0 } else { SPARE_TRIES }, died: !works,
         }
     } else if n.peers[at].spare.at == .Some(to) { n.peers[at].spare = Spare {} }
     if !alive || n.peers[at].direct != .Some(to) {

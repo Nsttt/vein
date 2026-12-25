@@ -653,8 +653,17 @@ mutant('D09', 'paths', 'wait until the path is given up before a heart is used',
        'is_doubted(p, t) && heart != NONE',
        'false && heart != NONE')
 mutant('D10', 'paths', 'forget the path that was left',
-       'missed: if works { 0 } else { SPARE_TRIES },',
+       'missed: if works { 0 } else { SPARE_TRIES }, died: !works,',
        'missed: 0, wins: SPARE_WINS,')
+mutant('D14', 'paths', 'count the wins of the second path, but not in a row',
+       '            if s.missed > 0 { n.peers[at].spare.wins = 0 }\n',
+       '')
+mutant('D16', 'paths', 'count each of many answers at one moment as a win',
+       ' else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {',
+       ' else {')
+mutant('D15', 'paths', 'go back at once to a path that has died',
+       ' && !n.peers[at].spare.died)) { return true }',
+       ')) { return true }')
 mutant('D11', 'engine', 'keep a second path that leads into a network of ours',
        '        if n.peers[i].spare.at is .Some(e) && is_overlay(n, e) { n.peers[i].spare = Spare {} }\n',
        '')

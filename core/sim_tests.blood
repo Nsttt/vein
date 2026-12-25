@@ -437,6 +437,8 @@ test "no tunnel runs through itself, whenever its range comes into use or goes o
         }
         l.w.loss = 0
         for m in l.members.clone() { l.w.use_ranges(m, []) }
+        // A path that has died has to answer for a while before it is used again, if there is another.
+        chatter(mut l, 0, 1, 350, 9)
         chatter(mut l, 0, 1, 60, 2)
         if !on_lan(l, 0, 1) || !on_lan(l, 1, 0) { std.test.fail_msg("seed $seed: not on the LAN in the end") }
         if got(l, 0, 2) != 60 || got(l, 1, 2) != 60 { std.test.fail_msg("seed $seed: ${got(l, 0, 2)} and ${got(l, 1, 2)} of 60 frames") }

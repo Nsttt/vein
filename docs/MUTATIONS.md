@@ -55,7 +55,7 @@ The table above is from before that.
 
 K12 to K16 are for how soon a node uses TCP. Only these, and K04 and K06 beside them, were run then. All are caught.
 
-D01 to D13 are for paths that die, without D07. That one kept the second path of an idle pair alive, and no test could notice: the path in use
+D01 to D16 are for paths that die, without D07. That one kept the second path of an idle pair alive, and no test could notice: the path in use
 expires 15 s after the last look at it, which stops the other as well. D05, D06 and D10 survived at first and have tests of
 their own now. E27 to E29 were run again, since their text had moved. All are caught.
 
