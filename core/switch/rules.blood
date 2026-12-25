@@ -592,12 +592,12 @@ priv fn fit(r: vein.Rule, p: Packet) -> Fit {
 priv enum Verdict {
     Accept
     Drop
-    /// It has come to the last rule of a network that closes.
+    /// It has come to the bare `drop` of a network that closes.
     End
 }
 
-/// Whether the last rule is a bare `drop`.
-pub fn closes(rules: Vec<vein.Rule>) -> bool { !rules.is_empty() && rules[rules.len() - 1] == blank(false) }
+/// Whether there is a bare `drop`. It fits everything, so it is the end of the list, whatever comes after it.
+pub fn closes(rules: Vec<vein.Rule>) -> bool { rules.any({ r => r == blank(false) }) }
 
 /// The first match decides, and no match accepts.
 ///
@@ -608,7 +608,6 @@ priv fn judge(rules: Vec<vein.Rule>, p: Packet) -> Verdict {
         // [[fit]] would say so too, but most rules end here, and this is a third of the time.
         if p.has_proto == .Seen && r.proto is .Some(want) && want != p.proto { continue }
         match fit(r, p) {
-            // It fits everything, so nothing after it counts.
             .Yes => return if r.accept { .Accept } else if r == blank(false) { .End } else { .Drop },
             .Unknown => return .Drop,
             .No => {},
