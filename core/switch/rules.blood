@@ -605,6 +605,8 @@ pub fn closes(rules: Vec<vein.Rule>) -> bool { !rules.is_empty() && rules[rules.
 /// exist only to get past filters (RFC 1858, RFC 7112).
 priv fn judge(rules: Vec<vein.Rule>, p: Packet) -> Verdict {
     for r in rules {
+        // [[fit]] would say so too, but most rules end here, and this is a third of the time.
+        if p.has_proto == .Seen && r.proto is .Some(want) && want != p.proto { continue }
         match fit(r, p) {
             // It fits everything, so nothing after it counts.
             .Yes => return if r.accept { .Accept } else if r == blank(false) { .End } else { .Drop },
