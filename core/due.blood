@@ -35,10 +35,8 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
 /// For [[tick_alone]].
 priv fn alone_due(n: Node, t: u64) -> u64 {
     if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) { return if n.alone_since != 0 || !n.calls.is_empty() { t } else { std.u64.MAX } }
-    if n.alone_since == 0 { return t }
-    let due = if n.calls.is_empty() { n.next_round } else { n.next_call }
-    for i in 0..n.peers.len() { due = std.num.min(due, asks_again_at(n, i.to_u32(), t)) }
-    due
+    // Asking a member for the aorta again needs no line: whoever has an aorta and no heart that answers always has a handshake to a heart under way.
+    if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }
 }
 
 /// For [[forget_places]].
