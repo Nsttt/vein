@@ -14,7 +14,9 @@
 ///       "machineName": "anna-laptop",         what the controllers of its networks hear, in place of the name that the system has.
 ///                                             "" sends them neither a name nor the system and the version of Vein
 ///       "reports": true,                      tell the controller of a network whether this machine forwards, if a route of that network
-///                                             leads through it
+///                                             leads through it. false also has the effect of the next one
+///       "reportLinks": true,                  tell the controller of a network that asks whom of its members this machine talks to, and
+///                                             how it reaches them
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "interfacePrefixEmergency": ["wwan"],     use interfaces with these names only when no other works
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
@@ -45,6 +47,7 @@ priv struct ConfFile {
     own_hearts_only: bool = false
     machine_name: Option<str> = .None
     reports: bool = true
+    report_links: bool = true
     interface_prefix_blacklist: Vec<str> = []
     interface_prefix_emergency: Vec<str> = []
     api_listen: Option<str> = .None
@@ -67,6 +70,8 @@ pub struct Conf {
     pub machine_name: Option<str> = .None
     /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
     pub reports: bool = true
+    /// The same for how it reaches others. See [[may_report_links]].
+    pub report_links: bool = true
     pub ignored: Vec<str>
     /// The starts of the names of interfaces to use only when nothing else works.
     pub emergency: Vec<str> = []
@@ -126,9 +131,13 @@ pub fn own_claim(c: Conf, host: str) -> vein.Claim {
 /// Whether this machine may tell controllers how it does. A file with a mistake may have said no.
 pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
 
+/// Whether it may tell them whom it talks to. That says more than whether it forwards, so it can be refused alone. But whoever wants
+/// nothing told has said no to this too, perhaps before there was such a thing.
+pub fn may_report_links(c: Conf) -> bool { c.report_links && may_report(c) }
+
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
-    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, ..default_conf() }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, report_links: f.report_links, ..default_conf() }
     if f.port is .Some(p) {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())

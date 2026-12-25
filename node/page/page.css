@@ -245,6 +245,12 @@ tr.edit td > * + * { margin-top: 1.25rem; }
   .nets th:nth-child(4) { width: 7.5rem; }
 }
 
+/* How the members reach each other. The reason gets what room there is. */
+.pairs { table-layout: fixed; }
+.pairs th:nth-child(1) { width: 27%; }
+.pairs th:nth-child(3) { width: 10rem; }
+.pairs th:nth-child(4) { width: 7rem; }
+
 /* The members: one line for each. A name or an address turns into a field in the same place. */
 .members { container-type: inline-size; }
 .tools { gap: 0.5rem 1rem; }

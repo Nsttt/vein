@@ -156,6 +156,8 @@ DELETE answers `{"result": true}`.
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise. One that bridges has at least 1500, and packets of that size pass on every network |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
+| `askLinks` | bool | yes | members are asked whom they talk to and how they reach them. `false` unless you say otherwise, since it shows who talks to whom. Every member sees it, and each machine can refuse |
+| `links` | object | | what they say: see [How members reach each other](#how-members-reach-each-other). Only in the answer about one network, and only while `askLinks` is `true` |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks, and while very many come at once it can take a while until each does |
 | `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart of an older version. 0 in a private network |
@@ -167,7 +169,7 @@ DELETE answers `{"result": true}`.
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `links`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -177,6 +179,34 @@ strangers, and that member keeps the last settings it got until it leaves.
 
 The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
 `creationTime` together, or in `description`.
+
+### How members reach each other
+
+With `askLinks`, each member says once a minute whom it has talked to in the last minute, and how. GET `/controller/network/ID` has that in `links`. The list of all networks does not.
+
+| field of `links` | |
+|---|---|
+| `direct`, `relayed`, `unconnected`, `mixed` | how many pairs of members talk directly, through a heart, have no connection although both are online, and do not agree on it |
+| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an older Vein or an owner who refuses, or have just come |
+| `unnamed` | how many others the members left out, since each names 64 at most |
+| `pairs` | a list of at most 1000 pairs, those with a trouble first |
+
+A pair:
+
+```json
+{
+  "members": ["1c5g7q2w8e4r9t3y", "9kq8yn4b7tz2m5c1"], "names": ["nas", "laptop"], "path": "MIXED",
+  "says": [
+    { "path": "DIRECT", "reason": "", "latency": 23.4, "asked": 64, "lost": 2 },
+    { "path": "RELAYED", "reason": "UDP is blocked where laptop is.", "latency": null, "asked": 0, "lost": 0 }
+  ]
+}
+```
+
+`says` has what each of the two says, in the order of `members`, and `null` for one that has said nothing about the other: **do not show that as
+if both agreed**. `path` is `DIRECT`, `RELAYED` or `NONE`, and for the pair also `MIXED`. `latency` is the round trip in ms, or `null` if it is not known. `lost` of the
+last `asked` small questions along the direct path had no answer. With `asked` 0, loss is not known, and that is always so through a heart. One
+or two lost ones can be chance: [SPEC.md](SPEC.md#how-members-reach-each-other) says how good the number is. `reason` is for people and may change.
 
 ### Another subnet
 
@@ -258,7 +288,7 @@ private network it can then ask again, and in one that is open it comes straight
 with one heart it says that this is not known. The words are for people and may change: do not look for one of them in a program. The
 token of users gets `reason` in `slow`, without any address of the member.
 
-A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other.
+A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other, unless the network [asks them](#how-members-reach-each-other).
 
 ### An invite
 
@@ -271,7 +301,7 @@ is, since later versions may look different.
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 ## With the full token: waking machines

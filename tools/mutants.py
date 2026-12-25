@@ -1198,6 +1198,77 @@ mutant('Y09', 'node/conf', 'report though vein.conf has a mistake',
 mutant('Y10', 'node/forwarding', 'report though the owner does not want it',
        '        if may { for p in list',
        '        if true { for p in list')
+# ---- how members reach each other ----
+
+mutant('LR01', 'links', 'report although the network does not ask',
+       ' || !n.networks[k].config[0].ask_links {',
+       ' {')
+mutant('LR02', 'links', 'report although the owner refuses',
+       'if !n.tells_links || n.networks[k].config.is_empty()',
+       'if n.networks[k].config.is_empty()')
+mutant('LR03', 'links', 'name those we talked to long ago',
+       ' || talked + BUSY_FOR <= now.mono { continue }',
+       ' { continue }')
+mutant('LR04', 'links', 'send all reports at the same moment',
+       '{ n.networks[k].links_due = t + turn }',
+       '{ n.networks[k].links_due = t }')
+mutant('LR05', 'links', 'report to a controller that does not read it',
+       '!n.peers[c.to_u64()].reports || ',
+       '')
+mutant('LR06', 'links', 'hear one that is not a member, or a network that does not ask',
+       '    if !h.ask_links || !h.is_member(who) { return }\n',
+       '')
+mutant('LR07', 'links', 'take a report as often as one comes',
+       '    if had is .Some(t) && h.told[t].at + LINKS_REST > now { return }\n',
+       '')
+mutant('LR08', 'links', 'keep each report beside the one before',
+       'if had is .Some(t) { h.told[t] = move told } else { h.told.push(move told) }',
+       'h.told.push(move told)')
+mutant('LR09', 'links', 'keep what is said about somebody who is no member',
+       'if h.find(l.peer) is .Some(p) && h.applicants[p].authorized { good.push(l) }',
+       'good.push(l)')
+mutant('LR10', 'links', 'count somebody twice who is named twice',
+       ' || good.any({ g => g.peer == l.peer })',
+       '')
+mutant('LR11', 'links', 'believe an old report for ever',
+       '        if t.at + REPORT_TTL <= now { continue }\n',
+       '')
+mutant('LR12', 'controller', 'keep what somebody said who is put out',
+       '    h.drop_told()\n',
+       '')
+mutant('LR13', 'links', 'keep what was said when the network does not ask any more',
+       '    if !on { h.told.clear() }\n',
+       '')
+mutant('LR14', 'links', 'read more links than one report may have',
+       ' || v.len() > 2 + MAX_LINKS * LINK_LEN',
+       '')
+mutant('LR15', 'links', 'believe that more was lost than was sent',
+       '        if l.asked > 64 || l.lost > l.asked { l.asked = 0; l.lost = 0 }\n',
+       '')
+mutant('LR16', 'engine', 'count the quick questions after a lost one too',
+       '            if !late && n.probes.len() > 0 { n.peers[at].tally',
+       '            if n.probes.len() > 0 { n.peers[at].tally')
+mutant('LR17', 'links', 'never count a question as lost',
+       '    if t.open != 0 { t.settle(true) }\n',
+       '')
+mutant('LR18', 'links', 'name those that do not answer first',
+       'let rank: u8 = if !l.is_up() { 2 }',
+       'let rank: u8 = if !l.is_up() { 0 }')
+mutant('LR19', 'netconf', 'turn the network off for whoever does not know that it asks',
+       'priv const CHARTER_ASK_LINKS: u16 = 11',
+       'priv const CHARTER_ASK_LINKS: u16 = 0x800b')
+mutant('LR20', 'node/conf', 'tell whom we talk to though nothing may be reported',
+       '{ c.report_links && may_report(c) }',
+       '{ c.report_links && c.problem.is_empty() }')
+mutant('LR21', 'node/reach', 'call it an answer of both when they differ',
+       'if x == y { x } else { Reach.Mixed }',
+       'x')
+mutant('LR22', 'node/reach', 'complain that a machine which is off does not answer',
+       '        if reach == .Lost && !(known[a].online && known[b].online) { continue }\n',
+       '')
+mutant('LR23', 'engine', 'name whoever we talk to on another network',
+       'n.networks[k].ears[member.to_u64()].talked = now.mono\n    send_plain(',
+       'for w in 0..n.networks.len() { if n.networks[w].seats.get_cloned(i) is .Some(m) { n.networks[w].ears[m.to_u64()].talked = now.mono } }\n    send_plain(')
 mutant('J17', 'joins', 'count a stranger each time it asks',
        'n.peers[at].turned_away.contains(number) || ',
        '')

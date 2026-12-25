@@ -267,6 +267,7 @@ priv fn serve(o: Options) needs { Native }
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
+    n.set_tells_links(may_report_links(o.conf))
     n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
     let cards = Cards.new()
     defer Cards.close(move cards)

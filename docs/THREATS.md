@@ -64,9 +64,10 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/wake_tests.blood`, `lab/wake.sh` |
 | Keep multicast from others, or have others get more of it: each speaks only for itself | `core/groups_tests.blood` |
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/parts_tests.blood` |
+| Say how two others reach each other, make its controller hold more than one report with 64 names, or keep it busy with reports | `core/links_tests.blood` |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
-They **can** say that they pass on what a route leads through them, and not do it. The page then shows what they say.
+They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
@@ -101,10 +102,16 @@ which then talks to you like any other. Join only networks whose controller you 
 | Take your LAN, your router or your name server at all | the same. [SPEC.md](SPEC.md#what-a-controller-can-do-to-a-members-routing) has the list |
 | Run commands on your machine through names, domains or addresses | `core/netconf_tests.blood`, `core/untrusted_tests.blood` |
 | Keep a member busy with endless changes | `core/attack_tests.blood` |
+| Learn from a member whom it talks to, without all members seeing that the network asks for it, or against `"reportLinks": false` or `"reports": false` in its `vein.conf` | `core/links_tests.blood`, `node/conf_tests.blood`, `lab/symmetric.sh` |
+| Learn from that what two members do on another network of theirs | `core/links_tests.blood` |
 
 A controller **can** learn whether the system of a member forwards packets, for IPv4 and IPv6: it only has to set a route through that
 member. The member tells it without asking, unless `"reports": false` is in its `vein.conf`. A member that no route leads through says
 nothing: `core/reports_tests.blood`.
+
+A controller **can** ask its members whom they talk to, and how they reach them: that is off unless its operator turns it on. Then it learns every minute which
+members have exchanged frames, but not what was in them, nor how much it was. Only a member that talks to more than 64 others shows which of them it has more traffic with. Whoever can sign in to its page sees that too. `vein networks` says on each member that the network asks, and
+whether this machine answers. It does, unless `vein.conf` says no. A member that refuses can still be named by the ones it talks to.
 
 Whoever **steals its key** can do all of that to every member, and the only way out is a new network.
 

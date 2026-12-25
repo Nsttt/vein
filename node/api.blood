@@ -288,6 +288,8 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             v.members = c.members.len()
             for m in c.members { if m.key == n.identity.public { v.bridge = m.bridge } }
             v.broadcast_enabled = c.broadcast
+            v.ask_links = c.ask_links
+            v.tells_links = c.ask_links && n.is_telling_links()
             v.dns = dns_view(w.id, c.dns)
             // What the interface has, not all that the network would like to set.
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
@@ -429,7 +431,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
-        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast,
+        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
@@ -505,7 +507,9 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
             d.unsaved.retain({ u => u != id })
             return done()
         }
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+        let v = hosted_view(n.hosted[h], invite_way(n, now), now)
+        if v.ask_links { v.links = .Some(links_view(n.hosted[h].links(now.mono), member_views(n.hosted[h], d, n, now))) }
+        return std.json.encode(v)
     }
     if parts[3] == "subnet" && parts.len() == 4 {
         // Changes nothing. The console passes no path on that has a dot in it, so the range is in the body.
@@ -668,6 +672,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         h.set_dns(move dns, me, wall) catch { e => fail host_refusal(e) }
     }
     if b.enable_broadcast is .Some(on) { h.set_broadcast(on, me, wall) catch { e => fail host_refusal(e) } }
+    if b.ask_links is .Some(on) { h.set_ask_links(on, me, wall) catch { e => fail host_refusal(e) } }
 }
 
 /// Applies POST /controller/network/ID/member/ADDRESS.

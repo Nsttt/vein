@@ -71,7 +71,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be |
 | 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
-| 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
+| 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
 | 0x22 | GROUPS | tag u32be, boot u64be, number u32be, kind u8 (0 these, 1 everything, 2 heard), mac[6] each (at most 64, rising, only with kind 0). See [Multicast](#multicast) |
@@ -509,6 +509,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 1 | name | UTF-8, 1 to 63 bytes |
 | charter | 2 | routes | 1 to 128 routes |
 | charter | 3 | DNS | domain_len u8, domain, 1 to 4 times ip[16] |
+| charter | 11 | ask links | empty: members are asked [how they reach each other](#how-members-reach-each-other) |
 | charter | 0x8004 | MTU | u16be. Always there |
 | charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
 | charter | 0x8006 | no broadcast | empty |
@@ -657,13 +658,14 @@ nothing said sends all three empty.
 
 ### Reports of members
 
-A member tells the controller something about itself without being asked, in NET_REPORT. It sends one only to a controller whose last
+A member tells the controller something about itself in NET_REPORT. It sends one only to a controller whose last
 HELLO has REPORTS. The fields have numbers of their own, since no other message has them. A field that is missing says nothing, and
 changes nothing that was said before.
 
 | kind | name | value |
 |---|---|---|
 | 1 | FORWARDING | ipv4 u8, ipv6 u8: whether the system of the sender passes on packets that come for its address in this network. 1 yes, 2 no, all else not known |
+| 2 | LINKS | total u16be, then 0 to 64 links. See [below](#how-members-reach-each-other) |
 
 **Forwarding.** Whether a route works depends on the member at its `via`, and only that one knows whether its system forwards. So a member
 says it if a route of the config leads through it, for IPv4 and IPv6 each. All others say nothing, and so does one that cannot read the
@@ -679,6 +681,73 @@ setting, or whose owner set `"reports": false`. It is one bit about a job that t
 - Not known are also a member of an older version, and a machine behind a bridge, whose address no member has.
 
 It is only for people. A member can lie about it, and then the operator reads something wrong, and nothing else follows from it.
+
+### How members reach each other
+
+A network may ask its members whom they talk to and how that works (`core/links.blood`). **It shows who talks to whom.** So it is off unless
+the operator turns it on, the setting is in the charter where every member can see it, and each machine can refuse.
+
+- **The setting** is field 11 of the charter, without the bit for what must be known: an older node that skips it says nothing, and that is
+  safe.
+- **To refuse**, `vein.conf` has `"reportLinks": false`. `"reports": false` refuses this too, and FORWARDING with it. There are two settings, since
+  whether a gateway forwards is one bit about a job, and this is about people. One who wants to keep the second back should not have to hide
+  the first. The other way round, whoever wanted nothing reported before this existed has refused it already.
+
+    link = addr[10] | how u8 | round_trip u16be | asked u8 | lost u8
+
+`how` is 0 for a direct path. From 1 to 127 the way leads through a heart, and from 128 on there is no connection. The number says why, and
+one that a reader does not know still says which of the three it is:
+
+| how | why |
+|---|---|
+| 1 | not known |
+| 2 | still looking for a direct path |
+| 3 | one of the two is a heart |
+| 4, 5 | UDP is blocked where the sender is, where the other one is |
+| 6 | the other one has named no address |
+| 7 | the sender may use none of those it named |
+| 8 | packets come straight from the other one, and no answer to ours |
+| 9 | it named only addresses of its own LAN |
+| 10 | one has only IPv4 outside its LAN and the other only IPv6 |
+| 11, 12, 13 | both routers change ports, that of the sender, that of the other one |
+| 14 | neither does, and nothing came back all the same |
+| 128, 129, 130 | the other one does not answer, no heart answers the sender, one Vein is too old for the other |
+
+`round_trip` is in tenths of a millisecond, 0 if it is not known, and 65535 for that and more. `asked` is 64 at most, and `lost` no more than
+`asked`: otherwise both count as 0, which is not known. `total` is how many the sender talks to. It is more than there are links when they
+did not all fit. A value of another length counts as missing.
+
+**Who is in it.** Those with whom frames of this very network went either way in the last minute. What two members do on another network of
+theirs is not said here. When there are more than 64, those that need a heart are named first, then those with a direct path, then those without a
+connection, and among each the ones with the most traffic. In the report they stand by address, or it would show whom a member sends the most.
+
+**What it costs.** One report a minute from each member to the controller, also an empty one: that says "I talk to nobody", which is something else
+than saying nothing. It has 80 bytes of UDP payload for one link, 208 for ten and 1024 for 64, so it always fits into one packet, also through a heart. It
+opens no session. After the setting is turned on, each member waits for a turn of its own, by its address, within 60 ms for each member of
+the network. So a network of five has reported within a second, and in one of 1024 about 17 reports come each second, 17 KB at most. Between two members
+nothing is sent for this, whether they talk or not.
+
+**Round trip and loss** come from what is on its way anyway:
+
+- On a direct path a node sends a PROBE every 5 s while it talks. The answer gives the round trip. A question without an answer counts as lost.
+  The last 64 count, which is a bit more than five minutes of talk, and they start again when the pair moves to another path.
+- The quick PROBEs that follow a lost one do not count: they are only sent when something is wrong, so three bad seconds would look like
+  a bad path.
+- **How good is it?** It is rough. One lost question of 64 is 1.6%. A path that loses 1 in 100 shows none at all half of the time. From 5% on it can
+  be trusted. It counts there and back together, so a path that loses 5% each way shows about 10%. The questions are small, so
+  what only loses long packets, or only loses when the line is full, shows less than programs feel. `lost` says nothing about the time before those five minutes.
+- Through a heart, the round trip is that of the last handshake, which goes there about every two minutes. Only the side that opened the session
+  knows it. Loss is not known there: too few questions go that way.
+
+**The controller** keeps the last report of each member in memory, with at most 64 links. That is 1024 reports at most, and about 1 MB. It takes one only from a
+member, only while the network asks, and at most every 10 s. In it only other members count, each once. A report changes no revision, and nothing is saved or
+answered. One counts for 180 s. It goes when the member is put out or the network does not ask any more.
+
+A pair can be named by both ends, and they may disagree: each side decides for itself which path it uses, and they report at different times. So the API and the page show
+what each of the two says. If only one has spoken, the other side is *not known*. That is so for an older version, for a machine whose owner
+refuses, and for one that has left the other out.
+
+It is for people, like FORWARDING. A member can lie about its own side, and nothing follows from it.
 
 ### Strangers in an open network
 
@@ -964,9 +1033,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 24,310 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 6 (MTU) + 9 (subnet) + 4 (no
+The largest charter with the fields of today is 24,314 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4 (ask links) + 6 (MTU) + 9 (subnet) + 4 (no
 broadcast) + 4 + 256 * 76 (rules). The largest certificate is 247: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge). So the largest
-signed config is 279,454 bytes: 162 (head) + 4 + 24,310 + 2 + 1024 * (2 + 247). When one member changes, each member that has
+signed config is 279,458 bytes: 162 (head) + 4 + 24,314 + 2 + 1024 * (2 + 247). When one member changes, each member that has
 the revision before fetches the head and at most 255 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
@@ -1089,7 +1158,7 @@ module, with tests beside it in `*_tests.blood`.
     pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str }
     pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
         pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member>,
-        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub barred: Vec<Barred> }
+        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub ask_links: bool, pub barred: Vec<Barred> }
     @derive(Copy, Eq) pub struct Barred { pub addr: Addr, pub v4: u32 }        // a member whose certificate we cannot read
     @derive(Copy, Eq) pub struct Head { pub id: NetId, pub revision: u64, pub issued_at: u64, pub members: u32,
         pub charter: [u8; 32], pub list: [u8; 32] }
@@ -1141,6 +1210,20 @@ module, with tests beside it in `*_tests.blood`.
     pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
     pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
     pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
+
+### core/links.blood, `namespace vein`
+
+    pub const MAX_LINKS: u64 = 64
+    @derive(Copy, Eq) pub struct Link { pub peer: Addr, pub why: Obstacle, pub tenths: u16, pub asked: u8, pub lost: u8 }
+    pub fn Link.is_up(l: Link) -> bool
+    @derive(Copy) pub struct Pair { pub a: Addr, pub b: Addr, pub from_a: Option<Link>, pub from_b: Option<Link> }
+    pub struct Links { pub pairs: Vec<Pair>, pub telling: Vec<Addr>, pub unnamed: u64 }
+    pub fn Node.set_tells_links(mut n: Node, tells: bool)                   // off until somebody says so
+    pub fn Node.is_telling_links(n: Node) -> bool
+    pub fn Hosted.set_ask_links(mut h, on: bool, by: Identity, wall: u64) fails { HostError }   // signs a new revision
+    pub fn Hosted.links(h: Hosted, now: u64) -> Links                       // what members said lately, by pairs
+    pub fn put_links_report(mut out, net: NetId, total: u64, links: [Link]) // only after a HELLO with FIELD_REPORTS
+    pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)>               // of a NetReport
 
 ### core/paths.blood and core/lanes.blood, `namespace vein`
 

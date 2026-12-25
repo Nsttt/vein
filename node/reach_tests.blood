@@ -1,0 +1,91 @@
+/// What the API and `vein net links` make of what members report.
+namespace veind
+
+/// Member `n` of a made-up network, called `name`.
+priv fn listed(n: u8, name: str, online: bool) -> MemberView {
+    let a = address(n).text()
+    MemberView { id: a.clone(), address: a, nwid: "", identity: "", name: name.clone(), authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, online }
+}
+
+priv fn address(n: u8) -> vein.Addr { vein.Addr { b: [n, 0, 0, 0, 0, 0, 0, 0, 0, 0] } }
+priv fn to(n: u8, why: vein.Obstacle, tenths: u16, asked: u8, lost: u8) -> Option<vein.Link> { .Some(vein.Link { peer: address(n), why, tenths, asked, lost }) }
+priv fn between(a: u8, b: u8, from_a: Option<vein.Link>, from_b: Option<vein.Link>) -> vein.Pair { vein.Pair { a: address(a), b: address(b), from_a, from_b } }
+
+test "pairs with a trouble come first, and where the two ends differ it shows what each says" {
+    let members: Vec<MemberView> = [listed(1, "nas", true), listed(2, "laptop", true), listed(3, "", true), listed(4, "attic", false), listed(5, "old", true)]
+    let all = vein.Links {
+        telling: [address(1), address(2), address(3)], unnamed: 7, pairs: [
+            between(1, 2, to(2, .Nothing, 234, 64, 2), to(1, .Nothing, 240, 60, 0)), between(1, 3, to(3, .Nothing, 9, 5, 0), to(1, .Filtered, 0, 0, 0)),
+            // Nobody has an answer from the attic, which is off, and from the old one, which is on.
+            between(1, 4, to(4, .Away, 0, 0, 0), .None), between(1, 5, to(5, .Away, 0, 0, 0), .None),
+            between(2, 3, .None, to(2, .HereChanges, 871, 0, 0)), between(2, 9, to(9, .Nothing, 1, 1, 0), .None),
+        ],
+    }
+    let v = links_view(all, members)
+    assert (v.direct, v.relayed, v.unconnected, v.mixed) == (1, 1, 1, 1) && v.telling == 3 && v.silent == 1 && v.unnamed == 7
+    assert [p.path.clone() for p in v.pairs] == ["NONE", "MIXED", "RELAYED", "DIRECT"]
+    assert v.pairs[0].names == ["nas", "old"] && v.pairs[0].says[1] is .None && v.pairs[0].says[0] is .Some(s) && s.reason == "old does not answer nas." && s.latency is .None
+    // One without a name goes by its address.
+    let third = address(3).text()
+    assert v.pairs[1].names == ["nas", third.clone()] && v.pairs[1].says[0] is .Some(x) && x.path == "DIRECT" && x.latency == .Some(0.9) && x.reason.is_empty()
+    assert v.pairs[1].says[1] is .Some(y) && y.path == "RELAYED" && y.latency is .None && y.reason.contains("a firewall")
+    assert v.pairs[2].says[0] is .None && v.pairs[2].says[1] is .Some(z) && z.reason == "The router of $third changes ports, so the other side cannot know where to send."
+    assert v.pairs[3].says[0] is .Some(w) && w.asked == 64 && w.lost == 2 && w.latency == .Some(23.4)
+    let text = links_text(HostedView { links: .Some(v.clone()), ..one_hosted() })
+    assert text.contains("through a heart") && text.contains("23.4 ms") && text.contains("2 of 64") && text.contains("it has not said")
+    assert text.ends_with("Members have left out 7 others: each names at most 64.\n1 of the members that are online has not said anything: an older Vein, or the owner does not want it, or it is too early.\n")
+    assert links_text(one_hosted()).contains("vein net links n1 on")
+}
+
+priv fn one_hosted() -> HostedView {
+    HostedView {
+        id: "n1", nwid: "n1", name: "lab", private: true, subnet: "10.77.0.0/24", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true,
+        authorized_members: 0, waiting_members: 0, total_members: 0,
+    }
+}
+
+test "either end says the same fact in the same words, and every reason has some" {
+    let pairs: [(vein.Obstacle, vein.Obstacle); 5] = [(.NoUdpHere, .NoUdpThere), (.HereChanges, .ThereChanges), (.BothChange, .BothChange), (.OtherFamily, .OtherFamily), (.Filtered, .Filtered)]
+    for (one, other) in pairs { assert link_reason(one, "nas", "laptop") == link_reason(other, "laptop", "nas") && link_reason(other, "nas", "laptop") == link_reason(one, "laptop", "nas") }
+    for why in [vein.Obstacle.Looking, .Idle, .Heart, .NoUdpHere, .NoAddresses, .AllLeftOut, .OneWay, .OnlyNear, .Unknown, .Stranger, .Away, .NoHeart, .Versions] { assert link_reason(why, "a", "b").ends_with(".") }
+    assert link_reason(.Nothing, "a", "b") == ""
+}
+
+test "an answer has a thousand pairs at most, and counts the rest" {
+    let members: Vec<MemberView> = [listed(n, "m$n", true) for n in 1..=60u8]
+    let pairs: Vec<vein.Pair> = []
+    for a in 1..=60u8 { for b in a + 1..=60u8 { pairs.push(between(a, b, to(b, if a == 59 { .Unknown } else { .Nothing }, 100, 9, 0), .None)) } }
+    let v = links_view(vein.Links { pairs: move pairs, telling: [], unnamed: 0 }, members)
+    assert v.pairs.len() == 1000 && v.direct == 1769 && v.relayed == 1 && v.pairs[0].path == "RELAYED" && v.silent == 60
+}
+
+test "a network asks only when its operator says so, and its members see that" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let before = view<HostedView>(mut b, "GET /controller/network/$net", "")?
+        assert !before.ask_links && before.links is .None && !say(mut b, "GET /controller/network/$net", "").body.contains("\"links\"")
+        assert say(mut b, "GET /network/$net", "").body.contains("\"askLinks\":false")
+        let on = view<HostedView>(mut b, "POST /controller/network/$net", "{\"askLinks\":true}")?
+        assert on.ask_links && on.revision > before.revision && on.links is .Some(v) && v.telling == 0 && v.silent == 1
+        b.n.tick(NOW, mut b.out)
+        let here = view<NetworkView>(mut b, "GET /network/$net", "")?
+        assert here.ask_links && !here.tells_links && asks_text([here.clone()]).contains("Network lab asks") && asks_text([here.clone()]).contains("does not tell it")
+        // The owner of this machine has nothing against it. It is a member of its own network, and talks to nobody.
+        b.n.set_tells_links(true)
+        for k in 1..4u64 { b.n.tick(vein.Now { mono: NOW.mono + k * vein.SECOND, wall: NOW.wall + k * vein.SECOND }, mut b.out) }
+        assert view<HostedView>(mut b, "GET /controller/network/$net", "")?.links is .Some(w) && w.telling == 1 && w.silent == 0 && w.pairs.is_empty()
+        assert asks_text([view<NetworkView>(mut b, "GET /network/$net", "")?]).contains("reportLinks")
+        // The list of all networks stays short. It is asked for every two seconds.
+        assert !say(mut b, "GET /controller/network", "").body.contains("\"links\"")
+        // It is in the config, so a restart brings it back.
+        let kept = read_hosted(files_in(std.path.join(t.path(), "hosted"), ".json")?[0], b.n.identity.public)?
+        assert kept.ask_links
+        assert status(mut b, "POST /controller/network/$net", "{\"askLinks\":1}") == 400
+        assert !view<HostedView>(mut b, "POST /controller/network/$net", "{\"askLinks\":false}")?.ask_links
+    }
+}

@@ -179,6 +179,7 @@ pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)> {
 
 /// Whether this machine tells the controllers that ask how it reaches others. Until somebody says so it does not.
 pub fn Node.set_tells_links(mut n: Node, tells: bool) { n.tells_links = tells }
+pub fn Node.is_telling_links(n: Node) -> bool { n.tells_links }
 
 /// How we reach peer `i`.
 priv fn link_to(n: Node, i: u32, peer: Addr, now: Now) -> Link {
@@ -195,9 +196,10 @@ priv fn link_to(n: Node, i: u32, peer: Addr, now: Now) -> Link {
     l
 }
 
-/// Those that we have exchanged frames with on network `k` in the last minute. First come those that need a heart, then those with a direct
-/// path, and last those that do not answer, who may just be off. Among each the ones with the most traffic come first.
-priv fn links_of(n: Node, k: u64, now: Now) -> Vec<Link> {
+/// How many we have exchanged frames with on network `k` in the last minute, and the [[MAX_LINKS]] of them to name. Those that need a heart
+/// go before those with a direct path, and last are those that do not answer, who may just be off. Among each the ones with the most
+/// traffic go first. They are in the order of their addresses, or the controller would see whom we send the most.
+priv fn links_of(n: Node, k: u64, now: Now) -> (u64, Vec<Link>) {
     let rows: Vec<(u8, u64, u64)> = []
     let links: Vec<Link> = []
     for m in 0..n.networks[k].ears.len() {
@@ -211,7 +213,10 @@ priv fn links_of(n: Node, k: u64, now: Now) -> Vec<Link> {
         links.push(l)
     }
     rows.sort()
-    [links[r.2] for r in rows]
+    rows.truncate(MAX_LINKS)
+    let named: Vec<u64> = [r.2 for r in rows]
+    named.sort()
+    (links.len(), [links[i] for i in named])
 }
 
 /// How long the member at `a` waits first. All of them hear of the setting, and of a controller that is back, at about the same time, and
@@ -228,17 +233,15 @@ priv fn tick_links(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
     if id.controller == n.addr {
         let .Some(h) = hosted_at(n, id) else { return }
-        let links = links_of(n, k, now)
-        let total = links.len()
-        links.truncate(MAX_LINKS)
+        let (total, links) = links_of(n, k, now)
         n.hosted[h].hear_links(n.identity.public, total, move links, t)
     } else {
         let c = n.by_addr.get_cloned(id.controller) ?? NONE
         if c == NONE || !n.peers[c.to_u64()].reports || !usable(n, n.peers[c.to_u64()].current, t) { n.networks[k].links_due = t + SECOND + turn; return }
-        let links = links_of(n, k, now)
+        let (total, links) = links_of(n, k, now)
         let way = route_to(n, c, t)
         n.message.clear()
-        put_links_report(mut n.message, id, links.len(), links)
+        put_links_report(mut n.message, id, total, links)
         // On the way that is there. This alone is no reason to open a new session.
         if way is .Some(_) { send_message(mut n, c, way, now, mut out) }
     }

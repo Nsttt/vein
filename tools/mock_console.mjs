@@ -75,7 +75,7 @@ const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized &
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -91,14 +91,31 @@ function addMember(state, n, more = {}) {
 /** Each address that routes lead through, and what the member there says. */
 const gateways = n => [...new Set(n.routes.map(r => r.via).filter(Boolean))].map(via => ({ via, forwards: n.members.find(m => m.authorized && m.ip && ipText(m.ip) === via)?.forwards ?? null }));
 
+/** What members say of each other. Every fifth pair needs a heart, and some machines say nothing. */
+function linksView(n) {
+  if (n.links) return n.links;
+  const all = n.members.filter(m => m.authorized), on = all.filter(m => m.on), tells = m => all.indexOf(m) % 6 !== 4, pairs = [], name = m => m.name || m.address;
+  const say = (path, reason, latency, asked, lost) => ({ path, reason, latency, asked, lost });
+  on.forEach((a, i) => on.slice(i + 1, i + 1 + (on.length > 20 ? 4 : on.length)).forEach((b, j) => {
+    if (!tells(a) && !tells(b)) return;
+    const k = i * 7 + j, far = k % 5 === 1, two = `The routers of ${name(a)} and ${name(b)} both change ports, so neither side knows where to send.`;
+    const x = k === 2 ? say("DIRECT", "", 4.2, 31, 0) : far ? say("RELAYED", two, k % 2 ? 48.5 : null, 0, 0) : say("DIRECT", "", 3 + k % 40, 64, k % 9 === 3 ? 6 : 0);
+    const y = k === 2 ? say("RELAYED", "Neither router changes ports, but something between the two stops UDP, such as a firewall.", null, 0, 0) : far ? say("RELAYED", two, k % 2 ? null : 51, 0, 0) : say("DIRECT", "", 4 + k % 40, 60, k % 9 === 3 ? 4 : 0);
+    pairs.push({ members: [a.address, b.address], names: [name(a), name(b)], path: k === 2 && tells(a) && tells(b) ? "MIXED" : (tells(a) ? x : y).path, says: [tells(a) ? x : null, tells(b) ? y : null] });
+  }));
+  const rank = ["NONE", "MIXED", "RELAYED", "DIRECT"], count = path => pairs.filter(p => p.path === path).length;
+  pairs.sort((p, q) => rank.indexOf(p.path) - rank.indexOf(q.path));
+  return { direct: count("DIRECT"), relayed: count("RELAYED"), unconnected: count("NONE"), mixed: count("MIXED"), telling: on.filter(tells).length, silent: on.filter(m => !tells(m)).length, unnamed: 0, pairs: pairs.slice(0, 1000) };
+}
+
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -161,12 +178,13 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("private" in b) next.private = b.private;
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
+  if ("askLinks" in b) next.askLinks = b.askLinks;
   if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("rules" in b) {
@@ -306,7 +324,7 @@ function node(state, method, path, body) {
   if (parts.length === 3) {
     if (method === "DELETE") { state.networks = state.networks.filter(x => x !== n); return done; }
     if (post) changeNetwork(state, n, body); else only(get);
-    return networkView(state, n);
+    return n.askLinks && !state.old ? { ...networkView(state, n), links: linksView(n) } : networkView(state, n);
   }
   if (parts.length === 4) { only(get); return n.members.map(m => memberView(state, n, m)); }
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
