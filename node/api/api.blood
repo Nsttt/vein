@@ -165,10 +165,27 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }
     list.append_cloned(d.unforwarded)
+    let twice = n.used_twice(now)
+    for k in 0..std.num.min(twice.len(), TWICE_TOLD) { list.push(twice_text(twice[k], d, n)) }
+    if twice.len() > TWICE_TOLD { list.push("The same is so for ${twice.len() - TWICE_TOLD} more.") }
     if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
     list.append_move(newer_problems(d.newer, now.wall / vein.SECOND))
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
+}
+
+/// Most keys on two machines that the status names. In an open network anybody could make up more.
+priv const TWICE_TOLD: u64 = 4
+
+priv fn twice_places(t: vein.Twice, d: Desk) -> Vec<str> { [if p is .Some(e) && true_place(d, e) is .Some(x) { endpoint_text(x) } else { "" } for p in t.places] }
+
+/// What is wrong when two machines have one key, and what to do.
+pub fn twice_text(t: vein.Twice, d: Desk, n: vein.Node) -> str {
+    let name = ""
+    for w in n.network_infos() { if name.is_empty() && n.config(w.number) is .Some(c) { for m in c.members { if m.key.addr() == t.who { name = m.name.clone() } } } }
+    for h in n.hosted { if name.is_empty() { for a in h.applicants { if a.addr == t.who { name = a.name.clone() } } } }
+    let at = [if p.is_empty() { "behind a heart" } else { "at $p" } for p in twice_places(t, d)]
+    "Two machines use the key of ${if name.is_empty() { "" } else { "$name, " }}${t.who}: one ${at[0]} and one ${at[1]}. Connections to it break again and again. If one is a copy of the other, stop it, remove the file identity from its state directory and start it again: it gets a key of its own. If you know of only one, somebody may have stolen the key: put it out, and give the machine a new one."
 }
 
 /// How long people hear of a frame that was too long.
@@ -470,6 +487,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
         groups: names_of(h, a.groups),
+        used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] },
     }
 }
 

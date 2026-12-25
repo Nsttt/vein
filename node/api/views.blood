@@ -427,6 +427,8 @@ pub struct MemberView {
     pub groups: Vec<str> = []
     /// That version is older than what others have: see behind.blood.
     pub behind: bool = false
+    /// Two machines use its key: the IP:PORT of each, or an empty text for one that comes through a heart. Nothing while there is only one.
+    pub used_twice: Vec<str> = []
 }
 
 /// The body of POST /network/ID.

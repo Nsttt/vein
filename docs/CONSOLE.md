@@ -151,6 +151,12 @@ volumes:
 **Keep the volume.** It holds the identity of the machine. A container without one is a new machine each time it is made: it has another
 address, and somebody has to let it in again. The old one stays in the list of members until you remove it.
 
+**Never run two from one volume or image.** The volume has the key of the machine, and the key is who it is. Two that run with one key push each other off the network, again
+and again. The page then says that two machines have the key, and where they are. So give each container a volume of its own, that starts empty, and do not put
+`/var/lib/vein` into an image. The same holds for disk images of whole machines, for templates and for copies of a virtual machine: stop Vein and remove the file `identity` from its state directory before
+you make the image, or in each copy before its first start. The state directory is `/var/lib/vein` on Linux, `/Library/Application Support/Vein` on a Mac and `C:\ProgramData\Vein` on Windows. A
+copy without that file makes a key of its own and asks to join.
+
 **Let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its
 address:
 

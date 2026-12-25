@@ -1,0 +1,143 @@
+/// One key on two machines: who notices, how soon, and what does not count as that.
+namespace vein
+
+/// A lab with three members, the last of which has the disk of the first, and is elsewhere.
+priv fn copied_lab(seed: u64) -> vein.sim.Lab {
+    let l = settled_lab(seed, 3)
+    l.w.run(60 * SECOND)
+    l.w.copy_key(LAB_C, LAB_A)
+    l.w.introduce(LAB_C, LAB_HEART)
+    let net = l.net
+    l.w.with_node(LAB_C) { mut n, _now, mut _out => let _ = n.join(net) }
+    l
+}
+
+priv fn twice_at(l: vein.sim.Lab, host: u32) -> Vec<Twice> { l.w.hosts[host.to_u64()].node.used_twice(l.w.clock()) }
+
+test "the controller notices two machines with one key within a minute, though nobody says a word, and knows where they are" {
+    for seed in 701..706u64 {
+        let l = copied_lab(seed)
+        let who = address_of(l.w, LAB_A)
+        let after: u64 = 0
+        while twice_at(l, LAB_CONTROLLER).is_empty() && after < 120 { l.w.run(SECOND); after += 1 }
+        if after >= 60 { std.test.fail_msg("seed $seed: after $after s") }
+        assert twice_at(l, LAB_CONTROLLER).len() == 1 && twice_at(l, LAB_CONTROLLER)[0].who == who
+        // They go on, so it stays, and both take part.
+        l.w.run(60 * SECOND)
+        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.twice_of(who, l.w.clock()) is .Some(_)
+        // The heart is on no network with them, so it keeps nothing.
+        let h = l.w.hosts[LAB_HEART.to_u64()].node
+        assert twice_at(l, LAB_HEART).is_empty() && !h.peers.any({ p => p.live && !p.starts.list.is_empty() })
+        // Ten minutes after one of them is off, it is over.
+        l.w.hosts[LAB_C.to_u64()].online = false
+        l.w.run(660 * SECOND)
+        assert twice_at(l, LAB_CONTROLLER).is_empty()
+    }
+}
+
+test "starting again, also over and over and at another place, is not two machines" {
+    let l = settled_lab(711, 2)
+    for k in 0..12u64 {
+        l.w.reboot(LAB_A)
+        l.w.run((1 + k * 7 % 40) * SECOND)
+        for host in [LAB_CONTROLLER, LAB_B, LAB_HEART] { assert twice_at(l, host).is_empty() }
+    }
+    // The controller too, which has forgotten all it saw.
+    l.w.reboot(LAB_CONTROLLER)
+    l.w.run(90 * SECOND)
+    for host in [LAB_CONTROLLER, LAB_A, LAB_B] { assert twice_at(l, host).is_empty() }
+}
+
+test "a controller that is on the network says where both say they are, and leaves out the addresses of their LANs" {
+    let l = settled_lab(721, 3)
+    let net = l.net
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => let _ = n.join(net) }
+    l.w.run(30 * SECOND)
+    l.w.copy_key(LAB_C, LAB_A)
+    l.w.introduce(LAB_C, LAB_HEART)
+    l.w.with_node(LAB_C) { mut n, _now, mut _out => let _ = n.join(net) }
+    l.w.run(90 * SECOND)
+    assert twice_at(l, LAB_CONTROLLER).len() == 1
+    let places = twice_at(l, LAB_CONTROLLER)[0].places
+    let (a, c) = (l.w.hosts[LAB_A.to_u64()].endpoint, l.w.hosts[LAB_C.to_u64()].endpoint)
+    assert places[0] != places[1]
+    for place in places { assert place == .Some(a) || place == .Some(c) }
+    // An address in a LAN would say nothing to anybody else.
+    let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
+    let at = i.to_u64()
+    for k in 0..l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.len() { l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list[k].relayed = true; l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list[k].at = .None }
+    let (home, out) = (Endpoint.v4(192, 168, 1, 2, 9), Endpoint.v4(203, 0, 113, 9, 9))
+    for (named, wanted) in [([home, home], Option<Endpoint>.None), ([home, out], .Some(out))] {
+        let m = std.bytes.Bytes.new()
+        put_endpoints(mut m, named)
+        if read_message(m) is .Some(.Endpoints { raw }) { note_where(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, raw) }
+        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.any({ s => s.at == wanted }) && (wanted is .Some(_) || !l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.any({ s => s.at is .Some(_) }))
+    }
+    for e in [Endpoint.v4(192, 168, 9, 9, 1), Endpoint.v4(10, 0, 0, 1, 1), Endpoint.v4(172, 31, 0, 1, 1), Endpoint.v4(100, 64, 0, 1, 1), Endpoint.v4(169, 254, 0, 1, 1)] { assert in_a_lan(e) }
+    for e in [Endpoint.v4(172, 32, 0, 1, 1), Endpoint.v4(100, 128, 0, 1, 1), Endpoint.v4(192, 167, 0, 1, 1)] { assert !in_a_lan(e) }
+}
+
+test "what decides: an older start opens a session after a newer one was heard" {
+    let (a, b): (Endpoint, Endpoint) = (Endpoint.v4(203, 0, 113, 1, 1), Endpoint.v4(203, 0, 113, 2, 2))
+    let s = Starts {}
+    hear_start(mut s, 1, 10 * SECOND, .Some(a), 10 * SECOND)
+    hear_start(mut s, 2, 20 * SECOND, .Some(b), 20 * SECOND)
+    assert s.twice == 0
+    // Held back on the way, by whoever can do that: the session is from before, however late this comes.
+    hear_start(mut s, 1, 10 * SECOND, .Some(a), 100 * SECOND)
+    hear_start(mut s, 1, 20 * SECOND + START_MARGIN - 1, .Some(a), 100 * SECOND)
+    assert s.twice == 0
+    hear_start(mut s, 2, 110 * SECOND, .Some(b), 110 * SECOND)
+    assert s.twice == 0
+    hear_start(mut s, 1, 120 * SECOND, .None, 120 * SECOND)
+    assert s.twice == 120 * SECOND && s.pair == [2, 1] && place_in(s, 2) == .Some(b) && place_in(s, 1) == .Some(a)
+    // Nine that come and go: what we hold has a limit, and one that is still heard from is not what goes.
+    let c = Starts {}
+    hear_start(mut c, 1, 0, .Some(a), 0)
+    for k in 2..40u64 { hear_start(mut c, k, k * 60 * SECOND, .Some(b), k * 60 * SECOND); assert c.list.len() <= MAX_STARTS }
+    hear_start(mut c, 39, 3000 * SECOND, .Some(b), 3000 * SECOND)
+    assert c.twice == 0
+}
+
+test "nobody can say of another node that its key is used twice" {
+    let l = settled_lab(712, 2)
+    l.w.run(10 * SECOND)
+    // B knows the card of A, as everybody does, and says HELLO with it under one start number after the other.
+    let card = l.w.hosts[LAB_A.to_u64()].node.identity.card()
+    for boot in [7u64, 8, 7, 8, 7] {
+        let m = std.bytes.Bytes.new()
+        put_hello(mut m, false, card, boot)
+        let _ = hear(mut l.w, LAB_CONTROLLER, LAB_B, m)
+        l.w.run(6 * SECOND)
+    }
+    let a = address_of(l.w, LAB_A)
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.twice_of(a, l.w.clock()) is .None
+}
+
+test "a node is told of once in ten minutes at most" {
+    let l = settled_lab(713, 1)
+    l.w.run(10 * SECOND)
+    let events: u64 = 0
+    let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
+    let slot = l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[i.to_u64()].current.to_u64()
+    let card = l.w.hosts[LAB_A.to_u64()].node.identity.card()
+    for k in 0..200u64 {
+        l.w.now += SECOND
+        let m = std.bytes.Bytes.new()
+        put_hello(mut m, false, card, 100 + k % 2)
+        // As if each came in a session of its own.
+        l.w.hosts[LAB_CONTROLLER.to_u64()].node.slots[slot].session[0].born = l.w.now + 6 * SECOND
+        events += hear(mut l.w, LAB_CONTROLLER, LAB_A, m).events.filter({ e => e is .KeyTwice(_) }).len()
+    }
+    assert events == 1
+    // Ten quiet minutes later it is news again.
+    l.w.now += TWICE_FOR
+    for k in 0..2u64 {
+        l.w.now += SECOND
+        let m = std.bytes.Bytes.new()
+        put_hello(mut m, false, card, 100 + k)
+        l.w.hosts[LAB_CONTROLLER.to_u64()].node.slots[slot].session[0].born = l.w.now + 6 * SECOND
+        events += hear(mut l.w, LAB_CONTROLLER, LAB_A, m).events.filter({ e => e is .KeyTwice(_) }).len()
+    }
+    assert events == 2
+}

@@ -112,6 +112,16 @@ rises only when an older one is not safe any more. Two nodes fit if neither vers
 answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
 the two is too old.
 
+**One key on two machines** (`core/twice.blood`). Each start of a node has another BOOT. So a restart shows a new number, and when an older one comes back, two machines
+have one key: a copied disk or container volume, or a stolen key. A node says so if a HELLO with an older number comes in a session that began at least 5 s after the first HELLO
+with the newest number. Only a machine that is on and has the key can begin a session, so this holds whatever somebody on the way repeats or holds back.
+
+- It remembers 8 starts of each peer, with the place that each was heard from, or that it named in ENDPOINTS if its HELLO came through a heart, for nodes that it has dealings with (`Node.knows`), in memory. A heart keeps nothing of this about strangers.
+- The two get in each other's way at once: each new session of one ends that of the other, which begins another one after 4 s of silence. A node that finds its heart again
+  asks its controllers for news, so the controller notices in about half a minute, also when neither has anything to say.
+- It is in `problems` and in the list of members for 10 minutes after the last sign, and in the log once in that time. Nothing else follows from it. No node hears from another one that
+  its key is used twice, and none gives up its key.
+
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/sim/vectors_tests.blood` the exact bytes of
 today's, so that nobody changes them by accident. `lab/mixed.sh` runs the program of the last release and the new one on one network.
@@ -1336,7 +1346,12 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
-### core/paths/outside.blood, `namespace vein`
+### core/paths/twice.blood, `namespace vein`
+
+    @derive(Copy) pub struct Twice { pub who: Addr, pub places: [Option<Endpoint>; 2] }     // `.None`: through a heart
+    pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice>; Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice>
+
+### core/outside.blood, `namespace vein`
 
     pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
     pub enum Obstacle { Nothing, ... }                           // why there is no direct path
