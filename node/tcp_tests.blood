@@ -277,22 +277,28 @@ test "what was sent arrives whole and in order through full buffers" {
         let id = e.serves.pipes[0].id
         let want = std.bytes.Bytes.new()
         let got = std.bytes.Bytes.new()
-        for k in 0..3000u64 {
+        // How much of it finds room depends on when the kernel hands over what was sent, and that takes longer on a busy machine. So
+        // this goes on until enough went in, however many packets that takes.
+        let k: u64 = 0
+        let enough = std.perf.now_ns() + 20 * vein.SECOND
+        while k < 3000 || (want.len() <= 400_000 && std.perf.now_ns() < enough) {
             let packet: Vec<u8> = Vec.filled(1 + k * 37 % 2048, (k % 251).to_u8())
+            k += 1
             let before = e.serves.pipes[0].out.len()
             e.serves.queue(id, packet)
             if e.serves.pipes[0].out.len() > before { want.push_u16_be(packet.len().to_u16()); want.push_bytes(packet) }
             e.serves.flush(mut e.heart, mut e.at_heart)
-            if k % 40 != 0 { continue }
+            if k % 40 != 1 { continue }
             while (try std.sys.Net.recv_upto(c, mut got, 65_536)).is_ok() {}
             let _ = push_out(mut e.serves, 0, mut e.at_heart)
         }
-        let end = std.perf.now_ns() + 3 * vein.SECOND
+        let end = std.perf.now_ns() + 20 * vein.SECOND
         while got.len() < want.len() && std.perf.now_ns() < end {
             let _ = try std.sys.Net.recv_upto(c, mut got, 65_536)
             let _ = push_out(mut e.serves, 0, mut e.at_heart)
         }
-        assert want.len() > 400_000 && got.view_of() == want.view_of()
+        assert want.len() > 400_000
+        assert got.view_of() == want.view_of()
         assert !e.serves.pipes[0].waiting
     }
 }
