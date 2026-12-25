@@ -69,7 +69,7 @@ fn Ledger.note(mut g: Ledger, before: [u8], had: u64, signed: [u8], next: u64) {
 }
 
 /// Whether what changed since revision `from` can be told, when `revision` is the present one.
-priv fn Ledger.knows(g: Ledger, from: u64, revision: u64) -> bool {
+fn Ledger.knows(g: Ledger, from: u64, revision: u64) -> bool {
     if g.known_from == 0 || from < g.known_from || from > revision { return false }
     !g.gaps || from == g.known_from || from == revision || g.changed.any({ x => x.revision == from })
 }

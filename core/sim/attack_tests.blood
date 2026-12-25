@@ -842,7 +842,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Pending, .Denied, .Unknown][t.below(3)]
-    match t.below(29) {
+    match t.below(31) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -901,6 +901,13 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             push_field_head(mut more, FIELD_TICKET, secret.len())
             more.push_bytes(secret)
             put_net_hello_with(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, Claim { name: "x", system: "", version: "" }, more)
+        }
+        28 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
+        29 => {
+            // A true head that the controller never announced, the one in force, or noise.
+            let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
+            let head: Vec<u8> = match t.below(3) { 0 => c[..std.num.min(c.len(), HEAD_LEN)].to_vec(), 1 => [(t.next() & 255).to_u8() for _k in 0..HEAD_LEN], _ => { let b = r.nodes[1].config_blob(r.net) ?? []; b[..std.num.min(b.len(), HEAD_LEN)].to_vec() } }
+            put_net_news(mut m, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], head)
         }
         _ => m.push_bytes(noise)
     }

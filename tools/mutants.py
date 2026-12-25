@@ -284,9 +284,8 @@ mutant('E05', 'engine', 'accept a card for another session key',
 mutant('E06', 'engine', 'let any peer send NET_STATUS',
        'let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    hear_controller(mut n, k, now)\n    // A member gets',
        'let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets')
-mutant('E07', 'engine', 'let any peer send NET_CHUNK',
-       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].fetch.is_empty()',
-       '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()')
+mutant('E07', 'engine', 'let any peer send what we fetch from the controller',
+       'if giver == NONE { n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) } else', 'if giver == NONE { false } else')
 mutant('E08', 'engine', 'put a lower revision in force',
        '    if c.revision <= n.networks[k].revision { return false }\n',
        '')
@@ -1288,8 +1287,7 @@ mutant('LR23', 'engine', 'name whoever we talk to on another network',
        'n.networks[k].ears[member.to_u64()].talked = now.mono\n    send_plain(',
        'for w in 0..n.networks.len() { if n.networks[w].seats.get_cloned(i) is .Some(m) { n.networks[w].ears[m.to_u64()].talked = now.mono } }\n    send_plain(')
 mutant('LR24', 'due', 'sleep through the time to report how others are reached',
-       '        if n.networks[k].tag != 0 { due = std.num.min(due, links_due(n, k, t)) }\n',
-       '')
+       'std.num.min(links_due(n, k, t), passing_due(n, k, t))', 'passing_due(n, k, t)')
 mutant('J17', 'joins', 'count a stranger each time it asks',
        'n.peers[at].turned_away.contains(number) || ',
        '')
@@ -1694,8 +1692,7 @@ mutant('CV27', 'engine', 'give up when the pieces do not fit',
        '    if done.from != 0 {\n        n.networks[k].asked',
        '    if false && done.from != 0 {\n        n.networks[k].asked')
 mutant('CV28', 'engine', 'let any peer send NET_PART',
-       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head',
-       '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head')
+       '    if (if giver == NONE { n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) } else { giver != i }) { return }\n', '')
 mutant('CV29', 'l2', 'send frames to a member that we cannot read',
        'return if member == me || member == BARRED { .Drop(.NoRoute) }',
        'return if member == me { .Drop(.NoRoute) }')
@@ -2227,3 +2224,49 @@ mutant('FZ09', 'node/state', 'compute with any number of a saved network',
        '{ std.num.min(x, vein.END_LATEST * 1000) }', '{ x }')
 mutant('FZ10', 'node/remembered', 'compute with any time of a saved place',
        'reached: vein.kept_end(r.reached) })', 'reached: r.reached })')
+mutant('PS01', 'passing', 'take news from anybody',
+       'priv fn is_mate(n: Node, k: u64, i: u32) -> bool { n.networks[k].seats.contains(i) && ', 'priv fn is_mate(n: Node, k: u64, i: u32) -> bool { ')
+mutant('PS02', 'passing', 'wait for the controller although it does not answer',
+       '    if w.gossip.mute != 0 { due = std.num.min(due, w.gossip.mute + ADRIFT_AFTER) }\n', '')
+mutant('PS03', 'passing', 'fetch from a member at once although the controller answers',
+       '    let due = o.since + OFFER_WAIT\n', '    let due = o.since\n')
+mutant('PS04', 'passing', 'go on with a member that sends nothing',
+       'f.heard + GIVER_SILENCE <= t || ', '')
+mutant('PS05', 'passing', 'give a member that drips all the time that it wants',
+       'f.began + GIVER_TIME + f.got.len() * GIVER_CHUNK_TIME <= t || ', '')
+mutant('PS06', 'passing', 'let a member that failed offer the same again at once',
+       '        n.networks[k].gossip.offers[at].rest = now.mono + (REST << std.num.min(n.networks[k].gossip.offers[at].fails, 5))\n', '')
+mutant('PS07', 'passing', 'let it rest for as long each time',
+       '(REST << std.num.min(n.networks[k].gossip.offers[at].fails, 5))', 'REST')
+mutant('PS08', 'passing', 'check every head that a member sends',
+       '    if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) { return }\n', '')
+mutant('PS09', 'passing', 'say nothing of two heads when a member brings the second',
+       '    if torn { report_torn(mut n, k, mut out) }\n', '')
+mutant('PS10', 'passing', 'tell everybody',
+       'TELL_AT_MOST.saturating_sub(list.len())', 'std.u64.MAX')
+mutant('PS11', 'passing', 'tell those as well who have it',
+       '    rest.retain({ i => !n.networks[k].gossip.holders.contains(i) })\n', '')
+mutant('PS12', 'passing', 'give out pieces without a limit',
+       ' || !spend(mut n.networks[k].gossip.gifts, GIFT_COST, GIFT_BURST, now.mono) { return true }', ' { return true }')
+mutant('PS13', 'ledger', 'build on a revision that a member has never seen',
+       '    !g.gaps || from == g.known_from', '    true || from == g.known_from')
+mutant('PS14', 'engine', 'let any member feed what we fetch from one',
+       'else { giver != i }) { return }', 'else { false }) { return }')
+mutant('PS15', 'engine', 'let a member say that the pieces are as long as it likes',
+       '    if giver != NONE && size > most_pieces(n.networks[k], n.networks[k].fetch[0].head) { return }\n', '')
+mutant('PS16', 'engine', 'go on with a member when the controller has it too',
+       '        n.networks[k].fetch.clear()\n    }\n    if !n.networks[k].fetch.is_empty() {\n', '    }\n    if !n.networks[k].fetch.is_empty() {\n')
+mutant('PS17', 'engine', 'forget over a restart which head a refused node had',
+       '    if n.networks[k].kept.is_empty() { .None } else { .Some(n.networks[k].kept.clone()) }', '    .None')
+mutant('PS18', 'passing', 'look for nobody when we talk only to who was put out',
+       '            else if !usable(n, n.peers[i.to_u64()].current, now.mono) { start_handshake(mut n, i, now, mut out) }\n', '')
+mutant('PS19', 'handover', 'do not lead other members to the new controller',
+       '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && number < n.networks[k].reign.number() {', '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && false {')
+mutant('PS20', 'due', 'sleep through what is to be told to members',
+       'std.num.min(links_due(n, k, t), passing_due(n, k, t))', 'links_due(n, k, t)')
+mutant('PS21', 'engine', 'ask no member when a stranger knocks',
+       '            ask_about_stranger(mut n, k, now, mut out)\n', '')
+mutant('PS22', 'passing', 'ask no member when a session begins',
+       '        send_ask(mut n, k, i, .None, now, mut out)\n    }\n}\n\n/// A stranger has knocked.', '    }\n}\n\n/// A stranger has knocked.')
+mutant('PS23', 'passing', 'tell an older member',
+       'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { n.peers[i.to_u64()].passes && ', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { ')

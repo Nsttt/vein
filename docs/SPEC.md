@@ -76,6 +76,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x17 | HANDOVER | netid[12], number u32be, 0 to 5 signed handovers of 209 bytes each. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x19 | NET_TICKET | netid[12], mark[32], u8 what came of the ticket with that mark: 0 the sender is in, 1 no such ticket, 2 not for this machine, 3 no room now, 4 and all else not known: later. See [Tickets](#tickets) |
+| 0x1A | NET_ASK | netid[12], number u32be (of handovers that the sender knows), have_revision u64be: has another member something newer? See [Members pass it on](#members-pass-it-on) |
+| 0x1B | NET_NEWS | number u32be (the same), the signed head that the sender has in force, 162 bytes: to another member |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
 | 0x22 | GROUPS | tag u32be, boot u64be, number u32be, kind u8 (0 these, 1 everything, 2 heard), mac[6] each (at most 64, rising, only with kind 0). See [Multicast](#multicast) |
@@ -108,6 +110,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
 | 14 | EXCHANGE | one byte for each algorithm of the [second key exchange](#the-second-key-exchange) that the sender can do. 1 is ML-KEM-768 | HELLO |
+| 15 | PASSES | nothing yet: the sender reads NET_ASK and NET_NEWS, and answers NET_FETCH of other members | HELLO |
 | 16 | TICKET | 16 random bytes that let the sender into the network by itself. See [Tickets](#tickets) | NET_HELLO |
 | 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
 
@@ -484,8 +487,9 @@ Limits on what others can make a node do:
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
-- Signatures of vessels and handovers from one peer: 32 checked at once, then one a second.
-- New heads of one network: a member checks the signatures of 80 at once, then one a second.
+- Signatures of vessels, handovers and heads from one peer: 32 checked at once, then one a second. Heads from the controller have an allowance of their own.
+- New heads of one network from its controller: a member checks the signatures of 80 at once, then one a second.
+- Pieces for other members: 600 at once for each network, then 100 a second. See [Members pass it on](#members-pass-it-on).
 - WAKE from one member: 5 at once, then one every 10 s, and from all together 20 at once, then one a second. The same `txid` again is only
   answered again.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
@@ -753,13 +757,41 @@ A node keeps two apart: the head in force, whose pieces it has, and the one it i
 5. It is fetched, in place of a fetch that has stopped.
 
 After "denied" or "no such network" the node forgets all pieces and what was on its way, takes the network down, and asks again. It keeps
-only the head it had, to compare, until it restarts. Until it has asked, no head counts. A node that waits for approval and has nothing
+only the head it had, to compare, and saves it alone in place of the config. Until it has asked, no head counts. A node that waits for approval and has nothing
 yet takes one at any time. The head it kept may come back, and is then fetched whole.
 
 A controller that has not been updated yet has no heads, and a member goes on with what it has saved from that time. When such a controller
 is updated, it signs the same settings anew. The other way round, a member that has not been updated does not understand heads. It hears when
 it is put out itself, since NET_STATUS is what it was. But it goes on with the settings and the members it has, and may take frames from
 somebody who was put out, until it is updated.
+
+### Members pass it on
+
+[CERTIFICATES.md](CERTIFICATES.md#members-pass-it-on) has the reasons and what it costs. The code is in `core/network/passing.blood`. A **member** is here whoever has a certificate in the config
+in force of the one who gets the message. From anybody else NET_ASK, NET_NEWS and NET_FETCH do nothing, and the last is answered as before. The messages go only to peers whose HELLO has PASSES,
+and never to the controller.
+
+**NET_NEWS.** Its number of handovers is compared first. If that is higher than ours, we answer HANDOVER with our number and nothing in it, and get those that we miss. If it is lower, we send the
+sender those that it misses. Only with the same number does the head count:
+
+1. It is the one in force, byte by byte: the sender has it, and needs not be told.
+2. Its revision is lower than that in force: we answer with ours.
+3. The signature is checked, unless the sender rests or has offered these bytes already. A bad one changes nothing.
+4. It has the same revision as the head in force, as the one that is being fetched or as another offer, and says something else: it is reported once (`Event.TwoHeads`).
+5. It is newer than what is in force: it becomes the offer of this sender. The first offer of a revision also has us ask the controller at once.
+
+**NET_ASK.** We remember who asked, the last 16. If it has fewer handovers, it gets those that it misses. If it has a lower revision, it gets NET_NEWS. If it has more of either, we answer with a
+NET_ASK of our own. A member whose config in force is from an earlier controller has no news.
+
+**Fetching.** An offer is taken when nothing is being fetched, its sender does not rest and has a session with us, and the controller has not answered for 3 s or the offer is 2 s old. 40 are taken at
+once, then one every 5 s, which is counted apart from what comes from the controller. NET_FETCH and NET_PART are those of [Fetching](#fetching). NET_PART counts only from whom we fetch, and
+its `size` is at most `6 + 65535 + 1026 * (members in force + members in the head)`. The sender remembers what changed since it put its first config in force, as a controller does, and up to 4 sets of
+pieces. It builds only on revisions that it had itself, and sends everything otherwise. If `to` is not its revision, it answers with NET_NEWS.
+
+A head of the controller with the same or a higher revision ends a fetch from a member, and starts one from the controller.
+
+**Out of reach.** The controller counts as silent when the oldest question without an answer is 3 s old. The key that heads are checked with is then the one of the last handover, or that which signed the
+saved config.
 
 ### Handovers
 
@@ -779,6 +811,8 @@ or none, changes nothing but `problems`.
 4. A lower number changes nothing. If the node followed another one with this number and the same `by`, and the signature is good, it says so once (`Event.TwoHandovers`).
 5. A node that has never had a head of the network and knows no heir takes handover 1, whoever signed it, from the controller that the ID names, over the session with that one.
 
+A member that gets HANDOVER without any in it, from another member that knows of fewer, answers with those after that number.
+
 Who sends one does not matter otherwise. A member drops what it was fetching and keeps the config in force. It compares no head with one from before, tells
 the new controller that it has revision 1, and so fetches everything. Heads, pieces and NET_STATUS count only from the present controller.
 
@@ -786,6 +820,7 @@ HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how man
 
 - The new controller calls every member that has not sent it a NET_HELLO or NET_FETCH since, and the controller before: three handshakes within seconds, and again
   every 60 s, or after half a second for each of them if that is longer. After an hour it is every 5 minutes. With a session, it sends the last five handovers.
+- A member that follows tells others: see [Members pass it on](#members-pass-it-on).
 - The controller before answers HANDOVER without any in it, and stops being the controller. From then on, it answers NET_HELLO and NET_FETCH for the network with its handovers.
 - It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock.
   End dates are in there. Whoever has gone past theirs is out in that revision, and keeps name and address.
@@ -1585,6 +1620,11 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Node.take_over(n, signed: [u8], now: Now) -> Hosted fails { HandoverError }   // save it, and then:
     pub fn Node.begin(mut n, move h: Hosted, now: Now, mut out: Outbox)
     pub fn Hosted.behind(h) -> u64                                                       // members that have not followed
+
+### core/network/passing.blood and core/network/ledger.blood, `namespace vein`
+
+`passing` is what members say to each other about the config of their network, and has no function for others. `ledger` remembers what changed from one revision to the next, and cuts the pieces that lead
+from one to another: a controller has one for each network, and so has a member.
 
 ### core/network/routes.blood, `namespace vein`
 

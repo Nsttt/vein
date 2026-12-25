@@ -9,6 +9,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
         unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD), unhex(VEC_MSG_HANDOVER),
         unhex(VEC_OFFER), unhex(VEC_ANSWER),
+        unhex(VEC_NET_ASK), unhex(VEC_NET_NEWS),
     ]
 }
 
@@ -51,6 +52,8 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .NetFetch { net, from, to, chunk } => put_net_fetch(mut out, net, from, to, chunk)
         .NetPart { net, from, to, size, chunk, bytes } => put_net_part(mut out, net, from, to, size, chunk, bytes)
         .Handover { net, number, raw } => put_handover(mut out, net, number, raw)
+        .NetAsk { net, number, have } => put_net_ask(mut out, net, number, have)
+        .NetNews { number, signed } => put_net_news(mut out, number, signed)
         .NetReport { net, fields } => {
             let body = std.bytes.Bytes.new()
             body.push_bytes(net.octets())
@@ -132,6 +135,8 @@ test "writers match the vectors" {
     put_handover(mut out, net, 3, unhex(VEC_HANDOVER))
     put_offer(mut out, 0x0102030405060708, [(i % 251).to_u8() for i in 0..1184u64])
     put_answer(mut out, 0x0102030405060708, [(i % 241).to_u8() for i in 0..1088u64])
+    put_net_ask(mut out, net, 3, 9)
+    put_net_news(mut out, 3, config[..HEAD_LEN])
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -160,6 +165,8 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[16]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
     assert read_message(v[17]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
     assert read_message(v[24]) is .Some(.Handover { net: n, number, raw }) && n == net && number == 3 && std.bytes.eq(raw, unhex(VEC_HANDOVER))
+    assert read_message(v[27]) is .Some(.NetAsk { net: n, number, have }) && n == net && number == 3 && have == 9
+    assert read_message(v[28]) is .Some(.NetNews { number, signed }) && number == 3 && head_net(signed) == .Some(net)
     assert read_message(v[18]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
     assert read_message(v[19]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
     assert read_message(v[20]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60
@@ -181,7 +188,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let data = t.bytes(120)
     let card: [u8; 128] = [0; 128]
     for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
-    let same = match t.pick(19) {
+    let same = match t.pick(21) {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card, n)
@@ -262,6 +269,15 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             put_frame_part(mut out, n.to_u32(), chunk.to_u32(), second, data)
             read_message(out) is .Some(.FramePart { tag, number, second: s, size, bytes }) && tag == n.to_u32() && number == chunk.to_u32() && s == second
                 && size.to_u64() == data.len() && std.bytes.eq(bytes, if second { data[half..] } else { data[..half] })
+        }
+        18 => {
+            put_net_ask(mut out, net, chunk.to_u32(), n)
+            read_message(out) is .Some(.NetAsk { net: w, number, have }) && w == net && number == chunk.to_u32() && have == n
+        }
+        19 => {
+            let head: Vec<u8> = [data.get_cloned(i % 120) ?? 7 for i in 0..HEAD_LEN]
+            put_net_news(mut out, chunk.to_u32(), head)
+            read_message(out) is .Some(.NetNews { number, signed }) && number == chunk.to_u32() && std.bytes.eq(signed, head)
         }
         13 => {
             let list = t.vec<VesselRef>(16) { mut t =>
