@@ -53,3 +53,37 @@ test "whichever packet is lost, a node whose hearts are all gone has the new lis
         }
     }
 }
+
+/// Lets `span` pass, and returns how often member `from` asked member `to` for the aorta meanwhile.
+priv fn asks_in(mut s: Sky, from: u64, to: u64, span: u64) -> u64 {
+    let (host, at) = (s.l.members[from].to_u64(), slot_at(s.l, s.l.members[from], s.l.members[to]))
+    let (count, last, end) = (0u64, s.l.w.hosts[host].node.peers[at].vessels_sent, s.l.w.now + span)
+    while s.l.w.now < end {
+        s.l.w.run(100 * vein.MILLI)
+        let sent = s.l.w.hosts[host].node.peers[at].vessels_sent
+        if sent != last && sent != 0 { count += 1 }
+        last = sent
+    }
+    count
+}
+
+test "a member that has nothing newer is asked five times within seconds, and then only with a new session" {
+    let s = sky(902, 2)
+    let (a, b) = (s.l.members[1], s.l.members[0])
+    for m in s.l.members.clone() { s.l.w.move_host(m, .None) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && path_is_direct(s.l, 0, 1)
+    for h in [HEART, CONTROLLER] { s.l.w.hosts[h.to_u64()].online = false }
+    s.l.w.reboot(a)
+    say(mut s.l, 1, 0)
+    assert asks_in(mut s, 1, 0, 20 * vein.SECOND) == 5
+    // Nobody says anything. A session lasts three minutes, and either side may open the next one.
+    let later = asks_in(mut s, 1, 0, 1800 * vein.SECOND)
+    assert later >= 5 && later <= 12
+    // A heart answers, so there is nothing to ask a member. When it goes away again, there is.
+    s.l.w.hosts[HEART.to_u64()].online = true
+    s.l.w.run(60 * vein.SECOND)
+    assert s.l.w.hosts[a.to_u64()].node.peers[slot_at(s.l, a, b)].aorta_asks == 0 && asks_in(mut s, 1, 0, 600 * vein.SECOND) == 0
+    s.l.w.hosts[HEART.to_u64()].online = false
+    assert asks_in(mut s, 1, 0, 400 * vein.SECOND) >= 5
+}

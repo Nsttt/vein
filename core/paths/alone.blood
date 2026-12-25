@@ -18,6 +18,9 @@ priv const CALL_EVERY: u64 = 20 * SECOND
 priv const CALL_GAP: u64 = 250 * MILLI
 /// A session in which nothing has come for this long is opened anew: the peer may have started again.
 priv const CALL_ANEW: u64 = 60 * SECOND
+/// How often a member is asked for the aorta: at once, and then after 1, 2, 4 and 8 s. The question or the answer may be lost, and a member that has
+/// nothing newer says nothing. After that only with each new session, so a pair without a heart that says nothing stays as quiet as it was.
+priv const AORTA_ASKS: u8 = 5
 
 /// Where a member was last reached directly, and when, in Unix seconds.
 @derive(Copy, Eq)
@@ -58,11 +61,13 @@ pub fn Node.remember(mut n: Node, list: [Remembered]) {
 priv fn tick_alone(mut n: Node, now: Now, mut out: Outbox) {
     let t = now.mono
     if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) {
+        if n.alone_since != 0 { for i in 0..n.peers.len() { n.peers[i].aorta_asks = 0 } }
         n.alone_since = 0
         n.calls.clear()
         return
     }
-    if n.alone_since == 0 { n.alone_since = t; n.next_round = t + ALONE_AFTER }
+    for i in 0..n.peers.len() { if asks_again_at(n, i.to_u32(), t) <= t { ask_for_aorta(mut n, i.to_u32(), now, mut out) } }
+    be_alone(mut n, t)
     if n.calls.is_empty() && n.next_round <= t {
         n.next_round = t + CALL_EVERY
         let list: Vec<(u64, u32)> = []
@@ -74,6 +79,15 @@ priv fn tick_alone(mut n: Node, now: Now, mut out: Outbox) {
     if n.calls.is_empty() || n.next_call > t { return }
     n.next_call = t + CALL_GAP
     if (try n.calls.pop()) is .Ok(i) { call(mut n, i, now, mut out) }
+}
+
+priv fn be_alone(mut n: Node, t: u64) { if n.alone_since == 0 { n.alone_since = t; n.next_round = t + ALONE_AFTER } }
+
+/// When member `i` is asked for the aorta again, while no heart answers. Without a session the next one asks.
+priv fn asks_again_at(n: Node, i: u32, t: u64) -> u64 {
+    let p = n.peers[i.to_u64()]
+    if !p.live || p.aorta_asks == 0 || p.aorta_asks >= AORTA_ASKS || !punches(n, i) || !usable(n, p.current, t) { return std.u64.MAX }
+    if p.vessels_sent == 0 { t } else { p.vessels_sent + (SECOND << (p.aorta_asks - 1).to_u32()) }
 }
 
 /// Peer `i` has a new session with us, which it opened or answered from `from`. Without a heart that place is all we know of it: what we remember
@@ -88,6 +102,9 @@ priv fn meet(mut n: Node, i: u32, from: Endpoint, now: Now, mut out: Outbox) {
 /// Tells member `i` which version of the aorta we have, so that it can send a newer one. Nothing about arteries: those are nobody's business.
 priv fn ask_for_aorta(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let .Some(k) = n.grafts.find_index({ o => o.kind is .Aorta && !o.vessel.is_empty() }) else { return }
+    be_alone(mut n, now.mono)
+    n.peers[i.to_u64()].vessels_sent = now.mono
+    n.peers[i.to_u64()].aorta_asks = std.num.min(n.peers[i.to_u64()].aorta_asks + 1, AORTA_ASKS)
     n.message.clear()
     put_vessels(mut n.message, [VesselRef { kind: .Aorta, id: n.grafts[k].id, timestamp: version_of(n.grafts[k]) }])
     send_message(mut n, i, .None, now, mut out)
