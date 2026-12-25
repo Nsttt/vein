@@ -105,9 +105,12 @@ export function say(text: string) {
 
 /** What this browser remembers of how somebody likes the page. */
 export const liking = {
-  get(name: string) { try { return localStorage.getItem(`vein-${name}`) || ""; } catch { return ""; } },
+  get(name: string) { try { return typeof document === "undefined" ? "" : localStorage.getItem(`vein-${name}`) || ""; } catch { return ""; } },
   set(name: string, value: string) { try { localStorage.setItem(`vein-${name}`, value); } catch { /* Then it lasts until a reload. */ } },
 };
+
+const system = liking.get("system");
+if (system === "mac" || system === "windows") state.system = system;
 
 // ---- Who may do what ----
 

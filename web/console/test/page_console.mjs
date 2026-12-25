@@ -591,6 +591,32 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await old.close();
   });
 
+  side("console: an address from before leads to the same view, and so does the Back button", async () => {
+    const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/#hosted/${id}`);
+    const at = path => until(`it is at ${path}`, async () => await v.path() === path);
+    await signIn(v, "admin");
+    await v.sees("2 machines wait for approval");
+    await at(`/console/hosted/${id}`);
+    // What somebody chose is still there after a reload.
+    await v.click("Add a machine");
+    await v.click("macOS");
+    await v.type("Description", "Not saved yet");
+    await v.click("Peers");
+    await v.sees("Machines the controller talks to.");
+    await at("/console/peers");
+    await v.eval("history.back()");
+    await at(`/console/hosted/${id}`);
+    await v.sees("2 machines wait for approval");
+    assert.equal(await v.eval("document.activeElement.id"), "title");
+    assert.equal(await v.eval(`${field(`about-${id}`)}.value`), "Not saved yet", "what somebody types stays when they go and come back");
+    await v.go("about:blank");
+    for (const [old, now] of [["#users", "users"], ["#networks", "networks"], ["#nothing", "hosted"], ["", "hosted"]]) { await v.go(`${m.url}/console/${old}`); await at(`/console/${now}`); await v.go("about:blank"); }
+    await v.go(`${m.url}/console/hosted/${id}`);
+    await v.click("Add a machine");
+    await v.sees("sudo installer -pkg vein");
+    await m.close();
+  });
+
   side("console: what somebody folds out stays open when the page draws again at that moment", async () => {
     const m = await startMock({ quick: true }), v = await visit(m, "/console/users");
     await signIn(v, "admin");
@@ -717,7 +743,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     m.state.problems = [`${said}.`];
     // Once at the top of each page, and once at the version.
     await until("both lines", async () => (await v.text()).split("Vein 0.2.0 is out since 2027-01-02").length === 3);
-    await look(v, "console-rival");
+    await look(v, "console-newer");
     m.state.problems = [];
     m.state.newer = { ...m.state.newer, state: "current", line: "Vein 0.1.0 is the newest one that this machine knows of, by a list from 2027-01-02", newest: "0.1.0" };
     await v.sees("is the newest one that this machine knows of, by a list from 2027-01-02.");

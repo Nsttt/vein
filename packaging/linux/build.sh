@@ -15,7 +15,7 @@ if [ "$(uname -s)" != Linux ] || [ -n "${BLOOD_LINUX:-}" ]; then
   docker build -q -t vein-lab "$here/lab" >/dev/null
   mkdir -p "$here/out/linux"
   # VEIN_INSIDE is the directory in the container, for tools/repeat.sh.
-  tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
+  tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=node_modules --exclude=out -cf - . |
     docker run --rm -i --init -e AT="${VEIN_INSIDE:-/root/vein}" -e SOURCE_DATE_EPOCH="$("$here/packaging/when.sh")" -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
       mkdir -p "$AT" && tar -C "$AT" -xf - 2>/dev/null && cd "$AT" &&
       PATH=/opt/blood:$PATH packaging/linux/build.sh "$@" >&2 && tar -C out/linux -cf - .' _ "$@" |

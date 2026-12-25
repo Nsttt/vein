@@ -40,6 +40,16 @@ SOFTWARE.
 - How it is used: `packaging/windows/build.sh` puts it in the package as it was released, together with its license and its
   source. `install.ps1` adds it to Windows. Vein opens the device it makes and is not linked with it.
 
+## Packages in the page of the console
+
+- What: React and what belongs to it (`react`, `react-dom`, `scheduler`, `use-sync-external-store`), TanStack Start, Router and Store
+  (`@tanstack/*`), and Seroval (`seroval`, `seroval-plugins`). `web/console/pnpm-lock.yaml` has the versions and hashes.
+- From: <https://github.com/facebook/react>, <https://github.com/TanStack/router>, <https://github.com/TanStack/store> and
+  <https://github.com/lxsmnsyc/seroval>.
+- License: MIT, with the same words as [above](#bloods-package-tls-010). Copyright (c) Meta Platforms, Inc. and affiliates. Copyright (c)
+  2021-present Tanner Linsley. Copyright (c) 2025 Alexis Munsayac.
+- How they are used: `tools/page.sh` builds them into the script of the page, which is part of the program. Nothing is loaded from elsewhere.
+
 ## Fonts of the page
 
 - What: Libre Franklin in `web/console/page/text.woff2` and Atkinson Hyperlegible Mono in `web/console/page/code.woff2`, cut down to Latin letters

@@ -46,7 +46,8 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
 ## The page, the apps and the packages
 
 - **The page.** `web/console/test/page_test.mjs` clicks through it in a headless browser, with a real console, the node it controls and another one that
-  joins. It needs Node.js 22 and Chromium.
+  joins. It needs Node.js 22 and Chromium, and tests the page that is in `node/console/page_files.blood`. After a change to the page, run
+  `tools/page.sh` first. That needs pnpm, too.
 - **The console.** `tools/console_test.mjs` treats it as browsers and attackers would: logins, other sites, slow and idle connections, paths that
   lead out of a directory. Build `out/vein` first. It needs Node.js 22 and takes half a minute.
 - **The apps.** `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use them as a person does. The first one runs on a Mac, the

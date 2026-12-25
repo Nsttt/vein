@@ -26,7 +26,7 @@ if [ -n "$VEIN_EXE" ]; then cp "$VEIN_EXE" "$pack/vein.exe"; else
   : "${WINDOWS_SDK:?set it to the directory that xwin splat made}"
   if [ -z "${BLOOD_LINUX:-}" ]; then program "$pack/vein.exe"; else
     docker build -q -t vein-lab "$root/lab" >/dev/null
-    tar -C "$root" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
+    tar -C "$root" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=node_modules --exclude=out -cf - . |
       docker run --rm -i --init -e AT="${VEIN_INSIDE:-/root/vein}" -e WINDOWS_SDK=/sdk -v "$BLOOD_LINUX:/opt/blood:ro" -v "$WINDOWS_SDK:/sdk:ro" vein-lab bash -c '
         mkdir -p "$AT" && tar -C "$AT" -xf - 2>/dev/null && cd "$AT" && PATH=/opt/blood:$PATH &&
         { blood pkg fetch && packaging/windows/build.sh --program /tmp/vein.exe; } >&2 && cat /tmp/vein.exe' >"$pack/vein.exe"

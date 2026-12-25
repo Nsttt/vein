@@ -24,6 +24,21 @@ jobs:
       - run: tools/release_test.sh
       - run: python3 lab/speed/compare_test.py
 
+  # The program has the page as it was built. Anybody who builds it from the same files has to get the same.
+  page-files:
+    name: page files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - run: corepack enable
+      - run: tools/page.sh
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
+      - run: git diff --stat --exit-code
+
   # What these have in common takes less than a minute, and one after the other they took five.
   page:
     name: ${{ matrix.name }}

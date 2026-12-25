@@ -28,7 +28,7 @@ charter with its settings and a certificate for each member. `docs/CERTIFICATES.
   share. `session/`: keys and encryption. `paths/`: the way to a peer. `hearts/`: lists of hearts and what a heart does. `network/`: the controller,
   settings and routes. `switch/`: frames, rules, names and multicast. `sim/`: the made-up internet, and tests that need all of it.
 - `node/`: the program around it, package `veind`: the service, the commands, the local API and the console. At its top are the program, its loop and its
-  state. `api/`: the local API. `console/`: the server of the console. Its page is in `web/console/page/`, and `tools/page.sh` puts it into `console/page_files.blood`.
+  state. `api/`: the local API. `console/`: the server of the console. Its page is in `web/console/page/`, and `tools/page.sh` builds it into `console/page_files.blood`.
   `hearts/`: which hearts it uses. `networks/`: joining, and what a network may do here. `net/`: sockets, cards and the LAN. `router/`: having a router map
   the port. `system/`: interfaces and services, with files for each system, such as `tap_mac.blood`.
 - A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood: the name space is the same in all of
@@ -40,8 +40,8 @@ charter with its settings and a certificate for each member. `docs/CERTIFICATES.
 - `tools/`: tests, fuzzing, releases.
 - `.repos/blood`: the source of Blood as it is being made, a submodule that is only there to read. Nothing here builds with it.
   See *What is new in Blood*.
-- `web/`: everything that runs in a browser. `console/`: the page of the console, how it looks, and in `console/test/` its tests and a stand-in for the
-  console. `site/`: the public site, Astro and Starlight. `demo/`: the engine as WebAssembly in one page, which the site uses too. `example/`: a page of
+- `web/`: everything that runs in a browser. `console/`: the page of the console, an app with TanStack Start and React, how it looks, and in `console/test/` its
+  tests and a stand-in for the console. After a change to the page run `tools/page.sh` and commit what it writes. `site/`: the public site, Astro and Starlight. `demo/`: the engine as WebAssembly in one page, which the site uses too. `example/`: a page of
   one's own, to copy.
 
 ## What to read
