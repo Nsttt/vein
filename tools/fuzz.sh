@@ -24,6 +24,8 @@ try() { # NUMBER NAME
   done
   echo "ok    $2: $((seed - first)) seeds from $first"
 }
+# As in tools/test.sh: in a new checkout several must not be the first.
+blood test core/types_tests.blood --release >/dev/null 2>&1
 # Each on a processor of its own.
 jobs=(); for i in "${!tests[@]}"; do try "$i" "${tests[$i]}" & jobs+=($!); done
 bad=0; for j in "${jobs[@]}"; do wait "$j" || bad=1; done
