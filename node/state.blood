@@ -38,6 +38,8 @@ priv struct JoinedFile {
     signed: str
     /// Who controls it now. Files of older versions have none.
     reign: ReignFile = ReignFile {}
+    /// What it shows to the controller until it is in.
+    ticket: str = ""
 }
 
 @derive(std.Json)
@@ -70,6 +72,19 @@ priv struct ApplicantFile {
     /// The numbers of its groups.
     groups: Vec<u16> = []
     behind: bool = false
+    invited: str = ""
+}
+
+@derive(std.Json)
+priv struct InviteFile {
+    /// The hash, in hex. Nobody gets in with that.
+    mark: str
+    once: bool
+    until: u64
+    made: u64
+    by: str
+    name: str
+    used: u64
 }
 
 @derive(std.Json)
@@ -113,6 +128,7 @@ priv struct HostedFile {
     approval_in_rush: bool = false
     held_since: u64 = 0
     groups: Vec<GroupFile> = []
+    tickets: Vec<InviteFile> = []
 }
 
 /// A heart to use.
@@ -409,7 +425,7 @@ pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { 
 pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let controller = if n.signer(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
-    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed, reign: pack_reign(n.reign(id) ?? vein.Reign {}) }))?
+    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed, reign: pack_reign(n.reign(id) ?? vein.Reign {}), ticket: n.ticket_of(id) }))?
 }
 
 /// Saves a network this node controls.
@@ -421,7 +437,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
         known: std.enc.hex_str(a.known),
-        stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" },
+        stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" }, invited: a.invited.clone(),
         came: a.came,
         groups: a.groups.clone(),
         behind: a.behind,
@@ -435,6 +451,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         description: h.description.clone(), created_at: h.created_at, changes: h.changes, expected,
         stranger_hours: h.stranger_hours, awake: h.awake, approval_in_rush: h.approval_in_rush, held_since: h.held_since, groups: [GroupFile { number: g.number, name: g.name.clone() } for g in h.groups],
         reign: pack_reign(h.reign), owed: if h.owed is .Some(k) { k.text() } else { "" },
+        tickets: [InviteFile { mark: std.enc.hex_str(t.mark), once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets],
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -503,11 +520,18 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
                 known: vein.read_known(std.enc.hex_decode_vec(a.known) ?? []),
-                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, groups: a.groups.clone(), behind: a.behind,
+                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, groups: a.groups.clone(), behind: a.behind, invited: a.invited.clone(),
             })
         }
         // It was saved after somebody came and before the revision that has them. Until there is one, they are not in.
         for i in 0..h.applicants.len() { if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true } }
+        for t in f.tickets {
+            let hash = std.enc.hex_decode_vec(t.mark)?
+            if hash.len() != 32 || h.tickets.len() >= vein.MAX_TICKETS { continue }
+            let mark: [u8; 32] = [0; 32]
+            for k in 0..32u64 { mark[k] = hash[k] }
+            h.tickets.push(vein.Ticket { mark, once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used })
+        }
         h.description = f.description.clone()
         h.created_at = f.created_at
         h.changes = f.changes
@@ -557,6 +581,7 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             let _ = n.join(id)
             if unpack_reign(f.reign, id) is .Some(r) { n.resume(id, move r) } else { std.sys.Stdio.eprintln("vein: $path: what it says about the controller is damaged") }
             links.push(Link { net: id, name: f.interface, problem: "" })
+            if (try vein.read_ticket(f.ticket)) is .Ok(secret) { n.present(id, secret) }
             if !f.signed.is_empty() && !f.controller.is_empty() {
                 let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)
             }

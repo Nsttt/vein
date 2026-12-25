@@ -1,0 +1,147 @@
+/// Invites that let a machine in by themselves, from the API to the disk.
+namespace veind
+
+priv const WEEK: u64 = 604_800_000
+
+/// A controller on an artery, or no machine could find it, with one network.
+priv fn office_on_artery(dir: str) -> Office needs { std.sys.Fs, std.os.Libc } fails { StateError, vein.BadInput } {
+    let o = Office { n: node(1), d: Desk.new(dir, 9797, []), out: vein.Outbox.new() }
+    let signed = vein.sim.sign_list(.Artery, vein.Addr { b: [7; 10] }, 5, [vein.VesselHeart { key: identity(8).public, endpoints: [vein.Endpoint.v4(203, 0, 113, 8, 9797)] }], 60)
+    let _ = o.n.add_vessel(signed, NOON)
+    let made = act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")
+    assert made.status == 200
+    o
+}
+
+test "an invite with a ticket says that it is a secret, and is read back" {
+    let ticket = "0123456789abcdefghjkmnpqr0"
+    let net = "0123456789abcdefgh00"
+    let artery = "zyxwvtsrqpnmkjhg"
+    let seed = "${identity(3).public.text()}@203.0.113.7:9797"
+    let by = identity(4).public
+    for text in ["vein1-secret/$net/$ticket/$artery/$seed/", "vein1-secret/$net/$ticket/aorta/$artery/", "vein2-secret/$net/$ticket/$artery/$seed/${by.text()}/", "vein2-secret/$net/$ticket/aorta/$artery/${by.text()}/"] {
+        let i = read_invite(" ${text[..50]}\r\n ${std.text.upper(text[50..].clone())} ")?
+        assert is_invite(text) && i.text() == text && i.ticket == ticket && i.net.text() == net && i.controller == (if text.starts_with("vein2") { .Some(by) } else { .None })
+        // What is written down after its use lets nobody in, and is the same each time.
+        assert !i.mark().contains(ticket) && i.mark().starts_with("vein1-secret/$net/#") && i.mark() == read_invite(text)?.mark()
+        for bad in [text.replace("/$ticket/", "/"), text.replace(ticket, "x"), text.replace(ticket, ticket[1..]), text.replace(ticket, "u$ticket"), text[..text.len() - 1].clone()] {
+            // Whatever is wrong with it, the message may end in a log.
+            assert (try read_invite(bad)) is .Err(e) && !e.message.contains(ticket[2..])
+        }
+        // An older Vein says that it is too old for it: that is what it does for a mark that only starts like its own.
+        assert !text.starts_with("vein1/") && text.starts_with("vein")
+    }
+    assert read_invite("vein1/$net/aorta/$artery/")?.ticket == ""
+}
+
+test "the secret is said once, and neither the disk nor the API has it after that" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = office_on_artery(t.path())?
+        let path = "/controller/network/${o.n.hosted[0].id}"
+        let revision = o.n.hosted[0].revision
+        for bad in ["{\"hours\":0}", "{\"hours\":2161}", "{\"once\":false,\"name\":\"x\"}", "{\"name\":\"a\\u0007\"}", "{\"frob\":1}", "[]"] { assert act_as(mut o, .Command, "POST $path/ticket", bad).status == 400 }
+        let one = std.json.decode<MadeTicketView>(act_as(mut o, .User("ann"), "POST $path/ticket", "{\"name\":\"web\"}").body)?
+        let many = std.json.decode<MadeTicketView>(act_as(mut o, .Command, "POST $path/ticket", "{\"once\":false}").body)?
+        let ms = NOON.wall / vein.MILLI
+        assert one.once && one.until == ms + WEEK && !many.once && many.until == ms + 3_600_000
+        let (a, b) = (read_invite(one.invite)?.ticket.clone(), read_invite(many.invite)?.ticket.clone())
+        assert a.len() == 26 && a != b && o.n.hosted[0].revision == revision
+        let views = [TicketView { id: one.id.clone(), once: true, until: one.until, made: ms, by: "ann", name: "web", used: 0 }, TicketView { id: many.id.clone(), once: false, until: many.until, made: ms, by: "the command line", name: "", used: 0 }]
+        assert std.json.decode<Vec<TicketView>>(act_as(mut o, .Program, "GET $path/ticket", "").body)? == views && std.json.decode<HostedView>(act_as(mut o, .Program, "GET $path", "").body)?.tickets == views
+        // Everything that is on the disk, and everything that anybody can ask.
+        let seen: str = act_as(mut o, .Program, "GET $path", "").body.clone()
+        seen.push(act_as(mut o, .Program, "GET $path/change", "").body)
+        seen.push(std.sys.Fs.read_text(changes_path(t.path()))?)
+        seen.push(std.sys.Fs.read_text(t.join("hosted/${o.n.hosted[0].id}.json")?)?)
+        for secret in [a.clone(), b.clone()] {
+            let raw = vein.read_ticket(secret)?
+            assert !seen.contains(secret) && !seen.contains(std.enc.hex_str(raw))
+        }
+        // The hash that is there is none to come in with.
+        let hash = std.enc.hex_str(vein.ticket_mark(o.n.hosted[0].id, vein.read_ticket(a)?))
+        assert seen.contains(hash) && (try vein.read_ticket(hash)) is .Err(_)
+        // It works after a restart, with what was saved.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        assert ticket_views(again.hosted[0], NOON) == views && ticket_views(again.hosted[0], vein.Now { mono: 1, wall: NOON.wall + 3600 * vein.SECOND }).len() == 1
+        // Taken back, by whoever may.
+        assert act_as(mut o, .User("bob"), "DELETE $path/ticket/${many.id}", "").status == 200 && act_as(mut o, .User("bob"), "DELETE $path/ticket/${many.id}", "").status == 404
+        assert act_as(mut o, .User("bob"), "PATCH $path/ticket", "").status == 405 && act_as(mut o, .User("bob"), "GET $path/ticket/${one.id}", "").status == 405 && act_as(mut o, .User("bob"), "DELETE $path/ticket/${one.id}/x", "").status == 404
+        assert told_at(mut o, "$path/change")?[..3].to_vec() == ["user bob: Took back the invite for any number of machines, until 2027-01-15 09:00 UTC", "command: Made an invite that lets in by itself, for any number of machines, until 2027-01-15 09:00 UTC", "user ann: Made an invite that lets in by itself, for web, until 2027-01-22 08:00 UTC"]
+        // One that cannot be saved is not made.
+        o.d.dir = t.join("blocked")?
+        std.sys.write_text(o.d.dir, "")?
+        assert act_as(mut o, .Command, "POST $path/ticket", "{}").status == 500 && act_as(mut o, .Command, "DELETE $path/ticket/${one.id}", "").status == 500 && o.n.hosted[0].tickets.len() == 1
+    }
+}
+
+test "without a way to find the controller there is no invite" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        assert act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").status == 200
+        assert act_as(mut o, .Command, "POST /controller/network/${o.n.hosted[0].id}/ticket", "").status == 409 && o.n.hosted[0].tickets.is_empty()
+    }
+}
+
+test "a machine keeps the ticket it joined with over a restart, until it is in" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(2), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
+        let ticket = vein.ticket_text([5u8; 16])
+        assert serve_request("POST", "/network/$id", "{\"ticket\":\"x\"}", .User, mut o.d, mut o.n, NOON, mut o.out).status == 400 && o.d.links.is_empty()
+        let v = std.json.decode<NetworkView>(serve_request("POST", "/network/$id", "{\"ticket\":\"$ticket\"}", .User, mut o.d, mut o.n, NOON, mut o.out).body)?
+        assert v.invite == "ASKING" && v.status == "REQUESTING_CONFIGURATION"
+        let again = node(2)
+        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        assert again.ticket_of(id) == ticket && pass_word(again, id) == "ASKING"
+        // The API does not say it.
+        assert !serve_request("GET", "/network", "", .Full, mut o.d, mut o.n, NOON, mut o.out).body.contains(ticket)
+        assert serve_request("DELETE", "/network/$id", "", .User, mut o.d, mut o.n, NOON, mut o.out).status == 200 && o.n.ticket_of(id) == ""
+    }
+}
+
+test "a machine that joined a network that was handed over still knows its controller after a restart, before anybody has let it in" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let by = identity(4).public
+        for (number, more) in [(1u16, ""), (2u16, ",\"ticket\":\"${vein.ticket_text([5u8; 16])}\"")] {
+            let o = Office { n: node(2), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+            let id = vein.NetId { controller: identity(9).public.addr(), number }
+            assert serve_request("POST", "/network/$id", "{\"controller\":\"${by.text()}\"$more}", .User, mut o.d, mut o.n, NOON, mut o.out).status == 200
+            assert o.n.reign(id) is .Some(r) && r.controller == .Some(by)
+            let again = node(2)
+            let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+            assert again.reign(id) is .Some(r) && r.controller == .Some(by) && again.ticket_of(id).is_empty() == more.is_empty()
+        }
+    }
+}
+
+test "the log says with whose invite a machine came, and the one who works on something else at that moment stays who it was" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = office_on_artery(t.path())?
+        let id = o.n.hosted[0].id
+        let one = std.json.decode<MadeTicketView>(act_as(mut o, .User("ann"), "POST /controller/network/$id/ticket", "{\"name\":\"web\"}").body)?
+        // This node uses it itself, which takes no wire.
+        assert serve_request("POST", "/network/$id", "{\"ticket\":\"${read_invite(one.invite)?.ticket}\"}", .Full, mut o.d, mut o.n, NOON, mut o.out).status == 200
+        o.n.tick(NOON, mut o.out)
+        let me = o.n.address()
+        assert o.out.events.contains(vein.Event.Invited(id, me)) && o.out.events.contains(vein.Event.TicketHeard(id, .Taken))
+        o.d.author = .Command
+        log_arrival(mut o.d, o.n, id, me, NOON.wall)
+        assert o.d.author == .Command && told_at(mut o, "/controller/network/$id/change")?[0] == "invite ann: Let web in, as 10.77.0.1"
+        assert std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?[0].invited_by == "ann" && o.n.hosted[0].tickets.is_empty()
+        save_hosted(t.path(), o.n.hosted[0])?
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        assert again.hosted[0].applicants[0].invited == "ann" && again.hosted[0].tickets.is_empty()
+    }
+}

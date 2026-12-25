@@ -3,12 +3,12 @@
 # joining again, also one that was off. Then the thief runs the old controller, and nobody listens. A new machine joins with the new invite.
 LAB=${LAB:-hando}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
-nat gw1 11; nat gw2 12; nat gw3 13; nat gw4 14
-behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw4 2
-# So that alice can write an invite, and dave can use it.
+nat gw1 11; nat gw2 12; nat gw3 13; nat gw4 14; nat gw5 15
+behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw4 2; behind erin gw5 2
+# So that alice can write an invite, and dave and erin can use it.
 mkdir -p "$STATE/list"
 (cd "$STATE/list" && "$VEIN" --dir "$STATE/heart" artery init --aorta 198.51.100.1:9797 && "$VEIN" --dir "$STATE/heart" artery sign aorta.json) >/dev/null
-for m in alice dave; do mkdir -p -m 700 "$STATE/$m"; cp "$STATE/list/aorta" "$STATE/$m/aorta"; done
+for m in alice dave erin; do mkdir -p -m 700 "$STATE/$m"; cp "$STATE/list/aorta" "$STATE/$m/aorta"; done
 member alice 1; member bob 2; member carol 3
 ALICE=$(address_of alice); CTL=$(address_of ctl)
 controller_is() { vein_in "$1" networks --json | grep -o '"controller":"[0-9a-z]*"' | grep -q "\"$2\""; } # NAME ADDRESS
@@ -83,6 +83,11 @@ asks() { vein_in alice net members "$NET" | grep -q "$(address_of dave)"; }
 check "and asks alice" wait_for 15 asks
 vein_in alice net allow "$NET" "$(address_of dave)" 10.77.0.4 >/dev/null
 check "he reaches bob" wait_for 15 in_ns dave ping -c1 -W1 10.77.0.2
+SECRET=$(vein_in alice net invite "$NET" once 2>/dev/null)
+check "a secret invite of hers says it too" eval '[[ $SECRET == vein2-secret/$NET/*/aorta/*/"$(key_of alice)"/ ]]'
+node erin; wait_for 5 vein_in erin status
+check "erin is in with it, without a click" vein_in erin join "$SECRET"
+check "and reaches bob" wait_for 15 in_ns erin ping -c1 -W1 10.77.0.2
 refute "an invite with another controller does not take bob away" vein_in bob join "${INVITE/$(key_of alice)/$(key_of ctl)}"
 check "so he stays with alice" controller_is bob "$ALICE"
 complete

@@ -23,6 +23,8 @@ pub enum Author {
     Command
     /// A program with a token that does not say who uses it.
     Program
+    /// Nobody just now: a machine came with an invite that lets it in. This is who made that.
+    Invite(str)
 }
 
 /// One change. The API shows it like this.
@@ -31,7 +33,7 @@ pub enum Author {
 pub struct ChangeRow {
     /// Unix milliseconds.
     pub at: u64 = 0
-    /// `user`, `command` or `program`, and for the first of these the name of the user.
+    /// `user`, `command`, `program` or `invite`, and for the first the name of the user, and for the last who made the invite.
     pub from: str = ""
     pub by: str = ""
     /// The network, with the name that it had after the change. Empty for a change to the users of the console.
@@ -67,7 +69,7 @@ pub struct ChangeLog {
 // ---- Who ----
 
 /// The header that says who asks, as a program of ours writes it.
-pub fn Author.header(a: Author) -> str { match a { .User(name) => "X-Vein-By: user $name\r\n", .Command => "X-Vein-By: command\r\n", .Program => "" } }
+pub fn Author.header(a: Author) -> str { match a { .User(name) => "X-Vein-By: user $name\r\n", .Command => "X-Vein-By: command\r\n", _ => "" } }
 
 /// Reads what [[Author.header]] wrote. A name that nobody could show is refused.
 pub fn author_of(said: Option<str>) -> Author fails { Refusal } {
@@ -244,6 +246,8 @@ pub fn change_text(r: ChangeRow) -> str {
         "unexpected" => "Took back that $who may come in"
         "putOut" => "Put $who out"
         "replaced" => "Gave the place of $who to ${r.now}, and put its old key out"
+        "ticketMade" => "Made an invite that lets in by itself, ${r.now}"
+        "ticketGone" => "Took back the invite ${r.now}"
         "forgotten" => if r.was == "in" { "Put $who out and forgot it" } else { "Forgot $who" }
         "ignored" => "Ignored $who"
         "heard" => "Stopped ignoring $who"
@@ -289,8 +293,8 @@ pub fn change_text(r: ChangeRow) -> str {
 pub fn ChangeLog.add(mut l: ChangeLog, move rows: Vec<ChangeRow>, author: Author, at: u64) {
     for r in mut rows {
         r.at = at
-        r.from = match author { .User(_) => "user", .Command => "command", .Program => "program" }
-        r.by = match author { .User(name) => name.clone(), _ => "" }
+        r.from = match author { .User(_) => "user", .Command => "command", .Program => "program", .Invite(_) => "invite" }
+        r.by = match author { .User(name) | .Invite(name) => name.clone(), _ => "" }
         l.unsaved = true
     }
     l.rows.append_move(move rows)
@@ -378,7 +382,7 @@ pub fn changes_text(rows: Vec<ChangeRow>, all: bool, now: u64) -> str {
     let lines: Vec<Vec<str>> = []
     for k in 0..rows.len() {
         let r = rows[rows.len() - 1 - k]
-        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", _ => "a program" }]
+        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", "invite" => "an invite of ${shown_line(r.by)}", _ => "a program" }]
         if all { line.push(or_dash(r.network_name)) }
         line.push(shown_line(r.text.replace("\n", " ")))
         lines.push(move line)

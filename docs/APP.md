@@ -15,7 +15,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 
 ## Join a network
 
-1. Get an invite. It is one line that starts with `vein1/`. Whoever runs the network copies it from the page of the container,
+1. Get an invite. It is one line that starts with `vein1/`, or with `vein1-secret/` for one that lets you in at once. Whoever runs the network copies it from the page of the container,
    under *Add a machine*.
 2. Click the icon, then *Join a network…*, and paste the invite.
 3. A private network has to let your machine in. Until then the app says *Waiting for approval*, and shows the address of your

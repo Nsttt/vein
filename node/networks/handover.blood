@@ -288,7 +288,7 @@ pub fn run_take(dir: str, words: Vec<str>) -> str needs { Native } fails { Comma
             return "To control network ${v.id} from here, sign this on the machine with the handover key:\n  vein handover sign $KEY_FILE ${v.request}\n"
         }
         let v = read_view<HostedView>(fetch(dir, "POST", "/controller/handover", std.json.encode(TakeBody { handover: words[2].clone() }))?)?
-        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\nThe network is closed: who is not on it has to wait for approval. Notes, and who was expected or turned away, only the controller before knew.\nIf the key of that one was stolen, put it out of the network as well: vein net deny ${v.nwid} MEMBER\n"
+        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\nThe network is closed: who is not on it has to wait for approval. Notes, and who was expected or turned away, only the controller before knew. Its secret invites are over: make new ones.\nIf the key of that one was stolen, put it out of the network as well: vein net deny ${v.nwid} MEMBER\n"
     }
     let path = "/controller/network/${hosted_id(dir, words[2])?}"
     if words.len() == 4 {

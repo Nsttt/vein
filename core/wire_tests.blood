@@ -56,6 +56,7 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
             body.push_bytes(fields)
             out.push_bytes(framed(0x18, body))
         }
+        .NetTicket { net, mark, says } => put_net_ticket(mut out, net, mark, says)
         .Vessels { raw } => {
             let list: Vec<VesselRef> = []
             for i in 0..MAX_VESSELS { if vessel_ref_at(raw, i) is .Some(w) { list.push(w) } }
@@ -107,7 +108,7 @@ test "writers match the vectors" {
     put_endpoints(mut out, [v4, v6])
     put_unreachable(mut out, to)
     put_net_hello(mut out, net, 9)
-    put_net_hello_with(mut out, net, 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" })
+    put_net_hello_with(mut out, net, 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }, [])
     put_net_status(mut out, net, .Pending)
     put_net_head(mut out, config[..HEAD_LEN])
     put_net_fetch(mut out, net, 9, 0x0102030405060708, 2)
@@ -218,7 +219,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
         9 => {
             let claim = Claim { name: std.enc.hex_str(data), system: "Linux", version: "" }
             let plain = t.bool()
-            if plain { put_net_hello(mut out, net, n) } else { put_net_hello_with(mut out, net, n, claim) }
+            if plain { put_net_hello(mut out, net, n) } else { put_net_hello_with(mut out, net, n, claim, []) }
             let heard = Claim {}
             read_message(out) is .Some(.NetHello { net: w, have, fields }) && w == net && have == n && heard.hear(fields) == !plain
                 && (plain || (heard.system == "Linux" && claim.name.starts_with(heard.name) && heard.name.len() == std.num.min(claim.name.len(), 63)))
@@ -578,7 +579,7 @@ test "a claim that is too long or no text is none, and does not spoil the reques
 
 test "a name that is too long to send is cut between two characters" {
     let out = std.bytes.Bytes.new()
-    put_net_hello_with(mut out, vector_net(), 9, Claim { name: std.text.join(Vec.filled(40, "é"), ""), system: std.text.join(Vec.filled(40, "x"), ""), version: "" })
+    put_net_hello_with(mut out, vector_net(), 9, Claim { name: std.text.join(Vec.filled(40, "é"), ""), system: std.text.join(Vec.filled(40, "x"), ""), version: "" }, [])
     let c = after(Claim {}, out)
     assert c.name == std.text.join(Vec.filled(31, "é"), "") && c.system.len() == 32 && c.version == ""
 }

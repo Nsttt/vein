@@ -9,7 +9,7 @@ test "an admin of one network asks about that one, and everything else is refuse
     let who = "2kv8rqh37ns1dc5t"
     for (line, how) in [("GET /status", Shown.Status), ("GET /controller/network", .Own), ("GET /controller/network/$MINE", .Whole), ("POST /controller/network/$MINE", .Whole), ("PUT /controller/network/$MINE", .Whole),
         ("GET /controller/network/$MINE/member", .Whole), ("GET /controller/network/$MINE/member/$who", .Whole), ("POST /controller/network/$MINE/member/$who", .Whole), ("DELETE /controller/network/$MINE/member/$who", .Whole),
-        ("GET /controller/network/$MINE/change", .Whole), ("POST /controller/network/$MINE/subnet", .Whole), ("POST /controller/network/$MINE/test", .Whole)] {
+        ("GET /controller/network/$MINE/change", .Whole), ("POST /controller/network/$MINE/subnet", .Whole), ("POST /controller/network/$MINE/test", .Whole), ("GET /controller/network/$MINE/ticket", .Whole), ("POST /controller/network/$MINE/ticket", .Whole), ("DELETE /controller/network/$MINE/ticket/00ff", .Whole)] {
         let words = line.split(" ")
         assert rights_at(own, words[0], words[1]) == .Some(how)
         // The same about another network, and for somebody without any.
@@ -20,12 +20,12 @@ test "an admin of one network asks about that one, and everything else is refuse
     for method in ["GET", "POST", "PUT", "DELETE", "PATCH"] {
         for path in ["/", "/status", "/peer", "/peer/$who", "/network", "/network/$MINE", "/artery", "/artery/$who", "/machine", "/machine/nas", "/wake", "/wake/1", "/blocked", "/blocked/10.0.0.1", "/newer", "/proof",
             "/controller", "/controller/change", "/controller/network", "/controller/network/$MINE", "/controller/network/$OTHER", "/controller/network/$MINE/member", "/controller/network/$MINE/member/$who", "/controller/network/$MINE/member/$who/x",
-            "/controller/network/$MINE/change", "/controller/network/$MINE/change/x", "/controller/network/$MINE/subnet", "/controller/network/$MINE/subnet/x", "/controller/network/$MINE/test", "/controller/network/$MINE/test/x", "/controller/network/$MINE/later", "/controller/network/$MINE/handover", "/controller/handover", "/controller/handover/$MINE", "/controller/network/$MINE/", "/controller/network//$MINE",
+            "/controller/network/$MINE/change", "/controller/network/$MINE/change/x", "/controller/network/$MINE/subnet", "/controller/network/$MINE/subnet/x", "/controller/network/$MINE/test", "/controller/network/$MINE/test/x", "/controller/network/$MINE/ticket", "/controller/network/$MINE/ticket/00ff", "/controller/network/$OTHER/ticket", "/controller/network/$MINE/later", "/controller/network/$MINE/handover", "/controller/handover", "/controller/handover/$MINE", "/controller/network/$MINE/", "/controller/network//$MINE",
             "/controller/network/${MINE.replace("k", "K")}", "/controller/network/${MINE.replace("0", "o")}", "/controller/network/$MINE$OTHER", "/controller/later/$MINE", "/later/network/$MINE", "/status/$MINE", "controller/network/$MINE"] {
             if rights_at(own, method, path) is .Some(_) { open += 1 }
         }
     }
-    assert open == 15
+    assert open == 19
 }
 
 test "of a list only their networks are left, and of the status nothing that names others" {

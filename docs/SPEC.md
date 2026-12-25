@@ -73,6 +73,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x17 | HANDOVER | netid[12], number u32be, 0 to 5 signed handovers of 209 bytes each. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
+| 0x19 | NET_TICKET | netid[12], mark[32], u8 what came of the ticket with that mark: 0 the sender is in, 1 no such ticket, 2 not for this machine, 3 no room now, 4 and all else not known: later. See [Tickets](#tickets) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
 | 0x22 | GROUPS | tag u32be, boot u64be, number u32be, kind u8 (0 these, 1 everything, 2 heard), mac[6] each (at most 64, rising, only with kind 0). See [Multicast](#multicast) |
@@ -105,6 +106,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
 | 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
+| 16 | TICKET | 16 random bytes that let the sender into the network by itself. See [Tickets](#tickets) | NET_HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -809,6 +811,36 @@ refuses, and for one that has left the other out.
 
 It is for people, like FORWARDING. A member can lie about its own side, and nothing follows from it.
 
+### Tickets
+
+A **ticket** is what an invite has in it that lets a machine in by itself (`core/tickets.blood`): 16 random bytes from the controller, good for one machine or for all that
+come, and for 1 to 2160 hours. The controller hands it out once and keeps only
+
+    mark = BLAKE2s-256("vein ticket v1" || netid || ticket)
+
+with its end, so nobody can use what is on its disk. The bits are random, so a hash without salt or cost is enough. In another network the same bits are no ticket.
+
+**Who sees it.** The machine puts TICKET into each NET_HELLO until there is an answer. It does that only to the peer whose own card, or a WHOIS for that address, gives the address in the
+ID of the network, and only once a HELLO of that peer has NET_FIELDS. That is inside a session, so a heart passes on what it cannot read. It keeps the ticket on its
+disk until it is in or hears that this is no use. Then the ticket goes.
+
+**What the controller does.** It looks at the ticket before anything else in the NET_HELLO:
+
+1. More than five tries at once from one peer, or one every ten seconds after that: the answer is 4, and nothing is looked up. Nobody guesses 128 bits. This keeps such tries cheap,
+   and there is no limit for all together, since a stranger could use that one up for everybody.
+2. No ticket has this mark, or it is over: 1.
+3. The machine is in, and the operator or a ticket let it in, or it is expected: 0, and the ticket stays as it is. So a lost answer costs none, and nor does a machine that asks twice.
+4. The operator put it out or ignores it: 2. A ticket does not undo what somebody has decided.
+5. The network has no place or address, or the member could not be signed: 3. The machine waits like any other, tries again, and the ticket stays.
+6. The machine becomes a member with an address, and a revision with it is signed. A ticket for one machine is gone in the same step, and both are in one file, which is saved before
+   anybody hears of it. So a ticket for one lets in one: whoever is second finds none, however close they come, and also after a crash.
+
+Whoever comes this way is no [stranger](#strangers-in-an-open-network), also in an open network, and the shares of places do not hold for it. There it may be in before it has shown the ticket, as its first question has no fields. So a member shows
+one too, three times at most if it hears nothing.
+
+**With an older Vein.** A controller from before this skips the field: the machine waits for approval like any other. A machine from before this cannot read such an invite and says that it
+needs an update.
+
 ### Strangers in an open network
 
 A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address, groups or the right
@@ -1484,7 +1516,17 @@ not due does something.
     pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
     pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
 
-### core/switch/names.blood, `namespace vein`
+### core/switch/tickets.blood, `namespace vein`
+
+    pub enum TicketSays { Taken, Gone, NotYou, Full, Later }
+    pub struct Ticket { pub mark: [u8; 32], pub once: bool, pub until: u64, pub made: u64, pub by: str, pub name: str, pub used: u64 }   // Unix seconds
+    pub fn ticket_mark(net: NetId, secret: [u8]) -> [u8; 32]; ticket_text(secret: [u8]) -> str; read_ticket(text: str) -> [u8; 16] fails { BadInput }
+    pub fn Node.make_ticket(mut n, h: u64, once: bool, hours: u64, by: str, name: str, now: Now) -> [u8; 16] fails { HostError }
+    pub fn Node.present(mut n, id: NetId, secret: [u8])                     // show it to the controller of this network
+    pub fn Node.ticket_of(n, id: NetId) -> str                              // to save, or nothing
+    pub fn Node.pass_says(n, id: NetId) -> Option<TicketSays>
+
+### core/names.blood, `namespace vein`
 
     pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
     pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
@@ -1617,6 +1659,7 @@ not due does something.
 - `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
 - `console_rights.blood` says what an admin of single networks may ask of the node, and cuts out of the answers what is about others. What it does not name is refused, so a new
   path of the API is closed to them until somebody opens it there.
+- `tickets.blood` makes invites with a ticket, lists them, and says what came of one.
 - `changes.blood` keeps the log of changes in `changes.json`, and the numbers of deleted networks, which are not given out again: what is different in a network after a request, and who asked, which the header `X-Vein-By`
   says. The console keeps one about its users in the same form.
 - `newer.blood` remembers the signed list of the newest release, and has `vein newer` and `vein check`. The node loads nothing: the command does, with the `curl` of the system
