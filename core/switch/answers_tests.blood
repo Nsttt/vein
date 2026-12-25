@@ -164,7 +164,10 @@ test "a rule that drops counts for answers too, and only the last one lets them 
     assert passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
     let arp = closed("drop arp\naccept udp\ndrop")?
     assert arp.ends[0].inbound(arp.c, 1, hex("${BROADCAST}${MACS[2]}${ARP_ASK[24..]}"), arp.now) is .Some(_)
-    // Without a bare drop at the end, rules do what they always did.
+    // It is the end wherever it stands: what comes after it can never fit.
+    let early = closed("accept udp dport 443\ndrop\naccept tcp")?
+    assert passes(mut early, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut early, 2, 1, v4(2, 1, 17, udp(443, 5000))) && stopped(mut early, 1, 2, v4(1, 2, 6, tcp(1, 2, SYN)))
+    // Without a bare drop, rules do what they always did.
     let open = closed("accept udp dport 443\ndrop udp")?
     assert passes(mut open, 1, 2, v4(1, 2, 17, udp(5000, 443))) && stopped(mut open, 2, 1, v4(2, 1, 17, udp(443, 5000)))
     assert !open.ends[0].closes && open.ends[0].ours.is_empty()

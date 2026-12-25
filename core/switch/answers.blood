@@ -1,6 +1,6 @@
 /// How answers find their way back in a network that closes.
 ///
-/// A network **closes** when its last rule is a bare `drop`. Only what comes to that rule is looked at here. A frame that any rule before it
+/// A network **closes** when its rules end with a bare `drop`. Only what comes to that rule is looked at here. A frame that any rule before it
 /// drops stays dropped, also when it is an answer. The last rule lets through:
 ///
 /// - ARP and neighbour discovery, or nobody would find anybody,
