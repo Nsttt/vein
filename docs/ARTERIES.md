@@ -116,6 +116,42 @@ A heart listens on TCP too, on the same port number as for UDP. Many networks th
 also try port 443. To serve it, put `{"tcpPorts": [443]}` into `vein.conf` in the state directory of the heart and open both
 ports in its firewall.
 
+## A heart for many
+
+A heart keeps 4096 machines at one time. For more, up to 65,536, put `{"maxClients": 10000}` into its `vein.conf` and restart it. A machine takes memory only once it
+is there. When all places are taken, a new one pushes out a stranger: first one that never finished its handshake, then the quietest from the address that has the most.
+
+**What idle machines cost.** `lab/many.sh` plays them, each with its own keys, address and port, and measures the heart for 30 seconds. On one x86-64 virtual
+machine on 25 December 2026:
+
+| | nobody there | 10,000 idle machines | each of them |
+|---|---|---|---|
+| processor | 0.0% of one | 5.2% of one | |
+| memory | 7 MB | 48 MB | 4 kB |
+| packets | | 688 a second in, and as many out | one each way every 15 seconds |
+| line | | 0.7 Mbit/s in, and as much out | 44 MB a month, both ways together |
+
+Of the packets, 500 a second are the question that each machine asks every 20 seconds, and most of the rest are sessions that are renewed every two minutes. What the heart passes on comes on
+top, and is usually far more. A machine that reaches the heart over both IPv4 and IPv6 sends about twice the questions. With 10,000 of them, traffic adds up to 440 GB a month, which matters
+where a server pays for it.
+
+**How it is doing.** `vein status` on the heart has it in totals, without anybody's address:
+
+```
+heart: 812 clients, 830 of 4096 places taken, 17 strangers had to make room. 1.2 GB passed on, 3.4 MB dropped for a limit
+```
+
+**Turning somebody away.** This counts from the next packet on, over UDP and TCP, and stays after a restart:
+
+```sh
+vein block 203.0.113.7
+vein block 2001:db8:5::/48
+vein blocked
+vein unblock 203.0.113.7
+```
+
+It goes by the IP address, since anybody can make new keys. Everybody behind that address is turned away, so think of large offices and mobile networks.
+
 ## What an artery cannot do
 
 - It does not decide who is in a network. The controller does. A bad heart can drop or delay packets and can see who talks

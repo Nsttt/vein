@@ -209,6 +209,9 @@ no others at all:
 
 [docs/ARTERIES.md](docs/ARTERIES.md#your-own-hearts-first) says what that costs.
 
+**Run a heart for many.** `vein status` there says how full it is and what it passed on, `{ "maxClients": 10000 }` makes room for more than 4096 machines, and
+`vein block 203.0.113.0/24` turns somebody away at once: [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many).
+
 **Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
 
@@ -303,6 +306,7 @@ system needs in files of its own.
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
   `lab/all.sh` runs thirty of them side by side.
+- `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.

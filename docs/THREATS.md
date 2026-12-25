@@ -20,6 +20,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/reports_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
+| Go on once the owner of the heart has blocked their address | `core/blocked_tests.blood`, `lab/tolls.sh`, `lab/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
 | Have a node flood somebody else | `core/attack_tests.blood` |
 
@@ -27,7 +28,8 @@ They **can**:
 
 - see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
 - fill the line of a machine with traffic, as anywhere on the internet;
-- with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
+- with many addresses, use up what a heart passes on for strangers, or take all its places, 4096 or what `maxClients` says, so that others have to go. Members of the
+  heart's own networks are not touched by that. `vein status` on the heart shows both, and `vein block` turns single addresses and ranges away;
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
   /56 gets a quarter of the places, so with five of them they can fill it, and behind a heart of an older version one gets half. The
   places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were

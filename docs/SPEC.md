@@ -311,8 +311,10 @@ Limits on what others can make a node do:
 
 - Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
   IPv6).
-- It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
-  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
+- It keeps 4096 peers, or up to 65,536 if its owner says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
+  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
+  that a full heart does not look at everybody for each stranger. Whoever speaks after that look stays.
+- Nothing counts from an address that the owner has blocked (`core/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
@@ -902,6 +904,12 @@ module, with tests beside it in `*_tests.blood`.
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
+### core/blocked.blood, `namespace vein`
+
+    pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox)     // takes nothing from there, and forgets the strangers that are there
+    pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
+    pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
+
 ### core/names.blood, `namespace vein`
 
     pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
@@ -1016,6 +1024,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   changes, after 10 idle seconds, and after a minute in any case.
 - `wake.blood` sends the magic packet on the machine's LANs, remembers the names that people give to MAC addresses in `machines.json`, and
   has `vein wake`.
+- `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.

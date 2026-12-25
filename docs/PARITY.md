@@ -107,6 +107,7 @@ refused, which stops web pages from reaching it. It replaces the Unix socket on 
 | GET /peer, GET /peer/ADDRESS | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames` |
 | GET /machine, GET/POST/DELETE /machine/NAME, POST /wake, GET /wake/ID | names for MAC addresses, and waking those machines. With the full token only |
+| GET /blocked, POST/DELETE /blocked/RANGE | addresses that this node takes nothing from. With the full token only |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
 | GET /controller | `address`, `clock`, and `arteries` with the seeds a new machine can graft to |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
@@ -148,10 +149,11 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net broadcast NET on|off, net strangers NET [30d|12h|forever]
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
+    vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 
@@ -167,6 +169,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
+| `maxClients` | 4096 | how many machines a heart keeps at one time, from 4096 to 65536. They take memory only once they are there |
 | `ownHeartsOnly` | `false` | use only the hearts of the arteries of this node and those set by hand. It does not read the file `aorta`, so nothing goes to those hearts |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
@@ -187,7 +190,7 @@ Members of a network that the heart controls or is on have no limit. A heart on 
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever
 joins it.
 
-GET /status has `ownHeartsOnly`, and more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
+GET /status has `ownHeartsOnly`, and more for this: `clients`, `places`, `maxClients`, `pushedOut`, `relayedBytes`, `relayRefusedBytes`, `blockedRanges` and `blockedPackets` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
 `problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems

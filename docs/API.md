@@ -279,4 +279,12 @@ is, since later versions may look different.
 | POST `/wake` | `{"mac": "...", "via": "ADDRESS"}` asks that member to wake a machine on its LAN. Without `via` the packet goes to the LAN behind every member who bridges. It answers at once with `{"id": "...", "ways": [...]}`, one way for each member who is asked. 404 if `via` is no other member, and 409 if nobody bridges |
 | GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `TOO_OLD`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
 
+## With the full token: running a heart
+
+| | |
+|---|---|
+| GET `/status` | for a heart it also has `clients` (machines that are there now), `places` of `maxClients` that are taken, `pushedOut` (strangers that had to make room for others), `relayedBytes`, `relayRefusedBytes` (dropped because strangers have limits), `blockedRanges` and `blockedPackets`. All count from the start of the node, and none names anybody |
+| GET `/blocked` | the addresses and ranges that this node takes nothing from, as a list of texts such as `"203.0.113.0/24"` |
+| POST, DELETE `/blocked/RANGE` | blocks one or takes it back, at once and for good: `/blocked/203.0.113.7`, `/blocked/2001:db8::/32`. Both answer the new list. 400 for everybody at once, 404 for one that is not blocked, 409 for a range that has a heart of this node in it, or when 1024 are blocked |
+
 [PARITY.md](PARITY.md) has these in detail.
