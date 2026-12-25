@@ -66,7 +66,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|strangers")
+        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net invite" => (3, 3, false, "net invite NETWORK")
@@ -83,6 +83,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN [IP]... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
+        "net links" => (3, 4, true, "net links NETWORK [on|off]")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
         "console user" => (3, 3, false, "console user add|password|remove|list")
@@ -108,7 +109,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
         "console user add" => words.len() == 5 && words[4] != "viewer"
-        "net broadcast" => words.len() == 4 && words[3] != "on" && words[3] != "off"
+        "net broadcast" | "net links" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
@@ -302,7 +303,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
         match name_of(words) {
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
             "peers" => { let t = fetch(dir, "GET", "/peer", "")?; if json { "$t\n" } else { peers_text(read_view<Vec<PeerView>>(t)?) } }
-            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { let list = read_view<Vec<NetworkView>>(t)?; "${networks_text(list)}${refused_text(list)}" } }
+            "networks" => { let t = fetch(dir, "GET", "/network", "")?; if json { "$t\n" } else { let list = read_view<Vec<NetworkView>>(t)?; "${networks_text(list)}${refused_text(list)}${asks_text(list)}" } }
             "path" => { let p = find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[1])?; if json { "${std.json.encode(p)}\n" } else { path_text(p) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
@@ -468,6 +469,13 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
         }
         "broadcast" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { enable_broadcast: .Some(words[3] == "on"), ..empty }))?
+        }
+        "links" => {
+            if words.len() == 3 {
+                let v = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
+                return if json { "${std.json.encode(v.links)}\n" } else { links_text(v) }
+            }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { ask_links: .Some(words[3] == "on"), ..empty }))?
         }
         "route" => {
             let target = parse_cidr(words[4])?

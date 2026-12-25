@@ -192,6 +192,10 @@ empty one sends none of the three:
 If a route of the network leads through your machine, whoever runs the network also hears whether its system forwards packets, so that
 they see why a route does not work. `"reports": false` turns that off.
 
+A network can also ask its members whom they talk to and how they reach them: directly or through a heart, why, how fast, and how much gets lost. It is off
+unless whoever runs the network turns it on, with `vein net links NETWORK on` or on the page. `vein networks` tells you when a network
+asks. `"reportLinks": false` keeps your machine out of it, and so does `"reports": false`.
+
 **When a connection is slow or missing,** `vein path NAME` says why in one sentence, what would help, and where it looked for a direct path.
 It says so when the reason is not known: whether a router changes ports, for one, shows only with two hearts. `vein networks` lists
 the routes that this machine does not use, and why it dropped frames.
@@ -297,7 +301,8 @@ system needs in files of its own.
 - `core/sim.blood` is a made-up internet with latency and six kinds of routers. It is deterministic, so a failure
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
-  joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
+  joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened, and has
+  the controller hear which pairs are direct and why the others are not. `lab/bridge.sh`
   brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
   `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the

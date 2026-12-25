@@ -20,7 +20,7 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 417 bytes: the head and one certificate |
 | after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 279,454 bytes |
+| everything, with 1024 members | 153,066 bytes | 279,458 bytes |
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed

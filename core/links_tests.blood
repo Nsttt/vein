@@ -249,7 +249,7 @@ test "what a whole network makes its controller hold, and when its reports come"
     for n in 0..5u64 { assert turn_of(numbered_key(n).addr(), 5) <= 300 * MILLI + 1 }
 }
 
-test "when they do not all fit, those that need a heart are named first, and those that do not answer last" {
+test "when they do not all fit, those that need a heart are named, and those that do not answer are left out" {
     let r = rig(3)
     let members = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in 1..=3u64]
     for n in 0..90u64 { members.push(member_of(numbered_key(n), 100 + n.to_u32())) }
@@ -268,13 +268,16 @@ test "when they do not all fit, those that need a heart are named first, and tho
         let i = r.nodes[1].networks[0].peers[m]
         if i != NONE { r.nodes[1].peers[i.to_u64()].last_traffic = now }
     }
-    let links = links_of(r.nodes[1], 0, r.now)
-    assert links.len() == 92 && links[0].peer == r.nodes[3].address() && links[0].why != .Nothing && links[0].is_up()
-    assert links[1].peer == r.nodes[2].address() && links[1].why == .Nothing
-    for l in links[2..] { assert !l.is_up() && l.tenths == 0 && l.asked == 0 }
+    let (total, links) = links_of(r.nodes[1], 0, r.now)
+    assert total == 92 && links.len() == MAX_LINKS
+    let (far, near) = (r.nodes[3].address(), r.nodes[2].address())
+    assert links.any({ l => l.peer == far && l.why != .Nothing && l.is_up() }) && links.any({ l => l.peer == near && l.why == .Nothing })
+    assert links.filter({ l => !l.is_up() && l.tenths == 0 && l.asked == 0 }).len() == MAX_LINKS - 2
+    // By address, whoever gets the most.
+    for i in 1..links.len() { assert links[i - 1].peer < links[i].peer }
     // A minute after the last frame it is not talking to them.
     pass(mut r, 61 * SECOND, [0, 1, 2, 3])
-    assert links_of(r.nodes[1], 0, r.now).is_empty()
+    assert links_of(r.nodes[1], 0, r.now).0 == 0
 }
 
 priv fn links_said(plain: [u8]) -> Option<(u64, Vec<Link>)> { if read_message(plain) is .Some(.NetReport { fields, .. }) { links_in(fields) } else { .None } }

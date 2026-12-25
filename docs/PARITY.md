@@ -146,7 +146,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein net ...                       as before, and: net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
-                                       net broadcast NET on|off, net strangers NET [30d|12h|forever]
+                                       net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever]
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
     vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart
@@ -172,7 +172,8 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `maxClients` | 4096 | how many machines a heart keeps at one time, from 4096 to 65536. They take memory only once they are there |
 | `ownHeartsOnly` | `false` | use only the hearts of the arteries of this node and those set by hand. It does not read the file `aorta`, so nothing goes to those hearts |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein. Which newer settings of a network it can read they hear all the same |
-| `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
+| `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6. `false` also refuses what the next one does |
+| `reportLinks` | `true` | when a network asks for it, tell its controller once a minute which of its members this machine has talked to, and how it reaches them. `vein networks` says whether one asks |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
@@ -183,7 +184,7 @@ refused. While the node cannot listen there, it tries again every 5 seconds and 
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
 starts, with all defaults, and `vein status` shows the problem. Three are different. While the file has a mistake, the node says nothing about
-itself, since `machineName` or `reports` may have asked for that. And if the file names `ownHeartsOnly`, even with a slip in the name, and does not say `false`, that
+itself, since `machineName`, `reports` or `reportLinks` may have asked for that. And if the file names `ownHeartsOnly`, even with a slip in the name, and does not say `false`, that
 counts: a packet to a heart of the aorta cannot be taken back.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every

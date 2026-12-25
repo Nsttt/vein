@@ -111,7 +111,7 @@ priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) 
     c.issued_at = std.bytes.load_u64_be(charter, 14)
     scratch.clear()
     write_charter(mut scratch, c)
-    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 0x8004, 0x8005, 0x8006, 0x8007]) { return false }
+    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 11, 0x8004, 0x8005, 0x8006, 0x8007]) { return false }
     if c.members.len() + c.barred.len() != p.entries.len() { return false }
     for m in c.members {
         let .Some(e) = find_entry(p, m.key.addr()) else { return false }

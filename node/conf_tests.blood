@@ -89,6 +89,10 @@ test "controllers hear nothing unasked if the owner says so, or may have said so
     assert may_report(read_conf("{}")?) && may_report(default_conf()) && may_report(read_conf("{\"reports\": true}")?)
     assert !may_report(read_conf("{\"reports\": false}")?)
     assert !may_report(Conf { problem: "vein.conf: a mistake", ..default_conf() })
+    // Whom it talks to can be kept back alone. Whoever wants nothing told has said no to that as well.
+    assert may_report_links(read_conf("{}")?) && !may_report_links(read_conf("{\"reports\": false}")?) && !may_report_links(read_conf("{\"reports\": false, \"reportLinks\": true}")?)
+    let only = read_conf("{\"reportLinks\": false}")?
+    assert may_report(only) && !may_report_links(only) && !may_report_links(Conf { problem: "vein.conf: a mistake", ..default_conf() })
 }
 
 test "the owner reads about problems and TCP in vein status" {

@@ -226,6 +226,9 @@ pub struct NetworkView {
     pub prefer_for_games: bool = false
     /// Members of this network may have this machine wake others on its LANs.
     pub allow_wake: bool = false
+    /// Its controller asks how members reach each other, and whether this machine tells it.
+    pub ask_links: bool = false
+    pub tells_links: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
 }
@@ -293,6 +296,11 @@ pub struct HostedView {
     pub dns: DnsView
     /// Members may send Ethernet broadcasts other than ARP.
     pub enable_broadcast: bool
+    /// Members are asked how they reach each other. They all see this.
+    pub ask_links: bool = false
+    /// What they say. Only when one network is asked for that has `ask_links`.
+    @std.Json(omit_empty)
+    pub links: Option<LinksView> = .None
     pub authorized_members: u64
     /// Asked to join, and nobody has decided yet.
     pub waiting_members: u64
@@ -314,6 +322,50 @@ pub struct HostedView {
     pub full_shares: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
+}
+
+/// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct LinksView {
+    pub direct: u64 = 0
+    pub relayed: u64 = 0
+    /// Both are online, and there is no connection between them.
+    pub unconnected: u64 = 0
+    /// The two say different things.
+    pub mixed: u64 = 0
+    /// Members that have said something, also if that was that they talk to nobody, and those that are online and have not.
+    pub telling: u64 = 0
+    pub silent: u64 = 0
+    /// How many others the members left out, since each names 64 at most.
+    pub unnamed: u64 = 0
+    /// At most 1000, those with a trouble first.
+    pub pairs: Vec<PairView>
+}
+
+/// Two members that talk to each other.
+@derive(std.Json, Eq)
+pub struct PairView {
+    /// Their addresses, and what to call them.
+    pub members: Vec<str>
+    pub names: Vec<str>
+    /// DIRECT, RELAYED, NONE, or MIXED if the two do not agree.
+    pub path: str
+    /// What each of the two says, in the same order. `null` for one that has not said anything about the other.
+    pub says: Vec<Option<LinkSideView>>
+}
+
+/// What one of them says.
+@derive(std.Json, Eq)
+pub struct LinkSideView {
+    pub path: str
+    /// Why there is no direct path, in one sentence, or empty.
+    pub reason: str
+    /// The round trip in milliseconds, or `null` if it is not known.
+    pub latency: Option<f64>
+    /// How many of its last questions along the direct path count, 64 at most, and how many of them had no answer.
+    pub asked: u8
+    pub lost: u8
 }
 
 /// One element of GET /controller/network/ID/member.
@@ -441,6 +493,8 @@ pub struct HostBody {
     /// Makes the change also if some members are too old for it.
     @std.Json(rename: "leaveBehind")
     pub leave_behind: Option<bool> = .None
+    @std.Json(rename: "askLinks")
+    pub ask_links: Option<bool> = .None
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.

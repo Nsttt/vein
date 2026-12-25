@@ -267,6 +267,12 @@ tr.edit td > * + * { margin-top: 1.25rem; }
   .nets th:nth-child(4) { width: 7.5rem; }
 }
 
+/* How the members reach each other. The reason gets what room there is. */
+.pairs { table-layout: fixed; }
+.pairs th:nth-child(1) { width: 27%; }
+.pairs th:nth-child(3) { width: 10rem; }
+.pairs th:nth-child(4) { width: 7rem; }
+
 /* The members: one line for each. A name or an address turns into a field in the same place. */
 .members { container-type: inline-size; }
 .tools { gap: 0.5rem 1rem; }
@@ -478,6 +484,7 @@ let status = null, networks = [], peers = [], arteries = [], hosted = [];
 let peersAt = -Infinity, peerAt = new Map(); // address -> peer
 let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
 const members = new Map();            // network id -> { mark, at, list }
+const links = new Map();              // network id -> { at, says }: how its members reach each other, where the network asks
 const drafts = new Map();             // field id -> what was typed
 const began = new Map();              // field id -> the saved text that the draft began from
 const labels = new Map();             // field id -> what it is called
@@ -587,8 +594,10 @@ async function refresh() {
     const keepPeers = peers.length > 200 && !older(peersAt, 10000);
     const got = await Promise.all([ask("GET", "/controller/network"), keepPeers ? peers : ask("GET", "/peer"), all ? ask("GET", "/network") : [], all ? ask("GET", "/artery") : []]);
     const id = shownNetwork(), net = got[0].find(n => n.id === id);
-    let list = null, found = null;
+    let list = null, found = null, one = null;
     if (net) {
+      // Members report once a minute, and with a thousand of them this is long too.
+      if (net.askLinks && (!links.has(id) || older(links.get(id).at, 10000))) one = (await ask("GET", `/controller/network/${id}`)).links || null;
       // A thousand members make a long answer, so ask only when something is new, or it has been a while.
       const old = members.get(id), mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers} ${net.changes}`;
       if (!old || old.mark !== mark || older(old.at, old.list.length > 200 ? 10000 : 4000)) {
@@ -602,6 +611,7 @@ async function refresh() {
     status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
     if (!keepPeers) { peersAt = performance.now(); peerAt = new Map(peers.map(p => [p.address, p])); }
     if (list) members.set(id, list);
+    if (one) links.set(id, { at: performance.now(), says: one }); else if (net && !net.askLinks) links.delete(id);
     if (list && net.private && opened.has(id)) {
       const before = opened.get(id), came = list.list.filter(m => m.authorized && !before.has(m.address)).map(m => m.address);
       opened.delete(id);
@@ -918,7 +928,8 @@ function joinedItem(n) {
       n.assignedAddresses.length > 0 && fact(n.assignedAddresses.length === 1 ? "Address here" : "Addresses here", h("div", { class: "stack" }, n.assignedAddresses.map(a => copied(a.split("/")[0], "IP address")))),
       n.portDeviceName && n.status === "OK" && fact("Interface", code(n.portDeviceName)),
       n.members > 0 && fact("Members", String(n.members)),
-      n.routes.length > 0 && fact("Routes used", h("div", { class: "stack" }, n.routes.map(r => h("span", {}, code(r.target), r.via ? [" through ", code(r.via)] : " on the network"))))),
+      n.routes.length > 0 && fact("Routes used", h("div", { class: "stack" }, n.routes.map(r => h("span", {}, code(r.target), r.via ? [" through ", code(r.via)] : " on the network")))),
+      n.askLinks && fact("Connections", `The network asks its members whom they talk to and how. This machine ${n.tellsLinks ? "tells it" : "does not tell it"}`)),
     mayChange() && permissions(n),
     mayChange() && [h("div", { class: "row" }, press), asks]);
 }
@@ -1227,6 +1238,55 @@ function membersPart(n, list) {
       button(busy.has(self) ? "Joining…" : "Put it on the network", () => run(self, () => adopt(n.id), `${HERE} is on the network.`), { id: self, busy: busy.has(self) }), errorLine(self)));
 }
 
+const REACHED = { DIRECT: ["good", "Direct"], RELAYED: ["wait", "Through a heart"], NONE: ["out", "Not connected"], MIXED: ["wait", "The two do not agree"] };
+const reached = path => live(...REACHED[path] || ["off", clean(path)]);
+const SOME_PAIRS = 25;
+
+/** How the members reach each other, as they say. Only where the network asks them. Pairs with a trouble come first. */
+function linksPart(n) {
+  if (!n.askLinks) return null;
+  const v = links.get(n.id)?.says, filter = `find-links-${n.id}`, word = tidy(typed(filter)), whole = `links-all-${n.id}`;
+  const about = h("div", { class: "head" }, h("h2", { id: "links", tabindex: "-1" }, "Connections"),
+    h("p", { class: "soft" }, "Once a minute the members say whom they have just talked to, and how. Each speaks for itself, so the two ends of a pair can say different things."));
+  if (!v) return h("section", { key: "links" }, about, h("p", { class: "soft" }, problem ? "Not known now." : "Asking…"));
+  const who = (p, i) => p.names[i] === p.members[i] ? code(p.members[i]) : named(p.names[i]);
+  const total = v.direct + v.relayed + v.unconnected + v.mixed;
+  const found = word ? v.pairs.filter(p => `${p.names.join(" ")} ${p.members.join(" ")}`.toLowerCase().includes(word)) : v.pairs, shown = open.has(whole) ? found : found.slice(0, SOME_PAIRS);
+  const counts = [[v.direct, "directly"], [v.relayed, "through a heart"], [v.unconnected, "without a connection"], [v.mixed, "where the two do not agree"]].filter(([k]) => k > 0).map(([k, how]) => `${k} ${how}`);
+  const row = p => {
+    const told = p.says.map((s, i) => s && { ...s, i }).filter(Boolean), alone = told.length === 1 && told[0].i, why = [...new Set(told.map(s => s.reason).filter(Boolean))];
+    const times = [...new Set(told.filter(s => s.latency !== null).sort((a, b) => a.latency - b.latency).map(delay))], asked = told.reduce((k, s) => k + s.asked, 0), lost = told.reduce((k, s) => k + s.lost, 0);
+    const from = s => [who(p, s.i), " says: "];
+    return h("tr", { key: p.members.join(), role: "row" },
+      cell("", h("div", { class: "stack" }, h("span", {}, who(p, 0)), h("span", {}, who(p, 1)))),
+      cell("Path", h("div", { class: "stack" }, h("span", {}, reached(p.path)),
+        p.path === "MIXED" ? told.map(s => h("p", { key: s.i, class: "soft" }, from(s), (REACHED[s.path] || ["", clean(s.path)])[1].toLowerCase(), ". ", clean(s.reason)))
+          : why.length > 1 ? told.filter(s => s.reason).map(s => h("p", { key: s.i, class: "soft" }, from(s), clean(s.reason))) : why.map(t => h("p", { key: "why", class: "soft" }, clean(t))),
+        alone !== false && h("p", { key: "alone", class: "soft" }, "Only ", who(p, alone), " says so. What the other sees is not known."))),
+      cell("Round trip", times.length ? h("span", { class: "num" }, times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]) : state("off", "Not known")),
+      // Below that it can be chance: one of 64 questions is more than 1 %.
+      cell("Lost", asked ? h("span", { class: "num" }, asked >= 20 && lost * 20 >= asked ? live("wait", `${lost} of ${asked}`) : `${lost} of ${asked}`) : state("off", "Not known")));
+  };
+  return h("section", { key: "links" }, about,
+    h("p", {}, total ? `${plural(total, "pair talks", "pairs talk")} now: ${counts.join(", ")}.` : v.telling ? "No two members talk to each other now, as far as they say." : "No member has said anything yet. It can take a minute."),
+    v.pairs.length > 10 && h("div", { class: "fields" }, field("find", filter, "Find a connection", { hint: `By the name or address of a member. ${found.length} of ${v.pairs.length} match.` })),
+    shown.length > 0 && table("Connections", ["Between", "Path", "Round trip", "Lost"], shown.map(row), "pairs"),
+    found.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME_PAIRS} of ${found.length}${word ? "" : ". Those with a trouble come first"}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
+    total > v.pairs.length && h("p", { key: "cut", class: "soft" }, `${total - v.pairs.length} more pairs are only counted.`),
+    v.unnamed > 0 && h("p", { key: "unnamed", class: "soft" }, `Members have left out ${v.unnamed} others, because each names at most 64.`),
+    v.silent > 0 && h("p", { key: "silent", class: "soft" }, `Of ${plural(v.silent, "member that is online it is", "members that are online it is")} not known. They may have an older Vein, or somebody who does not want it told, or have only just come.`),
+    asLost(v));
+}
+/** The same in a few words for the head of the page, since a long list of members can stand before it. */
+function linksGlance(n) {
+  const v = n.askLinks && links.get(n.id)?.says;
+  if (!v || problem) return null;
+  const total = v.direct + v.relayed + v.unconnected + v.mixed, far = total - v.direct;
+  return h("div", { key: "Connections" }, h("dt", {}, "Connections"), h("dd", {}, !total ? "None now" : button(far ? `${far} of ${total} not direct` : "All direct", () => { focusNext = "links"; draw(); }, { id: `to-links-${n.id}`, class: "small", about: "in the list below" })));
+}
+/** What "Lost" means, once there is a number. */
+const asLost = v => v.pairs.some(p => p.says.some(s => s && s.asked)) && h("p", { key: "lost", class: "soft" }, "“Lost” counts small questions along the direct path, one every five seconds while the two talk, whose answer never came. One or two say little.");
+
 /** Who was put out or is ignored, out of the way, and how to take that back. */
 function awayPart(n, list) {
   const away = list.filter(isAway), id = `away-${n.id}`;
@@ -1362,7 +1422,8 @@ function aboutPart(n) {
   }, "Anyone with the ID now gets in.", [], free);
   if (!mayChange()) return h("section", { key: "access", class: "rail" }, h("h2", {}, "Settings"), h("dl", { class: "facts" },
     !n.private && "strangerHours" in n && fact("Silent machines", sentence(`Those that got in by themselves keep their place ${stayText(n.strangerHours)}`).slice(0, -1)),
-    fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
+    fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"),
+    "askLinks" in n && fact("Connections", n.askLinks ? "Members are asked how they reach each other" : "Members are not asked how they reach each other"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
   const fields = [{ id: title, label: "Name of the network", of: x => x.name }, { id: about, label: "Description", of: x => x.description || "" }, { id: mtu, label: "MTU", of: x => String(x.mtu) }];
   const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
     const name = typed(title, now.name).trim(), change = {}, size = typed(mtu, String(now.mtu)).trim(), text = typed(about, now.description || "").trim();
@@ -1389,7 +1450,10 @@ function aboutPart(n) {
         h("div", { class: "row" }, button("Close", () => { cameIn.delete(n.id); focusNext = `ask-${n.id}`; draw(); }, { id: `came-${n.id}`, about: "this notice" })))),
     h("fieldset", { class: "ticks" }, h("legend", {}, "Broadcasts"),
       tick(`broadcast-${n.id}`, "Pass broadcasts to all members", "Some programs find each other with them, such as games and printers. Without them there is less traffic. Finding addresses with ARP always works.",
-        n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")));
+        n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")),
+    "askLinks" in n && h("fieldset", { class: "ticks" }, h("legend", {}, "Connections"),
+      tick(`ask-links-${n.id}`, "Ask members how they reach each other", "Once a minute each then says whom it has talked to, whether directly or through a heart and why, and how well that works. You see who talks to whom. Every member can see that you ask, and each machine can refuse.",
+        n.askLinks, on => ask("POST", path, { askLinks: on }), on => on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")));
 }
 
 const looks = new Map();              // network id -> { range, says }: what the node says that another range would change
@@ -1544,11 +1608,11 @@ function networkView(id) {
   return [
     h("div", { class: "head" }, back, h("div", { class: "row apart" }, h("h1", { id: "title", tabindex: "-1", class: "name" }, labelOf(n)), addButton(n)), n.description && h("p", { class: "soft lines" }, clean(n.description, 500, true))),
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", n.private ? "By approval" : "Anyone with the ID"),
-      glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`))),
+      glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`)), linksGlance(n)),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
     adding,
     crowdPart(n),
-    list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
+    list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
     aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), mayChange() && deletePart(n),
   ];
 }

@@ -238,7 +238,7 @@ Blood's TLS is young and nobody has audited it. On the open internet, use a web 
 
 ## Users
 
-An admin adds others under *Users*. An admin can do everything, also with other users. A viewer can look and change nothing but their own
+An admin adds others under *Users*. An admin can do everything, also with other users. A viewer can look, also at who talks to whom in a network that asks its members, and change nothing but their own
 password. If nobody can log in any more, do it from the host:
 
 ```sh

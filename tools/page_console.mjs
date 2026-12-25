@@ -800,6 +800,62 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: how the members reach each other", async () => {
+    const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
+    const [a, b, c] = n.members, part = 'document.getElementById("links").closest("section")', rows = () => v.eval(`[...${part}.querySelectorAll("tbody tr")].map(r => r.innerText)`);
+    const say = (path, reason, latency, asked = 0, lost = 0) => ({ path, reason, latency, asked, lost }), pair = (x, y, path, ...says) => ({ members: [x.address, y.address], names: [x.name || x.address, y.name || y.address], path, says });
+    n.links = { direct: 1, relayed: 1, unconnected: 1, mixed: 1, telling: 3, silent: 2, unnamed: 9, pairs: [
+      pair(a, n.members[5], "NONE", say("NONE", "it does not answer.", null), null), pair(a, n.members[8], "MIXED", say("DIRECT", "", 4.2, 12, 0), say("RELAYED", "A firewall stops UDP.", null)),
+      pair(b, c, "RELAYED", say("RELAYED", "Both routers change ports.", 48.5), say("RELAYED", "Both routers change ports.", null)), pair(a, b, "DIRECT", say("DIRECT", "", 23.4, 64, 2), say("DIRECT", "", 24.1, 60, 7))] };
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Ask members how they reach each other");
+    assert.equal(await v.eval('document.getElementById("links") === null'), true);
+    await v.click("Ask members how they reach each other");
+    await until("it is saved", () => n.askLinks);
+    await v.sees("4 pairs talk now: 1 directly, 1 through a heart, 1 without a connection, 1 where the two do not agree.");
+    await v.sees("3 of 4 not direct");
+    const said = await rows();
+    assert.equal(said.length, 4);
+    assert.match(said[0], /Not connected[^]*Only nas says so/);
+    // Names of other machines stay text, and each end has its own say.
+    assert.match(said[1], /<img src=x[^]*The two do not agree[^]*nas says: direct[^]*onerror=alert\(1\)> says: through a heart\. A firewall/);
+    assert.match(said[2], /Through a heart[^]*Both routers change ports\.[^]*49 ms[^]*Not known/);
+    assert.equal(said[2].split("Both routers").length, 2);
+    assert.match(said[3], /Direct[^]*23 ms to 24 ms[^]*9 of 124/);
+    assert.deepEqual(await v.eval(`[...${part}.querySelectorAll("tbody .state")].map(e => e.className)`), ["state out", "state off", "state off", "state wait", "state wait", "state off", "state good", "state wait"]);
+    await v.sees("Of 2 members that are online it is not known.");
+    await v.sees("Members have left out 9 others");
+    await look(v, "console-links");
+    m.state.down = true;
+    await until("nothing is known any more", async () => (await rows())[3].includes("Not known now"));
+    m.state.down = false;
+    await v.click("Ask members how they reach each other");
+    await until("it is off", async () => !n.askLinks && await v.eval('document.getElementById("links") === null'));
+    await m.close();
+    // In a large network those with a trouble come first, and one can look for a machine.
+    const g = await startMock({ members: 500 }), w = await visit(g, "/console/");
+    g.state.networks[0].askLinks = true;
+    await signIn(w, "viewer");
+    await w.click("office");
+    await w.sees("Show all");
+    await w.click(await w.eval(`document.querySelector("[id^=to-links-]").innerText`));
+    assert.equal(await w.eval("document.activeElement.id"), "links");
+    const count = () => w.eval(`${part}.querySelectorAll("tbody tr").length`);
+    assert.equal(await count(), 25);
+    assert.equal(await w.eval(`${part}.querySelector("tbody .state").innerText`), "The two do not agree");
+    await w.type("Find a connection", "machine 77");
+    await until("only its own are left", async () => { const k = await count(); return k > 0 && k < 25; });
+    await look(w, "console-links-many");
+    await g.close();
+    const o = await startMock({ old: true, access: "full" }), x = await visit(o, "/console/");
+    await signIn(x, "admin");
+    await x.click("office");
+    await x.sees("Pass broadcasts to all members");
+    await x.lacks("Ask members how they reach each other");
+    await o.close();
+  });
+
   side("console: a route says whether the machine it leads through forwards", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);
