@@ -94,4 +94,10 @@ test "whoever is put out is not remembered, and what was saved for them does not
     assert l.w.hosts[node_at(l, 0)].node.remembered().is_empty()
     l.w.hosts[node_at(l, 0)].node.remember(saved)
     assert l.w.hosts[node_at(l, 0)].node.remembered().is_empty()
+    // The controller is a peer, and no member of its network.
+    let ctl = l.w.hosts[CONTROLLER.to_u64()].node.address()
+    let at = slot_at(l, l.members[0], CONTROLLER)
+    assert l.w.hosts[node_at(l, 0)].node.peers[at].last_direct is .None
+    l.w.hosts[node_at(l, 0)].node.remember([vein.Remembered { who: ctl, at: vein.Endpoint.v4(203, 0, 113, 99, 1), reached: 5 }])
+    assert l.w.hosts[node_at(l, 0)].node.peers[at].last_direct is .None
 }
