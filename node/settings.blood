@@ -103,6 +103,8 @@ pub fn link_setup(c: vein.NetConfig, a: vein.Allow, me: vein.Public, machine: ve
         mtu: c.mtu, v4: 0, v4_prefix: c.v4_prefix, withheld: false, routes: vein.safe_routes(c, a, me.addr(), machine), dns: .None, outside: [],
     }
     for m in c.members {
+        // The LAN behind a bridge sends longer frames than members do.
+        if m.key == me && m.bridge { s.mtu = vein.l2.carried(c.mtu) }
         if m.key != me || m.v4 == 0 || !a.managed { continue }
         if vein.safe_subnet(c, a, machine) { s.v4 = m.v4 } else { s.withheld = true }
     }

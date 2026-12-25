@@ -265,7 +265,8 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay:
     let endpoint = if gateway is .Some(g) {
         vein.Endpoint.v4(192, 168, w.gateways[g.to_u64()].range, (i + 10).to_u8(), PORT)
     } else {
-        vein.Endpoint.v4(198, 51, 100, (i + 1).to_u8(), PORT)
+        // 198.51.100.1 and on, for large networks also past .255.
+        vein.Endpoint.v4(198, 51, (100 + (i + 1) / 256).to_u8(), ((i + 1) & 255).to_u8(), PORT)
     }
     let kept = secret
     let identity = vein.Identity.from_secret(mut secret)
@@ -413,6 +414,7 @@ pub fn World.reboot(mut w: World, host: u32) {
         joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
     }
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
+    let places = w.hosts[i].node.remembered()
     let vessels = w.hosts[i].node.vessel_infos()
     let blobs = [w.hosts[i].node.vessel_blob(o.kind, o.id) ?? [] for o in vessels]
     let seeds = w.hosts[i].seeds.clone()
@@ -432,6 +434,7 @@ pub fn World.reboot(mut w: World, host: u32) {
             let _ = n.join(j.0)
             if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
         }
+        n.remember(places)
     }
 }
 

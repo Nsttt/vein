@@ -9,6 +9,8 @@
 ///       "relayMbit": 10,                      what a heart passes on for each machine that is on none of its networks, in Mbit/s
 ///       "relayTotalMbit": 100,                and for all of those together. 0 is no limit, for either
 ///       "relayStrangers": true,               whether it does that at all for machines that have nothing to do with its networks
+///       "maxClients": 4096,                   how many machines a heart keeps at one time, up to 65536. They take memory only once they are there
+///       "ownHeartsOnly": false,               use only the hearts of its arteries and those set by hand, and never those of the aorta
 ///       "machineName": "anna-laptop",         what the controllers of its networks hear, in place of the name that the system has.
 ///                                             "" sends them neither a name nor the system and the version of Vein
 ///       "reports": true,                      tell the controller of a network whether this machine forwards, if a route of that network
@@ -20,7 +22,7 @@
 ///     }
 ///
 /// Every key may be left out. A mistake must not take a machine off the network, so then all defaults apply and
-/// `vein status` says what is wrong.
+/// `vein status` says what is wrong. Only `ownHeartsOnly` counts all the same: see [[wants_own_hearts]].
 namespace veind
 
 /// Most entries of each list.
@@ -39,6 +41,8 @@ priv struct ConfFile {
     relay_mbit: u64 = 10
     relay_total_mbit: u64 = 100
     relay_strangers: bool = true
+    max_clients: u64 = 4096
+    own_hearts_only: bool = false
     machine_name: Option<str> = .None
     reports: bool = true
     interface_prefix_blacklist: Vec<str> = []
@@ -56,6 +60,9 @@ pub struct Conf {
     pub tcp_fallback: bool = true
     pub port_mapping: bool = true
     pub relay: vein.RelayLimits = vein.DEFAULT_RELAY
+    pub max_clients: u64 = vein.DEFAULT_ROOM
+    /// The aorta is not even loaded.
+    pub own_hearts_only: bool = false
     /// What to call this machine, or empty to say nothing about it. `.None` for the name that the system has.
     pub machine_name: Option<str> = .None
     /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
@@ -80,9 +87,29 @@ pub fn load_conf(dir: str) -> Conf needs { std.sys.Fs } {
         let .Some(text) = read_if_there(path)? else { return default_conf() }
         read_conf(text)?
     } catch {
-        StateError { message } => Conf { problem: "$message: using the defaults", ..default_conf() }
-        BadText { message } => Conf { problem: "$path: $message: using the defaults", ..default_conf() }
+        StateError { message } => broken_conf(path, message)
+        BadText { message } => broken_conf(path, "$path: $message")
     }
+}
+
+/// The settings when the file at `path` has the mistake `what`.
+priv fn broken_conf(path: str, what: str) -> Conf needs { std.sys.Fs } {
+    // What nobody can read may say anything.
+    let own = if (try read_bytes_if_there(path)) is .Ok(.Some(bytes)) { wants_own_hearts(bytes) } else { true }
+    Conf { own_hearts_only: own, problem: "$what: using the defaults${if own { ", but not the aorta, because of ownHeartsOnly" } else { "" }}", ..default_conf() }
+}
+
+/// Whether a file with a mistake in it may ask for `ownHeartsOnly`. One packet to a heart of the aorta cannot be taken back, so this counts
+/// whatever else is wrong, also with a slip in the name or in UTF-16, unless `false` follows it.
+priv fn wants_own_hearts(file: [u8]) -> bool {
+    let plain: Vec<u8> = []
+    for c in file { if c > 32 && c < 127 && c != '"' && c != '_' { plain.push(small_letter(c)) } }
+    let text = std.bytes.to_str(plain) ?? ""
+    let at = text.find("ownheart") ?? text.len()
+    if at == text.len() { return false }
+    let rest: view str = text[at..]
+    let colon = rest.find(":") ?? rest.len()
+    !rest[colon..].starts_with(":false")
 }
 
 /// What this machine says about itself when it asks to join a network. `host` is the name that the system has: only its first
@@ -101,7 +128,7 @@ pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
 
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
-    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, reports: f.reports, ..default_conf() }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, ..default_conf() }
     if f.port is .Some(p) {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())
@@ -110,6 +137,7 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if n > MAX_MBIT { fail BadText { message: "$name: $n is more than $MAX_MBIT" } }
     }
     c.relay = vein.RelayLimits { client: f.relay_mbit * vein.MBIT, total: f.relay_total_mbit * vein.MBIT, strangers: f.relay_strangers }
+    if f.max_clients < vein.DEFAULT_ROOM || f.max_clients > vein.MOST_ROOM { fail BadText { message: "maxClients: ${f.max_clients} is not from ${vein.DEFAULT_ROOM} to ${vein.MOST_ROOM}" } }
     for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.interface_prefix_emergency.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
     }

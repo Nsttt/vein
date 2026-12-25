@@ -126,7 +126,9 @@ the network. It takes three things on that side, and Vein does none of them for 
 3. The firewall of that member has to let the packets through. On Linux, ufw and Docker may both stop them.
 
 Vein cannot see the last two. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`. That needs no
-forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step.
+forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step. Machines
+on the LAN keep their MTU of 1500. All members need a Vein that can carry that, and `vein status` says when frames were too long. Between two
+LANs, TCP is about a quarter faster if their machines have an MTU of 1320, which a DHCP server can hand out (option 26).
 
 **Games and other programs that look around** find each other between members, as on one LAN, and also machines behind a bridge. Printers
 and media servers announce themselves by mDNS (Bonjour) and SSDP, which works without any setting. Many games send to 255.255.255.255
@@ -200,6 +202,18 @@ the routes that this machine does not use, and why it dropped frames.
 { "tcpPorts": [443] }
 ```
 
+**Your own hearts come first.** A node uses those of its arteries before those of the aorta, also when they are farther away. With this it uses
+no others at all:
+
+```json
+{ "ownHeartsOnly": true }
+```
+
+[docs/ARTERIES.md](docs/ARTERIES.md#your-own-hearts-first) says what that costs.
+
+**Run a heart for many.** `vein status` there says how full it is and what it passed on, `{ "maxClients": 10000 }` makes room for more than 4096 machines, and
+`vein block 203.0.113.0/24` turns somebody away at once: [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many).
+
 **Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
 
@@ -252,7 +266,8 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   minutes, and old ones are wiped.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
-  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. While
+  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If
+  no heart answers, a node looks for the others where it last reached them, also after a restart. While
   two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
   through the heart, within about a second. With a cable and Wi-Fi, or
   with a mobile card beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
@@ -263,6 +278,8 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   addresses inside Vein networks, IPv6 addresses that start with `fe80`, that are temporary, or that are not ready or on their way
   out, and those on interfaces in `interfacePrefixBlacklist`. If a heart sees a temporary address, members hear of that one all the
   same: it is the way in from outside.
+  They also learn which multicast groups its system listens to on the interface of the network, so that a stream goes only to those
+  who want it.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
@@ -281,17 +298,23 @@ system needs in files of its own.
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
-  brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
+  `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
   miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
+  `lab/quiet.sh` looks for clients in the log and on the disk of their heart.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
   both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
   members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
   members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
-  ways to the internet, one of which dies. `lab/all.sh` runs twenty-eight of them side by side.
+  ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
+  that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
+  In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
+  `lab/all.sh` runs thirty-five of them side by side.
+- `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -307,6 +330,8 @@ system needs in files of its own.
   Mac, the second in Wine, and the third on Debian, Ubuntu and Fedora in containers. The apps for macOS and Linux and the one for
   Windows have joined real nodes there, but nobody has used the Windows one on a real Windows yet.
 - `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
+- `tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than
+  chance. It runs before each release. `docs/SPEED.md` has how fast Vein is, and where the time goes.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a
@@ -347,7 +372,6 @@ What ZeroTier has and this does not:
 - Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - Using more than one path at once.
 - Tags and capabilities in rules, and single sign-on.
-- Multicast only to those who want it. Here the sender sends a copy to every member.
 - Signed installers.
 
 ## Limits
@@ -367,7 +391,7 @@ What ZeroTier has and this does not:
   how many were turned away. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
   name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
   does not count as a stranger.
-- A heart sees who talks to whom, when, and how much. It does not see what.
+- A heart sees who talks to whom, when, and how much. It does not see what. [docs/HEARTS.md](docs/HEARTS.md) has all that it learns and keeps.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.

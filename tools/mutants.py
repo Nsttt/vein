@@ -95,8 +95,8 @@ mutant('C17', 'controller', 'expect someone whose IPv6 address a route has',
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
-       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }\n',
-       'w.tag == tag && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { push_frame(mut out, k.to_u32(), frame); return }\n')
+       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
+       'w.tag == tag && !w.config.is_empty() }) else { return .None }\n    let m = n.networks[k].seats.get_cloned(i) ?? (n.networks[k].me ^ 1)\n')
 mutant('E02', 'engine', 'keep the seats of removed members',
        '        n.networks[k].seats.clear()\n',
        '')
@@ -153,7 +153,7 @@ mutant('E19', 'engine', 'probe addresses inside our own network',
        '|| is_overlay(n, e) ||',
        '||')
 mutant('E20', 'engine', 'never rekey with a member',
-       'if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {',
+       'if n.slots[n.peers[i.to_u64()].current.to_u64()].session[0].wants_rekey(now.mono) {',
        'if false {',
        equivalent='The timer renews the same session within a tenth of a second.')
 mutant('E21', 'engine', 'never rekey with a heart',
@@ -190,8 +190,8 @@ mutant('E31', 'engine', 'never ask again for a lost config chunk',
        'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
        'if asked != 0 { continue }')
 mutant('E32', 'engine', 'send unknown unicast to every member, not to bridges',
-       'if plan is .Bridges && !n.networks[k].config[0].members[m].bridge { continue }',
-       '{}')
+       '.Bridges => n.networks[k].config[0].members[m].bridge',
+       '.Bridges => true')
 mutant('E33', 'engine', 'forward broadcasts from wire to wire',
        '    push_frame(mut out, k.to_u32(), frame)\n}',
        '    push_frame(mut out, k.to_u32(), frame)\n    if frame[0] & 1 == 0 { return }\n    let again = std.bytes.Bytes.new()\n    put_frame(mut again, tag, frame)\n    for j in 0..n.networks[k].peers.len() {\n        if j != m.to_u64() { send_frame(mut n, k, j.to_u32(), again, now, mut out) }\n    }\n}')
@@ -208,8 +208,8 @@ mutant('E37', 'engine', 'probe for real at once, without waiting for the peer to
        'n.peers[at].next_probe = now.mono + PUNCH_WAIT\n',
        'n.peers[at].next_probe = now.mono\n')
 mutant('E38', 'engine', 'believe a heart about paths that do not run through it',
-       '            if !(path is .Some(.Relay { heart, .. }) && heart == i) { return }\n',
-       '            let _ = path\n')
+       '            if !used && !tried { return }\n',
+       '            used = true\n')
 mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        'n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
        'n.probes.len() >= MAX_GUESSES')
@@ -217,7 +217,7 @@ mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
        ' { return }\n    n.hosted[h].note_seen(who')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
-       'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
+       'if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(',
        'if !follows(')
 mutant('E42', 'engine', 'take the first copy of an artery from any of its hearts, not just the seed',
        'w.key.x == x && w.key.addr() == seed })',
@@ -235,8 +235,8 @@ mutant('E46', 'engine', 'answer VESSELS without limit',
        '            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }\n            n.message.clear()\n            put_vessel(',
        '            n.message.clear()\n            put_vessel(')
 mutant('E47', 'engine', 'tell anyone about our arteries, without being a heart',
-       '    if !n.is_heart { return }\n    for k in 0..n.grafts.len() {',
-       '    for k in 0..n.grafts.len() {')
+       '        if !n.is_heart && !may_share(n, i, n.grafts[k]) { continue }\n',
+       '')
 mutant('E48', 'engine', 'serve as a heart when a vessel pairs our session key with another signing key',
        'if key == n.identity.public { serve = true }',
        'if key.x == n.identity.public.x { serve = true }')
@@ -253,11 +253,11 @@ mutant('E52', 'engine', 'forget which endpoint of a heart answered',
        '    if n.peers[at].heart && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
        '')
 mutant('E53', 'engine', 'relay through the farthest heart',
-       'distance(n, r) < distance(n, best)',
-       'distance(n, r) > distance(n, best)')
+       'near < far || (near == far && a < b)',
+       'near > far || (near == far && a < b)')
 mutant('E54', 'engine', 'never go back to a nearer heart',
-       'heart_answers(n, via, now) && distance(n, best) + distance(n, best) / 4 >= distance(n, via) {',
-       'heart_answers(n, via, now) {')
+       '    if distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via }',
+       '    if true { via }')
 mutant('E55', 'engine', 'ask a heart to forward what is meant for itself',
        '    put_relayed(mut n.envelope, src, packet)\n',
        '    if n.peers[i.to_u64()].heart { put_relay(mut n.envelope, src, packet) } else { put_relayed(mut n.envelope, src, packet) }\n')
@@ -1088,3 +1088,213 @@ mutant('WK09', 'node/api', 'forget what the owner allowed when another setting c
 mutant('WK10', 'node/wake', 'send the packet to a LAN that this machine is not on',
        '        let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }\n',
        '        let i: u64 = 0\n')
+
+# ---- our own hearts first ----
+
+mutant('OH01', 'engine', 'take the nearest heart, whoever runs it',
+       '    if own != is_own(n.peers[b.to_u64()]) { return own }\n', '')
+mutant('OH02', 'engine', 'forget that a heart set by hand is our own',
+       '{ p.artery || !p.hand.is_empty() }', '{ p.artery }')
+mutant('OH03', 'engine', 'stay with a heart of the aorta when our own is back',
+       ' || is_own(n.peers[best.to_u64()]) != is_own(n.peers[via.to_u64()]) { return best }', ' { return best }')
+mutant('OH04', 'engine', 'let what comes late in the session before say where the peer is',
+       'if slot != n.peers[at].previous { n.peers[at].via = heart }', 'n.peers[at].via = heart')
+mutant('OH05', 'engine', 'wait for an answer when a heart says that the peer is not there',
+       'let tried = n.peers[j.to_u64()].pending != NONE && n.peers[j.to_u64()].pending_via == i', 'let tried = false')
+mutant('OH06', 'engine', 'ask the first heart again and again',
+       '    if next == NONE { first } else { next }\n', '    first\n')
+mutant('OH07', 'node/vessels', 'load the aorta all the same',
+       'if !own_only && read_bytes_if_there(path)? is .Some(signed) {', 'if read_bytes_if_there(path)? is .Some(signed) {')
+mutant('OH08', 'node/conf', 'use the aorta when the file has a mistake',
+       'Conf { own_hearts_only: own, problem', 'Conf { own_hearts_only: false, problem')
+mutant('OH09', 'engine', 'wait for the renewal when our own heart comes',
+       ' || (in_use && goes_home(n, i, t)) {', ' {')
+mutant('OH10', 'engine', 'open one session after the other when our own heart has come',
+       'since != 0 && turn <= now && p.pending_sent < turn', 'since != 0 && turn <= now')
+
+# ---- invites without an artery ----
+
+mutant('IV01', 'node/invite', 'give an invite with the aorta although there is an artery',
+       'if w.kind is .Aorta { if rank == 0 { best', 'if w.kind is .Aorta { if true { rank = 9; best')
+mutant('IV02', 'node/invite', 'say nothing about another aorta',
+       '    if aorta != id { return', '    if false { return')
+mutant('IV03', 'node/asked', 'join all the same without the aorta of the invite',
+       'if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }', 'let _ = problem')
+
+# ---- a heart for many ----
+
+mutant('HM01', 'engine', 'keep one that has spoken since on the list of those to go',
+       ' || p.last_rx != v.heard { continue }', ' { continue }')
+mutant('HM02', 'engine', 'push out whoever is quiet, however many come from one address',
+       'if a.0 != b.0 { b.0.cmp(a.0) } else if a.1 != b.1', 'if a.1 != b.1')
+mutant('HM03', 'engine', 'keep the room of 4096 whatever the owner says',
+       'n.peers.len() - n.free_peers.len() >= n.room &&', 'n.peers.len() - n.free_peers.len() >= DEFAULT_ROOM &&')
+mutant('HM04', 'engine', 'find only the first 16384 sessions',
+       'let at = index & n.slot_mask', 'let at = index & 0x3fff')
+mutant('HM05', 'engine', 'take packets from a blocked address',
+       '    if n.turns_away(from) { n.blocked_packets += 1; return }\n', '')
+mutant('HM06', 'blocked', 'pass on to a client that is blocked now',
+       'if may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()); continue }', 'if may_evict(n.peers[i]) { continue }')
+mutant('HM07', 'blocked', 'forget a range that begins in another one',
+       '            if std.bytes.cmp(s.last, n.blocked[k - 1].last) is .Greater { n.blocked[k - 1].last = s.last }\n', '            let _ = k\n')
+mutant('HM08', 'node/blocked', 'block a heart that this node uses',
+       'if place.contains(e.ip) { fail', 'if false { fail')
+mutant('HM09', 'node/blocked', 'say that a range is blocked although it could not be saved',
+       '    save_blocked(d.dir, next)?\n    d.blocked = move next\n', '    d.blocked = move next\n    save_blocked(d.dir, d.blocked)?\n')
+
+# ---- what a heart learns ----
+
+mutant('HL01', 'node/daemon', 'write a diary of the clients of a heart',
+       '.PeerUp(a) if n.knows(a) => "$a is up"', '.PeerUp(a) => "$a is up"')
+mutant('HL02', 'engine', 'tell every heart about all arteries',
+       ' for o in n.grafts if may_give(o, x, a)]', ' for o in n.grafts if may_give(o, x, a) || true]')
+mutant('HL03', 'engine', 'keep where a client was after it is gone',
+       'live: false, x: nobody, jar', 'live: false, x: nobody, direct: n.peers[at].direct, jar')
+mutant('HL04', 'tolls', 'remember the addresses of the last second until the next packet',
+       '        n.tolls.places.clear()\n        n.tolls.places_before.clear()\n', '        let _ = now\n')
+mutant('HL05', 'engine', 'take whoever asks to join for somebody we know',
+       'a.authorized && a.addr == who', 'a.addr == who')
+
+# ---- without any heart ----
+
+mutant('AL01', 'alone', 'wait until somebody wants to talk',
+       'if n.calls.is_empty() && n.next_round <= t {', 'if false {')
+mutant('AL02', 'alone', 'call although a heart answers',
+       'if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) {', 'if n.is_heart {')
+mutant('AL03', 'alone', 'forget the places with a restart',
+       '        n.peers[at].last_direct = .Some(on_main(r.at))\n', '')
+mutant('AL04', 'alone', 'remember a place for somebody who is no member',
+       'if !n.peers[at].shared || n.peers[at].heart ||', 'if n.peers[at].heart ||')
+mutant('AL05', 'alone', 'answer where the peer was before, and not where it is',
+       '    add_candidate(mut n, i, from)\n    probe(mut n, i, from, now, mut out)\n', '')
+mutant('AL06', 'alone', 'hand over arteries to members as well',
+       '{ o.kind is .Aorta && n.peers[i.to_u64()].shared }', '{ n.peers[i.to_u64()].shared }')
+mutant('AL07', 'alone', 'never ask a member for the aorta',
+       '    ask_for_aorta(mut n, i, now, mut out)\n}', '}')
+mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
+       'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
+mutant('AL09', 'node/remembered', 'write the file whenever something is new',
+       '!(moved && d.next_remember <= now)', '!moved')
+
+# ---- parts ----
+
+mutant('B01', 'parts', 'keep the pieces of any number of peers',
+       'priv const MAX_SHELVES: u64 = 256',
+       'priv const MAX_SHELVES: u64 = 100_000')
+mutant('B02', 'parts', 'let a piece wait for ever',
+       'x.session == p.session && x.since + PIECE_TTL > now',
+       'x.session == p.session')
+mutant('B03', 'parts', 'put pieces of two sessions together',
+       'x.taken && x.session == p.session',
+       'x.taken')
+mutant('B04', 'parts', 'put pieces of frames of two sizes together',
+       ' && x.size == p.size',
+       '')
+mutant('B05', 'parts', 'let a late piece push out one of a later frame',
+       '        if x.number.wrapping_sub(p.number) < 0x8000_0000 { return false }\n',
+       '')
+mutant('B06', 'parts', 'never give the memory back',
+       ' && s.list[i].used + SHELF_TTL < now { clear',
+       ' && false { clear')
+mutant('B07', 'parts', 'take the place of the peer that sent last',
+       's.list[i].used < s.list[at].used',
+       's.list[i].used > s.list[at].used')
+mutant('B08', 'engine', 'keep pieces from who is not a member',
+       '    if seat_by_tag(n, i, p.tag) is .None { return }\n',
+       '')
+mutant('B09', 'engine', 'send pieces to a member that cannot put them together',
+       '    if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }\n',
+       '')
+mutant('B10', 'engine', 'send waiting pieces to a member that was put out',
+       '|| !is_frame(plain[0]) { return true }',
+       '|| plain[0] != FRAME { return true }')
+mutant('B11', 'wire', 'take a piece of any length',
+       ' || r.remaining() != piece_len(size.to_u64(), piece == 1)',
+       '')
+mutant('B12', 'engine', 'say nothing of frames that were too long',
+       '    n.networks[k].long_at = now.mono\n',
+       '')
+mutant('B13', 'node/settings', 'leave the interface of a bridge at the MTU of the network',
+       '        if m.key == me && m.bridge { s.mtu = vein.l2.carried(c.mtu) }\n',
+       '')
+mutant('B14', 'engine', 'do not miss an answer to a long frame',
+       'if plain.len > 0 && is_frame(plain[0]) { note_frame_sent(',
+       'if plain.len > 0 && plain[0] == FRAME { note_frame_sent(')
+mutant('B15', 'engine', 'do not take a long frame for a sign of life of its path',
+       '            note_frame_from(mut n, i, route, now, mut out)\n            on_piece(',
+       '            on_piece(')
+mutant('B16', 'engine', 'keep the pieces of a peer that is forgotten',
+       '    n.shelves.drop(i, n.peers[at].shelf)\n',
+       '')
+
+# ---- groups ----
+
+mutant('GR01', 'engine', 'send multicast to everybody',
+       '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(n, k, m, g, now)',
+       '.Group(_) => true')
+mutant('GR02', 'engine', 'send a bridge only what it asks for',
+       '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(',
+       '.Group(g) => may_want(')
+mutant('GR03', 'engine', 'believe for ever what a member said',
+       '    n.networks[k].ears[m].wants(g, now) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)\n',
+       '    n.networks[k].ears[m].wants(g, now)\n')
+mutant('GR04', 'groups', 'send nothing to a member that never said',
+       '!e.known || e.all || ',
+       'e.all || ')
+mutant('GR05', 'groups', 'let old news undo what is new',
+       '    if e.known && e.boot == boot && e.number.wrapping_sub(number) < 0x8000_0000 { return }\n',
+       '')
+mutant('GR06', 'groups', 'tell each thing once, heard or not',
+       'priv const TELL_TRIES: u32 = 6',
+       'priv const TELL_TRIES: u32 = 1')
+mutant('GR07', 'groups', 'go on telling what was heard',
+       'if e.heard == .Some(number) || e.next > now || e.tries >= TELL_TRIES { return false }',
+       'if e.next > now { return false }')
+mutant('GR08', 'groups', 'take back a group at once',
+       's.1 + LINGER > now',
+       's.1 + 1 > now')
+mutant('GR09', 'groups', 'leave out the groups above the most that a message holds',
+       'w.all_until > now || w.seen.len() > MAX_GROUPS',
+       'w.all_until > now')
+mutant('GR10', 'engine', 'tell a member that cannot hear it',
+       'if i == NONE || !n.peers[i.to_u64()].takes_groups || ',
+       'if i == NONE || ')
+mutant('GR11', 'engine', 'mix up what members said when the list changes',
+       'if kept is .Some(e) { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }',
+       'if kept is .Some(e) && old_ears.len() > 9 { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }')
+mutant('GR12', 'engine', 'do not count copies',
+       'if !(plan is .Unicast(_)) && !n.networks[k].switch.may_copy(',
+       'if false && !n.networks[k].switch.may_copy(')
+mutant('GR13', 'l2', 'let copies pass without a limit',
+       'spend(mut s.copies, count * COPY_COST, COPY_BURST, now)',
+       'spend(mut s.copies, 0, COPY_BURST, now)')
+mutant('GR14', 'wire', 'take addresses of machines for groups',
+       'if mac <= last || raw[6 * i] & 1 == 0 { return .None }',
+       'if mac <= last { return .None }')
+mutant('GR15', 'node/listening', 'leave out frames for who watches an interface on Linux',
+       '    if bits & TAKES_ALL != 0 { return .None }\n',
+       '')
+mutant('GR16', 'node/listening', 'say the groups of all interfaces of macOS',
+       '        if !ours { continue }\n',
+       '')
+mutant('GR17', 'node/listening', 'leave out frames for who watches an adapter of Windows',
+       'std.bytes.load_u32_le(filter, 0) & FILTER_ALL != 0 || ',
+       '')
+mutant('GR18', 'engine', 'keep what a member said when it says nothing any more',
+       '{ n.networks[k].ears[m.to_u64()].forget() }',
+       '{}')
+mutant('GR19', 'engine', 'tell others of a group only at the next tick',
+       '    // A program that has just joined may be asked something right away.\n    tick_groups(mut n, k, now, mut out)\n',
+       '')
+mutant('GR20', 'node/listening', 'take every frame of IPv6 for a report',
+       '    kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58',
+       '    kind == 0x86dd && frame.len > 62 || frame.len > 62 && frame[20] == 0 && frame[54] == 58')
+mutant('GR21', 'engine', 'let an answer in a group miss whoever has just asked there',
+       'n.networks[k].ears[m.to_u64()].asks(group, now.mono)',
+       'let _ = group')
+mutant('GR22', 'groups', 'take whoever once asked in a group for a listener for ever',
+       'e.asked[i] == group && e.asked_until[i] > now',
+       'e.asked[i] == group && e.asked_until[i] > 0')
+mutant('GR23', 'groups', 'forget the group that was asked in last',
+       'if e.asked_until[i] < e.asked_until[at] { at = i }',
+       'if e.asked_until[i] > e.asked_until[at] { at = i }')

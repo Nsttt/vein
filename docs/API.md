@@ -154,7 +154,7 @@ DELETE answers `{"result": true}`.
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
 | `subnet` | text | yes | `10.77.0.0/24`. Needed to make a network. To change it later, send it with a `plan` and nothing else: see [Another subnet](#another-subnet) |
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
-| `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
+| `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise. One that bridges has at least 1500, and packets of that size pass on every network |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks, and while very many come at once it can take a while until each does |
@@ -163,7 +163,7 @@ DELETE answers `{"result": true}`.
 | `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
-| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
+| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
@@ -248,7 +248,7 @@ private network it can then ask again, and in one that is open it comes straight
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `aorta` (the ID of the one it uses, or empty), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
 | GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths` (the one in use, and then a second one that has answered, with `preferred` false. `card` names the network card if it is not the one that the system uses), `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
 
 `reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
@@ -259,14 +259,16 @@ A controller does not have to be on its own networks. It then knows its members 
 
 ### An invite
 
-`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. It is no secret and
-no permission: a private network still has to let the machine in. Take it as it is, since later versions may look different.
+`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. A controller on no artery
+gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the common list of hearts. The other machine needs the same one, and `vein join` says so if
+it has another one, none, or `ownHeartsOnly`. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
+is, since later versions may look different.
 
 ## With the token of a user, or the full one
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 ## With the full token: waking machines
@@ -276,5 +278,13 @@ no permission: a private network still has to let the machine in. Take it as it 
 | GET `/machine`, and GET, POST, DELETE `/machine/NAME` | names for MAC addresses, on this machine alone. POST `{"mac": "02:11:22:33:44:55"}` |
 | POST `/wake` | `{"mac": "...", "via": "ADDRESS"}` asks that member to wake a machine on its LAN. Without `via` the packet goes to the LAN behind every member who bridges. It answers at once with `{"id": "...", "ways": [...]}`, one way for each member who is asked. 404 if `via` is no other member, and 409 if nobody bridges |
 | GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `TOO_OLD`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
+
+## With the full token: running a heart
+
+| | |
+|---|---|
+| GET `/status` | for a heart it also has `clients` (machines that are there now), `places` of `maxClients` that are taken, `pushedOut` (strangers that had to make room for others), `relayedBytes`, `relayRefusedBytes` (dropped because strangers have limits), `blockedRanges` and `blockedPackets`. All count from the start of the node, and none names anybody |
+| GET `/blocked` | the addresses and ranges that this node takes nothing from, as a list of texts such as `"203.0.113.0/24"` |
+| POST, DELETE `/blocked/RANGE` | blocks one or takes it back, at once and for good: `/blocked/203.0.113.7`, `/blocked/2001:db8::/32`. Both answer the new list. 400 for everybody at once, 404 for one that is not blocked, 409 for a range that has a heart of this node in it, or when 1024 are blocked |
 
 [PARITY.md](PARITY.md) has these in detail.

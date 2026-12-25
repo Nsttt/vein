@@ -102,10 +102,9 @@ DNS=192.168.77.1
 ## The size of packets
 
 Web pages, files and print jobs go over TCP, which finds the right size by itself, so there is nothing to set on the devices.
-<!-- #16 changes the next sentence. -->
-A Vein network carries packets of up to 1320 bytes and a LAN 1500, so what a device at home sends by UDP in one piece of more than 1292 bytes
-may not arrive.
-Announcements are nearly always shorter. The machine that bridges sends packets of at most 1320 bytes too, which costs it little.
+A LAN has packets of up to 1500 bytes and a Vein network 1320, so a longer one goes over Vein in two pieces and is put together at the
+other end. That works for UDP and everything else too. All members need a Vein that can do it, and `vein status` on the machine that
+bridges says when frames were too long.
 
 ## Wake a machine
 

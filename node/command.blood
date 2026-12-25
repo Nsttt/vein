@@ -50,6 +50,9 @@ priv fn form_of(name: str) -> Option<Form> {
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
         "health" => (1, 1, false, "health")
+        "block" => (2, 2, false, "block ADDRESS|RANGE")
+        "unblock" => (2, 2, false, "unblock ADDRESS|RANGE")
+        "blocked" => (1, 1, true, "blocked")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
@@ -178,7 +181,7 @@ priv fn cards_text(cards: Vec<CardView>) -> str {
 }
 
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${cards_text(s.cards)}${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}${if s.own_hearts_only { " (only its own)" } else { "" }}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${heart_text(s)}${cards_text(s.cards)}${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
@@ -305,6 +308,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 "joined $id on ${v.port_device_name}\n"
             }
             "health" => run_health(dir)?
+            "block" | "unblock" | "blocked" => run_blocked(dir, words, json)?
             "leave" => {
                 let id = parse_network(words[1])?
                 let _ = fetch(dir, "DELETE", "/network/$id", "")?
@@ -335,14 +339,24 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
     }
 }
 
-/// Has the node find the artery of an invite, and answers the network to join.
+/// Has the node find the hearts of an invite, and answers the network to join.
 priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails { CommandError } {
-    // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
-    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == i.artery.text() && !a.waiting })
-    if here && read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?.online { return i.net }
-    let grafted = try fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))
-    // A user may not change an artery that an administrator put there, but may join all the same.
-    if grafted is .Err(e) && !here { fail e.clone() }
+    let status = read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?
+    match i.way {
+        .Artery { id, seed } => {
+            // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
+            let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == id.text() && !a.waiting })
+            if here && status.online { return i.net }
+            let grafted = try fetch(dir, "POST", "/artery/$id", std.json.encode(GraftBody { seed: .Some(seed.clone()) }))
+            // A user may not change an artery that an administrator put there, but may join all the same.
+            if grafted is .Err(e) && !here { fail e.clone() }
+        }
+        .Aorta(id) => {
+            let problem = aorta_problem(i.net, id, status.aorta, status.own_hearts_only)
+            // One that this machine is on already has found its controller some other way.
+            if !problem.is_empty() && (try fetch(dir, "GET", "/network/${i.net}", "")) is .Err(_) { fail CommandError { message: problem } }
+        }
+    }
     i.net
 }
 
@@ -418,7 +432,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
-            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
+            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
         }
         "subnet" => {

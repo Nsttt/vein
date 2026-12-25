@@ -1,0 +1,262 @@
+/// What a heart learns, tells and keeps. docs/HEARTS.md says it to people, and these tests hold the program to it: whoever makes a node tell its heart
+/// more has to change both.
+namespace vein
+
+/// One message that crossed the wire to or from the heart, as its session holds it.
+priv struct Overheard {
+    /// The heart is 0.
+    from: u64
+    to: u64
+    plain: Vec<u8>
+}
+
+/// What `packet` says to node `n`. An empty message is one that keeps a session alive.
+priv fn open_outer(n: Node, packet: [u8]) -> Option<Vec<u8>> {
+    if packet.len < 32 || packet[0] != 4 { return .None }
+    let slot = slot_of(n, vein.session.receiver_index(packet)?)?.to_u64()
+    if n.slots[slot].session.is_empty() { return .None }
+    let nonce: [u8; 12] = [0; 12]
+    for i in 0..8u64 { nonce[4 + i] = packet[8 + i] }
+    let out = std.bytes.Bytes.new()
+    if (try std.crypto.chacha20_poly1305_open(n.slots[slot].session[0].keys.recv, nonce, "", packet[16..], mut out)) is .Ok { .Some(out.into_vec()) } else { .None }
+}
+
+/// Runs the rig for `span` and writes down all that the heart hears and says.
+priv fn overhear(mut r: Rig, span: u64, mut all: Vec<Overheard>) {
+    let end = r.now.mono + span
+    while r.now.mono < end {
+        advance(mut r, 100 * MILLI)
+        let queue: Vec<Parcel> = []
+        for i in 0..r.nodes.len() {
+            let out = Outbox.new()
+            r.nodes[i].tick(r.now, mut out)
+            collect(mut r, i, out, mut queue)
+        }
+        overhear_queue(mut r, mut queue, mut all)
+    }
+}
+
+priv fn overhear_queue(mut r: Rig, mut queue: Vec<Parcel>, mut all: Vec<Overheard>) {
+    let at: u64 = 0
+    while at < queue.len() {
+        let p = queue[at].clone()
+        at += 1
+        for k in 0..r.nodes.len() {
+            if rig_endpoint(k) != p.to { continue }
+            let from = r.nodes.len()
+            for i in 0..r.nodes.len() { if rig_endpoint(i) == p.from { from = i } }
+            if (k == 0 || from == 0) && open_outer(r.nodes[k], p.bytes) is .Some(plain) { all.push(Overheard { from, to: k, plain: plain.clone() }) }
+            let next = Outbox.new()
+            r.nodes[k].on_datagram(p.from, p.bytes, r.now, mut next)
+            collect(mut r, k, next, mut queue)
+        }
+    }
+}
+
+priv fn has_bytes(plain: [u8], what: [u8]) -> bool {
+    if plain.len < what.len { return false }
+    for i in 0..=plain.len - what.len { if std.slice.eq(plain[i..i + what.len], what) { return true } }
+    false
+}
+
+/// A LAN address that member `i` tells the others of.
+priv fn home_of_member(i: u64) -> Endpoint { Endpoint.v4(192, 168, 77, i.to_u8(), 9797) }
+
+/// A multicast group that member `i` listens to.
+priv fn group_of_member(i: u64, turn: u64) -> Mac { Mac { b: [0x01, 0x00, 0x5e, 0x55, turn.to_u8(), i.to_u8()] } }
+
+/// Three members that talk through a heart which has nothing to do with their network, for some minutes, and all that it hears and says.
+priv fn a_day_at_the_heart() -> (Rig, Vec<Overheard>) {
+    let r = rig(3)
+    for i in 1..4u64 {
+        r.nodes[i].set_claim(Claim { name: "claimed-name-$i", system: "claimed-system", version: "claimed-version" })
+        r.nodes[i].set_local([home_of_member(i), rig_endpoint(i)])
+    }
+    // One uses an artery of its own as well, and wants another one. That heart is not there.
+    let own = stranger(77).public
+    let artery = Vessel { kind: .Artery, id: own.addr(), timestamp: 5, next: own.ed, hearts: [VesselHeart { key: own, endpoints: [bystander(9)] }] }
+    assert r.nodes[1].add_vessel(artery.sign([5; 32]) ?? [], r.now)
+    r.nodes[1].graft(stranger(78).public.addr(), .Some(stranger(79).public.addr()), r.now)
+    // And one is in a vessel together with the heart.
+    let shared = Vessel { kind: .Aorta, id: r.nodes[0].address(), timestamp: 5, next: own.ed, hearts: [VesselHeart { key: r.nodes[0].identity.public, endpoints: [rig_endpoint(0)] }] }
+    let signed = shared.sign([6; 32]) ?? []
+    for i in 0..4u64 { assert r.nodes[i].add_vessel(signed, r.now) }
+    let all: Vec<Overheard> = []
+    overhear(mut r, 3 * SECOND, mut all)
+    for round in 0..40u64 {
+        // Each listens to a multicast group, and to another one later.
+        for i in 1..4u64 {
+            let out = Outbox.new()
+            r.nodes[i].set_groups(0, .Some([group_of_member(i, round / 20)]), r.now, mut out)
+            let queue: Vec<Parcel> = []
+            collect(mut r, i, out, mut queue)
+            overhear_queue(mut r, mut queue, mut all)
+        }
+        for (a, b) in [(1u64, 2u64), (2, 1), (2, 3), (3, 1)] {
+            let f = rig_frame(r, a, r.net.mac(r.nodes[b].address()), 9)
+            let buffer: Vec<u8> = Vec.filled(HEADROOM + f.len() + TAILROOM, 0u8)
+            for k in 0..f.len() { buffer[HEADROOM + k] = f[k] }
+            let out = Outbox.new()
+            r.nodes[a].on_frame(0, mut buffer, f.len(), r.now, mut out)
+            let queue: Vec<Parcel> = []
+            collect(mut r, a, out, mut queue)
+            overhear_queue(mut r, mut queue, mut all)
+        }
+        // Somebody asks where another one is.
+        if round == 20 {
+            let out = Outbox.new()
+            r.nodes[1].message.clear()
+            put_whois(mut r.nodes[1].message, r.nodes[2].address())
+            let heart = peer_no(r, 1, 0)
+            send_message(mut r.nodes[1], heart, .None, r.now, mut out)
+            let queue: Vec<Parcel> = []
+            collect(mut r, 1, out, mut queue)
+            overhear_queue(mut r, mut queue, mut all)
+        }
+        overhear(mut r, 5 * SECOND, mut all)
+    }
+    (move r, move all)
+}
+
+test "a heart learns keys, addresses, whom somebody looks for and how much passes, and nothing else" {
+    let (r, all) = a_day_at_the_heart()
+    let kinds: Set<u8> = []
+    let fields_seen: Set<u16> = []
+    let count: u64 = 0
+    for o in all {
+        if o.to != 0 { continue }
+        count += 1
+        if o.plain.is_empty() { continue }
+        let _ = kinds.insert(o.plain[0])
+        if read_message(o.plain) is .Some(.Hello { fields, .. }) { for k in 1..100u64 { if field_of(fields, k.to_u16()) is .Some(_) { let _ = fields_seen.insert(k.to_u16()) } } }
+        // The ID of the network, the start of its frames, what the machines are called, and where they are at home.
+        let tag: [u8; 4] = [0; 4]
+        std.bytes.store_u32_be_slice(mut tag, 0, r.net.tag())
+        for what in [r.net.octets().to_vec(), tag.to_vec(), std.bytes.of_str("claimed")] { assert !has_bytes(o.plain, what) }
+        for i in 1..4u64 { assert !has_bytes(o.plain, home_of_member(i).ip) && !has_bytes(o.plain, r.net.mac(r.nodes[i].address()).b) }
+        // Which multicast groups they listen to. They tell each other, and the test below sees that.
+        for i in 1..4u64 { for turn in 0..2u64 { assert !has_bytes(o.plain, group_of_member(i, turn).b) } }
+        // Which arteries a machine uses that the heart is not in. The seed of one is looked up by its address, so the heart hears that.
+        for k in [77u64, 78] { assert !has_bytes(o.plain, stranger(k).public.addr().b) }
+    }
+    assert count > 100
+    // HELLO, PROBE, WHOIS, RELAY and VESSELS. docs/HEARTS.md says what is in each.
+    let list = kinds.items_view().to_vec()
+    list.sort()
+    assert list == [0x01, 0x02, 0x04, 0x06, 0x0a]
+    // CARD, BOOT, and five that say what the sender can read. None is about the person or the machine.
+    let list = fields_seen.items_view().to_vec()
+    list.sort()
+    assert list == [1, 2, 3, 9, 10, 11, 12]
+}
+
+test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {
+    let (r, _) = a_day_at_the_heart()
+    for i in 1..4u64 {
+        let ears = r.nodes[i].networks[0].ears.clone()
+        let known: u64 = 0
+        for m in 0..ears.len() { if ears[m].known && ears[m].groups.contains(mac_number(group_of_member(m + 1, 1).b)) { known += 1 } }
+        assert known == 2
+    }
+}
+
+test "a heart never tells one client where another one is" {
+    let (r, all) = a_day_at_the_heart()
+    let kinds: Set<u8> = []
+    let cards: u64 = 0
+    for o in all {
+        if o.from != 0 || o.plain.is_empty() { continue }
+        let _ = kinds.insert(o.plain[0])
+        if o.plain[0] == 0x05 { cards += 1 }
+        for i in 1..4u64 { if i != o.to { assert !has_bytes(o.plain, rig_endpoint(i).ip) && !has_bytes(o.plain, rig_endpoint(i).ip[12..16]) } }
+    }
+    let list = kinds.items_view().to_vec()
+    list.sort()
+    // HELLO, PROBE_ACK, WHOIS_OK, RELAYED and UNREACHABLE. It had nothing newer to send as VESSEL.
+    assert list == [0x01, 0x03, 0x05, 0x07, 0x09] && cards > 0
+}
+
+test "a heart forgets a client five minutes after it last heard of it" {
+    let (r, _) = a_day_at_the_heart()
+    let info = r.nodes[0].relay_info(r.now)
+    assert info.clients == 3 && info.places == 3
+    // They are gone from one moment to the next.
+    pass(mut r, 301 * SECOND, [0])
+    let n = r.nodes[0]
+    assert r.nodes[0].relay_info(r.now).places == 0 && r.nodes[0].by_x.is_empty() && r.nodes[0].by_addr.is_empty()
+    for p in r.nodes[0].peers {
+        assert !p.live && p.x == [0; 32] && p.public is .None && p.addr is .None && p.card.is_empty() && p.direct is .None && p.spoke_to is .None && p.last_rx == 0 && p.carried == 0
+        assert p.source == Source { ip: [0; 16] } && p.came is .None && p.next_came is .None && p.last_direct is .None
+    }
+    for s in r.nodes[0].slots { assert s.session.is_empty() && s.handshake.is_empty() }
+    assert r.nodes[0].tolls.places.is_empty() && r.nodes[0].tolls.places_before.is_empty() && r.nodes[0].sources.is_empty() && r.nodes[0].probes.is_empty()
+    // The totals stay.
+    assert r.nodes[0].relay_info(r.now).carried > 0
+}
+
+test "a log may name whom a node has dealings with, and no stranger" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    for i in 1..3u64 { assert !r.nodes[0].knows(r.nodes[i].address()) }
+    // Its heart, and the other member.
+    assert r.nodes[1].knows(r.nodes[0].address()) && r.nodes[1].knows(r.nodes[2].address())
+    assert intrude(mut r, 0, stranger(5), bystander(1)).is_some() && !r.nodes[0].knows(stranger(5).public.addr())
+    // Somebody who asks to join is one until the operator says otherwise.
+    let net = host_on(mut r, 0, false)
+    let h = hosted_at(r.nodes[0], net) ?? 0
+    let who = r.nodes[1].identity.public
+    let me = identity_of(1)
+    let _ = r.nodes[0].hosted[h].ask(who, .None, me, r.now.wall)
+    assert !r.nodes[0].knows(who.addr())
+    r.nodes[0].hosted[h].authorize(who.addr(), 0, me, r.now.wall)?
+    assert r.nodes[0].knows(who.addr())
+    let early = stranger(6).public.addr()
+    r.nodes[0].hosted[h].expect(Expected { addr: early, name: "", v4: 0, bridge: false, description: "" })?
+    assert r.nodes[0].knows(early)
+}
+
+/// For the tests in the simulator: as if nothing had been saved about where members were.
+fn forget_places_of_members(mut n: Node) { for i in 0..n.peers.len() { n.peers[i].last_direct = .None } }
+
+/// Version `t` of a list with the heart as its only one, signed with a key made of `seed`.
+priv fn signed_list(key: Public, t: u64, seed: u8, kind: VesselType) -> Vec<u8> {
+    let next = std.crypto.ed25519_public([6; 32])
+    (Vessel { kind, id: key.addr(), timestamp: t, next, hearts: [VesselHeart { key, endpoints: [rig_endpoint(0)] }] }).sign([seed; 32]) ?? []
+}
+
+/// The version that node 2 has.
+priv fn held_version(r: Rig, kind: VesselType) -> u64 { version_of(r.nodes[2].grafts[graft_of(r.nodes[2], kind, r.nodes[0].address()) ?? 9]) }
+
+/// Node `from` sends a vessel to node 2.
+priv fn pass_on_list(mut r: Rig, from: u64, signed: [u8]) {
+    let m = std.bytes.Bytes.new()
+    put_vessel(mut m, signed)
+    tell(mut r, from, 2, m)
+}
+
+test "members hand each other the aorta, only with the signature that has to be on it, and nothing about arteries" {
+    let r = rig(3)
+    let key = r.nodes[0].identity.public
+    for i in 1..3u64 { assert r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Aorta), r.now) && r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Artery), r.now) }
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    say(mut r, 1, 2, 1)
+    say(mut r, 1, 3, 1)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    assert held_version(r, .Aorta) == 1
+    // Signed by somebody else, an older one, and an artery, which only its hearts may hand over.
+    pass_on_list(mut r, 1, signed_list(key, 9, 7, .Aorta))
+    pass_on_list(mut r, 1, signed_list(key, 9, 6, .Artery))
+    assert held_version(r, .Aorta) == 1 && held_version(r, .Artery) == 1
+    // The true one counts, from any member.
+    let m = std.bytes.Bytes.new()
+    put_vessels(mut m, [VesselRef { kind: .Aorta, id: key.addr(), timestamp: 1 }, VesselRef { kind: .Artery, id: key.addr(), timestamp: 1 }])
+    tell(mut r, 2, 1, m)
+    assert held_version(r, .Aorta) == 5 && held_version(r, .Artery) == 1
+    // One that has none is not told, and tells nothing.
+    assert r.nodes[3].grafts.is_empty()
+    // Who shares no network gets no answer.
+    admit_only(mut r, 2, [1, 3])
+    let before = r.nodes[1].peers.len()
+    tell(mut r, 2, 1, m)
+    assert r.nodes[1].peers.len() == before && !r.nodes[1].by_addr.contains(r.nodes[2].address())
+}

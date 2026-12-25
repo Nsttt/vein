@@ -32,8 +32,8 @@ Inner messages (SPEC section 2):
 | 0x0A | VESSELS | count u8 (0..16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one vessel |
 
-A node sends VESSELS to each heart when a session with it opens, then every 10 minutes: every vessel it holds, and every
-artery it wants, with timestamp 0. A heart answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
+A node sends VESSELS to each heart when a session with it opens, then every 10 minutes: every vessel it holds that lists this heart, and, to a seed, the
+artery it wants from it, with timestamp 0. A heart answers with one VESSEL for each it holds in a newer version. VESSEL is accepted
 only from a heart of that vessel, or from the seed.
 
 `graft ID [SEED]`: without a seed the artery must be in `arteries.d/`. With a seed, the node finds the seed's key with WHOIS
@@ -41,7 +41,7 @@ through a heart it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session
 has the artery, across restarts. `sever ID` forgets the artery, and drops hearts no other vessel lists.
 
 A heart can have several endpoints. A node tries them in turn, one second apart, and stays with the first that answers. It
-prefers the heart with the lowest round trip for relaying, and keeps sessions with all of them.
+keeps sessions with all hearts. For relaying it prefers those of its arteries and those set by hand, and among these the one with the lowest round trip.
 
 ### core/vessel.blood, `namespace vein`
 
@@ -107,6 +107,7 @@ refused, which stops web pages from reaching it. It replaces the Unix socket on 
 | GET /peer, GET /peer/ADDRESS | peers, with their names and addresses in our networks |
 | GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames` |
 | GET /machine, GET/POST/DELETE /machine/NAME, POST /wake, GET /wake/ID | names for MAC addresses, and waking those machines. With the full token only |
+| GET /blocked, POST/DELETE /blocked/RANGE | addresses that this node takes nothing from. With the full token only |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
 | GET /controller | `address`, `clock`, and `arteries` with the seeds a new machine can graft to |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
@@ -126,7 +127,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
     vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
-    vein join INVITE | NETWORK         an invite also grafts to the artery it names
+    vein join INVITE | NETWORK         an invite also grafts to the artery it names, or checks the aorta
     vein leave NETWORK
     vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
@@ -148,10 +149,11 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net broadcast NET on|off, net strangers NET [30d|12h|forever]
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
+    vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 
@@ -167,6 +169,8 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
+| `maxClients` | 4096 | how many machines a heart keeps at one time, from 4096 to 65536. They take memory only once they are there |
+| `ownHeartsOnly` | `false` | use only the hearts of the arteries of this node and those set by hand. It does not read the file `aorta`, so nothing goes to those hearts |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
@@ -178,14 +182,15 @@ The last two go together, and one without the other is a mistake. There any `Hos
 refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
-starts, with all defaults, and `vein status` shows the problem. Only `machineName` and `reports` are different: while the file has a mistake,
-the node says nothing about itself, since the file may have asked for that.
+starts, with all defaults, and `vein status` shows the problem. Three are different. While the file has a mistake, the node says nothing about
+itself, since `machineName` or `reports` may have asked for that. And if the file names `ownHeartsOnly`, even with a slip in the name, and does not say `false`, that
+counts: a packet to a heart of the aorta cannot be taken back.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever
 joins it.
 
-GET /status has more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
+GET /status has `ownHeartsOnly`, and more for this: `clients`, `places`, `maxClients`, `pushedOut`, `relayedBytes`, `relayRefusedBytes`, `blockedRanges` and `blockedPackets` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
 `problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems

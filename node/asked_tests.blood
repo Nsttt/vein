@@ -54,6 +54,35 @@ test "each invite is used once, also after a restart" {
     }
 }
 
+test "an invite with the aorta joins only where that aorta is, and says why not elsewhere" {
+    provide { std.sys.Host, std.os.Libc } {
+        let common = identity(4).public
+        let word = "vein1/${asked_net(1)}/aorta/${common.addr()}/"
+        for (has, own, says) in [(4u8, false, ""), (5, false, "uses another one"), (0, false, "has none"), (0, true, "ownHeartsOnly")] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let b = bench(t.path())
+            b.d.own_hearts_only = own
+            if has != 0 {
+                let key = identity(has).public
+                let w = vein.Vessel { kind: .Aorta, id: key.addr(), timestamp: 1, next: key.ed, hearts: [vein.VesselHeart { key, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }] }
+                assert b.n.add_vessel(w.sign([8; 32])?, NOW)
+            }
+            start_with(mut b, word)?
+            assert b.d.grafts.is_empty()
+            if says == "" { assert on_networks(b) == [asked_net(1)] && b.d.asked_problems.is_empty(); continue }
+            assert on_networks(b).is_empty() && b.d.asked_problems.len() == 1 && b.d.asked_problems[0].starts_with("VEIN_JOIN, network ${asked_net(1)}: ") && b.d.asked_problems[0].contains(says)
+            // It is not used up by that, and joins once the file is there.
+            b.d.own_hearts_only = false
+            if has != 0 { continue }
+            let w = vein.Vessel { kind: .Aorta, id: common.addr(), timestamp: 1, next: common.ed, hearts: [vein.VesselHeart { key: common, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }] }
+            assert b.n.add_vessel(w.sign([8; 32])?, NOW)
+            start_with(mut b, word)?
+            assert on_networks(b) == [asked_net(1)] && b.d.asked_problems.is_empty()
+        }
+    }
+}
+
 test "a broken invite does not keep the others away, and stays in sight" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

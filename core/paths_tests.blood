@@ -19,16 +19,26 @@ fn spare_of(l: Lab, a: u64, b: u64) -> vein.Spare { l.w.hosts[l.members[a].to_u6
 fn moves(l: Lab) -> u64 { l.w.events.filter({ e => e.2 is .PathDirect(_, _) && (e.1 == l.members[0] || e.1 == l.members[1]) }).len() }
 
 /// Member `a` pings member `b` ten times a second, `tenths` times. Returns the longest time without an answer, in milliseconds.
-fn ping_for(mut l: Lab, a: u64, b: u64, tenths: u64) -> u64 {
+fn ping_for(mut l: Lab, a: u64, b: u64, tenths: u64) -> u64 { ping_sized(mut l, a, b, tenths, 60) }
+
+/// Member `from` sends `to` a frame of `size` bytes.
+fn say_sized(mut l: Lab, from: u64, to: u64, size: u64) {
+    let f = frame_to(l, from, mac_of(l, to), 1)
+    while f.len() < size { f.push(0) }
+    l.w.send_frame(l.members[from], 0, f)
+}
+
+/// The same as [[ping_for]] with frames of `size` bytes, both ways.
+fn ping_sized(mut l: Lab, a: u64, b: u64, tenths: u64, size: u64) -> u64 {
     let worst: u64 = 0
     let last = l.w.now
     let seen: u64 = 0
     l.w.arrivals.clear()
     for _t in 0..tenths {
-        say(mut l, a, b)
+        say_sized(mut l, a, b, size)
         for _k in 0..10u64 {
             l.w.run(10 * vein.MILLI)
-            for k in seen..l.w.arrivals.len() { if l.w.arrivals[k].host == l.members[b] { say(mut l, b, a) } else { last = l.w.now } }
+            for k in seen..l.w.arrivals.len() { if l.w.arrivals[k].host == l.members[b] { say_sized(mut l, b, a, size) } else { last = l.w.now } }
             seen = l.w.arrivals.len()
             worst = std.num.max(worst, l.w.now - last)
         }
@@ -95,6 +105,22 @@ test "the same when only one direction dies, and when only one side asks" {
         let worst = ping_for(mut l, 0, 1, 80)
         if worst > 1000 { std.test.fail_msg("seed $seed: $worst ms") }
         assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+    }
+}
+
+test "a pair that only sends long frames leaves a dead path as fast as one that sends short ones" {
+    for seed in 0..24u64 {
+        for size in [60u64, 1514] {
+            let l = two_ways(seed)
+            // Nothing but frames of this size from here on.
+            let _ = ping_sized(mut l, 0, 1, 20, size)
+            assert uses_four(l, 0, 1) && uses_four(l, 1, 0)
+            let m = l.members[seed / 3 % 2].to_u64()
+            match seed % 3 { 0 => l.w.hosts[m].v4_works = false, 1 => l.w.hosts[m].v4_out = false, _ => l.w.hosts[m].v4_in = false }
+            let worst = ping_sized(mut l, 0, 1, 80, size)
+            if worst > 1000 { std.test.fail_msg("seed $seed, $size bytes: $worst ms") }
+            assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+        }
     }
 }
 

@@ -291,6 +291,17 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.click("How to get a heart");
     await t.sees("VEIN_HEART=PUBLIC-ADDRESS:9797");
     await look(t, "console-no-artery");
+    // Without an artery the invite names the aorta, if there is one. A broken one is not shown either.
+    for (const [aorta, shown] of [["x; reboot", false], [good[0].id, true]]) {
+      state.aorta = aorta;
+      await t.go("about:blank");
+      await t.go(`${mock.url}/console/#hosted/${id}`);
+      await t.click("Add a machine");
+      await t.sees(shown ? `vein1/${id}/aorta/${aorta}/` : "There is no invite yet");
+      if (shown) { await t.click("Without the icon, on a server"); await t.sees(`sudo vein join vein1/${id}/aorta/${aorta}/`); }
+      assert(!(await t.text()).includes("reboot"));
+    }
+    state.aorta = "";
     state.arteries = good;
   });
 

@@ -92,6 +92,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         }
         "machine" if parts.len() <= 2 => route_machine(method, parts, body, mut d)?
         "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
+        "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
@@ -121,12 +122,19 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     let relay = n.relay_info(now)
     StatusView {
         address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_heart(),
-        is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online,
+        is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online, own_hearts_only: d.own_hearts_only, aorta: aorta_id(n),
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
-        networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
+        networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, places: relay.places, max_clients: relay.room, pushed_out: relay.pushed_out,
+        blocked_ranges: d.blocked.len(), blocked_packets: relay.blocked, port: d.port, clock: now.wall / vein.MILLI,
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online, now), slow: slow_views(n, d, peers, now),
     }
+}
+
+/// The ID of the aorta of this node, or nothing.
+pub fn aorta_id(n: vein.Node) -> str {
+    for w in n.vessel_infos() { if w.kind is .Aorta { return w.id.text() } }
+    ""
 }
 
 /// Whether somebody told this node of a heart, or of a place to hear of one.
@@ -136,11 +144,11 @@ priv fn knows_hearts(n: vein.Node, d: Desk) -> bool { d.hearts_unfound > 0 || !d
 pub const NO_HEART: str = "This node knows no heart"
 
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
-priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64) -> Vec<str> {
+priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, now: vein.Now) -> Vec<str> {
     let list = d.problems.clone()
     let has_hearts = knows_hearts(n, d)
     if !n.is_heart() && !has_hearts {
-        list.push("$NO_HEART, so it cannot find other machines. Join with an invite, graft an artery, or put a line in the file hearts and restart.")
+        list.push("$NO_HEART, so it cannot find other machines. Join with an invite, graft an artery, or put a line in the file hearts and restart.${if d.own_hearts_only { " Because of ownHeartsOnly in vein.conf it does not use the hearts of the aorta." } else { "" }}")
     } else if !n.is_heart() && online == 0 {
         list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
     }
@@ -148,10 +156,23 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64) 
     if peers.any({ p => p.needed && p.fit == .WeAreTooOld }) { list.push("Vein on this machine is too old for others, who take nothing from it any more. Update it.") }
     if too_old > 0 { list.push("${if too_old == 1 { "One other machine has a Vein" } else { "$too_old other machines have a Vein" }} too old for this one, and cannot be reached until it is updated. vein peers says which.") }
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
+    for w in n.network_infos() {
+        if w.long_at == 0 || w.long_at + LONG_NEWS < now.mono { continue }
+        if n.config(w.number) is .Some(c) { list.push(too_long_text(w.id, c.mtu, w.drops.of(.Oversize))) }
+    }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     list.append_cloned(d.unforwarded)
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
+}
+
+/// How long people hear of a frame that was too long.
+priv const LONG_NEWS: u64 = 600 * vein.SECOND
+
+/// Why long frames get lost on network `id`, of which `count` were. Without this only pings work, and nobody knows why.
+priv fn too_long_text(id: vein.NetId, mtu: u16, count: u64) -> str {
+    let old = if vein.l2.carried(mtu) == mtu { "" } else { ", and update Vein on the other machines" }
+    "Network $id dropped $count frame${if count == 1 { " that was" } else { "s that were" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them$old."
 }
 
 /// Whether hosted network `id` still waits for `who`.
@@ -403,7 +424,7 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
     list
 }
 
-priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>, now: vein.Now) -> HostedView {
+priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),

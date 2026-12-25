@@ -59,6 +59,9 @@ priv linear struct Ports {
     answered: u64
     /// The addresses in `fits` may not be the ones that the node knows of.
     regrouped: bool
+    /// The system has reported that it joined or left a multicast group, and when we last looked at its list.
+    joined: bool
+    listened: u64
 }
 
 /// What the running node keeps beside [[vein.Node]].
@@ -66,11 +69,19 @@ pub struct Desk {
     pub dir: str
     /// Where the local API listens.
     pub port: u16
+    /// Hearts of the aorta are not for this node, as vein.conf says.
+    pub own_hearts_only: bool
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
     /// Machines to wake, by name.
     pub machines: Vec<Machine>
+    /// Whom this node takes nothing from.
+    pub blocked: Vec<vein.Cidr>
+    /// Where members were last reached, as it is on the disk, when it may be written again, and whether the log says that it cannot be.
+    pub remembered: Vec<vein.Remembered>
+    pub next_remember: u64
+    pub remember_told: bool
     /// Configured hearts whose address is not known yet, and where the others are.
     pub hearts_unfound: u64
     pub heart_places: Vec<vein.Endpoint>
@@ -120,7 +131,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], grafts: [], machines: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], blocked: [], remembered: [], next_remember: 0, remember_told: false, hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -197,6 +208,7 @@ priv fn serve(o: Options) needs { Native }
     let _ = make_user_token(o.dir)?
     let permits = load_permits(o.dir)?
     let machines = load_machines(o.dir)?
+    let blocked = load_blocked(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
@@ -206,9 +218,13 @@ priv fn serve(o: Options) needs { Native }
     for i in 0..12u64 { map_nonce[i] = draw[i] }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_heart, read_clock())
     n.set_relay(o.conf.relay)
+    n.set_room(o.conf.max_clients)
     let out = vein.Outbox.new()
-    let grafts = load_vessels(o.dir, mut n, read_clock())?
+    n.set_blocked(blocked, mut out)
+    let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
+    let remembered = load_remembered(o.dir)
+    n.remember(remembered)
 
     let Doors { udp, api } = open_doors(o.port)?
     defer Udp.close(move udp)
@@ -241,8 +257,11 @@ priv fn serve(o: Options) needs { Native }
     defer Gate.close(move gate)
     let d = Desk.new(o.dir, udp.local_port(), move links)
     for p in permits { n.let_wake(p.net, p.wake) }
+    d.own_hearts_only = o.conf.own_hearts_only
     d.permits = move permits
     d.machines = move machines
+    d.blocked = move blocked
+    d.remembered = move remembered
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
@@ -258,7 +277,7 @@ priv fn serve(o: Options) needs { Native }
     log("address ${n.address()}, port ${udp.local_port()}${if n.is_heart() { ", serving as a heart" } else { "" }}")
     use_asked(o.asked, mut d, mut n, read_clock(), mut out)?
     if o.hearts.is_empty() && !n.is_heart() && n.vessel_infos().is_empty() {
-        log("no heart is configured: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
+        log("no heart is configured${if o.conf.own_hearts_only { ", and with ownHeartsOnly it does not use those of the aorta" } else { "" }}: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
     }
     if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
     let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?
@@ -267,10 +286,11 @@ priv fn serve(o: Options) needs { Native }
     let done = std.sync.Channel.unbounded<Done>()
     let ended = scope {
         let fitter = fork { fit_loop(jobs, done, bell) }
-        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true }
+        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true, joined: false, listened: 0 }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut cards, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // When strangers were last heard, or the time until now would not count for them.
         for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
+        keep_remembered(mut d, n, true, read_clock().mono)
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()
@@ -322,6 +342,7 @@ priv fn attend(
             d.cards = cards.views()
             d.lane_names = cards.names()
             if cards.has_news() { d.look = true }
+            if ports.joined || now.mono >= ports.listened + vein.SECOND { look_at_groups(mut ports, mut n, now, mut out) }
             if now.mono >= next_local || d.look {
                 d.look = false
                 next_local = now.mono + 30 * vein.SECOND
@@ -393,6 +414,8 @@ priv fn attend(
                 let before = ports.asked
                 d.pipes = streams.places()
                 hear_client(raw, tokens, mut clients, mut d, mut n, mut out)
+                // Where clients of a heart are is not kept longer than it takes to answer.
+                d.pipes.clear()
                 // The answer goes out last, so a script finds the interface gone when `leave` returns.
                 act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
                 hold_client(raw, ports, ports.asked != before, mut clients, mut poll)
@@ -402,12 +425,21 @@ priv fn attend(
             } else if e.token.raw >= TOKEN_TAP && e.token.raw < TOKEN_CLIENT {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
                 if pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out) { udp.renew_links() }
+                // At once, but not for each of many reports: the next tick sees to those.
+                if ports.joined && now.mono >= ports.listened + 5 * vein.MILLI { look_at_groups(mut ports, mut n, read_clock(), mut out) }
                 // Windows wakes us without these flags when an adapter goes away.
                 if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
         }
     }
+}
+
+/// Tells the node which multicast groups the system listens to on each interface.
+priv fn look_at_groups(mut ports: Ports, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { Native } {
+    ports.joined = false
+    ports.listened = now.mono
+    for i in 0..ports.open.len_linear() { n.set_groups(ports.open[i].net, ports.open[i].tap.groups(), now, mut out) }
 }
 
 /// Takes frames from the TAP of network `net`. True when it also had news of the machine's own network.
@@ -425,6 +457,7 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
                 return true
             }
             if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
+            if is_report(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac) { ports.joined = true }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }
@@ -454,13 +487,12 @@ priv fn act(
     let wakes: Vec<(vein.Addr, u64, vein.Mac)> = []
     for e in out.events {
         match e {
-            .PeerUp(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is up") } }
-            .PathDirect(a, at) => {
+            .PeerUp(_) | .PathRelayed(_) => log_news(mut d, n, e)
+            .PathDirect(_, _) => {
                 // Before the new path is swallowed by a network that has the default route.
                 if d.permits.any({ p => p.allow.default }) { d.next_mend = 0 }
-                if may_log(mut d, std.sys.Clock.now()) { log("$a is direct at ${endpoint_text(at)}${over_card(d, at)}") }
+                log_news(mut d, n, e)
             }
-            .PathRelayed(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is relayed") } }
             .NetworkUp(id) => {
                 up = true
                 store_joined(d, n, id)
@@ -496,6 +528,21 @@ priv fn act(
 priv fn over_card(d: Desk, e: vein.Endpoint) -> str {
     for l in d.lane_names { if l.0 == e.lane { return " over ${l.1}" } }
     ""
+}
+
+/// The line for the log about a peer, or nothing for a stranger: with those, the log of a heart would be a diary of people.
+priv fn news_of(d: Desk, n: vein.Node, e: vein.Event) -> str {
+    match e {
+        .PeerUp(a) if n.knows(a) => "$a is up"
+        .PathRelayed(a) if n.knows(a) => "$a is relayed"
+        .PathDirect(a, at) if n.knows(a) => "$a is direct at ${endpoint_text(at)}${over_card(d, at)}"
+        _ => ""
+    }
+}
+
+priv fn log_news(mut d: Desk, n: vein.Node, e: vein.Event) needs { std.sys.Stdio, std.sys.Clock } {
+    let line = news_of(d, n, e)
+    if !line.is_empty() && may_log(mut d, std.sys.Clock.now()) { log(line) }
 }
 
 /// Tells the node which ranges lead into its networks, if that has changed. Call it after everything that gives the fitter
@@ -577,6 +624,7 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 priv fn mend(mut d: Desk, mut n: vein.Node, mut ports: Ports, may: bool, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
+    keep_remembered(mut d, n, false, now)
     raise_all(mut d, n, mut ports, true)
     let through = passages(n, d.links)
     d.unforwarded = not_forwarding(through)

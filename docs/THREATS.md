@@ -20,6 +20,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/reports_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
+| Go on once the owner of the heart has blocked their address | `core/blocked_tests.blood`, `lab/tolls.sh`, `lab/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/joins_tests.blood`, `lab/crowd.sh` |
 | Have a node flood somebody else | `core/attack_tests.blood` |
 
@@ -27,7 +28,8 @@ They **can**:
 
 - see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
 - fill the line of a machine with traffic, as anywhere on the internet;
-- with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
+- with many addresses, use up what a heart passes on for strangers, or take all its places, 4096 or what `maxClients` says, so that others have to go. Members of the
+  heart's own networks are not touched by that. `vein status` on the heart shows both, and `vein block` turns single addresses and ranges away;
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
   /56 gets a quarter of the places, so with five of them they can fill it, and behind a heart of an older version one gets half. The
   places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were
@@ -56,15 +58,19 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Become the IPv6 router of the others | `lab/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
+| Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/heart_tests.blood` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/wake_tests.blood`, `lab/wake.sh` |
+| Keep multicast from others, or have others get more of it: each speaks only for itself | `core/groups_tests.blood` |
+| Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/parts_tests.blood` |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
 They **can** say that they pass on what a route leads through them, and not do it. The page then shows what they say.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
-closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
+closes. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
+**A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
 address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
 that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
 
@@ -72,12 +78,15 @@ that is what a bridge is for. A member that is cut off from the controller does 
 
 | cannot | shown by |
 |---|---|
-| Read or change what it passes on | `lab/secrecy.sh`, which also searches its memory |
+| Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/secrecy.sh`, which also searches its memory, `core/groups_tests.blood` |
 | Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
+| Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/quiet.sh`, `core/heart_tests.blood` |
+| Learn which network a machine is on, what it is called, where it is in its LAN, or which other arteries it uses | `core/heart_tests.blood`: "a heart learns keys, addresses, whom somebody looks for and how much passes, and nothing else" |
+| Get a packet from a machine that has `ownHeartsOnly` on, if the heart is only in the aorta | `lab/own.sh`, `node/vessels_tests.blood`, `node/conf_tests.blood` |
 
 They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, and one for each network card that leads out (none but that of a VPN while one takes all traffic), which nodes talk to each other, when and how much, and write that down. They can drop or
-delay what they pass on. The log of a heart names its clients.
+delay what they pass on. [HEARTS.md](HEARTS.md) has all that they learn, and what the program keeps of it.
 
 ## Whoever runs a controller
 
@@ -102,6 +111,19 @@ Whoever **steals its key** can do all of that to every member, and the only way 
 
 They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
 cannot read traffic. [SPEC.md](SPEC.md#vessels) says more, and `core/vessel_tests.blood` tests it.
+
+## Whoever gets the disk of your machine
+
+The state directory can be read by the system and by administrators only. In it are:
+
+- the key of the machine, with which one can be that machine;
+- the networks it is on, with the names, keys and addresses in the network of all members;
+- **where it last reached other members directly:** `places.json` has the public or LAN IP address of up to 256 of them, and when that was. The machine needs this to find them when no heart
+  answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
+- on a controller, its networks, with where each member was last heard from;
+- on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
+
+`node/remembered_tests.blood` and `lab/alone.sh` test the third, and `lab/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
 
 ## A program or a user on your machine
 
@@ -149,6 +171,7 @@ the router lets nobody remove them, only you can, in the settings of the router.
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/l2_tests.blood` |
 | questions about names | programs here | `core/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
+| the groups that members listen to | members | `core/untrusted_tests.blood`, `core/wire_tests.blood` |
 | signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
 | connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |

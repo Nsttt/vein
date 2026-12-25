@@ -73,9 +73,17 @@ pub fn use_asked(text: str, mut d: Desk, mut n: vein.Node, now: vein.Now, mut ou
 }
 
 priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
-    // An artery that is here and has this address needs nothing. With another address the hearts may have moved, and the invite knows where to.
-    let known = n.vessel_infos().any({ w => w.kind is .Artery && w.id == i.artery && w.hearts.any({ r => r.endpoints.any({ e => "${r.key.text()}@${endpoint_text(e)}" == i.seed }) }) })
-    if !known { graft_artery(i.artery, i.seed, false, mut d, mut n, now)? }
+    match i.way {
+        .Artery { id, seed } => {
+            // An artery that is here and has this address needs nothing. With another address the hearts may have moved, and the invite knows where to.
+            let known = n.vessel_infos().any({ w => w.kind is .Artery && w.id == id && w.hearts.any({ r => r.endpoints.any({ e => "${r.key.text()}@${endpoint_text(e)}" == seed }) }) })
+            if !known { graft_artery(id, seed, false, mut d, mut n, now)? }
+        }
+        .Aorta(id) => {
+            let problem = aorta_problem(i.net, id, aorta_id(n), d.own_hearts_only)
+            if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }
+        }
+    }
     join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None, allow_wake: .None }, mut d, mut n, mut out)?
 }
 
