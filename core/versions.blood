@@ -1,0 +1,62 @@
+/// Versions of a vessel that lead to the present one, for nodes that have missed some.
+///
+/// A node takes a version only if the key signed it that its own version names as the next one. So a node that was off while the key changed twice cannot take
+/// the present version, and needs the one between. Each node keeps the last version that each key signed, and a heart sends all that are newer than what
+/// somebody has. Nothing on the wire is new: each is a VESSEL, and each is checked like any other.
+namespace vein
+
+/// Most versions of one vessel beside the present one. The oldest goes first.
+pub const MAX_OLDER: u64 = 16
+
+/// Of `older`, the versions that lead to `present` step by step, the oldest first, and only the last one that each key has signed.
+fn leading_to(present: [u8], older: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    let back: Vec<Vec<u8>> = []
+    let .Some(at) = read_vessel(present) else { return back }
+    let (kind, id, time, signer) = (at.vessel.kind, at.vessel.id, at.vessel.timestamp, at.signer)
+    while back.len() < MAX_OLDER {
+        let best: Option<(u64, u64)> = .None
+        for k in 0..older.len() {
+            let .Some(o) = read_vessel(older[k]) else { continue }
+            if o.vessel.kind != kind || o.vessel.id != id || o.vessel.timestamp >= time || o.vessel.next != signer || o.signer == signer { continue }
+            if best is .Some(b) && b.1 >= o.vessel.timestamp { continue }
+            best = .Some((k, o.vessel.timestamp))
+        }
+        let .Some((k, _)) = best else { break }
+        let .Some(o) = read_vessel(older[k]) else { break }
+        time = o.vessel.timestamp
+        signer = o.signer
+        back.push(older[k].clone())
+    }
+    back.reverse()
+    back
+}
+
+/// Notes that vessel `k` gets the version `signed`: the one that it has now may be needed by somebody else.
+priv fn keep_older(mut n: Node, k: u64, signed: [u8]) {
+    let all = std.mem.take(mut n.grafts[k].older)
+    if !n.grafts[k].signed.is_empty() { all.push(n.grafts[k].signed.clone()) }
+    n.grafts[k].older = leading_to(signed, all)
+}
+
+/// The versions before the one in force that somebody may need, to save.
+pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>> {
+    if graft_of(n, kind, id) is .Some(k) { n.grafts[k].older.clone() } else { [] }
+}
+
+/// Gives a node what was saved: older versions of a vessel that it has. They may include some that lead nowhere, or the one in force. What is not signed as it says is
+/// left out.
+pub fn Node.add_older(mut n: Node, kind: VesselType, id: Addr, move list: Vec<Vec<u8>>) {
+    let .Some(k) = graft_of(n, kind, id) else { return }
+    if n.grafts[k].signed.is_empty() { return }
+    let all = std.mem.take(mut n.grafts[k].older)
+    for o in list { if vessel_signer(o) is .Some(_) { all.push(o.clone()) } }
+    n.grafts[k].older = leading_to(n.grafts[k].signed, all)
+}
+
+/// The versions of vessel `k` that somebody with version `have` needs, one after the other. Whoever has none, with 0, begins with the present one.
+priv fn newer_than(n: Node, k: u64, have: u64) -> Vec<Vec<u8>> {
+    let list: Vec<Vec<u8>> = []
+    if have != 0 { for o in n.grafts[k].older { if read_vessel(o) is .Some(r) && r.vessel.timestamp > have { list.push(o.clone()) } } }
+    list.push(n.grafts[k].signed.clone())
+    list
+}

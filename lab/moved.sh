@@ -1,6 +1,6 @@
 #!/bin/bash
 # The only heart that everybody uses moves to another server, while one machine is off. When it comes back, its list has only a heart that is gone. It gets
-# the new list from a member that it reached before.
+# the new list from a member that it reached before. Each list is signed with another key, so it needs the one between as well.
 LAB=${LAB:-moved}; . "$(dirname "$0")/lib.sh"; trap finish EXIT
 internet; public old 1; public new 3; public ctl 2; nat gw1 11; behind alice gw1 2; public bob 12
 mkdir -p "$STATE/list"
@@ -33,6 +33,7 @@ version() { sha256sum <"$STATE/$1/aorta"; }
 same_list() { [ "$(version "$1")" = "$(sha256sum <"$STATE/list/aorta")" ]; }
 for m in ctl bob; do stop $m; node $m; done
 check "those who are there hear of it by themselves" wait_for 20 eval 'same_list ctl && same_list bob'
+cp "$STATE/list/aorta" "$STATE/list/second"
 key_entry '.hearts |= map(select(.identity == $k))'
 stop new; give new; node new
 for m in ctl bob; do stop $m; node $m; done
@@ -40,6 +41,8 @@ check "and that the old one is not on the list any more" wait_for 20 eval 'same_
 stop old
 check "they go on with the new one" wait_for 20 eval 'online ctl && online bob'
 check "alice still has the first list" fails same_list alice
+signer() { tail -c +21 "$1" | head -c 32 | sha256sum; }
+check "three lists, three keys: she cannot take the last one alone" [ "$(for f in "$STATE/alice/aorta" "$STATE/list/second" "$STATE/list/aorta"; do signer "$f"; done | sort -u | wc -l)" = 3 ]
 
 START=$(seconds)
 node alice

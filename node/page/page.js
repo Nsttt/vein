@@ -995,7 +995,7 @@ function arterySteps() {
     h("h3", {}, "A server of its own is the heart"),
     h("p", {}, "Do this on a Linux server that has a public address and runs Vein, with the same port open. Then somebody who breaks into the heart cannot change your networks."),
     h("ol", { class: "steps" },
-      step("Make the artery. Put the public address of the server here.", "sudo vein artery init PUBLIC-ADDRESS:9797", ["It writes ", h("code", {}, "artery.json"), ", the only key that can change the artery. Copy that file to a safe place and delete it here when you are done."]),
+      step("Make the artery. Put the public address of the server here.", "sudo vein artery init PUBLIC-ADDRESS:9797", ["It writes ", h("code", {}, "artery.json"), ", your list of hearts, and ", h("code", {}, "artery-next.json"), ", the key that signs the next version of it. Copy the two to safe places, not the same one, and delete them here when you are done."]),
       step("Sign it. This prints the ID of the artery, and the command for all other machines.", "sudo vein artery sign artery.json", null, "copy-artery-sign"),
       step("Put the signed file where the server looks for it.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move"),
       step("Let the server use it, with the ID that you got.", "sudo vein graft ID"),

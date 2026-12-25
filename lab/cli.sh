@@ -451,7 +451,7 @@ kill $LAST_PID; wait $LAST_PID 2>/dev/null; node solo; wait_for 5 vein_in solo s
 echo "--- Arteries"
 (cd "$STATE" && "$VEIN" --dir "$STATE/ctl" artery init 198.51.100.2:9797 && "$VEIN" --dir "$STATE/ctl" artery sign artery.json) >"$STATE/out"
 ARTERY=$(address_of ctl)
-check "the artery and its key are private files" same "$(mode "$STATE/artery.json") $(mode "$STATE/$ARTERY.artery")" "600 600"
+check "the artery and its key are private files" same "$(mode "$STATE/artery.json") $(mode "$STATE/artery-next.json") $(mode "$STATE/$ARTERY.artery")" "600 600 600"
 expect "an artery nobody has" 1 "there is no arteries.d/$ARTERY.artery" bob graft "$ARTERY"
 mkdir -p "$STATE/bob/arteries.d"; cp "$STATE/$ARTERY.artery" "$STATE/bob/arteries.d/"
 expect "graft it from its file" 0 "grafted to $ARTERY" bob graft "$ARTERY"
@@ -461,7 +461,7 @@ expect "and peers says why" 0 "ARTERY" bob peers
 stop bob; node bob --heart "$HEART"
 check "after a restart too" wait_for 5 says "of 2, peers" vein_in bob status
 expect "leave the artery" 0 "severed from" bob sever "$ARTERY"
-check "its file is gone" [ ! -e "$STATE/bob/arteries.d/$ARTERY.artery" ]
+check "its file is gone, and those of older versions" same "$(ls "$STATE/bob/arteries.d" | wc -l)" 0
 expect "leave it twice" 1 "has no graft to" bob sever "$ARTERY"
 stop bob; node bob --heart "$HEART"; wait_for 5 vein_in bob status
 check "and it stays gone" same "$(json bob "len(j)" arteries)" 0
@@ -483,13 +483,17 @@ echo "--- An aorta"
 aorta() { (cd "$STATE" && "$VEIN" --dir "$STATE/ctl" artery "$@"); }
 aorta init --aorta 198.51.100.2:9797 >"$STATE/out"
 check "sign it" says "wrote aorta" aorta sign aorta.json
-check "it can be signed again" says "wrote aorta" aorta sign aorta.json
-cp "$STATE/aorta.json" "$STATE/first.json"; rm "$STATE/aorta.json"; aorta init --aorta 198.51.100.2:9797 >/dev/null
-check "but not by another key" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' artery sign aorta.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
+mv "$STATE/aorta-next.json" "$STATE/away.json"
+check "without the other key it cannot be signed again" sh -c "cd '$STATE' && ! '$VEIN' --dir '$STATE/ctl' artery sign aorta.json 2>&1 | tee out | grep -q wrote && grep -q 'signed with the key in aorta-next.json' out"
+mv "$STATE/away.json" "$STATE/aorta-next.json"; sum() { sha256sum <"$STATE/aorta-next.json"; }; BEFORE=$(sum)
+check "with it, it can" says "wrote aorta" aorta sign aorta.json
+check "and there is another key for the time after" sh -c "[ '$BEFORE' != '$(sum)' ] && [ ! -e '$STATE/aorta-next.json.new' ]"
+mkdir "$STATE/foreign"; (cd "$STATE/foreign" && "$VEIN" --dir "$STATE/ctl" artery init --aorta 198.51.100.2:9797 && cp "$STATE/aorta" .) >/dev/null
+check "but not by somebody else's keys" sh -c "cd '$STATE/foreign' && ! '$VEIN' --dir '$STATE/ctl' artery sign aorta.json 2>&1 | tee out | grep -q wrote && grep -q 'would refuse this version' out"
 stop ctl; stop solo; cp "$STATE/aorta" "$STATE/ctl/aorta"; cp "$STATE/aorta" "$STATE/solo/aorta"
 node ctl --heart "$HEART"; node solo; wait_for 5 vein_in ctl status; wait_for 5 vein_in solo status
 check "its heart is a heart of the aorta" wait_for 10 says "AORTA" vein_in solo peers
-mv "$STATE/first.json" "$STATE/aorta.json"; aorta sign aorta.json >/dev/null
+aorta sign aorta.json >/dev/null
 stop ctl; cp "$STATE/aorta" "$STATE/ctl/aorta"; node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
 check "a new version spreads from its heart" wait_for 30 cmp "$STATE/aorta" "$STATE/solo/aorta"
 

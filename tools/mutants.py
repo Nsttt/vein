@@ -400,8 +400,7 @@ mutant('E45', 'engine', 'take an older vessel, or one signed by another key',
        '|| !follows(n.grafts[k].vessel[0], r) { return }',
        '{ return }')
 mutant('E46', 'engine', 'answer VESSELS without limit',
-       '            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }\n            n.message.clear()\n            put_vessel(',
-       '            n.message.clear()\n            put_vessel(')
+       '                if !may_answer(mut n, i, signed.len(), now.mono) { return }\n', '')
 mutant('E47', 'engine', 'tell anyone about our arteries, without being a heart',
        '        if !n.is_heart && !may_share(n, i, n.grafts[k]) { continue }\n',
        '')
@@ -1846,3 +1845,20 @@ mutant('ED16', 'node/console_users', 'give the networks back with the role',
 mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
        'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
        'n.hosted.len() == last')
+
+# ---- versions of a vessel that somebody missed: versions.blood. Lower numbers are for the other parts of #14 ----
+
+mutant('HO41', 'versions', 'send only the present version',
+       '    if have != 0 { for o in n.grafts[k].older', '    if false { for o in n.grafts[k].older')
+mutant('HO42', 'versions', 'keep versions that do not lead to the present one',
+       ' || o.vessel.next != signer', '')
+mutant('HO43', 'versions', 'keep every version',
+       '    while back.len() < MAX_OLDER {', '    while true {')
+mutant('HO44', 'versions', 'believe what a file says of older versions',
+       'if vessel_signer(o) is .Some(_) { all.push(o.clone()) }', 'all.push(o.clone())')
+mutant('HO45', 'versions', 'keep the first version that a key has signed and not the last',
+       'b.1 >= o.vessel.timestamp', 'b.1 <= o.vessel.timestamp')
+mutant('HO46', 'node/artery_file', 'sign with the key that is spent',
+       '    if !spent || d.updates_must_be_signed_by == d.signing_key { return d.clone() }', '    if true { return d.clone() }')
+mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new file there',
+       '    all.push(move signed)\n', '    let _ = signed.len()\n')

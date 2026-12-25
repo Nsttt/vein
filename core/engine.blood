@@ -503,6 +503,8 @@ priv struct Graft {
     /// Empty while we wait for it.
     vessel: Vec<Vessel>
     signed: Vec<u8>
+    /// Versions before that one, for whoever has missed them. See versions.blood.
+    older: Vec<Vec<u8>> = []
 }
 
 /// What the vessels and the user say about one heart.
@@ -2707,6 +2709,7 @@ pub fn Node.vessel_blob(n: Node, kind: VesselType, id: Addr) -> Option<Vec<u8>> 
 priv fn version_of(o: Graft) -> u64 { if o.vessel.is_empty() { 0 } else { o.vessel[0].timestamp } }
 
 priv fn put_vessel_in_force(mut n: Node, k: u64, move w: Vessel, signed: [u8]) {
+    keep_older(mut n, k, signed)
     n.grafts[k].vessel.clear()
     n.grafts[k].vessel.push(move w)
     n.grafts[k].signed = signed.to_vec()
@@ -2739,10 +2742,13 @@ priv fn on_vessels(mut n: Node, i: u32, route: Route, raw: [u8], now: Now, mut o
             let .Some(w) = vessel_ref_at(raw, r) else { break }
             if w.kind != n.grafts[k].kind || w.id != n.grafts[k].id { continue }
             if w.timestamp >= ours { break }
-            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }
-            n.message.clear()
-            put_vessel(mut n.message, n.grafts[k].signed)
-            send_message(mut n, i, .Some(route), now, mut out)
+            let news = newer_than(n, k, w.timestamp)
+            for signed in news {
+                if !may_answer(mut n, i, signed.len(), now.mono) { return }
+                n.message.clear()
+                put_vessel(mut n.message, signed)
+                send_message(mut n, i, .Some(route), now, mut out)
+            }
             break
         }
     }
@@ -2765,6 +2771,8 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
     out.events.push(Event.VesselChanged(r.vessel.kind, r.vessel.id))
     let w = r.vessel.clone()
     put_vessel_in_force(mut n, k, move w, signed)
+    // There may be more after this one, and a packet can get lost. So ask again soon, and not in ten minutes.
+    n.peers[i.to_u64()].vessels_sent = 0
 }
 
 /// Adds what one list says about the heart in peer slot `peer`.

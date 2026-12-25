@@ -140,9 +140,9 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein wake MAC|NAME [via MEMBER]    through that member, or without one through every member who bridges
     vein wake save NAME MAC | list | forget NAME
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
-    vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
+    vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart and a new signing key, and artery-next.json with the one for the next version
     vein artery sign artery.json       writes ID.artery
-    vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
+    vein artery init --aorta ...       makes aorta.json and aorta-next.json, and vein artery sign aorta.json writes aorta
     vein net ...                       as before, and: net log [NET], net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,

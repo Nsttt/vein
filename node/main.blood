@@ -57,10 +57,13 @@ Arteries: hearts of your own
   vein graft ID [ADDRESS | KEY@HOST:PORT]
                                    use an artery, from arteries.d in the state directory or from the node named
   vein sever ID
-  vein artery init [HOST:PORT]...  start an artery with this node as its first heart: writes artery.json
-  vein artery sign artery.json     writes ID.artery
+  vein artery init [HOST:PORT]...  start an artery with this node as its first heart: writes artery.json,
+                                   and artery-next.json with the key for the next version. Keep the two apart
+  vein artery sign artery.json     writes ID.artery. The first time with the key in artery.json. After that
+                                   artery-next.json has to be beside it, and is made anew
   vein artery init --aorta [HOST:PORT]...
-                                   the same for an aorta, the hearts that everybody uses: aorta.json, and aorta
+                                   the same for an aorta, the hearts that everybody uses: aorta.json, aorta-next.json,
+                                   and aorta
 
 Run a heart
   vein status                      also how full it is, and what it passed on

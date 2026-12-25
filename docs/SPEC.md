@@ -472,10 +472,17 @@ But with a new version it can:
   send traffic for that address past an exit node;
 - list a member of your networks as a heart at a false address, which makes it hard to reach.
 
-A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
-for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
-file again, so wait between one change of the key and the next. And a node that was away while every heart it knew was
-replaced can only ask the members that it [finds without a heart](#without-any-heart), and only for the aorta. So keep one old heart for a while.
+A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node.
+
+**When the key has changed more than once** (`core/versions.blood`). A node takes a version only by the key that its own names, so one that has missed two changes of the key needs the version
+between them. Each node keeps, beside the version in force, the last one that each key before has signed, as far as they lead to it step by step: at most 16, the oldest goes first. It
+answers VESSELS with every version it has that is newer than the one named, the oldest first, each in a VESSEL of its own and out of the allowance for long answers. For timestamp 0 it
+sends the one in force alone. A node that has taken a version asks the same heart again at once, since there may be more and packets get lost. Nothing on the wire is new, so an older
+node follows too, if the heart is new. The daemon saves them in `arteries.d/ID.older` and `aorta.older`, each with its length before it as u16be, with the one in force last: whoever puts a
+new file in the place of the artery while the node is off would otherwise take that one away.
+
+A node that was away while every heart it knew was replaced can only ask the members that it [finds without a heart](#without-any-heart), and only for the aorta. So keep one old heart
+for a while.
 
 ## 4. Networks
 
@@ -1236,6 +1243,12 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     @derive(Eq) pub struct Lacks { pub who: Addr, pub network: Vec<Kind>, pub members: Vec<Kind> }
     pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks>                          // everybody on the list, for the network as it is
     pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks>        // members, and only what is new since `before`
+
+### core/versions.blood, `namespace vein`
+
+    pub const MAX_OLDER: u64 = 16
+    pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>>        // to save
+    pub fn Node.add_older(mut n: Node, kind: VesselType, id: Addr, move list: Vec<Vec<u8>>)   // after a restart, once the vessel is there
 
 ### core/routes.blood, `namespace vein`
 

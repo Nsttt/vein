@@ -126,6 +126,10 @@ Whoever **steals its key** can do all of that to every member, and the only way 
 They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
 cannot read traffic. [SPEC.md](SPEC.md#vessels) says more, and `core/vessel_tests.blood` tests it.
 
+Each version is signed with a key of its own, and names the next one. So whoever steals the key of a version that is out, in `artery.json`, can sign nothing that a node takes:
+`core/versions_tests.blood`, `node/artery_file_tests.blood`. Whoever steals `artery-next.json` can sign the next version, and with that keeps the list for good. Then only a new artery helps.
+[ARTERIES.md](ARTERIES.md#two-keys) says how to keep the two. An artery or aorta from before this has one key for all versions, until its owner makes a new one.
+
 ## Whoever gets the disk of your machine
 
 The state directory can be read by the system and by administrators only. In it are:

@@ -80,7 +80,7 @@ artery=$(in_node vein arteries --json | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
 export VEIN_HEART=node
 check "a wrong address can be put right, and it is the same artery" 'compose up -d && wait_for 15 "ask GET /api/controller/network && grep -q vein1/ $work/said && ! says 192.0.2.9" && [ "$(in_node vein arteries --json | grep -o "\"id\"" | wc -l)" -eq 1 ] && in_node vein arteries | grep -q "$artery"'
 invite=$(sed -n 's/.*"invite":"\([^"]*\)".*/\1/p' "$work/said") id=$(in_node vein id | sed -n 's/^address *//p')
-check "the key of the artery is in the volume, for root only" '[ "$(in_node stat -c "%a %u" /var/lib/vein/artery.json)" = "600 0" ] && in_node vein arteries | grep -q $id'
+check "the key of the artery is in the volume, for root only" '[ "$(in_node stat -c "%a %u" /var/lib/vein/artery.json)" = "600 0" ] && in_node vein arteries | grep -q $id && [ "$(in_node stat -c %a /var/lib/vein/artery-next.json)" = 600 ] && ! in_node test -e /var/lib/vein/artery-next.json.new'
 check "another container joins with the invite and nothing else" 'docker run -d --name $name-member --network ${name}_default --cap-add NET_ADMIN --device /dev/net/tun --sysctl net.ipv6.conf.default.accept_ra=0 $name &&
   wait_for 10 "member vein status" && member vein join "$invite" && wait_for 15 "member vein status | grep -q ONLINE"'
 check "the node joins its own network" 'in_node vein join "$net"'
@@ -140,7 +140,7 @@ docker rm -fv $name-self >/dev/null 2>&1
 check "containers can be made anew" 'compose down -t 5 && VEIN_CONSOLE_HOSTS=other.example compose up -d && wait_for 15 "login \"$secret\"" && ask GET /api/controller/network && says "$net" && wait_for 15 "ask GET $members/$other"'
 check "without another password, and with the names from the first time" '[ -z "$(password compose logs --no-color console)" ] && [ "$(get -H "Host: vein.example.com" "http://127.0.0.1:$at/console/")" = 200 ]'
 
-check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "is a heart now" && in_node rm /var/lib/vein/artery.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
+check "the artery is made once" '[ "$(in_node sh -c "ls /var/lib/vein/arteries.d/*.artery" | wc -l)" -eq 1 ] && ! compose logs --no-color node | grep -q "is a heart now" && in_node rm /var/lib/vein/artery.json /var/lib/vein/artery-next.json && compose restart -t 5 node && wait_for 10 "ask GET /api/controller/network && says $invite" && ! in_node test -e /var/lib/vein/artery.json'
 check "without its key a new address is not taken, and it says so" 'VEIN_HEART=192.0.2.9 compose up -d && wait_for 15 "login \"$secret\" && ask GET /api/controller/network && says $invite" && compose logs --no-color node | grep -q "Put artery.json back"; r=$?; compose up -d; wait_for 15 "ask GET /api/status"; [ $r = 0 ]'
 
 echo "== the page over the Vein network"

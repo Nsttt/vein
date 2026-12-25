@@ -57,7 +57,7 @@ is still there and works.
 - An artery is a moon, and an aorta is a planet: seeds, a directory for the files (`arteries.d/`), updates that spread by
   themselves, and hearts that know they are hearts.
 - Arteries are used beside the aorta. Vein can also do [without the aorta](#only-your-own-hearts).
-- The key that signs the next version is part of the current one, so it can be changed.
+- The key that signs the next version is part of the current one, so it can be changed. In Vein it is another one from the start: see [Two keys](#two-keys).
 
 To make an artery, run `vein artery init HOST:PORT` and `vein artery sign artery.json` on its first heart. The README has every
 step. `vein graft ID KEY@HOST:PORT` uses it, `vein arteries` lists those in use, and `vein sever ID` stops.
@@ -65,6 +65,28 @@ step. `vein graft ID KEY@HOST:PORT` uses it, `vein arteries` lists those in use,
 To make an aorta of your own, run `vein artery init --aorta HOST:PORT` and `vein artery sign aorta.json`. That writes a file
 named `aorta`, which goes into the state directory of every machine once. Later versions spread from its hearts, as with
 an artery. `vein artery sign` refuses a version that nodes with the old one would not take.
+
+### Two keys
+
+`vein artery init` writes two files:
+
+| file | has | |
+|---|---|---|
+| `artery.json` | your list of hearts, and the key that signs the first version | edit it when the hearts change |
+| `artery-next.json` | the key that signs the next version, and nothing else | keep it in another place |
+
+Each version names the key that has to sign the one after it, and that is the one in `artery-next.json`. So once a version is signed, **the key in `artery.json` signs nothing that
+anybody takes.** Whoever steals that file learns your list. Whoever steals `artery-next.json` can change the list, and you cannot any more: they name a key of their own for the time after.
+
+To change the list, put both files side by side, edit `artery.json`, and run `vein artery sign artery.json`. It signs with the key from `artery-next.json`, and writes a new key for the
+time after into that file. Take it away again. Without it the program says what is missing.
+
+An artery from before this has one key for all versions, and goes on with that: `updatesMustBeSignedBy` in its `artery.json` is the same as `signingKey`. Nothing about it changes by
+itself.
+
+**Who was off** while the list changed twice needs the version between, since each names the key of the next one only. Nodes keep the last version that each key has signed, up to 16,
+in `ID.older` beside the artery, and a heart sends them one after the other. A machine that has missed more than that, or whose hearts have all been replaced by some that never had those
+versions, needs the file again.
 
 ## What is different
 
@@ -178,4 +200,4 @@ It goes by the IP address, since anybody can make new keys. Everybody behind tha
   to whom, but cannot read, change or join anything.
 - It does not replace the controller. A network still needs the node that made it to change members.
 - A stolen heart key lets someone pose as that heart. It does not let them change the artery, because the signing key is a
-  different one. Keep `artery.json` off the hearts.
+  different one. Keep `artery.json` and `artery-next.json` off the hearts.

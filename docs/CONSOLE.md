@@ -27,18 +27,20 @@ node has an `aorta`, a [common list of hearts](ARTERIES.md#invites). There are t
   VEIN_HEART=203.0.113.7:9797
   ```
 
-  This makes an artery, which is the signed list of your hearts. The key that can change it is in `artery.json`. Take it out of the
-  container and keep it somewhere safe:
+  This makes an artery, which is the signed list of your hearts. Two files can change it: `artery.json` has the list and the key
+  that signed it, and `artery-next.json` the key for the next version. Take both out of the container and keep them in two safe places:
 
   ```sh
-  (umask 077; set -C; docker compose exec -T node cat artery.json >artery.json) && docker compose exec -T node rm artery.json
+  for f in artery.json artery-next.json; do
+    (umask 077; set -C; docker compose exec -T node cat $f >$f) && docker compose exec -T node rm $f
+  done
   ```
 
   With `set -C` this never writes over a file that you have already. If the address was wrong, or changes later, write the new one into
-  `.env` and start again. That takes the key, so put it back first:
+  `.env` and start again. That takes both, so put them back first, and take them out again after that, since there is a new `artery-next.json` then:
 
   ```sh
-  docker compose cp artery.json node:/var/lib/vein/artery.json
+  for f in artery.json artery-next.json; do docker compose cp $f node:/var/lib/vein/$f; done
   ```
 
   It is the easiest way, and it has a price: heart and controller are then one node with one key. A heart has to be open to the whole
