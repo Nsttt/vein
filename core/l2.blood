@@ -7,7 +7,7 @@ namespace vein.l2
 pub enum DropReason {
     /// Too short for an Ethernet header.
     Runt
-    /// Longer than the network's MTU allows.
+    /// Longer than the network carries, or than the member it is for can take.
     Oversize
     /// The source MAC is not one the sender may use.
     SpoofedSource
@@ -238,7 +238,7 @@ pub fn Switch.outbound(
 ) -> Plan {
     reply.clear()
     let .Some(me) = s.index else { return .Drop(.NotMember) }
-    if bad_size(frame, c.mtu) is .Some(why) { return .Drop(why) }
+    if bad_size(frame, carried(c.mtu)) is .Some(why) { return .Drop(why) }
     sweep(mut s, now)
     let to = mac_bits(frame, 0)
     let from = mac_bits(frame, 6)
@@ -267,7 +267,7 @@ pub fn Switch.outbound(
 pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason> {
     let .Some(me) = s.index else { return .Some(.NotMember) }
     if from.to_u64() >= s.peers.len() || from == me { return .Some(.NotMember) }
-    if bad_size(frame, c.mtu) is .Some(why) { return .Some(why) }
+    if bad_size(frame, carried(c.mtu)) is .Some(why) { return .Some(why) }
     sweep(mut s, now)
     let to = mac_bits(frame, 0)
     let source = mac_bits(frame, 6)
@@ -320,6 +320,13 @@ priv fn unwanted_broadcast(c: vein.NetConfig, to: u64, frame: [u8]) -> bool {
     let .Some((kind, _)) = ether(frame) else { return true }
     kind != ARP
 }
+
+/// The longest packet that a network with this MTU carries. The interfaces of its members have the MTU itself, but a machine
+/// behind a bridge sends what is usual on a LAN.
+pub fn carried(mtu: u16) -> u16 { std.num.max(mtu, vein.FULL_MTU) }
+
+/// Whether the packet in `frame` is longer than `mtu`.
+pub fn is_long(frame: [u8], mtu: u16) -> bool { bad_size(frame, mtu) is .Some(.Oversize) }
 
 priv fn bad_size(frame: [u8], mtu: u16) -> Option<DropReason> {
     let .Some((_, payload)) = ether(frame) else { return .Some(.Runt) }

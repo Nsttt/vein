@@ -203,37 +203,47 @@ test "nothing passes without membership" {
     assert s.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .None
 }
 
-test "frame sizes are limited to the MTU" {
+/// Which sizes pass on a network with this MTU, when `most` is the longest packet.
+priv fn check_sizes(mtu: u16, most: u64) needs { std.test.Asserts } {
     let c = network([1, 2], [])
+    c.mtu = mtu
     let s = switch_of(1, c)
     let f = eth(MACS[1], MACS[2])
     for (size, tag, expect) in [
         (13u64, false, Option.Some(DropReason.Runt)),
         (14, false, .None),
-        (1334, false, .None),
-        (1335, false, .Some(.Oversize)),
+        (14 + most, false, .None),
+        (15 + most, false, .Some(.Oversize)),
         (17, true, .Some(.Runt)),
         (18, true, .None),
-        (1338, true, .None),
-        (1339, true, .Some(.Oversize)),
+        (18 + most, true, .None),
+        (19 + most, true, .Some(.Oversize)),
     ] {
         f.resize(size, 0)
         if size > 13 { f.put_u16_be(12, if tag { 0x8100 } else { 0x88b5 }) }
         assert s.inbound(c, 1, f, T0) == expect
     }
     // Two tags still fit. No LAN sends three, and Linux would look through them.
-    f.resize(1342, 0)
+    f.resize(22 + most, 0)
     f.put_u32_be(12, 0x88a8_0000)
     f.put_u32_be(16, 0x8100_0000)
     f.put_u16_be(20, 0x88b5)
     assert s.inbound(c, 1, f, T0) == .None
-    f.resize(1343, 0)
+    f.resize(23 + most, 0)
     assert s.inbound(c, 1, f, T0) == .Some(.Oversize)
     f.put_u32_be(20, 0x8100_0000)
     assert s.inbound(c, 1, f, T0) == .Some(.Runt)
     let empty: [u8; 0] = []
     assert s.inbound(c, 1, empty, T0) == .Some(.Runt)
     assert out(mut s, c, empty, T0) == .Drop(.Runt)
+}
+
+test "every network carries the packets of a LAN, and longer ones if its MTU says so" {
+    check_sizes(1280, 1500)
+    check_sizes(1320, 1500)
+    check_sizes(1500, 1500)
+    check_sizes(1501, 1501)
+    check_sizes(1900, 1900)
 }
 
 test "members send only from their own MAC" {

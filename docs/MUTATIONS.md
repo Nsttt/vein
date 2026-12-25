@@ -322,3 +322,19 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | DN09 | controller.blood | let in a second member with the same name | - | caught | while nodes answer for names, no two members get the same one |
 | DN10 | controller.blood | give a member the name of another one | - | caught | while nodes answer for names, no two members get the same one |
 | DN11 | controller.blood | expect somebody with the name of a member | - | caught | while nodes answer for names, no two members get the same one |
+| B01 | parts.blood | keep the pieces of any number of peers | - | caught | any number of peers that send only half of each frame fill three megabytes and stop nobody |
+| B02 | parts.blood | let a piece wait for ever | - | caught | two pieces that do not belong together make no frame |
+| B03 | parts.blood | put pieces of two sessions together | - | caught | two pieces that do not belong together make no frame |
+| B04 | parts.blood | put pieces of frames of two sizes together | - | caught | two pieces that do not belong together make no frame |
+| B05 | parts.blood | let a late piece push out one of a later frame | - | caught | the pieces of sixteen frames may come mixed up, and a late one pushes out none of a later frame |
+| B06 | parts.blood | never give the memory back | - | caught | a member that sends half of every frame does not hold up the frames of others (+1) |
+| B07 | parts.blood | take the place of the peer that sent last | - | caught | any number of peers that send only half of each frame fill three megabytes and stop nobody |
+| B08 | engine.blood | keep pieces from who is not a member | - | caught | pieces from who is not a member are not kept |
+| B09 | engine.blood | send pieces to a member that cannot put them together | - | caught | a member with an older Vein gets no pieces, the others do, and the sender knows |
+| B10 | engine.blood | send waiting pieces to a member that was put out | - | caught | a long frame waits for a session as others do, but not for one that is put out meanwhile |
+| B11 | wire.blood | take a piece of any length | - | caught | a piece has exactly its half of the frame (+2) |
+| B12 | engine.blood | say nothing of frames that were too long | - | caught | a member with an older Vein gets no pieces, the others do, and the sender knows |
+| B13 | settings.blood | leave the interface of a bridge at the MTU of the network | - | caught | the interface of a machine that bridges takes the frames of a LAN, and that of others has the MTU of the network |
+| B14 | engine.blood | do not miss an answer to a long frame | - | caught | a pair that only sends long frames leaves a dead path as fast as one that sends short ones |
+| B15 | engine.blood | do not take a long frame for a sign of life of its path | - | caught | a pair that only sends long frames leaves a dead path as fast as one that sends short ones |
+| B16 | engine.blood | keep the pieces of a peer that is forgotten | - | caught | pieces find each other also in a session far down a large table, and go with the peer |

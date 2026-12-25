@@ -829,7 +829,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Ok, .Pending, .Denied, .Unknown][t.below(4)]
-    match t.below(21) {
+    match t.below(22) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -854,6 +854,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         17 => put_net_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, Forwarding { v4: .Some(number > 3), v6: if number == 0 { .None } else { .Some(true) } })
         18 => put_wake(mut m, net, number, if t.below(4) == 0 { Mac.BROADCAST } else { CARD_OF_PC })
         19 => put_wake_ok(mut m, number, (t.next() & 3).to_u8(), (t.next() & 255).to_u8())
+        20 => put_frame_part(mut m, r.net.tag(), (number & 0xffff_ffff).to_u32(), t.below(2) == 0, noise)
         _ => m.push_bytes(noise)
     }
     m

@@ -95,8 +95,8 @@ mutant('C17', 'controller', 'expect someone whose IPv6 address a route has',
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
-       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }\n',
-       'w.tag == tag && !w.config.is_empty() }) else { return }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { push_frame(mut out, k.to_u32(), frame); return }\n')
+       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
+       'w.tag == tag && !w.config.is_empty() }) else { return .None }\n    let m = n.networks[k].seats.get_cloned(i) ?? (n.networks[k].me ^ 1)\n')
 mutant('E02', 'engine', 'keep the seats of removed members',
        '        n.networks[k].seats.clear()\n',
        '')
@@ -190,8 +190,8 @@ mutant('E31', 'engine', 'never ask again for a lost config chunk',
        'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
        'if asked != 0 { continue }')
 mutant('E32', 'engine', 'send unknown unicast to every member, not to bridges',
-       'if plan is .Bridges && !n.networks[k].config[0].members[m].bridge { continue }',
-       '{}')
+       '!(plan is .Bridges) || w.config[0].members[m].bridge',
+       'true')
 mutant('E33', 'engine', 'forward broadcasts from wire to wire',
        '    push_frame(mut out, k.to_u32(), frame)\n}',
        '    push_frame(mut out, k.to_u32(), frame)\n    if frame[0] & 1 == 0 { return }\n    let again = std.bytes.Bytes.new()\n    put_frame(mut again, tag, frame)\n    for j in 0..n.networks[k].peers.len() {\n        if j != m.to_u64() { send_frame(mut n, k, j.to_u32(), again, now, mut out) }\n    }\n}')
@@ -1175,3 +1175,54 @@ mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time t
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',
        '!(moved && d.next_remember <= now)', '!moved')
+
+# ---- parts ----
+
+mutant('B01', 'parts', 'keep the pieces of any number of peers',
+       'priv const MAX_SHELVES: u64 = 256',
+       'priv const MAX_SHELVES: u64 = 100_000')
+mutant('B02', 'parts', 'let a piece wait for ever',
+       'x.session == p.session && x.since + PIECE_TTL > now',
+       'x.session == p.session')
+mutant('B03', 'parts', 'put pieces of two sessions together',
+       'x.taken && x.session == p.session',
+       'x.taken')
+mutant('B04', 'parts', 'put pieces of frames of two sizes together',
+       ' && x.size == p.size',
+       '')
+mutant('B05', 'parts', 'let a late piece push out one of a later frame',
+       '        if x.number.wrapping_sub(p.number) < 0x8000_0000 { return false }\n',
+       '')
+mutant('B06', 'parts', 'never give the memory back',
+       ' && s.list[i].used + SHELF_TTL < now { clear',
+       ' && false { clear')
+mutant('B07', 'parts', 'take the place of the peer that sent last',
+       's.list[i].used < s.list[at].used',
+       's.list[i].used > s.list[at].used')
+mutant('B08', 'engine', 'keep pieces from who is not a member',
+       '    if seat_by_tag(n, i, p.tag) is .None { return }\n',
+       '')
+mutant('B09', 'engine', 'send pieces to a member that cannot put them together',
+       '    if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }\n',
+       '')
+mutant('B10', 'engine', 'send waiting pieces to a member that was put out',
+       '|| !is_frame(plain[0]) { return true }',
+       '|| plain[0] != FRAME { return true }')
+mutant('B11', 'wire', 'take a piece of any length',
+       ' || r.remaining() != piece_len(size.to_u64(), piece == 1)',
+       '')
+mutant('B12', 'engine', 'say nothing of frames that were too long',
+       '    n.networks[k].long_at = now.mono\n',
+       '')
+mutant('B13', 'node/settings', 'leave the interface of a bridge at the MTU of the network',
+       '        if m.key == me && m.bridge { s.mtu = vein.l2.carried(c.mtu) }\n',
+       '')
+mutant('B14', 'engine', 'do not miss an answer to a long frame',
+       'if plain.len > 0 && is_frame(plain[0]) { note_frame_sent(',
+       'if plain.len > 0 && plain[0] == FRAME { note_frame_sent(')
+mutant('B15', 'engine', 'do not take a long frame for a sign of life of its path',
+       '            note_frame_from(mut n, i, route, now, mut out)\n            on_piece(',
+       '            on_piece(')
+mutant('B16', 'engine', 'keep the pieces of a peer that is forgotten',
+       '    n.shelves.drop(i, n.peers[at].shelf)\n',
+       '')

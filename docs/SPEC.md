@@ -72,6 +72,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
+| 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
 | 0x23 | WAKE | netid[12], txid u64be, mac[6]. Please wake that machine on your LAN |
 | 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
@@ -94,6 +95,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
+| 9 | PARTS | nothing yet: the sender puts frames together that come in two pieces | HELLO |
 | 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
@@ -343,6 +345,7 @@ Limits on what others can make a node do:
 - UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
+- Pieces of long frames: 16 for each peer, for 256 peers at once, a second each. See [Long frames](#long-frames).
 
 ### Hearts over TCP
 
@@ -681,7 +684,7 @@ A refused route is left out and the others stay. What is left, and what the user
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
 - Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
 
-The node sets the interface up: the derived MAC, the MTU, the two addresses, and `accept_ra` off. With `accept_ra`
+The node sets the interface up: the derived MAC, the MTU (at least 1500 on a member that bridges), the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
 
@@ -744,6 +747,38 @@ ranges are 0-65535.
 
 The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
 40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
+
+### Long frames
+
+A machine behind a bridge sends packets of up to 1500 bytes, as on any LAN. So every network carries those, whatever its MTU, and more if
+its MTU is higher. A packet longer than the MTU goes in two pieces (`core/parts.blood`), each in a FRAME_PART:
+
+- Piece 0 has the first half of the frame, rounded up, and piece 1 the rest. With an Ethernet header and two VLAN tags a frame has at most
+  1522 bytes, so a piece has at most 761 and is shorter than the longest frame that goes whole.
+- `number` counts the long frames to one peer. Both pieces go through the same session, one right after the other, so each is encrypted
+  and checked by itself, and nobody without the keys gets anything into the memory for pieces.
+- The receiver has 16 places for each peer. A frame uses place `number` mod 16. A piece fits the one that waits there if session, tag,
+  number and size are the same. If not, the later number stays. A piece waits for one second.
+- At most 256 peers have places at once, which take 12 KiB each and so 3 MiB in all. One more gets those of the peer that has sent no
+  piece for the longest time. After 10 seconds without a piece they are given back. Only pieces from members of the network count.
+- A frame goes through the switch when it is whole, with every check of section 5.
+- A peer without PARTS in its last HELLO gets no pieces. The frame counts as dropped for it, as before. Until its first HELLO nobody
+  knows, so pieces wait for the session as frames do, and an older node leaves out what it does not know.
+
+The interface of a member that bridges has an MTU of at least 1500, or the system would not hand over such frames. All others keep the MTU of
+the network, so frames between them stay whole. The sender counts what is longer than all of this, and `problems` names it for ten minutes.
+
+If one of two pieces is lost, so is the frame: with 1% loss almost 2% of them. The other way is to have the bridge lower the segment size
+that TCP announces, so that one packet is enough, and to answer other long packets with "too big". `lab/speed.sh` compares the two, here in
+a virtual machine with four processors, as medians of four runs of 3 seconds:
+
+| TCP between machines with an MTU of 1500 | in two pieces | shorter segments |
+|---|---|---|
+| no loss, one connection | 845 Mbit/s | 1071 Mbit/s |
+| 1% loss and 20 ms each way, ten connections | 22 Mbit/s | 28 Mbit/s |
+
+So shorter segments are a quarter faster, but help only TCP, and "too big" only IP. Pieces carry everything, so that is what Vein does. A
+LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
@@ -840,7 +875,7 @@ module, with tests beside it in `*_tests.blood`.
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
         NetReport { net: NetId, fields: [u8] },
-        Frame { tag: u32, frame: [u8] },
+        Frame { tag: u32, frame: [u8] }, FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] },
     }
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
     pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
@@ -856,6 +891,7 @@ module, with tests beside it in `*_tests.blood`.
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
     put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
     pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
+    put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -968,6 +1004,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
     pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
     pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool
+    pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
         Broadcast }
     @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index

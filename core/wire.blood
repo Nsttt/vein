@@ -34,6 +34,8 @@ pub const MAX_ABOUT: u64 = 32
 pub const FIELD_WAKE: u16 = 11
 /// Field of WHOIS_OK: where the client is, as two numbers of 8 bytes that only the heart can read. See joins.blood.
 pub const FIELD_PLACE: u16 = 8
+/// The field of HELLO whose sender puts frames together that come in two pieces. What it holds does not matter.
+pub const FIELD_PARTS: u16 = 9
 /// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
 pub const FIELD_REPORTS: u16 = 12
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
@@ -58,6 +60,7 @@ priv const MSG_NET_GET: u8 = 0x12
 priv const MSG_NET_CHUNK: u8 = 0x13
 priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_FRAME: u8 = 0x20
+priv const MSG_FRAME_PART: u8 = 0x21
 priv const MSG_WAKE: u8 = 0x23
 priv const MSG_WAKE_OK: u8 = 0x24
 /// The flag of HELLO that says its sender is a heart.
@@ -134,6 +137,8 @@ pub enum Message {
     Wake { net: NetId, txid: u64, mac: Mac }
     /// What came of it, and on how many LANs the packet went out.
     WakeOk { txid: u64, code: u8, lans: u8 }
+    /// One of the two pieces of frame `number`, which has `size` bytes. See parts.blood.
+    FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] }
 }
 
 /// Decodes one plaintext. `.None` for anything malformed, and for the empty keepalive.
@@ -202,6 +207,14 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
         MSG_WAKE_OK => .WakeOk { txid: r.u64_be()?, code: r.u8()?, lans: r.u8()? }
+        MSG_FRAME_PART => {
+            let tag = r.u32_be()?
+            let number = r.u32_be()?
+            let piece = r.u8()?
+            let size = r.u16_be()?
+            if piece > 1 || size.to_u64() > MAX_SPLIT || r.remaining() != piece_len(size.to_u64(), piece == 1) { return .None }
+            .FramePart { tag, number, second: piece == 1, size, bytes: take_rest(mut r, body) }
+        }
         _ => return .None
     }
     if r.remaining() != 0 { return .None }
@@ -244,7 +257,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 3 * FIELD_HEAD
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 4 * FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -254,6 +267,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
     push_field_head(mut out, FIELD_NET_FIELDS, 0)
+    push_field_head(mut out, FIELD_PARTS, 0)
     push_field_head(mut out, FIELD_WAKE, 0)
     push_field_head(mut out, FIELD_REPORTS, 0)
     close_message(mut out, len)
@@ -436,6 +450,19 @@ pub fn put_wake_ok(mut out: std.bytes.Bytes, txid: u64, code: u8, lans: u8) {
     out.push_byte(code)
     out.push_byte(lans)
     close_message(mut out, 10)
+}
+
+/// Appends a FRAME_PART with one of the two pieces of `frame`. Nothing for a frame that is too long for two.
+pub fn put_frame_part(mut out: std.bytes.Bytes, tag: u32, number: u32, second: bool, frame: [u8]) {
+    let size = frame.len()
+    let len = 11 + piece_len(size, second)
+    if size > MAX_SPLIT || !open_message(mut out, MSG_FRAME_PART, len) { return }
+    out.push_u32_be(tag)
+    out.push_u32_be(number)
+    out.push_byte(if second { 1 } else { 0 })
+    out.push_u16_be(size.to_u16())
+    out.push_bytes(if second { frame[piece_len(size, false)..] } else { frame[..piece_len(size, false)] })
+    close_message(mut out, len)
 }
 
 /// The plaintext length of a message with a `len`-byte body.

@@ -7,6 +7,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
         unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
+        unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2),
     ]
 }
 
@@ -63,6 +64,13 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
         .Wake { net, txid, mac } => put_wake(mut out, net, txid, mac)
         .WakeOk { txid, code, lans } => put_wake_ok(mut out, txid, code, lans)
+        .FramePart { tag, number, second, size, bytes } => {
+            // Any frame with this piece in the right half.
+            let frame: Vec<u8> = Vec.filled(size.to_u64(), 0u8)
+            let at = if second { size.to_u64() - bytes.len } else { 0 }
+            for i in 0..bytes.len { frame[at + i] = bytes[i] }
+            put_frame_part(mut out, tag, number, second, frame)
+        }
     }
 }
 
@@ -103,6 +111,9 @@ test "writers match the vectors" {
     let mac = Mac { b: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55] }
     put_wake(mut out, net, 0x0102030405060708, mac)
     put_wake_ok(mut out, 0x0102030405060708, 0, 2)
+    frame.push(60)
+    put_frame_part(mut out, net.tag(), 7, false, frame)
+    put_frame_part(mut out, net.tag(), 7, true, frame)
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -129,6 +140,8 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[15]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
     assert read_message(v[16]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
     assert read_message(v[17]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
+    assert read_message(v[18]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
+    assert read_message(v[19]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60
 }
 
 test "every message round-trips" {
@@ -145,7 +158,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let data = t.bytes(120)
     let card: [u8; 128] = [0; 128]
     for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
-    let same = match t.pick(17) {
+    let same = match t.pick(18) {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card, n)
@@ -210,6 +223,13 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             t.assume(data.len() > 0)
             put_net_chunk(mut out, net, n, chunk, data)
             read_message(out) is .Some(.NetChunk { net: w, revision, chunk: c, bytes }) && w == net && revision == n && c == chunk && std.bytes.eq(bytes, data)
+        }
+        16 => {
+            let second = t.bool()
+            let half = piece_len(data.len(), false)
+            put_frame_part(mut out, n.to_u32(), chunk.to_u32(), second, data)
+            read_message(out) is .Some(.FramePart { tag, number, second: s, size, bytes }) && tag == n.to_u32() && number == chunk.to_u32() && s == second
+                && size.to_u64() == data.len() && std.bytes.eq(bytes, if second { data[half..] } else { data[..half] })
         }
         13 => {
             let list = t.vec<VesselRef>(16) { mut t =>
@@ -353,6 +373,23 @@ test "the reader refuses values the format does not define" {
     assert read_message(probe).is_none()
 }
 
+/// A FRAME_PART with `len` bytes of a frame.
+priv fn part_of(piece: u8, size: u16, len: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.zeroed(8)
+    b.push_byte(piece)
+    b.push_u16_be(size)
+    b.resize(11 + len, 1)
+    framed(0x21, b)
+}
+
+test "a piece has exactly its half of the frame" {
+    for good in [(0u8, 1521u16, 761u64), (1, 1521, 760), (0, 1522, 761), (1, 1522, 761), (0, 1, 1), (1, 1, 0), (0, 0, 0)] { assert read_message(part_of(good.0, good.1, good.2)).is_some() }
+    for bad in [(0u8, 1521u16, 760u64), (1, 1521, 761), (0, 1522, 762), (0, 1522, 0), (0, 1523, 762), (1, 1523, 761), (0, 65535, 32768), (2, 1522, 761), (1, 0, 1)] {
+        assert read_message(part_of(bad.0, bad.1, bad.2)).is_none()
+    }
+    assert read_message(framed(0x21, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).is_none()
+}
+
 test "endpoint_at survives any index" {
     let raw: [u8; 36] = [9; 36]
     assert endpoint_at(raw, 1) == .Some(Endpoint { ip: [9; 16], port: 0x0909 })
@@ -369,6 +406,7 @@ test "writers refuse a body the format cannot hold" {
     put_relay(mut out, net.controller, big[..65526])
     put_relayed(mut out, net.controller, big[..65526])
     put_frame(mut out, 1, big[..65532])
+    put_frame_part(mut out, 1, 1, false, big[..1523])
     put_net_chunk(mut out, net, 1, 0, [])
     put_net_chunk(mut out, net, 1, 0, big[..1025])
     put_vessel(mut out, big[..231])

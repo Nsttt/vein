@@ -17,6 +17,7 @@ priv const PROBE: u8 = 0x02
 priv const NET_HELLO: u8 = 0x10
 priv const NET_GET: u8 = 0x12
 priv const FRAME: u8 = 0x20
+priv const FRAME_PART: u8 = 0x21
 priv const ZERO_HASH: [u8; 32] = [0; 32]
 /// A sender of frames that hears nothing back for this long starts a new handshake.
 priv const DEAD_AFTER: u64 = 15 * SECOND
@@ -395,6 +396,11 @@ priv struct Peer {
     wakes: Option<bool> = .None
     /// The last WAKE it sent us.
     waked: WakeDone = WakeDone {}
+    /// Whether its last HELLO says that it takes frames in two pieces. `.None` before the first one.
+    takes_parts: Option<bool> = .None
+    /// Long frames sent to it, which numbers them, and its place in `Node.shelves`.
+    split: u32 = 0
+    shelf: u32 = NONE
     hello_sent: u64 = 0
     waiting: Vec<std.bytes.Bytes>
     waiting_since: u64 = 0
@@ -453,6 +459,8 @@ priv struct Network {
     drops: vein.l2.Drops = vein.l2.Drops.new()
     /// Its members may have us wake machines on our LANs.
     may_wake: bool = false
+    /// When a frame from our own side was last too long, or 0.
+    long_at: u64 = 0
 }
 
 /// A vessel we hold, or an artery we want.
@@ -547,6 +555,10 @@ pub struct Node {
     priv wrapped: std.bytes.Bytes
     priv envelope: std.bytes.Bytes
     priv reply: std.bytes.Bytes
+    /// The two pieces of a long frame to send, and one that came in two.
+    priv halves: [std.bytes.Bytes; 2]
+    priv whole: std.bytes.Bytes
+    priv shelves: Shelves
     priv second: u64
     priv handshakes: u64
     /// Handshakes this second from each address that proved itself.
@@ -588,6 +600,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
+        halves: [std.bytes.Bytes.with_capacity(1024), std.bytes.Bytes.with_capacity(1024)], whole: std.bytes.Bytes.with_capacity(2048), shelves: Shelves.new(),
         second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), tolls: new_tolls(k4), joins_second: 0, refused: 0,
     }
 }
@@ -645,6 +658,7 @@ priv fn drop_peer(mut n: Node, i: u32) {
     for s in [n.peers[at].current, n.peers[at].previous, n.peers[at].next, n.peers[at].pending] { free_slot(mut n, s) }
     let _ = n.by_x.remove(PeerKey { x: n.peers[at].x })
     if n.peers[at].addr is .Some(a) { let _ = n.by_addr.remove(a) }
+    n.shelves.drop(i, n.peers[at].shelf)
     let nobody: [u8; 32] = [0; 32]
     n.peers[at] = Peer { live: false, x: nobody, jar: vein.noise.CookieJar.new(nobody), hand: [], homes: [], candidates: [], card: [], waiting: [] }
     n.free_peers.push(i)
@@ -948,7 +962,7 @@ priv fn note_sent(mut n: Node, i: u32, plain: [u8], now: u64) {
     n.peers[at].tx_bytes = n.peers[at].tx_bytes.wrapping_add(plain.len)
     if plain.len == 0 { return }
     // Only frames are owed a keepalive. Requests get answers of their own, and answers get nothing.
-    if plain[0] == FRAME && n.peers[at].unanswered == 0 { n.peers[at].unanswered = now }
+    if is_frame(plain[0]) && n.peers[at].unanswered == 0 { n.peers[at].unanswered = now }
     let asks = if n.peers[at].heart { plain[0] == PROBE } else { plain[0] == NET_HELLO || plain[0] == NET_GET }
     if asks && n.peers[at].asked == 0 { n.peers[at].asked = now }
 }
@@ -965,7 +979,7 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
             let sent = (try n.slots[slot].session[0].seal(plain, now, mut out.data)) is .Ok
             if !sent { return false }
             push_datagram(mut out, to, start)
-            if plain.len > 0 && plain[0] == FRAME { note_frame_sent(mut n, i, to, now) }
+            if plain.len > 0 && is_frame(plain[0]) { note_frame_sent(mut n, i, to, now) }
         }
         .Relay { .. } => {
             let packet = std.mem.take(mut n.wrapped)
@@ -1244,9 +1258,12 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
     if n.peers[at].shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
 }
 
+/// Whether a message of this type has a frame, or a piece of one, for a network.
+priv fn is_frame(kind: u8) -> bool { kind == FRAME || kind == FRAME_PART }
+
 /// Whether peer `i` may still get a message that has waited. It may have been removed from the network meanwhile.
 priv fn may_hear(n: Node, i: u32, plain: [u8]) -> bool {
-    if plain.len < 8 || plain[0] != 0x20 { return true }
+    if plain.len < 8 || !is_frame(plain[0]) { return true }
     let tag = std.bytes.load_u32_be(plain, 4)
     n.networks.any({ w => w.tag == tag && w.seats.contains(i) })
 }
@@ -1324,7 +1341,7 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
     let at = i.to_u64()
     heard_from(mut n, i, now.mono)
     n.peers[at].rx_bytes = n.peers[at].rx_bytes.wrapping_add(plain.len)
-    if plain.len > 0 && plain[0] == FRAME && n.peers[at].owed == 0 { n.peers[at].owed = now.mono }
+    if plain.len > 0 && is_frame(plain[0]) && n.peers[at].owed == 0 { n.peers[at].owed = now.mono }
     match route {
         // What is still on its way in the session before says where the peer was. After a move to a heart that is farther away it comes
         // later than what the peer sends now, and would take us back.
@@ -1371,6 +1388,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             note_frame_from(mut n, i, route, now, mut out)
             on_frame_from(mut n, i, tag, frame, now, mut out)
         }
+        .FramePart { tag, number, second, size, bytes } => {
+            note_frame_from(mut n, i, route, now, mut out)
+            on_piece(mut n, i, Piece { session: n.slots[slot.to_u64()].index, tag, number, second, size: size.to_u64(), bytes }, now, mut out)
+        }
         .Hello { version, oldest, flags: _, fields } => {
             let fit: Fit = if version < OLDEST_VERSION { .PeerTooOld } else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }
             if fit != .Ok { n.peers[at].fit = fit }
@@ -1390,6 +1411,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             // Only now, when nothing is wrong with the rest of it.
             n.peers[at].fit = fit
             if fit == .Ok {
+                n.peers[at].takes_parts = .Some(field_of(fields, FIELD_PARTS) is .Some(_))
                 note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
                 note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
@@ -2186,13 +2208,18 @@ pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now
     let k = net.to_u64()
     if k >= n.networks.len() || n.networks[k].config.is_empty() { return }
     if buffer.len < HEADROOM + TAILROOM || len > buffer.len - HEADROOM - TAILROOM { return }
-    if len > 9000 { n.networks[k].drops.note(.Oversize); return }
+    if len > 9000 { too_long(mut n, k, now); return }
     n.reply.clear()
     let plan = n.networks[k].switch.outbound(
         n.networks[k].config[0], buffer[HEADROOM..HEADROOM + len], now.mono, mut n.reply,
     )
+    if plan is .Drop(.Oversize) { too_long(mut n, k, now); return }
     if plan is .Drop(why) { n.networks[k].drops.note(why); return }
     if plan is .Answer { push_frame(mut out, net, n.reply); return }
+    if vein.l2.is_long(buffer[HEADROOM..HEADROOM + len], n.networks[k].config[0].mtu) {
+        split_frame(mut n, k, plan, buffer[HEADROOM..HEADROOM + len], now, mut out)
+        return
+    }
     // type, zero, length of tag and frame, tag
     let body = len + 4
     buffer[0] = 0x20
@@ -2207,13 +2234,16 @@ pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now
         .Unicast(m) => send_frame(mut n, k, m, buffer[0..padded], now, mut out)
         .Flood | .Bridges => {
             for m in 0..n.networks[k].peers.len() {
-                if plan is .Bridges && !n.networks[k].config[0].members[m].bridge { continue }
+                if !is_meant(n.networks[k], plan, m) { continue }
                 send_frame(mut n, k, m.to_u32(), buffer[0..padded], now, mut out)
             }
         }
         .Drop(_) | .Answer => {}
     }
 }
+
+/// Whether a frame with this plan, which is not for one member alone, goes to member `m`.
+priv fn is_meant(w: Network, plan: vein.l2.Plan, m: u64) -> bool { !(plan is .Bridges) || w.config[0].members[m].bridge }
 
 priv fn send_frame(mut n: Node, k: u64, member: u32, plain: [u8], now: Now, mut out: Outbox) {
     let i = n.networks[k].peers[member.to_u64()]
@@ -2222,11 +2252,71 @@ priv fn send_frame(mut n: Node, k: u64, member: u32, plain: [u8], now: Now, mut 
     send_plain(mut n, i, plain, now, mut out)
 }
 
+/// Counts a frame of our own side that is longer than we can send.
+priv fn too_long(mut n: Node, k: u64, now: Now) {
+    n.networks[k].drops.note(.Oversize)
+    n.networks[k].long_at = now.mono
+}
+
+/// Sends a frame that does not fit into one packet, in two pieces. A member with an older Vein cannot put them together and
+/// gets nothing. Before we have heard from a member it gets them too: they wait for its session, and it may leave them out.
+priv fn split_frame(mut n: Node, k: u64, plan: vein.l2.Plan, frame: [u8], now: Now, mut out: Outbox) {
+    if frame.len > MAX_SPLIT { too_long(mut n, k, now); return }
+    for h in 0..2u64 {
+        n.halves[h].clear()
+        put_frame_part(mut n.halves[h], n.networks[k].tag, 0, h == 1, frame)
+    }
+    let missed = false
+    match plan {
+        .Unicast(m) => missed = !send_pieces(mut n, k, m, now, mut out)
+        .Flood | .Bridges => {
+            for m in 0..n.networks[k].peers.len() {
+                if !is_meant(n.networks[k], plan, m) { continue }
+                if !send_pieces(mut n, k, m.to_u32(), now, mut out) { missed = true }
+            }
+        }
+        .Drop(_) | .Answer => {}
+    }
+    if missed { too_long(mut n, k, now) }
+}
+
+/// Sends both of `n.halves` to a member. False if it cannot put them together.
+priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox) -> bool {
+    let i = n.networks[k].peers[member.to_u64()]
+    if i == NONE { return true }
+    if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }
+    let number = n.peers[i.to_u64()].split
+    n.peers[i.to_u64()].split = number.wrapping_add(1)
+    for h in 0..2u64 {
+        let piece = std.mem.take(mut n.halves[h])
+        // Behind the header and the tag.
+        piece.put_u32_be(8, number)
+        send_frame(mut n, k, member, piece, now, mut out)
+        n.halves[h] = move piece
+    }
+    true
+}
+
+/// Peer `i` sent one piece of a frame. Only a member gets a place for it.
+priv fn on_piece(mut n: Node, i: u32, p: Piece, now: Now, mut out: Outbox) {
+    if seat_by_tag(n, i, p.tag) is .None { return }
+    let shelf = n.shelves.of(i, n.peers[i.to_u64()].shelf, now.mono)
+    n.peers[i.to_u64()].shelf = shelf
+    let whole = std.mem.take(mut n.whole)
+    if n.shelves.take(shelf, p, now.mono, mut whole) { on_frame_from(mut n, i, p.tag, whole, now, mut out) }
+    n.whole = move whole
+}
+
+/// The network with this tag and the place of peer `i` in it. The peer must be a member, by the list the controller signed. Tags are
+/// short, so another network we joined may have the same one.
+priv fn seat_by_tag(n: Node, i: u32, tag: u32) -> Option<(u64, u32)> {
+    let .Some(k) = n.networks.find_index({ w => w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return .None }
+    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }
+    .Some((k, m))
+}
+
 priv fn on_frame_from(mut n: Node, i: u32, tag: u32, frame: [u8], now: Now, mut out: Outbox) {
-    // The sender must be a member of this network, by the list the controller signed. Tags are short, so another
-    // network we joined may have the same one.
-    let .Some(k) = n.networks.find_index({ w => w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return }
-    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return }
+    let .Some((k, m)) = seat_by_tag(n, i, tag) else { return }
     n.peers[i.to_u64()].last_traffic = now.mono
     if n.networks[k].switch.inbound(n.networks[k].config[0], m, frame, now.mono) is .Some(why) {
         n.networks[k].drops.note(why)
@@ -2600,6 +2690,7 @@ priv fn on_moved(mut n: Node, now: Now, mut out: Outbox) {
 /// Runs every timer. Call it about ten times a second.
 pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     n.probes.retain({ p => p.sent + 5 * SECOND > now.mono })
+    n.shelves.tick(now.mono)
     for id in n.forgotten { out.events.push(Event.VesselChanged(.Artery, id)) }
     n.forgotten.clear()
     forget_places(mut n, now.mono)
@@ -2882,6 +2973,8 @@ pub struct NetworkInfo {
     pub up: bool
     /// Frames that the switch refused, by reason.
     pub drops: vein.l2.Drops
+    /// When a frame that this machine wanted to send was last too long, or 0.
+    pub long_at: u64
 }
 
 pub fn Node.network_infos(n: Node) -> Vec<NetworkInfo> {
@@ -2890,7 +2983,7 @@ pub fn Node.network_infos(n: Node) -> Vec<NetworkInfo> {
         if n.networks[k].tag == 0 { continue }
         list.push(NetworkInfo {
             id: n.networks[k].id, number: k.to_u32(), state: n.networks[k].state,
-            up: !n.networks[k].config.is_empty(), drops: n.networks[k].drops,
+            up: !n.networks[k].config.is_empty(), drops: n.networks[k].drops, long_at: n.networks[k].long_at,
         })
     }
     list

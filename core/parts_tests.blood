@@ -1,0 +1,299 @@
+/// Long frames in two pieces: that they come out as they went in, and what a member that sends broken ones can do.
+namespace vein
+
+priv const T: u64 = 100 * SECOND
+
+/// `size` bytes that differ from place to place and from frame to frame.
+priv fn some_frame(size: u64, mark: u64) -> Vec<u8> { [((i * 7 + i / 256 + mark * 31) & 255).to_u8() for i in 0..size] }
+
+/// One piece of `frame`, as frame `number` of session `session`.
+priv fn piece_of(frame: [u8], number: u32, second: bool, session: u32) -> Piece from { frame } {
+    let half = piece_len(frame.len, false)
+    Piece { session, tag: 9, number, second, size: frame.len, bytes: if second { frame[half..] } else { frame[..half] } }
+}
+
+test "a frame of any size comes out as it went in, whichever piece comes first" {
+    let s = Shelves.new()
+    let at = s.of(3, NONE, T)
+    let whole = std.bytes.Bytes.new()
+    for size in 0..=MAX_SPLIT {
+        let f = some_frame(size, size)
+        let last = size % 2 == 0
+        assert !s.take(at, piece_of(f, size.to_u32(), last, 1), T, mut whole)
+        assert s.take(at, piece_of(f, size.to_u32(), !last, 1), T, mut whole)
+        assert std.bytes.eq(whole, f)
+    }
+    let long = some_frame(MAX_SPLIT + 1, 1)
+    assert !s.take(at, piece_of(long, 1, false, 1), T, mut whole) && !s.take(at, piece_of(long, 1, true, 1), T, mut whole)
+}
+
+test "two pieces that do not belong together make no frame" {
+    let f = some_frame(1514, 1)
+    let first = piece_of(f, 5, false, 1)
+    let second = piece_of(f, 5, true, 1)
+    let shorter = some_frame(1513, 1)
+    for (other, after) in [
+        (first, 0u64), (Piece { session: 2, ..second }, 0), (Piece { tag: 8, ..second }, 0), (Piece { number: 21, ..second }, 0), (Piece { number: 6, ..second }, 0),
+        (piece_of(shorter, 5, true, 1), 0), (second, SECOND), (Piece { bytes: f[..756], ..second }, 0),
+    ] {
+        let s = Shelves.new()
+        let whole = std.bytes.Bytes.new()
+        let at = s.of(3, NONE, T)
+        assert !s.take(at, first, T, mut whole) && !s.take(at, other, T + after, mut whole)
+        assert whole.is_empty()
+    }
+    // The control: with nothing wrong they do, also just before the time is up.
+    let s = Shelves.new()
+    let whole = std.bytes.Bytes.new()
+    let at = s.of(3, NONE, T)
+    assert !s.take(at, first, T, mut whole) && s.take(at, second, T + SECOND - 1, mut whole)
+    // And only once.
+    assert !s.take(at, second, T + SECOND - 1, mut whole)
+}
+
+test "the pieces of sixteen frames may come mixed up, and a late one pushes out none of a later frame" {
+    let s = Shelves.new()
+    let whole = std.bytes.Bytes.new()
+    let at = s.of(3, NONE, T)
+    // Around the end of the numbers, which start again at 0.
+    let start: u32 = 0xffff_fff8
+    for k in 0..16u32 { let f = some_frame(1514, k.to_u64()); assert !s.take(at, piece_of(f, start.wrapping_add(k), k % 2 == 0, 1), T, mut whole) }
+    let old = some_frame(1514, 99)
+    assert !s.take(at, piece_of(old, start.wrapping_sub(16), true, 1), T, mut whole)
+    for k in 0..16u32 {
+        let f = some_frame(1514, k.to_u64())
+        assert s.take(at, piece_of(f, start.wrapping_add(k), k % 2 != 0, 1), T, mut whole) && std.bytes.eq(whole, f)
+    }
+    // One that waited for nothing makes room for the next frame at once, and so does an old session.
+    assert !s.take(at, piece_of(old, 3, false, 1), T, mut whole) && !s.take(at, piece_of(old, 19, false, 1), T, mut whole) && s.take(at, piece_of(old, 19, true, 1), T, mut whole)
+    assert !s.take(at, piece_of(old, 9, false, 1), T, mut whole) && !s.take(at, piece_of(old, 9 - 0, false, 2), T, mut whole) && s.take(at, piece_of(old, 9, true, 2), T, mut whole)
+}
+
+/// Bytes that `s` holds for pieces.
+priv fn held_by(s: Shelves) -> u64 {
+    let sum: u64 = 0
+    for x in s.list { sum += x.bytes.cap() }
+    sum
+}
+
+test "any number of peers that send only half of each frame fill three megabytes and stop nobody" {
+    let s = Shelves.new()
+    let whole = std.bytes.Bytes.new()
+    let junk = some_frame(1522, 1)
+    let good = some_frame(1514, 2)
+    let mine = NONE
+    for k in 0..200_000u32 {
+        let now = T + k.to_u64() * 10_000
+        // 4000 of them, each with a new number every time.
+        let foe = 100 + k % 4000
+        let at = s.of(foe, k % 256, now)
+        assert !s.take(at, piece_of(junk, k, k % 3 == 0, 7), now, mut whole)
+        if k % 100 != 0 { continue }
+        // The honest peer has had its place taken over and over, and its frames still come through.
+        mine = s.of(5, mine, now)
+        assert !s.take(mine, piece_of(good, k, false, 1), now, mut whole)
+        let next = s.of(foe + 1, NONE, now)
+        assert !s.take(next, piece_of(junk, k, false, 7), now, mut whole)
+        mine = s.of(5, mine, now)
+        assert s.take(mine, piece_of(good, k, true, 1), now, mut whole) && std.bytes.eq(whole, good)
+    }
+    assert s.list.len() == 256 && held_by(s) <= 256 * 16 * 761
+    // All of it comes back when they are silent.
+    s.tick(T + 200_000 * 10_000 + 11 * SECOND)
+    assert held_by(s) == 0 && s.list.all({ x => x.owner == NOBODY })
+}
+
+test "one peer cannot put a piece among those of another" {
+    let s = Shelves.new()
+    let whole = std.bytes.Bytes.new()
+    let f = some_frame(1514, 1)
+    let a = s.of(1, NONE, T)
+    // It says that it had the place of the other one.
+    let b = s.of(2, a, T)
+    assert a != b
+    assert !s.take(a, piece_of(f, 5, false, 1), T, mut whole) && !s.take(b, piece_of(f, 5, true, 1), T, mut whole)
+    // The next one with the number of a peer that is gone finds nothing of it.
+    s.drop(2, a)
+    assert s.of(1, a, T) == a
+    s.drop(1, a)
+    let c = s.of(1, a, T)
+    assert !s.take(c, piece_of(f, 5, true, 1), T, mut whole)
+}
+
+// ---- Between nodes ----
+
+/// A long frame from node `from` to `to`. The packet in it has `size` bytes.
+priv fn long_frame(r: Rig, from: u64, to: Mac, mark: u8, size: u64) -> Vec<u8> {
+    let f = rig_frame(r, from, to, mark)
+    for i in 60..14 + size { f.push((i & 255).to_u8()) }
+    f
+}
+
+priv fn mac_in(r: Rig, i: u64) -> Mac { r.net.mac(r.nodes[i].address()) }
+
+/// A rig whose members have all spoken to each other.
+priv fn talking_rig(members: u64) -> Rig {
+    let r = rig(members)
+    let all: Vec<u64> = [i for i in 0..=members]
+    pass(mut r, 2 * SECOND, all)
+    for a in 1..=members { for b in 1..=members { if a != b { say(mut r, a, b, 1); pass(mut r, 200 * MILLI, all) } } }
+    pass(mut r, 2 * SECOND, all)
+    r
+}
+
+priv fn too_long_at(r: Rig, i: u64) -> u64 { r.nodes[i].network_infos()[0].drops.of(.Oversize) }
+
+test "a packet of a LAN goes in two pieces that fit any path, also through a heart, and one of the network's MTU in one" {
+    for relayed in [false, true] {
+        let r = talking_rig(2)
+        for i in [1u64, 2] { for p in 0..r.nodes[i].peers.len() { if r.nodes[i].peers[p].shared && relayed { r.nodes[i].peers[p].direct = .None } } }
+        for (size, datagrams) in [(1320u64, 1u64), (1321, 2), (1500, 2)] {
+            r.sent.clear()
+            r.taps.clear()
+            r.log = true
+            let f = long_frame(r, 1, mac_in(r, 2), 5, size)
+            send_from(mut r, 1, f)
+            r.log = false
+            assert r.taps.len() == 1 && r.taps[0].0 == 2 && r.taps[0].1 == f
+            assert r.sent.filter({ p => p.from == rig_endpoint(1) }).len() == datagrams && r.sent.len() == if relayed { 2 * datagrams } else { datagrams }
+            // With 48 bytes of IPv6 and UDP.
+            assert r.sent.all({ p => p.bytes.len() + 48 <= 1500 })
+        }
+        // Tags come on top. The next byte is too much, for whoever it is.
+        let f = long_frame(r, 1, mac_in(r, 2), 6, 1500)
+        for b in [0x81u8, 0, 0, 5] { f.insert(12, b) ?? () }
+        f[12] = 0x81
+        f[13] = 0
+        send_from(mut r, 1, f)
+        assert r.taps[r.taps.len() - 1].1 == f && too_long_at(r, 1) == 0
+        send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 7, 1501))
+        assert heard(r, 2, 7) == 0 && too_long_at(r, 1) == 1
+    }
+}
+
+test "a member with an older Vein gets no pieces, the others do, and the sender knows" {
+    let r = talking_rig(3)
+    // Node 3 says HELLO as the last version did.
+    let card = r.nodes[3].identity.card()
+    for i in [1u64, 2] { tell(mut r, 3, i, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, [0, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0, 3, 0, 0])) }
+    let old = rig_endpoint(3)
+    r.log = true
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 5, 1500))
+    assert r.sent.is_empty() && too_long_at(r, 1) == 1 && r.nodes[1].network_infos()[0].long_at == r.now.mono
+    // What it always could take, it still gets.
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 6, 1320))
+    assert heard(r, 3, 6) == 1 && too_long_at(r, 1) == 1
+    r.sent.clear()
+    send_from(mut r, 1, long_frame(r, 1, Mac.BROADCAST, 7, 1500))
+    assert heard(r, 2, 7) == 1 && heard(r, 3, 7) == 0 && too_long_at(r, 1) == 2 && !r.sent.any({ p => p.to == old })
+    // Updated, it says so.
+    tell(mut r, 3, 1, hello_of(r, 3))
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 8, 1500))
+    assert heard(r, 3, 8) == 1 && too_long_at(r, 1) == 2
+}
+
+test "a long frame waits for a session as others do, but not for one that is put out meanwhile" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))
+    pass(mut r, SECOND, [0, 1, 2])
+    assert heard(r, 2, 5) == 1 && too_long_at(r, 1) == 0
+
+    let r = rig(2)
+    let _ = host_on(mut r, 1, false)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    r.hold = .Some(2)
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))
+    r.hold = .None
+    put_config(mut r, 1, config_of(r.net, 2, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller))
+    r.log = true
+    for k in 0..r.held.len() { release(mut r, k) }
+    pass(mut r, 7 * SECOND, [0, 1, 2])
+    let piece = [r.nodes[2].peers[k].shelf for k in 0..r.nodes[2].peers.len()]
+    assert heard(r, 2, 5) == 0 && piece.all({ s => s == NONE })
+}
+
+test "pieces from who is not a member are not kept" {
+    let r = talking_rig(2)
+    let f = long_frame(r, 1, mac_in(r, 2), 5, 1500)
+    for second in [false, true] {
+        let m = std.bytes.Bytes.new()
+        put_frame_part(mut m, r.net.tag(), 1, second, f)
+        tell(mut r, 0, 2, m)
+        let other = std.bytes.Bytes.new()
+        put_frame_part(mut other, r.net.tag() ^ 1, 1, second, f)
+        tell(mut r, 1, 2, other)
+    }
+    assert heard(r, 2, 5) == 0 && r.nodes[2].shelves.list.is_empty()
+}
+
+test "a member that sends half of every frame does not hold up the frames of others" {
+    let r = talking_rig(3)
+    let half = long_frame(r, 1, mac_in(r, 3), 6, 1500)
+    for k in 0..3000u64 {
+        let m = std.bytes.Bytes.new()
+        put_frame_part(mut m, r.net.tag(), k.to_u32().wrapping_mul(2654435761), k % 2 == 0, half)
+        tell(mut r, 1, 3, m)
+        if k % 10 == 0 { send_from(mut r, 2, long_frame(r, 2, mac_in(r, 3), 7, 1500)) }
+    }
+    assert heard(r, 3, 6) == 0 && heard(r, 3, 7) == 300 && r.nodes[3].shelves.list.len() == 2
+    pass(mut r, 11 * SECOND, [0, 1, 2, 3])
+    assert held_by(r.nodes[3].shelves) == 0
+}
+
+test "pieces find each other also in a session far down a large table, and go with the peer" {
+    let r = rig(2)
+    // A heart with room for many keeps its sessions at places that take more than 14 bits.
+    r.nodes[2].set_room(20_000)
+    for _ in 0..40_000u64 { r.nodes[2].slots.push(Slot { index: 0, peer: NONE, handshake: [], session: [] }) }
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    pass(mut r, SECOND, [0, 1, 2])
+    let at = peer_no(r, 2, 1).to_u64()
+    assert r.nodes[2].peers[at].current >= 40_000
+    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))
+    send_from(mut r, 2, long_frame(r, 2, mac_in(r, 1), 6, 1500))
+    assert heard(r, 2, 5) == 1 && heard(r, 1, 6) == 1 && held_by(r.nodes[2].shelves) > 0
+    // Nothing of a peer stays when it is forgotten.
+    drop_peer(mut r.nodes[2], at.to_u32())
+    assert held_by(r.nodes[2].shelves) == 0
+}
+
+test "what is wrong with a frame shows when it is whole" {
+    let r = talking_rig(3)
+    // Node 1 speaks as node 2, in two pieces.
+    let f = long_frame(r, 2, mac_in(r, 3), 5, 1500)
+    for second in [false, true] {
+        let m = std.bytes.Bytes.new()
+        put_frame_part(mut m, r.net.tag(), 1, second, f)
+        tell(mut r, 1, 3, m)
+    }
+    assert heard(r, 3, 5) == 0 && r.nodes[3].network_infos()[0].drops.of(.SpoofedSource) == 1
+}
+
+/// Sends and receives `rounds` long frames and returns how often memory was taken for it.
+priv fn split_warm(mut a: Node, mut b: Node, from: Endpoint, mut buffer: [u8], len: u64, now: Now, mut out: Outbox, mut got: Outbox, rounds: u64) -> u64 {
+    let before = std.perf.heap_allocs()
+    for _k in 0..rounds {
+        out.clear()
+        got.clear()
+        a.on_frame(0, mut buffer, len, now, mut out)
+        for d in out.datagrams { b.on_datagram(from, out.datagram(d), now, mut got) }
+    }
+    std.perf.heap_allocs() - before
+}
+
+test "long frames allocate nothing once warm" {
+    let r = talking_rig(2)
+    let f = long_frame(r, 1, mac_in(r, 2), 5, 1500)
+    let buffer: Vec<u8> = Vec.filled(HEADROOM + f.len() + TAILROOM, 0u8)
+    for k in 0..f.len() { buffer[HEADROOM + k] = f[k] }
+    let b = r.nodes.try_remove(2)
+    if move b is .Some(other) {
+        let out = Outbox.new()
+        let got = Outbox.new()
+        let _ = split_warm(mut r.nodes[1], mut other, rig_endpoint(1), mut buffer, f.len(), r.now, mut out, mut got, 3)
+        assert split_warm(mut r.nodes[1], mut other, rig_endpoint(1), mut buffer, f.len(), r.now, mut out, mut got, 1000) == 0
+        assert got.deliveries.len() == 1 && std.bytes.eq(got.frame(got.deliveries[0]), f)
+    } else { assert false }
+}

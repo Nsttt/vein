@@ -886,3 +886,26 @@ test "an open network says how many strangers were turned away, and from how man
         assert view<HostedView>(mut b, "POST $path", "{\"private\":true}")?.full_shares == 0
     }
 }
+
+priv fn long_news(v: StatusView) -> Vec<str> { v.problems.filter({ p => p.contains("longer than") }) }
+
+test "the status names long frames that were dropped, for ten minutes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + 1515 + vein.TAILROOM, 0xffu8)
+        let mac = parse_network(net)?.mac(b.n.address())
+        for i in 0..6u64 { buffer[vein.HEADROOM + 6 + i] = mac.b[i] }
+        b.n.on_frame(0, mut buffer, 1514, NOW, mut b.out)
+        assert long_news(view<StatusView>(mut b, "GET /status", "")?).is_empty()
+        b.n.on_frame(0, mut buffer, 1515, NOW, mut b.out)
+        let said = long_news(view<StatusView>(mut b, "GET /status", "")?)
+        assert said == ["Network $net dropped 1 frame that was longer than 1500 bytes, or than 1320 to a machine whose Vein is older. Lower the MTU of the machine that sends them, and update Vein on the other machines."]
+        let later = serve_request("GET", "/status", "", .Full, mut b.d, mut b.n, vein.Now { mono: NOW.mono + 601 * vein.SECOND, wall: NOW.wall }, mut b.out)
+        assert long_news(std.json.decode<StatusView>(later.body)?).is_empty()
+    }
+}

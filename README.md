@@ -126,7 +126,9 @@ the network. It takes three things on that side, and Vein does none of them for 
 3. The firewall of that member has to let the packets through. On Linux, ufw and Docker may both stop them.
 
 Vein cannot see the last two. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`. That needs no
-forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step.
+forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step. Machines
+on the LAN keep their MTU of 1500. All members need a Vein that can carry that, and `vein status` says when frames were too long. Between two
+LANs, TCP is about a quarter faster if their machines have an MTU of 1320, which a DHCP server can hand out (option 26).
 
 **Games and other programs that look around** find each other between members, as on one LAN, and also machines behind a bridge. Printers
 and media servers announce themselves by mDNS (Bonjour) and SSDP, which works without any setting. Many games send to 255.255.255.255
@@ -294,7 +296,7 @@ system needs in files of its own.
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
-  brings a whole LAN in, with DHCP. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  brings a whole LAN in, with DHCP, and `lab/long.sh` joins two LANs with frames of full size. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
@@ -308,7 +310,7 @@ system needs in files of its own.
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
   In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
-  `lab/all.sh` runs thirty-three of them side by side.
+  `lab/all.sh` runs thirty-four of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that

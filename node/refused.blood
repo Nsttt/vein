@@ -36,11 +36,17 @@ pub fn drops_view(d: vein.l2.Drops) -> DropsView {
 priv fn drops_text(d: DropsView, mtu: u16) -> str {
     let list: Vec<str> = []
     for (count, what) in [
-        (d.oversize, "longer than the $mtu bytes that the network carries"), (d.rule, "stopped by a rule"), (d.storm, "over the limit for broadcast and multicast"),
+        (d.oversize, "longer than ${longest_text(mtu)}"), (d.rule, "stopped by a rule"), (d.storm, "over the limit for broadcast and multicast"),
         (d.broadcast, "broadcasts, which are off"), (d.no_route, "to nobody on the network"), (d.spoofed_source, "from a MAC address that is not the sender's"),
         (d.spoofed_address, "from the IP address of another member"), (d.looped, "back from a bridge"), (d.not_member, "of a machine that is not a member"), (d.runt, "too short"),
     ] { if count > 0 { list.push("$count $what") } }
     std.text.join(list, ", ")
+}
+
+/// The longest packet that a network with this MTU carries, in words that go after "longer than".
+pub fn longest_text(mtu: u16) -> str {
+    let most = vein.l2.carried(mtu)
+    if most == mtu { "$most bytes" } else { "$most bytes, or than $mtu to a machine whose Vein is older" }
 }
 
 /// What people should see below the list of networks: routes left out, and frames dropped.
