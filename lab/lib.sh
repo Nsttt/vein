@@ -100,6 +100,11 @@ second_card() { # NAME CARD GW H
 
 # Cuts everyone behind GW off from the heart and the controller, and leaves direct paths alone.
 strand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -I FORWARD -s $h -j DROP; in_ns "$1" iptables -I FORWARD -d $h -j DROP; done; }
+# Members tell each other of a change in the network with one kind of message, NET_NEWS, and its packets are 236 bytes long with the headers of IPv4 and UDP. The router
+# GATEWAY loses them on their way in, so whoever is behind it hears of changes from the controller alone. Anything else of that length is lost too.
+hush() { in_ns "$1" iptables -I FORWARD -i eth0 -p udp -m length --length 236 -j DROP; }
+unhush() { in_ns "$1" iptables -D FORWARD -i eth0 -p udp -m length --length 236 -j DROP; }
+hushed() { in_ns "$1" iptables -nvxL FORWARD | awk '/length 236/ { n += $1 } END { print n + 0; exit !n }'; } # Whether there was any
 unstrand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -D FORWARD -s $h -j DROP; in_ns "$1" iptables -D FORWARD -d $h -j DROP; done; }
 
 vein_in() { local n=$1; shift; in_ns "$n" "$VEIN" --dir "$STATE/$n" "$@"; }
