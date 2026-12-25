@@ -1,6 +1,6 @@
-/// What a member tells the controller of a network without being asked: NET_REPORT.
+/// What a member tells the controller of a network: NET_REPORT. The other thing in there is in links.blood.
 ///
-/// So far that is one thing. Where a route of the network leads through a member, that member says whether its system passes packets
+/// Where a route of the network leads through a member, that member says whether its system passes packets
 /// on. The operator gave it that job, and nobody else can know whether it does it. All others say nothing, and neither does one whose
 /// owner does not want it.
 namespace vein
@@ -97,6 +97,7 @@ priv fn on_net_report(mut n: Node, i: u32, net: NetId, fields: [u8], now: Now) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     let .Some(h) = hosted_at(n, net) else { return }
     if forwarding_in(fields) is .Some(is) { n.hosted[h].hear_forwarding(who, is, now.mono) }
+    if links_in(fields) is .Some((total, links)) { n.hosted[h].hear_links(who, total, move links, now.mono) }
 }
 
 /// Keeps what `who` says about the routes that lead through it, and nothing else. So there is at most one answer for each route.

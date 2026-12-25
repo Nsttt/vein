@@ -45,6 +45,8 @@ pub const FIELD_KNOWS: u16 = 13
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
+/// The second one: how the sender reaches other members. See links.blood.
+pub const REPORT_LINKS: u16 = 2
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -146,7 +148,7 @@ pub enum Message {
     NetFetch { net: NetId, from: u64, to: u64, chunk: u16 }
     /// `size` is how long all the chunks are together.
     NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] }
-    /// What a member tells the controller unasked. `fields` have numbers of their own: see [[forwarding_in]].
+    /// What a member tells the controller. `fields` have numbers of their own: see [[forwarding_in]] and [[links_in]].
     NetReport { net: NetId, fields: [u8] }
     Frame { tag: u32, frame: [u8] }
     /// Please wake the machine with this MAC on your LAN. See wake.blood.

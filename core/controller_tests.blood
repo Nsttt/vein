@@ -201,8 +201,9 @@ test "name, MTU and broadcast changes are signed or undone" {
     h.set_name("office", by, WALL)?
     h.set_mtu(1400, by, WALL)?
     h.set_broadcast(false, by, WALL)?
+    h.set_ask_links(true, by, WALL)?
     let c = open_config(h.signed, by.public)?
-    assert c.name == "office" && c.mtu == 1400 && !c.broadcast && c.revision == h.revision
+    assert c.name == "office" && c.mtu == 1400 && !c.broadcast && c.ask_links && c.revision == h.revision
     let before = h.clone()
     let long: str = ""
     for _ in 0..64u64 { long.push("n") }
@@ -211,6 +212,7 @@ test "name, MTU and broadcast changes are signed or undone" {
     assert same_state(h, before)
     h.v4_prefix = 0
     assert (try h.set_broadcast(true, by, WALL)) is .Err(.BadSettings)
+    assert (try h.set_ask_links(false, by, WALL)) is .Err(.BadSettings) && h.ask_links
     assert !h.broadcast
 }
 

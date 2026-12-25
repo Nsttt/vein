@@ -356,6 +356,9 @@ priv struct Peer {
     /// Where its frames came from when it left that path.
     led: Option<Endpoint> = .None
     rtt: u64 = 0
+    /// The round trip through the heart, or 0, and what the direct path loses. See links.blood.
+    far_rtt: u64 = 0
+    tally: Tally = Tally {}
     via: u32 = NONE
     candidates: Vec<Endpoint>
     /// The endpoints it named that lie in a range of our networks, for when that is no longer so.
@@ -476,6 +479,8 @@ priv struct Network {
     /// Whether this machine passes on what comes for its address here, and when its controller last heard so, or 0. See reports.blood.
     forwarding: Forwarding = Forwarding {}
     reported: u64 = 0
+    /// When to say how we reach the others, or 0. See links.blood.
+    links_due: u64 = 0
     /// Frames that the switch refused.
     drops: vein.l2.Drops = vein.l2.Drops.new()
     /// Its members may have us wake machines on our LANs.
@@ -517,6 +522,8 @@ pub struct Node {
     priv boot: u64
     /// What we say about this machine to the controllers of our networks.
     priv claim: Claim = Claim {}
+    /// Whether controllers that ask hear how we reach others.
+    priv tells_links: bool = false
     priv addr: Addr
     /// Serve as a heart whatever the vessels say.
     priv always_heart: bool
@@ -1256,6 +1263,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     n.peers[at].current = slot
     n.peers[at].pending = NONE
     n.peers[at].helloed = false
+    n.peers[at].far_rtt = if route is .Relay { .. } && n.peers[at].pending_sent != 0 { now.mono - n.peers[at].pending_sent } else { 0 }
     if route is .Direct(from) { note_answer(mut n, i, from, now.mono) }
     if n.peers[at].heart && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }
     if route is .Relay { heart, .. } { n.peers[at].via = heart }
@@ -1707,6 +1715,7 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     let p = n.probes[k]
     let _ = try n.probes.swap_remove(k)
     note_answer(mut n, i, p.to, now.mono)
+    n.peers[at].tally.answer(txid)
     if rank_of(n, p.to) > 0 { n.answered_well = now.mono }
     let rtt = now.mono - p.sent
     if n.peers[at].heart {
@@ -2494,6 +2503,7 @@ priv fn send_frame(mut n: Node, k: u64, member: u32, plain: [u8], now: Now, mut 
     let i = n.networks[k].peers[member.to_u64()]
     if i == NONE { return }
     n.peers[i.to_u64()].last_traffic = now.mono
+    n.networks[k].ears[member.to_u64()].talked = now.mono
     send_plain(mut n, i, plain, now, mut out)
 }
 
@@ -2525,6 +2535,7 @@ priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox)
     let number = n.peers[i.to_u64()].split
     n.peers[i.to_u64()].split = number.wrapping_add(1)
     n.peers[i.to_u64()].last_traffic = now.mono
+    n.networks[k].ears[member.to_u64()].talked = now.mono
     let up = usable(n, n.peers[i.to_u64()].current, now.mono)
     let way: Option<Route> = if up { route_to(n, i, now.mono) } else { .None }
     for h in 0..2u64 {
@@ -2559,6 +2570,7 @@ priv fn seat_by_tag(n: Node, i: u32, tag: u32) -> Option<(u64, u32)> {
 priv fn on_frame_from(mut n: Node, i: u32, tag: u32, frame: [u8], now: Now, mut out: Outbox) {
     let .Some((k, m)) = seat_by_tag(n, i, tag) else { return }
     n.peers[i.to_u64()].last_traffic = now.mono
+    n.networks[k].ears[m.to_u64()].talked = now.mono
     if n.networks[k].switch.inbound(n.networks[k].config[0], m, frame, now.mono) is .Some(why) {
         n.networks[k].drops.note(why)
         return
@@ -2964,6 +2976,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         if n.networks[k].tag == 0 { continue }
         tick_network(mut n, k, now, mut out)
         tick_report(mut n, k, now, mut out)
+        tick_links(mut n, k, now, mut out)
         tick_groups(mut n, k, now, mut out)
     }
     tick_outside(mut n, now, mut out)
@@ -3108,6 +3121,7 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         if (busy || late) && n.peers[at].direct is .Some(e) {
             if !late { n.peers[at].direct_late = t }
             probe(mut n, i, e, now, mut out)
+            if !late && n.probes.len() > 0 { n.peers[at].tally.ask(e, n.probes[n.probes.len() - 1].txid) }
         }
     }
     if (!alive || late) && t < n.peers[at].punch_until {

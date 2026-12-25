@@ -351,6 +351,7 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         rules: t.vec<Rule>(6) { mut t => draw_rule(mut t) }
         members: []
         broadcast: t.bool()
+        ask_links: t.bool()
     }
     for i in 0..t.pick(6) {
         let v4 = if t.bool() { c.v4_net + 1 + i.to_u32() * 200 + t.pick(200).to_u32() } else { 0 }
@@ -408,7 +409,7 @@ priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
     if a.id != b.id || a.revision != b.revision || a.issued_at != b.issued_at || a.mtu != b.mtu { return false }
     if a.v4_net != b.v4_net || a.v4_prefix != b.v4_prefix || a.name != b.name || a.rules != b.rules { return false }
     if a.members.len() != b.members.len() { return false }
-    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast { return false }
+    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast || a.ask_links != b.ask_links { return false }
     for i in 0..a.members.len() {
         let m = a.members[i].key == b.members[i].key && a.members[i].v4 == b.members[i].v4
         if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name { return false }

@@ -58,6 +58,7 @@ priv const MUST_KNOW: u16 = 0x8000
 priv const CHARTER_NAME: u16 = 1
 priv const CHARTER_ROUTES: u16 = 2
 priv const CHARTER_DNS: u16 = 3
+priv const CHARTER_ASK_LINKS: u16 = 11
 priv const CHARTER_MTU: u16 = 0x8004
 priv const CHARTER_SUBNET: u16 = 0x8005
 priv const CHARTER_NO_BROADCAST: u16 = 0x8006
@@ -135,6 +136,8 @@ pub struct NetConfig {
     pub dns: Option<Dns> = .None
     /// Whether frames to ff:ff:ff:ff:ff:ff may pass. ARP always may.
     pub broadcast: bool = true
+    /// The controller would like to hear how members reach each other. See links.blood.
+    pub ask_links: bool = false
 }
 
 /// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
@@ -589,6 +592,7 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         out.push_str(d.domain)
         for ip in d.servers { out.push_bytes(ip) }
     }
+    if c.ask_links { push_field_head(mut out, CHARTER_ASK_LINKS, 0) }
     push_field_head(mut out, CHARTER_MTU, 2)
     out.push_u16_be(c.mtu)
     if c.v4_net != 0 || c.v4_prefix != 0 {
@@ -727,6 +731,10 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
                 for _ in 0..v.len() / ROUTE_LEN { c.routes.push(take_route(mut r)?) }
             }
             CHARTER_DNS => c.dns = .Some(read_dns(v)?)
+            CHARTER_ASK_LINKS => {
+                if !v.is_empty() { return .None }
+                c.ask_links = true
+            }
             CHARTER_MTU => {
                 if v.len() != 2 { return .None }
                 c.mtu = std.bytes.load_u16_be(v, 0)
