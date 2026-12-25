@@ -107,6 +107,28 @@ test "what a network may do is kept, and forgotten when it is left" {
     }
 }
 
+test "the network for games is one at a time, and a Mac says that it cannot" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let (one, two) = (vein.NetId { controller: identity(9).public.addr(), number: 1 }, vein.NetId { controller: identity(9).public.addr(), number: 2 })
+        for id in [one, two] { assert !view<NetworkView>(mut b, "POST /network/$id", "")?.prefer_for_games }
+        // Off works anywhere.
+        assert status(mut b, "POST /network/$one", "{\"preferForGames\":false}") == 200
+        if std.os.target() is .MacOs {
+            let r = say(mut b, "POST /network/$one", "{\"preferForGames\":true}")
+            assert r.status == 501 && r.body.contains("does not work on a Mac") && load_permits(t.path())?.is_empty()
+            return
+        }
+        assert view<NetworkView>(mut b, "POST /network/$one", "{\"preferForGames\":true}")?.prefer_for_games
+        assert view<NetworkView>(mut b, "POST /network/$one", "{\"allowDNS\":true}")?.prefer_for_games
+        assert view<NetworkView>(mut b, "POST /network/$two", "{\"preferForGames\":true}")?.prefer_for_games
+        let v = view<NetworkView>(mut b, "GET /network/$one", "")?
+        assert !v.prefer_for_games && v.allow_dns && is_for_games(load_permits(t.path())?, two)
+    }
+}
+
 test "a member's own network shows its addresses and settings" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

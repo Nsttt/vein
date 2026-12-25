@@ -242,6 +242,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
+            prefer_for_games: is_for_games(d.permits, w.id),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -283,19 +284,21 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
         managed: b.allow_managed ?? was.managed, global: b.allow_global ?? was.global,
         default: b.allow_default ?? was.default, dns: b.allow_dns ?? was.dns,
     }
+    let had_games = is_for_games(d.permits, id)
+    let games = b.prefer_for_games ?? had_games
+    if games && !had_games && std.os.target() is .MacOs { fail Refusal { status: 501, message: "macOS sends such broadcasts to its first network service whatever we say, so preferForGames does not work on a Mac" } }
     let joins = link_at(d.links, id) is .None
     if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
     let name = free_name(d.links)
     // First, because removing a file works when writing one does not.
     if joins { save_joined(d.dir, n, id, name)? }
-    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns {
+    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games {
         let next = d.permits.clone()
-        next.retain({ p => p.net != id })
-        next.push(Permit { net: id, allow: move new })
+        let changed = put_permit(mut next, Permit { net: id, allow: move new, games })
         save_permits(d.dir, next) catch { e => { if joins { let _ = try forget(d.dir, "networks", id) }; fail e } }
         d.permits = move next
         // Has the interface set up again, if there is one.
-        if n.network_infos().any({ w => w.id == id && w.up }) { out.events.push(vein.Event.NetworkUp(id)) }
+        for o in changed { if n.network_infos().any({ w => w.id == o && w.up }) { out.events.push(vein.Event.NetworkUp(o)) } }
     }
     if !joins { return }
     let _ = n.join(id)

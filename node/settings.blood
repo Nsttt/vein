@@ -11,6 +11,7 @@ priv struct SettingsRow {
     allow_default: bool = false
     @std.Json(rename: "allowDNS")
     allow_dns: bool = false
+    prefer_for_games: bool = false
 }
 
 @derive(std.Json)
@@ -23,12 +24,28 @@ priv struct SettingsFile {
 pub struct Permit {
     pub net: vein.NetId
     pub allow: vein.Allow
+    /// Broadcasts and multicasts of programs that name no interface go here, and not to the LAN. One network at most has this.
+    pub games: bool = false
 }
 
 /// What network `id` may do.
 pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
     for p in permits { if p.net == id { return p.allow } }
     vein.Allow {}
+}
+
+/// Whether network `id` is the one for games.
+pub fn is_for_games(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.games }) }
+
+/// Puts `new` in the place of what its network had, and returns the networks whose interface may have to change. Only one
+/// network can be the one for games, so the one that was it stops being that.
+pub fn put_permit(mut permits: Vec<Permit>, move new: Permit) -> Vec<vein.NetId> {
+    let changed: Vec<vein.NetId> = []
+    permits.retain({ p => p.net != new.net })
+    if new.games { for i in 0..permits.len() { if permits[i].games { permits[i].games = false; changed.push(permits[i].net) } } }
+    changed.push(new.net)
+    permits.push(move new)
+    changed
 }
 
 /// Reads DIR/local.json. People edit it, so a mistake in it stops the start and says where.
@@ -40,9 +57,10 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
     for r in file.networks {
         let net = parse_network(r.nwid) catch { e => fail StateError { message: "$path: ${e.message}" } }
         if list.any({ p => p.net == net }) { fail StateError { message: "$path: network $net is there twice" } }
+        if r.prefer_for_games && list.any({ p => p.games }) { fail StateError { message: "$path: only one network can have preferForGames" } }
         list.push(Permit { net, allow: vein.Allow {
             managed: r.allow_managed, global: r.allow_global, default: r.allow_default, dns: r.allow_dns,
-        } })
+        }, games: r.prefer_for_games })
     }
     list
 }
@@ -50,7 +68,7 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
 pub fn save_permits(dir: str, permits: Vec<Permit>) needs { std.os.Libc } fails { StateError } {
     let file = SettingsFile { networks: [SettingsRow {
         nwid: p.net.text(), allow_managed: p.allow.managed, allow_global: p.allow.global,
-        allow_default: p.allow.default, allow_dns: p.allow.dns,
+        allow_default: p.allow.default, allow_dns: p.allow.dns, prefer_for_games: p.games,
     } for p in permits] }
     write_file(std.path.join(dir, "local.json"), std.json.encode(file))?
 }
@@ -67,6 +85,8 @@ pub struct LinkSetup {
     pub routes: Vec<vein.IpRoute>
     pub dns: Option<vein.Dns>
     pub outside: Vec<vein.Endpoint>
+    /// See [[Permit]].
+    pub games: bool = false
 }
 
 /// What config `c` and the permission `a` make of the interface of member `me`. `machine` is what the network must
@@ -110,6 +130,8 @@ pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: 
         let .Some(k) = infos.find_index({ w => w.id == l.net && w.up }) else { continue }
         let .Some(c) = n.config(infos[k].number) else { continue }
         let s = link_setup(c, permit_of(permits, l.net), n.identity.public, machine, outside)
+        // Without an address here a program could not be answered.
+        s.games = s.v4 != 0 && is_for_games(permits, l.net)
         let refused = vein.refused_routes(c, permit_of(permits, l.net), n.address(), machine)
         if s.v4 != 0 { machine.links.push(vein.Cidr { ip: vein.Endpoint.v4((c.v4_net >> 24).to_u8(), (c.v4_net >> 16).to_u8(), (c.v4_net >> 8).to_u8(), c.v4_net.to_u8(), 0).ip, prefix: 96 + c.v4_prefix }) }
         for r in s.routes {

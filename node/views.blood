@@ -205,6 +205,8 @@ pub struct NetworkView {
     /// Frames the switch refused, all of them and by reason.
     pub dropped: u64
     pub dropped_by: DropsView = DropsView {}
+    /// Broadcasts and multicasts of programs that name no interface go to this network.
+    pub prefer_for_games: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
 }
@@ -338,6 +340,8 @@ pub struct JoinBody {
     pub allow_default: Option<bool>
     @std.Json(rename: "allowDNS")
     pub allow_dns: Option<bool>
+    /// Turning it on turns it off for every other network.
+    pub prefer_for_games: Option<bool>
 }
 
 /// The body of POST /artery/ID.

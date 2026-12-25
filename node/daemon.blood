@@ -609,7 +609,7 @@ priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports
         let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
         let config = LinkConfig {
             mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
-            routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(),
+            routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(), games: setup.games,
         }
         ports.ask(.Raise, id, d.links[l].name, .Some(move config), Vec.new_linear<Tap>())
         return

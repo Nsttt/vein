@@ -76,7 +76,7 @@ priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut 
     // An artery that is here and has this address needs nothing. With another address the hearts may have moved, and the invite knows where to.
     let known = n.vessel_infos().any({ w => w.kind is .Artery && w.id == i.artery && w.hearts.any({ r => r.endpoints.any({ e => "${r.key.text()}@${endpoint_text(e)}" == i.seed }) }) })
     if !known { graft_artery(i.artery, i.seed, false, mut d, mut n, now)? }
-    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None }, mut d, mut n, mut out)?
+    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None }, mut d, mut n, mut out)?
 }
 
 /// What keeps this machine from being on its networks, or nothing: the answer of `vein health`. Every invite in `asked` has to have

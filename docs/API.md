@@ -264,7 +264,7 @@ no permission: a private network still has to let the machine in. Take it as it 
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 [PARITY.md](PARITY.md) has these in detail.

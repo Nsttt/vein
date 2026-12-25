@@ -557,6 +557,12 @@ The node sets the interface up: the derived MAC, the MTU, the two addresses, and
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
 
+A program that sends to 255.255.255.255 or to a multicast group and names no interface reaches one network only. The system picks it: on
+Windows the one with the lowest metric, on Linux the one that a route leads to. That is the LAN, on purpose. With `preferForGames`, which
+the user of the machine sets for one network, it is ours: on Windows the metric is 1 and not 100, and on Linux there are routes for
+255.255.255.255/32 and 224.0.0.0/4. The switch copies nothing, so nothing can loop or come twice. A program that is bound to an address
+of a card goes on using that card, as the node itself does when it looks for the router by SSDP.
+
 ### Names without a name server
 
 The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that

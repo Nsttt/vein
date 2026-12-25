@@ -105,7 +105,7 @@ refused, which stops web pages from reaching it. It replaces the Unix socket on 
 |---|---|
 | GET /status | address, public key, version, `apiVersion`, `access` (`full`, `controller` or `user`), online, hearts, port, and `problems` in words |
 | GET /peer, GET /peer/ADDRESS | peers, with their names and addresses in our networks |
-| GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` |
+| GET /network, GET/POST/DELETE /network/ID | joined networks. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `preferForGames` |
 | GET /artery, GET/POST/DELETE /artery/ID | arteries. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` grafts |
 | GET /controller | `address`, `clock`, and `arteries` with the seeds a new machine can graft to |
 | GET /controller/network, POST /controller/network, GET/POST/DELETE /controller/network/ID | hosted networks |
@@ -133,6 +133,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        who may use the app in the tray, and all of the commands above but peers and path without
                                        administrator rights
     vein set NETWORK allowDefault=1    vein get NETWORK SETTING
+    vein set NETWORK preferForGames=1  broadcasts and multicasts of programs that name no interface go to this network. One at a time, not on a Mac
     vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
     vein artery sign artery.json       writes ID.artery

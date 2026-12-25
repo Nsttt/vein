@@ -51,8 +51,8 @@ priv fn form_of(name: str) -> Option<Form> {
         "health" => (1, 1, false, "health")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
-        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS=1|0")
-        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS")
+        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|preferForGames=1|0")
+        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|preferForGames")
         "graft" => (2, 3, false, "graft ID [SEED]")
         "sever" => (2, 2, false, "sever ID")
         "artery" => (2, 2, false, "artery init|sign")
@@ -113,7 +113,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
-priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" }
+priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "preferForGames" }
 
 /// Reads how long, in days or hours. 0 is for ever.
 priv fn read_hours(text: str) -> Option<u64> {
@@ -329,6 +329,7 @@ priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { C
             "allowManaged" => v.allow_managed
             "allowGlobal" => v.allow_global
             "allowDefault" => v.allow_default
+            "preferForGames" => v.prefer_for_games
             _ => v.allow_dns
         }
         return if on { "1\n" } else { "0\n" }

@@ -69,6 +69,32 @@ test "of two networks with one range, the one joined first has it" {
     assert t[0].1.routes.len() == 2 && t[0].1.outside.len() == 1 && t[2].1.v4 == 0x0a4e_0001 && t[2].1.outside.is_empty()
 }
 
+test "one network at a time is the one for games, and only while it has an address" {
+    let n = node(1)
+    let links: Vec<Link> = []
+    let out = vein.Outbox.new()
+    // The second has the range of the first, so it gets no address here.
+    for i in 0..3u64 {
+        let id = n.host("lab", if i == 2 { 0x0a4e_0000 } else { 0x0a4d_0000 }, 24, true, NOW)?
+        let _ = n.join(id)
+        links.push(Link { net: id, name: "vein$i", problem: "" })
+    }
+    n.tick(NOW, mut out)
+    let (a, b, c) = (links[0].net, links[1].net, links[2].net)
+    let list: Vec<Permit> = []
+    assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, false]
+    assert put_permit(mut list, Permit { net: a, allow: vein.Allow { dns: true }, games: true }) == [a]
+    assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [true, false, false]
+    // The other one takes over, and both hear of it. What else the first may do stays.
+    assert put_permit(mut list, Permit { net: c, allow: vein.Allow {}, games: true }) == [a, c]
+    assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, true]
+    assert permit_of(list, a).dns && !is_for_games(list, a) && is_for_games(list, c) && list.len() == 2
+    // Any other change leaves it where it is.
+    assert put_permit(mut list, Permit { net: a, allow: vein.Allow {} }) == [a] && is_for_games(list, c)
+    assert put_permit(mut list, Permit { net: b, allow: vein.Allow {}, games: true }) == [c, b]
+    assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, false]
+}
+
 test "local.json takes hand-written settings and names mistakes" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
@@ -78,7 +104,13 @@ test "local.json takes hand-written settings and names mistakes" {
         std.sys.write_text(t.join("local.json")?, "{ \"networks\": [ { \"nwid\": \"$id\", \"allowDNS\": true } ] }\n")?
         let a = permit_of(load_permits(t.path())?, id)
         assert a.managed && !a.global && !a.default && a.dns
-        for bad in ["", "{}x", "[]", "{\"networks\":[{\"nwid\":\"x\"}]}", "{\"networks\":[{\"nwid\":\"$id\",\"allowDns\":true}]}", "{\"networks\":[{\"nwid\":\"$id\"},{\"nwid\":\"$id\"}]}"] {
+        // What is saved is there again.
+        let other = vein.NetId { controller: identity(9).public.addr(), number: 2 }
+        save_permits(t.path(), [Permit { net: id, allow: vein.Allow {} }, Permit { net: other, allow: vein.Allow {}, games: true }])?
+        let kept = load_permits(t.path())?
+        assert kept.len() == 2 && is_for_games(kept, other) && !is_for_games(kept, id)
+        for bad in ["", "{}x", "[]", "{\"networks\":[{\"nwid\":\"x\"}]}", "{\"networks\":[{\"nwid\":\"$id\",\"allowDns\":true}]}", "{\"networks\":[{\"nwid\":\"$id\"},{\"nwid\":\"$id\"}]}",
+            "{\"networks\":[{\"nwid\":\"$id\",\"preferForGames\":true},{\"nwid\":\"$other\",\"preferForGames\":true}]}"] {
             std.sys.write_text(t.join("local.json")?, bad)?
             assert (try load_permits(t.path())) is .Err(e) && e.message.starts_with(t.join("local.json")?)
         }

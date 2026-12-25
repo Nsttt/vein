@@ -895,3 +895,12 @@ mutant('Y09', 'node/conf', 'report though vein.conf has a mistake',
 mutant('Y10', 'node/forwarding', 'report though the owner does not want it',
        '        if may { for p in list',
        '        if true { for p in list')
+
+# ---- the network for games ----
+
+mutant('Z01', 'node/settings', 'have two networks for games',
+       '{ permits[i].games = false; changed.push(permits[i].net) }',
+       '{ changed.push(permits[i].net) }')
+mutant('Z02', 'node/system_linux', 'do nothing for the network for games',
+       '    if c.games {\n',
+       '    if false {\n')
