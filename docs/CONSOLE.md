@@ -158,7 +158,7 @@ you make the image, or in each copy before its first start. The state directory 
 copy without that file makes a key of its own and asks to join.
 
 **If its key was stolen or lost,** or the volume is gone: give the machine a new one, by starting it with an empty volume or without the file `identity`. On the page, open the
-old member with *More* and choose *Replace the key*. The new machine gets its name, IPv4 address, rights and note, and the old key is out. The IPv6 address is a new one. A machine that
+old member with *More* and choose *Replace the key*. The new machine gets its name, IPv4 address, rights, groups and note, and the old key is out. The IPv6 address is a new one. A machine that
 talked to the old one just before may take up to a minute to find the new one at the same IPv4 address, since its system remembers the MAC.
 
 **Let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its

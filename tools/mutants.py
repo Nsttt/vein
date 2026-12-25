@@ -2037,3 +2037,5 @@ mutant('HO26', 'replace', 'tell nobody that the old key is out while the new one
        '    h.publish(by, wall)?\n', '')
 mutant('HO27', 'replace', 'forget the right to bridge',
        '        h.applicants[i].bridge = place.bridge\n', '')
+mutant('HO28', 'replace', 'forget the groups',
+       '        h.applicants[i].groups = place.groups.clone()\n', '')
