@@ -682,8 +682,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("the new name", () => office.name === "bureau");
     await w.lacks("Delete this network");
     // Whoever names that key can take the network for good.
-    await w.sees("Only an admin of all networks can set one.");
-    await w.lacks("Set the handover key");
+    await w.sees("Whoever runs the machine of the controller can set one.");
+    await w.lacks("vein net handover");
     // They may let machines in, so they may also make an invite that does it.
     await w.click("Add a machine");
     await w.click("Make a secret invite");
@@ -1460,21 +1460,24 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
-  side("console: a network says what happens when its controller is stolen, takes a handover key once, and shows who has not followed", async () => {
-    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], line = `vein-key1/${"k".repeat(154)}/`;
+  side("console: a network says what happens when its controller is stolen, how to name a handover key, and shows who has not followed", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     await signIn(v, "admin");
     await v.click("office");
     await v.sees("This network has no handover key.");
     await v.sees("every machine has to join a new network");
     await look(v, "console-no-handover-key");
-    await v.type("Line with the handover key", line.slice(0, -1));
-    await v.click("Set the handover key");
-    await v.sees("ends with a slash");
-    await v.type("Line with the handover key", line);
-    await v.click("Set the handover key");
+    // Whoever has that key can take the network for good, so the page only says how the owner names it.
+    await v.sees("vein handover init");
+    await v.sees(`docker compose exec node vein net handover ${n.id} vein-key1/…`);
+    await v.sees(`sudo vein net handover ${n.id} vein-key1/…`);
+    assert.equal(await v.eval("[...document.querySelectorAll('input, textarea')].some(e => e.id.startsWith('heir-'))"), false);
+    assert.equal(await v.eval(`fetch("/api/controller/network/${n.id}/handover", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"key":"vein-key1/${"k".repeat(154)}/"}' }).then(r => r.status)`), 403);
+    n.handoverKey = "k".repeat(52); n.revision++;
     await v.sees(`vein net take ${n.id}`);
-    assert.equal(n.handoverKey, "k".repeat(52));
-    await v.lacks("Line with the handover key");
+    await v.sees("k".repeat(52));
+    await v.lacks("This network has no handover key.");
+    await v.lacks("vein net handover");
     await v.lacks("Handed over");
     // This controller has taken it over, and one member is off.
     n.handovers = 1; n.members[0].notFollowed = true; n.revision++;
@@ -1495,7 +1498,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await signIn(w, "viewer");
     await w.click("office");
     await w.sees("This network has no handover key.");
-    await w.lacks("Set the handover key");
+    await w.sees("Whoever runs the machine of the controller can set one.");
+    await w.lacks("vein net handover");
     await o.close();
     const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
     await signIn(u, "admin");

@@ -134,7 +134,7 @@ priv fn init_handover() -> str needs { Native } fails { StateError } {
     std.mem.volatile_zero(mut seed)
     let text = std.json.encode(f)
     write_file(KEY_FILE, "${std.json.format_pretty(text) ?? text}\n")?
-    "wrote $KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it can take your networks, and without it nobody can replace a controller.\nOn the controller, name the key in it, on the page or with this. It cannot be changed later:\n  vein net handover NETWORK $line\n"
+    "wrote $KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it can take your networks, and without it nobody can replace a controller.\nOn the controller, name the key in it, as an administrator. It cannot be changed later:\n  vein net handover NETWORK $line\n"
 }
 
 /// `vein handover sign`: answers a request of `vein net take` with the line that it wants.

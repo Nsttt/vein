@@ -116,8 +116,9 @@ docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-no
 ```
 
 **A key for when it is lost or stolen.** Without one, that is the end of its networks. On another machine, not on the controller, run `vein handover init`. It writes
-`handover.json`. Keep that secret, and where you find it in some years, such as with your passwords. Then paste the line that it prints into the page, under
-*If this controller is lost or stolen*. Do this for each network. One key can serve several.
+`handover.json`. Keep that secret, and where you find it in some years, such as with your passwords. Then name it where the controller runs, with
+the line that `init` prints: `docker compose exec node vein net handover NETWORK vein-key1/...`, or `sudo vein net handover NETWORK vein-key1/...` without the container. The page cannot do that, since whoever has the key can take the network
+for good. It shows whether there is one, under *If this controller is lost or stolen*. Do this for each network. One key can serve several.
 
 <a id="another-controller"></a>**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
 ID, and nobody joins again. Members that are off follow when they are back. The page of the new controller says who has not. It does not know your notes, whom you
@@ -373,7 +374,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
   addresses of your files with `/`, because on such a path `app.js` would be another file.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
-- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs, and for naming a handover key. Nobody can name the key for copies through the console, not even an admin. `GET /api/controller/network` has only
+- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs. Nobody can name the key for copies or a handover key through the console, not even an admin. `GET /api/controller/network` has only
   theirs, and `GET /api/status` only what is about the controller itself. In `/console/session` the role is `networks` then, with the IDs in `networks`. Whoever has an end date finds it in `until`.
 - An admin can do with `/console/user` what the page does. `GET` has all users, `DELETE /console/user/NAME` removes one, and `POST /console/user/NAME` takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs)
   and `until`, a time in Unix milliseconds or 0 for no end.

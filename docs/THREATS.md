@@ -171,6 +171,17 @@ handover key, believes the old controller too. So hand over soon after a theft, 
 
 **Without a handover key the only way out is a new network.** No network has one by itself, and the page says so.
 
+Whoever has the **token of the controller**, or is an admin of its console, can change every network, but only for as long as they have that:
+
+| they cannot | shown by |
+|---|---|
+| Name a handover key, and with that take the network for good after somebody has thrown them out. Only an administrator of the machine names it, also on a network that has none | `node/networks/handover_tests.blood`: "only an administrator of the machine names a handover key…", `tools/console_test.mjs` |
+| Make their machine the controller of a network, unless the owner of the handover key has signed that for this machine | `node/networks/handover_tests.blood`: "with the token of the controller nobody takes over more than the owner of the handover key has signed" |
+| Get the key of the controller out | [Whoever gets a copy of a controller](#whoever-gets-a-copy-of-a-controller) |
+
+A signed handover that was not used stays good for the machine that it names, until the network is handed over in another way. It is no secret, and whoever has it and a token of that machine can use it. So sign one only when
+that machine is to take over.
+
 Whoever steals **the handover key** can take the network, and nobody can take it back. Its owner cannot name another one either. It is needed for minutes in years, so
 keep it on no machine that is on. A member that sees two handovers with one number says so in `problems`.
 
@@ -251,8 +262,9 @@ everything.
 An admin of a single network **can** do in it what any controller can, such as giving it the range of another network, or a route that members take. The limits are kept by the console: whoever has the token of the
 node, or can run `vein` there, has all networks.
 
-An admin of all networks **can** change every network. They cannot get the key of the controller out, and with it stay the controller after you have thrown them out:
-`node/networks/copies_tests.blood`, `tools/console_test.mjs`. For that they would have to name the key for [copies](#whoever-gets-a-copy-of-a-controller).
+An admin of all networks **can** change every network. They cannot stay the controller after you have thrown them out:
+`node/networks/copies_tests.blood`, `node/networks/handover_tests.blood`, `tools/console_test.mjs`. For that they would have to name the key for [copies](#whoever-gets-a-copy-of-a-controller) or the
+[handover key](#whoever-runs-a-controller), and the console passes on neither.
 
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
 change that: `node/console/console_conf_tests.blood`, "plain HTTP leaves this machine only when somebody says so". Its own HTTPS is young: on the open internet, put a web server in front.

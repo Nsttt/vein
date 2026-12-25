@@ -98,7 +98,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
         "controller" if parts.len() >= 2 && parts[1] == "handover" => route_handover(method, parts, body, mut d, mut n, now, mut out)?
         "controller" if parts.len() >= 2 && (parts[1] == "copy" || parts[1] == "restore") => route_copies(method, parts, body, access, mut d, mut n, now)?
-        "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
+        "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, access, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
 }
@@ -540,7 +540,7 @@ priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: 
     .None
 }
 
-priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+priv fn route_controller(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
     let get = method == "GET"
     let post = method == "POST"
@@ -580,8 +580,9 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
     if parts[3] == "handover" && parts.len() == 4 {
-        // Not with the settings: whoever names this key can take the network for good, and an admin of single networks may not.
+        // Not with the settings: whoever has this key can take the network for good, and it cannot be changed later.
         if !post { fail move wrong }
+        if !is_owner(access, d) { fail Refusal { status: 403, message: "whoever has the handover key can take the network for good, so only an administrator of this machine can name it. Run this where the controller runs: vein net handover $id KEY" } }
         change_hosted(h, .Heir { line: read_body<HeirBody>(body)?.key }, mut d, mut n, now, mut out)?
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
     }

@@ -1503,6 +1503,8 @@ const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$
 const isInvite = t => /^(?:vein1|vein2(?=.*\/[0-9a-z]{103}\/$))\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/([0-9a-z]{103}\/)?$/.test(t);
 const isSecret = t => /^vein[12]-secret\/[0-9a-z]{20}\/[0-9a-z]{26}\//.test(t) && isInvite(t.replace(/^(vein[12])-secret(\/[0-9a-z]{20})\/[0-9a-z]{26}\//, "$1$2/"));
 const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
+/** What only an administrator of the machine may do: the page cannot know that it is the owner who clicks. */
+const onNode = (id, line) => [command(id, `docker compose exec node vein ${line}`), h("p", { class: "hint" }, "Without the container, run ", h("code", {}, `${system === "windows" ? "" : "sudo "}vein ${line}`), " there.")];
 
 /** Why there is no invite, and how to change that. */
 const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller has no list of hearts. "),
@@ -1926,12 +1928,7 @@ function logPart(id, title, about) {
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
 function reignPart(n) {
   if (!("handoverKey" in n)) return null;
-  const id = `heir-${n.id}`, line = `heir-key-${n.id}`, sudo = system === "windows" ? "" : "sudo ";
-  const save = () => run(id, async () => {
-    const want = typed(line).replace(/\s/g, "");
-    if (!/^vein-key1\/[0-9a-z]+\/$/i.test(want)) throw wrong("Paste the whole line. It starts with vein-key1/ and ends with a slash.", line);
-    await ask("POST", `/controller/network/${n.id}/handover`, { key: want });
-  }, "The network has a handover key. Keep handover.json safe.", [line]);
+  const sudo = system === "windows" ? "" : "sudo ";
   return h("section", { key: "reign", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "If this controller is lost or stolen"),
       h("p", { class: "soft" }, "A handover key gives the network another controller. Its ID stays, and members follow by themselves.")),
     n.handoverKey ? h("div", { class: "stack" },
@@ -1939,11 +1936,11 @@ function reignPart(n) {
       isAdmin() && h("p", {}, "To use it, pick a member that is to be the controller, and run this there. It says how to go on:"),
       isAdmin() && command(`copy-take-${n.id}`, `${sudo}vein net take ${n.id}`))
     : h("div", { class: "stack" },
-      h("p", {}, h("strong", {}, "This network has no handover key."), " If the key of this controller is lost or stolen, every machine has to join a new network.", !isAdmin() && " Only an admin of all networks can set one."),
-      isAdmin() && h("p", {}, "Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line to paste here:"),
+      h("p", {}, h("strong", {}, "This network has no handover key."), " If the key of this controller is lost or stolen, every machine has to join a new network.", !isAdmin() && " Whoever runs the machine of the controller can set one."),
+      isAdmin() && h("p", {}, "Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line with the public key:"),
       isAdmin() && command(`copy-heir-${n.id}`, "vein handover init"),
-      isAdmin() && form(id, save, h("div", { class: "fields" }, field(id, line, "Line with the handover key", { mono: true, wide: true, hint: "It cannot be changed later, because members keep to the first one." })),
-        submit(id, "Set the handover key", "Setting it…", drafts.has(line)))));
+      isAdmin() && h("p", {}, "Then name it where this controller runs, with that line in place of vein-key1/… The page cannot do it, because whoever has the key can take the network for good. It cannot be changed later, because members keep to the first one:"),
+      isAdmin() && onNode(`copy-name-heir-${n.id}`, `net handover ${n.id} vein-key1/…`)));
 }
 
 /** Two controllers with one key: this one has heard that the other is ahead, and waits to be told how to go on. */
@@ -2000,8 +1997,7 @@ function copiesPart() {
     if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw wrong("Say how many hours, from 1 to 8760.", "copy-hours");
     await ask("POST", "/controller/copy", { hours });
   }, "Saved.", ["copy-hours"]);
-  // Whoever names the key can read the copies, and the page cannot know that it is the owner who clicks.
-  const name = word => [command(`copy-name-${word}`, `docker compose exec node vein copy key ${word}`), h("p", { class: "hint" }, "Without the container, run ", h("code", {}, `${system === "windows" ? "" : "sudo "}vein copy key ${word}`), " there.")];
+  const name = word => onNode(`copy-name-${word}`, `copy key ${word}`);
   return h("section", { key: "copies", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Copies of this controller"),
       h("p", { class: "soft" }, "If this controller breaks, another machine goes on from a copy, and members do nothing for it.")),
     h("div", { class: "stack" },
