@@ -71,8 +71,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, 44 zeros: to somebody who is not a member |
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
-| 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be |
-| 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be. With the top bit of `chunk` the rest of it counts quarters of 256 bytes. See [Fetching](#fetching) |
+| 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be as asked for, bytes (1024 or 256, or fewer in the last one) |
 | 0x17 | HANDOVER | netid[12], number u32be, 0 to 5 signed handovers of 209 bytes each. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x19 | NET_TICKET | netid[12], mark[32], u8 what came of the ticket with that mark: 0 the sender is in, 1 no such ticket, 2 not for this machine, 3 no room now, 4 and all else not known: later. See [Tickets](#tickets) |
@@ -740,7 +740,12 @@ an answer, and at once when a heart comes back or a stranger tries to open a ses
 If the head is worth fetching, the member asks for the pieces that lead `from` its revision `to` that of the head (NET_FETCH), chunk by
 chunk: first chunk 0, which says how long they are together, then the others. `from` 0 asks for everything. The answer names the revision that
 it builds on. That is 0, so that everything comes, if the controller does not remember a revision that old. It remembers the last 1024
-changes since it started. If there is no such chunk of everything, the answer is chunk 0 of it. The pieces hold what is true now for whatever has changed since, so they can hold one that changed back.
+changes since it started. If there is no such chunk of everything, the answer is chunk 0 of it, or the first quarter. The pieces hold what is true now for whatever has changed since, so they can hold one that changed back.
+
+**Quarters.** A heart that others have filled drops long packets first, and a chunk is one, but a quarter of it passes as a short one. So when a chunk has not come
+within 0.2 s and the way there leads through a heart, the member asks for its quarters as well: only for the first until it knows how long all of it is, and only for one chunk
+every 0.4 s. While quarters come and no whole chunk has for a second, it asks for all the rest in quarters, and for one chunk every 0.4 s whole, to see whether that
+works again. Until quarters come it does not ask for both at once, or the short packet would go ahead and take the room that the chunk needs in a full heart. An older controller has no chunk with such a number. It answers with its head, or with chunk 0, and all goes on as before.
 
 The member puts the pieces into a copy of what it has, or takes them by themselves if they are everything. It checks the hashes and every
 limit below. Then all of it comes into force at once. If it does not fit, the member asks for everything. If that does not fit either, it goes on with what it had.

@@ -81,12 +81,12 @@ fn Ledger.put_part(mut g: Ledger, id: NetId, signed: [u8], revision: u64, w: Wis
     let size = g.transfers[t].bytes.len()
     // It wanted what is new and gets everything, which can be shorter. Without the first chunk it would go on asking for one that is not
     // there.
-    let chunk = if w.from != 0 && g.transfers[t].from == 0 && w.chunk.to_u64() * CHUNK >= size { 0 } else { w.chunk }
-    let start = chunk.to_u64() * CHUNK
+    let chunk = if w.from != 0 && g.transfers[t].from == 0 && chunk_span(w.chunk).1 >= size { w.chunk & QUARTERS } else { w.chunk }
+    let (unit, start) = chunk_span(chunk)
     if start >= size { return false }
     g.transfers[t].asked = now
     if g.transfers[t].owner != w.who { g.transfers[t].shared = true }
-    put_net_part(mut out, id, if g.transfers[t].from == 0 { 0 } else { w.from }, w.to, size.to_u32(), chunk, g.transfers[t].bytes.view_of()[start..std.num.min(start + CHUNK, size)])
+    put_net_part(mut out, id, if g.transfers[t].from == 0 { 0 } else { w.from }, w.to, size.to_u32(), chunk, g.transfers[t].bytes.view_of()[start..std.num.min(start + unit, size)])
     true
 }
 

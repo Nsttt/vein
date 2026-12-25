@@ -55,7 +55,7 @@ priv fn on_rival_head(mut n: Node, i: u32, h: u64, number: u32, signed: [u8], no
     if !spend(mut n.peers[at].proofs, PROOF_COST, PROOF_BURST, now.mono) { return }
     let .Some(r) = Rival.read(signed, net, n.identity.public) else { return }
     let head = r.head
-    r.fetch.push(Fetch { head, signed_head: signed.to_vec(), from: 0, size: 0, bytes: [], asked: [0], got: [false], left: 1, heard: now.mono, moved: now.mono, giver: i, began: now.mono })
+    r.fetch.push(Fetch { head, signed_head: signed.to_vec(), from: 0, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: now.mono, moved: now.mono, giver: i, began: now.mono })
     n.hosted[h].rival.clear()
     n.hosted[h].rival.push(move r)
     // Whoever still waits for news of ours would hear something old.
@@ -73,9 +73,10 @@ priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     if n.hosted[h].rival[0].fetch[0].heard + GIVER_SILENCE <= now.mono || !may_pass(n, i, now.mono) { n.hosted[h].rival[0].fetch.clear(); return }
     let net = n.hosted[h].id
     let to = n.hosted[h].rival[0].fetch[0].head.revision
-    for j in wants_of(mut n.hosted[h].rival[0].fetch[0], now.mono) {
+    let relayed = route_to(n, i, now.mono) is .Some(.Relay { .. })
+    for chunk in wants_of(mut n.hosted[h].rival[0].fetch[0], relayed, now.mono) {
         n.message.clear()
-        put_net_fetch(mut n.message, net, 0, to, j.to_u16())
+        put_net_fetch(mut n.message, net, 0, to, chunk)
         send_message(mut n, i, .None, now, mut out)
     }
 }

@@ -474,6 +474,13 @@ priv struct Fetch {
     asked: Vec<u64>
     got: Vec<bool>
     left: u64
+    /// Which quarters of each chunk are here, a bit for each.
+    quarters: Vec<u8>
+    /// Quarters come and whole chunks do not, so all the rest is asked for in quarters too.
+    narrow: bool = false
+    /// When the last whole chunk came, and when we last tried whether the other size gets through.
+    whole_at: u64 = 0
+    tried: u64 = 0
     /// When the last chunk came, or the controller last confirmed this revision.
     heard: u64
     /// When it last got on: with a chunk, or with a controller that is back.
@@ -484,31 +491,50 @@ priv struct Fetch {
 }
 
 /// The first missing chunks that it is time to ask for, and notes that they were asked for.
-priv fn wants_of(mut f: Fetch, t: u64) -> Vec<u64> {
-    let list: Vec<u64> = []
+///
+/// When one does not come through a heart, that may be because it is long. So half a wait later such a chunk is asked for in quarters as well, and while
+/// quarters are what comes, now and then one is asked for whole. Only one chunk each time, since a controller that does not know quarters answers each with
+/// its head, and what it answers has a limit. And not both at once at first: what is short goes ahead and takes the room in a full heart that the whole one needs.
+priv fn wants_of(mut f: Fetch, relayed: bool, t: u64) -> Vec<u16> {
+    let list: Vec<u16> = []
     let open: u64 = 0
     for j in 0..f.got.len() {
         if open >= CHUNK_WINDOW { break }
         if f.got[j] { continue }
         open += 1
-        if f.asked[j] != 0 && f.asked[j] + CHUNK_RETRY > t { continue }
-        f.asked[j] = t
-        list.push(j)
+        let due = f.asked[j] == 0 || f.asked[j] + CHUNK_RETRY <= t
+        let narrow = relayed && f.narrow
+        let other = relayed && f.tried + CHUNK_RETRY <= t && (if narrow { due } else { !due && f.asked[j] + CHUNK_RETRY / 2 <= t })
+        if due { f.asked[j] = t }
+        if other { f.tried = t }
+        if (if narrow { other } else { due }) { list.push(j.to_u16()) }
+        if (if narrow { due } else { other }) { want_quarters(f, j, mut list) }
     }
     list
 }
 
-/// Takes one chunk in. False if it does not fit, or was here already.
+/// Adds the quarters of chunk `j` that are missing. Until we know how long all of it is, that is only the first one.
+priv fn want_quarters(f: Fetch, j: u64, mut list: Vec<u16>) {
+    let count = if f.size == 0 { 1 } else { quarters_in(f.size, j) }
+    for q in 0..count { if f.quarters[j] & quarter_bit(q) == 0 { list.push(QUARTERS | (4 * j + q).to_u16()) } }
+}
+
+/// How many quarters chunk `j` has when all of it is `size` long.
+priv fn quarters_in(size: u64, j: u64) -> u64 { std.num.min(4, (size - j * CHUNK + QUARTER - 1) / QUARTER) }
+
+priv fn quarter_bit(q: u64) -> u8 { 1u8 << q.to_u8() }
+
+/// Takes one chunk in, or a quarter of one. False if it does not fit, or was here already.
 priv fn take_chunk(mut f: Fetch, from: u64, size: u64, chunk: u16, bytes: [u8], t: u64) -> bool {
     // The controller does not remember what we have, and sends everything.
     let whole = from == 0 && f.from != 0
     if (!whole && f.from != from) || size == 0 || size > MAX_PIECES_LEN { return false }
     // All of it has to fit before any of it counts, or one bad chunk could spoil the whole fetch.
     let chunks = (size + CHUNK - 1) / CHUNK
-    let j = chunk.to_u64()
-    if j >= chunks || (f.size != 0 && !whole && size != f.size) { return false }
-    let start = j * CHUNK
-    let want = std.num.min(CHUNK, size - start)
+    let (unit, start) = chunk_span(chunk)
+    let j = start / CHUNK
+    if start >= size || (f.size != 0 && !whole && size != f.size) { return false }
+    let want = std.num.min(unit, size - start)
     if bytes.len != want { return false }
     if f.size == 0 || whole {
         f.from = from
@@ -517,11 +543,23 @@ priv fn take_chunk(mut f: Fetch, from: u64, size: u64, chunk: u16, bytes: [u8], 
         f.asked = Vec.filled(chunks, 0u64)
         f.got = Vec.filled(chunks, false)
         f.left = chunks
+        f.quarters = Vec.filled(chunks, 0u8)
     }
-    if f.got[j] { return false }
+    if f.got[j] || (unit == QUARTER && f.quarters[j] & quarter_bit(start / QUARTER % 4) != 0) { return false }
     for b in 0..want { f.bytes[start + b] = bytes[b] }
-    f.got[j] = true
-    f.left -= 1
+    if unit == QUARTER {
+        f.quarters[j] |= quarter_bit(start / QUARTER % 4)
+        if f.whole_at + SECOND <= t { f.narrow = true }
+    } else {
+        f.quarters[j] = 15
+        f.whole_at = t
+        f.narrow = false
+    }
+    let all = quarter_bit(quarters_in(size, j)) - 1
+    if f.quarters[j] & all == all {
+        f.got[j] = true
+        f.left -= 1
+    }
     f.heard = t
     f.moved = t
     true
@@ -2236,7 +2274,7 @@ priv fn report_torn(mut n: Node, k: u64, mut out: Outbox) {
 /// Begins to fetch the pieces under `head`, from the member `giver` or from the controller if that is `NONE`.
 priv fn start_fetch(mut n: Node, k: u64, head: Head, signed: [u8], from: u64, giver: u32, now: Now, mut out: Outbox) {
     n.networks[k].fetch.clear()
-    n.networks[k].fetch.push(Fetch { head, signed_head: signed.to_vec(), from, size: 0, bytes: [], asked: [0], got: [false], left: 1, heard: now.mono, moved: now.mono, giver, began: now.mono })
+    n.networks[k].fetch.push(Fetch { head, signed_head: signed.to_vec(), from, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: now.mono, moved: now.mono, giver, began: now.mono })
     pump_fetch(mut n, k, now, mut out)
 }
 
@@ -2250,9 +2288,10 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !carries(n, c, now.mono) { return }
     let from = n.networks[k].fetch[0].from
     let to = n.networks[k].fetch[0].head.revision
-    for j in wants_of(mut n.networks[k].fetch[0], now.mono) {
+    let relayed = route_to(n, c, now.mono) is .Some(.Relay { .. })
+    for chunk in wants_of(mut n.networks[k].fetch[0], relayed, now.mono) {
         n.message.clear()
-        put_net_fetch(mut n.message, id, from, to, j.to_u16())
+        put_net_fetch(mut n.message, id, from, to, chunk)
         send_message(mut n, c, .None, now, mut out)
     }
 }
