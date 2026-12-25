@@ -553,7 +553,7 @@ mutant('N06', 'noise', 'the cookie secret never changes',
 # ---- rules ----
 
 mutant('R01', 'rules', 'let through packets that hide a field a rule names',
-       '.Unknown => return false,',
+       '.Unknown => return .Drop,',
        '.Unknown => {},')
 mutant('R02', 'rules', 'match syn on SYN+ACK too',
        'p.flags & 0x12 != 0x02',
