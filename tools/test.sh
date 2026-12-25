@@ -8,7 +8,8 @@ blood test core/types_tests.blood --release >/dev/null 2>&1
 out=$(mktemp -d)
 run() { # NAME FILES...
   local name=$1; shift
-  blood test "$@" --release >"$out/$name" 2>&1; echo $? >"$out/$name.code"
+  # The limit is only there to end a test that hangs. A slow runner needs more than the usual 30 seconds for the longest one.
+  blood test "$@" --release --timeout 60 >"$out/$name" 2>&1; echo $? >"$out/$name.code"
 }
 all=$(ls core/*_tests.blood node/*_tests.blood web/*_tests.blood checks/*/*_tests.blood)
 slow='^core/(liveness|soak)_' engine='^core/(attack|engine|sim|controller)_'
@@ -22,7 +23,7 @@ run other $(grep -vE '^(core|node)/' <<<"$all") &
 wait
 bad=0
 for g in $groups; do
-  [ "$(cat "$out/$g.code")" = 0 ] || { bad=1; grep -E '^  fail|^refused|rejected|^[a-z].* (depth|unprepared)' "$out/$g" | grep -B1 -E 'fail|refused|rejected' | grep -v '^--' | cut -c1-330 | head -40; }
+  [ "$(cat "$out/$g.code")" = 0 ] || { bad=1; grep -E '^  (fail|timeout)|^refused|rejected|^[a-z].* \(?(depth|unprepared)' "$out/$g" | grep -B1 -E 'fail|timeout|refused|rejected' | grep -v '^--' | cut -c1-330 | head -40; }
   echo "$g: $(grep -E 'picked=' "$out/$g")"
 done
 rm -rf "$out"
