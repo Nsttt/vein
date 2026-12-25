@@ -54,6 +54,28 @@ test "the log says who changed what, and only what is different" {
     }
 }
 
+test "the end of a rush is in the log, once and with who ended it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}").body)?.id
+        let net = "/controller/network/$id"
+        assert act_as(mut o, .User("ann"), "POST $net", "{\"approvalInRush\":true}").status == 200
+        // While nothing is held there is nothing to end.
+        assert act_as(mut o, .User("ann"), "POST $net", "{\"approvalSince\":0}").status == 200
+        o.n.hosted[0].held_since = 1_800_000_000_000
+        assert act_as(mut o, .User("bob"), "POST $net", "{\"approvalSince\":0}").status == 200
+        // This ends one too, and the log says it as what it is.
+        o.n.hosted[0].held_since = 1_800_000_000_000
+        assert act_as(mut o, .User("ann"), "POST $net", "{\"approvalInRush\":false}").status == 200
+        assert told_at(mut o, "$net/change")? == [
+            "user ann: Had the network not ask for approval when it fills up quickly", "user bob: Let newcomers in again after a rush",
+            "user ann: Had the network ask for approval when it fills up quickly", "command: Made the network, with the range 10.77.0.0/24, open to anyone with its ID",
+        ]
+    }
+}
+
 test "who is let in ahead, and a range that moves everybody, are one change each" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
