@@ -104,9 +104,14 @@ check "bob finds one of alice's too" bash -c "$(declare -f in_ns ns finds); LAB=
 in_ns bob ip addr del 10.77.0.200/24 dev vein0; in_ns bob ip addr del "${V6%:*}:beef/48" dev vein0; in_ns alice ip addr del 10.77.0.201/24 dev vein0
 
 # A connection that is up, on which only bob says something, and rules that change under it.
-background stream alice bash -c 'exec 3<>/dev/tcp/10.77.0.2/444; cat <&3'
 background "bob-tcp444" bob socat TCP-LISTEN:444,reuseaddr SYSTEM:'while echo tick; do sleep 0.1; done'
+wait_for 3 listening bob 444
+background stream alice bash -c 'exec 3<>/dev/tcp/10.77.0.2/444; cat <&3'
+FIRST=$LAST_PID
+sleep 1.5
 refute "port 444 is closed" grep -q tick "$STATE/stream"
+# It would go on trying, and socat takes one connection. So this one must not get it once the port is open.
+kill "$FIRST"; wait "$FIRST" 2>/dev/null
 check "rules: port 444 opens" rules "accept tcp dport 444
 drop" alice bob
 background stream2 alice bash -c 'exec 3<>/dev/tcp/10.77.0.2/444; cat <&3'
@@ -154,9 +159,9 @@ refute "a group that a rule names cannot go" vein_in ctl net groups "$NET" del s
 check "another name for it" vein_in ctl net groups "$NET" rename servers machines
 check "the rule follows" eval 'vein_in ctl net rules "$NET" | grep -q "to @machines"'
 check "and carol still reaches bob" says_hello carol 10.77.0.2:443
-# Each end decides for itself. Bob does not hear of the next rules, so he lets everything in and out.
+# Each end decides for itself. Bob does not hear of the next rules, neither from the controller nor from alice and carol, so he lets everything in and out.
 check "no rules" rules "" alice bob carol
-strand gw2
+strand gw2; hush gw2
 check "rules that only alice and carol hear of" rules "accept tcp from @laptops to @machines dport 443
 drop" alice carol
 check "carol reaches port 443" says_hello carol 10.77.0.2:443
@@ -165,11 +170,13 @@ refute "she sends nothing to port 80, which bob would take" says_hello carol 10.
 refute "alice, who is no laptop, sends nothing at all" says_hello alice 10.77.0.2:443
 refute "and takes nothing from bob, who does send" says_hello bob 10.77.0.1:443
 check "alice dropped that, and bob dropped nothing" eval '[ "$(network_says alice dropped)" -ge $((A + 2)) ] && [ "$(network_says bob dropped)" = "$B" ]'
-unstrand gw2
+refute "bob has not heard of them" has_revision bob "$WANT"
+check "though they told him" hushed gw2
+unstrand gw2; unhush gw2
 check "no rules" rules "" alice bob carol
 
-# Bob stops hearing from the controller, so only alice knows the next rule. She must enforce it both ways.
-strand gw2
+# Bob stops hearing from the controller and of what the others know, so only they know the next rule. Alice must enforce it both ways.
+strand gw2; hush gw2
 check "rule: drop tcp dport 22, and only alice hears of it" rules "drop tcp dport 22" alice
 refute "bob has not heard of it" has_revision bob "$WANT"
 A=$(network_says alice dropped) B=$(network_says bob dropped)
@@ -181,4 +188,12 @@ unstrand gw2
 START=$(seconds)
 check "bob catches up by himself" wait_for 33 has_revision bob "$WANT"
 echo "      $(since "$START") s after he was back"
+unhush gw2
+
+# He is cut off from the controller again, and this time he hears it from the others.
+strand gw2
+check "the next rule reaches bob as well, from another member" rules "drop tcp dport 80" alice bob
+refute "so he takes nothing on port 80, and sends nothing" eval 'says_hello alice 10.77.0.2:80 || says_hello bob 10.77.0.1:80'
+check "port 22 is open again" says_hello bob 10.77.0.1:22
+unstrand gw2
 complete
