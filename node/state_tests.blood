@@ -460,3 +460,29 @@ test "numbers beyond all clocks in a saved network do not stop a node" {
         assert again.n.hosted[0].tickets.len() == 1 && again.n.hosted[0].tickets[0].until == vein.END_LATEST
     }
 }
+
+test "when a member heard a date that is years ahead is saved, so a restart does not begin the limit anew" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let n = node(1)
+        let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
+        let who = identity(2).public
+        let _ = n.hosted[0].admit(who, n.identity, now.wall)
+        n.hosted[0].authorize(who.addr(), 0, n.identity, now.wall)?
+        // The clock of the controller is four years ahead.
+        n.hosted[0].set_limit(1, n.identity, now.wall + 126_144_000 * vein.SECOND)?
+        let out = vein.Outbox.new()
+        let member = node(2)
+        let _ = member.join(id)
+        assert member.restore(n.hosted[0].signed, n.identity.public, now, mut out) && member.heard_at(id) == now.wall
+        save_joined(t.path(), member, id, "vein0")?
+        for (minutes, on) in [(59u64, true), (61, false)] {
+            let later = vein.Now { mono: 1, wall: now.wall + minutes * 60 * vein.SECOND }
+            let next = node(2)
+            let _ = load_networks(t.path(), mut next, later, mut out)?
+            assert next.heard_at(id) == now.wall && next.config(0).is_some() == on
+        }
+    }
+}

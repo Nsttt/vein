@@ -66,7 +66,8 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   alone the one member it cannot understand. It does not go on with half of the rules.
 - The controller tells everyone about a change at once, and repeats it to those who do not react. Members also ask
   every 60 seconds. A member that cannot reach the controller hears
-  of changes from other members. One that reaches none of them either keeps the list it has, for as long as that takes.
+  of changes from other members. One that reaches none of them either keeps the list it has, for as long as that takes,
+  or until the limit that the network sets with `vein net limit`.
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one

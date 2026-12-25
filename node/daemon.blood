@@ -554,6 +554,7 @@ priv fn act(
                 // A network we left has no file any more. One that dropped us keeps an empty one.
                 store_joined(d, n, id)
             }
+            .Dated(id) => store_joined(d, n, id)
             .TwoHeads(id) => log("network $id: its controller has signed two different configurations as one. This machine keeps the first. Two controllers may be running with one key")
             .HostedChanged(_) | .Retired(_) => {}
             .KeyTwice(who) => { for t in n.used_twice(read_clock()) { if t.who == who { log(twice_text(t, d, n)) } } }

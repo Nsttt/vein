@@ -122,6 +122,7 @@ pub fn network_news(id: str, status: str, port_error: str, me: str) -> str {
         "REQUESTING_CONFIGURATION" => "network $id: looking for its controller"
         "ENDED" => "network $id: off, because the time that $me had there is over"
         "VEIN_TOO_OLD" => "network $id: off, because this Vein is too old for its settings: update it"
+        "OUT_OF_TOUCH" => "network $id: off, because this machine has heard from nobody on it for longer than the network allows. It comes back by itself"
         "PORT_STARTING" => "network $id: its interface is coming up"
         "PORT_ERROR" => "network $id: no interface: $port_error"
         _ => "network $id: $status"

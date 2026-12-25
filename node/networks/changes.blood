@@ -140,6 +140,7 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     note(mut out, "mtu", "${a.mtu}", "${b.mtu}")
     note(mut out, "broadcast", on_word(a.broadcast), on_word(b.broadcast))
     note(mut out, "links", on_word(a.ask_links), on_word(b.ask_links))
+    note(mut out, "limit", limit_text(a.limit.to_u64()), limit_text(b.limit.to_u64()))
     note(mut out, "handoverKey", heir_line(a), heir_line(b))
     note(mut out, "quantum", on_word(a.sealed), on_word(b.sealed))
     note(mut out, "dns", dns_line(a.id, a.dns), dns_line(b.id, b.dns))
@@ -282,6 +283,7 @@ pub fn change_text(r: ChangeRow) -> str {
         "strangers" => "Silent machines keep their place: ${r.now}. It was ${r.was}"
         "mtu" => "MTU ${from_to(r)}"
         "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
+        "limit" => if r.now == "never" { "Members no longer stop when they hear nothing from the network" } else { "Members stop when they have heard nothing from the network for ${r.now}" }
         "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
         "handoverKey" => "Named the handover key ${r.now}"
         "tookOver" => if r.was.is_empty() { "Took the network over" } else { "Took the network over from ${r.was}" }

@@ -79,6 +79,8 @@ pub struct Hosted {
     pub groups: Vec<NamedGroup> = []
     /// Whether frames need a session with a key of the second exchange. See exchange.blood.
     pub sealed: bool = false
+    /// Hours without news after which members stop, or 0 for never. See limit.blood.
+    pub limit: u32 = 0
     pub applicants: Vec<Applicant>
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
@@ -303,7 +305,7 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(), heir: h.reign.heir, sealed: h.sealed,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(), heir: h.reign.heir, sealed: h.sealed, limit: h.limit,
     }
 }
 

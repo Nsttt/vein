@@ -33,7 +33,8 @@ vein net ...                       net new, net allow, net members, net log [NET
                                    net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                    net broadcast NET on|off, net links NET [on|off], net quantum NET on|off,
                                    net strangers NET [30d|12h|forever],
-                                   net rush NET [on|off|over], net replace NET MEMBER NEW, net rival NET [theirs|ours]
+                                   net rush NET [on|off|over], net replace NET MEMBER NEW, net rival NET [theirs|ours],
+                                   net limit NET [30d|12h|never]
 vein copy                          how the encrypted copies of a controller go. copy init makes the key for them, copy key KEY names it, then
                                    copy every HOURS, copy now, and copy restore FILE KEYFILE on a new machine: see CONSOLE.md
 vein handover init                 makes handover.json, the key that can give a network another controller

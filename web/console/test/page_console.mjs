@@ -1424,6 +1424,21 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await p.close();
   });
 
+  side("console: a network can have machines stop that hear nothing", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Machines that hear nothing");
+    const shown = () => v.eval(`(s => s.selectedOptions[0]?.innerText)(document.getElementById("limit-${n.id}"))`);
+    assert.equal(await shown(), "Never");
+    await v.eval(`(() => { const s = document.getElementById("limit-${n.id}"); s.value = "168"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await notes(v, "A machine that hears nothing for 7 days leaves the network until it does.");
+    assert.equal(n.limitHours, 168);
+    assert.equal(await shown(), "7 days");
+    await look(v, "console-limit");
+    await m.close();
+  });
+
   side("console: a controller that another one has overtaken says what differs, and goes on with either", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     n.rival = { revision: 9e12, signed: Date.now() - 3600000, known: true, changes: ["Let <b>carol</b> in, as 10.77.0.3"] }; n.copiedAt = Date.now() - 86400000;

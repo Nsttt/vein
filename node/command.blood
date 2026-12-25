@@ -106,6 +106,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "net links" => (3, 4, true, "net links NETWORK [on|off]")
         "net quantum" => (4, 4, false, "net quantum NETWORK on|off")
+        "net limit" => (3, 4, false, "net limit NETWORK [30d|12h|never]")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "net rush" => (3, 4, false, "net rush NETWORK [on|off|over]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
@@ -135,6 +136,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net broadcast" | "net links" | "net quantum" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
+        "net limit" => words.len() == 4 && read_limit(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
         "net invite" => words.len() > 3 && !((words[3] == "once") || (words.len() == 4 && (words[3] == "hour" || words[3] == "list")) || (words.len() == 5 && words[3] == "take-back"))
         "net until" => words.len() == 5 && read_hours(words[4]) is .None
@@ -164,6 +166,14 @@ priv fn read_hours(text: str) -> Option<u64> {
 
 /// The same as [[read_hours]] reads it.
 priv fn hours_text(hours: u64) -> str { if hours == 0 { "forever" } else if hours % 24 == 0 { "${hours / 24}d" } else { "${hours}h" } }
+
+/// A limit for how long members go on without news, in the same words but for `never`.
+priv fn read_limit(text: str) -> Option<u64> {
+    if text == "never" { return .Some(0) }
+    let hours = read_hours(text)?
+    if hours == 0 || hours > vein.MAX_LIMIT.to_u64() { .None } else { .Some(hours) }
+}
+priv fn limit_text(hours: u64) -> str { if hours == 0 { "never" } else { hours_text(hours) } }
 
 /// Reads NAME=VALUE for one of the settings of a joined network.
 priv fn read_setting(text: str) -> Option<(str, bool)> {
@@ -235,6 +245,7 @@ priv fn status_words(n: NetworkView) -> str {
         "REQUESTING_CONFIGURATION" => "looking for the controller"
         "VEIN_TOO_OLD" => "off: this Vein is too old for it"
         "ENDED" => "off: the end date of this machine has come"
+        "OUT_OF_TOUCH" => "off: nobody on it was heard for longer than it allows"
         "PORT_STARTING" => "coming up"
         "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
         _ => shown(n.status)
@@ -576,6 +587,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
         "strangers" => {
             if words.len() == 3 { return "${hours_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?.stranger_hours)}\n" }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { stranger_hours: read_hours(words[3]), ..empty }))?
+        }
+        "limit" => {
+            if words.len() == 3 { return "${limit_text(read_view<HostedView>(fetch(dir, "GET", path, "")?)?.limit_hours)}\n" }
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { limit_hours: read_limit(words[3]), ..empty }))?
         }
         "rush" => {
             let b = empty.clone()

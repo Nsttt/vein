@@ -59,7 +59,7 @@ priv const CHARTER_NAME: u16 = 1
 priv const CHARTER_ROUTES: u16 = 2
 priv const CHARTER_DNS: u16 = 3
 priv const CHARTER_GROUPS: u16 = 9
-// 9 and 12 are given out.
+// 9 is given out.
 priv const CHARTER_HANDOVER_KEY: u16 = 10
 priv const CHARTER_ASK_LINKS: u16 = 11
 priv const CHARTER_MTU: u16 = 0x8004
@@ -67,6 +67,7 @@ priv const CHARTER_SUBNET: u16 = 0x8005
 priv const CHARTER_NO_BROADCAST: u16 = 0x8006
 priv const CHARTER_RULES: u16 = 0x8007
 priv const CHARTER_SEALED: u16 = 0x8008
+priv const CHARTER_LIMIT: u16 = 0x800c
 priv const MEMBER_NAME: u16 = 1
 priv const MEMBER_X: u16 = 0x8002
 priv const MEMBER_ED: u16 = 0x8003
@@ -156,6 +157,8 @@ pub struct NetConfig {
     pub ask_links: bool = false
     /// What the groups are called, by number. Rules and members have only the numbers.
     pub groups: Vec<NamedGroup> = []
+    /// Hours without a later date from the controller after which a member stops, or 0 for never. See limit.blood.
+    pub limit: u32 = 0
     /// The key that may hand the network over to another controller. See handover.blood.
     pub heir: Option<Heir> = .None
     /// Frames go only through sessions with a key of the second exchange. See exchange.blood.
@@ -399,6 +402,7 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     if c.dns is .Some(d) && !dns_ok(d) { fail .Value }
     if !groups_ok(c) { fail .Value }
     if c.heir is .Some(h) && h.number == 0 { fail .Value }
+    if c.limit > MAX_LIMIT { fail .Value }
     let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let eds: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
@@ -653,6 +657,10 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         push_field(mut out, CHARTER_RULES, rules)
     }
     if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }
+    if c.limit != 0 {
+        push_field_head(mut out, CHARTER_LIMIT, 4)
+        out.push_u32_be(c.limit)
+    }
 }
 
 /// The certificate of `m`, whose address is `a`, without its signature.
@@ -827,6 +835,11 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
             CHARTER_SEALED => {
                 if !v.is_empty() { return .None }
                 c.sealed = true
+            }
+            CHARTER_LIMIT => {
+                if v.len() != 4 { return .None }
+                c.limit = std.bytes.load_u32_be(v, 0)
+                if c.limit == 0 { return .None }
             }
             // One that we may skip.
             _ => {}
