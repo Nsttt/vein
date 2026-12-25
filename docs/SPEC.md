@@ -733,8 +733,8 @@ nothing is sent for this, whether they talk or not.
   The last 64 count, which is a bit more than five minutes of talk, and they start again when the pair moves to another path.
 - The quick PROBEs that follow a lost one do not count: they are only sent when something is wrong, so three bad seconds would look like
   a bad path.
-- **How good is it?** It is rough. One lost question of 64 is 1.6%. A path that loses 1 in 100 shows none at all half of the time. From 5% on it can
-  be trusted. It counts there and back together, so a path that loses 5% each way shows about 10%. The questions are small, so
+- **How good is it?** It is rough. One lost question of 64 is 1.6%. A path that loses 1 in 100 shows none at all half of the time. One that
+  loses 5 in 100 shows some 24 times out of 25, but anything from 1 to 6 of 64. It counts there and back together, so a path that loses 5% each way shows about 10%. The questions are small, so
   what only loses long packets, or only loses when the line is full, shows less than programs feel. `lost` says nothing about the time before those five minutes.
 - Through a heart, the round trip is that of the last handshake, which goes there about every two minutes. Only the side that opened the session
   knows it. Loss is not known there: too few questions go that way.
