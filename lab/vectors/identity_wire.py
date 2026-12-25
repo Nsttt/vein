@@ -71,6 +71,10 @@ def field(kind, value):
     return struct.pack(">HH", kind, len(value)) + value
 
 
+def known(*lists):
+    return b"".join(bytes([len(kinds)]) + b"".join(struct.pack(">H", k) for k in kinds) for kinds in lists)
+
+
 def endpoint(ip, port):
     return ip + struct.pack(">H", port)
 
@@ -203,7 +207,8 @@ def main():
         ("ENDPOINTS", message(0x08, b"\x02", v4, v6)),
         ("UNREACHABLE", message(0x09, peer.addr)),
         ("NET_HELLO", message(0x10, net, rev)),
-        ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"))),
+        ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"),
+                                   field(13, known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005], range(1, 8), [0, 1])))),
         ("NET_STATUS", message(0x11, net, b"\x01", bytes(44))),
         ("NET_HEAD", message(0x14, config[:162])),
         ("NET_FETCH", message(0x15, net, rev, txid, b"\x00\x02")),

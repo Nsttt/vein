@@ -54,6 +54,8 @@ priv struct ApplicantFile {
     claimed_name: str = ""
     claimed_system: str = ""
     claimed_version: str = ""
+    /// What it said it knows of a config, in hex.
+    known: str = ""
     stranger: bool = false
     /// On the clock of `awake` below.
     heard: u64 = 0
@@ -396,6 +398,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         // The endpoint of a TCP connection means nothing after a restart.
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
+        known: std.enc.hex_str(a.known),
         stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" },
     } for a in h.applicants]
     let expected = [ExpectedFile {
@@ -470,6 +473,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 authorized: a.authorized, asked_at: a.asked_at,
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
+                known: vein.read_known(std.enc.hex_decode_vec(a.known) ?? []),
                 stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin),
             })
         }

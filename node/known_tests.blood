@@ -1,0 +1,68 @@
+/// Changes that leave members behind, through the API.
+namespace veind
+
+/// A network with two members that joined, called old and new. The first says that it knows no rules and no bridges.
+priv fn with_an_old_one(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+    for k in 2..=3u8 {
+        let who = identity(k).public
+        let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
+        let _ = say(mut b, "POST /controller/network/$net/member/${who.addr()}", "{\"name\":\"${if k == 2 { "old" } else { "new" }}\"}")
+    }
+    b.n.hosted[0].applicants[0].known = vein.read_known([2, 0x80, 4, 0x80, 5, 3, 0x80, 2, 0x80, 3, 0x80, 4, 0, 0])
+    b.n.hosted[0].applicants[1].known = vein.own_known()
+    net
+}
+
+test "a change that some members are too old for is refused with their names, and made when somebody insists" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = with_an_old_one(mut b)?
+        let path = "/controller/network/$net"
+        let who = identity(2).public.addr()
+        let other = identity(3).public.addr()
+        let was = b.n.hosted[0].revision
+        assert status(mut b, "POST $path", "{\"name\":\"den\"}") == 200
+        let r = say(mut b, "POST $path", "{\"rules\":[\"drop tcp\"]}")
+        assert r.status == 409
+        assert r.body == "{\"error\":\"old is too old for rules and rules of this kind and would lose the network. Update Vein there first\",\"leftBehind\":[\"$who\"]}"
+        // Nothing of it was signed, saved or said.
+        let h = b.n.hosted[0].clone()
+        assert h.rules.is_empty() && h.revision == was + 1 && h.too_old().is_empty()
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert again.hosted[0].rules.is_empty() && again.hosted[0].applicants[0].known == h.applicants[0].known && again.hosted[0].applicants[1].known == vein.own_known()
+        // The same through a member: a bridge is out of reach for the old one, and nothing more.
+        let s = say(mut b, "POST $path/member/$other", "{\"activeBridge\":true}")
+        assert s.status == 409 && s.body.contains("old is too old for members that bridge and would not reach the members who have that.") && s.body.contains("\"leftBehind\":[\"$who\"]")
+        assert status(mut b, "POST $path/member/$other", "{\"activeBridge\":true,\"leaveBehind\":true}") == 200
+        let v = view<MemberView>(mut b, "GET $path/member/$who", "")?
+        assert v.too_old_for == ["members that bridge"] && !v.cut_off
+        assert status(mut b, "POST $path", "{\"rules\":[\"drop tcp\"],\"leaveBehind\":true}") == 200 && b.n.hosted[0].rules.len() == 1
+        let list = view<Vec<MemberView>>(mut b, "GET $path/member", "")?
+        assert list[0].cut_off && list[0].too_old_for == ["rules", "rules of this kind"] && !list[1].cut_off && list[1].too_old_for.is_empty()
+        assert members_text(list, 0).contains("yes, too old for rules and rules of this kind")
+        // It has lost the network, so nothing more can be taken from it, and putting it out takes no leave.
+        assert status(mut b, "POST $path", "{\"enableBroadcast\":false}") == 200 && status(mut b, "DELETE $path/member/$who", "") == 200
+    }
+}
+
+test "a refusal names a few members and counts the others" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        for k in 2..=9u8 {
+            let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall)
+            b.n.hosted[0].applicants[k.to_u64() - 2].known = [0, 0, 0, 0]
+            b.n.hosted[0].applicants[k.to_u64() - 2].name = "m$k"
+        }
+        // They lost it long ago, since they know nothing of what every network has.
+        assert status(mut b, "POST /controller/network/$net", "{\"rules\":[\"drop tcp\"]}") == 200
+        for k in 0..8u64 { b.n.hosted[0].applicants[k].known = vein.read_known([3, 0x80, 4, 0x80, 5, 0x80, 7, 3, 0x80, 2, 0x80, 3, 0x80, 4, 1, 0, 3, 1, 0, 0]) }
+        assert say(mut b, "POST /controller/network/$net", "{\"rules\":[\"accept tcp\"]}").body.contains("m2, m3, m4, m5, m6 and 3 more are too old for rules of this kind and would lose the network.")
+    }
+}

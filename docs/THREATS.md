@@ -18,6 +18,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Push the clients of a heart out of it, or keep others out of a network by asking first | `core/attack_tests.blood` |
 | Make a controller write to its disk without end by changing what they say about themselves, or fill its memory with it | `core/attack_tests.blood`: "a stranger that changes its name with each request causes no writes and gets no more room", `lab/cli.sh` |
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/reports_tests.blood` |
+| Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/known_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `tools/page_test.mjs` |
 | Use up a heart from one address, whatever the number of keys | `core/tolls_tests.blood`, `lab/tolls.sh` |
 | Go on once the owner of the heart has blocked their address | `core/blocked_tests.blood`, `lab/tolls.sh`, `lab/tcp.sh` |

@@ -1479,8 +1479,8 @@ mutant('CV03', 'netconf', 'take a member whose certificate has a field that must
        '            _ => if f.kind & MUST_KNOW != 0 { known = false }\n        }\n    }\n    if !known { c.barred',
        '            _ => {}\n        }\n    }\n    if !known { c.barred')
 mutant('CV04', 'netconf', 'ignore an unknown condition of a rule',
-       'list.any({ x => x.kind > RULE_DPORT }) { return true }',
-       'list.any({ x => x.kind > RULE_DPORT }) { return false }')
+       'list.any({ x => !has_kind(RULE_KINDS, x.kind) }) { return true }',
+       'list.any({ x => !has_kind(RULE_KINDS, x.kind) }) { return false }')
 mutant('CV05', 'netconf', 'take a certificate whose address is not that of its keys',
        '|| m.key.addr() != addr { return false }',
        '{ return false }')
@@ -1616,3 +1616,24 @@ mutant('CV48', 'engine', 'remember a controller that has put us out',
 mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has the config we can read',
        '    if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }\n',
        '')
+
+# ---- what members know ----
+
+mutant('GR01', 'known', 'take one that says nothing for one that knows all of today',
+       'if known.is_empty() { return knows(FIRST_KNOWN, k) }', 'if known.is_empty() { return true }')
+mutant('GR02', 'known', 'keep all that somebody says',
+       'if i < MAX_KNOWN { out.push_u16_be(kind) }', 'out.push_u16_be(kind)')
+mutant('GR03', 'known', 'leave out what a rule needs',
+       'for x in read_fields(b[at + 3..end])? { n.all.push(Kind { part: .Rule, number: x.kind }) }', '')
+mutant('GR04', 'known', 'say nothing of members that cannot be reached any more',
+       'if s.2 || s.1 != who { l.members.push(k) }', '')
+mutant('GR05', 'known', 'say again what a member has lost already',
+       '        if !had.network.is_empty() { continue }\n', '')
+mutant('GR06', 'controller', 'go on believing a machine that was put back to an older Vein',
+       'is .Some(v) { read_known(v) } else { [] }', 'is .Some(v) { read_known(v) } else { return news }')
+mutant('GR07', 'controller', 'forget what a machine knows with each new session',
+       '    if fields.is_empty() { return news }\n', '')
+mutant('GR08', 'node/api', 'sign what some members are too old for without a word',
+       '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
+mutant('GR09', 'node/state', 'forget over a restart what machines know',
+       'known: std.enc.hex_str(a.known),', 'known: "",')

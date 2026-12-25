@@ -522,7 +522,12 @@ async function reach(path, options) {
 const askConsole = async (method, path, body) => answerOf(await reach(path, { method, body: body === undefined ? undefined : JSON.stringify(body) }));
 
 /** Asks the node, through the console. */
-const ask = async (method, path, body) => askConsole(method, `../api${path}`, body);
+const ask = async (method, path, body) => {
+  const change = method === "POST" ? `${path} ${JSON.stringify(body)}` : "";
+  try { return await askConsole(method, `../api${path}`, change && change === agreed ? { ...body, leaveBehind: true } : body); } catch (e) { if (e.leftBehind) e.change = change; throw e; }
+};
+/** The one change that somebody wants although some members are too old for it, just as it was refused. */
+let agreed = "";
 
 async function answerOf(r) {
   if (r.status === 401) throw new Stranger();
@@ -532,7 +537,7 @@ async function answerOf(r) {
   if ([502, 503, 504].includes(r.status)) { lostSays = String(answer.error || ""); throw new Lost("node"); }
   // Somebody may have made a viewer of this user.
   if (r.status === 403) sessionAt = -Infinity;
-  if (!r.ok) throw Object.assign(new Error(answer.error || `The answer has the status ${r.status}.`), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(answer.error || `The answer has the status ${r.status}.`), { status: r.status, leftBehind: answer.leftBehind });
   return answer;
 }
 
@@ -652,8 +657,9 @@ async function run(form, work, done, fields = [], focus = "") {
     } else {
       const m = /^line (\d+): (.*)$/s.exec(e.message);
       const field = e.field || (fields.length === 1 ? fields[0] : "");
-      errors.set(form, { text: m ? m[2] : sentence(e.message), line: m ? Number(m[1]) : 0, field });
-      if (focus !== null && stayed()) focusNext = field;
+      const again = e.leftBehind && (() => { agreed = e.change; run(form, work, done, fields, focus).finally(() => { agreed = ""; }); });
+      errors.set(form, { text: m ? m[2] : again ? `${e.message}.` : sentence(e.message), line: m ? Number(m[1]) : 0, field: again ? "" : field, again });
+      if (focus !== null && stayed()) focusNext = again ? `${form}-behind-no` : field;
     }
   }
   busy.delete(form);
@@ -716,6 +722,9 @@ const learnMember = net => m => { const all = members.get(net); if (all) all.lis
 
 function errorLine(form) {
   const e = errors.get(form);
+  if (e?.again) return h("div", { key: `${form}-error`, class: "ask stack", id: `${form}-error`, role: "group", "aria-label": "Members that are too old" },
+    h("p", { role: "alert" }, clean(e.text)),
+    h("div", { class: "row" }, button("Leave them behind", e.again, { id: `${form}-behind`, class: "danger" }), button("Cancel", () => { errors.delete(form); draw(); }, { id: `${form}-behind-no` })));
   return e && h("p", { key: `${form}-error`, class: "error", id: `${form}-error`, role: "alert" }, e.line ? `Line ${e.line}: ` : "", clean(e.text));
 }
 
@@ -1019,12 +1028,15 @@ function says(m) {
   return ["Says it is ", named(name), runs && [" (", h("bdi", {}, runs), ")"]];
 }
 
+/** What the network uses that the Vein of a machine is too old for, or nothing. */
+const oldFor = m => m.tooOldFor?.length > 0 && `Its Vein is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off there until somebody updates it" : "It cannot reach the members who have that until somebody updates it"}.`;
+
 /** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another member
  * has that name. */
 async function letIn(path, m, more) {
   const claim = !seen(m.name) && seen(m.claimedName), free = claim && !seen((await ask("GET", path)).name), bare = { authorized: true, ...more };
   if (!free) return ask("POST", path, bare);
-  try { return await ask("POST", path, { ...bare, name: claim }); } catch (e) { if (e.status !== 409) throw e; return ask("POST", path, bare); }
+  try { return await ask("POST", path, { ...bare, name: claim }); } catch (e) { if (e.status !== 409 || e.leftBehind) throw e; return ask("POST", path, bare); }
 }
 
 /** How a member is doing: a word for it, where it is, and when it was last heard from. */
@@ -1033,6 +1045,7 @@ function howIs(m) {
   const at = (up && p.paths.length && p.paths[0].address) || m.physicalAddress || "";
   if (problem) return { kind: "off", word: m.expected ? "Not here yet" : "Not known now", more: "", at, rank: m.address === status.address ? 3e15 : up || m.online ? 2e15 : last };
   if (m.address === status.address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
+  if (m.authorized && m.cutOff) return { kind: "bad", word: "Its Vein is too old", more: "", at, rank: up || m.online ? 2e15 : last };
   if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
@@ -1096,7 +1109,7 @@ function waitingPart(n, list) {
   const row = m => {
     const id = `allow-${m.address}`, path = memberPath(n.id, m.address);
     return h("tr", { key: m.address, role: "row" },
-      cell("", h("span", { class: "stack" }, seen(m.name) && named(m.name), code(m.address), says(m) && h("span", { class: "soft" }, says(m)), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
+      cell("", h("span", { class: "stack" }, seen(m.name) && named(m.name), code(m.address), says(m) && h("span", { class: "soft" }, says(m)), oldFor(m) && h("span", {}, oldFor(m)), m.address === status.address && h("span", { class: "soft" }, HERE))), cell("Asked", when(m.creationTime)),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
         button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => letIn(path, m),
           x => `Let ${m.address} in as ${x.ipAssignments[0]}. ${seen(x.name) ? `It is called ${clean(x.name)} now. You can change that below.` : "You can name it below."}`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
@@ -1131,6 +1144,7 @@ function moreRow(n, m, how) {
       p && p.online && p.latency >= 0 && fact("Round trip", h("span", { class: "num" }, `${delay(p)} from the controller`)),
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       says(m) && fact("Itself", says(m)),
+      oldFor(m) && fact("Needs an update", oldFor(m)),
       m.stranger && fact("Let in by", "Nobody. The network was open when it came"),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),

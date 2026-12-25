@@ -1,0 +1,181 @@
+/// Which parts of a config a machine knows, and who would be left behind by one that it does not know.
+///
+/// Whoever does not know a field that has to be known turns the network off, or leaves one member alone. So a member says in NET_HELLO
+/// which of them it knows, and the controller can tell its operator before anything is signed. It is no secret and no proof: a member that
+/// says too much or too little harms itself only.
+///
+///     known = list of the charter | of a certificate | of a rule | of the actions of a rule
+///     list  = count u8 | kind u16be [count], rising
+namespace vein
+
+/// Where in a config a kind stands. They have numbers of their own in each.
+@derive(Copy, Eq, Ord, Show)
+pub enum Part { Charter, Certificate, Rule, Action }
+
+/// Something in a config that a member has to know.
+@derive(Copy, Eq, Ord, Show)
+pub struct Kind {
+    pub part: Part
+    pub number: u16
+}
+
+/// What this Vein knows, rising. A new kind that must be known goes in here, and [[needs_newer]] and NET_HELLO have it from here.
+priv const CHARTER_KINDS: [u16; 4] = [CHARTER_MTU, CHARTER_SUBNET, CHARTER_NO_BROADCAST, CHARTER_RULES]
+priv const CERTIFICATE_KINDS: [u16; 4] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE]
+priv const RULE_KINDS: [u16; 7] = [RULE_SYN, RULE_ETHERTYPE, RULE_PROTO, RULE_FROM, RULE_TO, RULE_SPORT, RULE_DPORT]
+priv const RULE_ACTIONS: [u16; 2] = [0, 1]
+
+/// What a machine knows that does not say so: all that there was before KNOWS. Nothing is ever added to this.
+priv const FIRST_KNOWN: [u8; 38] = b"\x04\x80\x04\x80\x05\x80\x06\x80\x07\x04\x80\x02\x80\x03\x80\x04\x80\x05\x07\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x02\x00\x00\x00\x01"
+
+/// Most kinds that are kept of each list. The lowest stay, and a controller that has no more itself asks for no others.
+pub const MAX_KNOWN: u64 = 32
+priv const LISTS: u64 = 4
+
+priv fn has_kind(list: [u16], kind: u16) -> bool { std.slice.any(list, { k => k == kind }) }
+
+/// What this Vein says in NET_HELLO.
+pub fn own_known() -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(64)
+    push_known(mut out, CHARTER_KINDS)
+    push_known(mut out, CERTIFICATE_KINDS)
+    push_known(mut out, RULE_KINDS)
+    push_known(mut out, RULE_ACTIONS)
+    out.into_vec()
+}
+
+priv fn push_known(mut out: std.bytes.Bytes, kinds: [u16]) {
+    let count = std.num.min(kinds.len(), MAX_KNOWN)
+    out.push_byte((count & 255).to_u8())
+    for i in 0..count { out.push_u16_be(kinds[i]) }
+}
+
+/// What to keep of what a machine said: at most [[MAX_KNOWN]] kinds of each list, and nothing if it cannot be read. After the lists that we
+/// know there may be more, which are skipped.
+pub fn read_known(value: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let r = std.bytes.Reader.new(value)
+    for _ in 0..LISTS {
+        let .Some(count) = r.u8() else { return [] }
+        out.push_byte(std.num.min(count.to_u64(), MAX_KNOWN).to_u8())
+        let last: Option<u16> = .None
+        for i in 0..count.to_u64() {
+            let .Some(kind) = r.u16_be() else { return [] }
+            if last is .Some(l) && kind <= l { return [] }
+            last = .Some(kind)
+            if i < MAX_KNOWN { out.push_u16_be(kind) }
+        }
+    }
+    out.into_vec()
+}
+
+/// Whether somebody who said `known` knows `k`. `known` comes from [[read_known]], and is empty for whoever has said nothing.
+pub fn knows(known: [u8], k: Kind) -> bool {
+    if known.is_empty() { return knows(FIRST_KNOWN, k) }
+    let r = std.bytes.Reader.new(known)
+    let wanted: u64 = match k.part { .Charter => 0, .Certificate => 1, .Rule => 2, .Action => 3 }
+    for list in 0..LISTS {
+        let .Some(count) = r.u8() else { return false }
+        for _ in 0..count.to_u64() {
+            let .Some(kind) = r.u16_be() else { return false }
+            if list == wanted && kind == k.number { return true }
+        }
+    }
+    false
+}
+
+/// What the members of a signed config have to know.
+priv struct Needs {
+    /// In the charter and its rules. Whoever does not know one of these turns the network off.
+    all: Vec<Kind>
+    /// In the certificate of each member, by address. The same for that member, and all others leave it alone.
+    each: Vec<(Addr, u16)>
+    /// The kinds in `each`, with one member that has it, and whether others do too.
+    some: Vec<(u16, Addr, bool)>
+}
+
+/// `.None` for a config that is not of this version, or none at all.
+priv fn needs_of(signed: [u8]) -> Option<Needs> {
+    if signed.len() <= HEAD_LEN || signed[0] != CONFIG_VERSION { return .None }
+    let held = signed[HEAD_LEN..]
+    let p = read_pieces(held)?
+    let n = Needs { all: [], each: [], some: [] }
+    let c = held[p.charter.from..p.charter.to]
+    if c.len() < CHARTER_FIELDS + SIGNATURE_LEN { return .None }
+    let b = c[CHARTER_FIELDS..c.len() - SIGNATURE_LEN]
+    for f in read_fields(b)? {
+        if f.kind & MUST_KNOW != 0 { n.all.push(Kind { part: .Charter, number: f.kind }) }
+        if f.kind != CHARTER_RULES { continue }
+        let at = f.from
+        while at + 2 < f.to {
+            let end = at + 2 + std.bytes.load_u16_be(b, at).to_u64()
+            if end > f.to || end == at + 2 { return .None }
+            n.all.push(Kind { part: .Action, number: b[at + 2].to_u16() })
+            for x in read_fields(b[at + 3..end])? { n.all.push(Kind { part: .Rule, number: x.kind }) }
+            at = end
+        }
+    }
+    n.all.sort()
+    n.all.dedup()
+    for e in p.entries {
+        if e.gone { continue }
+        for f in read_fields(held[e.from + CERTIFICATE_FIELDS..e.to - SIGNATURE_LEN])? {
+            if f.kind & MUST_KNOW == 0 { continue }
+            n.each.push((e.addr, f.kind))
+            let at = n.some.find_index({ s => s.0 == f.kind })
+            if at is .Some(i) { n.some[i].2 = true } else { n.some.push((f.kind, e.addr, false)) }
+        }
+    }
+    .Some(n)
+}
+
+/// What a member does not know of a config.
+@derive(Eq)
+pub struct Lacks {
+    pub who: Addr
+    /// This turns the network off for it.
+    pub network: Vec<Kind>
+    /// This is about other members, which it then has nothing to do with.
+    pub members: Vec<Kind>
+}
+
+priv fn lacks(n: Needs, who: Addr, known: [u8]) -> Lacks {
+    let l = Lacks { who, network: [], members: [] }
+    for k in n.all { if !knows(known, k) { l.network.push(k) } }
+    for s in n.some {
+        let k = Kind { part: .Certificate, number: s.0 }
+        if knows(known, k) { continue }
+        if n.each.any({ e => e.0 == who && e.1 == s.0 }) { l.network.push(k) }
+        if s.2 || s.1 != who { l.members.push(k) }
+    }
+    l
+}
+
+/// What the machines on the list of `h`, members or not, do not know of the network as it is. Only those who lack something.
+pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks> {
+    let list: Vec<Lacks> = []
+    let .Some(n) = needs_of(h.signed) else { return [] }
+    for a in h.applicants {
+        let l = lacks(n, a.addr, a.known)
+        if !l.network.is_empty() || !l.members.is_empty() { list.push(move l) }
+    }
+    list
+}
+
+/// Who is on the network in the signed config `before`, and loses it or some of its members with the one that `h` has now, because of
+/// something new there. It leaves out what was so already.
+pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks> {
+    let list: Vec<Lacks> = []
+    let .Some(old) = needs_of(before) else { return [] }
+    let .Some(new) = needs_of(h.signed) else { return [] }
+    for a in h.applicants {
+        if !a.authorized || !old.each.any({ e => e.0 == a.addr }) { continue }
+        let had = lacks(old, a.addr, a.known)
+        // Nobody loses a network that is off for them.
+        if !had.network.is_empty() { continue }
+        let l = lacks(new, a.addr, a.known)
+        l.members.retain({ k => !had.members.contains(k) })
+        if !l.network.is_empty() || !l.members.is_empty() { list.push(move l) }
+    }
+    list
+}

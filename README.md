@@ -182,7 +182,7 @@ machine that shares a router with its heart, because the heart cannot tell anyon
 ```
 
 **What your machine says about itself.** With a request to join, whoever runs the network gets the first part of its host name, its
-system and its version of Vein. Hearts and other members do not. `"machineName"` in `vein.conf` puts another name in its place, and an
+system and its version of Vein, and which newer settings of a network it can read. Hearts and other members do not. `"machineName"` in `vein.conf` puts another name in its place, and an
 empty one sends none of the three:
 
 ```json

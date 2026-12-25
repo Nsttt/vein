@@ -59,10 +59,13 @@ What is waiting for a field, and what it should be:
 | certificate | end date | yes | #13 |
 | rule | the group of who sends, and of who receives | all fields of a rule are | #10 |
 
-**The first of these with the bit has one more thing to do.** Before the operator turns it on, the page has to say who would be left behind. So a
-member says which must-know kinds it knows, in a field of NET_HELLO: those of the charter, of a certificate and of a rule, and the actions of
-a rule. Whoever says nothing knows what SPEC.md had before that field. Then the page can say: "nas is too old for rules with groups and would
-lose the network."
+**Who would be left behind** is said before the operator turns such a thing on. A member names the must-know kinds that it knows, in the field
+KNOWS of NET_HELLO, and whoever says nothing knows what there was before that field. The controller compares what it is about to sign with
+that, and refuses it with a sentence such as "nas is too old for rules with groups and would lose the network", until the operator insists. So a new kind with the bit
+goes into two more places: the lists in `core/known.blood`, and its word for people in `node/known.blood`. [SPEC.md](SPEC.md#what-a-member-knows) has the rest.
+
+Why the member lists every kind, and not only a number for its version: a feature can be taken back or come to one branch first, and then a number
+says something wrong. The list has 38 bytes today.
 
 An end date needs some patience for wrong clocks. Proposal: a member still counts for an hour after it, and the controller puts it out on
 time.

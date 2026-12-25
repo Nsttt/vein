@@ -20,6 +20,8 @@ const NAMES = ["nas", "laptop of Ada", "print server", "camera hall", "camera ya
 /** What a request that failed says. */
 class Refusal extends Error { constructor(status, message, headers = {}) { super(message); this.status = status; this.headers = headers; } }
 const refuse = (status, message, headers) => { throw new Refusal(status, message, headers); };
+/** The same for a change that some members are too old for. */
+const refuseBehind = (message, leftBehind) => { throw Object.assign(new Refusal(409, message), { leftBehind }); };
 
 // ---- Made-up data ----
 
@@ -105,12 +107,14 @@ function memberView(state, n, m) {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, dnsName: "", dnsNameShared: false,
+    // One with `old` knows no rules.
+    tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
   if (n.dns.servers.includes(OWN_DNS) && m.authorized && dnsLabel(m.name)) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
   return v;
 }
 
@@ -157,7 +161,7 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
@@ -190,6 +194,8 @@ function changeNetwork(state, n, body, made) {
     for (const s of b.dns.servers) if (ipNumber(s) < 0 && !s.includes(":")) refuse(400, `"${s}" is not an IP address`);
     next.dns = { domain: b.dns.domain, servers: b.dns.domain && !b.dns.servers.length ? [OWN_DNS] : b.dns.servers };
   }
+  const behind = n.members.filter(m => m.old && m.authorized && next.rules.length && !n.rules.length);
+  if (behind.length && !b.leaveBehind) refuseBehind(`${behind.map(m => m.name || m.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for rules and would lose the network. Update Vein there first`, behind.map(m => m.address));
   Object.assign(n, next); n.revision++;
 }
 
@@ -420,7 +426,7 @@ export async function startMock({ port = 0, ui = "", quick = false, ...how } = {
   const server = createServer((q, r) => serve(state, { ui, quick }, q, r).catch(e => {
     if (!(e instanceof Refusal)) console.error(e);
     r.writeHead(e.status || 500, { "Content-Type": "application/json", ...e.headers });
-    r.end(JSON.stringify({ error: e.message }));
+    r.end(JSON.stringify({ error: e.message, leftBehind: e.leftBehind }));
   }));
   await new Promise((yes, no) => { server.once("error", no); server.listen(port, "127.0.0.1", yes); });
   return { state, url: `http://127.0.0.1:${server.address().port}`, addNetwork: (...a) => addNetwork(state, ...a), addMember: (...a) => addMember(state, ...a), close: () => { server.closeAllConnections(); return new Promise(r => server.close(r)); } };

@@ -701,11 +701,11 @@ priv fn needs_newer(b: [u8], fields: Vec<Field>) -> bool {
             while at + 2 < f.to {
                 let end = at + 2 + std.bytes.load_u16_be(b, at).to_u64()
                 if end > f.to || end == at + 2 { break }
-                if b[at + 2] > 1 { return true }
-                if read_fields(b[at + 3..end]) is .Some(list) && list.any({ x => x.kind > RULE_DPORT }) { return true }
+                if !has_kind(RULE_ACTIONS, b[at + 2].to_u16()) { return true }
+                if read_fields(b[at + 3..end]) is .Some(list) && list.any({ x => !has_kind(RULE_KINDS, x.kind) }) { return true }
                 at = end
             }
-        } else if f.kind & MUST_KNOW != 0 && f.kind != CHARTER_MTU && f.kind != CHARTER_SUBNET && f.kind != CHARTER_NO_BROADCAST { return true }
+        } else if f.kind & MUST_KNOW != 0 && !has_kind(CHARTER_KINDS, f.kind) { return true }
     }
     false
 }

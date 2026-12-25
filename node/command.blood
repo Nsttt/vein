@@ -228,7 +228,7 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     table(["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
-        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else { yes(m.authorized) },
+        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { yes(m.authorized) } else { "${yes(m.authorized)}, too old for ${listed(m.too_old_for)}" },
             yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ])
 }
@@ -277,6 +277,7 @@ priv fn fetch(dir: str, method: str, path: str, body: str) -> str needs { Native
     let (status, text) = ask(dir, method, path, body) catch { e => fail CommandError { message: e.message } }
     if status == 200 { return text }
     let said = try std.json.decode<ErrorView>(text)
+    if said is .Ok(e) && e.left_behind is .Some(_) { fail CommandError { message: "${shown_line(e.error)}, or add --leave-behind to do it all the same" } }
     fail CommandError { message: if said is .Ok(e) { shown_line(e.error) } else { "the node answered with status $status" } }
 }
 
@@ -294,8 +295,9 @@ priv fn read_view<T: std.Json>(text: str) -> T fails { CommandError } {
 }
 
 /// Runs a command that the running node or the service manager carries out, and answers what to print. `words` leaves
-/// out the program name and the options, and [[check_words]] has passed them.
-pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
+/// out the program name and the options, and [[check_words]] has passed them. With `leaves` a change is made also if some members are too
+/// old for it.
+pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) -> str needs { Native } fails { CommandError } {
     try {
         match name_of(words) {
             "status" => { let t = fetch(dir, "GET", "/status", "")?; if json { "$t\n" } else { status_text(read_view<StatusView>(t)?) } }
@@ -331,7 +333,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
             "app allow" | "app forbid" | "app list" => run_app(dir, words)?
             "take-back" => take_back(dir)?
             "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
-            _ => run_net(dir, words, json)?
+            _ => run_net(dir, words, json, leaves)?
         }
     } catch {
         CommandError { message } => fail CommandError { message }
@@ -412,8 +414,8 @@ priv fn hosted_id(dir: str, text: str) -> str needs { Native } fails { CommandEr
     found[0].clone()
 }
 
-priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
-    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None }
+priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str needs { Native } fails { CommandError, BadText } {
+    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None, leave_behind: if leaves { .Some(true) } else { .None } }
     if words[1] == "list" {
         let t = fetch(dir, "GET", "/controller/network", "")?
         return if json { "$t\n" } else { hosted_text(read_view<Vec<HostedView>>(t)?) }
@@ -487,7 +489,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         }
         _ => {
             let who = parse_address(words[3])?
-            let b = MemberBody { name: .None, authorized: .None, active_bridge: .None, ip_assignments: .None }
+            let b = MemberBody { name: .None, authorized: .None, active_bridge: .None, ip_assignments: .None, leave_behind: empty.leave_behind }
             match words[1] {
                 "allow" => {
                     // Without this, a mistyped address would be let in for ever and nobody would notice.

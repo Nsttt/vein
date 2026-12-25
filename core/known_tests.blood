@@ -1,0 +1,147 @@
+/// What members know, and who would be left behind.
+namespace vein
+
+priv fn says_known(charter: [u16], certificate: [u16], rule: [u16], actions: [u16]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    push_known(mut out, charter)
+    push_known(mut out, certificate)
+    push_known(mut out, rule)
+    push_known(mut out, actions)
+    out.into_vec()
+}
+
+test "a machine that says nothing knows what there was before it could say so, and that never changes" {
+    for part in [Part.Charter, .Certificate, .Rule, .Action] {
+        for number in 0..=0xffffu64 {
+            let first = match part {
+                .Charter => number >= 0x8004 && number <= 0x8007
+                .Certificate => number >= 0x8002 && number <= 0x8005
+                .Rule => number >= 1 && number <= 7
+                .Action => number <= 1
+            }
+            // All of them for the kinds that there are, and a few of the others.
+            if !first && number % 97 != 0 { continue }
+            assert knows([], Kind { part, number: number.to_u16() }) == first
+        }
+    }
+}
+
+test "what this Vein says is what it reads" {
+    let mine = own_known()
+    assert read_known(mine) == mine
+    for list in [CHARTER_KINDS.len, CERTIFICATE_KINDS.len, RULE_KINDS.len, RULE_ACTIONS.len] { assert list <= MAX_KNOWN }
+    // The reader of a certificate has a list of its own.
+    for k in CERTIFICATE_KINDS { assert knows(mine, Kind { part: .Certificate, number: k }) }
+    for k in CHARTER_KINDS {
+        let b = std.bytes.Bytes.new()
+        push_field_head(mut b, k, 0)
+        assert !needs_newer(b, read_fields(b) ?? [])
+    }
+}
+
+test "what a machine says it knows has a limit, and rubbish says nothing" {
+    let many: Vec<u16> = [(0x8000 + i).to_u16() for i in 0..255u64]
+    let b = std.bytes.Bytes.new()
+    for _ in 0..4u64 {
+        b.push_byte(255)
+        for k in many { b.push_u16_be(k) }
+    }
+    let kept = read_known(b)
+    assert kept.len() == 4 * (1 + 2 * MAX_KNOWN)
+    // The lowest stay.
+    assert knows(kept, Kind { part: .Rule, number: 0x801f }) && !knows(kept, Kind { part: .Rule, number: 0x8020 })
+    // More lists than we know of are skipped, and fewer say nothing.
+    let more = own_known()
+    more.push(9)
+    assert read_known(more) == own_known()
+    for cut in 0..own_known().len() { assert read_known(own_known()[..cut]).is_empty() }
+    // Not rising.
+    assert read_known(says_known([2, 1], [], [], [])).is_empty() && read_known(says_known([1, 1], [], [], [])).is_empty()
+    assert read_known([0, 0, 0, 0]) == [0u8, 0, 0, 0]
+}
+
+test "no bytes make the reader of what somebody knows trap" {
+    verify.property(seed: 91, trials: 3000) { mut t =>
+        // Small counts too, or almost everything would end in the first list.
+        let most = if t.pick(2) == 0 { 4 } else { 256 }
+        let b: Vec<u8> = []
+        for _ in 0..t.pick(80) { b.push(t.pick(most).to_u8()) }
+        let kept = read_known(b)
+        let _ = knows(kept, Kind { part: .Certificate, number: 0x8002 })
+        kept.len() <= 4 * (1 + 2 * MAX_KNOWN) && read_known(kept) == kept
+    }
+}
+
+/// The applicants of `h` who are left behind after `before`: who, whether they lose the network, and how many kinds they lack.
+priv fn behind(h: Hosted, before: [u8]) -> Vec<(Addr, bool, u64)> { [(l.who, !l.network.is_empty(), l.network.len() + l.members.len()) for l in h.left_behind(before)] }
+
+test "a change says who would lose the network, and who only some members" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    for n in 1..=4u64 { assert h.admit(applicant(n), by, n * SECOND) is .Ok }
+    // The first knows everything, the second no rules, and the third no bridges.
+    h.applicants[0].known = own_known()
+    h.applicants[1].known = says_known([0x8004, 0x8005, 0x8006], [0x8002, 0x8003, 0x8004, 0x8005], [], [])
+    h.applicants[2].known = says_known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004], [1, 2, 3, 4, 5, 6, 7], [0])
+    assert h.too_old().is_empty()
+    let before = h.signed.clone()
+    h.set_name("other", by, 10 * SECOND)?
+    assert h.left_behind(before).is_empty()
+    // One rule: its field, its action and the rules in the charter.
+    h.set_rules(vein.l2.parse_rules("drop tcp")?, by, 11 * SECOND)?
+    assert behind(h, before) == [(applicant(2).addr(), true, 3)]
+    assert [l.who for l in h.too_old()] == [applicant(2).addr()]
+    // Another action. The second has lost the network already, and nobody loses it twice.
+    let dropping = h.signed.clone()
+    h.set_rules(vein.l2.parse_rules("accept tcp")?, by, 12 * SECOND)?
+    assert behind(h, dropping) == [(applicant(3).addr(), true, 1)] && h.left_behind(dropping)[0].network == [Kind { part: .Action, number: 1 }]
+    h.set_rules([], by, 13 * SECOND)?
+    // A bridge is off limits for who does not know bridges. If that is the member itself, its network is off.
+    let plain = h.signed.clone()
+    h.set_member(applicant(1).addr(), true, "", by, 14 * SECOND)?
+    assert behind(h, plain) == [(applicant(3).addr(), false, 1)]
+    h.set_member(applicant(1).addr(), false, "", by, 15 * SECOND)?
+    let again = h.signed.clone()
+    h.set_member(applicant(3).addr(), true, "", by, 16 * SECOND)?
+    assert behind(h, again) == [(applicant(3).addr(), true, 1)]
+    // With a second bridge the first one cannot be reached either, and that is no news for a member whose network is off.
+    let one = h.signed.clone()
+    h.set_member(applicant(1).addr(), true, "", by, 17 * SECOND)?
+    assert h.left_behind(one).is_empty() && h.too_old().len() == 1 && h.too_old()[0].members.len() == 1
+}
+
+test "only members lose something: not who waits, was put out or comes with the change" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    for n in 1..=3u64 { assert h.admit(applicant(n), by, n * SECOND) is .Pending; h.applicants[n - 1].known = [0, 0, 0, 0] }
+    h.set_rules([], by, 4 * SECOND)?
+    let before = h.signed.clone()
+    h.authorize(applicant(1).addr(), 0, by, 5 * SECOND)?
+    assert h.left_behind(before).is_empty()
+    // But it shows that they are too old, also before they are let in.
+    assert h.too_old().len() == 3
+    // Without a config to compare there is nothing to say.
+    assert h.left_behind([]).is_empty() && h.left_behind([1, 2, 3]).is_empty()
+}
+
+test "a member says what it knows, and one that was put back to an older Vein takes it back" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    let _ = r.nodes[2].join(net)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    let known = r.nodes[1].hosted[0].applicants[0].known.clone()
+    assert known == own_known() && !known.is_empty()
+    let i = peer_no(r, 1, 2)
+    let out = Outbox.new()
+    // The first request of a session has no fields, and says nothing about it.
+    on_net_hello(mut r.nodes[1], i, Route.Direct(rig_endpoint(2)), net, 0, [], r.now, mut out)
+    assert r.nodes[1].hosted[0].applicants[0].known == known
+    // One of an older Vein has fields, and not this one.
+    let old = std.bytes.Bytes.new()
+    push_field(mut old, FIELD_VEIN, b"0.0.9")
+    let changes = r.nodes[1].hosted[0].changes
+    on_net_hello(mut r.nodes[1], i, Route.Direct(rig_endpoint(2)), net, 0, old, r.now, mut out)
+    assert r.nodes[1].hosted[0].applicants[0].known.is_empty() && r.nodes[1].hosted[0].changes > changes
+    // It is no revision, and nothing to save.
+    assert out.events.is_empty()
+}

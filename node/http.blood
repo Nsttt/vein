@@ -35,6 +35,8 @@ pub struct RequestHead {
 pub struct Refusal {
     pub status: u16
     pub message: str
+    /// The members that would be left behind, if that is why. See known.blood.
+    pub left_behind: Vec<str> = []
 }
 
 priv fn refusal(status: u16, message: str) -> Refusal { Refusal { status, message: message.clone() } }

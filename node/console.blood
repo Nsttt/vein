@@ -575,7 +575,7 @@ priv fn read_guest_head(mut f: Front, mut g: Guest, now: u64) -> bool needs { st
     let end = head_end(g.inbox, g.searched)
     if (end ?? g.inbox.len()) > HEAD_MAX { fail sorry(431, "the head of the request is too long") }
     let .Some(e) = end else { g.searched = g.inbox.len().saturating_sub(3); return false }
-    let h = read_head(g.inbox.view_range(0, e)) catch { Refusal { status, message } => fail sorry(status, if status == 505 { "use HTTP/1.1. For nginx that is: proxy_http_version 1.1" } else { message }) }
+    let h = read_head(g.inbox.view_range(0, e)) catch { Refusal { status, message, .. } => fail sorry(status, if status == 505 { "use HTTP/1.1. For nginx that is: proxy_http_version 1.1" } else { message }) }
     if f.greet(h, now) is .Some(r) { fail r }
     g.from = asker_of(h, f.conf.https, g.from)
     g.trusted = f.is_known(h, now)
