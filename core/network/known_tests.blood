@@ -166,3 +166,32 @@ test "the controller knows what a new member knows by the time that one has the 
         assert left.is_empty()
     }
 }
+
+test "a member that comes back with a newer Vein says so before it has what has changed meanwhile" {
+    // Between nodes without the second key exchange the first question leaves before the HELLO of the controller is there. With it, it waits for that.
+    for k in 0..16u64 {
+        let (seed, exchanges) = (k / 2, k % 2 == 0)
+        let l = vein.sim.lab(711 + seed, [vein.sim.Nat.Open])
+        let m = l.members[0].to_u64()
+        if !exchanges { for h in 0..l.w.hosts.len() { play_older(mut l.w.hosts[h].node) } }
+        l.w.run(5 * SECOND)
+        let had = l.w.hosts[m].node.networks[0].revision
+        assert had != 0
+        l.w.hosts[m].online = false
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+            // As an older Vein would have left it.
+            n.hosted[0].applicants[0].known = [0, 0, 0, 0]
+            let _ = try n.hosted[0].set_name("office", n.identity, now.wall)
+            n.announce(0, now, mut out)
+        }
+        // Each comes back at another moment between two ticks.
+        l.w.run(2 * SECOND + seed * 13 * MILLI)
+        l.w.reboot(l.members[0])
+        if !exchanges { play_older(mut l.w.hosts[m].node) }
+        l.w.hosts[m].online = true
+        let steps: u64 = 0
+        while l.w.hosts[m].node.networks[0].revision == had && steps < 20_000 { l.w.run(MILLI); steps += 1 }
+        assert l.w.hosts[m].node.networks[0].revision > had
+        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants[0].known == own_known()
+    }
+}
