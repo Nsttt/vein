@@ -261,7 +261,7 @@ no permission: a private network still has to let the machine in. Take it as it 
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (longer than the MTU), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 [PARITY.md](PARITY.md) has these in detail.

@@ -100,6 +100,9 @@ priv struct Row {
     member: u32
 }
 
+/// In a row: the address belongs to a member that we have nothing to do with. See [[vein.Barred]].
+priv const BARRED: u32 = 0xffff_ffff
+
 /// The first row at or after `(hi, lo)`. If two members ever collide, the one listed first wins.
 priv fn find(rows: Vec<Row>, hi: u64, lo: u64) -> Option<u32> {
     let from: u64 = 0
@@ -183,7 +186,7 @@ pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64) {
         let hi = std.bytes.load_u64_be(v6, 0)
         let lo = std.bytes.load_u64_be(v6, 8)
         let storm = Bucket { credit: BURST, at: now }
-        if find(old_v6s, hi, lo) is .Some(old) {
+        if find(old_v6s, hi, lo) is .Some(old) && old != BARRED {
             moved[old.to_u64()] = .Some(member)
             storm = old_peers[old.to_u64()].storm
         }
@@ -196,6 +199,12 @@ pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64) {
         } else if c.members[i].bridge {
             s.bridges += 1
         }
+    }
+    for b in c.barred {
+        let v6 = s.id.v6(b.addr)
+        s.macs.push(Row { hi: 0, lo: mac_bits(s.id.mac(b.addr).b, 0), member: BARRED })
+        s.v6s.push(Row { hi: std.bytes.load_u64_be(v6, 0), lo: std.bytes.load_u64_be(v6, 8), member: BARRED })
+        if b.v4 != 0 { s.v4s.push(Row { hi: 0, lo: b.v4.to_u64(), member: BARRED }) }
     }
     s.macs.sort()
     s.v4s.sort()
@@ -238,7 +247,7 @@ pub fn Switch.outbound(
     if !allowed(c.rules, frame) { return .Drop(.Rule) }
     if unwanted_broadcast(c, to, frame) { return .Drop(.Broadcast) }
     if is_group(to) { return if take(mut s.tap, now) { .Flood } else { .Drop(.Storm) } }
-    if find(s.macs, 0, to) is .Some(member) { return if member == me { .Drop(.NoRoute) } else { .Unicast(member) } }
+    if find(s.macs, 0, to) is .Some(member) { return if member == me || member == BARRED { .Drop(.NoRoute) } else { .Unicast(member) } }
     let i = station_at(s.stations, to)
     if i < s.stations.len() && s.stations[i].mac == to && since(now, s.stations[i].seen) < MAX_AGE {
         return .Unicast(s.stations[i].member)
@@ -413,7 +422,7 @@ priv fn answer(s: Switch, me: u32, frame: [u8], mut reply: std.bytes.Bytes) -> b
 /// The MAC to answer with: the owner's, unless that is us or the question went to someone else.
 priv fn answer_mac(s: Switch, me: u32, owner: Option<u32>, frame: [u8]) -> Option<u64> {
     let .Some(member) = owner else { return .None }
-    if member == me { return .None }
+    if member == me || member == BARRED { return .None }
     let mac = s.peers[member.to_u64()].mac
     let to = mac_bits(frame, 0)
     if is_group(to) || to == mac { .Some(mac) } else { .None }

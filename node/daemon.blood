@@ -447,6 +447,7 @@ priv fn act(
                 // A network we left has no file any more. One that dropped us keeps an empty one.
                 store_joined(d, n, id)
             }
+            .TwoHeads(id) => log("network $id: its controller has signed two different configurations as one. This machine keeps the first. Two controllers may be running with one key")
             .HostedChanged(_) => {}
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .VesselChanged(kind, id) => {

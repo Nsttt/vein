@@ -11,7 +11,7 @@ pub const MESSAGE_HEADER: u64 = 4
 pub const MAX_ENDPOINTS: u64 = 16
 /// Bytes of an endpoint on the wire.
 pub const ENDPOINT_LEN: u64 = 18
-/// Bytes of a signed config in every NET_CHUNK but the last.
+/// Bytes of the pieces of a config in every NET_PART but the last.
 pub const CHUNK_LEN: u64 = 1024
 /// Most vessels one VESSELS message may list.
 pub const MAX_VESSELS: u64 = 16
@@ -47,13 +47,17 @@ priv const MSG_VESSEL: u8 = 0x0b
 priv const MSG_OUTSIDE: u8 = 0x0c
 priv const MSG_NET_HELLO: u8 = 0x10
 priv const MSG_NET_STATUS: u8 = 0x11
-priv const MSG_NET_GET: u8 = 0x12
-priv const MSG_NET_CHUNK: u8 = 0x13
+// 0x12 and 0x13 were for config version 2.
+priv const MSG_NET_HEAD: u8 = 0x14
+priv const MSG_NET_FETCH: u8 = 0x15
+priv const MSG_NET_PART: u8 = 0x16
 priv const MSG_FRAME: u8 = 0x20
 /// The flag of HELLO that says its sender is a heart.
 priv const HELLO_HEART: u8 = 1
 /// Bytes of a field before its value: what it is and how long, both u16be.
 priv const FIELD_HEAD: u64 = 4
+/// Zeros at the end of a NET_STATUS.
+priv const STATUS_PADDING: u64 = 44
 
 /// What a controller says about the asking node's place in a network.
 @derive(Copy, Eq, Show)
@@ -62,6 +66,8 @@ pub enum NetState {
     Pending
     Denied
     Unknown
+    /// Not from a controller: our own word for a config with something that this Vein is too old for.
+    Outdated
 }
 
 /// A vessel by name, and the version of it a node has. Timestamp 0: it has none and wants one.
@@ -114,9 +120,14 @@ pub enum Message {
     /// How others see the sender. See [[outside_of]].
     Outside { code: u8 }
     NetHello { net: NetId, have: u64, fields: [u8] }
-    NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] }
-    NetGet { net: NetId, revision: u64, chunk: u16 }
-    NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] }
+    /// To somebody who is not a member. A controller of config version 2 said `.Ok` this way, and we have nothing to do with that.
+    NetStatus { net: NetId, status: NetState }
+    /// The signed head of a config. See [[open_head]].
+    NetHead { signed: [u8] }
+    /// Asks for what is new in revision `to` for somebody who has `from`, or for everything if that is 0.
+    NetFetch { net: NetId, from: u64, to: u64, chunk: u16 }
+    /// `size` is how long all the chunks are together.
+    NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] }
     Frame { tag: u32, frame: [u8] }
 }
 
@@ -166,21 +177,27 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         }
         MSG_OUTSIDE => .Outside { code: r.u8()? }
         MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()?, fields: take_fields(mut r, body)? }
-        MSG_NET_STATUS => .NetStatus {
-            net: take_net_id(mut r)?
-            status: net_state(r.u8()?)?
-            revision: r.u64_be()?
-            size: r.u32_be()?
-            hash: take_32(mut r)?
-        }
-        MSG_NET_GET => .NetGet { net: take_net_id(mut r)?, revision: r.u64_be()?, chunk: r.u16_be()? }
-        MSG_NET_CHUNK => {
+        MSG_NET_STATUS => {
             let net = take_net_id(mut r)?
-            let revision = r.u64_be()?
+            let status = net_state(r.u8()?)?
+            // Version 2 had the revision, size and hash of the config here.
+            for b in r.take(STATUS_PADDING)? { if b != 0 && !(status is .Ok) { return .None } }
+            .NetStatus { net, status }
+        }
+        MSG_NET_HEAD => {
+            if r.remaining() != HEAD_LEN { return .None }
+            .NetHead { signed: take_rest(mut r, body) }
+        }
+        MSG_NET_FETCH => .NetFetch { net: take_net_id(mut r)?, from: r.u64_be()?, to: r.u64_be()?, chunk: r.u16_be()? }
+        MSG_NET_PART => {
+            let net = take_net_id(mut r)?
+            let from = r.u64_be()?
+            let to = r.u64_be()?
+            let size = r.u32_be()?
             let chunk = r.u16_be()?
-            // No config has an empty chunk, so an empty one is never an answer.
+            // There is no empty chunk, so an empty one is never an answer.
             if r.remaining() == 0 || r.remaining() > CHUNK_LEN { return .None }
-            .NetChunk { net, revision, chunk, bytes: take_rest(mut r, body) }
+            .NetPart { net, from, to, size, chunk, bytes: take_rest(mut r, body) }
         }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         _ => return .None
@@ -338,37 +355,44 @@ pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim
 /// The start of `text` that fits into `most` bytes.
 priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } else { text[0..text.floor_char_boundary(most)] } }
 
-/// Appends a NET_STATUS. `size` and `hash` describe the signed config.
-pub fn put_net_status(
-    mut out: std.bytes.Bytes, net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32],
-) {
-    if !open_message(mut out, MSG_NET_STATUS, 57) { return }
+/// Appends a NET_STATUS. Nothing is written for a member: that gets a head.
+pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
+    let code: u8 = match status { .Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated => return }
+    if !open_message(mut out, MSG_NET_STATUS, 13 + STATUS_PADDING) { return }
     out.push_bytes(net.octets())
-    out.push_byte(match status { .Ok => 0, .Pending => 1, .Denied => 2, .Unknown => 3 })
-    out.push_u64_be(revision)
-    out.push_u32_be(size)
-    out.push_bytes(hash)
-    close_message(mut out, 57)
+    out.push_byte(code)
+    for _ in 0..STATUS_PADDING { out.push_byte(0) }
+    close_message(mut out, 13 + STATUS_PADDING)
 }
 
-/// Appends a NET_GET.
-pub fn put_net_get(mut out: std.bytes.Bytes, net: NetId, revision: u64, chunk: u16) {
-    if !open_message(mut out, MSG_NET_GET, 22) { return }
+/// Appends a NET_HEAD.
+pub fn put_net_head(mut out: std.bytes.Bytes, signed: [u8]) {
+    if signed.len() != HEAD_LEN || !open_message(mut out, MSG_NET_HEAD, HEAD_LEN) { return }
+    out.push_bytes(signed)
+    close_message(mut out, HEAD_LEN)
+}
+
+/// Appends a NET_FETCH.
+pub fn put_net_fetch(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, chunk: u16) {
+    if !open_message(mut out, MSG_NET_FETCH, 30) { return }
     out.push_bytes(net.octets())
-    out.push_u64_be(revision)
+    out.push_u64_be(from)
+    out.push_u64_be(to)
     out.push_u16_be(chunk)
-    close_message(mut out, 22)
+    close_message(mut out, 30)
 }
 
-/// Appends a NET_CHUNK.
-pub fn put_net_chunk(mut out: std.bytes.Bytes, net: NetId, revision: u64, chunk: u16, bytes: [u8]) {
+/// Appends a NET_PART.
+pub fn put_net_part(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8]) {
     let len = bytes.len()
-    if len == 0 || len > CHUNK_LEN || !open_message(mut out, MSG_NET_CHUNK, 22 + len) { return }
+    if len == 0 || len > CHUNK_LEN || !open_message(mut out, MSG_NET_PART, 34 + len) { return }
     out.push_bytes(net.octets())
-    out.push_u64_be(revision)
+    out.push_u64_be(from)
+    out.push_u64_be(to)
+    out.push_u32_be(size)
     out.push_u16_be(chunk)
     out.push_bytes(bytes)
-    close_message(mut out, 22 + len)
+    close_message(mut out, 34 + len)
 }
 
 /// Appends a FRAME.

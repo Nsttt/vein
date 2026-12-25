@@ -1,7 +1,11 @@
-/// The signed network config: the settings, rules, members and routes a controller vouches for.
+/// What a controller vouches for: the settings, rules and routes of a network, and who is in it.
 ///
-/// A config arrives from the network and `open_config` decides whether to believe it, so nothing in
-/// here may trap. Each config has one encoding.
+/// It comes in pieces, each signed by the controller: a **charter** with the settings, a **certificate** for each member, and a
+/// **head** with the hashes of all of them. A signed config is all three in one: `head || pieces`. When something changes, a
+/// member fetches the new head and the pieces that are new, and [[patch_config]] makes the next config out of them.
+///
+/// The pieces arrive from the network and `open_config` decides whether to believe them, so nothing in here may trap.
+/// docs/SPEC.md has the bytes.
 namespace vein
 
 /// Most members in a network.
@@ -22,25 +26,55 @@ pub const MIN_MTU: u16 = 1280
 pub const MAX_MTU: u16 = 9000
 /// Fits a relayed frame into a 1500-byte IPv6 path.
 pub const DEFAULT_MTU: u16 = 1320
-/// Size of the largest signed config. Refuse to fetch a bigger one.
-pub const MAX_CONFIG_LEN: u64 = MIN_CONFIG_LEN + MAX_NAME + MAX_RULES * RULE_LEN + MAX_MEMBERS * (MIN_MEMBER_LEN + MAX_NAME)
-    + MAX_ROUTES * ROUTE_LEN + MAX_DOMAIN + MAX_DNS_SERVERS * 16
+/// Bytes of a signed head.
+pub const HEAD_LEN: u64 = 162
+/// The longest charter and certificate we read. Ours are shorter: this leaves room for fields that do not exist yet.
+pub const MAX_CHARTER_LEN: u64 = 65_535
+pub const MAX_CERTIFICATE_LEN: u64 = 1024
+/// The most that a fetch can bring: a charter, a certificate for each member, and everybody else who is gone.
+pub const MAX_PIECES_LEN: u64 = 6 + MAX_CHARTER_LEN + MAX_MEMBERS * (2 + MAX_CERTIFICATE_LEN) + MAX_MEMBERS * GONE_LEN
+/// Size of the largest signed config.
+pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
-/// A config with no name, rules, members, routes or DNS.
-priv const MIN_CONFIG_LEN: u64 = 110
-priv const MIN_MEMBER_LEN: u64 = 70
-priv const RULE_LEN: u64 = 47
+priv const CONFIG_VERSION: u8 = 3
+/// Ed25519 with BLAKE2s-256.
+priv const SUITE: u8 = 1
+priv const CHARTER_CONTEXT: [u8; 15] = b"vein charter v3"
+priv const MEMBER_CONTEXT: [u8; 14] = b"vein member v3"
+priv const HEAD_CONTEXT: [u8; 12] = b"vein head v3"
+
+/// Version, suite and network, which every piece starts with.
+priv const START_LEN: u64 = 14
+/// Where the fields of a charter and of a certificate begin.
+priv const CHARTER_FIELDS: u64 = START_LEN + 8
+priv const CERTIFICATE_FIELDS: u64 = START_LEN + 10 + 8
+priv const SIGNATURE_LEN: u64 = 64
+/// Bytes that say that a member is gone.
+priv const GONE_LEN: u64 = 12
+
+/// The bit of a kind that says: whoever does not know this field must not go on without it.
+priv const MUST_KNOW: u16 = 0x8000
+priv const CHARTER_NAME: u16 = 1
+priv const CHARTER_ROUTES: u16 = 2
+priv const CHARTER_DNS: u16 = 3
+priv const CHARTER_MTU: u16 = 0x8004
+priv const CHARTER_SUBNET: u16 = 0x8005
+priv const CHARTER_NO_BROADCAST: u16 = 0x8006
+priv const CHARTER_RULES: u16 = 0x8007
+priv const MEMBER_NAME: u16 = 1
+priv const MEMBER_X: u16 = 0x8002
+priv const MEMBER_ED: u16 = 0x8003
+priv const MEMBER_V4: u16 = 0x8004
+priv const MEMBER_BRIDGE: u16 = 0x8005
+// All fields of a rule have to be known, so these need no bit.
+priv const RULE_SYN: u16 = 1
+priv const RULE_ETHERTYPE: u16 = 2
+priv const RULE_PROTO: u16 = 3
+priv const RULE_FROM: u16 = 4
+priv const RULE_TO: u16 = 5
+priv const RULE_SPORT: u16 = 6
+priv const RULE_DPORT: u16 = 7
 priv const ROUTE_LEN: u64 = 34
-priv const CONFIG_VERSION: u8 = 2
-priv const CONFIG_CONTEXT: [u8; 11] = b"vein net v1"
-
-priv const NO_BROADCAST: u8 = 1
-
-priv const RULE_SYN: u8 = 1
-priv const RULE_ETHERTYPE: u8 = 2
-priv const RULE_PROTO: u8 = 4
-priv const RULE_FROM: u8 = 8
-priv const RULE_TO: u8 = 16
 
 /// An address range. IPv4 is IPv4-mapped, with 96 added to the prefix.
 @derive(Copy, Eq)
@@ -72,6 +106,15 @@ pub struct Member {
     pub name: str
 }
 
+/// A member whose certificate has a field that this Vein does not know and must. We have nothing to do with it, and nobody else may
+/// use its addresses.
+@derive(Copy, Eq)
+pub struct Barred {
+    pub addr: Addr
+    /// 0 when it has no IPv4 address that we can read.
+    pub v4: u32
+}
+
 /// Everything a member needs to know about a network. `v4_net` and `v4_prefix` are both 0 when the
 /// network has no IPv4 subnet.
 pub struct NetConfig {
@@ -83,7 +126,9 @@ pub struct NetConfig {
     pub v4_prefix: u8
     pub name: str
     pub rules: Vec<Rule>
+    /// By address, once it was signed or opened.
     pub members: Vec<Member>
+    pub barred: Vec<Barred> = []
     /// What the controller asks for. `safe_routes` picks the ones this machine may add.
     pub routes: Vec<IpRoute> = []
     pub dns: Option<Dns> = .None
@@ -91,35 +136,224 @@ pub struct NetConfig {
     pub broadcast: bool = true
 }
 
-/// Signs and encodes. Returns an empty vector for a config that `check` refuses: encoding one could
-/// let an overlong member name spill into the fields after it.
-pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> {
-    if (try c.check()) is .Err(_) { return [] }
-    sign_unchecked(c, by)
+/// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
+@derive(Copy, Eq)
+pub struct Head {
+    pub id: NetId
+    pub revision: u64
+    pub issued_at: u64
+    pub members: u32
+    pub charter: [u8; 32]
+    pub list: [u8; 32]
+}
+
+/// Whether two heads stand for the same pieces. The dates may differ.
+pub fn Head.agrees(a: Head, b: Head) -> bool {
+    a.id == b.id && a.members == b.members && a.charter == b.charter && a.list == b.list
+}
+
+/// Signs and encodes. Returns an empty vector for a config that `check` refuses.
+pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> { c.sign_after([], by) }
+
+/// The same, and takes over each piece of the signed config `before` that still says the same. So those keep their bytes, and
+/// members have nothing to fetch.
+pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
+    // What we cannot read we cannot sign.
+    if !c.barred.is_empty() || (try c.check()) is .Err(_) { return [] }
+    sign_unchecked(c, before, by)
 }
 
 /// Reads a signed config. Fails unless `controller` runs this network, signed these exact bytes, and
-/// kept to every limit. A controller may run several networks with one key, so the caller must also
-/// compare `id` with the network it asked for.
+/// kept to every limit. With `.Unknown` all of that is so, but the charter has something that this Vein would have to know. A
+/// controller may run several networks with one key, so the caller must also compare `id` with the network it asked for.
 pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput } {
-    if signed.len() < MIN_CONFIG_LEN || signed.len() > MAX_CONFIG_LEN { fail .Length }
-    let end = signed.len() - 64
-    if !controller.verify(CONFIG_CONTEXT, signed[..end], signed[end..]) { fail .Value }
-    let c = match move read_config(signed[..end]) {
-        .Some(c) => c
-        .None => fail .Value
+    if signed.len() < HEAD_LEN || signed.len() > MAX_CONFIG_LEN { fail .Length }
+    let .Some(head) = open_head(signed[..HEAD_LEN], controller) else { fail .Value }
+    open_pieces(head, signed[HEAD_LEN..])?
+}
+
+/// The same for the pieces alone, under a head whose signature is good.
+priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
+    let .Some(p) = read_pieces(pieces) else { fail .Value }
+    if p.charter.to == p.charter.from || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }
+    if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list { fail .Value }
+    // The hashes in the head vouch for every byte from here on, so the pieces need no look at their own signatures.
+    let c = NetConfig {
+        id: head.id, revision: head.revision, issued_at: head.issued_at, mtu: 0, v4_net: 0, v4_prefix: 0, name: "", rules: [], members: [],
     }
-    if c.id.controller != controller.addr() { fail .Value }
+    let .Some(known) = read_charter(mut c, pieces[p.charter.from..p.charter.to]) else { fail .Value }
+    // Somebody who is gone has no certificate, and that is refused too: it belongs into news and not into a config.
+    for e in p.entries { if !read_certificate(mut c, pieces[e.from..e.to]) { fail .Value } }
+    // Before the check: what we do not know may be the reason why the rest looks wrong to us. To refuse it would leave us with the older
+    // rules, and that is the less safe of the two.
+    if !known { fail .Unknown }
     c.check()?
     c
 }
 
-/// The hash NET_STATUS carries: BLAKE2s-256 of the whole signed config.
-pub fn config_hash(signed: [u8]) -> [u8; 32] { std.crypto.blake2s_256(signed) }
+/// Reads a signed head. `.None` unless `controller` runs its network and signed it.
+pub fn open_head(signed: [u8], controller: Public) -> Option<Head> {
+    if signed.len() != HEAD_LEN { return .None }
+    let end = HEAD_LEN - SIGNATURE_LEN
+    if !controller.verify(HEAD_CONTEXT, signed[..end], signed[end..]) { return .None }
+    let r = std.bytes.Reader.new(signed[..end])
+    if r.u8()? != CONFIG_VERSION || r.u8()? != SUITE { return .None }
+    let head = Head {
+        id: take_net_id(mut r)?, revision: r.u64_be()?, issued_at: r.u64_be()?, members: r.u32_be()?, charter: take_32(mut r)?, list: take_32(mut r)?,
+    }
+    if head.id.controller != controller.addr() { return .None }
+    .Some(head)
+}
+
+/// The network a head is for, before anybody has checked it.
+pub fn head_net(signed: [u8]) -> Option<NetId> {
+    if signed.len() != HEAD_LEN || signed[0] != CONFIG_VERSION { return .None }
+    let r = std.bytes.Reader.new(signed[2..START_LEN])
+    take_net_id(mut r)
+}
+
+// ---- Pieces ----
+//
+//     pieces = charter_len u32be | charter | count u16be | entry[count]
+//     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
+//
+// The entries are in the order of the addresses, each address once. Without a charter its length is 0.
+
+/// One member in some pieces: where its certificate is, unless it is gone.
+@derive(Copy)
+priv struct Entry {
+    addr: Addr
+    gone: bool
+    from: u64
+    to: u64
+}
+
+@derive(Copy)
+priv struct Span { from: u64, to: u64 }
+
+priv struct Pieces {
+    charter: Span
+    entries: Vec<Entry>
+}
+
+/// Finds the pieces in `b`, without a look at what they say.
+priv fn read_pieces(b: [u8]) -> Option<Pieces> {
+    let r = std.bytes.Reader.new(b)
+    let charter_len = r.u32_be()?.to_u64()
+    if charter_len > MAX_CHARTER_LEN || charter_len > r.remaining() { return .None }
+    let p = Pieces { charter: Span { from: 4, to: 4 + charter_len }, entries: [] }
+    let _ = r.take(charter_len)?
+    let count = r.u16_be()?.to_u64()
+    if count > 2 * MAX_MEMBERS { return .None }
+    p.entries.reserve(count)
+    let last: Option<Addr> = .None
+    for _ in 0..count {
+        let len = r.u16_be()?.to_u64()
+        let from = r.pos()
+        let addr = if len == 0 { take_addr(mut r)? } else {
+            if len < CERTIFICATE_FIELDS + SIGNATURE_LEN || len > MAX_CERTIFICATE_LEN || len > r.remaining() { return .None }
+            let head = std.bytes.Reader.new(b[from + START_LEN..from + len])
+            let _ = r.take(len)?
+            take_addr(mut head)?
+        }
+        if last is .Some(before) && !(std.bytes.cmp(before.b, addr.b) is .Less) { return .None }
+        last = .Some(addr)
+        p.entries.push(Entry { addr, gone: len == 0, from, to: from + len })
+    }
+    if r.remaining() != 0 { return .None }
+    .Some(p)
+}
+
+priv fn push_charter(mut out: std.bytes.Bytes, charter: [u8]) {
+    out.push_u32_be(charter.len().to_u32())
+    out.push_bytes(charter)
+}
+
+priv fn push_entry(mut out: std.bytes.Bytes, b: [u8], e: Entry) {
+    out.push_u16_be((e.to - e.from).to_u16())
+    if e.gone { out.push_bytes(e.addr.b) } else { out.push_bytes(b[e.from..e.to]) }
+}
+
+/// The hash of the hashes of all certificates, by address.
+priv fn list_hash(b: [u8], p: Pieces) -> [u8; 32] {
+    let all = std.bytes.Bytes.with_capacity(32 * p.entries.len())
+    for e in p.entries { all.push_bytes(std.crypto.blake2s_256(b[e.from..e.to])) }
+    std.crypto.blake2s_256(all)
+}
+
+priv fn find_entry(p: Pieces, a: Addr) -> Option<Entry> {
+    let from: u64 = 0
+    let to = p.entries.len()
+    while from < to {
+        let mid = (from + to) / 2
+        match std.bytes.cmp(p.entries[mid].addr.b, a.b) {
+            .Less => from = mid + 1,
+            .Greater => to = mid,
+            .Equal => return .Some(p.entries[mid]),
+        }
+    }
+    .None
+}
+
+/// The signed config that `news` makes out of `base`, under the signed head `head`. `base` is empty when `news` has everything.
+/// Nothing is checked but the layout: that is up to [[open_config]].
+pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>> {
+    let new = read_pieces(news)?
+    let nothing: [u8; 6] = [0; 6]
+    let held = if base.len() > HEAD_LEN { base[HEAD_LEN..] } else { nothing[..] }
+    let old = read_pieces(held)?
+    let out = std.bytes.Bytes.with_capacity(base.len() + news.len() + HEAD_LEN)
+    out.push_bytes(head)
+    if new.charter.to > new.charter.from { push_charter(mut out, news[new.charter.from..new.charter.to]) } else { push_charter(mut out, held[old.charter.from..old.charter.to]) }
+    let body = std.bytes.Bytes.with_capacity(base.len() + news.len())
+    let count: u64 = 0
+    let i: u64 = 0
+    for e in new.entries {
+        while i < old.entries.len() && std.bytes.cmp(old.entries[i].addr.b, e.addr.b) is .Less {
+            push_entry(mut body, held, old.entries[i])
+            count += 1
+            i += 1
+        }
+        if i < old.entries.len() && old.entries[i].addr == e.addr { i += 1 }
+        if !e.gone { push_entry(mut body, news, e); count += 1 }
+    }
+    while i < old.entries.len() { push_entry(mut body, held, old.entries[i]); count += 1; i += 1 }
+    if count > MAX_MEMBERS { return .None }
+    out.push_u16_be(count.to_u16())
+    out.push_bytes(body)
+    .Some(out.into_vec())
+}
+
+/// What differs between two signed configs: whether the charter does, and which members. `.None` if one of them is not of this version.
+priv fn config_changes(a: [u8], b: [u8]) -> Option<(bool, Vec<Addr>)> {
+    if a.len() <= HEAD_LEN || b.len() <= HEAD_LEN || a[0] != CONFIG_VERSION || b[0] != CONFIG_VERSION { return .None }
+    let one = a[HEAD_LEN..]
+    let two = b[HEAD_LEN..]
+    let p = read_pieces(one)?
+    let q = read_pieces(two)?
+    let list: Vec<Addr> = []
+    for e in p.entries { if !(find_entry(q, e.addr) is .Some(f) && std.bytes.eq(one[e.from..e.to], two[f.from..f.to])) { list.push(e.addr) } }
+    for f in q.entries { if find_entry(p, f.addr) is .None { list.push(f.addr) } }
+    .Some((!std.bytes.eq(one[p.charter.from..p.charter.to], two[q.charter.from..q.charter.to]), list))
+}
+
+/// The pieces of the signed config `signed` that somebody needs who has all but these: the charter, if it is among them, and what is
+/// now true of the members in `touched`.
+priv fn pieces_of(signed: [u8], charter: bool, move touched: Vec<Addr>) -> Vec<u8> {
+    let held = signed[HEAD_LEN..]
+    let .Some(p) = read_pieces(held) else { return [] }
+    touched.sort()
+    touched.dedup()
+    let out = std.bytes.Bytes.new()
+    push_charter(mut out, held[p.charter.from..(if charter { p.charter.to } else { p.charter.from })])
+    out.push_u16_be(touched.len().to_u16())
+    for a in touched { push_entry(mut out, held, find_entry(p, a) ?? Entry { addr: a, gone: true, from: 0, to: 0 }) }
+    out.into_vec()
+}
 
 /// Whether a config keeps to every limit. A controller calls it before it signs.
 pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
-    if c.members.len() > MAX_MEMBERS || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
+    if c.members.len() + c.barred.len() > MAX_MEMBERS || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
     if c.routes.len() > MAX_ROUTES { fail .Length }
     if c.mtu < MIN_MTU || c.mtu > MAX_MTU || c.v4_prefix > 32 { fail .Value }
     let hosts = host_bits(c.v4_prefix)
@@ -146,6 +380,11 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
         let host = m.v4 & hosts
         if c.v4_prefix < 31 && (host == 0 || host == hosts) { fail .Value }
         v4s.push(m.v4)
+    }
+    for b in c.barred {
+        addrs.push(b.addr)
+        macs.push(c.id.mac(b.addr))
+        if b.v4 != 0 { v4s.push(b.v4) }
     }
     if !routes_ok(c, v4s, addrs) { fail .Value }
     // A shared key, address or MAC would make two members one to some layer of the switch. MACs are
@@ -272,118 +511,330 @@ pub fn Cidr.canonical(c: Cidr) -> bool {
     c.prefix <= 128 && std.bytes.load_u64_be(c.ip, 0) & ~hi == 0 && std.bytes.load_u64_be(c.ip, 8) & ~lo == 0
 }
 
-/// `NetConfig.sign` without the check. Tests use it to forge what an honest controller never signs.
-priv fn sign_unchecked(c: NetConfig, by: Identity) -> Vec<u8> {
-    let out = std.bytes.Bytes.with_capacity(MIN_CONFIG_LEN + c.rules.len() * RULE_LEN + c.members.len() * 100)
-    push_config(mut out, c)
-    let signature = by.sign(CONFIG_CONTEXT, out)
+/// `NetConfig.sign_after` without the check. Tests use it to forge what an honest controller never signs.
+priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
+    let held: [u8] = if before.len() > HEAD_LEN && before[0] == CONFIG_VERSION { before[HEAD_LEN..] } else { before[..0] }
+    let old = read_pieces(held) ?? Pieces { charter: Span { from: 0, to: 0 }, entries: [] }
+    let pieces = std.bytes.Bytes.with_capacity(1024 + c.members.len() * 200)
+    let one = std.bytes.Bytes.with_capacity(1024)
+    write_charter(mut one, c)
+    seal_piece(mut one, held[old.charter.from..old.charter.to], CHARTER_FIELDS, CHARTER_CONTEXT, by)
+    let charter = std.crypto.blake2s_256(one)
+    push_charter(mut pieces, one)
+    pieces.push_u16_be(c.members.len().to_u16())
+    let order: Vec<(Addr, u64)> = []
+    for i in 0..c.members.len() { order.push((c.members[i].key.addr(), i)) }
+    order.sort()
+    let hashes = std.bytes.Bytes.with_capacity(32 * order.len())
+    for at in order {
+        one.clear()
+        write_certificate(mut one, c, c.members[at.1], at.0)
+        let e = find_entry(old, at.0) ?? Entry { addr: at.0, gone: true, from: 0, to: 0 }
+        seal_piece(mut one, held[e.from..e.to], CERTIFICATE_FIELDS, MEMBER_CONTEXT, by)
+        hashes.push_bytes(std.crypto.blake2s_256(one))
+        pieces.push_u16_be(one.len().to_u16())
+        pieces.push_bytes(one)
+    }
+    let out = std.bytes.Bytes.with_capacity(HEAD_LEN + pieces.len())
+    push_start(mut out, c.id)
+    out.push_u64_be(c.revision)
+    out.push_u64_be(c.issued_at)
+    out.push_u32_be(c.members.len().to_u32())
+    out.push_bytes(charter)
+    out.push_bytes(std.crypto.blake2s_256(hashes))
+    let signature = by.sign(HEAD_CONTEXT, out)
     out.push_bytes(signature)
+    out.push_bytes(pieces)
     out.into_vec()
 }
 
-priv fn push_config(mut out: std.bytes.Bytes, c: NetConfig) {
-    out.push_byte(CONFIG_VERSION)
-    out.push_bytes(c.id.octets())
-    out.push_u64_be(c.revision)
-    out.push_u64_be(c.issued_at)
-    out.push_u16_be(c.mtu)
-    out.push_u32_be(c.v4_net)
-    out.push_byte(c.v4_prefix)
-    push_name(mut out, c.name)
-    out.push_u16_be(c.rules.len().to_u16())
-    for r in c.rules { push_rule(mut out, r) }
-    out.push_u16_be(c.members.len().to_u16())
-    for m in c.members {
-        out.push_bytes(m.key.octets())
-        out.push_u32_be(m.v4)
-        out.push_byte(if m.bridge { 1 } else { 0 })
-        push_name(mut out, m.name)
+/// Ends `piece` with a signature. If `old` says the same and only its date differs, `piece` becomes `old`. The date is the 8 bytes
+/// before `fields`.
+priv fn seal_piece(mut piece: std.bytes.Bytes, old: [u8], fields: u64, context: [u8], by: Identity) {
+    let date = fields - 8
+    if old.len() == piece.len() + SIGNATURE_LEN && std.bytes.eq(old[..date], piece.view_of()[..date])
+        && std.bytes.eq(old[fields..piece.len()], piece.view_of()[fields..]) {
+        piece.clear()
+        piece.push_bytes(old)
+        return
     }
-    out.push_u16_be(c.routes.len().to_u16())
-    for r in c.routes {
-        push_cidr(mut out, .Some(r.target))
-        out.push_byte(if r.via.is_some() { 1 } else { 0 })
-        out.push_bytes(r.via ?? [0; 16])
+    let signature = by.sign(context, piece)
+    piece.push_bytes(signature)
+}
+
+priv fn push_start(mut out: std.bytes.Bytes, id: NetId) {
+    out.push_byte(CONFIG_VERSION)
+    out.push_byte(SUITE)
+    out.push_bytes(id.octets())
+}
+
+/// A charter without its signature. What is not set has no field.
+priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
+    push_start(mut out, c.id)
+    out.push_u64_be(c.issued_at)
+    if !c.name.is_empty() { push_field(mut out, CHARTER_NAME, std.bytes.of_str(c.name)) }
+    if !c.routes.is_empty() {
+        push_field_head(mut out, CHARTER_ROUTES, c.routes.len() * ROUTE_LEN)
+        for r in c.routes {
+            push_cidr(mut out, r.target)
+            out.push_byte(if r.via.is_some() { 1 } else { 0 })
+            out.push_bytes(r.via ?? [0; 16])
+        }
     }
     if c.dns is .Some(d) {
-        push_name(mut out, d.domain)
-        out.push_byte(d.servers.len().to_u8())
+        push_field_head(mut out, CHARTER_DNS, 1 + d.domain.len() + 16 * d.servers.len())
+        out.push_byte((d.domain.len() & 255).to_u8())
+        out.push_str(d.domain)
         for ip in d.servers { out.push_bytes(ip) }
-    } else {
-        out.push_u16_be(0)
     }
-    out.push_byte(if c.broadcast { 0 } else { NO_BROADCAST })
+    push_field_head(mut out, CHARTER_MTU, 2)
+    out.push_u16_be(c.mtu)
+    if c.v4_net != 0 || c.v4_prefix != 0 {
+        push_field_head(mut out, CHARTER_SUBNET, 5)
+        out.push_u32_be(c.v4_net)
+        out.push_byte(c.v4_prefix)
+    }
+    if !c.broadcast { push_field_head(mut out, CHARTER_NO_BROADCAST, 0) }
+    if !c.rules.is_empty() {
+        let rules = std.bytes.Bytes.with_capacity(c.rules.len() * 40)
+        let one = std.bytes.Bytes.with_capacity(80)
+        for r in c.rules {
+            one.clear()
+            write_rule(mut one, r)
+            rules.push_u16_be(one.len().to_u16())
+            rules.push_bytes(one)
+        }
+        push_field(mut out, CHARTER_RULES, rules)
+    }
 }
 
-priv fn push_name(mut out: std.bytes.Bytes, name: str) {
-    out.push_byte(name.len().to_u8())
-    out.push_str(name)
+/// The certificate of `m`, whose address is `a`, without its signature.
+priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: Addr) {
+    push_start(mut out, c.id)
+    out.push_bytes(a.b)
+    out.push_u64_be(c.issued_at)
+    if !m.name.is_empty() { push_field(mut out, MEMBER_NAME, std.bytes.of_str(m.name)) }
+    push_field(mut out, MEMBER_X, m.key.x)
+    push_field(mut out, MEMBER_ED, m.key.ed)
+    if m.v4 != 0 {
+        push_field_head(mut out, MEMBER_V4, 4)
+        out.push_u32_be(m.v4)
+    }
+    if m.bridge { push_field_head(mut out, MEMBER_BRIDGE, 0) }
 }
 
-priv fn push_rule(mut out: std.bytes.Bytes, r: Rule) {
+/// An action, and a field for each condition.
+priv fn write_rule(mut out: std.bytes.Bytes, r: Rule) {
     out.push_byte(if r.accept { 1 } else { 0 })
-    out.push_byte(
-        (if r.syn { RULE_SYN } else { 0 })
-            | (if r.ethertype.is_some() { RULE_ETHERTYPE } else { 0 })
-            | (if r.proto.is_some() { RULE_PROTO } else { 0 })
-            | (if r.from.is_some() { RULE_FROM } else { 0 })
-            | (if r.to.is_some() { RULE_TO } else { 0 }),
-    )
-    out.push_u16_be(r.ethertype ?? 0)
-    out.push_byte(r.proto ?? 0)
-    push_cidr(mut out, r.from)
-    push_cidr(mut out, r.to)
-    out.push_u16_be(r.sport_lo)
-    out.push_u16_be(r.sport_hi)
-    out.push_u16_be(r.dport_lo)
-    out.push_u16_be(r.dport_hi)
+    if r.syn { push_field_head(mut out, RULE_SYN, 0) }
+    if r.ethertype is .Some(e) {
+        push_field_head(mut out, RULE_ETHERTYPE, 2)
+        out.push_u16_be(e)
+    }
+    if r.proto is .Some(p) {
+        push_field_head(mut out, RULE_PROTO, 1)
+        out.push_byte(p)
+    }
+    if r.from is .Some(c) {
+        push_field_head(mut out, RULE_FROM, 17)
+        push_cidr(mut out, c)
+    }
+    if r.to is .Some(c) {
+        push_field_head(mut out, RULE_TO, 17)
+        push_cidr(mut out, c)
+    }
+    push_ports(mut out, RULE_SPORT, r.sport_lo, r.sport_hi)
+    push_ports(mut out, RULE_DPORT, r.dport_lo, r.dport_hi)
 }
 
-priv fn push_cidr(mut out: std.bytes.Bytes, c: Option<Cidr>) {
-    let range = c ?? Cidr { ip: [0; 16], prefix: 0 }
-    out.push_bytes(range.ip)
-    out.push_byte(range.prefix)
+priv fn push_ports(mut out: std.bytes.Bytes, kind: u16, lo: u16, hi: u16) {
+    if lo == 0 && hi == 0xffff { return }
+    push_field_head(mut out, kind, 4)
+    out.push_u16_be(lo)
+    out.push_u16_be(hi)
 }
 
-/// Decodes a body. `NetConfig.check` still has to judge the values.
-priv fn read_config(body: [u8]) -> Option<NetConfig> {
-    let r = std.bytes.Reader.new(body)
-    if r.u8()? != CONFIG_VERSION { return .None }
-    let id = take_net_id(mut r)?
-    let revision = r.u64_be()?
-    let issued_at = r.u64_be()?
-    let mtu = r.u16_be()?
-    let v4_net = r.u32_be()?
-    let v4_prefix = r.u8()?
-    let name = take_text(mut r, MAX_NAME)?
-    let rule_count = r.u16_be()?.to_u64()
-    if rule_count > MAX_RULES { return .None }
-    let rules: Vec<Rule> = Vec.with_capacity(rule_count)
-    for _ in 0..rule_count { rules.push(take_rule(mut r)?) }
-    let member_count = r.u16_be()?.to_u64()
-    if member_count > MAX_MEMBERS { return .None }
-    let members: Vec<Member> = Vec.with_capacity(member_count)
-    for _ in 0..member_count { members.push(take_member(mut r)?) }
-    let route_count = r.u16_be()?.to_u64()
-    if route_count > MAX_ROUTES { return .None }
-    let routes: Vec<IpRoute> = Vec.with_capacity(route_count)
-    for _ in 0..route_count { routes.push(take_route(mut r)?) }
-    let domain = take_text(mut r, MAX_DOMAIN)?
-    let servers: Vec<[u8; 16]> = []
-    for _ in 0..r.u8()? { servers.push(take_16(mut r)?) }
-    if domain.is_empty() && !servers.is_empty() { return .None }
-    let dns: Option<Dns> = if domain.is_empty() { .None } else { .Some(Dns { domain, servers }) }
-    let flags = r.u8()?
-    if flags > NO_BROADCAST || r.remaining() != 0 { return .None }
-    .Some(NetConfig {
-        id, revision, issued_at, mtu, v4_net, v4_prefix, name, rules, members, routes, dns, broadcast: flags == 0,
-    })
+priv fn push_cidr(mut out: std.bytes.Bytes, c: Cidr) {
+    out.push_bytes(c.ip)
+    out.push_byte(c.prefix)
 }
 
-priv fn take_text(mut r: std.bytes.Reader, max: u64) -> Option<str> {
+priv fn push_field(mut out: std.bytes.Bytes, kind: u16, value: [u8]) {
+    push_field_head(mut out, kind, value.len())
+    out.push_bytes(value)
+}
+
+/// One field: its kind, and where its value is.
+@derive(Copy)
+priv struct Field { kind: u16, from: u64, to: u64 }
+
+/// The fields that fill `b`, each kind once and in rising order. `.None` for anything else.
+priv fn read_fields(b: [u8]) -> Option<Vec<Field>> {
+    let list: Vec<Field> = []
+    let last: u16 = 0
+    let at: u64 = 0
+    while at < b.len() {
+        if b.len() - at < 4 { return .None }
+        let kind = std.bytes.load_u16_be(b, at)
+        let len = std.bytes.load_u16_be(b, at + 2).to_u64()
+        if kind <= last || len > b.len() - at - 4 { return .None }
+        list.push(Field { kind, from: at + 4, to: at + 4 + len })
+        last = kind
+        at += 4 + len
+    }
+    .Some(list)
+}
+
+/// Whether a piece is of our version, suite and network.
+priv fn starts_well(b: [u8], id: NetId) -> bool {
+    b.len() >= START_LEN && b[0] == CONFIG_VERSION && b[1] == SUITE && std.bytes.eq(b[2..START_LEN], id.octets())
+}
+
+/// Puts what a charter says into `c`. `.None` if it is malformed, and `.Some(false)` if it has something that we do not know and must.
+priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
+    if piece.len() < CHARTER_FIELDS + SIGNATURE_LEN || !starts_well(piece, c.id) { return .None }
+    let b = piece[CHARTER_FIELDS..piece.len() - SIGNATURE_LEN]
+    let known = true
+    let has_mtu = false
+    for f in read_fields(b)? {
+        let v = b[f.from..f.to]
+        match f.kind {
+            CHARTER_NAME => c.name = text_of(v, MAX_NAME)?
+            CHARTER_ROUTES => {
+                if v.is_empty() || v.len() % ROUTE_LEN != 0 || v.len() > MAX_ROUTES * ROUTE_LEN { return .None }
+                let r = std.bytes.Reader.new(v)
+                for _ in 0..v.len() / ROUTE_LEN { c.routes.push(take_route(mut r)?) }
+            }
+            CHARTER_DNS => c.dns = .Some(read_dns(v)?)
+            CHARTER_MTU => {
+                if v.len() != 2 { return .None }
+                c.mtu = std.bytes.load_u16_be(v, 0)
+                has_mtu = true
+            }
+            CHARTER_SUBNET => {
+                if v.len() != 5 { return .None }
+                c.v4_net = std.bytes.load_u32_be(v, 0)
+                c.v4_prefix = v[4]
+                if c.v4_net == 0 { return .None }
+            }
+            CHARTER_NO_BROADCAST => {
+                if !v.is_empty() { return .None }
+                c.broadcast = false
+            }
+            CHARTER_RULES => {
+                let at: u64 = 0
+                let count: u64 = 0
+                if v.is_empty() { return .None }
+                while at < v.len() {
+                    if v.len() - at < 2 || count >= MAX_RULES { return .None }
+                    count += 1
+                    let len = std.bytes.load_u16_be(v, at).to_u64()
+                    if len > v.len() - at - 2 { return .None }
+                    if !read_rule(mut c.rules, v[at + 2..at + 2 + len])? { known = false }
+                    at += 2 + len
+                }
+            }
+            _ => if f.kind & MUST_KNOW != 0 { known = false }
+        }
+    }
+    // Without one we could not set up the interface, unless something took its place that we do not know.
+    if !has_mtu && known { return .None }
+    .Some(known)
+}
+
+/// Puts what a certificate says into `c`: a member, or one we can have nothing to do with. False if it is malformed.
+priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
+    if !starts_well(piece, c.id) { return false }
+    let b = piece[CERTIFICATE_FIELDS..piece.len() - SIGNATURE_LEN]
+    let addr = Addr { b: [0; 10] }
+    std.slice.copy_from(mut addr.b, piece[START_LEN..START_LEN + 10])
+    let m = Member { key: Public { x: [0; 32], ed: [0; 32] }, v4: 0, bridge: false, name: "" }
+    let known = true
+    let has_x = false
+    let has_ed = false
+    let .Some(fields) = read_fields(b) else { return false }
+    for f in fields {
+        let v = b[f.from..f.to]
+        match f.kind {
+            MEMBER_NAME => {
+                let .Some(name) = text_of(v, MAX_NAME) else { return false }
+                m.name = name
+            }
+            MEMBER_X | MEMBER_ED => {
+                if v.len() != 32 { return false }
+                if f.kind == MEMBER_X { std.slice.copy_from(mut m.key.x, v); has_x = true } else { std.slice.copy_from(mut m.key.ed, v); has_ed = true }
+            }
+            MEMBER_V4 => {
+                if v.len() != 4 { return false }
+                m.v4 = std.bytes.load_u32_be(v, 0)
+                if m.v4 == 0 { return false }
+            }
+            MEMBER_BRIDGE => {
+                if !v.is_empty() { return false }
+                m.bridge = true
+            }
+            _ => if f.kind & MUST_KNOW != 0 { known = false }
+        }
+    }
+    if !known { c.barred.push(Barred { addr, v4: m.v4 }); return true }
+    if !has_x || !has_ed || m.key.addr() != addr { return false }
+    c.members.push(move m)
+    true
+}
+
+/// Adds one rule to `rules`. `.None` if it is malformed, and `.Some(false)` if it has something that we do not know: without
+/// that it would match more than it says.
+priv fn read_rule(mut rules: Vec<Rule>, b: [u8]) -> Option<bool> {
+    if b.is_empty() { return .None }
+    let known = b[0] <= 1
+    let r = Rule {
+        accept: b[0] == 1, syn: false, ethertype: .None, proto: .None, from: .None, to: .None, sport_lo: 0, sport_hi: 0xffff, dport_lo: 0, dport_hi: 0xffff,
+    }
+    let fields = b[1..]
+    for f in read_fields(fields)? {
+        let v = fields[f.from..f.to]
+        let len = match f.kind { RULE_SYN => 0, RULE_ETHERTYPE => 2, RULE_PROTO => 1, RULE_FROM | RULE_TO => 17, RULE_SPORT | RULE_DPORT => 4, _ => { known = false; v.len() } }
+        if v.len() != len { return .None }
+        match f.kind {
+            RULE_SYN => r.syn = true
+            RULE_ETHERTYPE => r.ethertype = .Some(std.bytes.load_u16_be(v, 0))
+            RULE_PROTO => r.proto = .Some(v[0])
+            RULE_FROM => r.from = .Some(cidr_of(v)?)
+            RULE_TO => r.to = .Some(cidr_of(v)?)
+            RULE_SPORT | RULE_DPORT => {
+                let lo = std.bytes.load_u16_be(v, 0)
+                let hi = std.bytes.load_u16_be(v, 2)
+                // All ports is written by leaving this out.
+                if lo == 0 && hi == 0xffff { return .None }
+                if f.kind == RULE_SPORT { r.sport_lo = lo; r.sport_hi = hi } else { r.dport_lo = lo; r.dport_hi = hi }
+            }
+            _ => {}
+        }
+    }
+    if known { rules.push(r) }
+    .Some(known)
+}
+
+/// A text that is there: 1 to `max` bytes.
+priv fn text_of(v: [u8], max: u64) -> Option<str> {
+    if v.is_empty() || v.len() > max { return .None }
+    (try std.bytes.to_str(v)).ok()
+}
+
+/// The domain with its length before it, then the servers.
+priv fn read_dns(v: [u8]) -> Option<Dns> {
+    let r = std.bytes.Reader.new(v)
     let len = r.u8()?.to_u64()
-    if len > max { return .None }
-    (try std.bytes.to_str(r.take(len)?)).ok()
+    let domain = text_of(r.take(len)?, MAX_DOMAIN)?
+    let servers: Vec<[u8; 16]> = []
+    if r.remaining() == 0 || r.remaining() % 16 != 0 || r.remaining() > 16 * MAX_DNS_SERVERS { return .None }
+    while r.remaining() > 0 { servers.push(take_16(mut r)?) }
+    .Some(Dns { domain, servers })
+}
+
+priv fn cidr_of(v: [u8]) -> Option<Cidr> {
+    let r = std.bytes.Reader.new(v)
+    take_cidr(mut r)
 }
 
 priv fn take_route(mut r: std.bytes.Reader) -> Option<IpRoute> {
@@ -392,44 +843,6 @@ priv fn take_route(mut r: std.bytes.Reader) -> Option<IpRoute> {
     let via = take_16(mut r)?
     if has_via > 1 || (has_via == 0 && via != [0; 16]) { return .None }
     .Some(IpRoute { target, via: if has_via == 1 { .Some(via) } else { .None } })
-}
-
-priv fn take_member(mut r: std.bytes.Reader) -> Option<Member> {
-    let key = Public { x: take_32(mut r)?, ed: take_32(mut r)? }
-    let v4 = r.u32_be()?
-    let flags = r.u8()?
-    if flags > 1 { return .None }
-    .Some(Member { key, v4, bridge: flags == 1, name: take_text(mut r, MAX_NAME)? })
-}
-
-priv fn take_rule(mut r: std.bytes.Reader) -> Option<Rule> {
-    let action = r.u8()?
-    let flags = r.u8()?
-    if action > 1 || flags > 31 { return .None }
-    let ethertype = r.u16_be()?
-    let proto = r.u8()?
-    let from = take_cidr(mut r)?
-    let to = take_cidr(mut r)?
-    let has_ethertype = flags & RULE_ETHERTYPE != 0
-    let has_proto = flags & RULE_PROTO != 0
-    let has_from = flags & RULE_FROM != 0
-    let has_to = flags & RULE_TO != 0
-    let zero = Cidr { ip: [0; 16], prefix: 0 }
-    // An unused field with a value in it would be a second spelling of the same rule.
-    if (!has_ethertype && ethertype != 0) || (!has_proto && proto != 0) { return .None }
-    if (!has_from && from != zero) || (!has_to && to != zero) { return .None }
-    .Some(Rule {
-        accept: action == 1
-        syn: flags & RULE_SYN != 0
-        ethertype: if has_ethertype { .Some(ethertype) } else { .None }
-        proto: if has_proto { .Some(proto) } else { .None }
-        from: if has_from { .Some(from) } else { .None }
-        to: if has_to { .Some(to) } else { .None }
-        sport_lo: r.u16_be()?
-        sport_hi: r.u16_be()?
-        dport_lo: r.u16_be()?
-        dport_hi: r.u16_be()?
-    })
 }
 
 priv fn take_cidr(mut r: std.bytes.Reader) -> Option<Cidr> {

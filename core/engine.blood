@@ -15,9 +15,8 @@ priv const NONE: u32 = 0xffff_ffff
 // Message types the timers care about.
 priv const PROBE: u8 = 0x02
 priv const NET_HELLO: u8 = 0x10
-priv const NET_GET: u8 = 0x12
+priv const NET_FETCH: u8 = 0x15
 priv const FRAME: u8 = 0x20
-priv const ZERO_HASH: [u8; 32] = [0; 32]
 /// A sender of frames that hears nothing back for this long starts a new handshake.
 priv const DEAD_AFTER: u64 = 15 * SECOND
 /// The same for a request, which is answered at once and repeated every second or two.
@@ -61,7 +60,6 @@ priv const FETCH_SILENCE: u64 = 10 * SECOND
 priv const NOTICE_REPEATS: u64 = 16
 /// The same for a member we have no session with, which is probably switched off.
 priv const NOTICE_REPEATS_AWAY: u64 = 3
-priv const MAX_CONFIG: u64 = 262_144
 priv const MAX_PEERS: u64 = 4096
 priv const MAX_SLOTS: u64 = 16_384
 priv const MAX_QUEUE: u64 = 32
@@ -99,6 +97,9 @@ priv const PROOF_BURST: u64 = 32 * PROOF_COST
 /// holds up every other network.
 priv const CHANGE_COST: u64 = 5 * SECOND
 priv const CHANGE_BURST: u64 = 40 * CHANGE_COST
+/// Heads of one network that a member checks: 80 at once, then one a second. That is more than it would fetch.
+priv const HEAD_COST: u64 = SECOND
+priv const HEAD_BURST: u64 = 80 * HEAD_COST
 
 /// A datagram to send: `Outbox.datagram` has its bytes.
 @derive(Copy)
@@ -126,8 +127,10 @@ pub enum Event {
     PathRelayed(Addr)
     /// The network has a new config: set up the TAP and save `Node.config_blob`.
     NetworkUp(NetId)
-    /// We are no longer a member.
+    /// We are no longer a member, or the network has a config that this Vein is too old for. Save `Node.config_blob` too.
     NetworkDown(NetId)
+    /// The controller has signed two different configs under one revision. We keep the first.
+    TwoHeads(NetId)
     /// A network we host changed: save it.
     HostedChanged(NetId)
     /// Someone the operator let in before they asked has come, and no config with them in it can be signed.
@@ -361,16 +364,22 @@ priv struct Peer {
     trace: Trace = Trace {}
 }
 
+/// The pieces of a newer config, on their way.
 priv struct Fetch {
-    revision: u64
+    head: Head
+    signed_head: Vec<u8>
+    /// The revision they build on, or 0 when all pieces come.
+    from: u64
+    /// How long they are, or 0 until the first chunk says so.
     size: u64
-    hash: [u8; 32]
     bytes: Vec<u8>
     asked: Vec<u64>
     got: Vec<bool>
     left: u64
     /// When the last chunk came, or the controller last confirmed this revision.
     heard: u64
+    /// When it last got on: with a chunk, or with a controller that is back.
+    moved: u64
 }
 
 /// A member still to be told about the current revision of a network we host.
@@ -391,6 +400,14 @@ priv struct Network {
     settled: bool
     config: Vec<NetConfig>
     signed: Vec<u8>
+    /// The revision of `signed`, or 0 without one. With a config that is too new for us there is one and no `config`.
+    revision: u64 = 0
+    /// The head in force, or the last one that was. After "denied" it stays, to compare others with.
+    head: Option<Head> = .None
+    /// The controller has turned us away, and we have not asked since.
+    refused: bool = false
+    /// The controller signed two different configs under one revision, and we have said so.
+    torn: bool = false
     me: u32
     switch: vein.l2.Switch
     /// Peer slot of each member, by member index.
@@ -403,6 +420,8 @@ priv struct Network {
     answered: u64
     /// When the credit for changes is whole again.
     changes: u64 = 0
+    /// The same for heads whose signature we check.
+    proofs: u64 = 0
     /// Frames that the switch refused.
     drops: vein.l2.Drops = vein.l2.Drops.new()
 }
@@ -796,7 +815,7 @@ priv fn note_sent(mut n: Node, i: u32, plain: [u8], now: u64) {
     if plain.len == 0 { return }
     // Only frames are owed a keepalive. Requests get answers of their own, and answers get nothing.
     if plain[0] == FRAME && n.peers[at].unanswered == 0 { n.peers[at].unanswered = now }
-    let asks = if n.peers[at].heart { plain[0] == PROBE } else { plain[0] == NET_HELLO || plain[0] == NET_GET }
+    let asks = if n.peers[at].heart { plain[0] == PROBE } else { plain[0] == NET_HELLO || plain[0] == NET_FETCH }
     if asks && n.peers[at].asked == 0 { n.peers[at].asked = now }
 }
 
@@ -1328,13 +1347,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .Vessels { raw } => on_vessels(mut n, i, route, raw, now, mut out)
         .Vessel { signed } => on_vessel(mut n, i, signed, now, mut out)
         .NetHello { net, have, fields } => on_net_hello(mut n, i, route, net, have, fields, now, mut out)
-        .NetStatus { net, status, revision, size, hash } => {
-            on_net_status(mut n, i, net, status, revision, size, hash, now, mut out)
-        }
-        .NetGet { net, revision, chunk } => on_net_get(mut n, i, route, net, revision, chunk, now, mut out)
-        .NetChunk { net, revision, chunk, bytes } => {
-            on_net_chunk(mut n, i, net, revision, chunk, bytes, now, mut out)
-        }
+        .NetStatus { net, status } => on_net_status(mut n, i, net, status, now, mut out)
+        .NetHead { signed } => on_net_head(mut n, i, signed, now, mut out)
+        .NetFetch { net, from, to, chunk } => on_net_fetch(mut n, i, route, net, from, to, chunk, now, mut out)
+        .NetPart { net, from, to, size, chunk, bytes } => on_net_part(mut n, i, net, from, to, size, chunk, bytes, now, mut out)
     }
 }
 
@@ -1542,6 +1558,7 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
     let .Some(k) = network_at(n, id) else { return }
     n.networks[k].config.clear()
     n.networks[k].signed.clear()
+    n.networks[k].revision = 0
     n.networks[k].fetch.clear()
     n.networks[k].id = NetId { controller: Addr { b: [0; 10] }, number: 0 }
     n.networks[k].tag = 0
@@ -1551,14 +1568,17 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
 }
 
 /// Loads the saved config of a network that was joined again, so a node can start while its controller is away. It
-/// must pass every check again. Its signature says which network it is for, so it cannot join one by itself.
+/// must pass every check again. Its signature says which network it is for, so it cannot join one by itself. One of version 2 counts
+/// until the controller has something newer.
 pub fn Node.restore(mut n: Node, signed: [u8], controller: Public, now: Now, mut out: Outbox) -> bool {
-    let read = try open_config(signed, controller)
-    let .Ok(c) = move read else { return false }
+    let head = open_head(signed[..std.num.min(signed.len(), HEAD_LEN)], controller)
+    let id = if head is .Some(h) { h.id } else { NetId { controller: controller.addr(), number: 0 } }
+    let read = if head is .Some(_) { try open_config(signed, controller) } else { try open_old_config(signed, controller) }
+    if read is .Ok(c) { id = c.id }
     // One of our own that is gone. Nobody could change it any more.
-    if c.id.controller == n.addr && hosted_at(n, c.id) is .None { return false }
-    let .Some(k) = network_at(n, c.id) else { return false }
-    install(mut n, k, move c, signed, now, mut out)
+    if id.controller == n.addr && hosted_at(n, id) is .None { return false }
+    let .Some(k) = network_at(n, id) else { return false }
+    put_in_force(mut n, k, move read, head, signed, now, mut out)
 }
 
 /// The signed config in force, to save, and the key of the controller that signed it when known.
@@ -1580,9 +1600,27 @@ pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> {
     n.networks[net.to_u64()].config.get_cloned(0)
 }
 
-/// Puts a verified config in force.
-priv fn install(mut n: Node, k: u64, move c: NetConfig, signed: [u8], now: Now, mut out: Outbox) -> bool {
-    if !n.networks[k].config.is_empty() && c.revision <= n.networks[k].config[0].revision { return false }
+/// Puts what `open_config` said about `signed` in force: a config, or that it is too new for us. False if it is neither, or not newer.
+priv fn put_in_force(
+    mut n: Node, k: u64, move read: Result<NetConfig, BadInput>, head: Option<Head>, signed: [u8], now: Now, mut out: Outbox,
+) -> bool {
+    let c = match move read {
+        .Ok(c) => c
+        .Err(why) => {
+            let .Some(h) = head else { return false }
+            if why != .Unknown || h.revision <= n.networks[k].revision { return false }
+            outgrow(mut n, k, h, signed, now, mut out)
+            return true
+        }
+    }
+    if c.revision <= n.networks[k].revision { return false }
+    // We are on it, with something in our certificate that we do not know.
+    let a = n.addr
+    if c.barred.any({ b => b.addr == a }) {
+        let .Some(h) = head else { return false }
+        outgrow(mut n, k, h, signed, now, mut out)
+        return true
+    }
     let me = NONE
     for m in 0..c.members.len() { if c.members[m].key == n.identity.public { me = m.to_u32() } }
     if me == NONE { return false }
@@ -1590,6 +1628,8 @@ priv fn install(mut n: Node, k: u64, move c: NetConfig, signed: [u8], now: Now, 
     n.networks[k].state = .Ok
     n.networks[k].settled = true
     n.networks[k].signed = signed.to_vec()
+    n.networks[k].revision = c.revision
+    n.networks[k].head = head
     n.networks[k].switch.configure(c, now.mono)
     n.networks[k].config.clear()
     n.networks[k].config.push(move c)
@@ -1598,11 +1638,27 @@ priv fn install(mut n: Node, k: u64, move c: NetConfig, signed: [u8], now: Now, 
     true
 }
 
+/// Network `k` has a config that this Vein is too old for. It is in force all the same, so that no restart brings back the older
+/// settings, and the network is down until there is a later one that we understand.
+priv fn outgrow(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
+    n.networks[k].state = .Outdated
+    n.networks[k].settled = true
+    n.networks[k].signed = signed.to_vec()
+    n.networks[k].revision = head.revision
+    n.networks[k].head = .Some(head)
+    n.networks[k].config.clear()
+    out.events.push(Event.NetworkDown(n.networks[k].id))
+    settle_peers(mut n, now)
+}
+
+/// The controller says that we are not on network `k`, or that there is none. What we have of it goes, with all that is on its way.
+/// Only the head stays: see [[on_net_head]].
 priv fn take_down(mut n: Node, k: u64, state: NetState, now: Now, mut out: Outbox) {
     n.networks[k].state = state
     n.networks[k].settled = true
     n.networks[k].fetch.clear()
-    if n.networks[k].config.is_empty() { return }
+    if n.networks[k].revision == 0 { return }
+    n.networks[k].revision = 0
     n.networks[k].config.clear()
     n.networks[k].signed.clear()
     out.events.push(Event.NetworkDown(n.networks[k].id))
@@ -1649,51 +1705,99 @@ priv fn settle_peers(mut n: Node, now: Now) {
     let _ = now
 }
 
-priv fn on_net_status(
-    mut n: Node, i: u32, net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32], now: Now, mut out: Outbox,
-) {
+/// The controller has answered us. It repeats an announcement until it hears from us, so when there is nothing to fetch, say hello. Not in
+/// reply to an answer to our last hello, or this would never end.
+priv fn hear_controller(mut n: Node, k: u64, now: Now) {
+    n.networks[k].answered = now.mono
+    if n.networks[k].asked + 5 * SECOND < now.mono { n.networks[k].asked = 0 }
+}
+
+priv fn on_net_status(mut n: Node, i: u32, net: NetId, status: NetState, now: Now, mut out: Outbox) {
+    // A member gets a head. This is a controller that has not been updated: wait for that.
+    if status is .Ok || n.peers[i.to_u64()].addr != .Some(net.controller) { return }
+    let .Some(k) = network_at(n, net) else { return }
+    hear_controller(mut n, k, now)
+    // Until we have asked anew no head counts: it could have left before this. Whoever waits for approval and has nothing takes one all the
+    // same, since that is how the approval comes.
+    let had = n.networks[k].revision > 0 || !n.networks[k].fetch.is_empty()
+    if had { n.networks[k].asked = 0 }
+    if had || !(status is .Pending) { n.networks[k].refused = true }
+    take_down(mut n, k, status, now, mut out)
+}
+
+/// The controller says which config counts now. See "Which head counts" in docs/SPEC.md.
+priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) {
+    let .Some(net) = head_net(signed) else { return }
     if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
-    let have = if n.networks[k].config.is_empty() { 0 } else { n.networks[k].config[0].revision }
-    n.networks[k].answered = now.mono
-    // The controller repeats an announcement until it hears from us, so when there is nothing to fetch, say
-    // hello. Not in reply to an answer to our last hello, or this would never end.
-    let removed = !(status is .Ok) && have > 0
-    if status is .Ok && revision > have { n.networks[k].asked = now.mono }
-        else if removed || n.networks[k].asked + 5 * SECOND < now.mono { n.networks[k].asked = 0 }
-    if !(status is .Ok) { take_down(mut n, k, status, now, mut out); return }
-    n.networks[k].state = .Ok
-    if revision <= have { n.networks[k].settled = true; return }
-    let size = size.to_u64()
-    if size == 0 || size > MAX_CONFIG { return }
+    if n.networks[k].refused { return }
+    let .Some(key) = n.controller_key(net) else { return }
+    let same = n.networks[k].signed.len() >= HEAD_LEN && std.bytes.eq(n.networks[k].signed.view_of()[..HEAD_LEN], signed)
+    if same { hear_controller(mut n, k, now); n.networks[k].settled = true; return }
+    // A signature takes far longer to check than to make up.
+    if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }
+    let .Some(head) = open_head(signed, key) else { return }
+    hear_controller(mut n, k, now)
+    if n.networks[k].head is .Some(h) {
+        if h.revision == head.revision && !h.agrees(head) { report_torn(mut n, k, mut out); return }
+        if head.revision < h.revision { n.networks[k].settled = true; return }
+    }
+    // It is in force. Or we saved something of config version 2, which had no heads.
+    if head.revision <= n.networks[k].revision { n.networks[k].settled = true; return }
+    // There is something to fetch, so this was no idle talk.
+    n.networks[k].asked = now.mono
+    if !(n.networks[k].state is .Outdated) { n.networks[k].state = .Ok }
     if !n.networks[k].fetch.is_empty() {
-        if n.networks[k].fetch[0].revision == revision && n.networks[k].fetch[0].hash == hash {
-            n.networks[k].fetch[0].heard = now.mono
-            pump_fetch(mut n, k, now, mut out)
+        let on = n.networks[k].fetch[0].head
+        let quiet = n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono
+        if head.revision < on.revision { return }
+        if on.revision == head.revision && !on.agrees(head) {
+            report_torn(mut n, k, mut out)
+            // Nobody has the pieces of the first one any more.
+            if !quiet { return }
+        } else if on.revision == head.revision {
+            if quiet { n.networks[k].fetch[0].moved = now.mono }
+            // If the controller goes on saying this and nothing fits, some chunk was wrong. Then it starts afresh.
+            if n.networks[k].fetch[0].moved + FETCH_SILENCE > now.mono {
+                n.networks[k].fetch[0].heard = now.mono
+                pump_fetch(mut n, k, now, mut out)
+                return
+            }
+        } else if n.networks[k].fetch[0].heard + 2 * SECOND > now.mono {
+            // Finish what is still arriving: a network that keeps changing would otherwise never be fetched.
             return
         }
-        // Finish what is still arriving: a network that keeps changing would otherwise never be fetched.
-        if n.networks[k].fetch[0].heard + 2 * SECOND > now.mono { return }
     }
     // Not settled, so we ask again in a moment and then get the newest one.
     if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }
-    let chunks = (size + CHUNK - 1) / CHUNK
+    // Pieces of version 2 are no use.
+    let from = if n.networks[k].head is .Some(_) { n.networks[k].revision } else { 0 }
+    start_fetch(mut n, k, head, signed, from, now, mut out)
+}
+
+/// Says once that the controller contradicts itself.
+priv fn report_torn(mut n: Node, k: u64, mut out: Outbox) {
+    n.networks[k].settled = true
+    if n.networks[k].torn { return }
+    n.networks[k].torn = true
+    out.events.push(Event.TwoHeads(n.networks[k].id))
+}
+
+priv fn start_fetch(mut n: Node, k: u64, head: Head, signed: [u8], from: u64, now: Now, mut out: Outbox) {
     n.networks[k].fetch.clear()
-    n.networks[k].fetch.push(Fetch {
-        revision, size, hash, bytes: Vec.filled(size, 0u8), asked: Vec.filled(chunks, 0u64),
-        got: Vec.filled(chunks, false), left: chunks, heard: now.mono,
-    })
+    n.networks[k].fetch.push(Fetch { head, signed_head: signed.to_vec(), from, size: 0, bytes: [], asked: [0], got: [false], left: 1, heard: now.mono, moved: now.mono })
     pump_fetch(mut n, k, now, mut out)
 }
 
-/// Asks for the first missing chunks, again if an earlier request had no answer.
+/// Asks for the first missing chunks, again if an earlier request had no answer. Until we know how many there are, only for the first.
 priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].fetch.is_empty() { return }
     let id = n.networks[k].id
     let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
-    // What has arrived is kept. The next status from the controller sets this going again.
+    // What has arrived is kept. The next head from the controller sets this going again.
     if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
-    let revision = n.networks[k].fetch[0].revision
+    let from = n.networks[k].fetch[0].from
+    let to = n.networks[k].fetch[0].head.revision
     let open: u64 = 0
     for j in 0..n.networks[k].fetch[0].got.len() {
         if open >= CHUNK_WINDOW { return }
@@ -1703,34 +1807,68 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
         if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }
         n.networks[k].fetch[0].asked[j] = now.mono
         n.message.clear()
-        put_net_get(mut n.message, id, revision, j.to_u16())
+        put_net_fetch(mut n.message, id, from, to, j.to_u16())
         send_message(mut n, c, .None, now, mut out)
     }
 }
 
-priv fn on_net_chunk(mut n: Node, i: u32, net: NetId, revision: u64, chunk: u16, bytes: [u8], now: Now, mut out: Outbox) {
+priv fn on_net_part(
+    mut n: Node, i: u32, net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8], now: Now, mut out: Outbox,
+) {
     if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
-    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].revision != revision { return }
+    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head.revision != to { return }
+    let size = size.to_u64()
+    let known = n.networks[k].fetch[0].size
+    // The controller does not remember what we have, and sends everything.
+    let whole = from == 0 && n.networks[k].fetch[0].from != 0
+    if (!whole && n.networks[k].fetch[0].from != from) || size == 0 || size > MAX_PIECES_LEN { return }
+    // All of it has to fit before any of it counts, or one bad chunk could spoil the whole fetch.
+    let chunks = (size + CHUNK - 1) / CHUNK
     let j = chunk.to_u64()
-    if j >= n.networks[k].fetch[0].got.len() || n.networks[k].fetch[0].got[j] { return }
+    if j >= chunks || (known != 0 && !whole && size != known) { return }
     let start = j * CHUNK
-    let want = std.num.min(CHUNK, n.networks[k].fetch[0].size - start)
+    let want = std.num.min(CHUNK, size - start)
     if bytes.len != want { return }
+    if known == 0 || whole {
+        n.networks[k].fetch[0].from = from
+        n.networks[k].fetch[0].size = size
+        n.networks[k].fetch[0].bytes = Vec.filled(size, 0u8)
+        n.networks[k].fetch[0].asked = Vec.filled(chunks, 0u64)
+        n.networks[k].fetch[0].got = Vec.filled(chunks, false)
+        n.networks[k].fetch[0].left = chunks
+    }
+    if n.networks[k].fetch[0].got[j] { return }
     for b in 0..want { n.networks[k].fetch[0].bytes[start + b] = bytes[b] }
     n.networks[k].fetch[0].got[j] = true
     n.networks[k].fetch[0].left -= 1
     n.networks[k].fetch[0].heard = now.mono
+    n.networks[k].fetch[0].moved = now.mono
     if n.networks[k].fetch[0].left > 0 { pump_fetch(mut n, k, now, mut out); return }
-    let done = std.mem.take(mut n.networks[k].fetch)
+    finish_fetch(mut n, k, now, mut out)
+}
+
+/// All chunks are here. Makes the new config out of them and what we have, and puts it in force if it is the one the head stands for.
+priv fn finish_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    let taken = std.mem.take(mut n.networks[k].fetch)
+    let done = taken[0]
     // Tell the controller what we have now, and hear whether there is something newer.
     n.networks[k].asked = 0
-    if std.crypto.blake2s_256(done[0].bytes) != done[0].hash { return }
-    let .Some(key) = n.controller_key(net) else { return }
-    let read = try open_config(done[0].bytes, key)
-    let .Ok(c) = move read else { return }
-    if c.id != net || c.revision != revision { return }
-    let _ = install(mut n, k, move c, done[0].bytes, now, mut out)
+    let .Some(key) = n.controller_key(n.networks[k].id) else { return }
+    let nothing: [u8; 0] = []
+    let made = patch_config(if done.from == 0 { nothing[..] } else { n.networks[k].signed.view_of() }, done.signed_head, done.bytes)
+    if made is .Some(signed) {
+        let read = try open_config(signed, key)
+        if (read is .Ok(_)) || read is .Err(.Unknown) {
+            let _ = put_in_force(mut n, k, move read, .Some(done.head), signed, now, mut out)
+            return
+        }
+    }
+    // What we had and what came do not fit together. Everything does.
+    if done.from != 0 {
+        n.networks[k].asked = now.mono
+        start_fetch(mut n, k, done.head, done.signed_head, 0, now, mut out)
+    }
 }
 
 priv fn on_whois_answer(mut n: Node, key: Public) {
@@ -1760,18 +1898,16 @@ priv fn drop_wanted(mut n: Node) {
 
 fn hosted_at(n: Node, id: NetId) -> Option<u64> { n.hosted.find_index({ h => h.id == id }) }
 
-priv fn put_status(mut n: Node, h: u64, state: NetState) {
+/// Writes where somebody stands on hosted network `h`: a member gets the head.
+priv fn put_standing(mut n: Node, h: u64, state: NetState) {
     n.message.clear()
-    let hash: [u8; 32] = if state is .Ok { n.hosted[h].hash } else { ZERO_HASH }
-    let size = if state is .Ok { n.hosted[h].signed.len().to_u32() } else { 0 }
-    let revision = if state is .Ok { n.hosted[h].revision } else { 0 }
-    put_net_status(mut n.message, n.hosted[h].id, state, revision, size, hash)
+    if state is .Ok { put_net_head(mut n.message, n.hosted[h].head()) } else { put_net_status(mut n.message, n.hosted[h].id, state) }
 }
 
 /// The same for a network we do not host.
 priv fn put_gone(mut n: Node, net: NetId) {
     n.message.clear()
-    put_net_status(mut n.message, net, .Unknown, 0, 0, ZERO_HASH)
+    put_net_status(mut n.message, net, .Unknown)
 }
 
 /// Drops the notice for `key`, which has shown that it knows.
@@ -1810,7 +1946,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         name_peer(mut n, i, key, true)
         let up = usable(n, n.peers[i.to_u64()].current, now.mono)
         if !up && (!wake || sent >= NOTICE_REPEATS_AWAY || !n.peers[i.to_u64()].waiting.is_empty()) { continue }
-        if hosted_at(n, net) is .Some(h) { put_status(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
+        if hosted_at(n, net) is .Some(h) { put_standing(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
         send_message(mut n, i, .None, now, mut out)
     }
 }
@@ -1879,7 +2015,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         from = find_origin(mut n, i, route, net, now, mut out)
         if from is .None {
             // Its heart answers in a moment, and that brings us back here.
-            if again { put_status(mut n, h, .Pending); send_message(mut n, i, .Some(route), now, mut out) }
+            if again { put_standing(mut n, h, .Pending); send_message(mut n, i, .Some(route), now, mut out) }
             return
         }
     }
@@ -1891,19 +2027,29 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     if turn_joins(mut n, h, now) && state is .Pending { state = n.hosted[h].standing(who) }
     n.peers[i.to_u64()].member = state is .Ok
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
-    put_status(mut n, h, state)
+    put_standing(mut n, h, state)
     send_message(mut n, i, .Some(route), now, mut out)
     if n.hosted[h].revision != revision { n.announce(h, now, mut out) }
 }
 
-priv fn on_net_get(mut n: Node, i: u32, route: Route, net: NetId, revision: u64, chunk: u16, now: Now, mut out: Outbox) {
+priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
-    let .Some(h) = hosted_at(n, net) else { return }
-    if !n.hosted[h].is_member(who) || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+    if net.controller != n.addr || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+    let .Some(h) = hosted_at(n, net) else {
+        put_gone(mut n, net)
+        send_message(mut n, i, .Some(route), now, mut out)
+        return
+    }
+    if !n.hosted[h].is_member(who) {
+        // It was one when it heard of this. Say where it stands, or it would go on asking.
+        put_standing(mut n, h, n.hosted[h].standing(who))
+        send_message(mut n, i, .Some(route), now, mut out)
+        return
+    }
     n.hosted[h].note_seen(who, place_of(route), now.wall)
-    if n.hosted[h].revision == revision { noticed(mut n, net, who) }
+    if n.hosted[h].revision == to { noticed(mut n, net, who) }
     n.message.clear()
-    if !n.hosted[h].put_chunk(revision, chunk, now.mono, mut n.message) { put_status(mut n, h, .Ok) }
+    if !n.hosted[h].put_part(who.addr(), from, to, chunk, now.mono, mut n.message) { put_standing(mut n, h, .Ok) }
     send_message(mut n, i, .Some(route), now, mut out)
 }
 
@@ -1916,7 +2062,7 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         let key = n.hosted[h].applicants[a].key
         let state = standing_at(n.hosted[h], a)
         if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && usable(n, n.peers[i.to_u64()].current, now.mono) {
-            put_status(mut n, h, state)
+            put_standing(mut n, h, state)
             send_message(mut n, i, .None, now, mut out)
             n.notices.push(Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
         }
@@ -1948,9 +2094,9 @@ priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let .Some(k) = network_at(n, n.hosted[h].id) else { return }
     if !n.hosted[h].is_member(n.identity.public) { take_down(mut n, k, n.hosted[h].standing(n.identity.public), now, mut out); return }
     let signed = n.hosted[h].signed.clone()
+    let head = open_head(n.hosted[h].head(), n.identity.public)
     let read = try open_config(signed, n.identity.public)
-    let .Ok(c) = move read else { return }
-    let _ = install(mut n, k, move c, signed, now, mut out)
+    let _ = put_in_force(mut n, k, move read, head, signed, now, mut out)
 }
 
 /// Asks our own network `id` for a place again on the next tick, if we joined it. For when we were taken off its list.
@@ -2585,7 +2731,8 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
         else if n.networks[k].state is .Ok { NET_POLL } else { NET_POLL_IDLE }
     if n.networks[k].asked != 0 && n.networks[k].asked + gap > now.mono { return }
     n.networks[k].asked = now.mono
-    let have = if n.networks[k].config.is_empty() { 0 } else { n.networks[k].config[0].revision }
+    n.networks[k].refused = false
+    let have = n.networks[k].revision
     n.message.clear()
     if n.peers[c.to_u64()].net_fields { put_net_hello_with(mut n.message, id, have, n.claim) } else { put_net_hello(mut n.message, id, have) }
     send_message(mut n, c, .None, now, mut out)

@@ -112,6 +112,7 @@ pub fn network_news(id: str, status: str, port_error: str, me: str) -> str {
         "AUTHORIZATION_PENDING" => "network $id: waiting for approval. Whoever runs it has to let $me in"
         "ACCESS_DENIED" => "network $id: refused. Whoever runs it does not take $me"
         "REQUESTING_CONFIGURATION" => "network $id: looking for its controller"
+        "VEIN_TOO_OLD" => "network $id: off, because this Vein is too old for its settings: update it"
         "PORT_STARTING" => "network $id: its interface is coming up"
         "PORT_ERROR" => "network $id: no interface: $port_error"
         _ => "network $id: $status"

@@ -40,7 +40,7 @@ Timers start from the WireGuard paper: rekey after 120 s (initiator only), rejec
 - When both sides open a session at once, the one with the lower X25519 key drops its own handshake. Whoever
   answers an initiation starts none of its own for 2 s.
 - An initiator whose HELLO is not answered within 5 s starts again.
-- Requests (NET_HELLO, NET_GET, and PROBE to a heart) are answered at once, so 4 s of silence means a dead session.
+- Requests (NET_HELLO, NET_FETCH, and PROBE to a heart) are answered at once, so 4 s of silence means a dead session.
 - An initiation with an old timestamp is still answered, because the sender's clock may have gone back. It cannot
   displace a handshake in progress, and it changes nothing else until its sender proves it has the keys. An
   initiation with the same timestamp as the last one is dropped.
@@ -67,13 +67,15 @@ An empty plaintext is a WireGuard keepalive.
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
 | 0x0C | OUTSIDE | u8: how others see the sender. 1 its port stays the same, 2 it changes from place to place, 3 no UDP, all else not known |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
-| 0x11 | NET_STATUS | netid[12], status u8, revision u64be, size u32be, hash[32] |
-| 0x12 | NET_GET | netid[12], revision u64be, chunk u16be |
-| 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x11 | NET_STATUS | netid[12], status u8, 44 zeros: to somebody who is not a member |
+| 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
+| 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be |
+| 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
-NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
+NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network. Config version 2 also had 0 for a member, with the revision, size and
+hash in place of the zeros, and 0x12 and 0x13 for what 0x15 and 0x16 do now. A reader leaves a status of 0 alone.
 The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
 
 ### Versions and features
@@ -214,8 +216,9 @@ Limits on what others can make a node do:
   handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
-- WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
+- WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
+- New heads of one network: a member checks the signatures of 80 at once, then one a second.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
@@ -328,27 +331,111 @@ replaced has nobody left to ask, so keep one old heart for a while.
 
 ## 4. Networks
 
-This is version 2. [CERTIFICATES.md](CERTIFICATES.md) is the plan for version 3, of which nothing is built yet.
+[CERTIFICATES.md](CERTIFICATES.md) says why this is as it is, and what can come next.
 
-The controller signs one blob per network: settings, rules, routes, DNS, and the list of members with their full public
-keys.
-Members pull it (NET_HELLO, NET_STATUS, then NET_GET per chunk), check the hash and signature, and keep the
-highest revision. The controller announces a new revision with NET_STATUS and repeats that for a minute to members
-that do not react. A member polls every 60 s, every 2 s while it waits for an answer, and at once when a heart
-comes back or a stranger tries to open a session, who may be a member it has not heard of. The controller keeps
-the last few revisions it was serving, so a fetch can finish while the network changes. Each node decides by itself who may send it frames, from that list. Neither hearts nor
-other members can add anyone.
+The controller signs what it says in pieces: a **charter** with the settings, rules, routes and DNS, a **certificate** for each member, with
+its full public keys, and a **head** with the hashes of all of them. Who is in the network is who has a certificate under the head that
+counts. Each node decides by itself who may send it frames, from that. Neither hearts nor other members can add anyone.
 
-    signed config = body || Ed25519 signature over ("vein net v1" || body)
-    body = version u8 (2) | netid[12] | revision u64be | issued_at u64be (Unix seconds) | mtu u16be
-         | v4_net u32be | v4_prefix u8 | name_len u8 | name | rule_count u16be | rules
-         | member_count u16be | members | route_count u16be | routes
-         | domain_len u8 | domain | dns_count u8 | ip[16] * dns_count | flags u8 (bit 0: no broadcast)
-    member = x[32] | ed[32] | v4 u32be (0: none) | flags u8 (bit 0: bridge) | name_len u8 | name
-    route  = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
+### The pieces
+
+All three begin with the same 14 bytes and end with a signature by the controller. Dates are Unix seconds.
+
+    start       = version u8 (3) | suite u8 (1) | netid[12]
+    charter     = start | issued_at u64be | fields | signature[64] over ("vein charter v3" || all before it)
+    certificate = start | addr[10] | issued_at u64be | fields | signature[64] over ("vein member v3" || all before it)
+    head        = start | revision u64be | issued_at u64be | member_count u32be | charter_hash[32] | members_hash[32]
+                | signature[64] over ("vein head v3" || all before it)
+
+Suite 1 is Ed25519 and BLAKE2s-256. `charter_hash` is the hash of the whole charter, with its signature. `members_hash` is the hash of the
+hashes of all certificates, each whole, one after the other in the order of the addresses. Without members it is the hash of nothing. A
+reader checks the signature of the head and the hashes. The other signatures need no check then.
+
+A piece keeps its bytes for as long as it says the same: the controller signs only what has changed, and the head.
+
+Fields are written like those of HELLO, each kind at most once and in rising order. **A kind with the highest bit (0x8000) must be known.** A
+reader skips any other kind that it does not know. What a field says when it is not set is written by leaving it out, so there is one way
+to write each piece. A value of another length or form than here is refused. A new form is a new kind.
+
+| in | kind | name | value |
+|---|---|---|---|
+| charter | 1 | name | UTF-8, 1 to 63 bytes |
+| charter | 2 | routes | 1 to 128 routes |
+| charter | 3 | DNS | domain_len u8, domain, 1 to 4 times ip[16] |
+| charter | 0x8004 | MTU | u16be. Always there |
+| charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
+| charter | 0x8006 | no broadcast | empty |
+| charter | 0x8007 | rules | 1 to 256 times: len u16be, rule[len] |
+| certificate | 1 | name | UTF-8, 1 to 63 bytes |
+| certificate | 0x8002 | X25519 key | 32 bytes. Always there |
+| certificate | 0x8003 | Ed25519 key | 32 bytes. Always there, and `addr` follows from the two |
+| certificate | 0x8004 | IPv4 address | u32be |
+| certificate | 0x8005 | bridge | empty |
+
+    route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
+
+Section 5 has the rule. To add a field: take the next free number of that table, with the bit if a node that skips the field would be less
+safe than its owner thinks, and write it down here. No number is used both with and without the bit.
+
+**What a node does not know and must:**
+
+- In the charter or in a rule, whatever else is in there, it takes the network down and says that this Vein is too old for it (`VEIN_TOO_OLD` in the API). The config is
+  in force and saved all the same, so a restart does not bring back the older settings. A later one without that field ends it.
+- In its own certificate, the same.
+- In the certificate of another member, it has nothing to do with that member. It opens no session with it and takes no frames from it. The
+  address, and the IPv4 address if there is one, still belong to that member, and are guarded like those of any other.
+
+### Fetching
+
+The pieces travel together, and a signed config is saved as `head || pieces`:
+
+    pieces = charter_len u32be | charter | count u16be | entry[count]
+    entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
+
+Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
+65,535 bytes and a certificate of up to 1024.
+
+A member says which revision it has in force (NET_HELLO), and the controller answers with the head. The controller also sends the head
+when there is a new one, and repeats that for a minute to members that do not react. A member polls every 60 s, every 2 s while it waits for
+an answer, and at once when a heart comes back or a stranger tries to open a session, who may be a member it has not heard of.
+
+If the head is worth fetching, the member asks for the pieces that lead `from` its revision `to` that of the head (NET_FETCH), chunk by
+chunk: first chunk 0, which says how long they are together, then the others. `from` 0 asks for everything. The answer names the revision that
+it builds on. That is 0, so that everything comes, if the controller does not remember a revision that old. It remembers the last 1024
+changes since it started. If there is no such chunk of everything, the answer is chunk 0 of it. The pieces hold what is true now for whatever has changed since, so they can hold one that changed back.
+
+The member puts the pieces into a copy of what it has, or takes them by themselves if they are everything. It checks the hashes and every
+limit below. Then all of it comes into force at once. If it does not fit, the member asks for everything. If that does not fit either, it goes on with what it had.
+
+The controller keeps up to 16 sets of pieces it was serving, so a fetch can finish while the network changes. Those that lead to a revision
+that was replaced go last, since it could not make them again. Whoever asks for pieces and is not a member hears NET_STATUS. If it cannot serve
+revision `to` any more, it answers with the present head.
+
+### Which head counts
+
+A node keeps two apart: the head in force, whose pieces it has, and the one it is fetching. For a new one the first of these decides:
+
+1. It has the same revision as one of the two, and another count or hash. It is refused, and the node says so once: the controller has signed
+   two different things. Only if it was being fetched, and neither that head nor a piece has come for 10 seconds, the other one is fetched.
+2. It has the same revision as one of the two, and says the same. There is nothing new. A fetch that has stopped goes on where it was. It
+   starts afresh if the controller has been there for 10 seconds and no piece fitted.
+3. Its revision is lower than that of either. It changes nothing.
+4. A fetch is under way, and pieces have come within the last 2 seconds. That one is finished first, and then the node asks for news at once.
+   Else a network that keeps changing would never be fetched.
+5. It is fetched, in place of a fetch that has stopped.
+
+After "denied" or "no such network" the node forgets all pieces and what was on its way, takes the network down, and asks again. It keeps
+only the head it had, to compare, until it restarts. Until it has asked, no head counts. A node that waits for approval and has nothing
+yet takes one at any time. The head it kept may come back, and is then fetched whole.
+
+A controller that has not been updated yet has no heads, and a member goes on with what it has saved from that time. When such a controller
+is updated, it signs the same settings anew. The other way round, a member that has not been updated does not understand heads. It hears when
+it is put out itself, since NET_STATUS is what it was. But it goes on with the settings and the members it has, and may take frames from
+somebody who was put out, until it is updated.
+
+### What the pieces may say
 
 IPv4 is IPv4-mapped in routes and DNS, with 96 added to the prefix. A route without `via` is on the network itself.
-Without DNS, both lengths are 0. Version 1 had none of this and is not read.
 
 No two members may share a key, an address or a MAC. MACs are short enough to grind for a collision, so the
 controller checks a config before it signs it, and a change that would break the config is refused and undone. It
@@ -377,7 +464,7 @@ membership goes down in the same step, and is not loaded again from its file.
 A controller that joins its own network asks itself instead of sending anything. When it is not on the list any more, it asks
 again like everybody else.
 
-The controller notes when a member last sent NET_HELLO or NET_GET, and from which endpoint if that was not through a heart. This
+The controller notes when a member last sent NET_HELLO or NET_FETCH, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason.
 
 ### What a machine says about itself
@@ -401,7 +488,7 @@ A **stranger** is whom an open network let in by itself, until the operator allo
 to bridge, or puts it out. `core/joins.blood` has all that is special about them. In a private network nothing of this happens.
 
 **Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
-with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, 0. It is not saved
+with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, the head. It is not saved
 before that. Every other change signs a revision at once, and that has the ones who wait in it as well. What could keep a config
 from being signed is checked for each stranger when it comes, so none can spoil it for the others.
 
@@ -524,12 +611,20 @@ Rule text, one rule per line, `#` starts a comment:
 `syn` matches TCP with SYN set and ACK clear, which gives one-way connection rules. All terms must match. `sport`
 and `dport` need `tcp` or `udp`. A fragment other than the first never matches a rule that names ports or `syn`.
 
-    rule = action u8 (0 drop, 1 accept) | flags u8 (1 syn, 2 has ethertype, 4 has proto, 8 from, 16 to)
-         | ethertype u16be | proto u8 | from ip[16] prefix u8 | to ip[16] prefix u8
-         | sport_lo u16be sport_hi u16be | dport_lo u16be dport_hi u16be
+    rule = action u8 (0 drop, 1 accept) | fields
 
-IPv4 CIDRs are stored IPv4-mapped, with 96 added to the prefix. Unused fields are zero, except that unused port
-ranges are 0-65535.
+| kind | name | value |
+|---|---|---|
+| 1 | syn | empty |
+| 2 | ethertype | u16be |
+| 3 | proto | u8 |
+| 4 | from | ip[16], prefix u8 |
+| 5 | to | ip[16], prefix u8 |
+| 6 | sport | lo u16be, hi u16be. Never 0 to 65535, which is no condition |
+| 7 | dport | the same |
+
+IPv4 CIDRs are IPv4-mapped, with 96 added to the prefix. **All kinds and actions must be known,** without any bit: a rule with a condition left
+out would match more than it says. See section 4.
 
 ## 6. Sizes
 
@@ -538,8 +633,10 @@ The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IP
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest signed config is 153,066 bytes, in 150 chunks: 110 + 63 (network name) + 256 * 47 (rules)
-+ 1024 * (70 + 63) (members) + 128 * 34 (routes) + 253 (domain) + 4 * 16 (name servers). An empty one is 110 bytes.
+The largest charter with the fields of today is 24,310 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 6 (MTU) + 9 (subnet) + 4 (no
+broadcast) + 4 + 256 * 76 (rules). The largest certificate is 247: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge). So the largest
+signed config is 279,454 bytes: 162 (head) + 4 + 24,310 + 2 + 1024 * (2 + 247). When one member changes, each member that has
+the revision before fetches the head and at most 255 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
 
@@ -642,8 +739,8 @@ module, with tests beside it in `*_tests.blood`.
     put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
     put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
     put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
-    put_net_status(mut out, net, status, revision, size, hash); put_net_get(mut out, net, revision, chunk)
-    put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
+    put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
+    put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -655,13 +752,23 @@ module, with tests beside it in `*_tests.blood`.
     pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str }
     pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
         pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member>,
-        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool }
+        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub barred: Vec<Barred> }
+    @derive(Copy, Eq) pub struct Barred { pub addr: Addr, pub v4: u32 }        // a member whose certificate we cannot read
+    @derive(Copy, Eq) pub struct Head { pub id: NetId, pub revision: u64, pub issued_at: u64, pub members: u32,
+        pub charter: [u8; 32], pub list: [u8; 32] }
     @derive(Copy, Eq) pub struct IpRoute { pub target: Cidr, pub via: Option<[u8; 16]> }
     @derive(Eq) pub struct Dns { pub domain: str, pub servers: Vec<[u8; 16]> }
     pub fn Cidr.contains(c: Cidr, ip: [u8; 16]) -> bool; Cidr.covers(c: Cidr, inner: Cidr) -> bool; Cidr.canonical(c: Cidr) -> bool
+    // A signed config is `head || pieces`.
     pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8>
+    pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8>     // keeps the pieces that say the same
     pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
-        // checks the signature, that controller.addr() == id.controller, and every limit
+        // checks the head's signature, that controller.addr() == id.controller, the hashes, and every limit
+        // .Unknown: all of that is so, but the charter has something that a newer Vein put there and that must be known
+    pub fn open_head(signed: [u8], controller: Public) -> Option<Head>
+    pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>>           // checks the layout and nothing else
+    // In config2.blood: what an older Vein saved.
+    pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
 
 ### core/routes.blood, `namespace vein`
 

@@ -177,7 +177,7 @@ test "networks come back as they were saved" {
         assert back.hosted.len() == 1 && links.len() == 2
         let h = back.hosted[0]
         assert h.id == id && h.name == "lab" && !h.open && h.v4_net == 0x0a4d_0000 && h.v4_prefix == 24
-        assert h.revision == n.hosted[0].revision && h.signed == n.hosted[0].signed && h.hash == n.hosted[0].hash
+        assert h.revision == n.hosted[0].revision && h.signed == n.hosted[0].signed
         assert h.rules == n.hosted[0].rules && h.applicants.len() == 2
         assert h.applicants[0].key == identity(2).public && h.applicants[0].v4 == 0x0a4d_0005
         assert h.applicants[0].bridge && h.applicants[0].authorized && h.applicants[0].name == "é \"b\""
@@ -212,7 +212,7 @@ test "a damaged joined network is skipped, a damaged hosted one stops the start"
         let revision = n.hosted[0].revision
         let half: view str = good[..good.len() / 2]
         for bad in ["", "{}", half.to_owned(), good.replace("\"revision\":$revision", "\"revision\":${revision + 1}"),
-            good.replace("\"signed\":\"02", "\"signed\":\"01")] {
+            good.replace("\"signed\":\"03", "\"signed\":\"01")] {
             std.sys.write_text(t.join("hosted/$id.json")?, bad)?
             let b = node(1)
             assert (try load_networks(t.path(), mut b, now, mut out)).is_err()
@@ -341,5 +341,80 @@ test "strangers, when they were heard and where they came from survive a restart
         let first = node(1)
         let _ = load_networks(t.path(), mut first, now, mut out)?
         assert first.hosted[0].stranger_hours == 0 && first.hosted[0].awake == 0 && !first.hosted[0].applicants.any({ a => a.stranger }) && !first.hosted[0].is_counting()
+    }
+}
+
+/// `n`'s first network as a controller with config version 2 signed it: no name, one member, one route, a domain, no broadcasts.
+priv fn old_signed(n: vein.Node, revision: u64, member: vein.Public, v4: u32) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(2)
+    b.push_bytes(n.hosted[0].id.octets())
+    b.push_u64_be(revision)
+    b.push_u64_be(1_700_000_000)
+    b.push_u16_be(1320)
+    b.push_u32_be(0x0a4d_0000)
+    b.push_byte(24)
+    b.push_byte(0)
+    b.push_u16_be(0)
+    b.push_u16_be(1)
+    b.push_bytes(member.x)
+    b.push_bytes(member.ed)
+    b.push_u32_be(v4)
+    b.push_byte(0)
+    b.push_byte(0)
+    b.push_u16_be(1)
+    b.push_bytes([0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 7, 0, 120, 0])
+    b.push_bytes([0u8; 16])
+    b.push_byte(3)
+    b.push_str("lab")
+    b.push_byte(1)
+    b.push_bytes([0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 10, 77, 0, 5])
+    b.push_byte(1)
+    let signature = n.identity.sign(b"vein net v1", b)
+    b.push_bytes(signature)
+    b.into_vec()
+}
+
+test "networks that a Vein with config version 2 saved go on: the controller signs them anew, and a member keeps what it had" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+        let n = node(1)
+        let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
+        let who = identity(2).public
+        assert n.hosted[0].admit(who, n.identity, now.wall) == .Pending
+        n.hosted[0].authorize(who.addr(), 0x0a4d_0005, n.identity, now.wall)?
+        let revision = n.hosted[0].revision
+        n.hosted[0].signed = old_signed(n, revision, who, 0x0a4d_0005)
+        save_hosted(t.path(), n.hosted[0])?
+        let out = vein.Outbox.new()
+        let back = node(1)
+        let _ = load_networks(t.path(), mut back, now, mut out)?
+        // It is saved in the new form before anybody hears of it.
+        assert out.events == [vein.Event.HostedChanged(id)]
+        let c = vein.open_config(back.hosted[0].signed, back.identity.public)?
+        assert c.revision > revision && c.revision == back.hosted[0].revision && back.hosted[0].is_member(who)
+        assert c.members.len() == 1 && c.members[0].key == who && c.members[0].v4 == 0x0a4d_0005
+        assert c.routes.len() == 1 && c.dns is .Some(d) && d.domain == "lab" && !c.broadcast
+        // The second start finds nothing to do.
+        save_hosted(t.path(), back.hosted[0])?
+        out.clear()
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, now, mut out)?
+        assert out.events.is_empty() && again.hosted[0].signed == back.hosted[0].signed
+
+        // The member's own file, on a machine of its own.
+        let there = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move there)
+        let member = node(2)
+        let _ = member.join(id)
+        assert member.restore(n.hosted[0].signed, n.identity.public, now, mut out)
+        member.add_heart(n.identity.public, vein.Endpoint.v4(192, 0, 2, 1, 1))
+        save_joined(there.path(), member, id, "vein0")?
+        out.clear()
+        let next = node(2)
+        let links = load_networks(there.path(), mut next, now, mut out)?
+        assert links.len() == 1 && next.config(0) is .Some(x) && x.revision == revision && x.members.len() == 1
     }
 }

@@ -468,6 +468,7 @@ function networkState(n) {
     case "AUTHORIZATION_PENDING": return live("wait", "Waiting for approval");
     case "ACCESS_DENIED": return live("bad", "Refused");
     case "REQUESTING_CONFIGURATION": return live("wait", "Looking for the network");
+    case "VEIN_TOO_OLD": return live("bad", "Needs a newer Vein");
     case "PORT_STARTING": return live("wait", "Setting up the interface");
     case "PORT_ERROR": return live("bad", "No interface");
     default: return live("off", clean(n.status));
@@ -485,6 +486,7 @@ function networkHelp(n) {
   if (n.status === "REQUESTING_CONFIGURATION") return h("p", { class: "notice" }, status.online
     ? "The machine that runs this network has not answered yet. Check the ID, and that this machine is on and connected. The page changes by itself when it answers."
     : "This machine has no connection to a heart, so it cannot find the network. See the problem at the top.");
+  if (n.status === "VEIN_TOO_OLD") return h("p", { class: "notice bad" }, "This network has a setting that the Vein on this machine is too old for, so it is off here. Update Vein, and it comes back by itself.");
   if (n.portError) return h("p", { class: n.status === "PORT_ERROR" ? "notice bad" : "notice" }, clean(sentence(n.portError)));
   return null;
 }

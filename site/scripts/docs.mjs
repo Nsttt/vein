@@ -51,6 +51,7 @@ export const PAGES = [
     parts: [{ from: "docs/SPEC.md", until: "7. Module contract", edit: [
       ["\n\nThe core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,\nframes and the time, and gets back datagrams and frames to send. The same code runs in tests, in the\nsimulator, in a browser and in the daemon (`node/`, package `veind`).", ""],
     ] }] },
+  { id: "certificates", group: "Inside", title: "Certificates", about: "Why the settings of a network come in pieces, and how to add one.", parts: [{ from: "docs/CERTIFICATES.md" }] },
   { id: "testing", group: "Inside", title: "How it is tested", about: "The simulator, the labs, and breaking the code on purpose.",
     parts: [{ from: "README.md", section: "How it is tested", bare: true, edit: [["\n\nAll of this is testing by its authors. It is not an audit. [docs/THREATS.md](docs/THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1 }] },
   { id: "try", group: "Inside", title: "Three machines in one", about: "Run a heart and two machines inside one Linux machine.", parts: [{ from: "docs/TRY.md" }] },

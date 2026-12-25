@@ -1,0 +1,117 @@
+/// Upgrades from config version 2. This has the writer of that version, which the program does not need any more.
+namespace vein
+
+/// `c` as a controller of version 2 signed it.
+priv fn old_config(c: NetConfig, by: Identity) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    push_old(mut out, c)
+    let signature = by.sign(b"vein net v1", out)
+    out.push_bytes(signature)
+    out.into_vec()
+}
+
+priv fn push_old(mut out: std.bytes.Bytes, c: NetConfig) {
+    out.push_byte(2)
+    out.push_bytes(c.id.octets())
+    out.push_u64_be(c.revision)
+    out.push_u64_be(c.issued_at)
+    out.push_u16_be(c.mtu)
+    out.push_u32_be(c.v4_net)
+    out.push_byte(c.v4_prefix)
+    push_old_name(mut out, c.name)
+    out.push_u16_be(c.rules.len().to_u16())
+    for r in c.rules { push_old_rule(mut out, r) }
+    out.push_u16_be(c.members.len().to_u16())
+    for m in c.members {
+        out.push_bytes(m.key.octets())
+        out.push_u32_be(m.v4)
+        out.push_byte(if m.bridge { 1 } else { 0 })
+        push_old_name(mut out, m.name)
+    }
+    out.push_u16_be(c.routes.len().to_u16())
+    for r in c.routes {
+        push_old_cidr(mut out, .Some(r.target))
+        out.push_byte(if r.via.is_some() { 1 } else { 0 })
+        out.push_bytes(r.via ?? [0; 16])
+    }
+    if c.dns is .Some(d) {
+        push_old_name(mut out, d.domain)
+        out.push_byte(d.servers.len().to_u8())
+        for ip in d.servers { out.push_bytes(ip) }
+    } else {
+        out.push_u16_be(0)
+    }
+    out.push_byte(if c.broadcast { 0 } else { 1 })
+}
+
+priv fn push_old_name(mut out: std.bytes.Bytes, name: str) {
+    out.push_byte(name.len().to_u8())
+    out.push_str(name)
+}
+
+priv fn push_old_rule(mut out: std.bytes.Bytes, r: Rule) {
+    out.push_byte(if r.accept { 1 } else { 0 })
+    out.push_byte(
+        (if r.syn { OLD_SYN } else { 0 })
+            | (if r.ethertype.is_some() { OLD_ETHERTYPE } else { 0 })
+            | (if r.proto.is_some() { OLD_PROTO } else { 0 })
+            | (if r.from.is_some() { OLD_FROM } else { 0 })
+            | (if r.to.is_some() { OLD_TO } else { 0 }),
+    )
+    out.push_u16_be(r.ethertype ?? 0)
+    out.push_byte(r.proto ?? 0)
+    push_old_cidr(mut out, r.from)
+    push_old_cidr(mut out, r.to)
+    out.push_u16_be(r.sport_lo)
+    out.push_u16_be(r.sport_hi)
+    out.push_u16_be(r.dport_lo)
+    out.push_u16_be(r.dport_hi)
+}
+
+priv fn push_old_cidr(mut out: std.bytes.Bytes, c: Option<Cidr>) {
+    let range = c ?? Cidr { ip: [0; 16], prefix: 0 }
+    out.push_bytes(range.ip)
+    out.push_byte(range.prefix)
+}
+
+test "the old writer makes the old vector" {
+    assert std.enc.hex_str(old_config(vector_config(), vector_identity())) == VEC_OLD_CONFIG
+}
+
+test "every config of version 2 reads as it was written" {
+    let id = vector_identity()
+    verify.property(seed: 34, trials: 100) { mut t =>
+        let c = draw_config(mut t)
+        let .Ok(got) = try open_old_config(old_config(c, id), id.public) else { return false }
+        same_config(c, got)
+    }
+}
+
+test "a member goes on with what it saved from version 2, until the controller has something newer" {
+    let l = settled_lab(61, 2)
+    let a = LAB_A.to_u64()
+    let net = l.net
+    let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let saved = old_config(config_at(l.w, LAB_A), l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
+    // It is updated and starts while the controller is off.
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    l.w.with_node(LAB_A) { mut n, now, mut out =>
+        n.leave(net, now)
+        let _ = n.join(net)
+        assert n.restore(saved, boss, now, mut out) && !n.restore(saved, boss, now, mut out)
+    }
+    assert config_at(l.w, LAB_A).members.len() == 2 && l.w.hosts[a].node.networks[0].head is .None
+    l.w.run(5 * SECOND)
+    vein.sim.chatter(mut l, 0, 1, 3, 201)
+    assert vein.sim.got(l, 0, 201) > 0 && vein.sim.got(l, 1, 201) > 0
+    // The controller comes back, and has signed the same again in the new form.
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        n.hosted[0].signed.clear()
+        n.hosted[0].publish(n.identity, now.wall) ?? {}
+        n.announce(0, now, mut out)
+    }
+    l.w.run(70 * SECOND)
+    assert l.w.hosts[a].node.networks[0].head is .Some(_)
+    assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
+}

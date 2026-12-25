@@ -137,7 +137,7 @@ the router lets nobody remove them, only you can, in the settings of the router.
 | handshakes and sessions | anybody | `core/noise_tests.blood`, `core/session_tests.blood`, `tools/fuzz.sh` |
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/l2_tests.blood` |
-| signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
+| signed configs, the pieces they are made of, and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/heads_tests.blood`, `core/untrusted_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` |
 | connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |
 | openings that a router tells of, before one is removed | the LAN | single cases in `node/openings_tests.blood`, and in `lab/map.sh` openings of others, a port that changed hands and another router with the same address |

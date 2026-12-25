@@ -84,26 +84,26 @@ mutant('E05', 'engine', 'accept a card for another session key',
        '            if public.x != n.peers[at].x { return }\n',
        '')
 mutant('E06', 'engine', 'let any peer send NET_STATUS',
-       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    let have',
-       '    let .Some(k) = network_at(n, net) else { return }\n    let have')
+       'if status is .Ok || n.peers[i.to_u64()].addr != .Some(net.controller) { return }',
+       'if status is .Ok { return }')
 mutant('E07', 'engine', 'let any peer send NET_CHUNK',
        '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()')
-mutant('E08', 'engine', 'accept a lower revision',
-       '    if !n.networks[k].config.is_empty() && c.revision <= n.networks[k].config[0].revision { return false }\n',
+mutant('E08', 'engine', 'put a lower revision in force',
+       '    if c.revision <= n.networks[k].revision { return false }\n',
        '')
-mutant('E09', 'engine', 'fetch a revision we already have',
-       'if revision <= have {',
-       'if revision < have {')
-mutant('E10', 'engine', 'accept the config of another network by the same controller',
-       'if c.id != net || c.revision != revision { return }',
-       'if c.revision != revision { return }')
-mutant('E11', 'engine', 'skip the config hash',
-       '    if std.crypto.blake2s_256(done[0].bytes) != done[0].hash { return }\n',
-       '')
+mutant('E09', 'engine', 'fetch the revision in force again',
+       '    if head.revision <= n.networks[k].revision {',
+       '    if head.revision < n.networks[k].revision {')
+mutant('E10', 'engine', 'let any peer send NET_HEAD',
+       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].refused',
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].refused')
+mutant('E11', 'netconf', 'skip the hash of the certificates',
+       ' || list_hash(pieces, p) != head.list { fail .Value }',
+       ' { fail .Value }')
 mutant('E12', 'engine', 'give the member list to anyone who asks',
-       '    if !n.hosted[h].is_member(who) || !spend(',
-       '    if !spend(')
+       '    if !n.hosted[h].is_member(who) {\n        // It was one',
+       '    if false && !n.hosted[h].is_member(who) {\n        // It was one')
 mutant('E13', 'engine', 'believe UNREACHABLE from any peer',
        '        .Unreachable { addr } => {\n            if !n.peers[at].heart { return }\n',
        '        .Unreachable { addr } => {\n',
@@ -188,8 +188,8 @@ mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        ' || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
        '')
 mutant('E40', 'engine', 'answer config requests without limit',
-       ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
-       ' { return }\n    n.hosted[h].note_seen(who')
+       '    if net.controller != n.addr || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }',
+       '    if net.controller != n.addr { return }')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
        'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
        'if !follows(')
@@ -315,18 +315,18 @@ mutant('L06', 'l2', 'never forget a MAC behind a bridge',
        '        if since(now, x.seen) >= MAX_AGE {\n',
        '        if since(now, x.seen) == std.u64.MAX {\n')
 mutant('L07', 'l2', 'answer ARP for our own address',
-       '    if member == me { return .None }\n',
-       '    let _ = me\n')
+       '    if member == me || member == BARRED { return .None }\n',
+       '    if member == BARRED { return .None }\n    let _ = me\n')
 mutant('L90', 'l2', "let a member speak for another member's address",
        'if !bridge && speaks_for_other(s, from, frame) { return .Some(.SpoofedAddress) }',
        'let _ = speaks_for_other(s, from, frame)')
 # ---- netconf ----
 
 mutant('F01', 'netconf', "skip the controller's signature",
-       '    if !controller.verify(CONFIG_CONTEXT, signed[..end], signed[end..]) { fail .Value }\n',
+       '    if !controller.verify(HEAD_CONTEXT, signed[..end], signed[end..]) { return .None }\n',
        '')
 mutant('F02', 'netconf', 'let any controller sign for a network',
-       '    if c.id.controller != controller.addr() { fail .Value }\n',
+       '    if head.id.controller != controller.addr() { return .None }\n',
        '')
 mutant('F03', 'netconf', 'accept two members with one MAC',
        '|| repeats(mut macs) ||',
@@ -433,9 +433,8 @@ mutant('E65', 'engine', 'take every change a controller makes, however fast',
        '    if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }\n',
        '')
 mutant('E66', 'engine', 'count a change we put off as the last one',
-       '{ n.networks[k].settled = false; return }',
-       '{ return }')
-# ---- routes ----
+       'CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }',
+       'CHANGE_BURST, now.mono) { return }')
 
 mutant('T01', 'routes', 'let a network have the gateways and hearts',
        '(!u.hosts.any({ ip => t.contains(ip) }) && ',
@@ -465,7 +464,7 @@ mutant('E69', 'engine', 'stay on our own network when it is gone',
        'let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, now, mut out); return }',
        'let .Some(h) = hosted_at(n, id) else { return }')
 mutant('E70', 'engine', 'load our own network again when it is gone',
-       '    if c.id.controller == n.addr && hosted_at(n, c.id) is .None { return false }\n',
+       '    if id.controller == n.addr && hosted_at(n, id) is .None { return false }\n',
        '')
 mutant('E71', 'engine', 'ask for a place on our own network only once',
        'if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }',
@@ -821,3 +820,126 @@ mutant('J15', 'engine', 'tell everybody where a client is',
 mutant('J16', 'node/state', 'take somebody for a member who is in no config yet',
        'if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true }',
        '{}')
+mutant('Y01', 'netconf', 'skip the hash of the charter',
+       ' || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }',
+       ' { fail .Value }')
+mutant('Y02', 'netconf', 'ignore a field of the charter that must be known',
+       '            _ => if f.kind & MUST_KNOW != 0 { known = false }\n        }\n    }\n    // Without',
+       '            _ => {}\n        }\n    }\n    // Without')
+mutant('Y03', 'netconf', 'take a member whose certificate has a field that must be known',
+       '            _ => if f.kind & MUST_KNOW != 0 { known = false }\n        }\n    }\n    if !known { c.barred',
+       '            _ => {}\n        }\n    }\n    if !known { c.barred')
+mutant('Y04', 'netconf', 'ignore an unknown condition of a rule',
+       '_ => { known = false; v.len() }',
+       '_ => v.len()')
+mutant('Y05', 'netconf', 'take a certificate whose address is not that of its keys',
+       '|| m.key.addr() != addr { return false }',
+       '{ return false }')
+mutant('Y06', 'netconf', 'take the pieces of another network',
+       ' && b[1] == SUITE && std.bytes.eq(b[2..START_LEN], id.octets())',
+       ' && b[1] == SUITE && id.number == id.number')
+mutant('Y07', 'netconf', 'take entries in any order',
+       'if last is .Some(before) && !(std.bytes.cmp(before.b, addr.b) is .Less) { return .None }',
+       '{}')
+mutant('Y08', 'engine', 'wait for the pieces of a config as if nobody had to answer',
+       '|| plain[0] == NET_FETCH }',
+       '}')
+mutant('Y09', 'netconf', 'forget the addresses of members we cannot read',
+       '        if b.v4 != 0 { v4s.push(b.v4) }\n    }\n    if !routes_ok',
+       '    }\n    if !routes_ok')
+mutant('Y10', 'netconf', 'sign every piece anew',
+       '    if old.len() == piece.len() + SIGNATURE_LEN && std',
+       '    if false && old.len() == piece.len() + SIGNATURE_LEN && std')
+mutant('Y11', 'netconf', 'keep an old piece that says something else',
+       '        && std.bytes.eq(old[fields..piece.len()], piece.view_of()[fields..]) {',
+       ' {')
+mutant('Y12', 'controller', 'forget that the charter changed',
+       '    if charter { h.changed.push(Change { revision: next, addr: .None }) }\n',
+       '    let _ = charter\n')
+mutant('Y13', 'controller', 'claim to know what came before when we do not',
+       'let knows = h.known_from != 0 && from >= h.known_from && from <= h.revision',
+       'let knows = from <= h.revision')
+mutant('Y14', 'controller', 'drop half a revision from what is remembered',
+       '    h.changed.retain({ x => x.revision > from })\n',
+       '    h.changed.retain({ x => x.revision >= from })\n    h.known_from = from - 1\n')
+mutant('Y15', 'controller', 'send the changes of one revision less',
+       'if x.revision <= from { made.from = x.revision; continue }',
+       'if x.revision <= from + 1 { made.from = x.revision; continue }')
+mutant('Y16', 'controller', 'keep every transfer',
+       '    if h.transfers.len() >= MAX_TRANSFERS {',
+       '    if h.transfers.len() >= 10_000 {')
+mutant('Y17', 'controller', 'serve a present config under any revision',
+       '    if to != h.revision || h.signed.len() <= HEAD_LEN { return .None }',
+       '    if h.signed.len() <= HEAD_LEN { return .None }')
+mutant('Y18', 'engine', 'let a head count that we have not asked for after a refusal',
+       '    if n.networks[k].refused { return }\n',
+       '')
+mutant('Y19', 'engine', 'take another config under the revision in force',
+       '        if h.revision == head.revision && !h.agrees(head) { report_torn(mut n, k, mut out); return }\n        if head.revision < h.revision',
+       '        if head.revision < h.revision')
+mutant('Y20', 'engine', 'take another config under the revision we are fetching',
+       '            if !quiet { return }\n',
+       '')
+mutant('Y21', 'engine', 'let an older head replace a fetch',
+       '        if head.revision < on.revision { return }\n',
+       '')
+mutant('Y22', 'engine', 'drop a fetch for every newer head',
+       '} else if n.networks[k].fetch[0].heard + 2 * SECOND > now.mono {',
+       '} else if false {')
+mutant('Y23', 'engine', 'report a torn config every time',
+       '    if n.networks[k].torn { return }\n',
+       '')
+mutant('Y24', 'engine', 'stay on a network whose settings we do not understand',
+       '    n.networks[k].config.clear()\n    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n, now)\n}\n\n/// The controller says that we are not',
+       '    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n, now)\n}\n\n/// The controller says that we are not')
+mutant('Y25', 'engine', 'do not save a config that is too new for us',
+       '    n.networks[k].state = .Outdated\n    n.networks[k].settled = true\n    n.networks[k].signed = signed.to_vec()\n',
+       '    n.networks[k].state = .Outdated\n    n.networks[k].settled = true\n    let _ = signed\n')
+mutant('Y26', 'engine', 'go on when our own certificate says more than we know',
+       '    if c.barred.any({ b => b.addr == a }) {',
+       '    if false && c.barred.any({ b => b.addr == a }) {')
+mutant('Y27', 'engine', 'give up when the pieces do not fit',
+       '    if done.from != 0 {\n        n.networks[k].asked',
+       '    if false && done.from != 0 {\n        n.networks[k].asked')
+mutant('Y28', 'engine', 'let any peer send NET_PART',
+       '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head',
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head')
+mutant('Y29', 'l2', 'send frames to a member that we cannot read',
+       'return if member == me || member == BARRED { .Drop(.NoRoute) }',
+       'return if member == me { .Drop(.NoRoute) }')
+mutant('Y30', 'l2', 'answer ARP for a member that we cannot read',
+       '    if member == me || member == BARRED { return .None }\n',
+       '    if member == me { return .None }\n')
+mutant('Y31', 'l2', 'let others use the IPv4 address of a member that we cannot read',
+       '        if b.v4 != 0 { s.v4s.push(Row { hi: 0, lo: b.v4.to_u64(), member: BARRED }) }\n',
+       '')
+mutant('Y32', 'node/state', 'leave a network of version 2 as it is',
+       '        if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }\n',
+       '')
+mutant('Y33', 'engine', 'forget what a member saved from version 2',
+       'else { try open_old_config(signed, controller) }',
+       'else { try open_config(signed, controller) }')
+mutant('Y34', 'controller', 'let a member push out what others are halfway through',
+       'let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == h.revision)',
+       'let rank = (t.asked + TRANSFER_IDLE <= now, count - count, t.to == h.revision)')
+mutant('Y35', 'controller', 'take pieces for the right ones whatever somebody has',
+       't.to == to && t.from <= from && from <= t.last',
+       't.to == to && (t.from != 0 || from == 0)')
+mutant('Y36', 'engine', 'let approvals wait for the next question',
+       '    if had || !(status is .Pending) { n.networks[k].refused = true }',
+       '    n.networks[k].refused = true')
+mutant('Y37', 'controller', 'take what several members fetch for the property of the first',
+       '    if h.transfers[t].owner != who { h.transfers[t].shared = true }\n',
+       '')
+mutant('Y38', 'controller', 'leave a member stuck that wanted what is new and gets everything',
+       'if from != 0 && h.transfers[t].from == 0 && chunk.to_u64() * CHUNK >= size { 0 } else { chunk }',
+       'chunk')
+mutant('Y39', 'engine', 'check every head that a controller sends',
+       '    if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }\n',
+       '')
+mutant('Y40', 'engine', 'trust the size in a chunk that does not fit',
+       '    if bytes.len != want { return }\n    if known == 0',
+       '    if bytes.len > want { return }\n    if known == 0')
+mutant('Y41', 'engine', 'go on for ever with a fetch that a wrong chunk has spoilt',
+       '            if n.networks[k].fetch[0].moved + FETCH_SILENCE > now.mono {',
+       '            if true {')

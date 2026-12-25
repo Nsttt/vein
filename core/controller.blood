@@ -42,11 +42,25 @@ pub struct Expected {
     pub description: str
 }
 
-/// A revision that has been replaced, kept for members that are halfway through fetching it.
-pub struct Prior {
-    priv revision: u64
-    priv signed: Vec<u8>
+/// The pieces that lead from one revision to another, cut into chunks as members ask. It stays for a while after `to` was replaced, for
+/// those who are halfway.
+pub struct Transfer {
+    /// It is for whoever has a revision from `from` to `last`: nothing changed between those. Both are 0 for everything.
+    priv from: u64
+    priv last: u64
+    priv to: u64
+    priv bytes: Vec<u8>
+    /// Who asked first, whether others did too, and when somebody last did.
+    priv owner: Addr
+    priv shared: bool = false
     priv asked: u64
+}
+
+/// Revision `revision` changed `addr`, or the charter if that is `.None`.
+@derive(Copy)
+pub struct Change {
+    priv revision: u64
+    priv addr: Option<Addr>
 }
 
 /// One network this node controls.
@@ -79,10 +93,10 @@ pub struct Hosted {
     pub changes: u64 = 0
     pub revision: u64
     pub signed: Vec<u8>
-    pub hash: [u8; 32]
-    priv prior: Vec<Prior> = []
-    /// When someone last asked for a chunk of the current revision.
-    priv asked: u64 = 0
+    priv transfers: Vec<Transfer> = []
+    /// Every change since revision `known_from`, in order. 0: we do not know what led to the revision we have.
+    priv changed: Vec<Change> = []
+    priv known_from: u64 = 0
     /// When strangers last changed the config, and what `awake` was when it was last saved for them.
     priv turned: u64 = 0
     pub kept: u64 = 0
@@ -110,8 +124,12 @@ pub enum HostError {
     BadDns
 }
 
-/// Replaced revisions kept per network. The one nobody has asked for longest makes room.
-priv const MAX_PRIOR: u64 = 4
+/// Transfers kept per network.
+priv const MAX_TRANSFERS: u64 = 16
+/// Whoever has not asked for this long is not halfway through a transfer any more.
+priv const TRANSFER_IDLE: u64 = 60 * SECOND
+/// Changes remembered per network. Whoever was away for more than these fetches everything.
+priv const MAX_CHANGES: u64 = 1024
 
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
 /// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
@@ -134,7 +152,7 @@ pub fn Hosted.new(id: NetId, name: str, v4_net: u32, v4_prefix: u8, open: bool) 
     Hosted {
         id, name: name.clone(), open, mtu: DEFAULT_MTU,
         v4_net: v4_net & mask_of(v4_prefix), v4_prefix,
-        rules: [], applicants: [], revision: 0, signed: [], hash: [0; 32], stranger_hours: DEFAULT_STRANGER_HOURS,
+        rules: [], applicants: [], revision: 0, signed: [], stranger_hours: DEFAULT_STRANGER_HOURS,
     }
 }
 
@@ -233,23 +251,33 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
     // ignore a revision below the one they have.
     let next = std.num.max(h.revision + 1, wall / MILLI)
-    let signed = h.draft(next, wall).sign(by)
+    let signed = h.draft(next, wall).sign_after(h.signed, by)
     if signed.is_empty() { fail .BadSettings }
-    // A member may be halfway through fetching the revision this one replaces.
-    if h.revision > 0 && h.asked != 0 {
-        if h.prior.len() >= MAX_PRIOR {
-            let oldest: u64 = 0
-            for i in 1..h.prior.len() { if h.prior[i].asked < h.prior[oldest].asked { oldest = i } }
-            let _ = try h.prior.swap_remove(oldest)
-        }
-        h.prior.push(Prior { revision: h.revision, signed: std.mem.take(mut h.signed), asked: h.asked })
-        h.asked = 0
-    }
+    h.note_changes(next, signed)
     h.revision = next
     h.signed = move signed
-    h.hash = std.crypto.blake2s_256(h.signed)
     for i in 0..h.applicants.len() { h.applicants[i].unsigned = false }
 }
+
+/// Remembers what is new in `signed`, which becomes revision `next`.
+priv fn Hosted.note_changes(mut h: Hosted, next: u64, signed: [u8]) {
+    let .Some((charter, members)) = config_changes(h.signed, signed) else {
+        h.changed.clear()
+        h.known_from = next
+        return
+    }
+    if h.known_from == 0 { h.known_from = h.revision }
+    if charter { h.changed.push(Change { revision: next, addr: .None }) }
+    for a in members { h.changed.push(Change { revision: next, addr: .Some(a) }) }
+    if h.changed.len() <= MAX_CHANGES { return }
+    // Whole revisions only. Whoever has the last of those still misses nothing.
+    h.known_from = h.changed[h.changed.len() - MAX_CHANGES - 1].revision
+    let from = h.known_from
+    h.changed.retain({ x => x.revision > from })
+}
+
+/// The signed head of the present config.
+pub fn Hosted.head(h: Hosted) -> [u8] from { h } { h.signed.view_of()[..std.num.min(HEAD_LEN, h.signed.len())] }
 
 /// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
 pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u64) fails { HostError } {
@@ -482,22 +510,59 @@ pub fn Hosted.is_member(h: Hosted, who: Public) -> bool {
     if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }
 }
 
-/// Appends the NET_CHUNK a member asked for. False when that revision is gone or has no such chunk.
-fn Hosted.put_chunk(mut h: Hosted, revision: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
-    let old = h.prior.find_index({ p => p.revision == revision })
-    let current = h.revision == revision
-    if !current && old is .None { return false }
+/// Appends the NET_PART a member asked for. If we do not know any more what it has, it gets everything, and the message says so. False
+/// when revision `to` is gone or there is no such chunk.
+fn Hosted.put_part(mut h: Hosted, who: Addr, from: u64, to: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
+    let .Some(t) = h.transfer(who, from, to, now) else { return false }
+    let size = h.transfers[t].bytes.len()
+    // It wanted what is new and gets everything, which can be shorter. Without the first chunk it would go on asking for one that is not
+    // there.
+    let chunk = if from != 0 && h.transfers[t].from == 0 && chunk.to_u64() * CHUNK >= size { 0 } else { chunk }
     let start = chunk.to_u64() * CHUNK
-    let at = old ?? 0
-    let len = if current { h.signed.len() } else { h.prior[at].signed.len() }
-    if start >= len { return false }
-    let end = std.num.min(start + CHUNK, len)
-    if current {
-        h.asked = now
-        put_net_chunk(mut out, h.id, revision, chunk, h.signed.view_of()[start..end])
-    } else {
-        h.prior[at].asked = now
-        put_net_chunk(mut out, h.id, revision, chunk, h.prior[at].signed.view_of()[start..end])
-    }
+    if start >= size { return false }
+    h.transfers[t].asked = now
+    if h.transfers[t].owner != who { h.transfers[t].shared = true }
+    put_net_part(mut out, h.id, if h.transfers[t].from == 0 { 0 } else { from }, to, size.to_u32(), chunk, h.transfers[t].bytes.view_of()[start..std.num.min(start + CHUNK, size)])
     true
+}
+
+/// Where in `h.transfers` the way from `from` to `to` is. Only one to the present revision can still be made.
+priv fn Hosted.transfer(mut h: Hosted, who: Addr, from: u64, to: u64, now: u64) -> Option<u64> {
+    if h.transfers.find_index({ t => t.to == to && t.from <= from && from <= t.last }) is .Some(t) { return .Some(t) }
+    let knows = h.known_from != 0 && from >= h.known_from && from <= h.revision
+    if from != 0 && (to != h.revision || !knows) { return h.transfer(who, 0, to, now) }
+    if to != h.revision || h.signed.len() <= HEAD_LEN { return .None }
+    let made = Transfer { from: 0, last: 0, to, bytes: [], owner: who, asked: now }
+    if from == 0 { made.bytes = h.signed[HEAD_LEN..].to_vec() } else {
+        made.from = h.known_from
+        made.last = h.revision
+        let touched: Vec<Addr> = []
+        let charter = false
+        for x in h.changed {
+            if x.revision <= from { made.from = x.revision; continue }
+            made.last = std.num.min(made.last, x.revision - 1)
+            if x.addr is .Some(a) { touched.push(a) } else { charter = true }
+        }
+        made.bytes = pieces_of(h.signed, charter, move touched)
+    }
+    if h.transfers.len() >= MAX_TRANSFERS { h.drop_transfer(now) }
+    h.transfers.push(move made)
+    .Some(h.transfers.len() - 1)
+}
+
+/// Makes room for a transfer. First goes one that nobody needs any more. Then one of whoever has the most, so a member that asks for many
+/// pushes out its own and not what others are halfway through. Among those, one to the present revision, which can be made again.
+priv fn Hosted.drop_transfer(mut h: Hosted, now: u64) {
+    let worst: u64 = 0
+    let most: (bool, u64, bool) = (false, 0, false)
+    for i in 0..h.transfers.len() {
+        let t = h.transfers[i]
+        let count: u64 = 0
+        // One that several use is nobody's own.
+        for o in h.transfers { if o.owner == t.owner && !o.shared && !t.shared { count += 1 } }
+        let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == h.revision)
+        let worse = if rank.0 != most.0 { rank.0 } else if rank.1 != most.1 { rank.1 > most.1 } else if rank.2 != most.2 { rank.2 } else { t.asked < h.transfers[worst].asked }
+        if i == 0 || worse { worst = i; most = rank }
+    }
+    let _ = try h.transfers.swap_remove(worst)
 }
