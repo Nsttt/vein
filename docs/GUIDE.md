@@ -101,6 +101,34 @@ They are for everybody, and are checked at both ends. Write them to a file and l
 drop tcp dport 23
 ```
 
+The first rule that fits decides, and what fits none passes. End the list with a bare `drop`, and it is the other way round: only what a rule allows
+passes. Answers find their way back by themselves, over TCP and UDP and for pings, and so do large packets in pieces. Machines still find each other:
+
+```
+accept tcp from @laptops to @servers dport 443
+accept icmp from @laptops
+drop
+```
+
+`@laptops` is a **group**. `vein net groups NETWORK add laptops` makes it, and `vein net group NETWORK MEMBER laptops` puts a machine into it, so a new laptop needs no
+new rule. `@none` stands for all machines that are in no group. A group is about the machine that sends or gets something, whatever
+address it uses, so nobody gets more rights by taking the address of somebody else. What is behind a bridge counts as the bridge. Ranges
+such as `from 10.77.0.5` work as well.
+
+`vein net test NETWORK laptop nas tcp 22` says whether the laptop may reach port 22 of the NAS, and which rule decides. The page of the
+console has all of this too.
+
+Update Vein on every machine first: an older one lets no answers back, and one that cannot read groups turns the network off. The controller names those before it changes anything.
+
+## Update
+
+Install the new package over the old one, with the same command. The machine keeps its identity, its networks and its settings. Before that,
+`vein check FILE` says whether the package is ours, with `vein-release.txt` and `vein-release.txt.sig` of the release beside it.
+
+`sudo vein newer` asks whether there is a newer version, and `sudo vein newer on` has the app in the tray ask once a day. Until you turn that on,
+nothing asks, and nothing ever installs itself. Whoever runs a network sees on its page, and with `vein net members`, which members say that they have an
+older version than the others.
+
 ## Settings of a node
 
 They are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to

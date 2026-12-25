@@ -20,7 +20,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/network/reports_tests.blood` |
 | Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/network/known_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `web/console/test/page_test.mjs` |
-| Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/tickets_tests.blood`, `lab/tickets.sh` |
+| Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/network/tickets_tests.blood`, `lab/cases/tickets.sh` |
 | Use up a heart from one address, whatever the number of keys | `core/hearts/tolls_tests.blood`, `lab/cases/tolls.sh` |
 | Go on once the owner of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
@@ -63,9 +63,9 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 |---|---|
 | Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/cases/hostile.sh`, `core/switch/l2_tests.blood` |
 | Get around the rules: they are checked where a packet arrives, too | `lab/cases/rules.sh`, `lab/cases/hostile.sh` |
-| Open a connection in a network that closes by saying that it is an answer, or change the ports of a packet with a later piece of it | `core/answers_tests.blood`, `lab/rules.sh` |
-| Fill the memory for answers so that others lose their connections | `core/answers_tests.blood`: "whoever fills the memory pushes out only their own" |
-| Get the rights of a group by taking an address of somebody who is in it, also through a bridge | `core/rules_groups_tests.blood`, `lab/rules.sh` |
+| Open a connection in a network that closes by saying that it is an answer, or change the ports of a packet with a later piece of it | `core/switch/answers_tests.blood`, `lab/cases/rules.sh` |
+| Fill the memory for answers so that others lose their connections | `core/switch/answers_tests.blood`: "whoever fills the memory pushes out only their own" |
+| Get the rights of a group by taking an address of somebody who is in it, also through a bridge | `core/switch/rules_groups_tests.blood`, `lab/cases/rules.sh` |
 | Become the IPv6 router of the others | `lab/cases/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/switch/names_tests.blood`, `lab/cases/names.sh`, `node/api/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/cases/range.sh` |
@@ -78,7 +78,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Get frames once they are put out | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
 
 They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say. They can also say that they have
-another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/behind_tests.blood`.
+another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/networks/behind_tests.blood`.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([HOW_IT_WORKS.md](HOW_IT_WORKS.md) has the list), and reach every port of theirs that neither a rule nor a firewall
@@ -93,7 +93,7 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | cannot | shown by |
 |---|---|
 | Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/cases/secrecy.sh`, which also searches its memory, `core/switch/groups_tests.blood` |
-| Read an invite that lets in, while a machine shows it to the controller | `core/tickets_tests.blood` |
+| Read an invite that lets in, while a machine shows it to the controller | `core/network/tickets_tests.blood` |
 | Add anybody to a network | `core/network/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/sim/attack_tests.blood` |
 | Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/cases/quiet.sh`, `core/hearts/heart_tests.blood` |
@@ -132,9 +132,9 @@ owner ends that by giving it another controller:
 
 | whoever has the key of the old controller cannot | shown by |
 |---|---|
-| Change anything for a member that has followed, also with the highest revision there is, or after a restart | `core/handover_tests.blood`, `lab/handover.sh` |
-| Name a handover key of their own to members that know the owner's, or hand the network over themselves | `core/handover_tests.blood` |
-| Stop a handover by making up others: a node checks a bounded number from each peer | `core/handover_tests.blood` |
+| Change anything for a member that has followed, also with the highest revision there is, or after a restart | `core/network/handover_tests.blood`, `lab/cases/handover.sh` |
+| Name a handover key of their own to members that know the owner's, or hand the network over themselves | `core/network/handover_tests.blood` |
+| Stop a handover by making up others: a node checks a bounded number from each peer | `core/network/handover_tests.blood` |
 
 They **can**, until a member has heard of the handover, tell it whatever they want. They can put out everybody else, and then it does not answer the new
 controller. Its owner has to leave the network there and join again with a new invite. A machine that joins with an old invite, or has never heard of the
@@ -164,7 +164,7 @@ The state directory can be read by the system and by administrators only. In it 
   answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
 - on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
   into that log. It helps people who trust each other, and it proves nothing;
-- hashes of the invites that let in and are still good. Nobody gets in with those: `node/tickets_tests.blood`, `lab/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
+- hashes of the invites that let in and are still good. Nobody gets in with those: `node/networks/tickets_tests.blood`, `lab/cases/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
 - on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
 
 `node/hearts/remembered_tests.blood` and `lab/cases/alone.sh` test the third, and `lab/cases/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
@@ -204,8 +204,8 @@ half a minute. So does a member that both of them talk to. It names both places.
 
 | nobody can | shown by |
 |---|---|
-| Have it said of a node whose key they have not: not a stranger, not a member, and not a heart that repeats packets or holds them back | `core/twice_tests.blood` |
-| Have it said by restarting a machine, or by moving it | `core/twice_tests.blood`, `lab/twins.sh` |
+| Have it said of a node whose key they have not: not a stranger, not a member, and not a heart that repeats packets or holds them back | `core/network/twice_tests.blood` |
+| Have it said by restarting a machine, or by moving it | `core/network/twice_tests.blood`, `lab/cases/twins.sh` |
 | Have a node throw away its key, or do anything else, by saying it | nothing in the program does |
 
 - Whoever has a key can have it said of that key, also with one machine. It costs others one line in `problems`, where at most four are named, and a line in the log every ten minutes.
@@ -230,10 +230,10 @@ They may sit between you and the release, or have taken over the repository. The
 | Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
 | Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
 | Have us sign a file that our own builds did not make | `tools/release_test.sh` |
-| Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/newer_tests.blood`, `tools/newer_test.mjs` |
+| Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/system/newer_tests.blood`, `tools/newer_test.mjs` |
 | Get another package, or an older one after a newer one, onto a machine that uses the apt repository. An old repository is refused after 90 days | `packaging/linux/apt_test.sh` |
 | Learn more from `vein newer` than that a machine asked, and its IP address | `tools/newer_test.mjs`: every header of the request |
-| Get into the node through that question: the node asks nobody, and reads only a list of at most 16 KiB with a good signature | `node/newer_tests.blood` |
+| Get into the node through that question: the node asks nobody, and reads only a list of at most 16 KiB with a good signature | `node/system/newer_tests.blood` |
 
 They **can** keep a new release from you, and show you the last one before it. The list says when it was signed, and we sign it again at least
 every two months. So one that is older than three months means that something is wrong.
@@ -246,7 +246,7 @@ says what happens then.
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
 - Somebody who has the key of a machine. They are that machine. While both are on, the controller and other members notice it: see below. While the true one is off, nobody can. Give the machine a new key: remove `identity` from its state
   directory and restart it. Then *Replace the key* on the page, or `vein net replace`, puts the old key out and gives the new one its place, in one step
-  (`core/replace_tests.blood`, `lab/revoke.sh`). Do it on the controller of each network that it is on. If it is a heart, sign a new list without the old key.
+  (`core/network/replace_tests.blood`, `lab/cases/revoke.sh`). Do it on the controller of each network that it is on. If it is a heart, sign a new list without the old key.
 - A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
   build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest: [RELEASING.md](RELEASING.md#building-a-release-again).
 - Programs on a member that trust everybody who reaches them.
@@ -258,7 +258,7 @@ says what happens then.
 | handshakes and sessions | anybody | `core/session/noise_tests.blood`, `core/session/session_tests.blood`, `tools/fuzz.sh` |
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/sim/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/switch/l2_tests.blood` |
-| handovers of a network | anybody with a session | `core/wire_tests.blood`, `core/handover_tests.blood`: "no bent handover makes a node trap or follow" |
+| handovers of a network | anybody with a session | `core/wire_tests.blood`, `core/network/handover_tests.blood`: "no bent handover makes a node trap or follow" |
 | signed configs, the pieces they are made of, and lists of hearts | controllers, hearts | `core/network/netconf_tests.blood`, `core/network/heads_tests.blood`, `core/sim/untrusted_tests.blood`, `core/hearts/vessel_tests.blood`, `tools/fuzz.sh` |
 | questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
 | the groups that members listen to | members | `core/sim/untrusted_tests.blood`, `core/wire_tests.blood` |
@@ -266,7 +266,7 @@ says what happens then.
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/router/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/cases/map.sh` |
 | openings that a router tells of, before one is removed | the LAN | single cases in `node/router/openings_tests.blood`, and in `lab/cases/map.sh` openings of others, a port that changed hands and another router with the same address |
 | requests to the API | programs here, and those you allow | `node/api/http_tests.blood`: "no cut or changed byte of a head traps", and single cases in `lab/cases/cli.sh` |
-| the list of the newest release and its signature | whoever is on the way to it, through `vein newer` | `node/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
+| the list of the newest release and its signature | whoever is on the way to it, through `vein newer` | `node/system/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
 | requests to the console, and TLS | whoever reaches it | single cases in `tools/console_test.mjs` |
 
 Before each release `tools/fuzz.sh` runs for half an hour.

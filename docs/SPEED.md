@@ -165,7 +165,7 @@ Linux 7.0, and 7.1 before 7.1.5, get no rows, since they damage them on some net
 
 ## What rules cost
 
-`blood bench core/rules_bench.blood` sends a request of 1334 bytes and its answer through the switches of both ends, in a network of 100 members, without encryption. So
+`blood bench core/switch/rules_bench.blood` sends a request of 1334 bytes and its answer through the switches of both ends, in a network of 100 members, without encryption. So
 each number is four looks at a frame. Medians of five runs on the Mac laptop, while it had other things to do:
 
 | rules | before answers were remembered, ns | with that, ns | with groups, ns |

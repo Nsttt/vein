@@ -8,10 +8,12 @@
 vein status | info                 how this machine is, --json for the API's answer
 vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
 vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
-vein join INVITE | NETWORK         an invite also grafts to the artery it names, or checks the aorta
+vein join INVITE | NETWORK | -     an invite also grafts to the artery it names, or checks the aorta. With a secret one it waits until the machine is in. - reads it from standard input
 vein leave NETWORK
 vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
 vein watch                         a line of JSON with how the machine is, and one whenever that changes
+vein newer [on|off|read FILE]      asks whether there is a newer Vein, has the app do it once a day, or reads the signed list from a file
+vein check FILE                    whether a package is ours, by the signed list beside it
 vein app allow [USER] | forbid USER | list
                                    who may use the app in the tray, and all of the commands above but peers and path without
                                    administrator rights
@@ -24,11 +26,15 @@ vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
 vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart and a new signing key, and artery-next.json with the one for the next version
 vein artery sign artery.json       writes ID.artery
 vein artery init --aorta ...       makes aorta.json and aorta-next.json, and vein artery sign aorta.json writes aorta
-vein net ...                       net new, net allow, net members, net log [NET], net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+vein net ...                       net new, net allow, net members, net log [NET], net invite NET [once [NAME] | hour | list | take-back ID], net expect NET ADDRESS [NAME], net ignore NET ADDRESS,
+                                   net about NET TEXT, net owner NET MEMBER NAME, net groups NET [add|del NAME | rename NAME NEW], net group NET MEMBER [NAME...],
+                                   net rules NET [FILE], net test NET FROM TO ping | tcp PORT | udp PORT,
                                    net subnet NET SUBNET [PLAN],
                                    net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                    net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever],
-                                   net rush NET [on|off|over]
+                                   net rush NET [on|off|over], net replace NET MEMBER NEW
+vein handover init                 makes handover.json, the key that can give a network another controller
+vein handover sign FILE REQUEST    signs what `net take NET` prints. net handover NET [KEY] names the key, net take HANDOVER uses it
 vein service install | uninstall | start | stop | status
 vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
 vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart
@@ -64,6 +70,8 @@ The state directory is `/var/lib/vein` on Linux, `/Library/Application Support/V
 | `networks/`, `local.json` | networks that it is on, and what they may do |
 | `hosted/` | networks that it controls. Keep a copy: without it nobody can change them any more |
 | `changes.json` | who changed what in the networks that it controls, for `vein net log` |
+| `handed/` | networks that it controlled until they were handed over |
+| `newer.json`, `release-signers` | what it heard of the newest release, and the keys to trust for that in place of ours |
 | `machines.json`, `invites.json`, `blocked.json`, `places.json` | names of machines to wake, invites that were used, blocked addresses, and where members were last reached |
 
 ## vein.conf
@@ -85,6 +93,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein. Which newer settings of a network it can read they hear all the same |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6. `false` also refuses what the next one does |
 | `reportLinks` | `true` | when a network asks for it, tell its controller once a minute which of its members this machine has talked to, and how it reaches them. `vein networks` says whether one asks |
+| `newerFrom` | | `"https://..."`: where to ask for the list of the newest release, for whoever makes packages of their own. The public keys for that go into the file `release-signers` in the state directory, in the form of `docs/release-signers`, and then count in place of ours |
 | `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. Without this key it does so unless the kernel is a 7.0 or a 7.1 before 7.1.5: those damage such rows on some network cards. Say `true` if your distribution has mended its 7.0, and `false` if sending is far slower than it should be |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |

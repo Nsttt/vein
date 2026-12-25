@@ -1,5 +1,5 @@
 /// Handing a network over to another controller: the key for it, which its owner keeps, the lines that people copy between machines, and what
-/// is saved of it. core/handover.blood has the rules.
+/// is saved of it. core/network/handover.blood has the rules.
 ///
 ///     vein-key1/KEY/          a handover key, signed with itself, so that a wrong letter is noticed
 ///     vein-ask1/NETWORK/NUMBER/KEY/

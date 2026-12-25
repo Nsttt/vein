@@ -116,7 +116,7 @@ rises only when an older one is not safe any more. Two nodes fit if neither vers
 answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
 the two is too old.
 
-**One key on two machines** (`core/twice.blood`). Each start of a node has another BOOT. So a restart shows a new number, and when an older one comes back, two machines
+**One key on two machines** (`core/network/twice.blood`). Each start of a node has another BOOT. So a restart shows a new number, and when an older one comes back, two machines
 have one key: a copied disk or container volume, or a stolen key. A node says so if a HELLO with an older number comes in a session that began at least 5 s after the first HELLO
 with the newest number. Only a machine that is on and has the key can begin a session, so this holds whatever somebody on the way repeats or holds back.
 
@@ -128,7 +128,7 @@ with the newest number. Only a machine that is on and has the key can begin a se
 
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/sim/vectors_tests.blood` the exact bytes of
-today's, so that nobody changes them by accident. `lab/mixed.sh` runs the program of the last release and the new one on one network.
+today's, so that nobody changes them by accident. `lab/cases/mixed.sh` runs the program of the last release and the new one on one network.
 
 NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
 last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon
@@ -635,7 +635,7 @@ somebody who was put out, until it is updated.
 ### Handovers
 
 A network can get another controller and keep its ID. [CERTIFICATES.md](CERTIFICATES.md#another-controller-for-a-network) has the reasons. The code is in
-`core/handover.blood`.
+`core/network/handover.blood`.
 
     handover = version u8 (1) | netid[12] | number u32be | by ed[32] | to x[32] ed[32] | next ed[32]
              | signature[64] by `by` over ("vein handover v1" || all before it)
@@ -678,7 +678,7 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
-A member with a new key is a new member. `Hosted.replace` (`core/replace.blood`) gives it the name, IPv4 address, rights, groups, owner and note of the old one, which is
+A member with a new key is a new member. `Hosted.replace` (`core/network/replace.blood`) gives it the name, IPv4 address, rights, groups, owner and note of the old one, which is
 put out and ignored, so that an open network does not let it back in. Rules, routes and name servers that name exactly the old IPv6 address name the new one
 then. It is one revision. If the new machine has not asked yet, it is expected with all that. Nobody who is a member already can take the place, except one that
 an open network let in by itself. The MAC is new as well, so a system that has the old one in its ARP table reaches the new machine once that entry is old,
@@ -813,7 +813,7 @@ It is for people, like FORWARDING. A member can lie about its own side, and noth
 
 ### Tickets
 
-A **ticket** is what an invite has in it that lets a machine in by itself (`core/tickets.blood`): 16 random bytes from the controller, good for one machine or for all that
+A **ticket** is what an invite has in it that lets a machine in by itself (`core/network/tickets.blood`): 16 random bytes from the controller, good for one machine or for all that
 come, and for 1 to 2160 hours. The controller hands it out once and keeps only
 
     mark = BLAKE2s-256("vein ticket v1" || netid || ticket)
@@ -1120,7 +1120,7 @@ out would match more than it says. See section 4.
 
 ### Groups
 
-An operator puts members into groups and names those in rules: `accept tcp from @laptops to @servers dport 443` (`core/member_groups.blood`).
+An operator puts members into groups and names those in rules: `accept tcp from @laptops to @servers dport 443` (`core/network/member_groups.blood`).
 The charter has a number and a name for each group, a certificate the numbers of the groups that the member is in, and a rule a number. So:
 
 - One more machine in a group is one new certificate. No rule changes.
@@ -1139,14 +1139,14 @@ The charter has a number and a name for each group, a certificate the numbers of
   [What a member knows](#what-a-member-knows).
 - The controller refuses to take away a group that a rule names. The number of a group that is gone may be used again, since nobody is in it any more.
 
-`Hosted`, the API, the page and `vein net test` can try out whether one member may open something to another (`try_out` in `core/rules.blood`). It asks the same
+`Hosted`, the API, the page and `vein net test` can try out whether one member may open something to another (`try_out` in `core/switch/rules.blood`). It asks the same
 function as the switch.
 
 ### A network that closes
 
 A network **closes** when its rules end with a bare `drop`, without any condition. It fits everything, so rules after it never count. Then nothing passes that no rule allows. Rules look at one
 packet at a time, so that alone would drop the answers, too. So a packet that gets as far as this last rule still passes in three cases
-(`core/answers.blood`):
+(`core/switch/answers.blood`):
 
 1. **It finds a machine:** ARP, or a neighbour solicitation or advertisement with a hop limit of 255 and no header between. What a router
    says is not among them.
@@ -1394,7 +1394,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Hosted.set_groups(mut h, names: Vec<str>, by, wall) fails { HostError }           // the ones that stay keep number and members
     Hosted.rename_group(mut h, old: str, new: str, by, wall); Hosted.set_groups_of(mut h, who: Addr, names: Vec<str>, by, wall)
 
-### core/known.blood, `namespace vein`
+### core/network/known.blood, `namespace vein`
 
     pub enum Part { Charter, Certificate, Rule, Action }
     @derive(Copy, Eq) pub struct Kind { pub part: Part, pub number: u16 }
@@ -1425,7 +1425,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Node.begin(mut n, move h: Hosted, now: Now, mut out: Outbox)
     pub fn Hosted.behind(h) -> u64                                                       // members that have not followed
 
-### core/routes.blood, `namespace vein`
+### core/network/routes.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
         pub dns: bool = false }
@@ -1436,12 +1436,12 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
-### core/paths/twice.blood, `namespace vein`
+### core/network/twice.blood, `namespace vein`
 
     @derive(Copy) pub struct Twice { pub who: Addr, pub places: [Option<Endpoint>; 2] }     // `.None`: through a heart
     pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice>; Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice>
 
-### core/outside.blood, `namespace vein`
+### core/paths/outside.blood, `namespace vein`
 
     pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
     pub enum Obstacle { Nothing, ... }                           // why there is no direct path
@@ -1516,7 +1516,7 @@ not due does something.
     pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
     pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
 
-### core/switch/tickets.blood, `namespace vein`
+### core/network/tickets.blood, `namespace vein`
 
     pub enum TicketSays { Taken, Gone, NotYou, Full, Later }
     pub struct Ticket { pub mark: [u8; 32], pub once: bool, pub until: u64, pub made: u64, pub by: str, pub name: str, pub used: u64 }   // Unix seconds
@@ -1526,7 +1526,7 @@ not due does something.
     pub fn Node.ticket_of(n, id: NetId) -> str                              // to save, or nothing
     pub fn Node.pass_says(n, id: NetId) -> Option<TicketSays>
 
-### core/names.blood, `namespace vein`
+### core/switch/names.blood, `namespace vein`
 
     pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
     pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
