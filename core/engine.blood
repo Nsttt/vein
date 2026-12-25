@@ -1700,10 +1700,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if !n.peers[at].heart { return }
             let found = n.by_addr.get_cloned(addr)
             let .Some(j) = found else { return }
-            // A heart is believed only about the path that runs through it, and about a handshake that did.
+            // A heart is believed only about the path that runs through it, and about a handshake that did: once, or it could keep us from asking the next.
             let path = route_to(n, j, now.mono)
             let used = path is .Some(.Relay { heart, .. }) && heart == i
-            let tried = n.peers[j.to_u64()].pending != NONE && n.peers[j.to_u64()].pending_via == i
+            let tried = n.peers[j.to_u64()].pending != NONE && n.peers[j.to_u64()].pending_via == i && !n.peers[j.to_u64()].pending_refused
             if !used && !tried { return }
             let other = next_heart(n, i, now.mono)
             if other == i { other = NONE }
