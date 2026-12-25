@@ -2120,7 +2120,7 @@ mutant('ED42', 'node/state', 'forget end dates over a restart',
 mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
        '[u16; 6] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL]', '[u16; 5] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS]')
 mutant('ED44', 'handover', 'lose the end dates with a handover',
-       'groups: m.groups.clone(), until: m.until,', 'groups: m.groups.clone(),')
+       'groups: m.groups.clone(), until: kept_end(m.until),', 'groups: m.groups.clone(),')
 mutant('ED45', 'handover', 'let in again whose time is over with a handover',
        'authorized: !has_ended(m.until, wall)', 'authorized: true')
 mutant('ED46', 'handover', 'refuse to take over once the time of a member has come',
@@ -2221,3 +2221,5 @@ mutant('FZ06', 'node/exits', 'read past the end of an answer of the kernel',
        'if size < 4 || at + size > len { break }', 'if size < 4 { break }')
 mutant('FZ07', 'node/console_rights', 'show somebody with one network the others too',
        'id.as_str() is .Some(text) && networks.contains(text)', 'id.as_str() is .Some(text)')
+mutant('FZ08', 'ends', 'keep any end date that a config says',
+       '{ std.num.min(until, END_LATEST) }', '{ until }')

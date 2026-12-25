@@ -816,7 +816,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
 }
 
 /// The latest end date: the end of the year 2200.
-priv const END_MOST: u64 = 7_289_654_400_000
+priv const END_MOST: u64 = vein.END_LATEST * 1000
 
 /// An end date of the API, in Unix milliseconds, as the core has it. A second that has begun counts as a whole one.
 priv fn end_from(ms: u64, wall: u64) -> u64 fails { Refusal } {
