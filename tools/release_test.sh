@@ -10,7 +10,7 @@ cp tools/release.sh $R/tools/
 # The one command for macOS and Linux, as people read it.
 sed -n '/^ssh-keygen -Y verify.* && /p' docs/RELEASING.md >$D/how; [ "$(wc -l <$D/how)" -eq 1 ] || { echo "FAIL  docs/RELEASING.md has no command to check a release"; exit 1; }
 # And the same for release.yml, which refuses a tag before anything is built.
-sed -n '/^          \[ .*docs\/release-signers/p' .github/workflows/release.yml >$D/ready; [ -s $D/ready ] || { echo "FAIL  release.yml does not look at docs/release-signers"; exit 1; }
+sed -n '/^          \[ .*docs\/release-signers/p' .github/workflows/release.yml >$D/ready; sed -n '/^          version=/p; /^          grep .*node\/main.blood/p' .github/workflows/release.yml >$D/version; cp -r node $D/node; [ -s $D/ready ] || { echo "FAIL  release.yml does not look at docs/release-signers"; exit 1; }
 cd $R; git init -q .
 for k in k k2 other; do ssh-keygen -q -t ed25519 -N '' -C x -f $D/$k; done
 line() { echo "releases@vein namespaces=\"vein-release\" $(cut -d' ' -f1,2 $D/$1.pub)"; }
@@ -75,4 +75,7 @@ WORDS=v0.1.0 r 1 a published release is not signed again
 # Before anything is built.
 ready() { local want=$1; shift; (set -e; . $D/ready) >$D/out 2>&1; [ $? = $want ] && echo "ok    $*" || { fail "$*"; cat $D/out; }; }
 ready 0 release.yml takes two keys; line k >docs/release-signers; ready 1 and not one; rm docs/release-signers; ready 1 nor none
+version_fits() { (cd $D && set -e; . ./version) >$D/out 2>&1; }
+[ "$(grep -c . $D/version)" = 2 ] && version_fits && echo "ok    the program has the version of its package" || { fail "the program has another version than its package"; cat $D/out; }
+sed -i.x 's/^pub const VERSION: str = .*/pub const VERSION: str = "0.0.1"/' $D/node/main.blood; version_fits && fail "another version in the program is taken" || echo "ok    release.yml refuses another version in the program"
 exit $bad
