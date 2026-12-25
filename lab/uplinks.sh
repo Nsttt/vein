@@ -13,7 +13,7 @@ second_card() { # NAME CARD GW H
   in_ns "$3" ip link set "h$4" master lan
   in_ns "$1" ip addr add "192.168.$n.$4/24" dev "$2"
   in_ns "$1" ip route add default via "192.168.$n.1" dev "$2" metric 600
-  # As most distributions have it. With 1 the system drops answers that come in on a card it would not use itself.
+  # With 1 the system drops answers that come in on a card it would not use itself.
   for i in all eth0 "$2"; do in_ns "$1" sysctl -qw "net.ipv4.conf.$i.rp_filter=2"; done
 }
 second_card alice wlan0 gw3 2; second_card erin wlan0 gw7 2; second_card frank wlan0 gw9 2

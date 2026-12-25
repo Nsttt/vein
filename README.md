@@ -387,7 +387,7 @@ What ZeroTier has and this does not:
   that slept yet. It works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
   the member who is asked. Nobody hears whether a machine really woke.
 - A second network card helps only if the system has a default route over it too. On Linux, `rp_filter` must not be 1 for it, or the system
-  drops the answers that come in there: most distributions have 2. A VPN that takes all traffic with rules of its own, as WireGuard's `wg-quick` does,
+  drops the answers that come in there. With 0 or 2 it takes them. A VPN that takes all traffic with rules of its own, as WireGuard's `wg-quick` does,
   may not notice that Vein uses the cards beside it: name them in `interfacePrefixBlacklist` if it should not. TCP to a heart, where UDP is
   blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.

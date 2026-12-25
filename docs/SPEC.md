@@ -243,7 +243,7 @@ card" is a path like any other, and all of [When a path dies](#when-a-path-dies)
 | system | how a socket is bound to a card |
 |---|---|
 | Linux | `SO_BINDTODEVICE`. What comes in on another card does not reach it |
-| macOS | `IP_BOUND_IF` and `IPV6_BOUND_IF` |
+| macOS | `IPV6_BOUND_IF`, which on an IPv6 socket holds for IPv4 too |
 | Windows | `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, which choose the card for what goes out |
 
 Each such socket has a port of its own that the system picks. With our port on both, the systems would let other programs in on it, or take turns.
