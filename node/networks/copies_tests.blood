@@ -121,6 +121,70 @@ priv fn send_piece(mut b: Bench, sealed: Vec<u8>, from: u64, to: u64) -> u16 nee
     status(mut b, "POST /controller/restore/piece", std.json.encode(PieceBody { at: from, data: std.enc.base64_str(sealed[from..to], .Standard) }))
 }
 
+/// Sends a request with the token of the controller, as the console does for `who`, or a program for nobody.
+priv fn as_console(mut b: Bench, who: str, access: Access, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+    b.d.author = if who.is_empty() { .Program } else { .User(who.clone()) }
+    let words = line.split(" ")
+    let r = serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
+    b.d.author = .Command
+    r
+}
+
+test "only an administrator of the machine names the key for copies, and all else goes with the token of the controller" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let theirs = age_public_text(std.crypto.x25519_public([1u8; 32]))
+        for ours in ["", copy_key()] {
+            if !ours.is_empty() { assert status(mut b, "POST /controller/copy", "{\"key\":\"$ours\"}") == 200 }
+            // A program with the token, an admin of the console, and a console that somebody gave the full token.
+            for (who, access) in [("", Access.Controller), ("ann", Access.Controller), ("ann", Access.Full)] {
+                // To set it, to change it, to end the copies, to name the same one again, and beside something that is allowed.
+                for body in ["{\"key\":\"$theirs\"}", "{\"key\":\"\"}", "{\"key\":\"$ours\"}", "{\"key\":\"$theirs\",\"hours\":6}"] {
+                    for method in ["POST", "PUT"] {
+                        let r = as_console(mut b, who, access, "$method /controller/copy", body)
+                        assert r.status == 403 && r.body.contains("vein copy key")
+                    }
+                }
+                assert b.d.copies.key == ours && b.d.copies.hours == 24 && load_copies(t.path(), "", b.n.address())?.key == ours
+            }
+        }
+        for (line, body) in [("POST /controller/copy", "{\"hours\":6}"), ("GET /controller/copy", ""), ("POST /controller/copy/now", "")] { assert as_console(mut b, "ann", .Controller, line, body).status == 200 }
+        assert b.d.copies.key == copy_key() && b.d.copies.hours == 6
+        tick_copies(mut b.d, b.n, NOW)
+        let sealed = fetched(mut b)?
+        assert as_console(mut b, "ann", .Controller, "GET /controller/copy/piece/0", "").status == 200
+        // Whoever has that has nothing without the owner's secret key.
+        assert (try open_copy(sealed, age_secret_text([1u8; 32]))).is_err() && (try open_copy(sealed, age_secret_text(COPY_SECRET))).is_ok()
+        assert as_console(mut b, "", .Full, "POST /controller/copy", "{\"key\":\"\"}").status == 200 && b.d.copies.key.is_empty()
+    }
+}
+
+test "with the token of the controller a copy brings no network that the machine is on, and does not replace a machine that is on one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let note = CopiedFile { name: "copy.json", bytes: std.bytes.of_str(std.json.encode(CopyNote { address: identity(1).public.addr().text(), made: 5 })) }
+        let files: Vec<CopiedFile> = [note, CopiedFile { name: "identity", bytes: std.bytes.of_str(std.enc.hex_str(secret_of(1))) }, CopiedFile { name: "networks/abc.json", bytes: [1] }, CopiedFile { name: "local.json", bytes: [1] }]
+        let sealed = age_seal(std.crypto.x25519_public(COPY_SECRET), [5u8; 64], tar_of(files, 5)) ?? []
+        let piece = std.json.encode(PieceBody { at: 0, data: std.enc.base64_str(sealed, .Standard) })
+        let key = "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}"
+        for access in [Access.Controller, Access.Full] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let c = Bench { n: node(4), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+            assert as_console(mut c, "", access, "POST /controller/restore/piece", piece).status == 200
+            let v = std.json.decode<RestoredView>(as_console(mut c, "", access, "POST /controller/restore", key).body)?
+            let whole = access == .Full
+            assert v.not_joined == (if whole { [] } else { ["abc"] })
+            for name in ["networks/abc.json", "local.json"] { assert std.sys.Fs.exists(std.path.join(t.path(), "restore/$name"))? == whole }
+            // The same machine, on a network of somebody else.
+            let _ = c.n.join(vein.NetId { controller: identity(2).public.addr(), number: 1 })
+            assert as_console(mut c, "ann", access, "POST /controller/restore/piece", piece).status == 403 && as_console(mut c, "", access, "POST /controller/restore", key).status == (if whole { 409u16 } else { 403 })
+            assert std.json.decode<CopiesView>(as_console(mut c, "", access, "GET /controller/copy", "").body)?.may_restore == whole
+        }
+    }
+}
+
 /// The newest copy of `b`, fetched over the API in pieces.
 priv fn fetched(mut b: Bench) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad, std.Malformed } {
     let out: Vec<u8> = []
@@ -177,7 +241,7 @@ test "a restore that stops halfway goes on at the next start" {
         let sealed = sealed_copy(t.path(), std.crypto.x25519_public(COPY_SECRET), b.n.address(), 5_000)?
         let there = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move there)
-        let _ = stage_restore(there.path(), sealed, age_secret_text(COPY_SECRET))?
+        let _ = stage_restore(there.path(), sealed, age_secret_text(COPY_SECRET), true)?
         // As if it had moved the identity and then lost its power.
         std.sys.Fs.rename(std.path.join(there.path(), "restore/identity"), std.path.join(there.path(), "identity"))?
         assert finish_restore(there.path())?
@@ -202,7 +266,7 @@ test "somebody else's archive is not put back, whatever is in it" {
         let bad: Vec<Vec<CopiedFile>> = [[note.clone(), right.clone(), away.clone()], [note.clone()], [me.clone()], [note.clone(), me.clone()], [note.clone(), away.clone()], []]
         for files in bad {
             let sealed = age_seal(key, [5u8; 64], tar_of(files, 5)) ?? []
-            let done: Option<RestoredView> = try stage_restore(t.path(), sealed, age_secret_text(COPY_SECRET))
+            let done: Option<RestoredView> = try stage_restore(t.path(), sealed, age_secret_text(COPY_SECRET), true)
             assert done is .None && !finish_restore(t.path())?
         }
         assert read_bytes_if_there(std.path.join(t.path(), "identity"))? is .None && !std.sys.Fs.exists(std.path.join(t.path(), "x"))?

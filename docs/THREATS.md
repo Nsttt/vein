@@ -180,6 +180,8 @@ keep it on no machine that is on. A member that sees two handovers with one numb
 | Read any of it without the secret key, also not from the controller itself, which has the public one only | `node/networks/copies_tests.blood`, `lab/cases/spare.sh` |
 | Change it without it being noticed | `node/networks/age_tests.blood`: "no changed, cut or longer copy opens, or stops a node" |
 | Have a node write anywhere but into its own state, with an archive that they made | `node/networks/copies_tests.blood`: "somebody else's archive is not put back, whatever is in it" |
+| Have copies made that they can read, with the token of the controller or as an admin of the console: only an administrator of the machine names the key | `node/networks/copies_tests.blood`: "only an administrator of the machine names the key for copies…", `tools/console_test.mjs` |
+| Put a machine onto a network with a made-up copy and the token of the controller, or replace one that is on a network | `node/networks/copies_tests.blood`: "with the token of the controller a copy brings no network that the machine is on…" |
 | Get one through the page as an admin of single networks, or as somebody who may only look | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood` |
 
 They **can** see the address of the controller in its name, when it was made, and how long it is. They can also make a new copy of another controller for the same key, since that is public, and hand it to you. Whoever puts it back
@@ -187,8 +189,11 @@ then runs that one. So take copies only from a place that you trust.
 
 **Whoever has the secret key as well** can be the controller, and nothing but a [handover](CERTIFICATES.md#another-controller-for-a-network) ends that. When a copy is put back over the page, that key goes through the browser and the console.
 
-An admin of all networks, or a program with the token of the controller, can put a copy back on a node that controls no network. That node then has the identity in the copy, and its own is kept beside it. One
-that controls a network refuses.
+An admin of all networks, or a program with the token of the controller, can put a copy back on a node that controls no network and is on none. That node then has the identity, the hearts and the key for copies that are in it, and its own are kept beside it. One
+that controls a network refuses. So whoever gets into the console of a **new** controller can make it one whose key they know, and every network that is made there later is theirs too. Set the password of the console before others can reach it,
+and compare the address of the controller with the one that you know.
+
+They **can** also ask for a copy at any time, and say how often one is made. Seven are kept, so they can push out the older ones within seconds. Take copies elsewhere, and keep some from before.
 
 Two controllers with one key cannot undo each other's changes without a word: `core/network/spare_tests.blood`, `lab/cases/spare.sh`. A member can have a controller ask it for proof five times in each session, and stop it only with something that this
 controller's key has signed.
@@ -244,6 +249,9 @@ everything.
 
 An admin of a single network **can** do in it what any controller can, such as giving it the range of another network, or a route that members take. The limits are kept by the console: whoever has the token of the
 node, or can run `vein` there, has all networks.
+
+An admin of all networks **can** change every network. They cannot get the key of the controller out, and with it stay the controller after you have thrown them out:
+`node/networks/copies_tests.blood`, `tools/console_test.mjs`. For that they would have to name the key for [copies](#whoever-gets-a-copy-of-a-controller).
 
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
 change that: `node/console/console_conf_tests.blood`, "plain HTTP leaves this machine only when somebody says so". Its own HTTPS is young: on the open internet, put a web server in front.

@@ -409,13 +409,13 @@ function node(state, method, path, body) {
   }
   if (path === "/controller/copy" && !state.old) {
     const c = state.copies ||= { key: "", hours: 24, folder: "/var/lib/vein/copies", last: 0, problem: "" };
-    if (method === "POST") Object.assign(c, fields(body, { key: "text", hours: "number" })); else only(get);
+    if (method === "POST") { const b = fields(body, { key: "text", hours: "number" }); if ("key" in b) refuse(403, "whoever names the key can read the copies, so only an administrator of this machine can. Run this where the controller runs: vein copy key KEY"); Object.assign(c, b); } else only(get);
     return { ...c, mayRestore: !state.networks.length };
   }
   if (path === "/controller/copy/now" && !state.old) { only(post); state.copies.last = Date.now(); state.copy = "a copy ".repeat(30000); return state.copies; }
   if (path.startsWith("/controller/copy/piece/") && !state.old) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.copy.length, at, data: Buffer.from(state.copy.slice(at, at + 131072)).toString("base64") }; }
   if (path === "/controller/restore/piece" && !state.old) { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the copy is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
-  if (path === "/controller/restore" && !state.old) { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2 }; }
+  if (path === "/controller/restore" && !state.old) { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2, notJoined: ["0123456789abcdefghjk"] }; }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "rival" && parts.length === 4 && !state.old) {
     only(post);
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);

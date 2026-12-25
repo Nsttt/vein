@@ -206,6 +206,14 @@ async function main() {
     assert.equal((await admin.post(path, { name: "work" })).json.name, "work");
     assert.equal((await admin.post(path, { nonsense: 1 })).status, 400);
     assert.equal((await admin.get("/api/controller/network/nothing")).status, 400);
+    // Whoever names the key for copies can read them, and with that be this controller. So that takes the machine, and not only the page.
+    const copyKey = `age1${"q".repeat(58)}`;
+    for (const body of [{ key: copyKey }, { key: "" }, { key: copyKey, hours: 6 }]) {
+      const said = await admin.post("/api/controller/copy", body);
+      assert.equal(said.status, 403);
+      assert.match(said.json.error, /vein copy key/);
+    }
+    assert.deepEqual([(await admin.get("/api/controller/copy")).json.key, (await admin.post("/api/controller/copy", { hours: 6 })).json.hours], ["", 6]);
     assert.equal((await admin.ask("DELETE", path)).status, 200);
     for (const bad of ["/api/", "/api/../console/user", "/api/%2e%2e/x", "/api//status", "/api/status?x", "/api/status%0d%0aX:y"]) assert.equal((await admin.get(bad)).status, 400, bad);
     assert(!(await admin.get("/api/status")).text.includes(readFileSync(join(nodeDir, "authtoken.secret"), "utf8").trim()));

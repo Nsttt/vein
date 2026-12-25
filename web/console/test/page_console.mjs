@@ -1378,11 +1378,19 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.sees("No copies are made.");
-    await v.type("Public key for the copies", `AGE-SECRET-KEY-1${"Q".repeat(58)}`);
+    // Whoever names the key can read the copies, so the page only says how the owner does it.
+    await v.sees("docker compose exec node vein copy key age1…");
+    assert.equal(await v.eval("[...document.querySelectorAll('input')].some(e => e.id.startsWith('copy-'))"), false);
+    assert.equal(await v.eval(`fetch("/api/controller/copy", { method: "POST", headers: { "Content-Type": "application/json", "X-Vein-Console": "1" }, body: '{"key":"age1x"}' }).then(r => r.status)`), 403);
+    await look(v, "console-copies-none");
+    m.state.copies.key = `age1${"q".repeat(58)}`;
+    await v.sees("Encrypted for", 20000);
+    await v.lacks("docker compose exec node vein copy key");
+    await v.click("Another key, or no more copies");
+    await v.sees("docker compose exec node vein copy key off");
+    await v.type("Hours between two copies", "0");
     await v.click("Save");
-    await v.sees("This is the secret key.");
-    assert.equal(m.state.copies.key, "");
-    await v.type("Public key for the copies", `age1${"q".repeat(58)}`);
+    await v.sees("Say how many hours, from 1 to 8760.");
     await v.type("Hours between two copies", "12");
     await v.click("Save");
     await v.sees("None yet");
@@ -1404,6 +1412,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.eval(`(() => { const t = new DataTransfer(); t.items.add(new File(["x".repeat(300000)], "vein.age")); document.getElementById("restore-file").files = t.files; })()`);
     await w.click("Put it back");
     await notes(w, "This is controller 0123456789abcdef in a moment, with 2 networks");
+    await notes(w, "The old machine was on 1 network itself.");
     assert.equal(o.state.sent, "x".repeat(300000));
     await look(w, "console-restore");
     await o.close();

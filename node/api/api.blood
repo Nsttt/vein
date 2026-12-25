@@ -97,7 +97,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
         "controller" if parts.len() >= 2 && parts[1] == "handover" => route_handover(method, parts, body, mut d, mut n, now, mut out)?
-        "controller" if parts.len() >= 2 && (parts[1] == "copy" || parts[1] == "restore") => route_copies(method, parts, body, mut d, mut n, now)?
+        "controller" if parts.len() >= 2 && (parts[1] == "copy" || parts[1] == "restore") => route_copies(method, parts, body, access, mut d, mut n, now)?
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }

@@ -1544,7 +1544,7 @@ async function putBack() {
   const all = new Uint8Array(await file.arrayBuffer());
   for (let at = 0; at < all.length; at += piece) await ask("POST", "/controller/restore/piece", { at, data: btoa(all.subarray(at, at + piece).reduce((s, b) => s + String.fromCharCode(b), "")) });
   const v = await ask("POST", "/controller/restore", { key });
-  return `This is controller ${v.address} in a moment, with ${plural(v.networks, "network", "networks")}, as it was on ${new Date(v.made).toLocaleString()}. Never run the old one beside it.`;
+  return `This is controller ${v.address} in a moment, with ${plural(v.networks, "network", "networks")}, as it was on ${new Date(v.made).toLocaleString()}. Never run the old one beside it.${v.notJoined?.length ? ` The old machine was on ${plural(v.notJoined.length, "network", "networks")} itself. If this one has to be as well, run vein join there.` : ""}`;
 }
 
 /** Fetches the newest copy in pieces, and gives it to the browser as a file. */
@@ -1567,27 +1567,31 @@ async function takeCopy() {
 function copiesPart() {
   if (!copies || !isAdmin() || ofSome()) return null;
   const c = copies, id = "copies", save = () => run(id, async () => {
-    const key = typed("copy-key", c.key).trim(), hours = Number(typed("copy-hours", String(c.hours)));
-    if (/^AGE-SECRET/i.test(key)) throw wrong("This is the secret key. Keep it off the controller, and paste the public one: it starts with age1.", "copy-key");
-    if (key && !/^age1[0-9a-z]{58}$/.test(key)) throw wrong("Paste the whole key. It starts with age1 and has 62 letters.", "copy-key");
+    const hours = Number(typed("copy-hours", String(c.hours)));
     if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw wrong("Say how many hours, from 1 to 8760.", "copy-hours");
-    await ask("POST", "/controller/copy", { key, hours });
-  }, r => typed("copy-key", c.key) ? "Copies are made from now on." : "No more copies are made.", ["copy-key", "copy-hours"]);
+    await ask("POST", "/controller/copy", { hours });
+  }, "Saved.", ["copy-hours"]);
+  // Whoever names the key can read the copies, and the page cannot know that it is the owner who clicks.
+  const name = word => [command(`copy-name-${word}`, `docker compose exec node vein copy key ${word}`), h("p", { class: "hint" }, "Without the container, run ", h("code", {}, `${system === "windows" ? "" : "sudo "}vein copy key ${word}`), " there.")];
   return h("section", { key: "copies", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Copies of this controller"),
       h("p", { class: "soft" }, "If this controller breaks, another machine goes on from a copy, and members do nothing for it.")),
     h("div", { class: "stack" },
-      c.key ? h("dl", { class: "facts" }, fact("Last copy", c.last ? when(c.last) : "None yet"), fact("Kept in", code(c.folder)))
+      c.key ? h("dl", { class: "facts" }, fact("Last copy", c.last ? when(c.last) : "None yet"), fact("Kept in", code(c.folder)), fact("Encrypted for", copied(c.key, "public key")))
         : h("p", {}, h("strong", {}, "No copies are made."), " When the disk of this controller breaks, its networks cannot be changed any more."),
       c.problem && h("p", { class: "notice" }, `The last try failed: ${clean(c.problem)}`),
-      !c.key && h("p", {}, "Make a key on another machine, never on this controller. This writes the file copy.key, which you keep secret and safe, and prints a public key to paste here:"),
+      !c.key && h("p", {}, "Make a key on another machine, never on this controller. This writes the file copy.key, which you keep secret and safe, and prints a public key:"),
       !c.key && command("copy-init", "vein copy init"),
-      form(id, save, h("div", { class: "fields" }, field(id, "copy-key", "Public key for the copies", { mono: true, wide: true, saved: c.key, hint: "Copies are encrypted for it. The controller cannot read them itself. Leave it empty to make none." }),
-          field(id, "copy-hours", "Hours between two copies", { digits: true, narrow: true, saved: String(c.hours) })),
-        submit(id, "Save", "Saving…", drafts.has("copy-key") || drafts.has("copy-hours"))),
+      !c.key && h("p", {}, "Then name that key where this controller runs, in place of age1… The page cannot do it, because whoever names the key can read the copies:"),
+      !c.key && name("age1…"),
+      c.key && form(id, save, h("div", { class: "fields" }, field(id, "copy-hours", "Hours between two copies", { digits: true, narrow: true, saved: String(c.hours) })),
+        submit(id, "Save", "Saving…", drafts.has("copy-hours"))),
       c.key && h("div", { class: "row" }, button("Make a copy now", () => run("copy-now", () => ask("POST", "/controller/copy/now"), "A copy is being made."), { id: "copy-now", busy: busy.has("copy-now") }),
         c.last > 0 && button("Download the last copy", () => run("copy-get", takeCopy, "The copy is in your downloads."), { id: "copy-get", busy: busy.has("copy-get") })),
       errorLine("copy-now"), errorLine("copy-get"),
       c.key && h("p", { class: "soft" }, "They are on the disk of the controller until you take them elsewhere, or name another directory in vein.conf."),
+      c.key && h("details", { open: open.has("copy-other"), ontoggle: e => { if (e.target.open === open.has("copy-other")) return; if (e.target.open) open.add("copy-other"); else open.delete("copy-other"); draw(); } }, h("summary", {}, "Another key, or no more copies"),
+        open.has("copy-other") && h("p", {}, "Only an administrator of the machine can do that, with the new key in place of off:"),
+        open.has("copy-other") && name("off")),
       c.mayRestore && h("details", { open: open.has("restore"), ontoggle: e => { if (e.target.open === open.has("restore")) return; if (e.target.open) open.add("restore"); else open.delete("restore"); draw(); } }, h("summary", {}, "Put a copy back"),
         open.has("restore") && form("restore", () => run("restore", putBack, said => said, ["restore-key"]),
           h("p", {}, "This node becomes the controller that is in the copy. The key that you paste goes to the console and the node, so do this on the machine itself or over HTTPS, and take it out of your clipboard."),
