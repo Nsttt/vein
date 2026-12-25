@@ -17,6 +17,8 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const TRUSTED = "; require-trusted-types-for 'script'; trusted-types 'none'";
 const NAMES = ["nas", "laptop of Ada", "print server", "camera hall", "camera yard", "build box", "phone of Grace", "router attic", "<img src=x onerror=alert(1)>", "backup", "desk 4", "музыка", "a rather long name that somebody gave to a small machine"];
 
+const GROUP = /^(?!none$)[a-z0-9][a-z0-9_-]{0,31}$/;
+
 /** What a request that failed says. */
 class Refusal extends Error { constructor(status, message, headers = {}) { super(message); this.status = status; this.headers = headers; } }
 const refuse = (status, message, headers) => { throw new Refusal(status, message, headers); };
@@ -120,7 +122,9 @@ function networkView(state, n) {
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
+  v.closed = n.rules.includes("drop");
+  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -130,13 +134,14 @@ function memberView(state, n, m) {
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, dnsName: "", dnsNameShared: false,
     // One with `old` knows no rules.
+    groups: m.groups || [],
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
   if (n.dns.servers.includes(OWN_DNS) && m.authorized && dnsLabel(m.name)) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared", "tooOldFor", "cutOff", "groups"]) delete v[f];
   return v;
 }
 
@@ -183,7 +188,7 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
@@ -199,11 +204,25 @@ function changeNetwork(state, n, body, made) {
   if ("askLinks" in b) next.askLinks = b.askLinks;
   if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
+  if ("renameGroup" in b) {
+    const { name, to } = fields(b.renameGroup, { name: "text", to: "text" }), swap = g => g === name ? to : g;
+    if (!n.groups?.includes(name)) refuse(404, "there is no such group: make it first");
+    if (!GROUP.test(to) || n.groups.includes(to)) refuse(400, "a group has a name of its own, of up to 32 small letters, digits, - and _, and is not called none. A network has at most 128");
+    next.groups = n.groups.map(swap); next.rules = n.rules.map(r => r.replaceAll(`@${name}`, `@${to}`));
+    for (const m of n.members) m.groups = m.groups?.map(swap);
+  }
+  if ("groups" in b) {
+    if (b.groups.some(g => !GROUP.test(g))) refuse(400, "a group has a name of its own, of up to 32 small letters, digits, - and _, and is not called none. A network has at most 128");
+    if (!("rules" in b) && (n.groups || []).some(g => !b.groups.includes(g) && n.rules.some(r => r.split(" ").includes(`@${g}`)))) refuse(409, "a rule names this group: change the rule first");
+    next.groups = b.groups;
+    for (const m of n.members) m.groups = m.groups?.filter(g => b.groups.includes(g));
+  }
   if ("rules" in b) {
     next.rules = [];
     b.rules.forEach((line, i) => {
       const t = String(line).replace(/#.*/, "").trim();
       if (t && !/^(accept|drop)( (arp|ipv4|ipv6|tcp|udp|icmp|icmp6|syn|(from|to|sport|dport|proto|ethertype) \S+))*$/.test(t)) refuse(400, `line ${i + 1}: this is not a rule`);
+      for (const [, g] of t.matchAll(/ @(\S*)/g)) if (g !== "none" && !(next.groups || []).includes(g)) refuse(400, `line ${i + 1}: there is no group '${g}'`);
       if (t) next.rules.push(t);
     });
   }
@@ -227,6 +246,24 @@ function changeNetwork(state, n, body, made) {
   const behind = n.members.filter(m => m.old && m.authorized && next.rules.length && !n.rules.length);
   if (behind.length && !b.leaveBehind) refuseBehind(`${behind.map(m => m.name || m.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for rules and would lose the network. Update Vein there first`, behind.map(m => m.address));
   Object.assign(n, next); n.revision++;
+}
+
+/** May one member open something to another? It knows groups, protocols and ports, and no ranges. */
+function tryRules(n, body) {
+  const b = fields(body, { from: "text", to: "text", protocol: "text", port: "number", rules: "list" });
+  const who = a => n.members.find(m => m.address === a) || refuse(404, `${a} has not asked to join yet, so there is no key to try it with`), from = who(b.from), to = who(b.to);
+  if (from === to) refuse(400, "name two machines: rules are for what goes from one to another");
+  const rules = (b.rules || n.rules).map(x => x.replace(/#.*/, "").trim()).filter(Boolean), inside = (m, g) => g === "none" ? !m.groups?.length : m.groups?.includes(g);
+  const judge = (a, z, sport, dport, v6) => rules.findIndex(r => {
+    const w = r.split(" "), after = x => w.includes(x) ? w[w.indexOf(x) + 1] : null, proto = b.protocol === "ping" ? v6 ? "icmp6" : "icmp" : b.protocol;
+    return !["tcp", "udp", "icmp", "icmp6"].some(x => w.includes(x) && x !== proto) && !w.includes("arp") && [["from", a], ["to", z]].every(([x, m]) => !after(x) || (after(x)[0] === "@" ? inside(m, after(x).slice(1)) : after(x).startsWith(ipText(m.ip))))
+      && (!after("dport") || Number(after("dport")) === dport) && (!after("sport") || Number(after("sport")) === sport);
+  });
+  const ok = i => i < 0 || rules[i].startsWith("accept");
+  return { results: ["IPv4", "IPv6"].map(ip => {
+    const there = judge(from, to, 50000, b.port, ip === "IPv6"), back = judge(to, from, b.port, 50000, ip === "IPv6"), passes = ok(there), answered = passes && (ok(back) || rules[back] === "drop");
+    return { ip, passes, rule: there + 1, text: rules[there] || "", answered, answerRule: passes && !answered ? back + 1 : 0, answerText: passes && !answered ? rules[back] : "" };
+  }) };
 }
 
 /** What moving the network to another range does. The real node looks at more things that can be in the way. */
@@ -266,13 +303,14 @@ function freeIp(n) {
 }
 
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag" } });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", groups: "list", leaveBehind: "flag" } });
   let m = n.members.find(m => m.address === address);
   if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
   const next = m ? { ...m } : { ip: 0 };
   if ("name" in b) { label(b.name, !state.old); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("activeBridge" in b) next.activeBridge = b.activeBridge;
+  if ("groups" in b) { if (b.groups.some(g => !n.groups?.includes(g))) refuse(404, "there is no such group: make it first"); next.groups = (n.groups || []).filter(g => b.groups.includes(g)); }
   if ("authorized" in b) next.authorized = b.authorized;
   if ("ignored" in b) { next.ignored = b.ignored; if (b.ignored) next.authorized = false; }
   if (next.authorized) next.ignored = false;
@@ -321,6 +359,10 @@ function node(state, method, path, body) {
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
+  }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "test" && parts.length === 4 && !state.old) {
+    only(post);
+    return tryRules(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), body);
   }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
   if (parts.length === 2) {
@@ -471,7 +513,7 @@ async function serve(state, { ui, quick }, q, r) {
     if (q.method !== "GET" && me.role === "viewer") refuse(403, "a viewer changes nothing");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
     const before = state.networks, asks = () => node(state, q.method, at, body), answer = me.role === "networks" ? part(state, state.users.get(me.name).networks || [], q.method, at, asks) : asks();
-    if (q.method !== "GET" && at.startsWith("/controller/network") && !at.endsWith("/subnet")) noteChange(state, me, q.method, at, body, before);
+    if (q.method !== "GET" && at.startsWith("/controller/network") && !/\/(subnet|test)$/.test(at)) noteChange(state, me, q.method, at, body, before);
     return say(answer);
   }
   if (outside) refuse(404, "no such path");
