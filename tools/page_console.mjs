@@ -1031,6 +1031,61 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: groups, a network that closes, and trying a rule out before it is saved", async () => {
+    const m = await startMock({}), n = m.addNetwork("shed", "10.55.0.0/24"), box = "Rules, one on each line", text = () => v.eval(`${field(`text-${n.id}`)}.value`);
+    const [laptop, nas] = ["laptop", "nas"].map((name, i) => m.addMember(n, { name, authorized: true, ip: n.range.at + 2 + i, on: true }));
+    const v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.click("shed");
+    for (const name of ["laptops", "servers"]) { await v.type("New group", name); await v.click("Add group"); await until(name, () => n.groups?.includes(name)); }
+    await v.click("More about laptop");
+    await v.click("@laptops");
+    await until("a laptop", () => laptop.groups?.includes("laptops"));
+    await v.click("More about laptop");
+    await v.click("More about nas");
+    await v.click("@servers");
+    await until("a server", () => nas.groups?.includes("servers"));
+    await v.click("More about nas");
+    // The choice writes the last line, and nothing is saved by it.
+    await v.click("Nobody reaches anybody until a rule allows it");
+    assert.deepEqual([await text(), n.rules], ["drop", []]);
+    await v.type(box, "# ssh\n\naccept tcp from @laptops to @servers dport 22\ndrop");
+    const attempt = async (from, to, port) => { await v.type("From machine", from); await v.type("To machine", to); await v.type("Port", port); await v.click("Try it"); };
+    await v.sees("which are not saved yet");
+    await attempt("laptop", "nas", "22");
+    await v.sees("Line 3 decides: accept tcp from @laptops to @servers dport 22");
+    await look(v, "console-groups");
+    await attempt("nas", "laptop", "22");
+    await v.sees("Line 4 decides: drop");
+    await v.lacks("Line 3 decides");
+    await attempt("nobody", "laptop", "22");
+    await v.sees("No member has this name or address.");
+    assert.deepEqual(n.rules, []);
+    await v.click("Save rules");
+    await until("the rules", () => n.rules.length === 2);
+    // Another name goes into the rules too. One that a rule names stays.
+    await v.click("@servers, change the name of the group servers");
+    await v.type("The name of the group servers", "machines");
+    await v.key(...ENTER);
+    await until("the name", () => n.rules[0].includes("@machines") && nas.groups[0] === "machines");
+    await v.click("Remove the group machines");
+    await v.sees("1 machine is in @machines, and loses it.");
+    await v.click("Remove the group");
+    await v.sees("A rule names this group");
+    await v.click("Everybody reaches everybody");
+    assert.equal(await text(), "accept tcp from @laptops to @machines dport 22");
+    // Without the last line the answer has to pass by itself.
+    await v.type(box, "drop tcp sport 22");
+    await attempt("laptop", "nas", "22");
+    await v.sees("It arrives, but no answer comes back");
+    await v.click("Networks");
+    await v.type("Name", "vault");
+    await v.click("Nobody reaches anybody until a rule allows it");
+    await v.click("Make the network");
+    await until("the closed network", () => m.state.networks.some(x => x.name === "vault" && x.rules.length === 1 && x.rules[0] === "drop"));
+    await m.close();
+  });
+
   side("console: a change that a member is too old for names it first, and is made only when somebody insists", async () => {
     const m = await startMock({}), n = m.addNetwork("shed", "10.55.0.0/24"), box = "Rules, one on each line";
     m.addMember(n, { name: "old nas", authorized: true, ip: n.range.at + 2, on: true, old: true });
