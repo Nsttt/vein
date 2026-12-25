@@ -140,14 +140,14 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
         for k in [77u64, 78] { assert !has_bytes(o.plain, stranger(k).public.addr().b) }
     }
     assert count > 100
-    // HELLO, PROBE, WHOIS, RELAY and VESSELS. docs/HEARTS.md says what is in each.
+    // HELLO, PROBE, WHOIS, RELAY, VESSELS, and OFFER, which is random numbers. docs/HEARTS.md says what is in each.
     let list = kinds.items_view().to_vec()
     list.sort()
-    assert list == [0x01, 0x02, 0x04, 0x06, 0x0a]
-    // CARD, BOOT, and six that say what the sender can read. None is about the person or the machine.
+    assert list == [0x01, 0x02, 0x04, 0x06, 0x0a, 0x0d]
+    // CARD, BOOT, and seven that say what the sender can do. None is about the person or the machine.
     let list = fields_seen.items_view().to_vec()
     list.sort()
-    assert list == [1, 2, 3, 9, 10, 11, 12, 17]
+    assert list == [1, 2, 3, 9, 10, 11, 12, 14, 17]
 }
 
 test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {
@@ -173,8 +173,8 @@ test "a heart never tells one client where another one is" {
     }
     let list = kinds.items_view().to_vec()
     list.sort()
-    // HELLO, PROBE_ACK, WHOIS_OK, RELAYED and UNREACHABLE. It had nothing newer to send as VESSEL.
-    assert list == [0x01, 0x03, 0x05, 0x07, 0x09] && cards > 0
+    // HELLO, PROBE_ACK, WHOIS_OK, RELAYED, UNREACHABLE and ANSWER. It had nothing newer to send as VESSEL.
+    assert list == [0x01, 0x03, 0x05, 0x07, 0x09, 0x0e] && cards > 0
 }
 
 test "a heart forgets a client five minutes after it last heard of it" {

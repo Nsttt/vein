@@ -165,6 +165,7 @@ function peerViews(state) {
     list.push({
       address, role: "NODE", member: true, name: m.name, ipAssignments: m.ip ? [ipText(m.ip)] : [], online: p.how !== "off", latency: p.latency, relayed: p.how === "relayed",
       paths: p.how === "direct" ? [{ address: m.physicalAddress, active: true, preferred: true, tcp: false }] : [], lastReceive: p.how === "off" ? 0 : Date.now(), rxBytes: 1000 + address.charCodeAt(3) * 9000, txBytes: 2000 + address.charCodeAt(5) * 7000,
+      quantumSafe: p.how === "off" ? "" : p.quantum || "yes",
     });
   }
   return list;

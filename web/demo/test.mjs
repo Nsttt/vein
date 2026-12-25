@@ -83,7 +83,7 @@ step("the first packets go through the heart, which cannot open them", () => {
   const sent = frames(p.hops);
   assert.equal(sent.length, 4, "request and answer, two hops each");
   assert.ok(sent.every(h => h[7] === 1 && throughHeart(h)));
-  assert.deepEqual(p.hops.filter(h => h[6] === 0x81).map(h => [h[1], h[2]]), [[laptop, HEART], [HEART, office]], "the handshake was relayed");
+  assert.deepEqual(p.hops.filter(h => h[6] === 0x81).map(h => [h[1], h[2]]), [[laptop, HEART], [HEART, office], [laptop, HEART], [HEART, office]], "the handshake was relayed, and so was the one after the second key exchange");
   assert.ok(d.sample.tried >= 12, "the heart holds two keys for each of its six clients");
   assert.equal(d.sample.opened, 0, "and none of those keys opens the packet");
   const frame = Buffer.from(d.sample.frame, "hex");

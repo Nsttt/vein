@@ -25,6 +25,7 @@ side by side.
 | A whole LAN brought in, with DHCP, and two LANs with frames of full size | `bridge.sh`, `long.sh` |
 | Multicast that only some listen to, a game with a LAN list, mDNS, SSDP and a printer | `groups.sh`, `discover.sh` |
 | Captured traffic, searched for what should not be there, and what a heart logs and keeps | `secrecy.sh`, `quiet.sh` |
+| Traffic that was recorded, read by somebody for whom X25519 hides nothing any more | `quantum.sh` |
 | A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
 | A machine and a copy of it, a controller that is stolen, and invites that let in by themselves | `twins.sh`, `handover.sh`, `tickets.sh` |

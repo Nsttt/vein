@@ -22,12 +22,21 @@ in_ns gw2 iptables -t raw -A PREROUTING -s 198.51.100.11 -j DROP
 timed "the direct path dies one way" back_within 12 alice 10.77.0.2
 in_ns gw2 iptables -t raw -F PREROUTING
 
+# A restart loses the key of the second exchange on one side, and the other side still has it.
+safe() { vein_in "$1" --json peers | jq -e --arg a "$(address_of "$2")" 'any(.[]; .address == $a and .quantumSafe == "yes")'; }
+both_safe() { safe "$1" "$2" && safe "$2" "$1"; }
+check "alice and bob have made a second key" wait_for 5 both_safe alice bob
 crash bob; node bob --heart "$HEART"
 timed "bob crashes and restarts" back_within 17 alice 10.77.0.2
+check "and both have a new key" wait_for 5 both_safe alice bob
+crash alice; node alice --heart "$HEART"
+timed "alice crashes and restarts, and bob talks to her" back_within 17 bob 10.77.0.1
+check "and again both have a new key" wait_for 5 both_safe alice bob
 
 back_within 10 carol 10.77.0.2 2>/dev/null
 crash heart; node heart --serve-heart
 timed "the heart crashes and restarts" back_within 28 carol 10.77.0.2
+check "and has a new key with everybody" wait_for 5 eval 'safe alice heart && safe bob heart && safe carol heart'
 
 crash ctl; node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status

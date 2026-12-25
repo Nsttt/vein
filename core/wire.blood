@@ -46,6 +46,8 @@ pub const FIELD_KNOWS: u16 = 13
 pub const FIELD_HANDOVER: u16 = 17
 /// The field of NET_HELLO with a ticket: see tickets.blood.
 pub const FIELD_TICKET: u16 = 16
+/// The field of HELLO with the algorithms of the second key exchange that its sender can do, one byte each. See exchange.blood.
+pub const FIELD_EXCHANGE: u16 = 14
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
@@ -64,6 +66,8 @@ priv const MSG_UNREACHABLE: u8 = 0x09
 priv const MSG_VESSELS: u8 = 0x0a
 priv const MSG_VESSEL: u8 = 0x0b
 priv const MSG_OUTSIDE: u8 = 0x0c
+priv const MSG_OFFER: u8 = 0x0d
+priv const MSG_ANSWER: u8 = 0x0e
 priv const MSG_NET_HELLO: u8 = 0x10
 priv const MSG_NET_STATUS: u8 = 0x11
 // 0x12 and 0x13 were for config version 2.
@@ -145,6 +149,9 @@ pub enum Message {
     Vessel { signed: [u8] }
     /// How others see the sender. See [[outside_of]].
     Outside { code: u8 }
+    /// A public key for the second key exchange, and the ciphertext that answers it. Both have the length that `algorithm` has.
+    Offer { algorithm: u8, number: u64, key: [u8] }
+    Answer { algorithm: u8, number: u64, ciphertext: [u8] }
     NetHello { net: NetId, have: u64, fields: [u8] }
     /// To somebody who is not a member. A controller of config version 2 said `.Ok` this way, and we have nothing to do with that.
     NetStatus { net: NetId, status: NetState }
@@ -217,6 +224,18 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             .Vessel { signed: take_rest(mut r, body) }
         }
         MSG_OUTSIDE => .Outside { code: r.u8()? }
+        MSG_OFFER => {
+            let algorithm = r.u8()?
+            let number = r.u64_be()?
+            if algorithm != ML_KEM_768 || number == 0 || r.remaining() != vein.mlkem.MLKEM768_EK_LEN { return .None }
+            .Offer { algorithm, number, key: take_rest(mut r, body) }
+        }
+        MSG_ANSWER => {
+            let algorithm = r.u8()?
+            let number = r.u64_be()?
+            if algorithm != ML_KEM_768 || number == 0 || r.remaining() != vein.mlkem.MLKEM768_CT_LEN { return .None }
+            .Answer { algorithm, number, ciphertext: take_rest(mut r, body) }
+        }
         MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()?, fields: take_fields(mut r, body)? }
         MSG_NET_STATUS => {
             let net = take_net_id(mut r)?
@@ -316,8 +335,11 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 // input can come from a peer, and a trap would take the daemon down.
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
-pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 6 * FIELD_HEAD
+pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) { put_hello_with(mut out, heart, card, boot, true) }
+
+/// The same, with or without the field for the second key exchange.
+fn put_hello_with(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64, exchanges: bool) {
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 6 * FIELD_HEAD + (if exchanges { FIELD_HEAD + 1 } else { 0 })
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -331,6 +353,10 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     push_field_head(mut out, FIELD_GROUPS, 0)
     push_field_head(mut out, FIELD_WAKE, 0)
     push_field_head(mut out, FIELD_REPORTS, 0)
+    if exchanges {
+        push_field_head(mut out, FIELD_EXCHANGE, 1)
+        out.push_byte(ML_KEM_768)
+    }
     push_field_head(mut out, FIELD_HANDOVER, 0)
     close_message(mut out, len)
 }
@@ -406,6 +432,22 @@ pub fn put_vessel(mut out: std.bytes.Bytes, signed: [u8]) {
 
 /// Appends an OUTSIDE.
 pub fn put_outside(mut out: std.bytes.Bytes, code: u8) { put_parts(mut out, MSG_OUTSIDE, [code], []) }
+
+/// Appends an OFFER or an ANSWER of the second key exchange.
+priv fn put_exchange(mut out: std.bytes.Bytes, kind: u8, number: u64, value: [u8]) {
+    let len = 9 + value.len()
+    if !open_message(mut out, kind, len) { return }
+    out.push_byte(ML_KEM_768)
+    out.push_u64_be(number)
+    out.push_bytes(value)
+    close_message(mut out, len)
+}
+
+/// Appends an OFFER with an ML-KEM-768 public key.
+pub fn put_offer(mut out: std.bytes.Bytes, number: u64, key: [u8]) { put_exchange(mut out, MSG_OFFER, number, key) }
+
+/// Appends the ANSWER to offer `number`.
+pub fn put_answer(mut out: std.bytes.Bytes, number: u64, ciphertext: [u8]) { put_exchange(mut out, MSG_ANSWER, number, ciphertext) }
 
 /// Appends a NET_HELLO without fields, which every node reads.
 pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {

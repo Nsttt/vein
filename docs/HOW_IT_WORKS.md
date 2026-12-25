@@ -15,6 +15,10 @@
 - **Identity.** A node is a pair of keys. Its address is a hash of them.
 - **Sessions.** Two nodes make a session with the WireGuard handshake and packet format. Keys change every two
   minutes, and old ones are wiped.
+- **Quantum computers.** Somebody can record traffic today and open it once a quantum computer breaks elliptic curves. So inside their first session two
+  nodes make a second key exchange, with ML-KEM-768, and its result goes into the next one. Frames wait for that. This protects what is said today. It
+  does not hide who talks to whom, and it does not prove who is there: keys of nodes and signatures of controllers are still elliptic curves. A machine with an older
+  Vein goes on working without it, and `vein peers` and the page say so. [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If
@@ -87,6 +91,8 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   traffic of the machine, Vein goes through that and uses no other card. TCP to a heart, where UDP is
   blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
+- The ML-KEM in Vein is our own code, and nobody outside has reviewed it. It passes the test vectors of NIST and agrees with OpenSSL. If it is wrong, a
+  session is as safe as WireGuard's without it. It goes when Blood has one.
 
 ### In a LAN
 

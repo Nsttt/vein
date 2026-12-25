@@ -158,6 +158,8 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     let too_old = peers.filter({ p => p.needed && p.fit == .PeerTooOld }).len()
     if peers.any({ p => p.needed && p.fit == .WeAreTooOld }) { list.push("Vein on this machine is too old for others, who take nothing from it any more. Update it.") }
     if too_old > 0 { list.push("${if too_old == 1 { "One other machine has a Vein" } else { "$too_old other machines have a Vein" }} too old for this one, and cannot be reached until it is updated. vein peers says which.") }
+    let exposed = peers.filter({ p => p.needed && p.sealing == .Exposed }).len()
+    if exposed > 0 { list.push("${if exposed == 1 { "One other machine went" } else { "$exposed other machines went" }} back to an older Vein. What is said to ${if exposed == 1 { "it" } else { "them" }} is not safe any more from somebody who records it and has a quantum computer later. vein peers says which.") }
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
     for w in n.network_infos() {
         if w.long_at == 0 || w.long_at + LONG_NEWS < now.mono { continue }
@@ -243,6 +245,7 @@ priv fn peer_view(p: vein.PeerInfo, d: Desk, now: vein.Now) -> PeerView {
         last_receive: if p.idle_ns == 0 { 0 } else { now.wall.saturating_sub(p.idle_ns) / vein.MILLI },
         rx_bytes: p.rx_bytes, tx_bytes: p.tx_bytes,
         outdated: match p.fit { .Ok => "", .PeerTooOld => "peer", .WeAreTooOld => "self" }, relayed_bytes: p.carried,
+        quantum_safe: match p.sealing { .Nothing => "", .Sealed => "yes", .Waiting => "waiting", .Bare => "no", .Exposed => "lost" },
     }
 }
 

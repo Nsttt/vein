@@ -180,9 +180,10 @@ priv fn step_wake(mut n: Node, a: u64, now: Now, mut out: Outbox) -> Woken {
     if n.networks[k].config.is_empty() { return .Away }
     if n.asks[a].bridge && !n.networks[k].config[0].broadcast { return .NoBroadcast }
     let at = i.to_u64()
-    if !usable(n, n.peers[at].current, now.mono) {
+    if !carries(n, i, now.mono) {
         n.peers[at].last_traffic = now.mono
-        start_handshake(mut n, i, now, mut out)
+        // With a session, its exchange is under way.
+        if !usable(n, n.peers[at].current, now.mono) { start_handshake(mut n, i, now, mut out) }
         return .Asking
     }
     if n.asks[a].bridge { return hand_to_bridge(mut n, a, k, m, now, mut out) }

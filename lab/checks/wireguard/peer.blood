@@ -198,6 +198,8 @@ priv fn start(mut p: Peer, now: vein.Now, mut packet: std.bytes.Bytes) -> Event 
     let ephemeral = fresh_ephemeral(mut p)
     try {
         let stamp = vein.noise.tai64n(now.wall)
+        // As a node does when it has a key of the second exchange, so that the kernel sees such a time too.
+        if p.settings.psk != [0; 32] { vein.name_key(mut stamp, 1023) }
         let h = vein.noise.initiate(p.me, p.settings.peer, move ephemeral, index, stamp, mut message)?
         p.pending.push(move h)
     } catch { why => return .HandshakeRefused(why) }

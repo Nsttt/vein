@@ -157,6 +157,8 @@ pub enum Event {
     TicketHeard(NetId, TicketSays)
     /// A member may have us wake a machine: send the magic packet on the LANs of this one, and call `Node.wake_done` with the number.
     Wake(Addr, u64, Mac)
+    /// It had done the second key exchange with us, and says now that it cannot. See exchange.blood.
+    Exposed(Addr)
 }
 
 /// Everything a call wants done. The caller clears it after acting, which keeps the storage.
@@ -233,6 +235,9 @@ priv struct Slot {
     peer: u32
     handshake: Vec<vein.noise.Handshake>
     session: Vec<vein.session.Session>
+    /// The key of the second exchange that the session was made with, or 0, and when its handshake began. See exchange.blood.
+    sealed: u16 = 0
+    began: u64 = 0
 }
 
 /// A peer's X25519 key as a table key. Strangers choose these, so the tables hash them with a secret.
@@ -325,7 +330,9 @@ priv struct Peer {
     /// When the credit for checking vessels it sends is whole again.
     proofs: u64 = 0
     jar: vein.noise.CookieJar
+    /// The timestamps of its last two initiations. A session starts with two of them: see exchange.blood.
     last_tai: [u8; 12] = [0; 12]
+    prior_tai: [u8; 12] = [0; 12]
     last_initiation: u64 = 0
     // Slots.
     current: u32 = NONE
@@ -433,6 +440,7 @@ priv struct Peer {
     tx_bytes: u64 = 0
     /// For whoever asks why there is no direct path.
     trace: Trace = Trace {}
+    exchange: Exchange = Exchange {}
 }
 
 /// The pieces of a newer config, on their way.
@@ -632,6 +640,8 @@ pub struct Node {
     priv wake_whole: u64 = 0
     /// Packets that failed authentication or came from strangers.
     pub refused: u64
+    /// It does the second key exchange. Only tests turn it off, to have a node of an older Vein.
+    priv exchanges: bool = true
 }
 
 priv fn sip_key(mut d: Drbg) -> std.crypto.SipKey {
@@ -720,6 +730,7 @@ priv fn drop_peer(mut n: Node, i: u32) {
     let _ = n.by_x.remove(PeerKey { x: n.peers[at].x })
     if n.peers[at].addr is .Some(a) { let _ = n.by_addr.remove(a) }
     n.shelves.drop(i, n.peers[at].shelf)
+    wipe_exchange(mut n.peers[at].exchange)
     let nobody: [u8; 32] = [0; 32]
     n.peers[at] = Peer { live: false, x: nobody, jar: vein.noise.CookieJar.new(nobody), hand: [], homes: [], candidates: [], card: [], waiting: [] }
     n.free_peers.push(i)
@@ -809,6 +820,7 @@ priv fn free_slot(mut n: Node, slot: u32) {
     for i in 0..n.slots[at].session.len() { n.slots[at].session[i].wipe() }
     n.slots[at].handshake.clear()
     n.slots[at].session.clear()
+    n.slots[at].sealed = 0
     n.slots[at].peer = NONE
     n.free_slots.push(slot)
 }
@@ -831,7 +843,7 @@ priv fn usable(n: Node, slot: u32, now: u64) -> bool {
 priv fn heart_alive(n: Node, i: u32, now: u64) -> bool {
     if i == NONE { return false }
     let p = n.peers[i.to_u64()]
-    p.live && p.heart && usable(n, p.current, now) && p.last_rx + HEART_TTL > now
+    p.live && p.heart && carries(n, i, now) && p.last_rx + HEART_TTL > now
 }
 
 /// Whether a request to peer `i` has gone unanswered for too long.
@@ -980,7 +992,7 @@ priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: 
         }
         .Relay { heart, addr } => {
             let r = heart.to_u64()
-            if !n.peers[r].heart || !usable(n, n.peers[r].current, now) { return false }
+            if !n.peers[r].heart || !carries(n, heart, now) { return false }
             let .Some(to) = known_endpoint(n, heart) else { return false }
             n.envelope.clear()
             put_relay(mut n.envelope, addr, packet)
@@ -993,7 +1005,7 @@ priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: 
 
 /// As a heart, passes on a packet from `src` to our client `i`. The client may be a heart as well, of another vessel.
 priv fn forward(mut n: Node, i: u32, src: Addr, packet: [u8], now: u64, mut out: Outbox) -> bool {
-    if !usable(n, n.peers[i.to_u64()].current, now) { return false }
+    if !carries(n, i, now) { return false }
     let .Some(to) = known_endpoint(n, i) else { return false }
     n.envelope.clear()
     put_relayed(mut n.envelope, src, packet)
@@ -1034,8 +1046,9 @@ priv fn note_sent(mut n: Node, i: u32, plain: [u8], now: u64) {
 /// Seals `plain` to peer `i` along `route`.
 priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut out: Outbox) -> bool {
     let at = i.to_u64()
-    if !usable(n, n.peers[at].current, now) { return false }
+    if !usable(n, n.peers[at].current, now) || !(passes_bare(plain) || carries(n, i, now)) { return false }
     let slot = n.peers[at].current.to_u64()
+    if plain.len > 0 && is_frame(plain[0]) { note_framed(mut n, i, n.peers[at].current) }
     match route {
         .Direct(to) => {
             if leads_inside(n, to) || is_shut(n, to.lane) { return false }
@@ -1060,13 +1073,14 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
 
 /// Opens a new session with peer `i` if the one in use is old.
 priv fn renew_if_due(mut n: Node, i: u32, now: Now, mut out: Outbox) {
-    if n.slots[n.peers[i.to_u64()].current.to_u64()].session[0].wants_rekey(now.mono) { start_handshake(mut n, i, now, mut out) }
+    if n.slots[n.peers[i.to_u64()].current.to_u64()].session[0].wants_rekey(now.mono) { renew(mut n, i, now, mut out) }
 }
 
-/// Sends `plain` to peer `i`. Without a session it waits in a short queue while a handshake runs.
+/// Sends `plain` to peer `i`. Without a session that may carry it, it waits in a short queue while a handshake or an exchange runs.
 priv fn send_plain(mut n: Node, i: u32, plain: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if usable(n, n.peers[at].current, now.mono) {
+    let up = usable(n, n.peers[at].current, now.mono)
+    if up && (passes_bare(plain) || carries(n, i, now.mono)) {
         if route_to(n, i, now.mono) is .Some(route) {
             let _ = send_on(mut n, i, route, plain, now.mono, mut out)
         }
@@ -1077,13 +1091,13 @@ priv fn send_plain(mut n: Node, i: u32, plain: [u8], now: Now, mut out: Outbox) 
     if n.peers[at].waiting.len() < MAX_QUEUE {
         n.peers[at].waiting.push(std.bytes.Bytes.from_vec(plain.to_vec()))
     }
-    start_handshake(mut n, i, now, mut out)
+    if !up { start_handshake(mut n, i, now, mut out) }
 }
 
 /// Sends `n.message` to peer `i`, on `route` when given.
 priv fn send_message(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     let m = std.mem.take(mut n.message)
-    if route is .Some(r) {
+    if route is .Some(r) && (passes_bare(m) || carries(n, i, now.mono)) {
         let _ = send_on(mut n, i, r, m, now.mono, mut out)
     } else {
         send_plain(mut n, i, m, now, mut out)
@@ -1124,10 +1138,11 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let ephemeral = fresh_ephemeral(mut n)
     let packet: [u8; 148] = [0; 148]
     let index = n.slots[slot.to_u64()].index
+    n.slots[slot.to_u64()].began = now.mono
+    let tai = vein.noise.tai64n(now.wall)
+    name_key(mut tai, wanted_key(n.peers[at].exchange, now.mono))
     try {
-        let h = vein.noise.initiate(
-            n.identity.noise, n.peers[at].x, move ephemeral, index, vein.noise.tai64n(now.wall), mut packet,
-        )?
+        let h = vein.noise.initiate(n.identity.noise, n.peers[at].x, move ephemeral, index, tai, mut packet)?
         n.slots[slot.to_u64()].handshake.push(move h)
     } catch {
         _ => { free_slot(mut n, slot); return }
@@ -1226,18 +1241,23 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     // is still under way. Leave those alone.
     let in_the_way = n.peers[at].next != NONE
         && n.peers[at].next_made + (if n.peers[at].next_fresh { 5 * SECOND } else { 900 * MILLI }) > now.mono
-    let refuse = if fresh { n.peers[at].last_initiation != 0 && n.peers[at].last_initiation + 20 * MILLI > now.mono } else {
-        order is .Equal || in_the_way
+    let named = named_key(init.tai64n)
+    let refuse = if fresh { n.peers[at].last_initiation != 0 && n.peers[at].last_initiation + 20 * MILLI > now.mono && !is_awaited(n.peers[at].exchange, named) } else {
+        order is .Equal || init.tai64n == n.peers[at].prior_tai || in_the_way
     }
     if refuse {
         init.handshake.wipe()
         return
     }
+    if is_awaited(n.peers[at].exchange, named) { n.peers[at].exchange.hurried = true }
     let .Some(slot) = new_slot(mut n, i) else { init.handshake.wipe(); return }
     let ephemeral = fresh_ephemeral(mut n)
     let answer: [u8; 92] = [0; 92]
     let index = n.slots[slot.to_u64()].index
     let psk: [u8; 32] = [0; 32]
+    n.slots[slot.to_u64()].sealed = take_named(n.peers[at].exchange, named, now.mono, mut psk)
+    n.slots[slot.to_u64()].began = now.mono
+    defer std.mem.volatile_zero(mut psk)
     try {
         let keys = vein.noise.respond(mut init.handshake, psk, move ephemeral, index, mut answer)?
         n.slots[slot.to_u64()].session.push(vein.session.Session.new(move keys, false, now.mono))
@@ -1247,6 +1267,7 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     init.handshake.wipe()
     if n.peers[at].last_initiation == 0 { n.peers[at].source = source_of(route) }
     if fresh {
+        n.peers[at].prior_tai = n.peers[at].last_tai
         n.peers[at].last_tai = init.tai64n
         n.peers[at].last_initiation = now.mono
         n.peers[at].backoff_until = 0
@@ -1279,12 +1300,12 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     if n.slots[s].handshake.len() != 1 { return }
     let i = n.slots[s].peer
     let at = i.to_u64()
-    let psk: [u8; 32] = [0; 32]
-    let read = try vein.noise.read_response(n.slots[s].handshake[0], n.identity.noise, psk, packet)
-    let .Ok(keys) = move read else { n.refused += 1; return }
+    let read = try read_with_keys(n, at, s, packet, now.mono)
+    let .Ok(opened) = move read else { n.refused += 1; return }
+    n.slots[s].sealed = id_of(n.peers[at].exchange, opened.which, now.mono)
     n.slots[s].handshake[0].wipe()
     n.slots[s].handshake.clear()
-    let session = vein.session.Session.new(move keys, true, now.mono)
+    let session = vein.session.Session.new(opened.keys, true, now.mono)
     session.confirmed = true
     n.slots[s].session.push(move session)
     let returned = is_away(n, i, now.mono)
@@ -1292,6 +1313,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     n.peers[at].previous = n.peers[at].current
     n.peers[at].current = slot
     n.peers[at].pending = NONE
+    settle_keys(mut n, i, slot)
     n.peers[at].helloed = false
     n.peers[at].far_rtt = if route is .Relay { .. } && n.peers[at].pending_sent != 0 { now.mono - n.peers[at].pending_sent } else { 0 }
     if route is .Direct(from) { note_answer(mut n, i, from, now.mono) }
@@ -1300,6 +1322,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     heard_from(mut n, i, now.mono)
     // HELLO doubles as the key confirmation the responder waits for.
     say_hello(mut n, i, now, mut out)
+    tick_exchange(mut n, i, .Some(route), now, mut out)
     session_ready(mut n, i, returned, now, mut out)
     if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
 }
@@ -1322,8 +1345,7 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
         n.peers[at].other_late = 0
         n.peers[at].vessels_sent = 0
     }
-    let waiting = std.mem.take(mut n.peers[at].waiting)
-    for w in waiting { if may_hear(n, i, w) { send_plain(mut n, i, w, now, mut out) } }
+    flush_waiting(mut n, i, now, mut out)
     tell_groups_anew(mut n, i)
     n.peers[at].next_probe = now.mono
     if n.peers[at].shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
@@ -1341,7 +1363,7 @@ priv fn may_hear(n: Node, i: u32, plain: [u8]) -> bool {
 
 priv fn say_hello(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.message.clear()
-    put_hello(mut n.message, n.is_heart, n.card, n.boot)
+    put_hello_with(mut n.message, n.is_heart, n.card, n.boot, n.exchanges)
     n.peers[i.to_u64()].hello_sent = now.mono
     send_message(mut n, i, .None, now, mut out)
 }
@@ -1412,6 +1434,7 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
     let at = i.to_u64()
     heard_from(mut n, i, now.mono)
     n.peers[at].rx_bytes = n.peers[at].rx_bytes.wrapping_add(plain.len)
+    if plain.len > 0 && is_frame(plain[0]) { note_framed(mut n, i, slot) }
     if plain.len > 0 && is_frame(plain[0]) && n.peers[at].owed == 0 { n.peers[at].owed = now.mono }
     match route {
         // What is still on its way in the session before says where the peer was. After a move to a heart that is farther away it comes
@@ -1442,6 +1465,7 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
             n.peers[at].current = slot
             free_slot(mut n, n.peers[at].pending)
             n.peers[at].pending = NONE
+            settle_keys(mut n, i, slot)
             session_ready(mut n, i, returned, now, mut out)
             if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
         }
@@ -1490,15 +1514,17 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 note_hands_over(mut n, i, field_of(fields, FIELD_HANDOVER) is .Some(_), now, mut out)
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
                 note_start(mut n, i, slot, route, fields, now.mono, mut out)
+                note_exchange(mut n, i, field_of(fields, FIELD_EXCHANGE), now, mut out)
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
+            if current && fit == .Ok { tick_exchange(mut n, i, .Some(route), now, mut out) }
             if n.slots[slot.to_u64()].session[0].initiator {
                 if current { n.peers[at].helloed = true }
             } else if current || n.peers[at].hello_sent + HELLO_RETRY <= now.mono {
                 n.peers[at].hello_sent = now.mono
                 n.message.clear()
-                put_hello(mut n.message, n.is_heart, n.card, n.boot)
+                put_hello_with(mut n.message, n.is_heart, n.card, n.boot, n.exchanges)
                 send_message(mut n, i, .Some(route), now, mut out)
             }
         }
@@ -1567,7 +1593,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             let found = n.by_addr.get_cloned(dst)
             // A client that has missed two probes is gone, or uses another heart now. Say so instead of guessing.
             if found is .Some(j) && j != i && n.peers[j.to_u64()].last_rx + HEART_TTL > now.mono && serves(n, i, j)
-                && usable(n, n.peers[j.to_u64()].current, now.mono) && known_endpoint(n, j) is .Some(_) {
+                && carries(n, j, now.mono) && known_endpoint(n, j) is .Some(_) {
                 // A full heart drops packets, as a full link does.
                 if !pays(mut n, i, route, packet.len, now.mono) { return }
                 if forward(mut n, j, src, packet, now.mono, mut out) {
@@ -1612,6 +1638,8 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             n.peers[j.to_u64()].pending = NONE
         }
         .Outside { code } => { n.peers[at].trace.outside = outside_of(code) }
+        .Offer { algorithm: _, number, key } => on_offer(mut n, i, route, number, key, now, mut out)
+        .Answer { algorithm: _, number, ciphertext } => on_answer(mut n, i, number, ciphertext, now, mut out)
         .Wake { net, txid, mac } => on_wake(mut n, i, net, txid, mac, now, mut out)
         .WakeOk { txid, code, lans } => on_wake_ok(mut n, i, txid, code, lans, now, mut out)
         .Vessels { raw } => on_vessels(mut n, i, route, raw, now, mut out)
@@ -2104,7 +2132,7 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
     let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
     // What has arrived is kept. The next head from the controller sets this going again.
-    if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
+    if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !carries(n, c, now.mono) { return }
     let from = n.networks[k].fetch[0].from
     let to = n.networks[k].fetch[0].head.revision
     let open: u64 = 0
@@ -2246,7 +2274,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         let wake = n.notices[at].wake
         let sent = n.notices[at].sent
         let calls = hosted_at(n, net) is .Some(h) && n.hosted[h].awaits(key)
-        let up = n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(j) && usable(n, n.peers[j.to_u64()].current, now.mono)
+        let up = n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(j) && carries(n, j, now.mono)
         // One that is called because of a handover is called again in a minute, and until then we can sleep.
         if sent >= NOTICE_REPEATS || (calls && !up && sent >= NOTICE_REPEATS_AWAY) { let _ = try n.notices.swap_remove(at) } else {
             n.notices[at].next = now.mono + (SECOND << std.num.min(sent, 2))
@@ -2382,7 +2410,7 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     for a in 0..n.hosted[h].applicants.len() {
         let key = n.hosted[h].applicants[a].key
         let state = standing_at(n.hosted[h], a)
-        if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && usable(n, n.peers[i.to_u64()].current, now.mono) {
+        if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && carries(n, i, now.mono) {
             put_standing(mut n, h, state)
             send_message(mut n, i, .None, now, mut out)
             n.notices.push(Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
@@ -2402,7 +2430,7 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         let .Some(i) = n.by_x.get_cloned(PeerKey { x: a.key.x }) else { continue }
         // If another network of ours has it, it is a member again when it asks for news of that.
         n.peers[i.to_u64()].member = false
-        if !usable(n, n.peers[i.to_u64()].current, now.mono) { continue }
+        if !carries(n, i, now.mono) { continue }
         put_gone(mut n, gone.id)
         send_message(mut n, i, .None, now, mut out)
         n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })
@@ -2525,7 +2553,7 @@ priv fn aim(mut n: Node, k: u64, plan: vein.l2.Plan, now: u64) {
 /// Whether member `m` may want a frame for group `g`. What it said counts as long as it could tell us of a change, which takes a
 /// session. After that it gets the next frame, and tells us anew in the session which that opens.
 priv fn may_want(n: Node, k: u64, m: u64, g: u64, now: u64) -> bool {
-    n.networks[k].ears[m].wants(g, now) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)
+    n.networks[k].ears[m].wants(g, now) || !carries(n, n.networks[k].peers[m], now)
 }
 
 /// Sets which groups the system listens to on the interface of network `net`, or `.None` for everything, and tells the others if that is
@@ -2558,7 +2586,7 @@ priv fn tick_groups(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let number = n.networks[k].wanted.number
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !usable(n, n.peers[i.to_u64()].current, now.mono) { continue }
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, now.mono) { continue }
         if !n.networks[k].ears[m].is_due(number, now.mono) { continue }
         n.message.clear()
         put_groups(mut n.message, n.networks[k].tag, n.boot, number, if n.networks[k].wanted.all { .All } else { .These }, n.networks[k].wanted.groups)
@@ -2616,7 +2644,7 @@ priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox)
     n.peers[i.to_u64()].split = number.wrapping_add(1)
     n.peers[i.to_u64()].last_traffic = now.mono
     n.networks[k].ears[member.to_u64()].talked = now.mono
-    let up = usable(n, n.peers[i.to_u64()].current, now.mono)
+    let up = carries(n, i, now.mono)
     let way: Option<Route> = if up { route_to(n, i, now.mono) } else { .None }
     for h in 0..2u64 {
         let piece = std.mem.take(mut n.halves[h])
@@ -3087,6 +3115,7 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         n.peers[at].current = n.peers[at].previous
         n.peers[at].previous = NONE
     }
+    tick_keys(mut n, at, t)
     let up = usable(n, n.peers[at].current, t)
     if (n.peers[at].heart || n.peers[at].seed) && !up { start_handshake(mut n, i, now, mut out); return }
     if !up {
@@ -3108,7 +3137,8 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // The peer never took up the session we opened: it restarted, or dropped it for another.
     let ignored = opened_by_us && !n.peers[at].helloed && age > 5 * SECOND
     let lost = n.peers[at].unanswered != 0 && n.peers[at].unanswered + DEAD_AFTER < t
-    if due || ignored || lost || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) }
+    if ignored || lost || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) } else if due { renew(mut n, i, now, mut out) }
+    tick_exchange(mut n, i, .None, now, mut out)
     if n.peers[at].owed != 0 && n.peers[at].owed + KEEPALIVE < t {
         if route_to(n, i, t) is .Some(route) { let _ = send_on(mut n, i, route, "", t, mut out) }
         n.peers[at].owed = 0
@@ -3245,7 +3275,7 @@ priv fn tick_wanted(mut n: Node, now: Now, mut out: Outbox) {
 priv fn poll_gap(n: Node, k: u64, c: u32, t: u64) -> u64 {
     let w = n.networks[k]
     let stalled = !w.fetch.is_empty() && w.fetch[0].heard + NET_POLL_UNSETTLED < t
-    let silent = !usable(n, n.peers[c.to_u64()].current, t) || stalled || w.answered < w.asked
+    let silent = !carries(n, c, t) || stalled || w.answered < w.asked
     if silent && n.peers[c.to_u64()].last_rx + 60 * SECOND < t { NET_POLL_IDLE }
         else if silent || !w.settled { NET_POLL_UNSETTLED }
         else if w.state is .Ok { NET_POLL } else { NET_POLL_IDLE }
@@ -3256,7 +3286,7 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     pump_fetch(mut n, k, now, mut out)
     let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
     // One question is already waiting for a session.
-    if !usable(n, n.peers[c.to_u64()].current, now.mono) && !n.peers[c.to_u64()].waiting.is_empty() { return }
+    if !carries(n, c, now.mono) && !n.peers[c.to_u64()].waiting.is_empty() { return }
     if n.networks[k].asked != 0 && n.networks[k].asked + poll_gap(n, k, c, now.mono) > now.mono { return }
     ask_controller(mut n, k, c, now, mut out)
 }
@@ -3318,6 +3348,8 @@ pub struct PeerInfo {
     pub carried: u64
     /// Frames went either way within the last minute.
     pub busy: bool
+    /// Whether what we say to it now is safe from a quantum computer later. See exchange.blood.
+    pub sealing: Sealing
 }
 
 pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
@@ -3332,6 +3364,7 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
             fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member, carried: n.peers[i].carried, busy: is_busy(n, i.to_u32(), now.mono),
+            sealing: sealing_of(n, i.to_u32(), now.mono),
         })
     }
     list

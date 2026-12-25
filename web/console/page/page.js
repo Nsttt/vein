@@ -486,6 +486,14 @@ function pathOf(p, more) {
   return p.relayed ? h("span", {}, live("wait", "Through a heart"), more) : live("off", "No path yet");
 }
 
+/** What is not as it should be with the second key exchange, or nothing. A path that is safe says nothing about it. */
+function quantumOf(p) {
+  if (p.quantumSafe === "waiting") return h("span", { class: "soft" }, "Waits for a second key, against quantum computers");
+  if (p.quantumSafe === "no") return h("span", { class: "soft" }, "Older Vein: not safe from later quantum computers");
+  if (p.quantumSafe === "lost") return live("out", "Went back to an older Vein: no longer safe from later quantum computers");
+  return false;
+}
+
 const table = (label, head, rows, kind) => h("table", { role: "table", "aria-label": label, class: kind },
   h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, head.map(t => t.tag ? t : h("th", { scope: "col", role: "columnheader" }, t || h("span", { class: "unseen" }, "Actions"))))),
   h("tbody", { role: "rowgroup" }, rows));
@@ -1528,7 +1536,7 @@ function peersView() {
   // A machine can be both, and is then in both lists.
   const rows = (list, asHeart) => list.slice(0, 300).map((p, i) => h("tr", { key: p.address || `new-${i}`, role: "row" },
     cell("", h("div", { class: "stack" }, seen(p.name) && named(p.name), asHeart || !p.member ? h("span", {}, ROLES[p.role]) : !seen(p.name) && h("span", { class: "soft" }, "No name"), h("code", { class: "soft" }, p.address || "Address not known yet"))),
-    cell("IPv4 address", p.ipAssignments.length ? p.ipAssignments.map(a => h("div", {}, code(a))) : "–"), cell("Path", pathOf(p)), cell("Round trip", h("span", { class: "num" }, p.online ? delay(p) : "–")),
+    cell("IPv4 address", p.ipAssignments.length ? p.ipAssignments.map(a => h("div", {}, code(a))) : "–"), cell("Path", h("div", { class: "stack" }, pathOf(p), quantumOf(p))), cell("Round trip", h("span", { class: "num" }, p.online ? delay(p) : "–")),
     cell("Traffic", h("span", { class: "num" }, `${amount(p.rxBytes)} in, ${amount(p.txBytes)} out`))));
   const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
   return [

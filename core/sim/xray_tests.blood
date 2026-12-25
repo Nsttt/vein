@@ -8,21 +8,22 @@ test "packets are labelled by what is in them, and a heart cannot open what it f
     l.w.send_frame(l.members[0], 0, f)
     l.w.run(500 * vein.MILLI)
     assert got(l, 1, 0x5a) == 1
-    // Request and answer of the handshake, then the frame, each in two hops through the heart.
-    for want in [HANDSHAKE | 1, HANDSHAKE | 2, 0x20u8] {
+    // Request and answer of the handshake, the second key exchange, another handshake with its key, then the frame, each in two hops through the
+    // heart.
+    for (want, times) in [(HANDSHAKE | 1, 2u64), (HANDSHAKE | 2, 2), (0x0du8, 1), (0x0e, 1), (0x20, 1)] {
         let n: u64 = 0
         for h in l.w.hops {
             if h.cargo.kind != want { continue }
             n += 1
             assert h.cargo.relayed && h.kind == 4 && (h.from == HEART || h.to == HEART)
         }
-        assert n == 2
+        assert n == 2 * times
     }
     assert l.w.sample.len() == 1
     assert l.w.sample[0].from == l.members[0] && l.w.sample[0].to == l.members[1] && l.w.sample[0].heart == HEART
     assert l.w.sample[0].frame == f
-    // A send and a receive key for the controller and each member.
-    assert l.w.sample[0].tried == 6 && l.w.sample[0].opened == 0
+    // A send and a receive key for the controller and each member, of the session in use and of the one before the second key exchange.
+    assert l.w.sample[0].tried == 12 && l.w.sample[0].opened == 0
 }
 
 test "every packet that is not lost has one fate" {

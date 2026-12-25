@@ -43,7 +43,7 @@ Timers start from the WireGuard paper: rekey after 120 s (initiator only), rejec
 - Requests (NET_HELLO, NET_FETCH, and PROBE to a heart) are answered at once, so 4 s of silence means a dead session.
 - An initiation with an old timestamp is still answered, because the sender's clock may have gone back. It cannot
   displace a handshake in progress, and it changes nothing else until its sender proves it has the keys. An
-  initiation with the same timestamp as the last one is dropped.
+  initiation with the same timestamp as one of the last two is dropped: a start has [two](#the-second-key-exchange).
 
 Plaintext is padded with zeros to a multiple of 16. The inner format is ours. Its first byte never has 4 or 6
 in the high nibble, so it cannot be mistaken for an IP packet.
@@ -147,7 +147,7 @@ daemon, so any reachable trap on untrusted input is a remote denial of service.
 X25519 can be broken once there is a large quantum computer, and whoever records traffic today can wait for one. So two nodes that can do
 it make a second exchange, with ML-KEM-768 (FIPS 203), **inside** a session that is there already. Its result is the preshared key of the
 next handshake. That is the place WireGuard has for this, so the packets outside stay WireGuard's. Whoever wants to read such a session has to
-break both. `core/exchange.blood` has all of it.
+break both. `core/session/exchange.blood` has all of it.
 
 A session is **bare** if its handshake had no preshared key, and **sealed** if it had one. This protects what is said, not who says it:
 a node still shows who it is with X25519 and Ed25519, so somebody with a quantum computer could pose as a node on the day they have it.
@@ -177,6 +177,7 @@ has. The initiation says it, in the only place it has: **the last 10 bits of the
 sender would like, or 0 for none.** That is a time like any other to WireGuard, at most a microsecond off, and it is encrypted.
 
 - The responder uses the key with that `id` if it has one, and otherwise none.
+- Of one peer a node takes an initiation every 20 ms. The first one that names a new key may come sooner: on a LAN it does.
 - The initiator tries all keys it has on the response, and then none. The X25519 part is computed once for all of them.
 - A node from before this puts any bits there. It has no key with us, so nobody looks at them. After a machine went back to such a version, one
   handshake in 1023 fails and is tried again.
@@ -189,9 +190,9 @@ restart and after each lost packet, and cannot tell the two apart.
 
 | what happens | what it does |
 |---|---|
-| We need a key | Draw a seed and a number, send OFFER. Again every second with the same ones, for as long as we need it |
+| We need a key | Draw a seed and a number, send OFFER. Again with the same ones after half a second, three times, then every 2 s and later every 5 s, for as long as we need it |
 | OFFER comes | Draw 32 random bytes, answer, keep the key as *new*. The same number again gets the same answer again. One that we had before that gets nothing |
-| OFFER comes while ours is out | The side with the lower X25519 key drops its own and answers. The other one ignores it, and its own goes on |
+| OFFER comes while ours is out | The side with the lower X25519 key drops its own and answers. The other one ignores it, and its own goes on. After 3 seconds without an answer it gives way as well |
 | ANSWER comes to the number we have out | Keep the key as *new*, wipe the seed, start a handshake at once that names it |
 | ANSWER comes to anything else | Nothing |
 | A handshake was made with the *new* key, and its session is in use | It is *proven* now, and the one before is wiped. So is what we would need to answer again |
@@ -203,26 +204,31 @@ The initiator of a bare session offers at once, together with its first HELLO, u
 
 | lost, late or twice | then |
 |---|---|
-| OFFER lost, or ANSWER lost | The same OFFER again after a second. The same ANSWER to it, since the 32 bytes are kept until the key is proven |
+| OFFER lost, or ANSWER lost | The same OFFER again after half a second. The same ANSWER to it, since the 32 bytes are kept until the key is proven |
 | Both offer at once, in one session or in two | The rule of the lower key leaves one of the two exchanges. If one side never saw the offer of the other, there was only one |
 | An answer comes after we dropped our offer | It has the wrong number. Nothing happens |
 | The handshake with the new key is lost | It is repeated like any other, and names the same key |
 | Its response is lost | The initiator repeats, the responder has the key still. It counts as proven only when a packet comes in the new session |
 | One side has restarted | It names 0, or gets a response without the key. Both show the other side at once that the key is gone, and the bare session starts an exchange |
-| An initiation from before is played back | Its timestamp is old. The response goes nowhere, and no key is touched, since only a session in use counts |
+| An initiation from before is played back | One of the last two gets no answer. One from before those gets a response that goes nowhere, and no key is touched, since only a session in use counts |
 
 **How long a key is used.** With each key pair new, whoever steals a node's memory gets nothing for sessions whose keys are gone.
 
 - A key that frames went under is used for **3 minutes** at most, as long as a session is. A pair that talks makes a new one for each session: when it is time to renew
   after 120 s, the initiator offers first, and the handshake follows when the answer is there. If none has come after 10 s it goes ahead with the key it has.
-  If no exchange works for 3 minutes, the frames stop. That is loud, but going on quietly is what this has to prevent.
+  If no exchange works, the key opens its last session within the 3 minutes, and that one lasts for 3 more. Then the frames stop. That is loud, but going on
+  quietly is what this has to prevent.
 - A key that carried no frames is used for **an hour** at most, and a new one is made after 50 minutes. That is so with a heart, and with a controller that is
   not a member we talk to. A new one every 2 minutes would send 2.4 KB each time, and make an idle machine cost its heart more than twice of what it does now.
 - The key of a pair that has stopped talking is wiped when its time is up, and its next frame needs a new exchange.
 
 **A peer that did it once** and says in a later HELLO that it cannot has gone back to an older Vein. It goes on without, or it would be cut off for no fault
 of its owner. But not quietly: `Event.Exposed` puts it into the log, and `vein peers` and the page show it until it can again. The node remembers
-this until it stops. A network can rule it out: see the charter field in section 4.
+this until it stops.
+
+**What it costs in time.** Two round trips more, before the first frame of a pair that has no key: the exchange and the second handshake. In a lab where a round trip
+through the heart takes 80 ms, the first ping took 190 ms before this and takes 339 ms with it (medians of 12). While a pair talks, it costs nothing: the next key is made while the session
+before goes on. The first frames to a peer with an older Vein wait one round trip for its HELLO, once.
 
 **Sizes.** Of the UDP datagrams, and with the headers of IPv6 and UDP:
 
@@ -238,8 +244,8 @@ that cannot carry it the system cuts the datagram, as it does with those frames.
 
 - Of one peer, 4 offers are answered at once, and then one a second. An answer costs about 25 microseconds.
 - A public key is checked before anything is computed with it. A bad one gets no answer.
-- Only an answer to the offer that is out is opened, and only one. A wrong one makes a key that the other side does not have, which harms only
-  the one who sent it.
+- Only an answer to the offer that is out is opened, and only one. A wrong one makes a key that the other side does not have, and then all of it
+  starts again. We draw 4 key pairs for one peer at once, and then one a second.
 - All of it has a fixed size and a place in the peer's entry. Nothing is allocated.
 - A response is tried with two keys and without, but the slow part is done once.
 
@@ -1146,10 +1152,13 @@ A stream of one frame a second for five minutes to five listeners, in the simula
 
 | members | | copies of frames | all packets of the sender | frames for who does not listen |
 |---|---|---|---|---|
-| 100 | to everybody | 29,700 | 42,741 | 28,200 |
-| | to those who listen | 1,688 | 8,555 | 188 |
-| 1000 | to everybody | 299,700 | 427,919 | 298,200 |
-| | to those who listen | 3,488 | 64,519 | 1,988 |
+| 100 | to everybody | 29,700 | 52,740 | 28,200 |
+| | to those who listen | 1,688 | 10,376 | 188 |
+| 1000 | to everybody | 299,700 | 527,347 | 298,200 |
+| | to those who listen | 3,880 | 77,629 | 2,380 |
+
+About a fifth of all packets here are the [second key exchange](#the-second-key-exchange) and the handshakes that follow it: a sender that talks to everybody all the time makes a
+new key with each of them every two minutes.
 
 ### The interface
 
@@ -1362,6 +1371,9 @@ module, with tests beside it in `*_tests.blood`.
     // Initiator. On failure `h` stays usable, so a forged response cannot kill a handshake.
     pub fn read_response(h: Handshake, local: Keypair, psk: [u8; 32], message: [u8])
         -> vein.TransportKeys fails { Error }
+    pub struct Response { pub keys: vein.TransportKeys, pub which: u64 }
+    // The same with several preshared keys to try. X25519 is computed once.
+    pub fn read_response_with(h: Handshake, local: Keypair, psks: [[u8; 32]], message: [u8]) -> Response fails { Error }
     pub fn tai64n(wall_ns: u64) -> [u8; 12]
     // Cookies (WireGuard section 5.4.7). `CookieGate` is the loaded responder, `CookieJar` the sender's side.
     pub struct CookieGate; pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> CookieGate
@@ -1431,6 +1443,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
         Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
         Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
         Vessels { raw: [u8] }, Vessel { signed: [u8] },
+        Offer { algorithm: u8, number: u64, key: [u8] }, Answer { algorithm: u8, number: u64, ciphertext: [u8] },
         NetHello { net: NetId, have: u64, fields: [u8] },
         NetStatus { net: NetId, status: NetState }, NetHead { signed: [u8] },
         NetFetch { net: NetId, from: u64, to: u64, chunk: u16 },
@@ -1457,6 +1470,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
     put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
+    put_offer(mut out, number, key); put_answer(mut out, number, ciphertext)     // of the second key exchange
 
 ### core/network/netconf.blood, `namespace vein`
 
@@ -1599,6 +1613,12 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>)              // in engine.blood
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
+
+### core/session/exchange.blood, `namespace vein`
+
+    pub const ML_KEM_768: u8 = 1
+    pub enum Sealing { Nothing, Sealed, Waiting, Bare, Exposed }            // of a peer: PeerInfo.sealing
+    pub fn name_key(mut tai: [u8; 12], id: u16)                             // puts the id of a key into the timestamp of an initiation
 
 ### core/due.blood, `namespace vein`
 

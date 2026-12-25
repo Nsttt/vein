@@ -127,6 +127,18 @@ Of the packets, 500 a second are the question that each machine asks every 20 se
 top, and is usually far more. A machine that reaches the heart over both IPv4 and IPv6 sends about twice the questions. With 10,000 of them, traffic adds up to 440 GB a month, which matters
 where a server pays for it.
 
+**What the [second key exchange](SPEC.md#the-second-key-exchange) adds.** On an arm64 container, one after the other, before it and with it:
+
+| 10,000 idle machines | before | with it |
+|---|---|---|
+| processor while they all come | 3.8 s | 6.5 s |
+| processor after that | 11.3% of one | 12.9% of one |
+| memory, soon after they came | 47 MB | 63 MB |
+| line in the 30 seconds that were measured | 0.7 Mbit/s each way | the same |
+
+Each machine makes a new key with its heart once in 50 minutes, which is 2.4 kB both ways together. That comes to another 0.03 Mbit/s each way for all of them, and these 30 seconds do not
+show it. One with each session, every two minutes, would be 0.8 Mbit/s each way, more than all the rest.
+
 **How it is doing.** `vein status` on the heart has it in totals, without anybody's address:
 
 ```

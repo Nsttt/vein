@@ -354,9 +354,11 @@ test "a stream to five listeners among 100 members leaves 1688 copies instead of
     assert after.datagrams * 4 < before.datagrams
 }
 
-test "among 1000 members it is 3488 copies instead of 299700" {
+test "among 1000 members it is less than 4000 copies instead of 299700" {
     let after = stream_in(1000, true, 300)
-    assert after.copies == 300 * 5 + 2 * 994 && after.wanted == 1500 && after.vain == 2 * 994
+    // More than two for each who does not listen: a thousand OFFERs at once are more than a heart passes on for one key in a second, and the next
+    // frame waits for those too. How many that are depends on the length of each message.
+    assert after.copies == 300 * 5 + after.vain && after.wanted == 1500 && after.vain >= 2 * 994 && after.vain < 2500
     let before = stream_in(1000, false, 10)
     assert before.copies == 10 * 999 && before.vain == 10 * 994
 }

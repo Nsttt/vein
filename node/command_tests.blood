@@ -48,6 +48,13 @@ test "the list of peers says which Vein is too old" {
     assert lines[1].ends_with("  relayed") && lines[2].ends_with("  none: its Vein is too old") && lines[3].ends_with("  none: this Vein is too old")
 }
 
+test "the list of peers says to whom what we say is safe from a quantum computer later" {
+    let p = PeerView { address: "a", role: "NODE", member: true, name: "", ip_assignments: [], online: true, latency: -1.0, relayed: true, paths: [], last_receive: 0, rx_bytes: 1, tx_bytes: 2 }
+    let lines = peers_text([PeerView { quantum_safe: s.clone(), ..p.clone() } for s in ["yes", "waiting", "no", "lost", ""]]).lines()
+    assert lines[0].contains("QUANTUM-SAFE") && [l.replace("a        NODE  -        1         2     ", "") for l in lines[1..6]] ==
+        ["yes                    relayed", "not yet                relayed", "no: older Vein         relayed", "no longer: older Vein  relayed", "-                      relayed"]
+}
+
 test "the list of members says who is in and when they were heard" {
     let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: ["10.0.0.1"], creation_time: 0 }
     let ms: u64 = 1_800_000_000_000
