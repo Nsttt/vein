@@ -286,6 +286,42 @@ test "a config that needs a newer Vein takes the network down, and no restart br
     }
 }
 
+test "a network that is off until Vein is updated comes back without a heart, also after a restart" {
+    for restarts in [false, true] {
+        let l = settled_lab(94, 1)
+        let net = l.net
+        let c = LAB_CONTROLLER.to_u64()
+        // The controller is a member too, and the two know the way to each other.
+        l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => let _ = n.join(net) }
+        l.members.push(LAB_CONTROLLER)
+        l.w.run(5 * SECOND)
+        vein.sim.chatter(mut l, 0, 1, 50, 1)
+        assert vein.sim.path_is_direct(l, 0, 1)
+        l.w.hosts[0].online = false
+        l.w.run(60 * SECOND)
+        let next = with_field(l, next_config(l, LAB_A, FUTURE, "later"), .None, 0xfff0)
+        assert deliver(mut l, FUTURE, next).events == [Event.NetworkDown(net)] && state_of_a(l) == .Outdated
+        l.w.run(60 * SECOND)
+        if restarts { l.w.reboot(LAB_A) }
+        assert state_of_a(l) == .Outdated && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
+        l.w.run(5 * SECOND)
+        // The operator takes back what was too new.
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+            n.hosted[0].revision = FUTURE
+            n.hosted[0].set_mtu(1300, n.identity, now.wall) ?? {}
+            n.announce(0, now, mut out)
+        }
+        l.w.run(90 * SECOND)
+        assert is_up(l) && config_at(l.w, LAB_A).revision == l.w.hosts[c].node.hosted[0].revision
+        // When it is off again and we are put out, nothing is left to remember.
+        let last = with_field(l, next_config(l, LAB_A, FUTURE + 9, "last"), .None, 0xfff0)
+        assert deliver(mut l, FUTURE + 9, last).events == [Event.NetworkDown(net)] && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
+        let _ = told(mut l, say_status(net, .Denied))
+        let boss = vein.sim.slot_at(l, LAB_A, LAB_CONTROLLER)
+        assert l.w.hosts[LAB_A.to_u64()].node.remembered().is_empty() && l.w.hosts[LAB_A.to_u64()].node.peers[boss].last_direct is .None
+    }
+}
+
 test "a network with more members than this Vein can have is turned off, if it says that it needs a newer one" {
     let by = vector_identity()
     let c = bare_config()
@@ -526,6 +562,21 @@ test "no member can push out what another one is halfway through" {
     // When it has not asked for a minute, it has to make room.
     for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 100 * SECOND + k, mut m) }
     assert h.transfers.len() == 16 && !h.put_part(WHO, start + 3, old, 0, 101 * SECOND, mut m)
+}
+
+test "whoever asks for one more makes room for it, and not another one who fetches as much" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let start = h.revision
+    for k in 0..40u64 { h.set_mtu(1300 + k.to_u16(), by, WALL)? }
+    let old = h.revision
+    let m = std.bytes.Bytes.new()
+    // Sixteen members, each halfway through something of its own that cannot be made again.
+    for k in 0..16u64 { assert h.put_part(applicant(100 + k).addr(), start + 1 + k, old, 0, SECOND + k, mut m) }
+    h.set_mtu(1400, by, WALL)?
+    assert h.put_part(applicant(107).addr(), old, h.revision, 0, 2 * SECOND, mut m) && h.transfers.len() == 16
+    for k in 0..16u64 { assert h.transfers.any({ t => t.to == old && t.owner == applicant(100 + k).addr() }) == (k != 7) }
 }
 
 test "what several members fetch does not go because the one who asked first asks for more" {
