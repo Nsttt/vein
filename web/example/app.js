@@ -88,4 +88,4 @@ async function show() {
 addEventListener("hashchange", () => { message.textContent = ""; show(); });
 setInterval(() => { if (!document.hidden) show(); }, 5000);
 show();
-fetch("/console/session").then(answer => answer.json()).then(me => { document.getElementById("who").textContent = me.user || ""; });
+fetch("/console/session").then(answer => answer.json()).then(me => { document.getElementById("who").textContent = me.user || ""; }, () => { /* The page does without the name. */ });
