@@ -128,7 +128,8 @@ The state directory can be read by the system and by administrators only. In it 
 - the networks it is on, with the names, keys and addresses in the network of all members;
 - **where it last reached other members directly:** `places.json` has the public or LAN IP address of up to 256 of them, and when that was. The machine needs this to find them when no heart
   answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
-- on a controller, its networks, with where each member was last heard from;
+- on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
+  into that log. It helps people who trust each other, and it proves nothing;
 - on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
 
 `node/remembered_tests.blood` and `lab/alone.sh` test the third, and `lab/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
@@ -150,6 +151,7 @@ everything.
 | cannot | shown by |
 |---|---|
 | Use the console or the API through your browser from another site | `node/console_gate_tests.blood`, `node/console_desk_tests.blood`, `tools/console_test.mjs` |
+| Write somebody else's name into the log of changes: the console says who is signed in, and passes on no header of a browser | `node/console_desk_tests.blood`, `tools/console_test.mjs` |
 | Guess a password quickly, or lock you out by trying | `node/console_sessions_tests.blood` |
 | Put a script into the page through the name of a machine | `tools/page_test.mjs`: "a hostile name from another machine stays text" |
 

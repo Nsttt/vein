@@ -70,8 +70,8 @@ test "only paths that the node could have are passed on" {
 }
 
 test "the node gets our words and the body, and nothing else" {
-    let r = node_request("POST", "/controller/network", 9797, "secret", b"{\"a\":1}")
-    assert r.to_str()? == "POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: secret\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
+    let r = node_request("POST", "/controller/network", 9797, "secret", .User("ann"), b"{\"a\":1}")
+    assert r.to_str()? == "POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: secret\r\nX-Vein-By: user ann\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
     let h = read_head(r.view_range(0, head_end(r, 0) ?? 0))?
     assert admit(h, Tokens { full: "x", controller: "secret" })? == .Controller
 }

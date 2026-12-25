@@ -208,6 +208,33 @@ async function main() {
     assert(!(await admin.get("/api/status")).text.includes(readFileSync(join(nodeDir, "authtoken.secret"), "utf8").trim()));
   });
 
+  await check("the log names who changed something, and nobody can write another name into it", async () => {
+    const ctl = (...args) => execFileSync(VEIN, ["--dir", nodeDir, ...args], { encoding: "utf8", timeout: 20000 });
+    users(dir, "bob password\n", "add", "bob");
+    const bob = new Browser(port);
+    await bob.login("bob", "bob password");
+    const net = (await admin.post("/api/controller/network", { name: "logged", subnet: "10.78.0.0/24" })).json.id, path = `/api/controller/network/${net}`;
+    assert.equal((await bob.post(path, { description: "mine" }, { "X-Vein-By": "user admin" })).status, 200);
+    assert.equal((await bob.post(path, { mtu: 1400 }, { "x-vein-by": "command" })).status, 200);
+    ctl("net", "broadcast", net, "off");
+    const token = readFileSync(join(nodeDir, "controllertoken.secret"), "utf8").trim();
+    const direct = (more, body = '{"mtu":1300}') => raw(nodePort, `POST /controller/network/${net} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Vein-Auth: ${token}\r\n${more}Content-Length: ${body.length}\r\n\r\n${body}`).then(parse);
+    assert.equal((await direct("X-Vein-By: somebody\r\n")).status, 400);
+    assert.equal((await direct("")).status, 200);
+    const log = (await vic.get(`${path}/change`)).json;
+    assert.deepEqual(log.map(r => `${r.from} ${r.by}: ${r.text}`), ["program : MTU changed from 1400 to 1300", "command : Stopped broadcasts", "user bob: MTU changed from 1320 to 1400", "user bob: Note of the network set to mine", "user admin: Made the network, with the range 10.78.0.0/24"]);
+    assert(log.every(r => Math.abs(r.at - Date.now()) < 60000));
+    assert.equal((await admin.post(`${path}/change`, [])).status, 405);
+    const lines = ctl("net", "log", "logged").trim().split("\n");
+    assert(lines[0].startsWith("WHEN") && lines.length === 6 && lines[1].includes("admin") && lines[4].includes("the command line"), lines.join("\n"));
+    assert.equal((await admin.ask("DELETE", path)).status, 200);
+    assert.equal((await admin.get("/api/controller/change")).json[0].text, "Deleted the network");
+    assert.equal(statSync(join(nodeDir, "changes.json")).mode & 0o777, 0o600);
+    users(dir, "", "remove", "bob");
+    assert.deepEqual((await admin.get("/console/change")).json.slice(0, 2).map(r => `${r.from}: ${r.text}`), ["command: Removed the user bob", "command: Added the user bob, admin"]);
+    assert.equal((await vic.get("/console/change")).status, 403);
+  });
+
   await check("other names and other pages are refused", async () => {
     const r = await admin.get("/console/", { Host: "evil.example" });
     assert(r.status === 403 && r.text.includes('"hosts": ["evil.example"]'));

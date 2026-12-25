@@ -66,9 +66,10 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
+        "net log" => (2, 3, true, "net log [NETWORK]")
         "net invite" => (3, 3, false, "net invite NETWORK")
         "net members" => (3, 3, true, "net members NETWORK")
         "net allow" => (4, 5, false, "net allow NETWORK MEMBER [IP]")
@@ -424,6 +425,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
     if words[1] == "new" {
         let b = HostBody { name: .Some(words[2].clone()), subnet: .Some(words[3].clone()), private: .Some(words.len() == 4), ..empty }
         return "${read_view<HostedView>(fetch(dir, "POST", "/controller/network", std.json.encode(b))?)?.nwid}\n"
+    }
+    if words[1] == "log" {
+        let t = fetch(dir, "GET", if words.len() == 2 { "/controller/change" } else { "/controller/network/${hosted_id(dir, words[2])?}/change" }, "")?
+        return if json { "$t\n" } else { changes_text(read_view<Vec<ChangeRow>>(t)?, words.len() == 2, std.sys.Clock.wall().ns.to_u64() / vein.MILLI) }
     }
     let id = hosted_id(dir, words[2])?
     let path = "/controller/network/$id"

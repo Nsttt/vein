@@ -323,6 +323,12 @@ check "all of them" wait_for 5 no_broadcast
 vein_in ctl net broadcast lab on >/dev/null
 check "peers have the names and addresses of the network" says "'10.77.0.2'" json alice "[p['ipAssignments'] for p in j]" peers
 
+expect "the log says that a change came from the command line" 0 "the command line  Let broadcasts pass" ctl net log lab
+api ctl POST "/controller/network/$NET" -H "X-Vein-By: user ada" -d '{"description":"by ada"}' >/dev/null
+expect "and names the user of a UI" 0 "ada               Note of the network set to by ada" ctl net log lab
+check "a header that makes no sense is refused" says ' 400' api ctl POST "/controller/network/$NET" -H "X-Vein-By: ada" -d '{}'
+check "the log is a private file" same "$(mode "$STATE/ctl/changes.json")" 600
+
 echo "--- Bad clients of the local API"
 talk() { in_ns ctl timeout 20 python3 - "$(token ctl)" "$@"; }
 check "malformed requests get an answer" talk <<'P'

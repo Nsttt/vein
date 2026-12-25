@@ -273,6 +273,11 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .pairs th:nth-child(3) { width: 10rem; }
 .pairs th:nth-child(4) { width: 7rem; }
 
+/* The log of changes */
+.log { table-layout: fixed; }
+.log th:nth-child(1) { width: 7.5rem; }
+.log th:nth-child(2), .log th:nth-child(3):not(:last-child) { width: 8.5rem; }
+
 /* The members: one line for each. A name or an address turns into a field in the same place. */
 .members { container-type: inline-size; }
 .tools { gap: 0.5rem 1rem; }
@@ -496,6 +501,7 @@ const leaving = new Map();            // the same -> how to save it when somebod
 let asking = "";                      // the button that waits for a yes
 const opened = new Map();             // network id -> who was in it when this page opened it to everybody
 const cameIn = new Map();             // network id -> who had come in when it was closed again
+const logs = new Map();               // a network id, "all" or "users" -> { at, list }: what was changed there
 let demoted = null;                   // what an admin was typing when they became a viewer: [{ what, text }]
 
 /** What this browser remembers of how somebody likes the page. */
@@ -571,6 +577,22 @@ function textOf(x) {
 }
 const older = (at, ms) => performance.now() - at > ms;
 
+/** The log of changes that is open on the screen: that of a network, of all of them, or of the users of this console. */
+const openLog = () => { const id = viewName() === "users" ? "users" : viewName() && viewName() !== "hosted" ? "" : shownNetwork() || "all"; return open.has(`log-${id}`) ? id : ""; };
+
+async function refreshLog(id, fresh) {
+  const had = logs.get(id);
+  if (had && !older(had.at, 4000)) return;
+  try {
+    const list = id === "users" ? await askConsole("GET", "change") : await ask("GET", id === "all" ? "/controller/change" : `/controller/network/${id}/change`);
+    if (fresh()) logs.set(id, { at: performance.now(), list });
+  } catch (e) {
+    // An older node has none.
+    if (e.status !== 404) throw e;
+    if (fresh()) logs.set(id, { at: performance.now(), list: null });
+  }
+}
+
 /** What the console says for itself, which it can do without the node. */
 async function refreshConsole(fresh) {
   if (older(sessionAt, 60000)) {
@@ -581,6 +603,9 @@ async function refreshConsole(fresh) {
   if (viewName() === "users" && mayChange() && older(usersAt, 10000)) {
     const list = await askConsole("GET", "user");
     if (fresh()) { users = list; usersAt = performance.now(); }
+  }
+  if (openLog() === "users" && mayChange()) {
+    await refreshLog("users", fresh);
   }
 }
 
@@ -604,8 +629,10 @@ async function refresh() {
         const now = await ask("GET", `/controller/network/${id}/member`);
         list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
       }
+      if (openLog() === id) await refreshLog(id, fresh);
       if (s.apiVersion >= 1 && !("invite" in net) && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
     }
+    if (openLog() === "all") await refreshLog("all", fresh);
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
     status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
@@ -654,6 +681,7 @@ async function run(form, work, done, fields = [], focus = "") {
     // Another question may be open by now.
     if (asking === form) asking = "";
     for (const m of members.values()) m.mark = "";
+    for (const l of logs.values()) l.at = -Infinity;
     usersAt = -Infinity;
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
@@ -822,7 +850,7 @@ const live = (kind, word) => problem ? state("off", "Not known now") : state(kin
 const fact = (name, ...value) => [h("dt", { key: `${name}-name` }, name), h("dd", { key: name }, value)];
 
 function since(ms) {
-  const s = Math.max(0, Math.round((status.clock - ms) / 1000));
+  const s = Math.max(0, Math.round(((status ? status.clock : Date.now()) - ms) / 1000));
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
@@ -1022,6 +1050,7 @@ function hostedView() {
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
       h("p", {}, mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
     mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
+    logPart("all", "Changes", "Who changed what in all networks, also in those that are deleted."),
   ];
 }
 
@@ -1579,6 +1608,22 @@ function rulesPart(n) {
       h("div", { class: "stack" }, h("pre", { tabindex: "0", "aria-label": "An example" }, RULES), h("p", {}, "All words that a rule may have, in this order. ", h("code", {}, "syn"), " fits the first packet of a TCP connection."), h("pre", { tabindex: "0", "aria-label": "The grammar" }, GRAMMAR))));
 }
 
+/** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
+function logPart(id, title, about) {
+  const key = `log-${id}`, whole = `${key}-all`, log = logs.get(id), list = log && log.list, shown = open.has(whole) ? list : list && list.slice(0, 50);
+  const who = r => r.from === "user" ? named(r.by) : h("span", { class: "soft" }, r.from === "command" ? "The command line" : "A program");
+  const where = r => hosted.some(n => n.id === r.network) ? h("a", { href: `#hosted/${r.network}` }, seen(r.networkName) ? named(r.networkName) : r.network) : seen(r.networkName) ? named(r.networkName) : code(r.network);
+  return h("section", { key: "log", class: "rail" }, h("div", { class: "head" }, h("h2", {}, title), h("p", { class: "soft" }, about)),
+    h("details", { id: key, open: open.has(key), ontoggle: e => { if (e.target.open === open.has(key)) return; if (e.target.open) { open.add(key); draw(); refresh(); } else { open.delete(key); draw(); } } },
+      h("summary", {}, "Show who changed what"),
+      open.has(key) && (!log ? h("p", { class: "soft" }, problem ? "It appears when there is an answer again." : "Asking for it…")
+        : !list ? h("p", {}, "The node is too old to keep a log of changes. Update Vein there.")
+          : !list.length ? h("p", { class: "soft" }, "Nothing has been changed since there is a log.")
+            : [table(title, ["When", "Who", ...id === "all" ? ["Network"] : [], "What"], shown.map((r, i) => h("tr", { key: `${list.length - i}-${r.at}`, role: "row" },
+              cell("When", when(r.at)), cell("Who", who(r)), id === "all" && cell("Network", where(r)), cell("What", h("p", { class: "lines" }, clean(r.text, 1000, true))))), "log"),
+            list.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the last 50 of ${list.length} changes.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole }))])));
+}
+
 /** Deleting is for good, so it takes the name of the network and not only a second click. */
 function deletePart(n) {
   // A name that nobody can see is not one to type.
@@ -1613,7 +1658,7 @@ function networkView(id) {
     adding,
     crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), mayChange() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), mayChange() && deletePart(n),
   ];
 }
 
@@ -1715,7 +1760,7 @@ function fullLabel(id) {
 
 function forgetAll() {
   status = null; users = null; networks = []; peers = []; arteries = []; hosted = []; peerAt = new Map(); ways = null; asking = ""; demoted = null;
-  for (const x of [members, drafts, began, labels, turned, leaving, opened, cameIn, errors, open, cells, made, greeted]) x.clear();
+  for (const x of [members, drafts, began, labels, turned, leaving, opened, cameIn, errors, open, cells, made, greeted, logs]) x.clear();
   peersAt = waysAt = usersAt = -Infinity;
 }
 
@@ -1880,6 +1925,7 @@ function usersView() {
       h("div", { class: "fields" }, field("user", "user-name", "Name", { fill: "username" }), newPassword("user", "user-password", "Password", "They can change it when they are signed in.")),
       h("fieldset", { class: "ticks" }, h("legend", {}, "Role"), pick("viewer", "Sees all networks and members."), pick("admin", "Can also change them, and the users.")),
       submit("user", "Add the user", "Adding…", drafts.has("user-name")))),
+    logPart("users", "Changes", "Who added, removed or changed a user, and when."),
   ];
 }
 

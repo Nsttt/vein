@@ -143,7 +143,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart, and a new signing key
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json, and vein artery sign aorta.json writes aorta
-    vein net ...                       as before, and: net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+    vein net ...                       as before, and: net log [NET], net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever]
@@ -153,7 +153,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `changes.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 

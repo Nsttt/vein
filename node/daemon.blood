@@ -116,6 +116,9 @@ pub struct Desk {
     priv held: Vec<vein.Cidr>
     /// Look at the machine's own network again at the next tick.
     priv look: bool
+    /// Who has changed what, and who asks for something now.
+    pub log: ChangeLog = ChangeLog {}
+    pub author: Author = .Program
     /// What is wrong with the invites that this node was started with.
     pub asked_problems: Vec<str>
     /// Since when no heart answers, or 0, whether the log says so, and when to look again.
@@ -263,6 +266,9 @@ priv fn serve(o: Options) needs { Native }
     d.permits = move permits
     d.machines = move machines
     d.blocked = move blocked
+    let (changes, damage) = load_changes(o.dir)?
+    d.log = move changes
+    if !damage.is_empty() { log(damage) }
     d.remembered = move remembered
     d.grafts = move grafts
     d.heart_places = finder.places()
@@ -640,6 +646,7 @@ priv fn mend(mut d: Desk, mut n: vein.Node, mut ports: Ports, may: bool, now: u6
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
     keep_remembered(mut d, n, false, now)
+    store_changes(mut d)
     raise_all(mut d, n, mut ports, true)
     let through = passages(n, d.links)
     d.unforwarded = not_forwarding(through)
@@ -992,6 +999,7 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
             if asks_proof(h) {
                 put_answer(mut outbox, 200, proof_text(tokens, clients[i].port, h.nonce)?)
             } else {
+                d.author = author_of(h.by)?
                 let r = serve_request(h.method, h.path, clients[i].inbox.view_range(h.head_len, h.head_len + h.body_len), clients[i].access, mut d, mut n, read_clock(), mut out)
                 put_answer(mut outbox, r.status, r.body)
                 clients[i].trusted = true

@@ -40,7 +40,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   const state = {
     old, access, down: false, asked: [], tries: new Map(), sessions: new Map(),
     users: new Map([["admin", { password: "open sesame", role: "admin" }], ["viewer", { password: "open sesame", role: "viewer" }]]),
-    address: word(16), key: word(52), arteries: [], aorta: "", networks: [], joined: [], peers: new Map(), word, made: 0,
+    changes: [], userChanges: [], address: word(16), key: word(52), arteries: [], aorta: "", networks: [], joined: [], peers: new Map(), word, made: 0,
   };
   state.arteries = [{ id: word(16), seeds: [`${state.key}@192.0.2.10:9797`] }];
   const now = Date.now(), minute = 60000, day = 86400000;
@@ -64,6 +64,11 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   away.ip = office.range.at + 900;
   if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
+  const nas = office.members[0], long = Array.from({ length: 12 }, (_, i) => `drop tcp dport ${2300 + i}`).join("\n");
+  for (const [ago, from, by, m, text] of [[30, "user", "admin", null, "Made the network, with the range 10.77.0.0/22"], [29, "user", "admin", nas, `Let ${nas.name} in, as 10.77.0.1`], [9, "command", "", away, "Put stolen laptop out"], [2, "program", "", null, `Rules added:\n${long}\nand 9 more`]])
+    state.changes.unshift({ at: now - ago * day, from, by, network: office.id, networkName: office.name, member: m?.address || "", memberName: m?.name || "", user: "", what: "", was: "", now: "", text });
+  state.changes.splice(1, 0, { ...state.changes[0], at: now - 5 * day, network: `${state.address}0zzz`, networkName: "<b>gone</b>", from: "user", by: "ada", text: "Deleted the network" });
+  state.userChanges.push({ ...state.changes[0], network: "", networkName: "", user: "viewer", from: "command", text: "Added the user viewer, viewer" });
   addMember(state, state.networks.at(-1), { authorized: true, stranger: true, ip: state.networks.at(-1).range.at + 1, creationTime: now - 2 * day, lastSeen: now - day });
   return state;
 }
@@ -304,6 +309,8 @@ function node(state, method, path, body) {
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
   if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
+  if (path === "/controller/change" && !state.old) { only(get); return state.changes; }
+  if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4 && !state.old) { only(get); return state.changes.filter(c => c.network === parts[2]); }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
@@ -335,6 +342,14 @@ function node(state, method, path, body) {
   return memberView(state, n, m);
 }
 
+/** Puts a change into the log, in a few words. The real node says what is different, and not what was sent. */
+function noteChange(state, me, method, at, body, before) {
+  const [, , network, , member] = at.split("/").slice(1), n = state.networks.find(n => n.id === network) || before.find(n => n.id === network) || state.networks.at(-1), m = n.members.find(m => m.address === member);
+  const who = m?.name || member, set = Object.keys(body || {}).join(", ");
+  const text = !network ? `Made the network, with the range ${n.subnet}` : !member ? (method === "DELETE" ? "Deleted the network" : `Changed ${set} of the network`) : method === "DELETE" ? `Forgot ${who}` : body.authorized ? `Let ${who} in, as ${m.ip ? ipText(m.ip) : ""}` : body.authorized === false ? `Put ${who} out` : `Changed ${set} of ${who}`;
+  state.changes.unshift({ at: Date.now(), from: "user", by: me.name, network: n.id, networkName: n.name, member: member || "", memberName: m?.name || "", user: "", what: "", was: "", now: "", text });
+}
+
 // ---- The console around it ----
 
 const sessionOf = (state, q) => { const id = /(?:^|; )vein_session=([0-9a-f]{64})/.exec(q.headers.cookie || "")?.[1], name = state.sessions.get(id), user = state.users.get(name); return user && { id, name, role: user.role }; };
@@ -364,11 +379,12 @@ function users(state, me, method, name, body) {
   }
   const own = name === me.name, was = state.users.get(name);
   if (me.role !== "admin" && !own) refuse(403, "only an admin may do this");
+  const note = text => state.userChanges.unshift({ at: Date.now(), from: "user", by: me.name, network: "", networkName: "", member: "", memberName: "", user: name, what: "", was: "", now: "", text });
   if (method === "DELETE") {
     if (me.role !== "admin") refuse(403, "only an admin may do this");
     if (!was) refuse(404, "no such user");
     if (lastAdmin(state, name)) refuse(409, "this is the last admin");
-    state.users.delete(name); endSessions(state, name);
+    state.users.delete(name); endSessions(state, name); note(`Removed the user ${name}`);
     return { result: true };
   }
   const b = fields(body, { password: "text", role: "text", current: "text" });
@@ -381,6 +397,7 @@ function users(state, me, method, name, body) {
   if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, "this is the last admin");
   state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer" });
   if ("password" in b) endSessions(state, name, me.id);
+  note(!was ? `Added the user ${name}, ${b.role || "viewer"}` : "password" in b ? `New password for ${name}` : `Role of ${name} changed from ${was.role} to ${b.role}`);
   return { name, role: state.users.get(name).role };
 }
 
@@ -423,6 +440,7 @@ async function serve(state, { ui, quick }, q, r) {
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0" });
   if (path === "/console/logout" && q.method === "POST") { state.sessions.delete(me.id); return say({ result: true }, 200, { "Set-Cookie": "vein_session=; Path=/; Max-Age=0" }); }
   if (path === "/console/user") return say(users(state, me, q.method));
+  if (path === "/console/change") { if (me.role !== "admin") refuse(403, "only an admin may do this"); return say(state.userChanges); }
   if (path.startsWith("/console/user/")) return say(users(state, me, q.method, decodeURIComponent(path.slice(14)), await readBody(q)));
   if (path.startsWith("/api/")) {
     const at = path.slice(4), body = await readBody(q);
@@ -430,7 +448,9 @@ async function serve(state, { ui, quick }, q, r) {
     state.asked.push(`${q.method} ${at}`);
     if (q.method !== "GET" && me.role !== "admin") refuse(403, "a viewer changes nothing");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
-    return say(node(state, q.method, at, body));
+    const before = state.networks, answer = node(state, q.method, at, body);
+    if (q.method !== "GET" && at.startsWith("/controller/network") && !at.endsWith("/subnet")) noteChange(state, me, q.method, at, body, before);
+    return say(answer);
   }
   if (outside) refuse(404, "no such path");
   if (!ui) return away("/console/");

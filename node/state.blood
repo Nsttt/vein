@@ -13,6 +13,7 @@
 ///     DIR/blocked.json      addresses that it takes nothing from: see blocked.blood
 ///     DIR/places.json       where members of our networks were last reached: see remembered.blood
 ///     DIR/invites.json      the invites of VEIN_JOIN that were used: see asked.blood
+///     DIR/changes.json      who changed what in the networks this node controls: see changes.blood
 ///
 /// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
 ///

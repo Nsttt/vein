@@ -180,7 +180,7 @@ priv fn Front.fresh_users(mut f: Front) needs { std.sys.Fs } fails { ConsoleRepl
 /// Looks at the head of a request before anything reads its body. Answers a refusal, or `.None` to go on.
 pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleReply> needs { std.sys.Fs } {
     let (path, _) = split_query(h.path)
-    let for_page = path.starts_with("/api/") || path == "/console/session" || path.starts_with("/console/user") || h.method != "GET"
+    let for_page = path.starts_with("/api/") || path == "/console/session" || path.starts_with("/console/user") || path == "/console/change" || h.method != "GET"
     try { admit_site(h, f.names)? } catch { Refusal { status, message, .. } => return .Some(if for_page { sorry(status, message) } else { sorry_text(status, message) }) }
     if h.method == "GET" { return if h.body_len > 0 { .Some(sorry(400, "a GET takes no body")) } else { .None } }
     if h.method != "POST" && h.method != "PUT" && h.method != "DELETE" { return .Some(sorry(405, "the console takes GET, POST, PUT and DELETE")) }
@@ -203,6 +203,7 @@ pub fn Front.serve(mut f: Front, h: RequestHead, body: [u8], ticket: u64, from: 
         if path == "/console/session" { return f.serve_session(h, now)? }
         if path == "/console/logout" { return f.serve_logout(h)? }
         if path == "/console/login" && h.method != "GET" { return f.serve_login(h, body, ticket, from, now)? }
+        if path == "/console/change" { return f.serve_changes(h, now)? }
         if path == "/console/user" || path.starts_with("/console/user/") { return f.serve_users(h, path, body, ticket, from, now)? }
         if h.method != "GET" { return .Say { reply: sorry(405, "this only takes GET") } }
         // Somebody made this link. Our page checks it too.
@@ -227,7 +228,7 @@ priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> V
     let path: str = h.path[4..].clone()
     if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
     let token = f.token()?
-    .Ask { request: node_request(h.method, path, f.conf.node.port, token, body), token, errand: .Api }
+    .Ask { request: node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body), token, errand: .Api }
 }
 
 /// The token for the node. Read every time: the node may have made a new one, and nobody has to tell us.
@@ -273,7 +274,7 @@ priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict n
 pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
     let token = try f.token()
     let .Ok(t) = token else { return .Say { reply: who_reply(user, role, more, false) } }
-    .Ask { request: node_request("GET", "/status", f.conf.node.port, t, b""), token: t.clone(), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
+    .Ask { request: node_request("GET", "/status", f.conf.node.port, t, .Program, b""), token: t.clone(), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
 }
 
 priv fn who_reply(user: str, role: UserRole, more: str, node: bool) -> ConsoleReply {
@@ -325,7 +326,7 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
     if !admin && (!own || h.method == "DELETE") { fail only_admin() }
     if h.method == "DELETE" {
         if user_at(f.users, name) is .None { fail sorry(404, "there is no user \"$name\"") }
-        f.change(.Drop { name: name.clone() })?
+        f.change(.Drop { name: name.clone() }, who.user)?
         f.note("${who.user} removed the user $name")
         return .Say { reply: json_reply(200, done()) }
     }
@@ -338,7 +339,7 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
     }
     let .Some(password) = b.password else {
         if role is .None { fail sorry(400, "say what to change: password or role") }
-        f.change(.Put { name: name.clone(), role, password: .None })?
+        f.change(.Put { name: name.clone(), role, password: .None }, who.user)?
         f.note("${who.user} changed the role of $name")
         return .Say { reply: f.user_reply(name) }
     }
@@ -358,6 +359,16 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
     }
 }
 
+/// Who changed what about the users.
+priv fn Front.serve_changes(mut f: Front, h: RequestHead, now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
+    let who = f.must_know(h, now)?
+    if !(who.role is .Admin) { fail only_admin() }
+    if h.method != "GET" { fail sorry(405, "this only takes GET") }
+    let (all, damage) = load_changes(f.dir) catch { StateError { message } => { f.note(message); fail sorry(503, "the console cannot read its log of changes: its own log says why") } }
+    if !damage.is_empty() { f.note(damage) }
+    .Say { reply: json_reply(200, std.json.encode(all.views(.None))) }
+}
+
 priv fn only_admin() -> ConsoleReply { sorry(403, "only an admin may do this") }
 
 priv fn user_view(u: ConsoleUser) -> UserView { UserView { name: u.name.clone(), user: u.name.clone(), role: u.role.text() } }
@@ -368,8 +379,8 @@ priv fn Front.user_reply(f: Front, name: str) -> ConsoleReply {
 }
 
 /// Makes one change to the users, in the file first. Somebody else may have changed that a moment ago.
-priv fn Front.change(mut f: Front, c: UserChange) needs { Serving } fails { ConsoleReply } {
-    try { f.users = change_users(f.dir, c)? } catch {
+priv fn Front.change(mut f: Front, c: UserChange, by: str) needs { Serving } fails { ConsoleReply } {
+    try { f.users = change_users(f.dir, c, .User(by.clone()))? } catch {
         BadText { message } => fail sorry(409, message)
         StateError { message } => {
             f.note(message)
@@ -380,11 +391,12 @@ priv fn Front.change(mut f: Front, c: UserChange) needs { Serving } fails { Cons
     f.users_read = false
 }
 
-/// Makes one change to the users in `dir`, and answers the new list.
-pub fn change_users(dir: str, c: UserChange) -> Vec<ConsoleUser> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError, BadText } {
+/// Makes one change to the users in `dir`, and answers the new list. It is in the log of changes as one by `author`, or it is not made.
+pub fn change_users(dir: str, c: UserChange, author: Author) -> Vec<ConsoleUser> needs { std.sys.Fs, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError, BadText } {
     let lock = lock_users(dir)?
     defer std.os.close_quiet(move lock)
     let users = load_users(dir)?
+    let before = users.clone()
     match c {
         .Add { name, role, password } => {
             if user_at(users, name) is .Some(_) { fail BadText { message: "there is a user \"$name\" already" } }
@@ -397,7 +409,11 @@ pub fn change_users(dir: str, c: UserChange) -> Vec<ConsoleUser> needs { std.sys
         .Put { name, role, password } => put_user(mut users, name, role, password)?
         .Drop { name } => drop_user(mut users, name)?
     }
-    save_users(dir, users)?
+    let (all, _) = load_changes(dir)?
+    let old = changes_file(all.rows)
+    all.add(user_changes(before, users), author, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)
+    write_owned(dir, changes_path(dir), changes_file(all.rows))?
+    save_users(dir, users) catch { e => { let _ = try write_owned(dir, changes_path(dir), old); fail e } }
     users
 }
 
@@ -448,7 +464,7 @@ priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, o
     let who = f.known(ids, now)?
     let .Some(v) = who else { fail over() }
     if !(v.role is .Admin) && (v.user != user || role is .Some(_)) { fail only_admin() }
-    f.change(.Put { name: user.clone(), role, password: .Some(hash.clone()) })?
+    f.change(.Put { name: user.clone(), role, password: .Some(hash.clone()) }, v.user)?
     if v.user == user { f.sessions.renew(v.session, hash.hash) }
     f.note(if own { "$user has a new password" } else { "${v.user} set the password of $user" })
     .Say { reply: f.user_reply(user) }

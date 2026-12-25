@@ -1727,3 +1727,23 @@ mutant('PQ05', 'mlkem', 'leave the secret in a key that was wiped',
 mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
        'draw_entry(rho, i.to_u8(), j.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])',
        'draw_entry(rho, j.to_u8(), i.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])')
+
+# Issue 13: the log of changes, and what else is about who may do what.
+mutant('ED01', 'node/console_desk', 'do not tell the node who is signed in',
+       'node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body)',
+       'node_request(h.method, path, f.conf.node.port, token, .Program, body)')
+mutant('ED02', 'node/changes', 'take a header for a name, whatever is in it',
+       '    check_label(name) catch { _ => fail refusal(400, "X-Vein-By is \\"user\\" and the name of who asks, or \\"command\\"") }\n',
+       '')
+mutant('ED03', 'node/changes', 'let who changes one network a lot push out the changes of others',
+       '        let .Some(oldest) = l.rows.find_index({ r => r.network == most }) else { return }',
+       '        let oldest: u64 = 0')
+mutant('ED04', 'node/changes', 'show the changes of other networks',
+       '        if network is .Some(id) && r.network != id { continue }\n',
+       '')
+mutant('ED05', 'node/changes', 'show what a deleted network with the same ID had',
+       '        if network is .Some(_) && r.what == "made" { break }\n',
+       '')
+mutant('ED06', 'node/console_desk', 'show the log of users to viewers',
+       '    if !(who.role is .Admin) { fail only_admin() }\n    if h.method != "GET" { fail sorry(405, "this only takes GET") }\n    let (all, damage)',
+       '    if h.method != "GET" { fail sorry(405, "this only takes GET") }\n    let (all, damage)')
