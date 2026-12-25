@@ -283,6 +283,13 @@ test "a field that may be skipped changes nothing" {
     assert same_config(got, vector_config()) && got.barred.is_empty()
 }
 
+test "a network that requires the second key exchange says so in the bytes of docs/SPEC.md" {
+    let c = vector_config()
+    c.sealed = true
+    assert std.enc.hex_str(c.sign(vector_identity())) == VEC_SEALED
+    assert open_config(unhex(VEC_SEALED), vector_identity().public)?.sealed && !open_config(unhex(VEC_CONFIG), vector_identity().public)?.sealed
+}
+
 test "a charter or a rule that says more than we know is not taken for less" {
     let key = vector_identity().public
     for text in [VEC_NEW_CHARTER, VEC_NEW_RULE, VEC_NEW_ACTION] {

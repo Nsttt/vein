@@ -149,7 +149,7 @@ the test that shows it, and what it does not protect against.
 
 A second key exchange, with ML-KEM-768, protects what machines say from somebody who records it today and has a quantum computer later. It does
 not hide who talks to whom, and it does not prove who is there: the keys of machines and the signatures of controllers could be forged on the day
-that somebody has such a computer. A machine with an older Vein goes on without it, and `vein peers` and the page say so.
+that somebody has such a computer. A machine with an older Vein goes on without it, and `vein peers` and the page say so. A network can require it.
 
 Vein is at version 0.1, and nobody outside has audited it yet. The same is true of [Blood](https://github.com/anomalyco/blood), the young
 language that it is written in, and of its cryptography. The ML-KEM is our own code. Weigh that before you trust Vein with something that matters.

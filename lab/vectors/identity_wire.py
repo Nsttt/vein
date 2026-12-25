@@ -184,6 +184,7 @@ def main():
     skippable = three.config(9, date, three.charter(date, *plain),
                              [boss, three.certificate(date, peer.addr, named[0], skip, *named[1:])])
     new_charter = three.config(9, date, three.charter(date, *settings, must), [boss, cafe])
+    sealed = three.config(9, date, three.charter(date, *settings, field(0x8008, b"")), [boss, cafe])
     new_member = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, *named, must)])
     # Its keys are of a kind that nobody knows, so only the address says who it is.
     other_keys = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, field(0x8004, struct.pack(">I", 0x0A0700FE)), must)])
@@ -204,7 +205,7 @@ def main():
     grouped = three.config(9, date, three.charter(date, *settings[:3], groups, *settings[3:-1], field(0x8007, rule3(1, tcp, field(8, b"\x01\x2c"), field(9, b"\x00\x00")))),
                            [boss, three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8006, struct.pack(">HH", 1, 300))))])
 
-    knows = known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006], range(1, 10), [0, 1])
+    knows = known([0x8004, 0x8005, 0x8006, 0x8007, 0x8008], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006], range(1, 10), [0, 1])
     # The second key exchange, with bytes in place of a real public key and ciphertext: here only what is done with them counts.
     ek, ct = bytes(i % 251 for i in range(1184)), bytes(i % 241 for i in range(1088))
     seal = blake(b"vein exchange v1", b"\x01", txid, bytes(range(32)), heart.x, peer.x, blake(ek, ct))
@@ -251,7 +252,7 @@ def main():
         ("GROUPS_HEARD", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 2))),
         ("OLD_CONFIG", signed), ("CONFIG", config),
         ("RENAMED", renamed), ("RENAMED_NEWS", pieces(b"", [nas])), ("WITHOUT", without), ("WITHOUT_NEWS", pieces(b"", [], [peer.addr])),
-        ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking),
+        ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking), ("SEALED", sealed),
         ("NEW_RULE", new_rule), ("NEW_ACTION", new_action), ("GROUPED", grouped),
         ("KEYED", keyed), ("HANDOVER", handover),
     ]

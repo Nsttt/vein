@@ -1198,7 +1198,7 @@ function aboutPart(n) {
     !n.private && "strangerHours" in n && fact("Silent machines", sentence(`Those that got in by themselves keep their place ${stayText(n.strangerHours)}`).slice(0, -1)),
     !n.private && "approvalInRush" in n && fact("When it fills up quickly", n.approvalInRush ? "New machines wait for approval" : "Anyone with the ID still gets in"),
     fact("Broadcasts", n.enableBroadcast ? "Pass to all members" : "Do not pass, other than ARP"),
-    "askLinks" in n && fact("Connections", n.askLinks ? "Members are asked how they reach each other" : "Members are not asked how they reach each other"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
+    "askLinks" in n && fact("Connections", n.askLinks ? "Members are asked how they reach each other" : "Members are not asked how they reach each other"), "requireQuantumSafe" in n && fact("Quantum-safe keys", n.requireQuantumSafe ? "Required" : "Used by members that can"), fact("MTU", h("span", { class: "num" }, String(n.mtu)))));
   const fields = [{ id: title, label: "Name of the network", of: x => x.name }, { id: about, label: "Description", of: x => x.description || "" }, { id: mtu, label: "MTU", of: x => String(x.mtu) }];
   const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, async now => {
     const name = typed(title, now.name).trim(), change = {}, size = typed(mtu, String(now.mtu)).trim(), text = typed(about, now.description || "").trim();
@@ -1229,7 +1229,10 @@ function aboutPart(n) {
         n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")),
     "askLinks" in n && h("fieldset", { class: "ticks" }, h("legend", {}, "Connections"),
       tick(`ask-links-${n.id}`, "Ask members how they reach each other", "Once a minute each then says whom it has talked to, which way and how well that works, and why a pair needs a heart. You see who talks to whom. Every member can see that you ask, and each machine can refuse.",
-        n.askLinks, on => ask("POST", path, { askLinks: on }), on => on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")));
+        n.askLinks, on => ask("POST", path, { askLinks: on }), on => on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")),
+    "requireQuantumSafe" in n && h("fieldset", { class: "ticks" }, h("legend", {}, "Recorded traffic"),
+      tick(`quantum-${n.id}`, "Require quantum-safe keys", "Members make them by themselves, against somebody who records traffic now and has a quantum computer later. When they are required, the network is off on a machine whose Vein is too old for them.",
+        n.requireQuantumSafe, on => ask("POST", path, { requireQuantumSafe: on }), on => on ? "Quantum-safe keys are required now." : "Members with an older Vein can talk again.")));
 }
 
 const looks = new Map();              // network id -> { range, says }: what the node says that another range would change

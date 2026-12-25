@@ -118,6 +118,9 @@ Control a network from the node that made it
                                    whether broadcasts other than ARP pass (on)
   vein net links NETWORK [on|off]  which members reach each other directly, which through a heart, and why. on has the
                                    network ask them for it, which shows whom each one talks to (off)
+  vein net quantum NETWORK on|off
+                                   whether frames pass only between members that have made quantum-safe keys (off).
+                                   With on, the network is off on a machine whose Vein is too old for them
   vein net strangers NETWORK [30d|12h|forever]
                                    how long a machine that an open network let in by itself keeps its place when it
                                    is not heard of any more. One that you allow, name or give a note stays

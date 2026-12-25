@@ -323,6 +323,9 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await until("they are saved", () => n.mtu === 1380 && n.description === "Ask Grace" && n.name === "office");
     await t.click("Pass broadcasts to all members");
     await until("they are saved", () => !n.enableBroadcast);
+    await t.click("Require quantum-safe keys");
+    await until("that is saved", () => n.requireQuantumSafe);
+    await until("it says so", () => t.eval("document.getElementById('note').innerText === 'Quantum-safe keys are required now.'"));
     await t.type("To", "192.168.50.0/24");
     await t.type("Through", "10.77.0.2");
     await t.click("Add route");

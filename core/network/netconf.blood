@@ -66,6 +66,7 @@ priv const CHARTER_MTU: u16 = 0x8004
 priv const CHARTER_SUBNET: u16 = 0x8005
 priv const CHARTER_NO_BROADCAST: u16 = 0x8006
 priv const CHARTER_RULES: u16 = 0x8007
+priv const CHARTER_SEALED: u16 = 0x8008
 priv const MEMBER_NAME: u16 = 1
 priv const MEMBER_X: u16 = 0x8002
 priv const MEMBER_ED: u16 = 0x8003
@@ -153,6 +154,8 @@ pub struct NetConfig {
     pub groups: Vec<NamedGroup> = []
     /// The key that may hand the network over to another controller. See handover.blood.
     pub heir: Option<Heir> = .None
+    /// Frames go only through sessions with a key of the second exchange. See exchange.blood.
+    pub sealed: bool = false
 }
 
 /// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
@@ -645,6 +648,7 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         }
         push_field(mut out, CHARTER_RULES, rules)
     }
+    if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }
 }
 
 /// The certificate of `m`, whose address is `a`, without its signature.
@@ -811,6 +815,10 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
                     c.rules.push(read_rule(v[at + 2..at + 2 + len])?)
                     at += 2 + len
                 }
+            }
+            CHARTER_SEALED => {
+                if !v.is_empty() { return .None }
+                c.sealed = true
             }
             // One that we may skip.
             _ => {}

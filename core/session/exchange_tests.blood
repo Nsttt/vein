@@ -407,6 +407,86 @@ test "a peer that goes back to an older Vein goes on without, and not quietly" {
     assert sealing_of(l.r.nodes[1], at, l.r.now.mono) == .Sealed
 }
 
+// ---- A network that requires it ----
+
+/// Gives nodes 1 and 2 a config that requires the exchange, or no longer does.
+priv fn require(mut l: Line, revision: u64, on: bool) {
+    let c = config_of(l.r.net, revision, [member_of(l.r.nodes[m].identity.public, m.to_u32()) for m in [1u64, 2]])
+    c.sealed = on
+    let signed = c.sign(l.r.controller)
+    for i in 1..3u64 {
+        let out = Outbox.new()
+        assert l.r.nodes[i].restore(signed, l.r.controller.public, l.r.now, mut out)
+        fly(mut l, i, out)
+    }
+}
+
+priv fn unsealed(l: Line, i: u64) -> u64 { l.r.nodes[i].network_infos()[0].drops.of(.Unsealed) }
+
+test "a network that requires the exchange gives no frame to a peer that cannot do it, and takes none" {
+    let r = rig(2)
+    play_older(mut r.nodes[2])
+    let l = line(move r)
+    run(mut l, 2 * SECOND)
+    assert time_to_meet(mut l, 5000) < 5000
+    require(mut l, 2, true)
+    l.r.nodes[2].networks[0].config[0].sealed = false
+    l.r.taps.clear()
+    for _ in 0..30u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
+    // The older one still sends: it has not read that part. Node 1 takes nothing from it, and gives it nothing.
+    assert heard(l.r, 2, 3) == 0 && heard(l.r, 1, 4) == 0 && unsealed(l, 1) == 60
+    // A long one goes in two pieces, and a broadcast to everybody.
+    let long: Vec<u8> = Vec.filled(HEADROOM + 1500 + TAILROOM, 7u8)
+    let head = rig_frame(l.r, 1, l.r.net.mac(l.r.nodes[2].address()), 5)
+    for k in 0..15u64 { long[HEADROOM + k] = head[k] }
+    let out = Outbox.new()
+    l.r.nodes[1].on_frame(0, mut long, 1500, l.r.now, mut out)
+    let f = rig_frame(l.r, 1, Mac.BROADCAST, 6)
+    for k in 0..60u64 { long[HEADROOM + k] = f[k] }
+    l.r.nodes[1].on_frame(0, mut long, 60, l.r.now, mut out)
+    fly(mut l, 1, out)
+    run(mut l, SECOND)
+    assert heard(l.r, 2, 5) == 0 && heard(l.r, 2, 6) == 0 && unsealed(l, 1) == 62
+    // It is the network that says so, and it can say otherwise again.
+    require(mut l, 3, false)
+    assert time_to_meet(mut l, 5000) <= 1000
+}
+
+test "in a network that requires it nothing waits for a peer that turns out to be older" {
+    let r = rig(2)
+    play_older(mut r.nodes[2])
+    let l = line(move r)
+    require(mut l, 2, true)
+    run(mut l, 2 * SECOND)
+    // The first frames leave before anybody knows, and wait for its HELLO.
+    speak(mut l, 1, 2, 3)
+    run(mut l, 3 * SECOND)
+    assert heard(l.r, 2, 3) == 0 && l.r.nodes[1].peers[peer_no(l.r, 1, 2).to_u64()].waiting.is_empty()
+    assert l.sealed[0x20] == 0 && l.bare[0x20] == 0
+}
+
+test "a network that requires it works as before between those who can" {
+    let l = stage(.First)
+    require(mut l, 2, true)
+    assert time_to_meet(mut l, 5000) <= 400
+    for _ in 0..200u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, SECOND) }
+    assert heard(l.r, 2, 3) == 200 && heard(l.r, 1, 4) == 200 && unsealed(l, 1) == 0 && unsealed(l, 2) == 0
+}
+
+test "the charter says so with a field that must be known, and a controller can turn it on and off" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    assert h.admit(applicant(1), by, SECOND) is .Ok
+    let before = h.signed.clone()
+    assert !open_config(h.signed, by.public)?.sealed
+    h.set_sealed(true, by, 2 * SECOND)?
+    assert open_config(h.signed, by.public)?.sealed && !knows([], Kind { part: .Charter, number: 0x8008 }) && knows(own_known(), Kind { part: .Charter, number: 0x8008 })
+    // Whoever has said nothing is from before it, and would lose the network.
+    assert [l.network.clone() for l in h.left_behind(before)] == [[Kind { part: .Charter, number: 0x8008 }]]
+    h.set_sealed(false, by, 3 * SECOND)?
+    assert !open_config(h.signed, by.public)?.sealed && h.left_behind(before).is_empty()
+}
+
 // ---- What others can make a node do ----
 
 priv fn offer_of(number: u64, seed: u8) -> std.bytes.Bytes {

@@ -174,6 +174,8 @@ pub struct DropsView {
     pub not_member: u64 = 0
     /// The network carries no broadcasts.
     pub broadcast: u64 = 0
+    /// To or from a machine with an older Vein, on a network that requires the second key exchange.
+    pub unsealed: u64 = 0
 }
 
 /// What the member that is the gateway of routes says about itself.
@@ -317,6 +319,8 @@ pub struct HostedView {
     /// What they say. Only when one network is asked for that has `ask_links`.
     @std.Json(omit_empty)
     pub links: Option<LinksView> = .None
+    /// Frames go only between members that have made quantum-safe keys: the second key exchange of docs/SPEC.md.
+    pub require_quantum_safe: bool = false
     pub authorized_members: u64
     /// Asked to join, and nobody has decided yet.
     pub waiting_members: u64
@@ -529,6 +533,8 @@ pub struct HostBody {
     pub dns: Option<DnsView>
     @std.Json(rename: "enableBroadcast")
     pub enable_broadcast: Option<bool>
+    @std.Json(rename: "requireQuantumSafe")
+    pub require_quantum_safe: Option<bool> = .None
     pub description: Option<str> = .None
     pub mtu: Option<u64> = .None
     /// Goes with a new subnet for a network that is there: what [[SubnetView]] said about it.

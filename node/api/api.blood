@@ -481,7 +481,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r, h.groups) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
         groups: group_views(h), closed: vein.l2.closes(h.rules),
-        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links,
+        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links, require_quantum_safe: h.sealed,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
@@ -771,6 +771,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
     }
     if b.enable_broadcast is .Some(on) { h.set_broadcast(on, me, wall) catch { e => fail host_refusal(e) } }
     if b.ask_links is .Some(on) { h.set_ask_links(on, me, wall) catch { e => fail host_refusal(e) } }
+    if b.require_quantum_safe is .Some(on) { h.set_sealed(on, me, wall) catch { e => fail host_refusal(e) } }
 }
 
 /// Applies POST /controller/network/ID/member/ADDRESS.

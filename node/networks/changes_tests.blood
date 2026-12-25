@@ -38,7 +38,9 @@ test "the log says who changed what, and only what is different" {
         for on in [true, false] { assert act_as(mut o, .User("bob"), "POST $net", "{\"askLinks\":$on}").status == 200 }
         assert act_as(mut o, .User("bob"), "POST $member", "{\"ignored\":true}").status == 200
         assert act_as(mut o, .User("bob"), "DELETE $member", "").status == 200
+        for on in [true, false] { assert act_as(mut o, .Command, "POST $net", "{\"requireQuantumSafe\":$on}").status == 200 }
         assert told_at(mut o, "$net/change")? == [
+            "command: Quantum-safe keys are not required any more", "command: Required quantum-safe keys",
             "user bob: Forgot box", "user bob: Ignored box", "user bob: Put box out",
             "user bob: Stopped asking members how they reach each other", "user bob: Had members say how they reach each other",
             "command: Rules taken away:\ndrop tcp dport 23", "program: Rules added:\ndrop tcp dport 23\naccept", "program: MTU changed from 1320 to 1400", "program: Opened the network to anyone with its ID",
@@ -49,7 +51,7 @@ test "the log says who changed what, and only what is different" {
         // It is on the disk, and outlives the network.
         assert act_as(mut o, .User("ann"), "DELETE $net", "").status == 200
         let (again, damage) = load_changes(t.path())?
-        assert damage.is_empty() && again.rows == o.d.log.rows && again.rows.len() == 16 && again.rows.all({ r => r.at == 1_800_000_000_000 && r.network == made && r.text.is_empty() })
+        assert damage.is_empty() && again.rows == o.d.log.rows && again.rows.len() == 18 && again.rows.all({ r => r.at == 1_800_000_000_000 && r.network == made && r.text.is_empty() })
         assert told_at(mut o, "/controller/change")?[0] == "user ann: Deleted the network" && act_as(mut o, .Program, "GET $net/change", "").status == 404
     }
 }

@@ -20,7 +20,7 @@ pub struct Kind {
 }
 
 /// What this Vein knows, rising. A new kind that must be known goes in here, and [[needs_newer]] and NET_HELLO have it from here.
-priv const CHARTER_KINDS: [u16; 4] = [CHARTER_MTU, CHARTER_SUBNET, CHARTER_NO_BROADCAST, CHARTER_RULES]
+priv const CHARTER_KINDS: [u16; 5] = [CHARTER_MTU, CHARTER_SUBNET, CHARTER_NO_BROADCAST, CHARTER_RULES, CHARTER_SEALED]
 priv const CERTIFICATE_KINDS: [u16; 5] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS]
 priv const RULE_KINDS: [u16; 9] = [RULE_SYN, RULE_ETHERTYPE, RULE_PROTO, RULE_FROM, RULE_TO, RULE_SPORT, RULE_DPORT, RULE_FROM_GROUP, RULE_TO_GROUP]
 priv const RULE_ACTIONS: [u16; 2] = [0, 1]
