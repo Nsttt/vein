@@ -611,11 +611,11 @@ mutant('K11', 'engine', 'listen to an interface the user wants left alone',
        '    if from.is_stream() || n.is_ignored(from) { return }\n',
        '    if from.is_stream() { return }\n')
 mutant('K12', 'streams', 'wait for the direct path first and for the hearts after it',
-       'else if punches(n, i.to_u32()) { n.peers[i].direct_late } else { 0 }',
-       'else { 0 }')
+       'if !is_lifeline(n.peers[i]) { n.peers[i].doubt }',
+       'if !is_lifeline(n.peers[i]) { 0 }')
 mutant('K13', 'streams', 'wait for one heart after the other',
-       'if is_lifeline(n.peers[i]) { if n.peers[i].fallen { 0 } else { n.peers[i].mute } }',
-       'if is_lifeline(n.peers[i]) { 0 }')
+       '|| mute + DOUBT_AFTER > t { 0 } else { mute }',
+       '|| mute + DOUBT_AFTER > t { 0 } else { 0 }')
 mutant('K14', 'streams', 'ask the hearts again and again while a path is silent',
        'if !n.peers[at].fallen && n.peers[at].probed < since {',
        'if !n.peers[at].fallen {')
@@ -625,6 +625,48 @@ mutant('K15', 'streams', 'take a short loss for blocked UDP',
 mutant('K16', 'node/tcp', 'wait a second before the next place of a heart',
        'priv const DIAL_GAP: u64 = 250 * vein.MILLI',
        'priv const DIAL_GAP: u64 = vein.SECOND')
+
+# ---- when a path dies ----
+
+mutant('P01', 'paths', 'leave a path after one lost packet',
+       'p.doubt != 0 && p.doubt + PATH_QUIET + p.rtt <= t',
+       'p.doubt != 0')
+mutant('P02', 'paths', 'do not wonder when nothing comes back',
+       '(quiet && spoke) || (late',
+       '(late')
+mutant('P03', 'paths', 'do not follow a peer that has left the path',
+       '    if !n.peers[at].on_path { return }\n',
+       '    if t > 0 { return }\n')
+mutant('P04', 'paths', 'use the second path as soon as it is faster once',
+       'n.peers[at].spare.wins >= SPARE_WINS',
+       'n.peers[at].spare.wins >= 1')
+mutant('P05', 'paths', 'take the second path without having asked it',
+       'n.peers[at].spare.ack >= n.peers[at].doubt { take_spare',
+       'n.peers[at].spare.at is .Some(_) { take_spare')
+mutant('P06', 'paths', 'take another port of the same machine for a second path',
+       'a is .Some(e) && e.ip != b.ip',
+       'a is .Some(e) && e != b')
+mutant('P07', 'paths', 'keep the second path of an idle pair alive',
+       'if !is_busy(n, i, t) || !direct_alive(n, i, t) { return }',
+       'if !direct_alive(n, i, t) { return }')
+mutant('P08', 'paths', 'ask one that only listens as often as one that talks',
+       'if spoke { PATH_QUIET } else { PATH_QUIET_LISTENER }',
+       'PATH_QUIET')
+mutant('P09', 'paths', 'wait until the path is given up before a heart is used',
+       'is_doubted(p, t) && heart != NONE',
+       'false && heart != NONE')
+mutant('P10', 'paths', 'forget the path that was left',
+       'missed: if works { 0 } else { SPARE_TRIES },',
+       'missed: 0, wins: SPARE_WINS,')
+mutant('P11', 'engine', 'keep a second path that leads into a network of ours',
+       '        if n.peers[i].spare.at is .Some(e) && is_overlay(n, e) { n.peers[i].spare = Spare {} }\n',
+       '')
+mutant('P12', 'engine', 'let a frame keep a path alive',
+       'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0',
+       'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.on_path || p.direct_late == 0')
+mutant('P13', 'paths', 'follow a peer again and again',
+       ' || n.peers[at].moved_at + MOVE_REST > t { return }',
+       ' { return }')
 
 # ---- who may ask what, and the queue behind the Windows driver ----
 

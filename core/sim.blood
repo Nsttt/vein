@@ -58,6 +58,11 @@ pub struct Host {
     /// Its network carries IPv4, and IPv6.
     pub v4_works: bool
     pub v6_works: bool
+    /// Its IPv4 carries packets out, and in.
+    pub v4_out: bool
+    pub v4_in: bool
+    /// What its IPv4 adds to the delay of what it sends.
+    pub four_detour: u64
     /// Index of its gateway. Hosts behind the same one share a LAN.
     pub gateway: Option<u32>
     pub online: bool
@@ -169,6 +174,8 @@ pub struct World {
     pub duplicate: u64
     /// Extra delay drawn per packet, which also reorders them.
     pub jitter: u64
+    /// Extra delay of everything over IPv6.
+    pub six_detour: u64
     pub arrivals: Vec<Arrival>
     pub hops: Vec<Hop>
     pub log_hops: bool
@@ -198,7 +205,7 @@ priv const PORT: u16 = 9797
 pub fn World.new(seed: u64) -> World {
     World {
         now: vein.SECOND, hosts: [], gateways: [], flights: [], cuts: [], pipes: [], pipe_count: 0, random: std.rand.seeded(seed),
-        loss: 0, duplicate: 0, jitter: 0, arrivals: [], hops: [], log_hops: false,
+        loss: 0, duplicate: 0, jitter: 0, six_detour: 0, arrivals: [], hops: [], log_hops: false,
         fates: [], sample: [], hop_count: 0, events: [],
         wire: [], log_wire: false, delivered: 0, lost: 0, looped: 0, next_tick: vein.SECOND,
     }
@@ -242,7 +249,7 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay:
     let identity = vein.Identity.from_secret(mut secret)
     let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_heart, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, six: .None, v4_works: true, v6_works: true, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, six: .None, v4_works: true, v6_works: true, v4_out: true, v4_in: true, four_detour: 0, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
 
@@ -440,10 +447,10 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
     if w.log_wire { w.wire.push(bytes.to_vec()) }
     if to.is_stream() { transmit_in_pipe(mut w, host, to, bytes); return }
     if w.hosts[i].inside.any({ c => c.contains(to.ip) }) { w.looped += 1; return }
-    if !w.hosts[i].udp || !carries(w.hosts[i], to) { w.lost += 1; return }
+    if !w.hosts[i].udp || !carries(w.hosts[i], to) || (to.is_v4() && !w.hosts[i].v4_out) { w.lost += 1; return }
     let from = if to.is_v4() { w.hosts[i].endpoint } else { w.hosts[i].six ?? to }
     let lan: Option<u32> = .None
-    let delay = w.hosts[i].delay
+    let delay = w.hosts[i].delay + if to.is_v4() { w.hosts[i].four_detour } else { w.six_detour }
     if to.is_v4() && w.hosts[i].gateway is .Some(g) {
         let private = to.ip[12] == 192 && to.ip[13] == 168
         if private {
@@ -679,7 +686,7 @@ priv fn land(mut w: World) {
         if target is .None { claim_port(mut w, f.from, f.to) }
         let .Some(host) = target else { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
-        if !w.hosts[host.to_u64()].udp || !carries(w.hosts[host.to_u64()], f.to) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
+        if !w.hosts[host.to_u64()].udp || !carries(w.hosts[host.to_u64()], f.to) || (f.to.is_v4() && !w.hosts[host.to_u64()].v4_in) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
             let loss = w.cuts[k].loss
             if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }

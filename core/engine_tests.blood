@@ -592,19 +592,29 @@ priv fn ack_after(mut w: vein.sim.World, to: Endpoint, rtt: u64) {
     on_probe_ack(mut w.hosts[LAB_A.to_u64()].node, b, 77, to, now, mut out)
 }
 
-test "traffic moves to a path only if it is a fifth faster" {
+test "traffic moves to a path only if it is a fifth faster, and to the second one if that is so four times" {
     let l = settled_lab(51, 2)
     let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
     let home = l.w.hosts[LAB_B.to_u64()].endpoint
     let other = Endpoint.v4(192, 0, 2, 9, 9)
     // Both hosts are 20 ms from the middle.
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].rtt == 80 * MILLI
-    ack_after(mut l.w, other, 80 * MILLI)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
-    ack_after(mut l.w, other, 64 * MILLI)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
+    l.w.hosts[LAB_A.to_u64()].node.peers[b].punch_until = 0
+    let third = Endpoint.v4(192, 0, 2, 10, 9)
+    for rtt in [80u64, 64, 63, 63, 63, 64, 63, 63, 63] {
+        ack_after(mut l.w, other, rtt * MILLI)
+        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
+        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].spare.at == .Some(other)
+    }
     ack_after(mut l.w, other, 63 * MILLI)
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
+    // The one before stays as the second.
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].spare.at == .Some(home)
+    // One that we did not know has to win once. 63 ms are the measure now.
+    ack_after(mut l.w, third, 51 * MILLI)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
+    ack_after(mut l.w, third, 50 * MILLI)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(third)
 }
 
 // ---- Frames ----

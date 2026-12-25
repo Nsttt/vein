@@ -31,8 +31,6 @@ priv const WAIT_FOR: u64 = 10 * SECOND
 priv const KEEPALIVE: u64 = 10 * SECOND
 priv const DIRECT_TTL: u64 = 15 * SECOND
 priv const DIRECT_PROBE: u64 = 5 * SECOND
-/// A direct path whose probes go unanswered for this long is dead.
-priv const DIRECT_LATE: u64 = 4 * SECOND
 /// A pair that has been silent for this long stops keeping its direct path alive.
 priv const BUSY_FOR: u64 = 60 * SECOND
 priv const HEART_PROBE: u64 = 20 * SECOND
@@ -323,6 +321,18 @@ priv struct Peer {
     direct_late: u64 = 0
     /// The last direct path that worked, for when no heart is left.
     last_direct: Option<Endpoint> = .None
+    // When a path dies. See paths.blood.
+    spare: Spare = Spare {}
+    spare_sought: u64 = 0
+    /// When the first frame left along the direct path since anything came from there, or 0.
+    path_sent: u64 = 0
+    /// 2 after a frame from there, and one less after each answer.
+    path_talk: u8 = 0
+    /// The last frame from the peer came along the path that we use.
+    on_path: bool = false
+    /// Since when we doubt that path, or 0, and when we last changed it.
+    doubt: u64 = 0
+    moved_at: u64 = 0
     rtt: u64 = 0
     via: u32 = NONE
     candidates: Vec<Endpoint>
@@ -716,8 +726,10 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
     // A member that is also a seed has better paths than the endpoint someone typed.
     if outlet(p) is .Some(e) && (p.heart || !p.shared) { return .Some(Route.Direct(e)) }
-    if p.direct is .Some(e) && direct_alive(n, i, now) { return .Some(Route.Direct(e)) }
+    let direct = p.direct is .Some(_) && direct_alive(n, i, now)
+    if direct && !is_doubted(p, now) { return .Some(Route.Direct(p.direct?)) }
     let heart = relay_heart(n, prefer, now)
+    if direct && !is_passed_by(n, p, heart, now) { return .Some(Route.Direct(p.direct?)) }
     if heart != NONE && p.addr is .Some(addr) { return .Some(Route.Relay { heart, addr }) }
     if outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
     // With no heart left, the path that worked last is the only one there is to try.
@@ -833,6 +845,7 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
             let sent = (try n.slots[slot].session[0].seal(plain, now, mut out.data)) is .Ok
             if !sent { return false }
             push_datagram(mut out, to, start)
+            if plain.len > 0 && plain[0] == FRAME { note_frame_sent(mut n, i, to, now) }
         }
         .Relay { .. } => {
             let packet = std.mem.take(mut n.wrapped)
@@ -1218,7 +1231,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
     let at = i.to_u64()
     if n.peers[at].fit != .Ok && !(m is .Hello { .. }) { return }
     match m {
-        .Frame { tag, frame } => on_frame_from(mut n, i, tag, frame, now, mut out)
+        .Frame { tag, frame } => {
+            note_frame_from(mut n, i, route, now, mut out)
+            on_frame_from(mut n, i, tag, frame, now, mut out)
+        }
         .Hello { version, oldest, flags: _, fields } => {
             let fit: Fit = if version < OLDEST_VERSION { .PeerTooOld } else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }
             if fit != .Ok { n.peers[at].fit = fit }
@@ -1260,7 +1276,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             send_message(mut n, i, .Some(route), now, mut out)
             if !from.is_stream() { n.peers[at].trace.knocked = now.mono }
             // A probe from an address nobody told us about is a NAT mapping made for us. Answer in kind.
-            if punches(n, i) && !from.is_stream() && !is_overlay(n, from) && !direct_alive(n, i, now.mono) {
+            // The same if it could be our second path.
+            let useful = !direct_alive(n, i, now.mono)
+                || (is_busy(n, i, now.mono) && is_elsewhere(n.peers[at].direct, from) && !is_fresh(n.peers[at].spare, now.mono) && n.peers[at].spare.at != .Some(from))
+            if useful && punches(n, i) && !from.is_stream() && !is_overlay(n, from) {
                 add_candidate(mut n, i, from)
                 probe(mut n, i, from, now, mut out)
             }
@@ -1372,7 +1391,7 @@ priv fn direct_alive(n: Node, i: u32, now: u64) -> bool {
     let p = n.peers[i.to_u64()]
     // A heart's client is silent between its probes, so its endpoint is good for longer.
     let ttl = if n.is_heart && !p.heart { HEART_TTL } else { DIRECT_TTL }
-    p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0 || p.direct_late + DIRECT_LATE > now)
+    p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0 || p.direct_late + PATH_DEAD + 2 * p.rtt > now)
 }
 
 /// Whether we look for a direct path to peer `i`. A heart needs none: its clients come to it.
@@ -1436,7 +1455,7 @@ priv fn open_nat(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
 
 priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if n.peers[at].home != .Some(to) && n.peers[at].direct != .Some(to) && !n.peers[at].homes.contains(to)
+    if n.peers[at].home != .Some(to) && n.peers[at].direct != .Some(to) && !n.peers[at].homes.contains(to) && n.peers[at].spare.at != .Some(to)
         && (n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)) { return }
     let txid = n.drbg.u64()
     n.probes.push(Probe { txid, to, sent: now.mono })
@@ -1512,39 +1531,26 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
         // Peers that are looking for us at the old address need to know.
         if n.peers[at].reoffer && udp {
             n.peers[at].reoffer = false
-            offer_again(mut n, .None, now, mut out)
-        } else if moved { offer_again(mut n, .Some(f), now, mut out) }
+            offer_again(mut n, now, mut out)
+        } else if moved { offer_again(mut n, now, mut out) }
         return
     }
     // The place may have come to lie inside a network since the probe left.
     if !punches(n, i) || is_overlay(n, p.to) { return }
-    let alive = direct_alive(n, i, now.mono)
-    let late = n.peers[at].direct_late != 0 && n.peers[at].direct_late + SECOND <= now.mono
-    if alive && !late && n.peers[at].direct != .Some(p.to) {
-        // Move only for a clear win, so two equal paths do not flap.
-        if rtt + rtt / 4 >= n.peers[at].rtt { return }
-    }
-    let moved = !alive || n.peers[at].direct != .Some(p.to)
-    n.peers[at].direct = .Some(p.to)
-    n.peers[at].last_direct = .Some(p.to)
-    n.peers[at].direct_ack = now.mono
-    n.peers[at].direct_late = 0
-    n.peers[at].next_probe = now.mono + DIRECT_PROBE
-    n.peers[at].offers = 0
-    n.peers[at].rtt = rtt
-    if moved && n.peers[at].addr is .Some(a) { out.events.push(Event.PathDirect(a, p.to)) }
+    let here = n.peers[at].direct == .Some(p.to)
+    if direct_alive(n, i, now.mono) && !here && !is_better(mut n, i, p.to, rtt, now.mono) { return }
+    if here && n.peers[at].path_talk > 0 { n.peers[at].path_talk -= 1 }
+    move_to(mut n, i, p.to, now.mono, rtt, now.mono, mut out)
 }
 
 priv fn is_busy(n: Node, i: u32, now: u64) -> bool {
     n.peers[i.to_u64()].last_traffic != 0 && n.peers[i.to_u64()].last_traffic + BUSY_FOR > now
 }
 
-/// Our own address changed: tells every peer we are talking to where we are now. If only that of one [[family]] did, a
-/// direct path over the other one is not in doubt.
-priv fn offer_again(mut n: Node, only: Option<u64>, now: Now, mut out: Outbox) {
+/// Our own address changed: tells every peer we are talking to where we are now.
+priv fn offer_again(mut n: Node, now: Now, mut out: Outbox) {
     for i in 0..n.peers.len() {
         if !n.peers[i].live || !punches(n, i.to_u32()) || !usable(n, n.peers[i].current, now.mono) { continue }
-        if only is .Some(f) && n.peers[i].direct is .Some(e) && family(e) != f && direct_alive(n, i.to_u32(), now.mono) { continue }
         n.peers[i].offers = 0
         if is_busy(n, i.to_u32(), now.mono) { offer_endpoints(mut n, i.to_u32(), now, mut out) }
     }
@@ -1671,6 +1677,7 @@ priv fn settle_peers(mut n: Node, now: Now) {
             drop_peer(mut n, i.to_u32())
         } else if was[i] && !n.peers[i].shared && !n.is_heart {
             n.peers[i].direct = .None
+            n.peers[i].spare = Spare {}
             n.peers[i].last_direct = .None
             n.peers[i].candidates.clear()
         }
@@ -2338,7 +2345,8 @@ priv fn change_role(mut n: Node, i: u64) {
     n.peers[i].homes.clear()
     n.peers[i].trying = .None
     n.peers[i].direct = .None
-    n.peers[i].direct_late = 0
+    settle_path(mut n, i.to_u32())
+    n.peers[i].spare = Spare {}
     n.peers[i].last_direct = .None
     n.peers[i].candidates.clear()
     n.peers[i].passed_over.clear()
@@ -2358,7 +2366,7 @@ priv fn serve_as_heart(mut n: Node, serve: bool) {
     n.is_heart = serve
     for i in 0..n.peers.len() {
         // Hearts do not probe their clients, so nothing would clear this.
-        n.peers[i].direct_late = 0
+        settle_path(mut n, i.to_u32())
         // Strangers are only here for the heart.
         if !serve && n.hosted.is_empty() && may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()) }
     }
@@ -2404,15 +2412,16 @@ pub fn Node.set_inside(mut n: Node, move list: Vec<Cidr>, now: Now, mut out: Out
             n.peers[i].punch_until = now.mono + PUNCH_FOR
             n.peers[i].next_probe = now.mono
         }
+        if n.peers[i].spare.at is .Some(e) && is_overlay(n, e) { n.peers[i].spare = Spare {} }
         if n.peers[i].direct is .Some(e) && !e.is_stream() && is_overlay(n, e) {
             let told = punches(n, i.to_u32()) && direct_alive(n, i.to_u32(), now.mono)
             n.peers[i].direct = .None
-            n.peers[i].direct_late = 0
+            settle_path(mut n, i.to_u32())
             if told && n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
         }
     }
     // Peers that look for us in vain, or take a longer way, should look again.
-    offer_again(mut n, .None, now, mut out)
+    offer_again(mut n, now, mut out)
 }
 
 /// Our addresses changed. Hearts must learn the new one, and every direct path is in doubt.
@@ -2426,7 +2435,7 @@ priv fn on_moved(mut n: Node, now: Now, mut out: Outbox) {
             n.peers[i].next_probe = now.mono
         }
     }
-    offer_again(mut n, .None, now, mut out)
+    offer_again(mut n, now, mut out)
 }
 
 /// Runs every timer. Call it about ten times a second.
@@ -2438,7 +2447,11 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         n.moved = false
         on_moved(mut n, now, mut out)
     }
-    for i in 0..n.peers.len() { if n.peers[i].live && is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) } }
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        if is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) }
+        if punches(n, i.to_u32()) { tick_doubt(mut n, i.to_u32(), now.mono, mut out) }
+    }
     ask_hearts(mut n, now.mono)
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
@@ -2560,7 +2573,7 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         // Nothing at all since the probes went unanswered: the peer may have restarted.
         let gone = n.peers[at].direct_late != 0 && n.peers[at].last_rx <= n.peers[at].direct_late
         n.peers[at].direct = .None
-        n.peers[at].direct_late = 0
+        settle_path(mut n, i)
         n.peers[at].offers = 0
         if busy {
             if n.peers[at].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
@@ -2568,11 +2581,12 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
             if gone { start_handshake(mut n, i, now, mut out) }
         }
     }
+    tick_spare(mut n, i, now, mut out)
     if n.peers[at].next_probe > t { return }
     let alive = direct_alive(n, i, t)
     let late = n.peers[at].direct_late != 0
     if alive {
-        n.peers[at].next_probe = t + (if late { 500 * MILLI } else { SECOND })
+        n.peers[at].next_probe = t + (if n.peers[at].doubt != 0 { DOUBT_EVERY } else if late { 500 * MILLI } else { SECOND })
         if (busy || late) && n.peers[at].direct is .Some(e) {
             if !late { n.peers[at].direct_late = t }
             probe(mut n, i, e, now, mut out)
@@ -2658,6 +2672,8 @@ pub struct PeerInfo {
     /// It is a heart, and answers. A session lasts for minutes after the other end is gone.
     pub answers: bool
     pub path: Option<Route>
+    /// Another direct path that answers, for when the one in use dies.
+    pub second: Option<Endpoint>
     pub rtt_ns: u64
     pub rx_bytes: u64
     pub tx_bytes: u64
@@ -2679,6 +2695,7 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
         list.push(PeerInfo {
             addr: n.peers[i].addr, role: role_of(n.peers[i]), heart: n.peers[i].heart, shared: n.peers[i].shared, up, answers: heart_answers(n, i.to_u32(), now.mono),
             path: if up { route_to(n, i.to_u32(), now.mono) } else { .None },
+            second: if n.peers[i].direct is .Some(_) && is_fresh(n.peers[i].spare, now.mono) { n.peers[i].spare.at } else { .None },
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
             fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member, carried: n.peers[i].carried, busy: is_busy(n, i.to_u32(), now.mono),

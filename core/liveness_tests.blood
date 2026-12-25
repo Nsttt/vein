@@ -209,7 +209,7 @@ test "both ends restart" {
 
 test "one end restarts and only the other speaks" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("one end restarts, direct", 12 * vein.SECOND) { seed =>
+        check_bound("one end restarts, direct", 6 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.reboot(l.members[1])
@@ -264,7 +264,7 @@ test "a wall clock that went backwards does not lock a node out" {
 
 test "a direct path that dies one way is given up" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("direct path dead one way", 11 * vein.SECOND) { seed =>
+        check_bound("direct path dead one way", 4 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             some_time(mut l, 5 * vein.SECOND)
@@ -277,7 +277,7 @@ test "a direct path that dies one way is given up" {
 
 test "a gateway that restarts loses every mapping" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("gateway restarts, both speak", 11 * vein.SECOND) { seed =>
+        check_bound("gateway restarts, both speak", 4 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             some_time(mut l, 5 * vein.SECOND)
@@ -296,7 +296,7 @@ test "a gateway that restarts loses every mapping" {
 
 test "a laptop that keeps changing networks" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("moving again and again", 11 * vein.SECOND) { seed =>
+        check_bound("moving again and again", 4 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             let places: Vec<Option<u32>> = [.None, .Some(l.w.add_gateway(.FullCone)), .Some(l.w.add_gateway(.Symmetric)), .Some(l.w.add_gateway(.PortRestricted))]

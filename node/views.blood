@@ -75,6 +75,7 @@ pub struct PathView {
     /// IP:PORT.
     pub address: str
     pub active: bool
+    /// In use. The other one takes over when this one dies.
     pub preferred: bool
     /// A TCP connection, for want of UDP.
     pub tcp: bool = false

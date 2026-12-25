@@ -1,0 +1,195 @@
+/// What a node does so that a direct path which dies is hardly noticed. docs/SPEC.md, "When a path dies", has the whole story.
+///
+///   1. While frames flow it keeps a second path that has answered: [[Spare]].
+///   2. When frames go out and nothing comes back, it is in doubt, and asks both paths and the hearts: [[tick_doubt]].
+///   3. If the path in use still says nothing, frames take the second one, or go through a heart: [[is_passed_by]].
+///
+/// Nothing here is on the wire. The peer sees PROBEs, and decides for itself.
+namespace vein
+
+/// How long a path in use may be silent, on top of a round trip, while frames go out. Also how long a PROBE may be without an answer
+/// then: long enough for a second one, so that one lost packet moves nothing.
+priv const PATH_QUIET: u64 = 250 * MILLI
+/// The same where a peer has answered twice and sent no frame between. It may only be listening.
+priv const PATH_QUIET_LISTENER: u64 = SECOND
+/// How often to ask while in doubt.
+priv const DOUBT_EVERY: u64 = 200 * MILLI
+/// A path that owes an answer for this long, on top of two round trips, is dead. By then about nine PROBEs have gone unanswered.
+priv const PATH_DEAD: u64 = 2 * SECOND
+/// How often to ask the second path. Routers forget a flow after 30 s or more.
+priv const SPARE_PROBE: u64 = 15 * SECOND
+/// PROBEs without an answer, a second apart, before the second path counts as gone.
+priv const SPARE_TRIES: u64 = 3
+priv const SPARE_TTL: u64 = 40 * SECOND
+/// How often in a row the second path has to be clearly faster before we move to it.
+priv const SPARE_WINS: u64 = 4
+/// How long after a move we do not follow the peer to where it has moved.
+priv const MOVE_REST: u64 = 2 * SECOND
+
+/// Another direct path to a peer, beside the one in use.
+@derive(Copy)
+struct Spare {
+    at: Option<Endpoint> = .None
+    /// When it last answered, or 0.
+    ack: u64 = 0
+    rtt: u64 = 0
+    probed: u64 = 0
+    /// PROBEs since its last answer.
+    missed: u64 = 0
+    /// Answers in a row that were clearly faster than those of the path in use.
+    wins: u64 = 0
+}
+
+/// Whether the second path can be used without asking.
+priv fn is_fresh(s: Spare, t: u64) -> bool { s.at is .Some(_) && s.ack != 0 && s.ack + SPARE_TTL > t && s.missed < SPARE_TRIES }
+
+/// Whether a path to `b` can live when the one to `a` is dead. Another port on the same machine is no other path.
+priv fn is_elsewhere(a: Option<Endpoint>, b: Endpoint) -> bool { a is .Some(e) && e.ip != b.ip }
+
+/// Whether the path in use has been in doubt for so long that anything that answers is better.
+priv fn is_doubted(p: Peer, t: u64) -> bool { p.doubt != 0 && p.doubt + PATH_QUIET + p.rtt <= t }
+
+/// Whether frames for `p` should go through `heart` although its direct path is not given up yet: we doubt that one, and
+/// have heard from the heart since.
+priv fn is_passed_by(n: Node, p: Peer, heart: u32, t: u64) -> bool {
+    is_doubted(p, t) && heart != NONE && n.peers[heart.to_u64()].last_rx >= p.doubt && !is_silent(n, heart, t)
+}
+
+/// A frame left for peer `i` along `to`.
+priv fn note_frame_sent(mut n: Node, i: u32, to: Endpoint, t: u64) {
+    let at = i.to_u64()
+    if n.peers[at].path_sent == 0 && n.peers[at].direct == .Some(to) { n.peers[at].path_sent = t }
+}
+
+/// A frame came from peer `i`. If the last one came along the path in use and this one did not, the peer has left that path, most
+/// likely because it is dead.
+priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let t = now.mono
+    if route is .Direct(e) && n.peers[at].direct == .Some(e) {
+        n.peers[at].path_sent = 0
+        n.peers[at].path_talk = 2
+        n.peers[at].on_path = true
+        return
+    }
+    if !n.peers[at].on_path { return }
+    n.peers[at].on_path = false
+    if !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at + MOVE_REST > t { return }
+    if route is .Direct(e) {
+        if n.peers[at].spare.at == .Some(e) && is_fresh(n.peers[at].spare, t) { take_spare(mut n, i, t, mut out); return }
+        begin_doubt(mut n, i, t)
+        if !is_overlay(n, e) && !e.is_stream() { add_candidate(mut n, i, e); probe(mut n, i, e, now, mut out) }
+    } else {
+        begin_doubt(mut n, i, t)
+        // The heart works, since this came through it.
+        n.peers[at].doubt = std.num.max(t.saturating_sub(PATH_QUIET + n.peers[at].rtt), 1)
+    }
+}
+
+/// From now on the path in use has to answer soon.
+priv fn begin_doubt(mut n: Node, i: u32, t: u64) {
+    let at = i.to_u64()
+    if n.peers[at].doubt == 0 { n.peers[at].doubt = t }
+    if n.peers[at].direct_late == 0 { n.peers[at].direct_late = t }
+    n.peers[at].next_probe = t
+    n.peers[at].spare.probed = 0
+}
+
+/// Looks whether something should have come back along the path to peer `i` by now, and leaves the path if it stays silent.
+priv fn tick_doubt(mut n: Node, i: u32, t: u64, mut out: Outbox) {
+    let at = i.to_u64()
+    if !direct_alive(n, i, t) { return }
+    let rtt = n.peers[at].rtt
+    if n.peers[at].doubt == 0 {
+        let spoke = n.peers[at].path_talk > 0
+        let quiet = n.peers[at].path_sent != 0 && n.peers[at].path_sent + rtt + (if spoke { PATH_QUIET } else { PATH_QUIET_LISTENER }) <= t
+        let late = n.peers[at].direct_late
+        if (quiet && spoke) || (late != 0 && late + rtt + PATH_QUIET <= t) { begin_doubt(mut n, i, t) }
+            else if quiet && late == 0 { n.peers[at].next_probe = t }
+        return
+    }
+    if is_doubted(n.peers[at], t) && n.peers[at].spare.ack >= n.peers[at].doubt { take_spare(mut n, i, t, mut out) }
+}
+
+/// Asks the second path to peer `i` now and then, or looks for one among the places the peer has named.
+priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    let t = now.mono
+    let s = n.peers[at].spare
+    if !is_busy(n, i, t) || !direct_alive(n, i, t) { return }
+    let doubt = n.peers[at].doubt
+    if s.at is .Some(e) {
+        let gap = if doubt != 0 { DOUBT_EVERY } else if s.missed > 0 && s.missed < SPARE_TRIES { SECOND } else { SPARE_PROBE }
+        let due = (s.probed == 0 || s.probed + gap <= t) && !(doubt != 0 && s.ack >= doubt)
+        if due {
+            n.peers[at].spare.probed = t
+            n.peers[at].spare.missed += 1
+            probe(mut n, i, e, now, mut out)
+        }
+        if s.missed < SPARE_TRIES { return }
+    }
+    // The peer opens its NAT for us in this time, and only in this time.
+    if t >= n.peers[at].punch_until || t + PUNCH_FOR < n.peers[at].punch_until || n.peers[at].spare_sought + SECOND > t { return }
+    n.peers[at].spare_sought = t
+    for c in 0..n.peers[at].candidates.len() {
+        let e = n.peers[at].candidates[c]
+        if is_elsewhere(n.peers[at].direct, e) && s.at != .Some(e) { probe(mut n, i, e, now, mut out) }
+    }
+}
+
+/// A PROBE to `to`, which is not the path in use, was answered. True when frames should go there from now on.
+priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
+    let at = i.to_u64()
+    let quicker = rtt + rtt / 4 < n.peers[at].rtt
+    let known = n.peers[at].spare.at == .Some(to)
+    // While we look around, because something has changed, one answer is enough.
+    if quicker && (!known || t < n.peers[at].punch_until) { return true }
+    if !known {
+        if !is_elsewhere(n.peers[at].direct, to) || is_fresh(n.peers[at].spare, t) { return is_doubted(n.peers[at], t) }
+        n.peers[at].spare = Spare { at: .Some(to), probed: t }
+    }
+    n.peers[at].spare.ack = t
+    n.peers[at].spare.rtt = rtt
+    n.peers[at].spare.missed = 0
+    // Two equal paths must not take turns, nor may one that comes and goes be used each time it is back.
+    n.peers[at].spare.wins = if quicker { n.peers[at].spare.wins + 1 } else { 0 }
+    is_doubted(n.peers[at], t) || n.peers[at].spare.wins >= SPARE_WINS
+}
+
+priv fn take_spare(mut n: Node, i: u32, t: u64, mut out: Outbox) {
+    let s = n.peers[i.to_u64()].spare
+    if s.at is .Some(e) { move_to(mut n, i, e, s.ack, s.rtt, t, mut out) }
+}
+
+/// Uses the direct path to `to` from now on, which answered at `ack`. The one before it becomes the second path.
+priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, mut out: Outbox) {
+    let at = i.to_u64()
+    let alive = direct_alive(n, i, t)
+    if n.peers[at].direct is .Some(old) && old != to {
+        let works = alive && n.peers[at].doubt == 0
+        n.peers[at].spare = Spare {
+            at: .Some(old), ack: if works { n.peers[at].direct_ack } else { 0 }, rtt: n.peers[at].rtt, probed: t, missed: if works { 0 } else { SPARE_TRIES },
+        }
+    } else if n.peers[at].spare.at == .Some(to) { n.peers[at].spare = Spare {} }
+    if !alive || n.peers[at].direct != .Some(to) {
+        n.peers[at].moved_at = t
+        n.peers[at].on_path = false
+        n.peers[at].path_talk = 2
+        if n.peers[at].addr is .Some(a) { out.events.push(Event.PathDirect(a, to)) }
+    }
+    n.peers[at].direct = .Some(to)
+    n.peers[at].last_direct = .Some(to)
+    n.peers[at].direct_ack = ack
+    n.peers[at].next_probe = t + DIRECT_PROBE
+    n.peers[at].offers = 0
+    n.peers[at].rtt = rtt
+    settle_path(mut n, i)
+}
+
+/// Nothing is owed on the path to peer `i`, because it has answered or there is none any more.
+priv fn settle_path(mut n: Node, i: u32) {
+    let at = i.to_u64()
+    n.peers[at].direct_late = 0
+    n.peers[at].doubt = 0
+    n.peers[at].path_sent = 0
+}

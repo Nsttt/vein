@@ -12,7 +12,7 @@ namespace vein
 
 /// How long every heart has to be silent over UDP first. By then five handshakes or probes have gone unanswered.
 priv const FALL_AFTER: u64 = 5 * SECOND
-/// How long a heart or a direct path may owe us an answer before we ask every heart whether UDP still works.
+/// How long a heart may owe us an answer before we ask every other one whether UDP still works.
 priv const DOUBT_AFTER: u64 = SECOND
 /// How long UDP may be silent again while the connection is still there.
 priv const FALL_AGAIN: u64 = 4 * SECOND
@@ -63,15 +63,15 @@ priv fn note_answer(mut n: Node, i: u32, from: Endpoint, t: u64) {
 }
 
 /// Where UDP is blocked, everything goes silent at once: direct paths, and every heart. A heart that is only asked every 20 s would
-/// let us find that out late. So when one of them owes an answer, each heart is asked, once, and then every second until
+/// let us find that out late. So when one of them owes an answer, or a direct path is in doubt, each heart is asked, once, and then every second until
 /// it answers. The wait for a direct path and that for the hearts then pass at the same time, and not one after the other.
 priv fn ask_hearts(mut n: Node, t: u64) {
     let since: u64 = 0
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
-        let late = if is_lifeline(n.peers[i]) { if n.peers[i].fallen { 0 } else { n.peers[i].mute } }
-            else if punches(n, i.to_u32()) { n.peers[i].direct_late } else { 0 }
-        if late != 0 && late + DOUBT_AFTER <= t { since = std.num.max(since, late) }
+        let mute = n.peers[i].mute
+        let late = if !is_lifeline(n.peers[i]) { n.peers[i].doubt } else if n.peers[i].fallen || mute + DOUBT_AFTER > t { 0 } else { mute }
+        since = std.num.max(since, late)
     }
     if since == 0 { return }
     for r in n.hearts {

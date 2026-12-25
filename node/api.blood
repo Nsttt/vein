@@ -172,6 +172,7 @@ priv fn peer_view(p: vein.PeerInfo, d: Desk, now: vein.Now) -> PeerView {
     let paths: Vec<PathView> = []
     if p.path is .Some(.Direct(e)) {
         paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
+        if p.second is .Some(s) { paths.push(PathView { address: endpoint_text(s), active: true, preferred: false }) }
     }
     PeerView {
         address: if p.addr is .Some(a) { a.text() } else { "" },

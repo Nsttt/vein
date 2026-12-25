@@ -1,0 +1,145 @@
+/// Paths that die under a pair that talks, and what a second path is worth.
+namespace vein.sim
+
+/// Two members with IPv4 and IPv6, which use IPv4 and have IPv6 as their second path.
+fn two_ways(seed: u64) -> Lab {
+    let l = dual(seed, [.FourFirst, .FourFirst])
+    // IPv6 is a little slower, so that nobody moves there by itself.
+    l.w.six_detour = 5 * vein.MILLI
+    let _ = talk_for(mut l, 0, 1, 10 + seed % 5)
+    l
+}
+
+fn uses_four(l: Lab, a: u64, b: u64) -> bool { direct_between(l, a, b) is .Some(e) && e.is_v4() }
+fn uses_six(l: Lab, a: u64, b: u64) -> bool { direct_between(l, a, b) is .Some(e) && !e.is_v4() }
+
+fn spare_of(l: Lab, a: u64, b: u64) -> vein.Spare { l.w.hosts[l.members[a].to_u64()].node.peers[slot_at(l, l.members[a], l.members[b])].spare }
+
+/// How often members 0 and 1 have changed their direct path.
+fn moves(l: Lab) -> u64 { l.w.events.filter({ e => e.2 is .PathDirect(_, _) && (e.1 == l.members[0] || e.1 == l.members[1]) }).len() }
+
+test "the path in use dies without a word, and the second one takes over within a second" {
+    for seed in 0..25u64 {
+        let l = two_ways(seed)
+        assert uses_four(l, 0, 1) && uses_four(l, 1, 0)
+        l.w.run(seed * 40 * vein.MILLI)
+        l.w.hosts[l.members[0].to_u64()].v4_works = false
+        assert talk_for(mut l, 0, 1, 10) <= 900 * vein.MILLI
+        assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+        // It comes back. Nothing is lost, and nobody moves for that.
+        l.w.hosts[l.members[0].to_u64()].v4_works = true
+        l.w.events.clear()
+        assert talk_for(mut l, 0, 1, 120) <= 200 * vein.MILLI
+        assert spare_of(l, 0, 1).at is .Some(e) && e.is_v4() && spare_of(l, 0, 1).missed == 0
+        assert moves(l) == 0
+    }
+}
+
+test "the same when only one direction dies, and when only one side asks" {
+    for seed in 0..24u64 {
+        let l = two_ways(seed)
+        let m = l.members[seed / 2 % 2].to_u64()
+        if seed % 2 == 0 { l.w.hosts[m].v4_out = false } else { l.w.hosts[m].v4_in = false }
+        // Each frame of member 0 has an answer, as with a ping.
+        let worst: u64 = 0
+        let last = l.w.now
+        let end = l.w.now + 8 * vein.SECOND
+        let seen: u64 = 0
+        l.w.arrivals.clear()
+        while l.w.now < end {
+            say(mut l, 0, 1)
+            for _k in 0..10u64 {
+                l.w.run(10 * vein.MILLI)
+                for k in seen..l.w.arrivals.len() {
+                    if l.w.arrivals[k].host == l.members[1] { say(mut l, 1, 0) } else { last = l.w.now }
+                }
+                seen = l.w.arrivals.len()
+                worst = std.num.max(worst, l.w.now - last)
+            }
+        }
+        if worst > 1000 * vein.MILLI { std.test.fail_msg("seed $seed: ${worst / vein.MILLI} ms") }
+        assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+    }
+}
+
+test "without a second path a heart helps out before the path is given up" {
+    for seed in 0..20u64 {
+        let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+        let _ = talk_for(mut l, 0, 1, 10)
+        assert path_is_direct(l, 0, 1) && spare_of(l, 0, 1).at is .None
+        l.w.cut(l.members[0], l.members[1], 1000)
+        l.w.cut(l.members[1], l.members[0], 1000)
+        assert talk_for(mut l, 0, 1, 20) <= 1300 * vein.MILLI
+        l.w.heal()
+        assert talk_for(mut l, 0, 1, 40) <= 300 * vein.MILLI
+        assert path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
+    }
+}
+
+test "two equal paths do not take turns, nor does one that comes and goes" {
+    for seed in 0..5u64 {
+        let l = dual(seed, [.FourFirst, .FourFirst])
+        l.w.jitter = 25 * vein.MILLI
+        let _ = talk_for(mut l, 0, 1, 10)
+        l.w.events.clear()
+        assert talk_for(mut l, 0, 1, 600) <= 300 * vein.MILLI
+        assert moves(l) <= 2
+    }
+    for seed in 0..5u64 {
+        let l = two_ways(seed)
+        l.w.events.clear()
+        for k in 0..20u64 {
+            l.w.hosts[l.members[0].to_u64()].v4_works = k % 2 == 1
+            let _ = talk_for(mut l, 0, 1, 7)
+        }
+        // Each side has moved once, and stays.
+        assert moves(l) == 2 && uses_six(l, 0, 1) && uses_six(l, 1, 0)
+    }
+}
+
+test "a second path that is faster is used after a while" {
+    let l = two_ways(3)
+    l.w.six_detour = 0
+    for m in l.members.clone() { l.w.hosts[m.to_u64()].four_detour = 40 * vein.MILLI }
+    assert talk_for(mut l, 0, 1, 30) <= 300 * vein.MILLI && uses_four(l, 0, 1)
+    let _ = talk_for(mut l, 0, 1, 60)
+    assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
+}
+
+test "bad lines are not taken for dead ones" {
+    for seed in 0..10u64 {
+        let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
+        let _ = talk_for(mut l, 0, 1, 10)
+        l.w.loss = 100
+        l.w.events.clear()
+        let _ = talk_for(mut l, 0, 1, 300)
+        assert !l.w.events.any({ e => e.2 is .PathRelayed(_) })
+        assert path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
+    }
+}
+
+test "one that only listens is asked once a second at most, and one that is silent not at all" {
+    let l = two_ways(1)
+    let m = l.members[0].to_u64()
+    let before = l.w.hosts[m].sent
+    for _k in 0..600u64 { say(mut l, 0, 1); l.w.run(100 * vein.MILLI) }
+    let extra = l.w.hosts[m].sent - before - 600
+    if extra > 90 { std.test.fail_msg("$extra packets a minute beside the frames") }
+    // A minute later the pair is idle, and only the heart is asked: every 20 s for each of its two addresses.
+    l.w.run(120 * vein.SECOND)
+    let spare = spare_of(l, 0, 1)
+    let quiet = l.w.hosts[m].sent
+    l.w.run(600 * vein.SECOND)
+    assert spare_of(l, 0, 1).probed == spare.probed && l.w.hosts[m].sent - quiet <= 115
+}
+
+test "the second path is never one that leads into a network of ours" {
+    let l = two_ways(2)
+    let e = spare_of(l, 0, 1).at ?? six_at(0)
+    assert !e.is_v4() && e != six_at(0)
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([vein.Cidr { ip: e.ip, prefix: 64 }])
+    l.w.use_ranges(l.members[0], [vein.Cidr { ip: vein.Endpoint.v4(10, 1, 0, 0, 0).ip, prefix: 112 }])
+    assert spare_of(l, 0, 1).at is .None
+    let _ = talk_for(mut l, 0, 1, 40)
+    assert spare_of(l, 0, 1).at is .None && uses_four(l, 0, 1)
+}

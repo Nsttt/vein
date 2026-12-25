@@ -252,8 +252,9 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   minutes, and old ones are wiped.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
-  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If the direct path dies,
-  traffic goes back to the heart.
+  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. While
+  two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
+  through the heart, within about a second.
 - **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
   hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
   interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
@@ -285,7 +286,7 @@ system needs in files of its own.
   miniupnpd. `lab/tolls.sh` floods a heart, and `lab/crowd.sh` joins an open network 2000 times from one machine.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
-  both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
+  both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
   members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
   members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/all.sh` runs twenty-seven of them side by
   side.

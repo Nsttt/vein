@@ -201,10 +201,11 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
   one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
   once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s does not follow, or two
   that move at the same moment would swap places for ever.
-- A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After an answer that was no frame it waits
+- A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After two answers with no frame between it waits
   1 s, and then asks the path in use alone first.
 - The path that was left becomes the second one, and is asked every 15 s. There is no way back only because it answers again: both work, so nothing is
-  gained. A node moves to its second path only if that was a quarter faster four times in a row, which takes 45 s.
+  gained. A node moves to its second path only if that was a quarter faster four times in a row, which takes 45 s, or once while it looks
+  for paths because an address has changed.
   So two equal paths do not take turns, nor does one that comes and goes.
 - A pair that has sent no frame for 60 s asks nothing of this. An idle machine sends what it always did.
 
@@ -294,7 +295,7 @@ How long a call over a direct path is silent when UDP gets blocked under it:
 | until the first answer comes through it | a round trip | the session goes on, so there is no handshake |
 
 Together 5.5 to 6 s. The direct path is given up inside the time for the hearts, and what is sent until the connection is there
-is lost. If nothing comes back anyway, as with a stream in one direction, doubt can take up to 5 s. A relayed pair waits for the next
+is lost. If nothing comes back anyway, as with a stream in one direction, the doubt comes a second later. A relayed pair waits for the next
 PROBE to its heart instead, also 0 to 5 s.
 
 What a stranger can make a heart hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
