@@ -35,8 +35,11 @@ node alice; node bob; node carol
 graft alice bob
 comes alice 1; comes bob 2; comes carol 3
 passed_on() { vein_in "$1" status --json | jq .relayedBytes; }
+# Whether heart NAME passes on next to nothing. Whoever has just joined opens a session with each of the others, and that takes about 3 kB for each.
+rests() { local before; before=$(passed_on "$1"); sleep 0.5; [ $(($(passed_on "$1") - before)) -lt 500 ]; }
 # Sends pings from FROM to ADDRESS, and passes if heart THIS passed them on and heart OTHER did not.
 goes_by() { # THIS OTHER FROM ADDRESS
+  wait_for 10 rests "$2" || return 1
   local this other; this=$(passed_on "$1"); other=$(passed_on "$2")
   in_ns "$3" ping -q -c10 -i0.1 -W2 -s 1000 "$4" || return 1
   this=$(($(passed_on "$1") - this)); other=$(($(passed_on "$2") - other))
