@@ -148,6 +148,7 @@ priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
         .HostedChanged(_) => "changed"
         .Unwelcome(_, a) => { peer = .Some(a); "unwelcome" }
         .VesselChanged(_, _) => "vessel"
+        .Wake(_, _, _) => "wake"
     }
     put_field(mut o, "kind", kind)
     if peer is .Some(a) && host_of(d, a) is .Some(h) { put_number(mut o, "peer", h.to_u64()) }

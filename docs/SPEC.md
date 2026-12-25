@@ -72,6 +72,10 @@ An empty plaintext is a WireGuard keepalive.
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
+| 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
+| 0x22 | GROUPS | tag u32be, boot u64be, number u32be, kind u8 (0 these, 1 everything, 2 heard), mac[6] each (at most 64, rising, only with kind 0). See [Multicast](#multicast) |
+| 0x23 | WAKE | netid[12], txid u64be, mac[6]. Please wake that machine on your LAN |
+| 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
 NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
@@ -92,6 +96,9 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
+| 9 | PARTS | nothing yet: the sender puts frames together that come in two pieces | HELLO |
+| 10 | GROUPS | nothing yet: the sender hears which multicast groups we listen to | HELLO |
+| 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
@@ -139,7 +146,8 @@ A peer may have only IPv4 or only IPv6. So a node that has endpoints of both kin
 - The answer counts only for its own kind: not for whether the heart answers at the endpoint in use, nor for its round trip.
 - After 5 such probes without an answer, a second apart, the node stops offering its address of that kind, and goes on asking
   every 20 s. Another try goes to the next endpoint of that kind, if there is one.
-- When an address changes or is first learned, peers hear of it at once, except those with a direct path over the other kind.
+- When an address changes or is first learned, peers hear of it at once, also those with a direct path over the other kind: it can be their
+  second path.
 - For a heart, a client stays where it was if a PROBE comes from an endpoint of the other kind. It moves with anything else, or
   after 45 s of silence from the old one. A heart that does not know this rule follows the PROBE, which is why the one to the
   endpoint in use comes last.
@@ -161,9 +169,25 @@ nothing about is left out:
 The daemon looks at the IPv6 addresses every second and at everything else every 30 s. When one has changed, peers hear of it at
 once, over the direct path too, so a peer on the LAN finds the new one without a heart.
 
-A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
-answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
-the nearest heart, the retries go through the others.
+Hearts are asked in one order. **A node's own come first**: those set by hand and those of its arteries, also one that is in the aorta as well.
+Those that are in the aorta alone come after them, whatever is nearer, and help out while none of its own answers. Among its own, and among the others, the one
+with the lowest round trip comes first. A session is opened through the first, and both sides then relay through that one while it answers. A
+renewal, every 120 s, goes back to a heart of its own, or to one that is more than a fifth nearer. When a heart of its own begins to answer, a node that talks
+to a peer through one of the aorta does not wait for that: it opens a new session 2 to 5 s later, once for each time that the heart comes.
+
+A heart knows only who has a session with it. If the peer is not there, the heart says so, and the handshake goes to the next one after 100 ms:
+
+- **Both have the artery:** they meet at its heart.
+- **Only one has it:** they meet at a heart that both have, such as the aorta's. The one with the artery asks its own heart first, at the
+  start and at each renewal, which costs a round trip there. No way leads through the artery until the other one has it too, because its heart has
+  no session with that one. Then the pair moves there within seconds.
+- **They have none in common:** they cannot reach each other, unless a direct endpoint of an earlier session still works.
+
+While a pair moves to another heart, packets of the session before are still on their way through the old one. They say nothing about where the peer is
+now: only those of the session in use do.
+
+With `ownHeartsOnly` in its settings a node does not load the aorta. So it has no key and no address of those hearts, nothing goes there over UDP or TCP, from
+the first packet on, and it takes no version of the aorta from anybody. It then reaches only who shares one of its own hearts.
 
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
@@ -174,9 +198,104 @@ limit of 4, which opens its own NAT and dies on the way, and 600 ms later starts
 The order matters: a Linux gateway without a firewall gives a port to whoever uses it first, so a probe that
 arrives before the peer has sent anything would move the peer to another port. A PROBE_ACK from an endpoint
 proves that path works both ways, and traffic moves to it. While frames flow, and for 60 s after, each side probes
-the direct path every 5 s. When no ack comes for 4 s, traffic falls back to the relay. A pair that fails to find a
+the direct path every 5 s, and sooner when nothing comes back: see [When a path dies](#when-a-path-dies). A pair that fails to find a
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
-With no heart left, the last direct endpoint that worked is used.
+With no heart left, or none that has answered within a second of being asked, the last direct endpoint that worked is used. So two machines on a
+LAN without internet go on as soon as the LAN works again, though a heart counts as there for 45 s. The endpoint that worked last may be over a
+card or a router that is gone. So while no heart answers and there is no direct path, a pair that talks sends a PROBE to every endpoint that the
+peer has named, over every lane, once a second. Without a session its handshakes go to all of them too. Both have the limit for
+endpoints that a peer only named.
+
+### Without any heart
+
+A node remembers where it last reached each member of its networks directly, and tries that when no heart answers (`core/alone.blood`). The daemon saves these places in
+`places.json`, so it works after a restart too.
+
+- When no heart has answered for 3 s, the node **calls** the 64 members that it reached last, one every 250 ms, and all of them again every 20 s. A call is a handshake, or an empty
+  packet if there is a session in which something has come within 60 s. It does this whether anybody wants to talk or not, since two behind routers find each other
+  only if both send at about the same time, and a router closes such an opening after half a minute.
+- The place that a new session came from is asked with a PROBE. So one side may have a new address, or a new port, as long as the other is where it was.
+- This finds nobody who has moved while the other one moved too, nobody behind two routers that both pick a new port, and no two that are both behind a Linux gateway without a firewall,
+  where the first call takes the port that the other one needs.
+- Only a PROBE_ACK makes a place one to remember. At most 256 are saved, the latest first, at most once a minute. Who is not a member any more goes from the file within seconds.
+  A heart that finds its clients by itself saves nothing.
+- With a new session, a node that no heart answers also tells the member which version of the **aorta** it has, in VESSELS. A member that has a newer one sends it. So a node that was off while the only heart
+  was replaced gets the new list. Nothing is said about arteries, which are nobody else's business.
+
+### When a path dies
+
+While frames flow, a node keeps a **second path** to a peer: another endpoint that has answered a PROBE and has another IP address than
+the one in use, such as IPv6 beside IPv4. It looks for one when it finds the first, and asks it every 15 s. The peer sees nothing
+but PROBEs, so this works with every version, and each side decides for itself (`core/paths.blood`).
+
+1. **Doubt.** Frames went out on the path in use and nothing has come from there for 250 ms and a round trip. Or a PROBE there had no answer
+   for as long. From then on the node asks this path and the second one every 200 ms, and every heart once.
+2. **Going around it.** After another 250 ms and a round trip, so after two PROBEs without an answer, the node takes the second path, if that has
+   answered since the doubt began. If there is none, frames go through the heart, if that has answered since.
+3. **Dead.** After 2 s and two round trips the path in use is given up, and the pair looks for a new one.
+
+So a ping is without an answer for about 0.6 s and two round trips, and not for 4 to 9 s as before. Taking the other way for nothing costs little,
+since it has just answered. That is why two lost PROBEs are enough for it, and not for giving up a path.
+
+- Only a PROBE_ACK keeps a path alive. A frame that comes from there puts the question off, but the PROBE every 5 s stays. If only
+  one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
+  once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s only asks, or two
+  that move at the same moment would swap places for ever.
+- Two equal paths may be first for one side and second for the other. When the frames of a peer keep coming along our second path, we use that too: the
+  side with the lower X25519 key after 2 s, the other after 6 s. The path that was left for this is not taken again for being faster.
+- A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After two answers with no frame between it waits
+  1 s, and then asks the path in use alone first.
+- The path that was left becomes the second one, and is asked every 15 s. There is no way back only because it answers again: both work, so nothing is
+  gained. A node moves to its second path only if that was a quarter faster four times in a row, which takes 45 s, or once while it looks
+  for paths because an address has changed. The second does not hold for one that has died before.
+  So two equal paths do not take turns, nor does one that comes and goes.
+- A pair that has sent no frame for 60 s asks nothing of this. An idle machine sends what it always did.
+
+### More than one way out
+
+A machine with a cable and Wi-Fi, or a router with fibre and LTE, has two ways to the internet, and the system sends everything along one of
+them. The other is no second path unless a node uses it on purpose. So the daemon opens one more UDP socket for each **card** that has a
+default route of its own and is not the one the system uses, at most 4, and binds it to that card. To the engine such a socket is a **lane**, a number from 1. Lane 0 is the main
+socket, which goes where the system sends it.
+
+An [[Endpoint]] in the engine has a lane beside address and port. It is never on the wire. So "this peer at this address, over this
+card" is a path like any other, and all of [When a path dies](#when-a-path-dies) holds for it. What is special:
+
+- **Two on one card are one.** Paths over different cards are preferred as first and second, and only then different addresses of the peer. The daemon
+  says which card lane 0 uses now.
+- **The system's choice counts.** A path over another card is never taken because it is faster: that card may cost money or battery. It is
+  taken when the path over the system's card dies, or when there is none. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
+  that costs no frame. A card that comes and goes sooner than that is left alone.
+- **Hearts.** When something went through a heart and nothing came from it for 250 ms and two round trips, it gets a PROBE. If it passes on nothing
+  anyway, that is at most one a second. This holds for every node. While a pair talks, the node asks each heart over each lane every 15 s. That tells it its address there, which goes
+  into ENDPOINTS, so peers can open their routers for it. When the heart says nothing on the lane in use, although it was asked, the node asks on
+  all lanes every 200 ms, and goes on where the heart answers. The peers hear of that at once.
+- **A heart follows its client.** It answers where the last packet came from, also after a PROBE. So after each PROBE to a heart on another lane, and
+  once more after its answer, the node sends one on the lane in use. Between the two the heart may use the other lane, which has just worked.
+- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anybody answers on
+  another. When a heart or a peer owes an answer for 2 s, and nobody has answered on the others for as long, the lane is used. The others are then asked every 5 s,
+  and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
+- **A VPN that takes all traffic** may not be gone around, or hearts and members would see an address that it hides. It may use a default route, two routes
+  for a half each, or rules with a table of its own, so the node does not guess from routes. It asks the system over which interface it would reach
+  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/exits.blood`). Every answer has to be the card of the cheapest default route of that kind, and that no
+  tunnel. Otherwise, or when the system does not say, the node closes all lanes: a VPN for IPv4 alone also counts for IPv6, and the other way round. It asks once a
+  second, and again right before anything leaves on a lane. If the answer has changed, nothing leaves. What remains is the moment between that answer and
+  the call that sends, some microseconds.
+- **A network of ours with the default route** (`allowDefault`) is no VPN, since our own packets go around it. So an answer that leads into one says
+  nothing, and the hearts decide: they always have a route of their own beside it. If there is no heart on the internet to ask about, lanes stay closed.
+- **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
+  chooses another card, every path of lane 0 is in doubt.
+- An idle node sends nothing on other lanes, unless it needs one to be reached. A heart uses none.
+
+| system | how a socket is bound to a card |
+|---|---|
+| Linux | `SO_BINDTODEVICE`. What comes in on another card does not reach it |
+| macOS | `IPV6_BOUND_IF`, which on an IPv6 socket holds for IPv4 too |
+| Windows | `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, which choose the card for what goes out |
+
+Each such socket has a port of its own that the system picks. With our port on both, the systems would let other programs in on it, or take turns.
+The daemon looks at the routes every second. Interfaces of ours, tunnels and those in `interfacePrefixBlacklist` get no lane. TCP to a heart
+goes where the system sends it.
 
 ### Why a path is relayed
 
@@ -212,18 +331,24 @@ Limits on what others can make a node do:
 
 - Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
   IPv6).
-- It keeps 4096 peers. When the table is full, a stranger makes room by pushing out one that never finished its
-  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay.
+- It keeps 4096 peers, or up to 65,536 if its owner says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
+  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
+  that a full heart does not look at everybody for each stranger. Whoever speaks after that look stays.
+- Nothing counts from an address that the owner has blocked (`core/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
+- WAKE from one member: 5 at once, then one every 10 s, and from all together 20 at once, then one a second. The same `txid` again is only
+  answered again.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
-- UNREACHABLE counts only for a path that runs through the heart that sent it.
+- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
+- Multicast groups: 64 for each member of a network, and only what members say of themselves.
+- Pieces of long frames: 16 for each peer, for 256 peers at once, a second each. See [Long frames](#long-frames).
 
 ### Hearts over TCP
 
@@ -242,8 +367,8 @@ belong to a way, so it goes on when the way changes. To its peers such a node is
   and the key and place of a heart or seed, and a UDP datagram that claims to come from one is dropped.
 - **When.** After 5 s without an answer from any heart or seed over UDP. An answer is a PROBE_ACK, a handshake response or
   a cookie. Other packets prove nothing, since a firewall may let them in and ours not out.
-- **Doubt.** When a heart or a direct path owes an answer for 1 s, the node sends a PROBE to every heart, and then one a second to
-  each that stays silent. So the 5 s for all hearts pass side by side, together with the 4 s for a direct path.
+- **Doubt.** When a heart owes an answer for 1 s, or a direct path is [in doubt](#when-a-path-dies), the node sends a PROBE to every heart, and then one a second to
+  each that stays silent. So the 5 s for all hearts pass side by side, together with the time for a direct path.
 - **Connecting.** The next place is tried 250 ms after the one before, while that one still has its 6 s.
 - **Meanwhile** a PROBE goes to each UDP endpoint of the heart every 10 s. The heart answers it over UDP, but keeps the
   connection as the way to the client until something other than a PROBE comes over UDP.
@@ -256,14 +381,14 @@ How long a call over a direct path is silent when UDP gets blocked under it:
 
 | part | takes | why not less |
 |---|---|---|
-| until the next PROBE on the direct path | 0 to 5 s | a PROBE more often costs every pair, always |
-| until the node doubts it, and asks the hearts | 1 s | one lost packet or a slow answer is no trouble |
+| until the node doubts the direct path, and asks the hearts | 0.25 s and a round trip | an answer needs that long |
 | until the hearts count as silent | 5 s | five or six tries of each. After a shorter time, a moment without Wi-Fi would count as a network without UDP |
 | until the connection is there | a round trip | 250 ms more if the port of the heart is blocked and 443 is not |
 | until the first answer comes through it | a round trip | the session goes on, so there is no handshake |
 
-Together 6 to 11.5 s. The direct path is given up after its 4 s, inside the time for the hearts, and what is sent until
-the connection is there is lost. A relayed pair waits for the next PROBE to its heart instead of the first two parts, also 0 to 5 s.
+Together 5.5 to 6 s. The direct path is given up inside the time for the hearts, and what is sent until the connection is there
+is lost. If nothing comes back anyway, as with a stream in one direction, the doubt comes a second later. A relayed pair waits for the next
+PROBE to its heart instead, also 0 to 5 s.
 
 What a stranger can make a heart hold: 512 connections (fewer if the system gives us fewer descriptors) and 32 from one
 address or IPv6 /64. When all are taken, the address with the most gives up its quietest one. A connection has 10 s to
@@ -303,13 +428,13 @@ then be direct, if one of them maps ports.
 
 The user can name interfaces by the start of their names. Their addresses are not offered to peers, nothing goes to an
 endpoint in their subnets, and a datagram from there is dropped. Link-local addresses are the exception, as every
-interface has the same. The node does not bind to single interfaces, so if the default route itself leads through such
+interface has the same. The main socket is not bound to an interface, so if the default route itself leads through such
 an interface, packets for the rest of the world still go there.
 
 ### Vessels
 
 A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
-user makes and that nodes are *grafted* to. The hearts of an artery are used beside the others, never instead of them.
+user makes and that nodes are *grafted* to. The hearts of an artery are used beside those of the aorta, and [before them](#3-paths).
 
     vessel = body || Ed25519(signer, "vein vessel v1" || body)
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
@@ -320,13 +445,15 @@ No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists 
 bytes, so it fits one packet.
 
 - A vessel we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
-  names as `next`, and only when a heart of ours sent it or it came from a file. So a stolen heart key changes nothing.
+  names as `next`, and only when a heart of ours sent it, or for the aorta a member of a network of ours, or it came from a file. So a stolen heart key changes nothing, and neither does a
+  member that lies.
 - The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
   address, if it is itself a heart of the artery. An aorta comes only from a file, and the first one stays.
 - A node whose own keys, both of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
   forgets the strangers it served.
 - A vessel vouches for its hearts' signing keys no more than a config does: a heart's own card overrules it.
-- VESSELS names every vessel a node holds, and every artery it wants with timestamp 0. It goes to each heart when a session
+- VESSELS names the vessels that the one who gets it is a heart of, and with timestamp 0 an artery that the sender wants from it as the seed. Nobody else could
+  give a version that the node takes, and which other arteries it uses is not for them. It goes to each heart when a session
   opens after an absence, and every 10 minutes. A heart answers with a VESSEL for each it holds in a newer version. A seed
   is asked every 10 s until it has the artery, and its session is renewed every 30 s, since a seed that restarted would
   otherwise go unnoticed.
@@ -342,7 +469,7 @@ But with a new version it can:
 A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
 for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
 file again, so wait between one change of the key and the next. And a node that was away while every heart it knew was
-replaced has nobody left to ask, so keep one old heart for a while.
+replaced can only ask the members that it [finds without a heart](#without-any-heart), and only for the aorta. So keep one old heart for a while.
 
 ## 4. Networks
 
@@ -457,6 +584,13 @@ last byte). Two clients at one place have the same numbers, and they mean nothin
 A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE, from an older heart, all
 that come through that heart are one origin, which gets half of the places. Those who come another way are not touched by that.
 
+**Turned away.** Whoever finds the share of its place full is not on the list, so the controller counts it: how many there were since it
+started, and when the last one asked. A machine asks again every few seconds and counts once for each network, for as long as the controller
+knows it as a peer. It remembers at most 8 networks for each peer, and does not count it in others. One that comes through a heart counts
+when that heart has said where it is, so in a crowd that is faster than a heart answers, some are not counted yet. `Hosted.full_shares`
+works out from the list how many places have their share full: a /56 that is full counts once, whatever its /64s hold. None of this is
+saved, and none of it is a change of the network.
+
 **Leaving.** `stranger_hours` belongs to the controller and is not in the config. A stranger that has not been heard of for longer goes
 in the next revision, and gets a new place when it asks again. The time is a count of seconds in which the controller could hear
 of anybody: a heart answers, if it has hearts, and some peer was heard in the last three minutes. So time that the
@@ -547,15 +681,89 @@ A refused route is left out and the others stay. What is left, and what the user
 - The daemon turns `accept_ra` off on its interface. Otherwise one router advertisement from any member would take
   over the IPv6 traffic of all the others.
 - Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
-- Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
+- Unknown unicast goes to bridges only, broadcast to every member, and multicast to those who listen. See [Multicast](#multicast).
+- Out of the TAP go at most 1000 broadcast and multicast frames a second, in bursts of up to 2000, and 10,000 copies, in bursts of up to
+  20,000. Each packet of a frame that goes to several members is a copy, also of unknown unicast. In a network with more than ten others
+  the second limit comes first: with 1000 it leaves 10 broadcasts a second. A frame goes to all it is for or to nobody. Of what one
+  member sends, a receiver takes 1000 broadcast and multicast frames a second.
 - A network can turn broadcast off. Then frames to ff:ff:ff:ff:ff:ff are dropped by the sender and by every receiver,
   except ARP. Multicast still passes, because IPv6 needs it.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
 - Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
 
-The node sets the interface up: the derived MAC, the MTU, the two addresses, and `accept_ra` off. With `accept_ra`
+### Multicast
+
+A frame for a multicast group goes to the members that listen to it, to every bridge, and to members that never said (`core/groups.blood`).
+
+**What a machine listens to** is not guessed from IGMP and MLD. Each system keeps the list for its interface, also of groups that are not
+IP, and the daemon reads it once a second (`node/listening.blood`):
+
+| system | from | wants everything when |
+|---|---|---|
+| Linux | `/proc/net/dev_mcast` | the interface has PROMISC or ALLMULTI, as with tcpdump or in a bridge |
+| macOS | the sysctl NET_RT_IFLIST2, which is what `getifmaddrs` reads | the same |
+| Windows | the adapter's OID_802_3_MULTICAST_LIST, through IOCTL_NDIS_QUERY_GLOBAL_STATS | its packet filter has ALL_MULTICAST, PROMISCUOUS or ALL_LOCAL |
+
+If the system does not say, the machine wants everything as well.
+
+It also reads the list as soon as an IGMP or MLD report of its own system passes, which is the moment a program joins a group. What the
+report says is not used. That word still takes a moment, and an answer can be faster. So a member that sends to a group gets what others send
+there for 5 seconds, whatever it has said, for the last four groups that it has sent to: whoever asks in a group is answered.
+
+A group that is not IP has no such report, and whoever joins one hears it up to a second late, unless it sends there itself.
+
+**GROUPS** tells it to the other members, and never to a heart, which cannot read it when it passes it on:
+
+- It names at most 64 groups by MAC address. A machine with more says that it wants everything. A group stays on the list for a minute after
+  the system left it, so a program that joins and leaves all the time causes no messages.
+- It goes to each member with GROUPS in its HELLO, over a session that is there: at the start of each session, and at once when something
+  changes. The other side answers with kind 2 and the same `boot` and `number`. Until then it is told again after 1, 2, 4 and then 8
+  seconds, six times in all, and after that in the next session.
+- `boot` is the number of this start of the node, as in HELLO, and `number` rises with each change. Of one start, an older number changes
+  nothing.
+- What a member said counts while there is a session with it, since it could not tell of a change without one. After that the next frame
+  goes to it, which opens a session, and it says it anew. So with a stream that never ends, a member that does not listen gets one frame
+  every three minutes.
+- A member that has no GROUPS in its HELLO gets everything.
+
+A switch has to send 224.0.0.0/24 to everybody (RFC 4541), because not every machine reports those groups. Here the list comes from the system
+and has them, so mDNS goes to listeners only as well. Behind a bridge nobody has a list, so a bridge gets everything.
+
+A stream of one frame a second for five minutes to five listeners, in the simulator (`core/groups_tests.blood`):
+
+| members | | copies of frames | all packets of the sender | frames for who does not listen |
+|---|---|---|---|---|
+| 100 | to everybody | 29,700 | 42,741 | 28,200 |
+| | to those who listen | 1,688 | 8,555 | 188 |
+| 1000 | to everybody | 299,700 | 427,919 | 298,200 |
+| | to those who listen | 3,488 | 64,519 | 1,988 |
+
+### The interface
+
+The node sets the interface up: the derived MAC, the MTU (at least 1500 on a member that bridges), the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
+
+A program that sends to 255.255.255.255 or to a multicast group and names no interface reaches one network only. The system picks it: on
+Windows the one with the lowest metric, on Linux the one that a route leads to. That is the LAN, on purpose. With `preferForGames`, which
+the user of the machine sets for one network, it is ours: on Windows the metric is 1 and not 100, and on Linux there are routes for
+255.255.255.255/32 and 224.0.0.0/4. The switch copies nothing, so nothing can loop or come twice. A program that is bound to an address
+of a card goes on using that card, as the node itself does when it looks for the router by SSDP.
+
+### Waking a machine that sleeps
+
+A network card wakes its machine when it sees a magic packet: six bytes of 0xff and then its MAC sixteen times, in any frame. Only
+somebody who is awake on that LAN can put it there (`core/wake.blood`). There are two ways:
+
+- **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most, and
+  only to a peer whose HELLO has the field WAKE. The one that is asked does it if its owner has allowed it for that network
+  (`allowWake`, off by default), if the sender is a member of it by the signed list, and within the limits of section 3. A member hears
+  why not. Anybody else hears nothing. It sends the packet by UDP to port 9 of the broadcast address of each LAN on which the machine
+  has an IPv4 address, without those of Vein and those on interfaces to leave alone. If both are on several networks, each is tried until
+  one allows it.
+- **Through a member who bridges.** The packet goes to that member alone, as a broadcast frame of type 0x0842, and its bridge passes it
+  on. This is a frame like any other: it takes no leave, a rule can stop it, and it does not pass where the network has no broadcasts.
+  Nobody answers, so all that is known is that the member who bridges was there.
 
 ### Names without a name server
 
@@ -595,6 +803,39 @@ ranges are 0-65535.
 
 The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
 40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
+
+### Long frames
+
+A machine behind a bridge sends packets of up to 1500 bytes, as on any LAN. So every network carries those, whatever its MTU, and more if
+its MTU is higher. A packet longer than the MTU goes in two pieces (`core/parts.blood`), each in a FRAME_PART:
+
+- Piece 0 has the first half of the frame, rounded up, and piece 1 the rest. With an Ethernet header and two VLAN tags a frame has at most
+  1522 bytes, so a piece has at most 761 and is shorter than the longest frame that goes whole.
+- `number` counts the long frames to one peer. Both pieces go through the same session and the same way, over one card and through one
+  heart if there is any, one right after the other. Each is encrypted
+  and checked by itself, and nobody without the keys gets anything into the memory for pieces.
+- The receiver has 16 places for each peer. A frame uses place `number` mod 16. A piece fits the one that waits there if session, tag,
+  number and size are the same. If not, the later number stays. A piece waits for one second.
+- At most 256 peers have places at once, which take 12 KiB each and so 3 MiB in all. One more gets those of the peer that has sent no
+  piece for the longest time. After 10 seconds without a piece they are given back. Only pieces from members of the network count.
+- A frame goes through the switch when it is whole, with every check of section 5.
+- A peer without PARTS in its last HELLO gets no pieces. The frame counts as dropped for it, as before. Until its first HELLO nobody
+  knows, so pieces wait for the session as frames do, and an older node leaves out what it does not know.
+
+The interface of a member that bridges has an MTU of at least 1500, or the system would not hand over such frames. All others keep the MTU of
+the network, so frames between them stay whole. The sender counts what is longer than all of this, and `problems` names it for ten minutes.
+
+If one of two pieces is lost, so is the frame: with 1% loss almost 2% of them. The other way is to have the bridge lower the segment size
+that TCP announces, so that one packet is enough, and to answer other long packets with "too big". `lab/speed.sh` compares the two, here in
+a virtual machine with four processors, as medians of four runs of 3 seconds:
+
+| TCP between machines with an MTU of 1500 | in two pieces | shorter segments |
+|---|---|---|
+| no loss, one connection | 845 Mbit/s | 1071 Mbit/s |
+| 1% loss and 20 ms each way, ten connections | 22 Mbit/s | 28 Mbit/s |
+
+So shorter segments are a quarter faster, but help only TCP, and "too big" only IP. Pieces carry everything, so that is what Vein does. A
+LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
@@ -691,7 +932,8 @@ module, with tests beside it in `*_tests.blood`.
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
         NetReport { net: NetId, fields: [u8] },
-        Frame { tag: u32, frame: [u8] },
+        Frame { tag: u32, frame: [u8] }, FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] },
+        Groups { tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8] },
     }
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
     pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
@@ -707,6 +949,8 @@ module, with tests beside it in `*_tests.blood`.
     put_net_chunk(mut out, net, revision, chunk, bytes); put_frame(mut out, tag, frame)
     put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
     pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
+    put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
+    put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -750,6 +994,18 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
     pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
 
+### core/paths.blood and core/lanes.blood, `namespace vein`
+
+    // In types.blood: Endpoint has `pub lane: u8 = 0` beside `ip` and `port`. It is never on the wire.
+    @derive(Copy, Eq) pub struct Lane { pub number: u8, pub card: u32, pub reserve: bool = false }
+    pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox)   // the caller's sockets beside the main one
+    // A datagram in the [[Outbox]] leaves from the socket that `to.lane` names, and `from.lane` says where one came in.
+
+### core/groups.blood, `namespace vein`
+
+    // In engine.blood. What the system listens to on the interface, about once a second. `.None` is everything.
+    pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now, mut out: Outbox)
+
 ### core/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
@@ -765,6 +1021,18 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>)              // in engine.blood
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
+
+### core/alone.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Remembered { pub who: Addr, pub at: Endpoint, pub reached: u64 }   // Unix seconds
+    pub fn Node.remembered(n: Node) -> Vec<Remembered>                      // to save
+    pub fn Node.remember(mut n: Node, list: [Remembered])                   // after a restart, once the networks are there
+
+### core/blocked.blood, `namespace vein`
+
+    pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox)     // takes nothing from there, and forgets the strangers that are there
+    pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
+    pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
 
 ### core/names.blood, `namespace vein`
 
@@ -800,9 +1068,10 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
     pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
     pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool
+    pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
         Broadcast }
-    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
+    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood, Group(u64) }  // u32: member index, u64: MAC address
     pub struct Switch
     pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch
     pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
@@ -810,6 +1079,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Switch.outbound(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
     // A frame from member `from`. `.None` means deliver it to the TAP.
     pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
+    pub fn Switch.may_copy(mut s: Switch, count: u64, now: u64) -> bool    // whether a frame for several members may go out in `count` packets
     pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
     // Frames dropped, by reason. The node keeps one for each network.
     pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
@@ -818,7 +1088,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
     pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds         // slow: { tap: Tap, setup: TapSetup }
     pub linear struct Tap;  Tap.read(t, mut buf: [u8]) -> Option<u64>      // .None: nothing ready. Nothing in Tap waits
-    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.close(move t)
+    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.groups(t) -> Option<Vec<vein.Mac>>; Tap.close(move t)
     pub linear struct TapSetup;  TapSetup.configure(s, c: LinkConfig); TapSetup.follow(s); TapSetup.close(move s)   // slow
     pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
     // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
@@ -835,7 +1105,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   sends the token only while a node holds the lock on `DIR/port`, so that a program which takes the port of a dead
   node learns nothing. A user who cannot see that lock has the node prove itself instead.
 - `app_users.blood` gives single users a token of their own, for joining and leaving networks, and says why it is not for everybody.
-  `invite.blood` writes and reads the line that gets a new machine to a network. `asked.blood` uses those in `VEIN_JOIN`, each once, and
+  `invite.blood` writes and reads the line that gets a new machine to a network, through an artery or the aorta. `asked.blood` uses those in `VEIN_JOIN`, each once, and
   has `vein health`. `watch.blood` says how the machine is in words
   for people, as JSON. The apps in `app/` draw that, run `vein` for everything they do, and never see a token.
 - `http.blood` reads one HTTP/1.1 request and writes one answer, on bytes. It is strict and closes after each answer.
@@ -872,9 +1142,16 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `fair_queue.blood` holds the frames that came from the Windows driver: FQ-CoDel, RFC 8290, 1024 frames, a target of
   5 ms. The driver has a line of 4 MB of its own that never drops. Left in there, an upload delays the
   acknowledgements of a download by 30 to 60 ms, which cuts the download to a tenth.
+- `cards.blood` finds the network cards that lead out, and has a bound socket for each but the one that the system uses (section 3).
+  `exits.blood` asks the system where it would send things, over netlink on Linux and with a connected UDP socket elsewhere, so that no such socket goes around
+  a VPN.
 - `udp_links.blood` gives up to 8 busy peers a socket of their own on macOS, bound to our port and connected to the peer,
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.
+- `wake.blood` sends the magic packet on the machine's LANs, remembers the names that people give to MAC addresses in `machines.json`, and
+  has `vein wake`.
+- `remembered.blood` keeps where members were last reached, in `places.json`.
+- `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.

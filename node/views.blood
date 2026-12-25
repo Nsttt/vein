@@ -19,6 +19,10 @@ pub struct StatusView {
     pub is_heart: bool
     pub hearts: u64
     pub hearts_online: u64
+    /// Only hearts of its arteries and those set by hand, and none of the aorta: `ownHeartsOnly` in vein.conf.
+    pub own_hearts_only: bool = false
+    /// The ID of the aorta that this node uses, or empty.
+    pub aorta: str = ""
     /// Peers of our networks, by how they are reached.
     pub direct: u64
     pub relayed: u64
@@ -29,6 +33,14 @@ pub struct StatusView {
     pub clients: u64 = 0
     pub relayed_bytes: u64 = 0
     pub relay_refused_bytes: u64 = 0
+    /// How many places for machines are taken, also by some that are only just coming or have gone, how many there are, and how many strangers
+    /// had to make room for others.
+    pub places: u64 = 0
+    pub max_clients: u64 = 0
+    pub pushed_out: u64 = 0
+    /// Ranges that the owner has blocked, and how many packets came from there. `GET /blocked` says which.
+    pub blocked_ranges: u64 = 0
+    pub blocked_packets: u64 = 0
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
@@ -41,6 +53,8 @@ pub struct StatusView {
     pub kept_openings: Vec<str> = []
     /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
+    /// Every network card that leads out of this machine, if there is more than one.
+    pub cards: Vec<CardView> = []
     /// Members that this machine is talking to through a heart, because no direct path was found. At most 8: `relayed` counts them all.
     pub slow: Vec<SlowView> = []
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
@@ -75,9 +89,12 @@ pub struct PathView {
     /// IP:PORT.
     pub address: str
     pub active: bool
+    /// In use. The other one takes over when this one dies.
     pub preferred: bool
     /// A TCP connection, for want of UDP.
     pub tcp: bool = false
+    /// The network card, if it is not the one that the system uses.
+    pub card: str = ""
 }
 
 /// One element of GET /peer.
@@ -205,6 +222,10 @@ pub struct NetworkView {
     /// Frames the switch refused, all of them and by reason.
     pub dropped: u64
     pub dropped_by: DropsView = DropsView {}
+    /// Broadcasts and multicasts of programs that name no interface go to this network.
+    pub prefer_for_games: bool = false
+    /// Members of this network may have this machine wake others on its LANs.
+    pub allow_wake: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
 }
@@ -285,7 +306,13 @@ pub struct HostedView {
     /// How many hours a machine that nobody let in or named keeps its place while it is not heard of and the network is open. 0 is
     /// for ever.
     pub stranger_hours: u64 = 0
-    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
+    /// How many strangers had to wait since this node started, because others from the same place hold all that one place can have, and
+    /// when that last happened, in Unix milliseconds, or 0. They are not on the list of members.
+    pub turned_away: u64 = 0
+    pub last_turned_away: u64 = 0
+    /// From how many places strangers hold all that one place can have. 0 while the network is private.
+    pub full_shares: u64 = 0
+    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
 }
 
@@ -338,6 +365,45 @@ pub struct JoinBody {
     pub allow_default: Option<bool>
     @std.Json(rename: "allowDNS")
     pub allow_dns: Option<bool>
+    /// Turning it on turns it off for every other network.
+    pub prefer_for_games: Option<bool>
+    pub allow_wake: Option<bool>
+}
+
+/// The body of POST /machine/NAME.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct MachineBody { pub mac: str }
+
+/// The body of POST /wake. Without `via` the packet goes behind every bridge.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct WakeBody {
+    pub mac: str
+    /// The address of a member.
+    pub via: Option<str>
+}
+
+/// How far a request to wake a machine is.
+@derive(std.Json)
+pub struct WakeView {
+    pub id: str
+    pub ways: Vec<WayView>
+}
+
+/// One member who was asked, or whose bridge the packet goes through.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WayView {
+    pub address: str
+    pub name: str = ""
+    pub network: str
+    pub network_name: str = ""
+    pub bridge: bool
+    /// ASKING until it is one of SENT, BRIDGED, NOT_ALLOWED, TOO_OFTEN, NO_LAN, TOO_OLD, AWAY, NO_BROADCAST, RULE and UNKNOWN.
+    pub state: str
+    /// With SENT, on how many LANs.
+    pub lans: u64
 }
 
 /// The body of POST /artery/ID.

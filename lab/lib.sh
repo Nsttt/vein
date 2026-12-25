@@ -87,6 +87,17 @@ move() { # NAME GW H
   in_ns "$1" ip route add default via "192.168.$n.1" dev eth0
 }
 
+# Another network card for NAME, behind GW. The system prefers the first, since this one has a higher metric.
+second_card() { # NAME CARD GW H
+  local n=${LAN_OF[$3]}
+  wire "$1" "$2" "$3" "h$4"
+  in_ns "$3" ip link set "h$4" master lan
+  in_ns "$1" ip addr add "192.168.$n.$4/24" dev "$2"
+  in_ns "$1" ip route add default via "192.168.$n.1" dev "$2" metric 600
+  # With 1 the system drops answers that come in on a card it would not use itself.
+  for i in all eth0 "$2"; do in_ns "$1" sysctl -qw "net.ipv4.conf.$i.rp_filter=2"; done
+}
+
 # Cuts everyone behind GW off from the heart and the controller, and leaves direct paths alone.
 strand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -I FORWARD -s $h -j DROP; in_ns "$1" iptables -I FORWARD -d $h -j DROP; done; }
 unstrand() { for h in 198.51.100.1 198.51.100.2; do in_ns "$1" iptables -D FORWARD -s $h -j DROP; in_ns "$1" iptables -D FORWARD -d $h -j DROP; done; }

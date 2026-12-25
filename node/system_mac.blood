@@ -72,6 +72,8 @@ priv struct MacRoute {
     link: u16
     /// Unreachable on purpose.
     reject: bool
+    /// Only for sockets that are bound to its interface.
+    scoped: bool = false
 }
 
 priv struct MacLink {
@@ -202,7 +204,10 @@ priv fn prefix_at(b: [u8], at: u64, v4: bool) -> u8 {
 }
 
 /// The routes that decide where packets go: not the scoped ones, nor the entries the kernel makes per neighbour.
-priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
+priv fn read_routes(table: [u8]) -> Vec<MacRoute> { read_all_routes(table, false) }
+
+/// The same with the scoped ones, if they are asked for.
+priv fn read_all_routes(table: [u8], scoped: bool) -> Vec<MacRoute> {
     let found: Vec<MacRoute> = []
     let at: u64 = 0
     while at + ROUTE_HEADER <= table.len {
@@ -210,7 +215,7 @@ priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
         if len < ROUTE_HEADER || at + len > table.len { break }
         let flags = u32_at(table, at + 8)
         let addrs = u32_at(table, at + 12)
-        if flags & RTF_UP != 0 && flags & (RTF_IFSCOPE | RTF_WASCLONED | RTF_LLINFO) == 0 && addrs & 1 != 0 {
+        if flags & RTF_UP != 0 && flags & (RTF_WASCLONED | RTF_LLINFO) == 0 && (scoped || flags & RTF_IFSCOPE == 0) && addrs & 1 != 0 {
             let m = table[at..at + len]
             let dst = ROUTE_HEADER
             if ip_at(m, dst) is .Some(ip) {
@@ -222,7 +227,7 @@ priv fn read_routes(table: [u8]) -> Vec<MacRoute> {
                 }
                 let host = flags & RTF_HOST != 0 || addrs & 4 == 0
                 let prefix: u8 = if host { 128 } else { prefix_at(m, next, is_mapped(ip)) }
-                found.push(MacRoute { ip, prefix, via, link: mac_u16_at(m, 4), reject: flags & RTF_REJECT != 0 })
+                found.push(MacRoute { ip, prefix, via, link: mac_u16_at(m, 4), reject: flags & RTF_REJECT != 0, scoped: flags & RTF_IFSCOPE != 0 })
             }
         }
         at += len

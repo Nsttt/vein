@@ -2,23 +2,37 @@
 /// `vein join` and the tray app take it.
 ///
 ///     vein1/NETWORK/ARTERY/KEY@HOST:PORT/
+///     vein1/NETWORK/aorta/ID/
 ///
-/// It says which artery to graft to, where to get that, and which network to join. It is no secret and no permission: a
-/// private network still has to let the machine in. The slash at the end shows that nothing was cut off when it was copied.
+/// The first says which artery to graft to, where to get that, and which network to join. The second is from a controller that has only the
+/// aorta: it names that by its ID, so a machine that uses another one, or none, can say so and does not look for the network in vain.
+/// An invite is no secret and no permission: a private network still has to let the machine in. The slash at the end shows that nothing was cut off when
+/// it was copied.
 namespace veind
 
 priv const INVITE_MARK: str = "vein1"
+/// In the place of the artery. No address has five characters.
+priv const COMMON_MARK: str = "aorta"
 /// Longer than any invite can be, with room for the line breaks of a mail program.
 priv const INVITE_MOST: u64 = 1024
 
-pub struct Invite {
-    pub net: vein.NetId
-    pub artery: vein.Addr
-    /// KEY@HOST:PORT of a heart that has the artery.
-    pub seed: str
+/// How a new machine and the controller find each other.
+pub enum InviteWay {
+    /// Through the hearts of artery `id`. `seed` is the KEY@HOST:PORT of one that has it.
+    Artery { id: vein.Addr, seed: str }
+    /// Through those of the aorta with this ID, which both have already.
+    Aorta(vein.Addr)
 }
 
-pub fn Invite.text(i: Invite) -> str { "$INVITE_MARK/${i.net}/${i.artery}/${i.seed}/" }
+pub struct Invite {
+    pub net: vein.NetId
+    pub way: InviteWay
+}
+
+pub fn Invite.text(i: Invite) -> str {
+    let way = match i.way { .Artery { id, seed } => "$id/$seed", .Aorta(id) => "$COMMON_MARK/$id" }
+    "$INVITE_MARK/${i.net}/$way/"
+}
 
 /// Whether somebody meant `text` as an invite, though it may be a broken one. The ID of a network has no slash.
 pub fn is_invite(text: str) -> bool { text.contains("/") || text.trim().starts_with("vein") }
@@ -40,32 +54,45 @@ pub fn read_invite(text: str) -> Invite fails { BadText } {
     // The last slash leaves an empty part behind it.
     if parts.len() != 5 || !parts[4].is_empty() { fail BadText { message: "a part of this invite is missing: copy all of it, up to the / at the end" } }
     let net = parse_network(parts[1])?
-    let artery = parse_address(parts[2])?
+    if parts[2] == COMMON_MARK { return Invite { net, way: .Aorta(parse_address(parts[3])?) } }
+    let id = parse_address(parts[2])?
     let seed = parse_seed(parts[3])?
     if !(seed is .At) { fail BadText { message: "this invite does not say where to find a heart" } }
-    Invite { net, artery, seed: parts[3].clone() }
+    Invite { net, way: .Artery { id, seed: parts[3].clone() } }
 }
 
-/// The artery and the heart that invites of this node name, if it is on an artery. The best heart is this node itself, since who
-/// gets an invite wants to reach it anyway. After that comes one that answers now.
-pub fn invite_way(n: vein.Node, now: vein.Now) -> Option<(vein.Addr, str)> {
+/// What invites of this node name: an artery and one of its hearts if it is on one, and otherwise its aorta. The best heart is this node itself, since
+/// who gets an invite wants to reach it anyway. After that comes one that answers now.
+pub fn invite_way(n: vein.Node, now: vein.Now) -> Option<InviteWay> {
     let peers = n.peer_infos(now)
-    let best: Option<(vein.Addr, str)> = .None
+    let best: Option<InviteWay> = .None
     let rank: u64 = 0
     for w in n.vessel_infos() {
-        if !(w.kind is .Artery) || w.waiting { continue }
+        if w.kind is .Aorta { if rank == 0 { best = .Some(.Aorta(w.id)) }; continue }
+        if w.waiting { continue }
         for r in w.hearts {
             if r.endpoints.is_empty() { continue }
             let who = r.key.addr()
             let good: u64 = if r.key == n.identity.public { 3 } else if peers.any({ p => p.up && p.addr == .Some(who) }) { 2 } else { 1 }
-            if good > rank { rank = good; best = .Some((w.id, "${r.key.text()}@${endpoint_text(r.endpoints[0])}")) }
+            if good > rank { rank = good; best = .Some(.Artery { id: w.id, seed: "${r.key.text()}@${endpoint_text(r.endpoints[0])}" }) }
         }
     }
     best
 }
 
 /// The invite to network `id`, or nothing if a new machine could not find this node.
-pub fn invite_text(id: vein.NetId, way: Option<(vein.Addr, str)>) -> str {
-    let .Some((artery, seed)) = way else { return "" }
-    (Invite { net: id, artery, seed: seed.clone() }).text()
+pub fn invite_text(id: vein.NetId, way: Option<InviteWay>) -> str {
+    let .Some(w) = way else { return "" }
+    (Invite { net: id, way: w.clone() }).text()
+}
+
+/// Why an invite that names aorta `wanted` is of no use on this machine, or nothing. `aorta` is the ID of the one that it has, or empty.
+pub fn aorta_problem(net: vein.NetId, wanted: vein.Addr, aorta: str, own_only: bool) -> str {
+    let id = wanted.text()
+    if own_only {
+        return "this invite counts on the hearts that everybody uses, and this machine has ownHeartsOnly in its vein.conf, so it uses only its own. Ask for an invite with an artery. Or, if the controller knows a heart of yours, join by the ID of the network: vein join $net"
+    }
+    if aorta.is_empty() { return "this invite counts on a common list of hearts, the aorta $id, and this machine has none. Copy the file aorta from the state directory of whoever runs the network to that of this machine, and restart Vein here. Or ask for an invite with an artery" }
+    if aorta != id { return "this invite counts on the common list of hearts $id, and this machine uses another one, ${shown(aorta)}, so the two would not find each other. Both need the same file aorta in their state directory. Or ask for an invite with an artery" }
+    ""
 }

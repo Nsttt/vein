@@ -1,0 +1,274 @@
+/// Members that wake machines through each other.
+namespace vein
+
+const CARD_OF_PC: Mac = Mac { b: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55] }
+
+/// Has node `i` ask node `j`.
+priv fn ask_wake(mut r: Rig, i: u64, j: u64) -> u64 fails { WakeError } {
+    let out = Outbox.new()
+    let who = r.nodes[j].address()
+    let group = r.nodes[i].wake_through(who, CARD_OF_PC, r.now, mut out)?
+    carry(mut r, i, move out)
+    group
+}
+
+/// What the daemon of the node does that was asked last: it sends the packet on `lans` LANs.
+priv fn send_it(mut r: Rig, lans: u64) {
+    let (i, who, txid, _) = r.wakes[r.wakes.len() - 1]
+    let out = Outbox.new()
+    r.nodes[i].wake_done(who, txid, lans, r.now, mut out)
+    carry(mut r, i, move out)
+}
+
+priv fn states(r: Rig, i: u64, group: u64) -> Vec<Woken> { [w.state for w in r.nodes[i].wake_infos(group)] }
+
+/// Has each of `who` send a frame to every other, so that they have sessions.
+priv fn greet(mut r: Rig, who: Vec<u64>) {
+    for i in who { for j in who { if i != j { say(mut r, i, j, 200) } } }
+    pass(mut r, SECOND, [i for i in 0..r.nodes.len()])
+    r.taps.clear()
+}
+
+/// Heart 0 and members 1 to 3, where member 2 lets the others wake what is on its LANs. They know each other already.
+priv fn wakers() -> Rig {
+    let r = rig(3)
+    let net = r.net
+    r.nodes[2].let_wake(net, true)
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    greet(mut r, [1, 2, 3])
+    r
+}
+
+test "a magic packet is six times 0xff and sixteen times the MAC" {
+    let p = magic_packet(CARD_OF_PC)
+    assert std.enc.hex_str(p[0..18]) == "ffffffffffff021122334455021122334455"
+    for i in 0..16u64 { assert p[6 + 6 * i..12 + 6 * i] == CARD_OF_PC.b[0..6] }
+}
+
+test "a member that may wakes a machine, and says on how many LANs" {
+    let r = wakers()
+    let g = ask_wake(mut r, 1, 2)?
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert r.wakes.len() == 1 && r.wakes[0].0 == 2 && r.wakes[0].1 == r.nodes[1].address() && r.wakes[0].3 == CARD_OF_PC
+    assert states(r, 1, g) == [.Asking]
+    send_it(mut r, 2)
+    assert states(r, 1, g) == [.Sent(2)]
+    let g = ask_wake(mut r, 1, 2)?
+    send_it(mut r, 0)
+    assert states(r, 1, g) == [.NoLan]
+    // The outcome stays for a minute.
+    pass(mut r, 59 * SECOND, [0, 1, 2, 3])
+    assert states(r, 1, g) == [.NoLan]
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    assert states(r, 1, g).is_empty()
+}
+
+test "a member that nobody has talked to yet is reached first, and then asked" {
+    let r = rig(2)
+    let net = r.net
+    r.nodes[2].let_wake(net, true)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let g = ask_wake(mut r, 1, 2)?
+    assert r.wakes.is_empty() && states(r, 1, g) == [.Asking]
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    assert r.wakes.len() == 1
+}
+
+test "without leave of its owner a member wakes nothing, and says so" {
+    let r = wakers()
+    let g = ask_wake(mut r, 1, 3)?
+    assert states(r, 1, g) == [.NotAllowed] && r.wakes.is_empty()
+    // Taken back, it counts at once.
+    let net = r.net
+    r.nodes[2].let_wake(net, false)
+    let g = ask_wake(mut r, 1, 2)?
+    assert states(r, 1, g) == [.NotAllowed] && r.wakes.is_empty()
+}
+
+test "leave given for one network is not leave for another, and the one that has it is found" {
+    let r = wakers()
+    // Both are on a second network, which node 1 joined after the first.
+    let other = NetId { controller: r.controller.public.addr(), number: 2 }
+    let list = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in [1u64, 3]]
+    let signed = config_of(other, 1, move list).sign(r.controller)
+    for i in [1u64, 3] {
+        let out = Outbox.new()
+        let _ = r.nodes[i].join(other)
+        assert r.nodes[i].restore(signed, r.controller.public, r.now, mut out)
+        carry(mut r, i, move out)
+    }
+    r.nodes[3].let_wake(other, true)
+    let g = ask_wake(mut r, 1, 3)?
+    assert r.wakes.len() == 1
+    send_it(mut r, 1)
+    assert states(r, 1, g) == [.Sent(1)] && r.nodes[1].wake_infos(g)[0].net == other
+    // Node 2 is not on it, and gets no answer when it names it all the same.
+    r.log = true
+    let m = std.bytes.Bytes.new()
+    put_wake(mut m, other, 77, CARD_OF_PC)
+    let before = r.nodes[3].peers[peer_no(r, 3, 2).to_u64()].tx_bytes
+    tell(mut r, 2, 3, m)
+    assert r.wakes.len() == 1 && r.nodes[3].peers[peer_no(r, 3, 2).to_u64()].tx_bytes == before
+}
+
+test "a stranger, and a member that was put out, get neither the packet nor an answer" {
+    let r = wakers()
+    let m = std.bytes.Bytes.new()
+    put_wake(mut m, r.net, 5, CARD_OF_PC)
+    // The heart has a session with everybody, and is on no network.
+    let seen = r.nodes[2].peers[peer_no(r, 2, 0).to_u64()].tx_bytes
+    tell(mut r, 0, 2, m)
+    assert r.wakes.is_empty() && r.nodes[2].peers[peer_no(r, 2, 0).to_u64()].tx_bytes == seen
+    tell(mut r, 1, 2, m)
+    assert r.wakes.len() == 1
+    let net = r.net
+    let signed = config_of(net, 2, [member_of(r.nodes[i].identity.public, i.to_u32()) for i in [2u64, 3]]).sign(r.controller)
+    put_config(mut r, 2, signed)
+    let m = std.bytes.Bytes.new()
+    put_wake(mut m, r.net, 6, CARD_OF_PC)
+    tell(mut r, 1, 2, m)
+    assert r.wakes.len() == 1
+}
+
+test "a question that comes twice wakes once, and is answered twice" {
+    let r = wakers()
+    let m = std.bytes.Bytes.new()
+    put_wake(mut m, r.net, 9, CARD_OF_PC)
+    tell(mut r, 1, 2, m)
+    // The packet is not out yet: nothing to say.
+    tell(mut r, 1, 2, m)
+    assert r.wakes.len() == 1
+    send_it(mut r, 1)
+    let at = peer_no(r, 2, 1).to_u64()
+    let (before, whole) = (r.nodes[2].peers[at].tx_bytes, r.nodes[2].peers[at].waked.whole)
+    tell(mut r, 1, 2, m)
+    assert r.wakes.len() == 1 && r.nodes[2].peers[at].tx_bytes > before && r.nodes[2].peers[at].waked.whole == whole
+}
+
+test "one member has five machines woken at once, then one in ten seconds, and does not use up what others have" {
+    let r = wakers()
+    let m = std.bytes.Bytes.new()
+    for k in 1..=30u64 { m.clear(); put_wake(mut m, r.net, k, CARD_OF_PC); tell(mut r, 1, 2, m) }
+    assert r.wakes.len() == 5
+    let g = ask_wake(mut r, 1, 2)?
+    assert states(r, 1, g) == [.TooOften]
+    let g = ask_wake(mut r, 3, 2)?
+    assert r.wakes.len() == 6 && states(r, 3, g) == [.Asking]
+    pass(mut r, 11 * SECOND, [0, 1, 2, 3])
+    for k in 101..=110u64 { m.clear(); put_wake(mut m, r.net, k, CARD_OF_PC); tell(mut r, 1, 2, m) }
+    assert r.wakes.len() == 7
+}
+
+test "all members together have twenty woken at once, and then one a second" {
+    let r = rig(8)
+    let all: Vec<u64> = [i for i in 0..=8u64]
+    let net = r.net
+    r.nodes[2].let_wake(net, true)
+    pass(mut r, 2 * SECOND, all)
+    greet(mut r, [i for i in 1..=8u64])
+    let m = std.bytes.Bytes.new()
+    for i in [1u64, 3, 4, 5, 6, 7, 8] { for k in 0..5u64 { m.clear(); put_wake(mut m, r.net, 10 * i + k, CARD_OF_PC); tell(mut r, i, 2, m) } }
+    assert r.wakes.len() == 20
+}
+
+test "a member whose Vein is older is not asked, and one that is away is given up" {
+    let r = wakers()
+    let card = r.nodes[2].identity.card()
+    tell(mut r, 2, 1, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, []))
+    let g = ask_wake(mut r, 1, 2)?
+    assert states(r, 1, g) == [.TooOld] && r.wakes.is_empty()
+    // Updated again, it is.
+    tell(mut r, 2, 1, hello_of(r, 2))
+    let _ = ask_wake(mut r, 1, 2)?
+    assert r.wakes.len() == 1
+    // Node 3 says nothing any more. The question goes out once a second.
+    r.hold = .Some(3)
+    let g = ask_wake(mut r, 1, 3)?
+    pass(mut r, 11 * SECOND, [0, 1, 2])
+    assert states(r, 1, g) == [.Asking]
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    assert states(r, 1, g) == [.Away]
+}
+
+test "only the one that was asked can answer, and only once" {
+    let r = wakers()
+    let g = ask_wake(mut r, 1, 2)?
+    let txid = r.wakes[0].2
+    let m = std.bytes.Bytes.new()
+    put_wake_ok(mut m, txid, 0, 9)
+    tell(mut r, 3, 1, m)
+    assert states(r, 1, g) == [.Asking]
+    send_it(mut r, 1)
+    m.clear()
+    put_wake_ok(mut m, txid, 1, 0)
+    tell(mut r, 2, 1, m)
+    assert states(r, 1, g) == [.Sent(1)]
+    // An answer from the future is no success.
+    let g = ask_wake(mut r, 1, 2)?
+    m.clear()
+    put_wake_ok(mut m, r.wakes[1].2, 77, 1)
+    tell(mut r, 2, 1, m)
+    assert states(r, 1, g) == [.Unknown]
+}
+
+test "nobody is asked for what cannot be, and a node has at most sixteen on the way" {
+    let r = wakers()
+    let out = Outbox.new()
+    let (own, heart, two) = (r.nodes[1].address(), r.nodes[0].address(), r.nodes[2].address())
+    for m in [Mac.BROADCAST, Mac { b: [0; 6] }, Mac { b: [1, 0, 0, 0, 0, 1] }] { assert (try r.nodes[1].wake_through(two, m, r.now, mut out)) is .Err(e) && e == .BadMac }
+    for who in [own, heart, Addr { b: [7; 10] }] { assert (try r.nodes[1].wake_through(who, CARD_OF_PC, r.now, mut out)) is .Err(e) && e == .NotMember }
+    assert (try r.nodes[1].wake_behind_bridges(CARD_OF_PC, r.now, mut out)) is .Err(e) && e == .NoBridge
+    r.hold = .Some(1)
+    for _k in 0..MAX_WAKES { let _ = ask_wake(mut r, 1, 3)? }
+    assert (try ask_wake(mut r, 1, 3)) is .Err(e) && e == .Busy
+    assert r.nodes[1].asks.len() == MAX_WAKES
+}
+
+/// Members 1 to 3, where 3 bridges, with `rules` and with broadcasts or without.
+priv fn bridged(rules: str, broadcast: bool) -> Rig {
+    let r = rig(3)
+    let list = [Member { bridge: i == 3, ..member_of(r.nodes[i].identity.public, i.to_u32()) } for i in 1..=3u64]
+    let c = NetConfig { rules: vein.l2.parse_rules(rules) ?? [], broadcast, ..config_of(r.net, 2, move list) }
+    let signed = c.sign(r.controller)
+    for i in 1..=3u64 { put_config(mut r, i, signed) }
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    r
+}
+
+test "through a bridge the packet goes as a broadcast to the member who bridges, and to nobody else" {
+    let r = bridged("", true)
+    let out = Outbox.new()
+    let g = r.nodes[1].wake_behind_bridges(CARD_OF_PC, r.now, mut out)?
+    carry(mut r, 1, move out)
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert states(r, 1, g) == [.Bridged] && r.taps.len() == 1 && r.taps[0].0 == 3 && r.wakes.is_empty()
+    let f = r.taps[0].1.clone()
+    assert f.len() == 116 && f[0..6] == Mac.BROADCAST.b[0..6] && f[6..12] == r.net.mac(r.nodes[1].address()).b[0..6] && f[12] == 0x08 && f[13] == 0x42
+    assert std.bytes.eq(f[14..], magic_packet(CARD_OF_PC))
+    // The bridge itself has no other bridge to go through.
+    let out = Outbox.new()
+    assert (try r.nodes[3].wake_behind_bridges(CARD_OF_PC, r.now, mut out)) is .Err(e) && e == .NoBridge
+}
+
+test "a network without broadcasts, or with a rule against it, says why nothing passes" {
+    for (rules, broadcast, why) in [("", false, Woken.NoBroadcast), ("accept arp\naccept ipv4\naccept ipv6\ndrop", true, .Rule)] {
+        let r = bridged(rules, broadcast)
+        let out = Outbox.new()
+        let g = r.nodes[1].wake_behind_bridges(CARD_OF_PC, r.now, mut out)?
+        carry(mut r, 1, move out)
+        pass(mut r, SECOND, [0, 1, 2, 3])
+        assert states(r, 1, g) == [why] && r.taps.is_empty()
+    }
+}
+
+test "a bridge that is off is said to be away" {
+    let r = bridged("", true)
+    // Its sessions have ended by now, and it does not come back.
+    pass(mut r, 200 * SECOND, [0, 1, 2])
+    let out = Outbox.new()
+    let g = r.nodes[1].wake_behind_bridges(CARD_OF_PC, r.now, mut out)?
+    r.hold = .Some(3)
+    carry(mut r, 1, move out)
+    pass(mut r, 13 * SECOND, [0, 1, 2])
+    assert states(r, 1, g) == [.Away] && r.taps.is_empty()
+}

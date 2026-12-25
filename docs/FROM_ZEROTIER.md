@@ -34,7 +34,7 @@ Node, network, member, peer and controller mean the same in both.
 | `zerotier-cli listnetworks` | `vein networks`, or `vein listnetworks` |
 | `zerotier-cli join ID` | `vein join INVITE`, or `vein join ID` once a heart is known |
 | `zerotier-cli leave ID` | `vein leave ID` |
-| `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. |
+| `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. `preferForGames` and `allowWake` are Vein's own. |
 | `zerotier-cli get ID allowDNS` | `vein get ID allowDNS` |
 | `zerotier-cli listmoons` | `vein arteries`, or `vein listmoons` |
 | `zerotier-cli orbit MOON SEED` | `vein graft ID KEY@HOST:PORT`, or `vein graft ID SEED` once a heart is known. `vein orbit` works too. |

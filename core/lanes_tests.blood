@@ -1,0 +1,345 @@
+/// Machines with two ways to the internet.
+namespace vein.sim
+
+/// Member 0 has two uplinks, behind gateways of their own, and member 1 has one. They talk.
+fn two_uplinks(seed: u64, reserve: bool) -> Lab {
+    let l = lab(seed, [.PortRestricted, .PortRestricted])
+    let g = l.w.add_gateway(.PortRestricted)
+    let _ = l.w.add_uplink(l.members[0], g, reserve)
+    l.w.run(5 * vein.SECOND)
+    let _ = talk_for(mut l, 0, 1, 12 + seed % 5)
+    l
+}
+
+fn lane_used(l: Lab, m: u64, other: u64) -> Option<u8> { if direct_between(l, m, other) is .Some(e) { .Some(e.lane) } else { .None } }
+fn home_lane(l: Lab, m: u64) -> u8 { if home_of(l, m) is .Some(e) { e.lane } else { 99 } }
+fn over_uplink(l: Lab, m: u64) -> u64 { l.w.hosts[l.members[m].to_u64()].uplinks[0].sent }
+
+/// The main uplink of member 0 dies in these directions, or lives again.
+fn main_uplink(mut l: Lab, sends: bool, hears: bool) {
+    l.w.hosts[l.members[0].to_u64()].v4_out = sends
+    l.w.hosts[l.members[0].to_u64()].v4_in = hears
+}
+
+test "one of two uplinks dies without a word, and pings go on over the other within a second" {
+    for seed in 0..30u64 {
+        let l = two_uplinks(seed, false)
+        assert lane_used(l, 0, 1) == .Some(0) && spare_of(l, 0, 1).at is .Some(e) && e.lane == 1
+        l.w.run(seed * 37 * vein.MILLI)
+        // Both directions, only out, or only in.
+        main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
+        let gap = ping_for(mut l, 0, 1, 100)
+        if gap >= 1000 { std.test.fail_msg("seed $seed: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(1) && path_is_direct(l, 1, 0) && home_lane(l, 0) == 1
+        // It lives again. Traffic goes back there, but not at once, and loses nothing.
+        main_uplink(mut l, true, true)
+        l.w.events.clear()
+        assert ping_for(mut l, 0, 1, 250) <= 300 && lane_used(l, 0, 1) == .Some(1)
+        assert ping_for(mut l, 0, 1, 600) <= 300 && lane_used(l, 0, 1) == .Some(0) && home_lane(l, 0) == 0
+        assert moves(l) <= 4
+        l.w.events.clear()
+        assert ping_for(mut l, 0, 1, 600) <= 300 && moves(l) == 0
+    }
+}
+
+test "a relayed pair survives the same" {
+    for seed in 0..12u64 {
+        let l = lab(seed, [.Symmetric, .Symmetric])
+        let g = l.w.add_gateway(.Symmetric)
+        let _ = l.w.add_uplink(l.members[0], g, false)
+        l.w.run(5 * vein.SECOND)
+        let _ = talk_for(mut l, 0, 1, 20)
+        assert !path_is_direct(l, 0, 1) && home_lane(l, 0) == 0
+        l.w.run(seed * 41 * vein.MILLI)
+        main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
+        let gap = ping_for(mut l, 0, 1, 100)
+        if gap >= 1500 { std.test.fail_msg("seed $seed: $gap ms") }
+        assert home_lane(l, 0) == 1
+        main_uplink(mut l, true, true)
+        assert ping_for(mut l, 0, 1, 800) <= 400 && home_lane(l, 0) == 0
+    }
+}
+
+test "an uplink that comes and goes is left alone" {
+    let l = two_uplinks(3, false)
+    l.w.events.clear()
+    for k in 0..16u64 {
+        main_uplink(mut l, k % 2 == 1, k % 2 == 1)
+        let _ = ping_for(mut l, 0, 1, 200)
+    }
+    assert lane_used(l, 0, 1) == .Some(1) && moves(l) <= 3
+}
+
+test "a faster uplink is no reason to leave the card that the system chose" {
+    let l = two_uplinks(4, false)
+    l.w.hosts[l.members[0].to_u64()].uplinks[0].delay = vein.MILLI
+    let _ = ping_for(mut l, 0, 1, 1500)
+    assert lane_used(l, 0, 1) == .Some(0) && home_lane(l, 0) == 0
+}
+
+test "a card for emergencies carries nothing until everything else is dead, and rests again after" {
+    for seed in 0..9u64 {
+        let l = two_uplinks(seed, true)
+        let _ = ping_for(mut l, 0, 1, 1200)
+        // The direct path alone dies, and the heart helps out.
+        l.w.cut(l.members[1], l.members[0], 1000)
+        l.w.cut(l.members[0], l.members[1], 1000)
+        let _ = ping_for(mut l, 0, 1, 200)
+        l.w.heal()
+        let _ = ping_for(mut l, 0, 1, 200)
+        assert over_uplink(l, 0) == 0
+        main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
+        let gap = ping_for(mut l, 0, 1, 200)
+        if gap >= 4500 { std.test.fail_msg("seed $seed: $gap ms") }
+        assert over_uplink(l, 0) > 0 && home_lane(l, 0) == 1
+        main_uplink(mut l, true, true)
+        assert ping_for(mut l, 0, 1, 1000) <= 500 && home_lane(l, 0) == 0 && lane_used(l, 0, 1) == .Some(0)
+        let used = over_uplink(l, 0)
+        let _ = ping_for(mut l, 0, 1, 600)
+        assert over_uplink(l, 0) == used
+    }
+}
+
+test "a pair is direct over a card for emergencies soon, since the peer hears where it is as soon as a heart can tell it" {
+    for seed in 0..8u64 {
+        let l = two_uplinks(seed, true)
+        main_uplink(mut l, false, false)
+        // The first offer has left over the dead uplink. Without another the next is due 6 s later.
+        let _ = both_ping(mut l, 45)
+        if lane_used(l, 0, 1) != .Some(1) || !path_is_direct(l, 1, 0) { std.test.fail_msg("seed $seed: not direct after 4.5 s") }
+    }
+}
+
+test "an idle machine with two uplinks sends what one with one sends" {
+    let sent: Vec<u64> = []
+    for many in [false, true] {
+        let l = lab(7, [.PortRestricted, .PortRestricted])
+        let g = l.w.add_gateway(.PortRestricted)
+        if many { let _ = l.w.add_uplink(l.members[0], g, false) }
+        l.w.run(5 * vein.SECOND)
+        let _ = talk_for(mut l, 0, 1, 10)
+        l.w.run(120 * vein.SECOND)
+        let before = l.w.hosts[l.members[0].to_u64()].sent
+        l.w.run(600 * vein.SECOND)
+        sent.push(l.w.hosts[l.members[0].to_u64()].sent - before)
+        if many { let quiet = over_uplink(l, 0); l.w.run(600 * vein.SECOND); assert over_uplink(l, 0) == quiet }
+    }
+    // A renewal of the session may fall into one of them and not into the other.
+    assert sent[1] <= sent[0] + 4 && sent[0] <= sent[1] + 4
+}
+
+test "an idle machine whose uplink dies is reached over the other" {
+    for seed in 0..5u64 {
+        let l = two_uplinks(seed, seed % 2 == 0)
+        l.w.run(90 * vein.SECOND)
+        main_uplink(mut l, false, false)
+        l.w.run(30 * vein.SECOND)
+        assert home_lane(l, 0) == 1
+        assert time_to_talk(mut l, 1, 0, 20 * vein.SECOND) <= 2 * vein.SECOND
+        main_uplink(mut l, true, true)
+        l.w.run(90 * vein.SECOND)
+        assert home_lane(l, 0) == 0
+    }
+}
+
+test "a cable that is pulled takes its lane along, and one that the system changes to is no second way" {
+    for seed in 0..10u64 {
+        let l = two_uplinks(seed, false)
+        let m = l.members[0]
+        main_uplink(mut l, false, false)
+        let _ = ping_for(mut l, 0, 1, 100)
+        assert lane_used(l, 0, 1) == .Some(1)
+        // The main one is back, and at the same moment somebody pulls the other cable.
+        main_uplink(mut l, true, true)
+        l.w.hosts[m.to_u64()].uplinks[0].there = false
+        l.w.tell_lanes(m, 0)
+        assert lane_used(l, 0, 1) != .Some(1) && home_lane(l, 0) == 0
+        assert ping_for(mut l, 0, 1, 100) <= 1500
+        assert lane_used(l, 0, 1) == .Some(0)
+    }
+    // Lane 0 and lane 1 are on one card now, so they are one way.
+    let l = two_uplinks(2, false)
+    l.w.tell_lanes(l.members[0], 1)
+    let before = over_uplink(l, 0)
+    vein.forget_spare(mut l.w.hosts[l.members[0].to_u64()].node, slot_at(l, l.members[0], l.members[1]))
+    let _ = ping_for(mut l, 0, 1, 600)
+    assert spare_of(l, 0, 1).at is .None && over_uplink(l, 0) <= before + 30
+}
+
+test "a node that starts with a dead uplink finds its heart over the other" {
+    for seed in 0..5u64 {
+        let l = lab(seed, [.PortRestricted, .PortRestricted])
+        main_uplink(mut l, false, false)
+        let g = l.w.add_gateway(.PortRestricted)
+        let _ = l.w.add_uplink(l.members[0], g, false)
+        l.w.run(10 * vein.SECOND)
+        assert home_lane(l, 0) == 1 && members_up(l) == 2
+        assert time_to_talk(mut l, 0, 1, 20 * vein.SECOND) <= 3 * vein.SECOND
+    }
+}
+
+/// Two members on one LAN, whose router passes nothing back that was sent to its outside address. Member 0 has another card, which leads out
+/// through another router.
+fn lan_and_card(seed: u64, reserve: bool) -> Lab {
+    let l = lab(seed, [])
+    l.w.no_hairpin = true
+    let g = l.w.add_gateway(.PortRestricted)
+    for _i in 0..2u64 {
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
+        l.w.introduce(h, HEART)
+        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
+        l.members.push(h)
+    }
+    let other = l.w.add_gateway(.PortRestricted)
+    let _ = l.w.add_uplink(l.members[0], other, reserve)
+    let _ = both_ping(mut l, 140 + seed * 10)
+    assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
+    l
+}
+
+/// The internet goes, on both cards.
+fn no_internet(mut l: Lab) {
+    l.w.hosts[HEART.to_u64()].online = false
+    let m = l.members[0].to_u64()
+    l.w.hosts[m].uplinks[0].sends = false
+    l.w.hosts[m].uplinks[0].hears = false
+}
+
+test "without internet on either card, a LAN that fails for a moment is used again as soon as it is back" {
+    for reserve in [false, true] { for wait in [0u64, 30, 120] { for out in [5u64, 15, 25, 38, 60, 200] {
+        let l = lan_and_card(out % 4, reserve)
+        no_internet(mut l)
+        // On a LAN the internet is not missed.
+        assert both_ping(mut l, wait) <= 200
+        l.w.lan_dead = true
+        let _ = both_ping(mut l, out)
+        l.w.lan_dead = false
+        let gap = both_ping(mut l, 40)
+        if gap > 300 { std.test.fail_msg("reserve $reserve, $wait and $out tenths: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(0)
+    } } }
+}
+
+test "a LAN is found again although the path that worked last went over a card whose internet is gone" {
+    for stay in [30u64, 200, 700] { for out in [5u64, 25, 60, 400, 2400] {
+        let l = lan_and_card(stay % 4, false)
+        l.w.lan_dead = true
+        let _ = both_ping(mut l, stay)
+        assert lane_used(l, 0, 1) == .Some(1)
+        no_internet(mut l)
+        let before = l.w.hosts[l.members[0].to_u64()].sent
+        let _ = both_ping(mut l, out)
+        // Ten frames a second and answers to none. The rest are questions, at most five a second after the first 160, and handshakes.
+        let extra = (l.w.hosts[l.members[0].to_u64()].sent - before).saturating_sub(out)
+        if extra > 250 + out * 14 / 10 { std.test.fail_msg("$extra packets beside the frames in $out tenths") }
+        l.w.lan_dead = false
+        // The last one is longer than a session lives, so it takes a handshake. By then there is one every 5 s and a third of a second.
+        let gap = both_ping(mut l, 100)
+        if gap > if out == 2400 { 5500 } else { 1200 } { std.test.fail_msg("$stay and $out tenths: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
+    } }
+}
+
+test "asking a heart over another card does not lead it astray" {
+    let l = lab(5, [.Symmetric, .Symmetric])
+    let g = l.w.add_gateway(.Symmetric)
+    let _ = l.w.add_uplink(l.members[0], g, false)
+    l.w.run(5 * vein.SECOND)
+    let _ = talk_for(mut l, 0, 1, 20)
+    // The questions get out there, and nothing comes in. The heart must not send there what the peer has for us.
+    l.w.hosts[l.members[0].to_u64()].uplinks[0].hears = false
+    assert longest_gap(mut l, 1, 0, false, 90 * vein.SECOND) <= 200 * vein.MILLI
+    assert over_uplink(l, 0) > 0 && home_lane(l, 0) == 0
+}
+
+test "one lost packet does not change the way to a heart" {
+    let l = two_uplinks(6, false)
+    let m = l.members[0].to_u64()
+    l.w.hosts[m].uplinks[0].delay = vein.MILLI
+    for _k in 0..10u64 {
+        // The answer to the next question gets lost, and only that.
+        while l.w.hosts[m].node.peers[slot_of_heart(l, 0)].asked == 0 { say(mut l, 0, 1); l.w.run(10 * vein.MILLI) }
+        main_uplink(mut l, true, false)
+        l.w.run(150 * vein.MILLI)
+        main_uplink(mut l, true, true)
+        for _t in 0..60u64 { l.w.run(20 * vein.MILLI); assert home_lane(l, 0) == 0 }
+    }
+}
+
+test "a lane is never on the wire" {
+    let a = vein.Endpoint { lane: 3, ..vein.Endpoint.v4(192, 0, 2, 1, 5) }
+    let m = std.bytes.Bytes.new()
+    let same = std.bytes.Bytes.new()
+    vein.put_endpoints(mut m, [a])
+    vein.put_endpoints(mut same, [vein.Endpoint.v4(192, 0, 2, 1, 5)])
+    assert m.view_of() == same.view_of()
+    assert vein.read_message(m) is .Some(.Endpoints { raw }) && vein.endpoint_at(raw, 0) == .Some(vein.Endpoint.v4(192, 0, 2, 1, 5))
+}
+
+/// What leaves member 0 at this moment for one long frame to member 1. It goes nowhere.
+fn long_leaves(mut l: Lab) -> Vec<(vein.Endpoint, u64)> {
+    let f = frame_to(l, 0, mac_of(l, 1), 1)
+    while f.len() < 1514 { f.push(0) }
+    let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + f.len() + vein.TAILROOM, 0u8)
+    for k in 0..f.len() { buffer[vein.HEADROOM + k] = f[k] }
+    let out = vein.Outbox.new()
+    let now = l.w.clock_of(l.members[0])
+    l.w.hosts[l.members[0].to_u64()].node.on_frame(0, mut buffer, f.len(), now, mut out)
+    [(d.to, out.datagram(d).len()) for d in out.datagrams]
+}
+
+test "both pieces of a long frame leave over the same card and the same way, also while that one is changing" {
+    for relayed in [false, true] {
+        for seed in 0..6u64 {
+            let l = if relayed { lab(seed, [.Symmetric, .Symmetric]) } else { two_uplinks(seed, false) }
+            if relayed {
+                let g = l.w.add_gateway(.Symmetric)
+                let _ = l.w.add_uplink(l.members[0], g, false)
+                l.w.run(5 * vein.SECOND)
+                let _ = talk_for(mut l, 0, 1, 20)
+            }
+            assert path_is_direct(l, 0, 1) != relayed
+            main_uplink(mut l, false, false)
+            let lanes: Vec<u8> = []
+            for step in 0..300u64 {
+                // Frames flow, or nobody would miss the answers.
+                if step % 10 == 0 { say_sized(mut l, 0, 1, 1514); say_sized(mut l, 1, 0, 1514) }
+                let sent = long_leaves(mut l)
+                assert sent.len() == 2 && sent[0].0 == sent[1].0
+                // With 48 bytes of IPv6 and UDP it fits a path of 1500 bytes.
+                assert sent[0].1 + 48 <= 1500 && sent[1].1 + 48 <= 1500
+                if !lanes.contains(sent[0].0.lane) { lanes.push(sent[0].0.lane) }
+                l.w.run(10 * vein.MILLI)
+            }
+            // It has seen both cards in use.
+            assert lanes.contains(0) && lanes.contains(1)
+        }
+    }
+}
+
+test "long frames go on over the other uplink as soon as short ones do" {
+    for seed in 0..12u64 {
+        let l = two_uplinks(seed, false)
+        l.w.run(seed * 37 * vein.MILLI)
+        main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
+        let gap = ping_sized(mut l, 0, 1, 100, 1514)
+        if gap >= 1000 { std.test.fail_msg("seed $seed: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(1)
+    }
+}
+
+namespace vein
+
+test "no lane on the card of the system is another way, nor one for emergencies in quiet times" {
+    let now = Now { mono: SECOND, wall: SECOND }
+    let n = Node.new(Identity.from_secret(mut [7; 64]), Drbg.new(mut [7; 32]), false, now)
+    let (same, other, saved) = (Lane { number: 1, card: 4 }, Lane { number: 2, card: 9 }, Lane { number: 3, card: 5, reserve: true })
+    let out = Outbox.new()
+    n.set_lanes(Lane { number: 0, card: 4 }, [same, other, saved], now, mut out)
+    assert !may_use(n, same) && may_use(n, other) && !may_use(n, saved)
+    let e = Endpoint.v4(192, 0, 2, 1, 5)
+    assert rank_of(n, e) == 2 && rank_of(n, Endpoint { lane: 1, ..e }) == 2 && rank_of(n, Endpoint { lane: 2, ..e }) == 1
+    assert rank_of(n, Endpoint { lane: 3, ..e }) == 0 && rank_of(n, Endpoint { lane: 8, ..e }) == 0
+}
+
+fn forget_spare(mut n: Node, at: u64) { n.peers[at].spare = Spare {} }
