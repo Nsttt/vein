@@ -23,6 +23,7 @@
 ///                                             of their own. The keys for that go into the file release-signers beside this one
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "interfacePrefixEmergency": ["wwan"],     use interfaces with these names only when no other works
+///       "copyDirectory": "/mnt/nas/vein",     where the encrypted copies of a controller go. Another disk is a good place
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
 ///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
 ///     }
@@ -56,6 +57,7 @@ priv struct ConfFile {
     newer_from: str = ""
     interface_prefix_blacklist: Vec<str> = []
     interface_prefix_emergency: Vec<str> = []
+    copy_directory: Option<str> = .None
     api_listen: Option<str> = .None
     allow_management_from: Vec<str> = []
 }
@@ -76,6 +78,8 @@ pub struct Conf {
     pub machine_name: Option<str> = .None
     /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
     pub reports: bool = true
+    /// Where copies of this controller go, or empty for the state directory. See copies.blood.
+    pub copy_directory: str = ""
     /// The same for how it reaches others. See [[may_report_links]].
     pub report_links: bool = true
     /// Whether to send rows of datagrams. `.None` leaves it to the version of Linux. See [[may_send_rows]].
@@ -185,6 +189,10 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
     for (name, list) in [("interfacePrefixBlacklist", f.interface_prefix_blacklist.clone()), ("interfacePrefixEmergency", f.interface_prefix_emergency.clone())] {
         // An empty prefix fits every interface.
         for i in list { if i.is_empty() || shown(i) != i { fail BadText { message: "$name: \"${shown(i)}\" is not the start of a name" } } }
+    }
+    if f.copy_directory is .Some(path) {
+        if !std.path.OsPath.from_str(path).is_absolute() || shown(path) != path { fail BadText { message: "copyDirectory: \"${shown(path)}\" is not the whole path of a directory" } }
+        c.copy_directory = path.clone()
     }
     c.ignored = f.interface_prefix_blacklist.clone()
     c.emergency = f.interface_prefix_emergency.clone()

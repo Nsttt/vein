@@ -195,5 +195,5 @@ themselves. [ARTERIES.md](ARTERIES.md) explains hearts, arteries and aortas.
 ## Commands and files
 
 `vein help` lists every command, and [COMMANDS.md](COMMANDS.md) explains them. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,
-`/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Keep a copy of the controller's:
-without it nobody can change the network any more.
+`/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on Windows. Have a controller make encrypted copies of itself,
+with `vein copy`, or nobody can change its networks any more when its disk breaks: [CONSOLE.md](CONSOLE.md#start).

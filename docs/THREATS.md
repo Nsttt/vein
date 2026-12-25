@@ -173,6 +173,26 @@ handover key, believes the old controller too. So hand over soon after a theft, 
 Whoever steals **the handover key** can take the network, and nobody can take it back. Its owner cannot name another one either. It is needed for minutes in years, so
 keep it on no machine that is on. A member that sees two handovers with one number says so in `problems`.
 
+## Whoever gets a copy of a controller
+
+| cannot | shown by |
+|---|---|
+| Read any of it without the secret key, also not from the controller itself, which has the public one only | `node/networks/copies_tests.blood`, `lab/cases/spare.sh` |
+| Change it without it being noticed | `node/networks/age_tests.blood`: "no changed, cut or longer copy opens, or stops a node" |
+| Have a node write anywhere but into its own state, with an archive that they made | `node/networks/copies_tests.blood`: "somebody else's archive is not put back, whatever is in it" |
+| Get one through the page as an admin of single networks, or as somebody who may only look | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood` |
+
+They **can** see the address of the controller in its name, when it was made, and how long it is. They can also make a new copy of another controller for the same key, since that is public, and hand it to you. Whoever puts it back
+then runs that one. So take copies only from a place that you trust.
+
+**Whoever has the secret key as well** can be the controller, and nothing but a [handover](CERTIFICATES.md#another-controller-for-a-network) ends that. When a copy is put back over the page, that key goes through the browser and the console.
+
+An admin of all networks, or a program with the token of the controller, can put a copy back on a node that controls no network. That node then has the identity in the copy, and its own is kept beside it. One
+that controls a network refuses.
+
+Two controllers with one key cannot undo each other's changes without a word: `core/network/spare_tests.blood`, `lab/cases/spare.sh`. A member can have a controller ask it for proof five times in each session, and stop it only with something that this
+controller's key has signed.
+
 ## Whoever signs a list of hearts
 
 They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
@@ -194,6 +214,7 @@ The state directory can be read by the system and by administrators only (`node/
 - on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
   into that log. It helps people who trust each other, and it proves nothing;
 - hashes of the invites that let in and are still good. Nobody gets in with those: `node/networks/tickets_tests.blood`, `lab/cases/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
+- on a controller that makes copies, those too, encrypted. The key that opens them is not there;
 - on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
 
 `node/hearts/remembered_tests.blood` and `lab/cases/alone.sh` test the third, and `lab/cases/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
@@ -310,7 +331,9 @@ how much got past the first check, and fail when it is too little.
 | openings that a router tells of, before one is removed | the LAN | `node/random_tests.blood`: "whatever a router says of an opening, only what leads where ours did is taken for ours". `lab/cases/map.sh` has openings of others, a port that changed hands and another router with the same address |
 | addresses of a name | whoever answers DNS. The system reads the packets, in a process of ours that only prints what it found | that text: `node/random_tests.blood`: "no text that people pass on makes its reader trap, and an invite means the same when it is written again" |
 | the head of a request, to the API or the console | programs here, those you allow, and whoever reaches the console | `node/random_tests.blood`: "whatever a head says, nothing that looks at it traps, and nobody gets in without a token" |
-| the path and the body of a request to the API, with rules, routes, names, groups, invites, handovers and the list of the newest release | whoever has a token, or an account at the console | `node/random_tests.blood`: "no request makes a node trap, and whatever it took, it starts again with that", `core/switch/rules_tests.blood`: "any text parses or is refused, and never traps" |
+| the path and the body of a request to the API, with rules, routes, names, groups, invites, handovers, copies and the list of the newest release | whoever has a token, or an account at the console | `node/random_tests.blood`: "no request makes a node trap, and whatever it took, it starts again with that", `core/switch/rules_tests.blood`: "any text parses or is refused, and never traps" |
+| a copy of a controller, which is an age file | whoever hands you one | `node/networks/age_tests.blood`: "no changed, cut or longer copy opens, or stops a node" |
+| the tar archive in it, and the files in that | whoever knows the public key that copies are for, since they can make one. The test seals what it damaged | `node/networks/copies_tests.blood`: "a tar archive holds what went in, and nothing that is bent gets out of one", `node/random_tests.blood`: "whatever is in a copy, a node refuses it or starts with it" |
 | the rest of a request to the console | whoever reaches it: a login takes a body from anybody, everything else a session | `node/random_tests.blood`: "no request makes the console trap, and each user gets only as far as their role", and real connections in `tools/console_test.mjs` |
 | TLS of the console | whoever reaches it, before anything else | `node/random_tests.blood`: "no bytes make the HTTPS of the console trap, before its handshake is over or after", "a certificate or a key that is damaged is refused or works, and never traps" |
 | answers of a node, to the console and to `vein` | whatever has the port of a node that is off. It has to prove that it knows the token before it gets that | `node/random_tests.blood`: "no answer in the place of a node makes a program trap, and none proves what it does not know" |

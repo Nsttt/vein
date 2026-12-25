@@ -182,8 +182,10 @@ test "nothing of this counts from somebody who is not a member, or for a node wi
     let next = next_config(l, LAB_A, FUTURE, "next")
     for liar in [LAB_HEART, LAB_CONTROLLER] {
         assert hear(mut l.w, LAB_A, liar, news_message(0, next)).datagrams.is_empty() && net_of(l, LAB_A).gossip.offers.is_empty()
-        assert hear(mut l.w, LAB_A, liar, ask_message(l.net, 0, 0)).datagrams.is_empty() && net_of(l, LAB_A).gossip.askers.is_empty()
+        // The controller may ask: it may have been started from an old copy.
+        assert hear(mut l.w, LAB_A, liar, ask_message(l.net, 0, 0)).datagrams.len() == (if liar == LAB_CONTROLLER { 1u64 } else { 0 }) && net_of(l, LAB_A).gossip.askers.is_empty()
     }
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, ask_message(l.net, 0, config_at(l.w, LAB_A).revision)).datagrams.is_empty()
     // The heart hears that there is no such network, as before.
     let fetch = std.bytes.Bytes.new()
     put_net_fetch(mut fetch, l.net, 0, config_at(l.w, LAB_A).revision, 0)

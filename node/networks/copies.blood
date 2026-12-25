@@ -1,0 +1,633 @@
+/// Copies of a controller: what makes this node the one that it is, in one encrypted file, made on a schedule and put back on a new machine.
+///
+///     DIR/copies.json      who can read the copies, and how often one is made
+///     DIR/copies/          the last seven, unless `copyDirectory` in vein.conf names another place
+///     DIR/restore/         a copy on its way back in, and DIR/restore/ready once all of it is there
+///     DIR/before-restore/  what was in its place
+///
+/// A copy is a tar archive in an age file: see age.blood. `age -d -i copy.key FILE | tar -xf -` opens it without us. The node has the public key only,
+/// so whoever gets a copy, or the controller itself, cannot read the copies with that. The secret key stays with whoever made it, as handover.json does.
+namespace veind
+
+/// What is in a copy. All else is about this machine alone, such as vein.conf, tokens and openings in routers, or comes back by itself.
+priv const COPIED: [str; 10] = ["identity", "hearts", "local.json", "machines.json", "blocked.json", "changes.json", "invites.json", "grafts.json", "aorta", "copies.json"]
+priv const COPIED_DIRS: [(str, str); 5] = [("hosted", ".json"), ("handed", ".json"), ("handed", ".was"), ("networks", ".json"), ("arteries.d", ".artery")]
+/// Says when the copy was made, and of whom.
+priv const COPY_NOTE: str = "copy.json"
+/// Copies that stay.
+priv const COPIES_KEPT: u64 = 7
+/// The longest copy that is taken back. The largest controller that we have seen in a test has 2 MB.
+priv const COPY_MOST: u64 = 67_108_864
+/// Bytes of a copy that go over the API at once.
+priv const COPY_PIECE: u64 = 131_072
+priv const COPY_HOURS: u64 = 24
+priv const TAR_BLOCK: u64 = 512
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct CopiesFile {
+    /// `age1...`, or empty for no copies.
+    key: str = ""
+    hours: u64 = COPY_HOURS
+}
+
+@derive(std.Json)
+priv struct CopyNote {
+    address: str
+    /// Unix milliseconds.
+    made: u64
+    version: str = ""
+}
+
+/// What the desk knows of copies.
+pub struct Copies {
+    pub key: str = ""
+    pub hours: u64 = COPY_HOURS
+    /// Where they go.
+    pub folder: str = ""
+    /// When the last one was made, in Unix milliseconds, or 0, and whether one is wanted now.
+    pub last: u64 = 0
+    pub wanted: bool = false
+    /// Why the last try failed.
+    pub problem: str = ""
+    priv next_try: u64 = 0
+    /// A copy that somebody is sending to be put back.
+    priv incoming: Vec<u8> = []
+    /// When the node starts anew with what was put back, or 0.
+    pub restart_at: u64 = 0
+}
+
+/// One file of a copy.
+pub struct CopiedFile {
+    pub name: str
+    pub bytes: Vec<u8>
+}
+
+// ---- tar ----
+
+priv fn octal(mut out: std.bytes.Bytes, value: u64, digits: u64) {
+    for i in 0..digits { out.push_byte('0' + (value >> (3 * (digits - 1 - i)).to_u32() & 7).to_u8()) }
+    out.push_byte(0)
+}
+
+/// The files as a tar archive in the format ustar, for their owner only. Names have at most 100 bytes.
+pub fn tar_of(files: Vec<CopiedFile>, made: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    for f in files {
+        let head = std.bytes.Bytes.with_capacity(TAR_BLOCK)
+        head.push_str(f.name)
+        head.resize(100, 0)
+        octal(mut head, 0o600, 7)
+        octal(mut head, 0, 7)
+        octal(mut head, 0, 7)
+        octal(mut head, f.bytes.len(), 11)
+        octal(mut head, made / 1000, 11)
+        // The sum counts its own place as spaces.
+        head.push_str("        0")
+        head.resize(257, 0)
+        head.push_str("ustar")
+        head.push_byte(0)
+        head.push_str("00")
+        head.resize(TAR_BLOCK, 0)
+        let sum: u64 = 0
+        for b in head.view_of() { sum += b.to_u64() }
+        let text = std.bytes.Bytes.new()
+        octal(mut text, sum, 6)
+        text.push_byte(' ')
+        out.push_bytes(head.view_of()[..148])
+        out.push_bytes(text)
+        out.push_bytes(head.view_of()[156..])
+        out.push_bytes(f.bytes)
+        out.resize((out.len() + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK, 0)
+    }
+    out.resize(out.len() + 2 * TAR_BLOCK, 0)
+    out.into_vec()
+}
+
+priv fn read_octal(b: [u8]) -> Option<u64> {
+    let v: u64 = 0
+    let digits: u64 = 0
+    for c in b {
+        if c == 0 || c == ' ' { if digits > 0 { break }; continue }
+        if c < '0' || c > '7' || digits >= 12 { return .None }
+        v = v * 8 + (c - '0').to_u64()
+        digits += 1
+    }
+    if digits == 0 { .None } else { .Some(v) }
+}
+
+/// The files in a tar archive. `.None` if it is none, or has anything but plain files with short names.
+pub fn untar(b: [u8]) -> Option<Vec<CopiedFile>> {
+    let files: Vec<CopiedFile> = []
+    let at: u64 = 0
+    while at + TAR_BLOCK <= b.len() {
+        let head = b[at..at + TAR_BLOCK]
+        if !head.any({ x => x != 0 }) { return .Some(move files) }
+        let sum: u64 = 0
+        for i in 0..TAR_BLOCK { sum += if i >= 148 && i < 156 { 32 } else { head[i].to_u64() } }
+        if read_octal(head[148..156]) != .Some(sum) || (head[156] != '0' && head[156] != 0) { return .None }
+        let len: u64 = 0
+        while len < 100 && head[len] != 0 { len += 1 }
+        let name = (try std.bytes.to_str(head[..len])).ok()?
+        let size = read_octal(head[124..136])?
+        at += TAR_BLOCK
+        if size > b.len() - at { return .None }
+        files.push(CopiedFile { name, bytes: b[at..at + size].to_vec() })
+        at += (size + TAR_BLOCK - 1) / TAR_BLOCK * TAR_BLOCK
+    }
+    .None
+}
+
+// ---- Making one ----
+
+/// Whether `name` is one that a copy may have. Whoever wrote the archive must not write anywhere else with it.
+priv fn is_copied(name: str) -> bool {
+    if name == COPY_NOTE { return true }
+    for f in COPIED { if name == f { return true } }
+    let parts = name.split("/")
+    if parts.len() != 2 || parts[1].starts_with(".") { return false }
+    for i in 0..parts[1].len() {
+        let c = parts[1].byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.') { return false }
+    }
+    COPIED_DIRS.any({ d => parts[0] == d.0 && parts[1].ends_with(d.1) })
+}
+
+/// All that a copy has to have, as it is on the disk.
+priv fn files_to_copy(dir: str) -> Vec<CopiedFile> needs { std.sys.Fs } fails { StateError } {
+    let files: Vec<CopiedFile> = []
+    for name in COPIED { if read_bytes_if_there(std.path.join(dir, name))? is .Some(bytes) { files.push(CopiedFile { name: name.clone(), bytes }) } }
+    for d in COPIED_DIRS {
+        for path in files_in(std.path.join(dir, d.0), d.1)? {
+            let name = "${d.0}/${file_name(path)}"
+            if is_copied(name) && read_bytes_if_there(path)? is .Some(bytes) { files.push(CopiedFile { name, bytes }) }
+        }
+    }
+    files
+}
+
+/// `vein-ADDRESS-20261225T101112Z.age`: sorted by name they are sorted by time.
+priv fn copy_name(who: vein.Addr, made: u64) -> str { "vein-$who-${std.time.format_civil(std.time.utc(std.time.Timestamp { ns: made.to_i64() * 1_000_000 }), "%Y%m%dT%H%M%SZ")}.age" }
+
+/// The copies in `folder` of node `who`, the oldest first.
+priv fn copies_in(folder: str, who: vein.Addr) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
+    let start = "vein-$who-"
+    files_in(folder, ".age")?.filter({ p => file_name(p).starts_with(start) })
+}
+
+priv fn file_name(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' || path.byte(i) == '\\' { from = i + 1 } }
+    path[from..].clone()
+}
+
+/// Makes a copy of the node in `dir` for whoever has the secret key of `key`, and answers what is in it.
+priv fn sealed_copy(dir: str, key: [u8; 32], who: vein.Addr, made: u64) -> Vec<u8> needs { std.sys.Fs, std.sys.Random } fails { StateError } {
+    let files = files_to_copy(dir)?
+    files.push(CopiedFile { name: COPY_NOTE, bytes: std.bytes.of_str(std.json.encode(CopyNote { address: who.text(), made, version: VERSION })) })
+    let plain = tar_of(files, made)
+    let drawn = std.sys.Random.bytes(64) catch { _ => fail StateError { message: "no randomness from the system" } }
+    let fresh: [u8; 64] = [0; 64]
+    for i in 0..64u64 { fresh[i] = drawn[i] }
+    let sealed = age_seal(key, fresh, plain)
+    std.mem.volatile_zero_slice(mut drawn)
+    std.mem.volatile_zero(mut fresh)
+    std.mem.volatile_zero_slice(mut plain)
+    let .Some(out) = sealed else { fail StateError { message: "the key for copies is not one that anything can be encrypted for" } }
+    out
+}
+
+priv fn write_copy(dir: str, c: Copies, who: vein.Addr, made: u64) needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
+    let .Some(key) = read_age_public(c.key) else { fail StateError { message: "the key for copies is damaged" } }
+    let sealed = sealed_copy(dir, key, who, made)?
+    make_private(c.folder)?
+    write_file(std.path.join(c.folder, copy_name(who, made)), sealed)?
+    let old = copies_in(c.folder, who)?
+    for i in 0..old.len().saturating_sub(COPIES_KEPT) { remove_file(old[i])? }
+}
+
+/// Reads who gets copies, and when the last one was made. `elsewhere` is what vein.conf says, or empty.
+pub fn load_copies(dir: str, elsewhere: str, who: vein.Addr) -> Copies needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(dir, "copies.json")
+    let c = Copies { folder: if elsewhere.is_empty() { std.path.join(dir, "copies") } else { elsewhere.clone() } }
+    let .Some(text) = read_if_there(path)? else { return c }
+    let f = std.json.decode<CopiesFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
+    if !f.key.is_empty() && read_age_public(f.key) is .None { fail StateError { message: "$path: key is not a public key of age" } }
+    c.key = f.key.clone()
+    c.hours = std.num.clamp(f.hours, 1, 8760)
+    let there = try copies_in(c.folder, who)
+    if there is .Ok(list) && !list.is_empty() { c.last = made_at(file_name(list[list.len() - 1])) }
+    c
+}
+
+/// When the copy with this name was made, or 0.
+priv fn made_at(name: str) -> u64 {
+    if name.len() < 20 { return 0 }
+    let t = name[name.len() - 20..name.len() - 4]
+    let read = try std.time.parse_rfc3339("${t[0..4]}-${t[4..6]}-${t[6..11]}:${t[11..13]}:${t[13..16]}")
+    if read is .Ok(at) && at.ns > 0 { at.ns.to_u64() / vein.MILLI } else { 0 }
+}
+
+/// Makes a copy when it is time. One that cannot be written is tried again every ten minutes.
+pub fn tick_copies(mut d: Desk, n: vein.Node, now: vein.Now) needs { std.sys.Fs, std.sys.Random, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+    let ms = now.wall / vein.MILLI
+    if d.copies.key.is_empty() || n.hosted.is_empty() { d.copies.wanted = false; return }
+    // A clock that was set back must not stop them.
+    let due = d.copies.wanted || d.copies.last == 0 || d.copies.last > ms || d.copies.last + d.copies.hours * 3_600_000 <= ms
+    if !due || (d.copies.next_try > now.mono && !d.copies.wanted) { return }
+    d.copies.wanted = false
+    d.copies.next_try = now.mono + 600 * vein.SECOND
+    let made = try write_copy(d.dir, d.copies, n.address(), ms)
+    if made is .Err(e) {
+        if d.copies.problem.is_empty() { log("no copy of this controller could be made: ${e.message}") }
+        d.copies.problem = e.message.clone()
+        return
+    }
+    d.copies.problem = ""
+    d.copies.last = ms
+}
+
+// ---- Putting one back ----
+
+/// What a copy is of.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RestoredView {
+    pub address: str
+    /// When the copy was made, in Unix milliseconds.
+    pub made: u64
+    pub networks: u64
+}
+
+/// Opens a copy with the secret key in `key`, and checks that it is a whole one.
+priv fn open_copy(sealed: [u8], key: str) -> (CopyNote, Vec<CopiedFile>) fails { BadText } {
+    let .Some(secret) = read_age_secret(key) else { fail BadText { message: "this is not the secret key of the copies: it starts with AGE-SECRET-KEY-1" } }
+    let read = try age_open(secret, sealed)
+    std.mem.volatile_zero(mut secret)
+    let plain = match move read {
+        .Ok(p) => p
+        .Err(e) => fail BadText { message: match e { .NotAge => "this file is not a copy", .OtherKey => "this copy was made for another key", .Damaged => "this copy is damaged or cut off" } }
+    }
+    let bad = BadText { message: "this file is not a copy of a controller" }
+    let .Some(files) = untar(plain) else { fail move bad }
+    std.mem.volatile_zero_slice(mut plain)
+    if files.any({ f => !is_copied(f.name) }) { fail move bad }
+    let .Some(at) = files.find_index({ f => f.name == COPY_NOTE }) else { fail move bad }
+    let note = std.json.decode<CopyNote>(std.bytes.to_str(files[at].bytes) ?? "") catch { _ => fail move bad }
+    (note, files)
+}
+
+/// Lays a copy out beside the state in `dir`, tries whether a node can start with it, and marks it as ready. [[finish_restore]] does the rest, at the
+/// next start.
+priv fn stage_restore(dir: str, sealed: [u8], key: str) -> RestoredView needs { std.sys.Fs, std.os.Libc } fails { StateError, BadText } {
+    let (note, files) = open_copy(sealed, key)?
+    let to = std.path.join(dir, "restore")
+    clear_folder(to)?
+    make_private(to)?
+    for f in files {
+        if f.name == COPY_NOTE { continue }
+        let path = std.path.join(to, f.name)
+        if f.name.contains("/") { make_private(std.path.parent(path) ?? to)? }
+        write_file(path, f.bytes)?
+    }
+    if !files.any({ f => f.name == "identity" }) { fail BadText { message: "this copy has no identity" } }
+    let secret: [u8; 64] = [0; 64]
+    if !read_secret(read_bytes_if_there(std.path.join(to, "identity"))? ?? [], mut secret) { fail BadText { message: "the identity in this copy is damaged" } }
+    let me = vein.Identity.from_secret(mut secret).public
+    if me.addr().text() != note.address { fail BadText { message: "this copy does not have the identity that it names" } }
+    let networks: u64 = 0
+    for path in files_in(std.path.join(to, "hosted"), ".json")? {
+        // Until a member says that it knows nothing newer, nobody can tell what is missing.
+        let h = read_hosted(path, me)?
+        h.copied_at = note.made
+        // One that is good once may have been used since.
+        h.tickets.clear()
+        save_hosted(to, h)?
+        networks += 1
+    }
+    write_file(std.path.join(to, "ready"), "${note.made}")?
+    RestoredView { address: note.address.clone(), made: note.made, networks }
+}
+
+/// Removes a folder of ours and what is in it, two levels deep.
+priv fn clear_folder(path: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    try {
+        if !std.sys.Fs.exists(path)? { return }
+        for e in std.sys.Fs.list(path)? {
+            let at = std.path.join(path, e.name)
+            if (try std.sys.Fs.list(at)) is .Ok(inner) {
+                for x in inner { std.sys.Fs.remove(std.path.join(at, x.name))? }
+                std.os.rmdir(at)?
+            } else { std.sys.Fs.remove(at)? }
+        }
+        std.os.rmdir(path)?
+    } catch {
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+        std.os.Errno { code } => fail os_message(code, path)
+    }
+}
+
+/// Puts a copy in the place of the state in `dir`, if one is ready. What was there goes to before-restore. When it stops halfway, the next start
+/// goes on: what is still in restore has not moved yet.
+pub fn finish_restore(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let from = std.path.join(dir, "restore")
+    let ready = std.path.join(from, "ready")
+    try {
+        if !std.sys.Fs.exists(ready)? { return false }
+        let old = std.path.join(dir, "before-restore")
+        make_private(old)?
+        let names: Vec<str> = [name.clone() for name in COPIED]
+        for name in ["hosted", "handed", "networks", "arteries.d"] { names.push(name.clone()) }
+        for name in names {
+            let (new, here) = (std.path.join(from, name), std.path.join(dir, name))
+            if !std.sys.Fs.exists(new)? { continue }
+            if std.sys.Fs.exists(here)? {
+                let aside = std.path.join(old, name)
+                if (try std.sys.Fs.list(aside)) is .Ok(_) { clear_folder(aside)? }
+                std.sys.Fs.rename(here, aside)?
+            }
+            std.sys.Fs.rename(new, here)?
+        }
+        flush_dir(dir)
+    } catch {
+        std.sys.IoError { kind, path } => fail io_message(kind, path)
+        StateError { message } => fail StateError { message }
+    }
+    // Only now. Before this it would begin again.
+    remove_file(ready)?
+    clear_folder(from)?
+    true
+}
+
+/// Whether there is anything here that a copy would push aside.
+priv fn may_restore(n: vein.Node) fails { Refusal } {
+    if !n.hosted.is_empty() || !n.handed.is_empty() { fail Refusal { status: 409, message: "this node controls networks of its own, or did once. Put a copy back on a node that has none, such as a new one" } }
+}
+
+// ---- The API ----
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CopiesView {
+    /// The public key that copies are encrypted for, or empty: then none are made.
+    pub key: str = ""
+    pub hours: u64 = 0
+    pub folder: str = ""
+    /// When the last one was made, in Unix milliseconds, or 0.
+    pub last: u64 = 0
+    pub problem: str = ""
+    /// A copy may be put back here.
+    pub may_restore: bool = false
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct CopiesBody {
+    pub key: Option<str> = .None
+    pub hours: Option<u64> = .None
+}
+
+/// A piece of the last copy, or of one that is to be put back.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct PieceBody {
+    pub at: u64
+    /// In base64.
+    pub data: str
+}
+
+@derive(std.Json)
+pub struct PieceView {
+    pub name: str
+    pub size: u64
+    pub at: u64
+    pub data: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RestoreBody { pub key: str }
+
+priv fn copies_view(d: Desk, n: vein.Node) -> CopiesView {
+    CopiesView { key: d.copies.key.clone(), hours: d.copies.hours, folder: d.copies.folder.clone(), last: d.copies.last, problem: d.copies.problem.clone(), may_restore: (try may_restore(n)) is .Ok }
+}
+
+priv fn set_copies(b: CopiesBody, mut d: Desk, wall: u64) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+    let key = b.key ?? d.copies.key
+    let hours = b.hours ?? d.copies.hours
+    if key.starts_with("AGE-SECRET") || key.starts_with("age-secret") { fail Refusal { status: 400, message: "this is the secret key. Keep it off the controller, and name the public one: it starts with age1" } }
+    if !key.is_empty() && read_age_public(key) is .None { fail Refusal { status: 400, message: "a letter of this key is wrong or missing: it starts with age1 and has 62 letters" } }
+    if hours == 0 || hours > 8760 { fail Refusal { status: 400, message: "make a copy every 1 to 8760 hours" } }
+    let clean = key.trim().clone()
+    write_file(std.path.join(d.dir, "copies.json"), std.json.encode(CopiesFile { key: clean.clone(), hours }))?
+    let rows: Vec<ChangeRow> = []
+    note(mut rows, "copyKey", d.copies.key, clean)
+    note(mut rows, "copyHours", "${d.copies.hours}", "$hours")
+    if clean != d.copies.key { d.copies.wanted = !clean.is_empty() }
+    d.copies.key = clean
+    d.copies.hours = hours
+    if !rows.is_empty() { d.log.add(move rows, d.author, wall / vein.MILLI); store_changes(mut d) }
+}
+
+/// The piece of the newest copy that starts at `at`.
+priv fn copy_piece(d: Desk, n: vein.Node, at: u64) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
+    let list = copies_in(d.copies.folder, n.address())?
+    if list.is_empty() { fail Refusal { status: 404, message: "there is no copy yet" } }
+    let path = list[list.len() - 1]
+    let bytes = read_bytes_if_there(path)? ?? []
+    if at > bytes.len() { fail Refusal { status: 400, message: "the copy is shorter than that" } }
+    PieceView { name: file_name(path), size: bytes.len(), at, data: std.enc.base64_str(bytes[at..std.num.min(at + COPY_PIECE, bytes.len())], .Standard) }
+}
+
+/// /controller/copy and /controller/restore. A copy has every network in it, so neither is for an admin of single ones.
+pub fn route_copies(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now) -> str
+    needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
+    let get = method == "GET"
+    let post = method == "POST"
+    let wrong = Refusal { status: 405, message: "$method does not go with this path" }
+    if parts[1] == "copy" {
+        if parts.len() == 2 {
+            if post { set_copies(read_body<CopiesBody>(body)?, mut d, now.wall)? } else if !get { fail move wrong }
+            return std.json.encode(copies_view(d, n))
+        }
+        if parts.len() == 3 && parts[2] == "now" {
+            if !post { fail move wrong }
+            if d.copies.key.is_empty() { fail Refusal { status: 409, message: "name the key first that copies are encrypted for" } }
+            if n.hosted.is_empty() { fail Refusal { status: 409, message: "this node controls no network, so there is nothing to copy" } }
+            d.copies.wanted = true
+            return std.json.encode(copies_view(d, n))
+        }
+        if parts.len() == 4 && parts[2] == "piece" {
+            if !get { fail move wrong }
+            let at = std.num.parse_u64(parts[3]) catch { _ => fail Refusal { status: 400, message: "say from which byte on" } }
+            return std.json.encode(copy_piece(d, n, at)?)
+        }
+        fail no_such("path")
+    }
+    if !post { fail move wrong }
+    may_restore(n)?
+    if parts.len() == 3 && parts[2] == "piece" {
+        let b = read_body<PieceBody>(body)?
+        // A first piece begins anew.
+        if b.at == 0 { d.copies.incoming.clear() }
+        if b.at != d.copies.incoming.len() { fail Refusal { status: 409, message: "a piece of the copy is missing: send it again from the start" } }
+        let bytes = std.enc.base64_decode_vec(std.bytes.of_str(b.data), .Standard) catch { _ => fail Refusal { status: 400, message: "the piece is not base64" } }
+        if b.at + bytes.len() > COPY_MOST { d.copies.incoming.clear(); fail Refusal { status: 413, message: "no copy of a controller is as long as this" } }
+        d.copies.incoming.append_cloned(bytes)
+        return done()
+    }
+    if parts.len() != 2 { fail no_such("path") }
+    let sealed = std.mem.take(mut d.copies.incoming)
+    if sealed.is_empty() { fail Refusal { status: 409, message: "send the copy first" } }
+    let v = stage_restore(d.dir, sealed, read_body<RestoreBody>(body)?.key)?
+    // The answer has to leave first.
+    d.copies.restart_at = now.mono + vein.SECOND
+    std.json.encode(v)
+}
+
+/// What the operator should know about copies, and about networks that came out of one.
+pub fn copy_problems(d: Desk, n: vein.Node) -> Vec<str> {
+    let list: Vec<str> = []
+    if !d.copies.problem.is_empty() { list.push("No copy of this controller could be made: ${d.copies.problem}") }
+    for h in n.hosted {
+        if h.has_rival() {
+            list.push("Another controller with the key of this one has signed something newer for network ${h.name} (${h.id}). This one changes nothing there until you say how to go on: on the page of the network, or with vein net rival ${h.id}. Let only one of the two run.")
+        } else if h.copied_at != 0 {
+            list.push("Network ${h.name} (${h.id}) comes from a copy of ${date_text(h.copied_at)}. No member has said yet that it knows nothing newer, so what was changed after that may be missing here.")
+        }
+    }
+    list
+}
+
+// ---- Two controllers with one key ----
+
+/// What another controller with our key has signed.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RivalView {
+    pub revision: u64
+    /// When it was signed, in Unix milliseconds.
+    pub signed: u64
+    /// Whether a member has said what is in it.
+    pub known: bool
+    /// What would be different here with it, a sentence each.
+    pub changes: Vec<str>
+}
+
+/// The body of POST /controller/network/ID/rival: `theirs` or `ours`.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RivalBody { pub with: str }
+
+/// How `a` differs from `b`, in the words of the log.
+priv fn all_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
+    let rows = setting_changes(a, b)
+    let seen: Vec<vein.Addr> = [x.addr for x in a.applicants]
+    for x in b.applicants { if !a.applicants.any({ y => y.addr == x.addr }) { seen.push(x.addr) } }
+    for who in seen { rows.append_move(member_changes(a, b, who)) }
+    rows
+}
+
+pub fn rival_view(h: vein.Hosted, wall: u64) -> Option<RivalView> {
+    if !h.has_rival() { return .None }
+    let known = !h.rival[0].config.is_empty()
+    .Some(RivalView {
+        revision: h.rival[0].head.revision, signed: h.rival[0].head.issued_at.saturating_mul(1000), known,
+        changes: if known { [change_text(r) for r in all_changes(h, h.with_theirs(wall))] } else { [] },
+    })
+}
+
+/// Goes on as the only controller of hosted network `h`, and writes down what that changed.
+pub fn end_rivalry(h: u64, b: RivalBody, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+    if b.with != "theirs" && b.with != "ours" { fail Refusal { status: 400, message: "go on with \"theirs\", what the other controller signed, or with \"ours\", what this one has" } }
+    if !n.hosted[h].has_rival() { fail Refusal { status: 409, message: "no other controller is ahead of this one" } }
+    let before = n.hosted[h].clone()
+    n.go_on(h, b.with == "theirs", now, mut out) catch { e => fail host_refusal(e) }
+    save_hosted(d.dir, n.hosted[h])?
+    let rows: Vec<ChangeRow> = [ChangeRow { what: "wentOn", now: b.with.clone() }]
+    rows.append_move(all_changes(before, n.hosted[h]))
+    log_changes(mut d, n.hosted[h], move rows, now.wall)
+}
+
+// ---- Commands ----
+
+/// Where `vein copy init` writes the key.
+priv const COPY_KEY_FILE: str = "copy.key"
+
+priv fn init_copy() -> str needs { Native } fails { StateError } {
+    if read_bytes_if_there(COPY_KEY_FILE)? is .Some(_) { fail StateError { message: "$COPY_KEY_FILE is here already: it may hold the only key that opens your copies" } }
+    let drawn = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
+    let secret: [u8; 32] = [0; 32]
+    for i in 0..32u64 { secret[i] = drawn[i] }
+    std.mem.volatile_zero_slice(mut drawn)
+    let public = age_public_text(std.crypto.x25519_public(secret))
+    write_file(COPY_KEY_FILE, "# opens the copies of a Vein controller: age -d -i $COPY_KEY_FILE FILE | tar -xf -\n# public key: $public\n${age_secret_text(secret)}\n")?
+    std.mem.volatile_zero(mut secret)
+    "wrote $COPY_KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it and a copy can be your controller, and without it no copy opens.\nOn the controller, name the public key, on the page or with this:\n  vein copy key $public\n"
+}
+
+priv fn copies_text(v: CopiesView) -> str {
+    if v.key.is_empty() { return "no copies are made: vein copy init makes the key for them, on another machine\n" }
+    let out = "encrypted for ${v.key}\nevery ${v.hours} hours, in ${v.folder}\nthe last one: ${if v.last == 0 { "none yet" } else { date_text(v.last) }}\n"
+    if !v.problem.is_empty() { out.push("the last try failed: ${v.problem}\n") }
+    out
+}
+
+/// Sends the copy to the running node in `dir`, which starts again with it.
+priv fn send_copy(dir: str, sealed: Vec<u8>, key: str) -> RestoredView needs { Native } fails { CommandError } {
+    let at: u64 = 0
+    while at < sealed.len() {
+        let end = std.num.min(at + COPY_PIECE, sealed.len())
+        let _ = fetch(dir, "POST", "/controller/restore/piece", std.json.encode(PieceBody { at, data: std.enc.base64_str(sealed[at..end], .Standard) }))?
+        at = end
+    }
+    read_view<RestoredView>(fetch(dir, "POST", "/controller/restore", std.json.encode(RestoreBody { key: key.clone() }))?)?
+}
+
+/// `vein copy` and what is below it.
+pub fn run_copy(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, StateError, BadText } {
+    let verb: str = if words.len() > 1 { words[1].clone() } else { "" }
+    match verb {
+        "init" => init_copy()?
+        "key" => { let _ = fetch(dir, "POST", "/controller/copy", std.json.encode(CopiesBody { key: .Some(if words[2] == "off" { "" } else { words[2].clone() }) }))?; "ok\n" }
+        "every" => {
+            let hours = std.num.parse_u64(words[2]) catch { _ => fail BadText { message: "say how many hours: vein copy every 24" } }
+            let _ = fetch(dir, "POST", "/controller/copy", std.json.encode(CopiesBody { hours: .Some(hours) }))?
+            "ok\n"
+        }
+        "now" => { let _ = fetch(dir, "POST", "/controller/copy/now", "")?; "ok: vein copy says when it is done\n" }
+        "restore" => {
+            let .Some(sealed) = read_bytes_if_there(words[2])? else { fail StateError { message: "${words[2]}: no such file" } }
+            let .Some(key) = read_if_there(words[3])? else { fail StateError { message: "${words[3]}: no such file" } }
+            let running = running_port(dir)? is .Some(_)
+            let v: RestoredView = if running { send_copy(dir, sealed, key)? } else {
+                open_dir(dir)?
+                let claim = lock_dir(dir)?
+                defer std.os.close_quiet(move claim)
+                if !files_in(std.path.join(dir, "hosted"), ".json")?.is_empty() || !files_in(std.path.join(dir, "handed"), ".json")?.is_empty() { fail StateError { message: "$dir has networks of its own. Put a copy back where there are none" } }
+                let v = stage_restore(dir, sealed, key)?
+                let _ = finish_restore(dir)?
+                v
+            }
+            "this is controller ${v.address} now, with ${v.networks} networks, as it was on ${date_text(v.made)}\nMembers find it by themselves. Never run the old one beside it.\n"
+        }
+        _ => {
+            let t = fetch(dir, "GET", "/controller/copy", "")?
+            if json { "$t\n" } else { copies_text(read_view<CopiesView>(t)?) }
+        }
+    }
+}
+
+/// `vein net rival NETWORK [theirs|ours]`.
+pub fn run_rival(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError } {
+    let path = "/controller/network/${hosted_id(dir, words[2])?}"
+    if words.len() == 4 { let _ = fetch(dir, "POST", "$path/rival", std.json.encode(RivalBody { with: words[3].clone() }))?; return "ok: this controller goes on. Stop the other one\n" }
+    let .Some(v) = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.rival else { return "no other controller is ahead of this one\n" }
+    let out = "another controller with the same key signed revision ${v.revision} on ${date_text(v.signed)}\n"
+    if !v.known { out.push("no member has said yet what is in it\n") } else if v.changes.is_empty() { out.push("it says the same as this one has\n") } else {
+        out.push("with it, this would be different here:\n")
+        for c in v.changes { out.push("  $c\n") }
+    }
+    out.push("  vein net rival ${words[2]} theirs   goes on with that\n  vein net rival ${words[2]} ours     goes on with what this one has, and members go back to it\n")
+    out
+}

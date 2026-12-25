@@ -13,7 +13,7 @@ import Base from "../layouts/Base.astro";
       <section><h2>What is up to you</h2><ul>
         <li><b>Run your own heart.</b> A heart sees who talks to whom, when and how much, and never what. On a server of its own it shares no key with your controller.</li>
         <li><b>Join networks of people you know.</b> Whoever runs a network picks the addresses on your interface.</li>
-        <li><b>Keep a copy of the controller.</b> It has no spare. While it is off the network keeps working, but nobody can be added or removed.</li>
+        <li><b>Keep a copy of the controller.</b> It makes encrypted ones by itself, for a key that you keep elsewhere. If it breaks, another machine goes on from a copy, and the others notice nothing.</li>
         <li><b>Put a web server in front of the console</b> when people reach it over the open internet. Caddy takes three lines, and the docs have them.</li></ul></section>
       <section><h2>How it is tested</h2><p>Expected values come from RFCs, from separate Python programs, or from slow and simple models of the same thing. The kernel's WireGuard talks to its sessions in both directions. Small internets made of Linux network namespaces run the real program behind routers that lie, block or drop packets, and with members that cheat. A script breaks the code on purpose, one small change at a time, and checks that a test notices.</p><p class="go"><a href="/docs/testing/">How it is tested</a> <a href="/docs/protocol/">The protocol</a> <a href="/docs/how-it-works/#limits">All limits</a></p></section>
     </div>

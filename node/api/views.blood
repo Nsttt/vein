@@ -356,6 +356,10 @@ pub struct HostedView {
     pub not_followed: u64 = 0
     /// Invites that let machines in by themselves and are still good. See tickets.blood.
     pub tickets: Vec<TicketView> = []
+    /// What another controller with the same key has signed, if that is newer. Then nothing can be changed here. See copies.blood.
+    pub rival: Option<RivalView> = .None
+    /// When the copy was made that the network comes from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
+    pub copied_at: u64 = 0
 }
 
 /// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.

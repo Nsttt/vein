@@ -143,6 +143,8 @@ pub enum Event {
     HandedOver(NetId)
     /// Two handovers with one number and good signatures. We keep the first.
     TwoHandovers(NetId)
+    /// Another controller with our key has signed a newer revision of a network that we host. We change nothing until [[Node.go_on]].
+    Superseded(NetId)
     /// A network we hosted has another controller: keep its [[Handed]], and what we had of it only for the owner to look at.
     Retired(NetId)
     /// A network we host changed: save it.
@@ -428,6 +430,8 @@ priv struct Peer {
     hands_over: bool = false
     /// The same for NET_ASK and NET_NEWS. See passing.blood.
     passes: bool = false
+    /// How often we have asked it for proof of a revision that we have not signed. See spare.blood.
+    proof_asks: u8 = 0
     /// Whether its last HELLO says that it reads WAKE. Nothing before the first one.
     wakes: Option<bool> = .None
     /// The last WAKE it sent us.
@@ -468,6 +472,50 @@ priv struct Fetch {
     /// The member that sends them, or `NONE` for the controller, and when we began.
     giver: u32 = NONE
     began: u64 = 0
+}
+
+/// The first missing chunks that it is time to ask for, and notes that they were asked for.
+priv fn wants_of(mut f: Fetch, t: u64) -> Vec<u64> {
+    let list: Vec<u64> = []
+    let open: u64 = 0
+    for j in 0..f.got.len() {
+        if open >= CHUNK_WINDOW { break }
+        if f.got[j] { continue }
+        open += 1
+        if f.asked[j] != 0 && f.asked[j] + CHUNK_RETRY > t { continue }
+        f.asked[j] = t
+        list.push(j)
+    }
+    list
+}
+
+/// Takes one chunk in. False if it does not fit, or was here already.
+priv fn take_chunk(mut f: Fetch, from: u64, size: u64, chunk: u16, bytes: [u8], t: u64) -> bool {
+    // The controller does not remember what we have, and sends everything.
+    let whole = from == 0 && f.from != 0
+    if (!whole && f.from != from) || size == 0 || size > MAX_PIECES_LEN { return false }
+    // All of it has to fit before any of it counts, or one bad chunk could spoil the whole fetch.
+    let chunks = (size + CHUNK - 1) / CHUNK
+    let j = chunk.to_u64()
+    if j >= chunks || (f.size != 0 && !whole && size != f.size) { return false }
+    let start = j * CHUNK
+    let want = std.num.min(CHUNK, size - start)
+    if bytes.len != want { return false }
+    if f.size == 0 || whole {
+        f.from = from
+        f.size = size
+        f.bytes = Vec.filled(size, 0u8)
+        f.asked = Vec.filled(chunks, 0u64)
+        f.got = Vec.filled(chunks, false)
+        f.left = chunks
+    }
+    if f.got[j] { return false }
+    for b in 0..want { f.bytes[start + b] = bytes[b] }
+    f.got[j] = true
+    f.left -= 1
+    f.heard = t
+    f.moved = t
+    true
 }
 
 /// A member still to be told about the current revision of a network we host.
@@ -1350,6 +1398,7 @@ priv fn is_away(n: Node, i: u32, now: u64) -> bool { !usable(n, n.peers[i.to_u64
 priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     n.peers[at].tries = 0
+    n.peers[at].proof_asks = 0
     n.peers[at].yield_until = 0
     n.peers[at].asked = 0
     n.peers[at].probed = 0
@@ -2180,14 +2229,7 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !carries(n, c, now.mono) { return }
     let from = n.networks[k].fetch[0].from
     let to = n.networks[k].fetch[0].head.revision
-    let open: u64 = 0
-    for j in 0..n.networks[k].fetch[0].got.len() {
-        if open >= CHUNK_WINDOW { return }
-        if n.networks[k].fetch[0].got[j] { continue }
-        open += 1
-        let asked = n.networks[k].fetch[0].asked[j]
-        if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }
-        n.networks[k].fetch[0].asked[j] = now.mono
+    for j in wants_of(mut n.networks[k].fetch[0], now.mono) {
         n.message.clear()
         put_net_fetch(mut n.message, id, from, to, j.to_u16())
         send_message(mut n, c, .None, now, mut out)
@@ -2197,37 +2239,14 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
 priv fn on_net_part(
     mut n: Node, i: u32, net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8], now: Now, mut out: Outbox,
 ) {
+    if hosted_at(n, net) is .Some(h) { on_rival_part(mut n, i, h, from, to, size.to_u64(), chunk, bytes, now, mut out); return }
     let .Some(k) = network_at(n, net) else { return }
     if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head.revision != to { return }
     let giver = n.networks[k].fetch[0].giver
     if (if giver == NONE { n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) } else { giver != i }) { return }
     let size = size.to_u64()
     if giver != NONE && size > most_pieces(n.networks[k], n.networks[k].fetch[0].head) { return }
-    let known = n.networks[k].fetch[0].size
-    // The controller does not remember what we have, and sends everything.
-    let whole = from == 0 && n.networks[k].fetch[0].from != 0
-    if (!whole && n.networks[k].fetch[0].from != from) || size == 0 || size > MAX_PIECES_LEN { return }
-    // All of it has to fit before any of it counts, or one bad chunk could spoil the whole fetch.
-    let chunks = (size + CHUNK - 1) / CHUNK
-    let j = chunk.to_u64()
-    if j >= chunks || (known != 0 && !whole && size != known) { return }
-    let start = j * CHUNK
-    let want = std.num.min(CHUNK, size - start)
-    if bytes.len != want { return }
-    if known == 0 || whole {
-        n.networks[k].fetch[0].from = from
-        n.networks[k].fetch[0].size = size
-        n.networks[k].fetch[0].bytes = Vec.filled(size, 0u8)
-        n.networks[k].fetch[0].asked = Vec.filled(chunks, 0u64)
-        n.networks[k].fetch[0].got = Vec.filled(chunks, false)
-        n.networks[k].fetch[0].left = chunks
-    }
-    if n.networks[k].fetch[0].got[j] { return }
-    for b in 0..want { n.networks[k].fetch[0].bytes[start + b] = bytes[b] }
-    n.networks[k].fetch[0].got[j] = true
-    n.networks[k].fetch[0].left -= 1
-    n.networks[k].fetch[0].heard = now.mono
-    n.networks[k].fetch[0].moved = now.mono
+    if !take_chunk(mut n.networks[k].fetch[0], from, size, chunk, bytes, now.mono) { return }
     if n.networks[k].fetch[0].left > 0 { pump_fetch(mut n, k, now, mut out); return }
     finish_fetch(mut n, k, now, mut out)
 }
@@ -2305,6 +2324,7 @@ priv fn catch_up(mut n: Node, now: u64) {
     for k in 0..n.networks.len() { if n.networks[k].controller != n.addr { n.networks[k].asked = 0 } }
     n.notices.retain({ w => !w.wake })
     for h in 0..n.hosted.len() {
+        if n.hosted[h].has_rival() { continue }
         for a in 0..n.hosted[h].applicants.len() {
             let key = n.hosted[h].applicants[a].key
             if !n.hosted[h].applicants[a].authorized || key == n.identity.public { continue }
@@ -2407,6 +2427,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     }
     // First, so that it does not wait like a stranger.
     if field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
+    if doubts_us(mut n, i, route, h, have, now, mut out) { return }
+    note_current(mut n, i, h, have, now, mut out)
     let from: Option<Origin> = .None
     if lets_in(n.hosted[h], who) {
         let again = n.peers[i.to_u64()].seeks is .Some(_)
@@ -2439,6 +2461,7 @@ priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, t
         if !give_part(mut n, i, route, net, from, to, chunk, now, mut out) { answer_unhosted(mut n, i, route, net, now, mut out) }
         return
     }
+    if n.hosted[h].has_rival() { return }
     if !n.hosted[h].is_member(who) {
         // It was one when it heard of this. Say where it stands, or it would go on asking.
         put_standing(mut n, h, n.hosted[h].standing(who))
@@ -3136,6 +3159,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     tick_wanted(mut n, now, mut out)
     tick_alone(mut n, now, mut out)
     tick_handover(mut n, now)
+    tick_rivals(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }

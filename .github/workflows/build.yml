@@ -57,7 +57,7 @@ jobs:
         include:
           - { part: 1, labs: crowd mlkem quantum hostile homes fresh }
           - { part: 2, labs: cli discover conf basic moved }
-          - { part: 3, labs: uplinks tolls lan long }
+          - { part: 3, labs: uplinks tolls lan long spare }
           - { part: 4, labs: tcp twins dual quiet failover }
           - { part: 5, labs: exit loss lan6 wake recovery }
           - { part: 6, labs: own range both bridge handover }

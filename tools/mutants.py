@@ -68,7 +68,7 @@ mutant('DU07', 'due', 'forget to ask a heart again where a stranger is',
        'std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i]))',
        'peer_due(n, i.to_u32(), t)')
 mutant('DU08', 'due', 'forget the strangers of our networks',
-       'std.num.min(joins_due(n, h), handover_due(h))',
+       'std.num.min(joins_due(n, h), std.num.min(handover_due(h), rival_due(h, t)))',
        'handover_due(h)')
 mutant('DU09', 'due', 'forget reports',
        'std.num.min(report_due(n, k), groups_due(n, k, t))',
@@ -358,8 +358,8 @@ mutant('E30', 'engine', 'a heart keeps the first address of a client',
        '            if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
        '            if n.is_heart && !n.peers[at].heart {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
 mutant('E31', 'engine', 'never ask again for a lost config chunk',
-       'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
-       'if asked != 0 { continue }')
+       'if f.asked[j] != 0 && f.asked[j] + CHUNK_RETRY > t { continue }',
+       'if f.asked[j] != 0 { continue }')
 mutant('E32', 'engine', 'send unknown unicast to every member, not to bridges',
        '.Bridges => n.networks[k].config[0].members[m].bridge',
        '.Bridges => true')
@@ -1727,8 +1727,8 @@ mutant('CV39', 'engine', 'check every head that a controller sends',
        '    if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }\n',
        '')
 mutant('CV40', 'engine', 'trust the size in a chunk that does not fit',
-       '    if bytes.len != want { return }\n    if known == 0',
-       '    if bytes.len > want { return }\n    if known == 0')
+       '    if bytes.len != want { return false }\n    if f.size == 0',
+       '    if bytes.len > want { return false }\n    if f.size == 0')
 mutant('CV41', 'engine', 'go on for ever with a fetch that a wrong chunk has spoilt',
        '            if n.networks[k].fetch[0].moved + FETCH_SILENCE > now.mono {',
        '            if true {')
@@ -2040,10 +2040,10 @@ mutant('HO14', 'handover', 'follow whoever a damaged file names',
 mutant('HO15', 'engine', 'take a head by whoever the ID names',
        'let .Some(head) = open_head_of(signed, .Some(net), key)', 'let .Some(head) = open_head(signed, key)')
 mutant('HO16', 'due', 'sleep through the calls of a new controller',
-       'std.num.min(joins_due(n, h), handover_due(h))', 'joins_due(n, h)')
-mutant('HO19', 'handover', 'lose the groups of the members with a handover',
+       'std.num.min(handover_due(h), rival_due(h, t))', 'rival_due(h, t)')
+mutant('HO19', 'spare', 'lose the groups of the members with a handover',
        ' groups: m.groups.clone(),', '')
-mutant('HO20', 'handover', 'lose the groups of the network with a handover',
+mutant('HO20', 'spare', 'lose the groups of the network with a handover',
        '    h.groups = c.groups.clone()\n', '')
 mutant('HO17', 'handover', 'believe a handover about the keys of a peer',
        '            name_peer(mut n, i, c, false)', '            name_peer(mut n, i, c, true)')
@@ -2116,9 +2116,9 @@ mutant('ED42', 'node/state', 'forget end dates over a restart',
        '        until: a.until, stranger: a.stranger, heard: a.heard, origin: if', '        until: 0, stranger: a.stranger, heard: a.heard, origin: if')
 mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
        '[u16; 6] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL]', '[u16; 5] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS]')
-mutant('ED44', 'handover', 'lose the end dates with a handover',
+mutant('ED44', 'spare', 'lose the end dates with a handover',
        'groups: m.groups.clone(), until: kept_end(m.until),', 'groups: m.groups.clone(),')
-mutant('ED45', 'handover', 'let in again whose time is over with a handover',
+mutant('ED45', 'spare', 'let in again whose time is over with a handover',
        'authorized: !has_ended(m.until, wall)', 'authorized: true')
 mutant('ED46', 'handover', 'refuse to take over once the time of a member has come',
        'let c = if w.over == 0 { w.config[0].clone() } else { signed_config(n, k) ?? fail .TooOld }', 'let c = w.config[0].clone()')
@@ -2197,7 +2197,7 @@ mutant('PQ29', 'engine', 'give a peer that turns out to be older what has waited
        'n.networks[k].seats.contains(i) && !shuts_out(n, k, i) { return true }', 'n.networks[k].seats.contains(i) { return true }')
 mutant('PQ33', 'node/changes', 'leave out of the log that quantum-safe keys are not required any more',
        '    note(mut out, "quantum", on_word(a.sealed), on_word(b.sealed))\n', '')
-mutant('PQ36', 'handover', 'lose it with a handover that quantum-safe keys are required',
+mutant('PQ36', 'spare', 'lose it with a handover that quantum-safe keys are required',
        '    h.sealed = c.sealed\n', '')
 mutant('PQ30', 'netconf', 'leave it out of the charter that the exchange is required',
        '    if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }\n', '')
@@ -2270,3 +2270,53 @@ mutant('PS22', 'passing', 'ask no member when a session begins',
        '        send_ask(mut n, k, i, .None, now, mut out)\n    }\n}\n\n/// A stranger has knocked.', '    }\n}\n\n/// A stranger has knocked.')
 mutant('PS23', 'passing', 'tell an older member',
        'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { n.peers[i.to_u64()].passes && ', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { ')
+mutant('PS63', 'spare', 'lose the end date of a member that this controller has as well',
+       '            h.applicants[i].until = kept_end(m.until)\n', '')
+mutant('PS64', 'spare', 'let in again whose time is over, with what the other controller signed',
+       'h.applicants[i].authorized = !has_ended(m.until, wall)', 'h.applicants[i].authorized = true')
+mutant('PS65', 'spare', 'go on with a member whose time came while there were two controllers',
+       '    for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }\n', '')
+mutant('PS24', 'controller', 'change a network that another controller with our key has overtaken',
+       '    if h.has_rival() { fail .Behind }\n', '')
+mutant('PS25', 'engine', 'turn away whom only the other controller let in',
+       '    if doubts_us(mut n, i, route, h, have, now, mut out) { return }\n', '')
+mutant('PS26', 'spare', 'ask for proof again and again',
+       ' && n.peers[at].proof_asks < PROOF_ASKS', '')
+mutant('PS27', 'spare', 'go on below the revision of the other controller',
+       '    n.hosted[h].revision = gone[0].head.revision\n', '')
+mutant('PS29', 'spare', 'keep whom the other controller put out',
+       '        h.applicants[i].authorized = false\n', '')
+mutant('PS30', 'spare', 'take the pieces from anybody',
+       'n.hosted[h].rival[0].fetch[0].giver != i || ', '')
+mutant('PS31', 'spare', 'never say that a copy is up to date',
+       '    n.hosted[h].copied_at = 0\n    note_change(', '    note_change(')
+mutant('PS32', 'spare', 'sleep while the pieces of the other controller are on their way',
+       'priv fn rival_due(h: Hosted, t: u64) -> u64 { if h.has_rival() && !h.rival[0].fetch.is_empty() { t }', 'priv fn rival_due(h: Hosted, t: u64) -> u64 { if h.has_rival() && !h.rival[0].fetch.is_empty() { std.u64.MAX }')
+mutant('PS33', 'node/copies', 'put any file of an archive on the disk',
+       '    if files.any({ f => !is_copied(f.name) }) { fail move bad }\n', '')
+mutant('PS34', 'node/copies', 'put a copy in the place of networks that are there',
+       '    if !n.hosted.is_empty() || !n.handed.is_empty() { fail Refusal { status: 409, message: "this node controls', '    if false { fail Refusal { status: 409, message: "this node controls')
+mutant('PS35', 'node/copies', 'keep every copy',
+       'for i in 0..old.len().saturating_sub(COPIES_KEPT) {', 'for i in 0..old.len().saturating_sub(10_000) {')
+mutant('PS36', 'node/copies', 'move a copy in that is not all there',
+       '        if !std.sys.Fs.exists(ready)? { return false }\n', '        if !std.sys.Fs.exists(from)? { return false }\n')
+mutant('PS37', 'node/copies', 'say nothing of how old a copy is',
+       '        h.copied_at = note.made\n', '')
+mutant('PS38', 'node/copies', 'take the secret key on the controller',
+       '    if key.starts_with("AGE-SECRET") || key.starts_with("age-secret") {', '    if false {')
+mutant('PS40', 'node/age', 'do not check the header',
+       '            if !std.crypto.hmac_sha256_verify(mac_key, file[..at + 3], mac) { fail .Damaged }\n', '            let _ = mac_key\n')
+mutant('PS43', 'node/console_desk', 'give a copy of the controller to somebody who may only look',
+       'if who.role is .Viewer && (path == "/controller/copy"', 'if false && (path == "/controller/copy"')
+mutant('PS54', 'spare', 'keep an invite that the other controller may have used',
+       '    n.hosted[h].tickets.clear()\n', '')
+mutant('PS55', 'node/copies', 'put back an invite that may have been used since the copy',
+       '        h.tickets.clear()\n', '')
+mutant('PS57', 'spare', 'keep a group by its number alone',
+       'x.number == g.number && x.name == g.name', 'x.number == g.number')
+mutant('PS56', 'spare', 'lose the groups of a member that this controller has as well',
+       '            h.applicants[i].groups = m.groups.clone()\n', '')
+mutant('PS41', 'node/age', 'take a key with a wrong letter',
+       '    if sum != 1 || at != 32', '    if at != 32')
+mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',
+       'rival: if h.has_rival() { std.enc.hex_str(h.rival[0].signed_head) } else { "" }', 'rival: ""')

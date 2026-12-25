@@ -122,6 +122,7 @@ pub struct Desk {
     priv look: bool
     /// Who has changed what, and who asks for something now.
     pub log: ChangeLog = ChangeLog {}
+    pub copies: Copies = Copies {}
     pub author: Author = .Program
     /// What is wrong with the invites that this node was started with.
     pub asked_problems: Vec<str>
@@ -197,7 +198,16 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, cards: Ca
 
 /// Runs until a signal asks it to stop. Returns the exit status.
 pub fn run(o: Options) -> u8 needs { Native } {
-    try { serve(o)?; 0 } catch {
+    try {
+        // Once more when a copy was put back, with all that is in it.
+        if serve(o)? {
+            let hearts = o.hearts.clone()
+            for l in load_hearts(o.dir)? { if !hearts.any({ x => x.key == l.key && x.host == l.host && x.port == l.port }) { hearts.push(l.clone()) } }
+            // There is nothing to put back any more once it controls networks.
+            let _ = serve(Options { hearts, ..o.clone() })?
+        }
+        0
+    } catch {
         StateError { message } => { log(message); 1 }
         UdpError { step, port, code } => { log((UdpError { step, port, code }).message()); 1 }
         std.sys.IoError { kind, path } => { log("$path: $kind"); 1 }
@@ -205,10 +215,12 @@ pub fn run(o: Options) -> u8 needs { Native } {
     }
 }
 
-priv fn serve(o: Options) needs { Native }
+/// True when it is to start again.
+priv fn serve(o: Options) -> bool needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
+    if finish_restore(o.dir)? { log("a copy was put back. What was here before is in ${std.path.join(o.dir, "before-restore")}") }
     // What an earlier run left behind when it was killed. The lock says that run is gone.
     Tap.sweep()
     // A log reader that goes away must not take the network down with it.
@@ -277,6 +289,7 @@ priv fn serve(o: Options) needs { Native }
     let (changes, damage) = load_changes(o.dir)?
     d.log = move changes
     if !damage.is_empty() { log(damage) }
+    d.copies = load_copies(o.dir, o.conf.copy_directory, n.address())?
     d.remembered = move remembered
     d.grafts = move grafts
     d.heart_places = finder.places()
@@ -317,6 +330,7 @@ priv fn serve(o: Options) needs { Native }
     std.sync.Channel.close_drain(move jobs) { move j => drop_job(move j) }
     std.sync.Channel.close_drain(move done) { move a => drop_done(move a) }
     if ended is .Err(e) { fail e }
+    d.copies.restart_at != 0
 }
 
 /// Does everything there is to do, until something asks the node to stop.
@@ -390,6 +404,8 @@ priv fn attend(
             d.problems.append_move(mapper.problems())
             for p in d.asked_problems { d.problems.push(p.clone()) }
             tell_state(mut d, n, now)
+            tick_copies(mut d, n, now)
+            if d.copies.restart_at != 0 && now.mono >= d.copies.restart_at { log("starting again with the copy that was put back"); return }
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
             // Everything else in here can wait a second: it looks for changes, or tries again what did not work. The poller of Windows
             // has to be asked again and again: see above.
@@ -547,6 +563,7 @@ priv fn act(
             }
             .TwoHandovers(id) => log("network $id: two different handovers were signed with one number. This machine keeps the first")
             .Exposed(_) => log_news(mut d, n, e)
+            .Superseded(id) => log("network $id: another controller with the same key has signed something newer. This one changes nothing any more: vein net rival $id says what differs, and goes on")
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .Invited(id, a) => {
                 log_arrival(mut d, n, id, a, read_clock().wall)

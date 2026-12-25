@@ -1,0 +1,290 @@
+/// Files in the format of age, https://age-encryption.org/v1, for the copies of a controller. We need one kind of key of that format, X25519, and
+/// everybody has programs that read it: `age -d -i copy.key FILE`.
+///
+///     age-encryption.org/v1
+///     -> X25519 SHARE            who may read it: a key made for this file alone
+///     WRAPPED                    the key of the file, sealed for them
+///     --- MAC                    over everything before the space
+///     nonce[16] | chunks of 64 KiB, each sealed, and the last one marked as the last
+///
+/// The one who writes needs the public key only. These bytes come from a file that somebody picked, so nothing here may trap on them.
+namespace veind
+
+priv const AGE_INTRO: str = "age-encryption.org/v1\n"
+priv const AGE_WRAP: str = "age-encryption.org/v1/X25519"
+priv const AGE_PUBLIC: str = "age"
+priv const AGE_SECRET: str = "age-secret-key-"
+priv const AGE_CHUNK: u64 = 65_536
+priv const AGE_TAG: u64 = 16
+/// Columns of the lines in a header.
+priv const AGE_COLUMNS: u64 = 64
+/// The longest header that we read. Ours has 200 bytes. One for many people has a few more for each.
+priv const AGE_HEADER_MOST: u64 = 65_536
+priv const BECH32: str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+@derive(Copy, Eq, Show)
+pub enum AgeError {
+    /// Not a file of this format.
+    NotAge
+    /// It is for somebody else.
+    OtherKey
+    /// Changed, or cut off.
+    Damaged
+}
+
+// ---- Keys as text ----
+
+priv fn bech32_step(sum: u32, value: u32) -> u32 {
+    let top = sum >> 25
+    let next = (sum & 0x1ff_ffff) << 5 ^ value
+    let factors: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
+    for i in 0..5u32 { if top >> i & 1 == 1 { next ^= factors[i.to_u64()] } }
+    next
+}
+
+priv fn bech32_start(name: str) -> u32 {
+    let sum: u32 = 1
+    for i in 0..name.len() { sum = bech32_step(sum, name.byte(i).to_u32() >> 5) }
+    sum = bech32_step(sum, 0)
+    for i in 0..name.len() { sum = bech32_step(sum, name.byte(i).to_u32() & 31) }
+    sum
+}
+
+/// 32 bytes as BIP 173 writes them, in small letters.
+priv fn bech32(name: str, key: [u8; 32]) -> str {
+    let digits: Vec<u32> = []
+    let held: u32 = 0
+    let bits: u32 = 0
+    for b in key {
+        held = (held << 8 | b.to_u32()) & 0xfff
+        bits += 8
+        while bits >= 5 { bits -= 5; digits.push(held >> bits & 31) }
+    }
+    if bits > 0 { digits.push(held << (5 - bits) & 31) }
+    let sum = bech32_start(name)
+    for d in digits { sum = bech32_step(sum, d) }
+    for _ in 0..6u64 { sum = bech32_step(sum, 0) }
+    sum ^= 1
+    for i in 0..6u32 { digits.push(sum >> (5 * (5 - i)) & 31) }
+    let out = "${name}1"
+    for d in digits { std.text.push_scalar(mut out, BECH32.byte(d.to_u64()).to_u32()) }
+    out
+}
+
+/// The opposite. Text is all in small letters or all in capitals.
+priv fn read_bech32(name: str, text: str) -> Option<[u8; 32]> {
+    if text.len() != name.len() + 1 + 52 + 6 { return .None }
+    let small = false
+    let big = false
+    let low: Vec<u8> = []
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c >= 'a' && c <= 'z' { small = true }
+        if c >= 'A' && c <= 'Z' { big = true }
+        low.push(small_letter(c))
+    }
+    if small && big { return .None }
+    for i in 0..name.len() { if low[i] != name.byte(i) { return .None } }
+    if low[name.len()] != '1' { return .None }
+    let sum = bech32_start(name)
+    let out: [u8; 32] = [0; 32]
+    let at: u64 = 0
+    let held: u32 = 0
+    let bits: u32 = 0
+    for i in name.len() + 1..low.len() {
+        let found: Option<u32> = .None
+        for k in 0..32u64 { if BECH32.byte(k) == low[i] { found = .Some(k.to_u32()) } }
+        let d = found?
+        sum = bech32_step(sum, d)
+        if i >= low.len() - 6 { continue }
+        held = (held << 5 | d) & 0xfff
+        bits += 5
+        if bits >= 8 {
+            bits -= 8
+            if at < 32 { out[at] = (held >> bits & 255).to_u8() }
+            at += 1
+        }
+    }
+    // The bits that are left over have to be zeros.
+    if sum != 1 || at != 32 || held & ((1 << bits) - 1) != 0 { return .None }
+    .Some(out)
+}
+
+/// A public key: `age1...`.
+pub fn age_public_text(key: [u8; 32]) -> str { bech32(AGE_PUBLIC, key) }
+
+pub fn read_age_public(text: str) -> Option<[u8; 32]> { read_bech32(AGE_PUBLIC, text.trim()) }
+
+/// A secret key: `AGE-SECRET-KEY-1...`.
+pub fn age_secret_text(key: [u8; 32]) -> str {
+    let out: str = ""
+    let low = bech32(AGE_SECRET, key)
+    for i in 0..low.len() { let c = low.byte(i); std.text.push_scalar(mut out, (if c >= 'a' && c <= 'z' { c - 32 } else { c }).to_u32()) }
+    out
+}
+
+/// Finds the secret key in what `age-keygen` and we write: the first line that is no remark.
+pub fn read_age_secret(text: str) -> Option<[u8; 32]> {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.is_empty() || t.starts_with("#") { continue }
+        return read_bech32(AGE_SECRET, t)
+    }
+    .None
+}
+
+// ---- Files ----
+
+priv fn derive(salt: [u8], secret: [u8], info: str) -> [u8; 32] {
+    let prk = std.crypto.hkdf_sha256_extract(salt, secret)
+    let out: [u8; 32] = [0; 32]
+    let _ = try std.crypto.hkdf_sha256_expand_into(prk, std.bytes.of_str(info), mut out)
+    std.mem.volatile_zero(mut prk)
+    out
+}
+
+/// What wraps the key of a file: from the secret that two keys have in common.
+priv fn wrap_key(common: [u8; 32], share: [u8; 32], reader: [u8; 32]) -> [u8; 32] {
+    let salt = std.bytes.Bytes.with_capacity(64)
+    salt.push_bytes(share)
+    salt.push_bytes(reader)
+    derive(salt, common, AGE_WRAP)
+}
+
+/// The nonce of chunk `number`: a counter of 11 bytes, and whether it is the last.
+priv fn chunk_nonce(number: u64, last: bool) -> [u8; 12] {
+    let n: [u8; 12] = [0; 12]
+    for i in 0..8u64 { n[10 - i] = (number >> (8 * i).to_u32() & 255).to_u8() }
+    if last { n[11] = 1 }
+    n
+}
+
+/// Encrypts `plain` for whoever has the secret key of `reader`. `fresh` is 64 random bytes that are used for nothing else. `.None` for a public key that is none.
+pub fn age_seal(reader: [u8; 32], fresh: [u8; 64], plain: [u8]) -> Option<Vec<u8>> {
+    let mine: [u8; 32] = [0; 32]
+    let file_key: [u8; 16] = [0; 16]
+    let nonce: [u8; 16] = [0; 16]
+    for i in 0..32u64 { mine[i] = fresh[i] }
+    for i in 0..16u64 { file_key[i] = fresh[32 + i]; nonce[i] = fresh[48 + i] }
+    let share = std.crypto.x25519_public(mine)
+    let read = try std.crypto.x25519_shared(mine, reader)
+    std.mem.volatile_zero(mut mine)
+    let .Ok(common) = read else { return .None }
+    let wrap = wrap_key(common, share, reader)
+    std.mem.volatile_zero(mut common)
+    let nothing: [u8; 12] = [0; 12]
+    let wrapped = std.bytes.Bytes.new()
+    let good = (try std.crypto.chacha20_poly1305_seal(wrap, nothing, [], file_key, mut wrapped)) is .Ok
+    let head = "${AGE_INTRO}-> X25519 ${std.enc.base64_str(share, .StandardNoPad)}\n${std.enc.base64_str(wrapped, .StandardNoPad)}\n---"
+    let mac_key = derive([], file_key, "header")
+    let mac = std.crypto.hmac_sha256(mac_key, std.bytes.of_str(head))
+    let out = std.bytes.Bytes.with_capacity(head.len() + 128 + plain.len() + (plain.len() / AGE_CHUNK + 1) * AGE_TAG)
+    out.push_str(head)
+    out.push_str(" ${std.enc.base64_str(mac, .StandardNoPad)}\n")
+    out.push_bytes(nonce)
+    let key = derive(nonce, file_key, "payload")
+    let at: u64 = 0
+    let number: u64 = 0
+    while true {
+        let end = std.num.min(at + AGE_CHUNK, plain.len())
+        let last = end == plain.len()
+        if (try std.crypto.chacha20_poly1305_seal(key, chunk_nonce(number, last), [], plain[at..end], mut out)) is .Err(_) { good = false }
+        if last { break }
+        at = end
+        number += 1
+    }
+    for k in [wrap, mac_key, key] { let gone = k; std.mem.volatile_zero(mut gone) }
+    std.mem.volatile_zero(mut file_key)
+    if good { .Some(out.into_vec()) } else { .None }
+}
+
+/// The line of `b` that starts at `at`, without its end. `.None` if it has none, or a byte that is no ASCII text.
+priv fn line_at(b: [u8], at: u64) -> Option<str> {
+    let end = at
+    while end < b.len() && b[end] != '\n' {
+        if b[end] < 32 || b[end] > 126 || end - at > 1024 { return .None }
+        end += 1
+    }
+    if end >= b.len() { return .None }
+    (try std.bytes.to_str(b[at..end])).ok()
+}
+
+/// Exactly `N` bytes in base64, as age writes it.
+priv fn read_32(text: str) -> Option<[u8; 32]> {
+    let v = (try std.enc.base64_decode_vec(std.bytes.of_str(text), .StandardNoPad)).ok()?
+    if v.len() != 32 { return .None }
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32u64 { out[i] = v[i] }
+    .Some(out)
+}
+
+/// Tries to get the key of a file out of one entry of its header.
+priv fn unwrap_file_key(secret: [u8; 32], share: [u8; 32], wrapped: [u8; 32]) -> Option<[u8; 16]> {
+    let common = (try std.crypto.x25519_shared(secret, share)).ok()?
+    let wrap = wrap_key(common, share, std.crypto.x25519_public(secret))
+    std.mem.volatile_zero(mut common)
+    let nothing: [u8; 12] = [0; 12]
+    let plain = std.bytes.Bytes.new()
+    let read = try std.crypto.chacha20_poly1305_open(wrap, nothing, [], wrapped, mut plain)
+    std.mem.volatile_zero(mut wrap)
+    if read is .Err(_) || plain.len() != 16 { return .None }
+    let out: [u8; 16] = [0; 16]
+    for i in 0..16u64 { out[i] = plain.view_of()[i] }
+    .Some(out)
+}
+
+/// Decrypts a whole file with `secret`. Nothing of it comes back unless all of it is as it was written.
+pub fn age_open(secret: [u8; 32], file: [u8]) -> Vec<u8> fails { AgeError } {
+    if file.len() < AGE_INTRO.len() || !std.bytes.eq(file[..AGE_INTRO.len()], std.bytes.of_str(AGE_INTRO)) { fail .NotAge }
+    let at = AGE_INTRO.len()
+    let found: Option<[u8; 16]> = .None
+    let entries: u64 = 0
+    while true {
+        if at > AGE_HEADER_MOST { fail .NotAge }
+        let .Some(line) = line_at(file, at) else { fail .Damaged }
+        if line.starts_with("--- ") {
+            if entries == 0 { fail .Damaged }
+            let .Some(file_key) = found else { fail .OtherKey }
+            let .Some(mac) = read_32(line[4..]) else { fail .Damaged }
+            let mac_key = derive([], file_key, "header")
+            if !std.crypto.hmac_sha256_verify(mac_key, file[..at + 3], mac) { fail .Damaged }
+            return open_payload(file_key, file[at + line.len() + 1..])?
+        }
+        if !line.starts_with("-> ") { fail .Damaged }
+        entries += 1
+        let words = line.split(" ")
+        at += line.len() + 1
+        // Its body ends with the first line that is not full.
+        let body: str = ""
+        while true {
+            let .Some(part) = line_at(file, at) else { fail .Damaged }
+            if part.len() > AGE_COLUMNS || at > AGE_HEADER_MOST { fail .Damaged }
+            at += part.len() + 1
+            body.push(part)
+            if part.len() < AGE_COLUMNS { break }
+        }
+        // Others may be there for other people, of kinds that we do not know.
+        if found is .None && words.len() == 3 && words[1] == "X25519" && read_32(words[2]) is .Some(share) && read_32(body) is .Some(wrapped) { found = unwrap_file_key(secret, share, wrapped) }
+    }
+    fail .Damaged
+}
+
+priv fn open_payload(file_key: [u8; 16], b: [u8]) -> Vec<u8> fails { AgeError } {
+    if b.len() < 16 + AGE_TAG { fail .Damaged }
+    let key = derive(b[..16], file_key, "payload")
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let at: u64 = 16
+    let number: u64 = 0
+    while true {
+        let end = std.num.min(at + AGE_CHUNK + AGE_TAG, b.len())
+        let last = end == b.len()
+        // Only a file with nothing in it has an empty chunk.
+        if end - at < AGE_TAG || (end - at == AGE_TAG && number > 0) { fail .Damaged }
+        if (try std.crypto.chacha20_poly1305_open(key, chunk_nonce(number, last), [], b[at..end], mut out)) is .Err(_) { fail .Damaged }
+        if last { break }
+        at = end
+        number += 1
+    }
+    std.mem.volatile_zero(mut key)
+    out.into_vec()
+}

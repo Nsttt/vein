@@ -136,6 +136,14 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | GET `/controller/handover/ID` | for a network that this node is on and does not control: `request`, the line that `vein handover sign` takes, with `id` and `name` |
 | POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. The console refuses this to admins of single networks |
 | POST `/controller/handover` | `{"handover": LINE}`, the answer to that: this node controls the network from now on. It answers the network |
+| POST `/controller/network/ID/rival` | `{"with": "theirs"}` or `{"with": "ours"}`, when `rival` is there: goes on as the only controller, with what the other one signed or with what this one has. It answers the network |
+| GET, POST `/controller/copy` | [copies of this controller](CONSOLE.md): `key`, the public key that they are encrypted for, `hours` between two, `folder`, `last`, `problem`, and `mayRestore`. A POST sets `key` and `hours`. An empty key ends them |
+| POST `/controller/copy/now` | makes one within a second |
+| GET `/controller/copy/piece/N` | the newest copy from byte N on: `name`, `size`, `at`, and `data` in base64, at most 128 KiB |
+| POST `/controller/restore/piece` | `{"at": N, "data": BASE64}`: sends a copy to be put back, from byte 0 on, at most 64 MiB. Only to a node that controls no network |
+| POST `/controller/restore` | `{"key": "AGE-SECRET-KEY-1..."}`: opens and checks it, answers `address`, `made` and `networks`, and starts again a second later as that controller |
+
+The console refuses the last six to admins of single networks and to viewers, since a copy has every network in it.
 
 DELETE answers `{"result": true}`.
 
@@ -182,6 +190,8 @@ DELETE answers `{"result": true}`.
 | `handoverKey` | text | | the key that may give the network another controller, or empty. POST `/controller/network/ID/handover` names it |
 | `handovers`, `notFollowed` | number | | how often the network was handed over, and how many members have not followed the last time yet |
 | `tickets` | list | | the [secret invites](#a-secret-invite) that still work |
+| `rival` | object | | what another controller with the same key has signed, if that is newer, or `null`: `revision`, `signed` (a time), `known` (whether a member has said what is in it) and `changes`, a sentence for each difference. Until then every change answers 409 |
+| `copiedAt` | time | | when the copy was made that the network comes from, as long as no member has said that it knows nothing newer. Otherwise 0 |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
@@ -333,7 +343,7 @@ of all networks also has those that were deleted.
 | `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, `program` for one that did not say who uses it, `invite` for a machine that let itself in with a secret invite, with who made that in `by`, or `date` for one whose end date has come |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `quantum`, `handoverKey`, `tookOver` (this node is the controller since then), `dns`, `routes`, `groups`, `rules`, and for members `allowed`, `putOut`, `ended` (its end date came), `replaced` (`now` is the address of who has the place), `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `owner`, `until`, `address`, `bridge`, `groups`, and `ticketMade` and `ticketGone` for secret invites. There may be more later |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `quantum`, `handoverKey`, `tookOver` (this node is the controller since then), `wentOn` (with `theirs` or `ours`, after another controller with the same key), `copyKey` and `copyHours` (of no network), `dns`, `routes`, `groups`, `rules`, and for members `allowed`, `putOut`, `ended` (its end date came), `replaced` (`now` is the address of who has the place), `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `owner`, `until`, `address`, `bridge`, `groups`, and `ticketMade` and `ticketGone` for secret invites. There may be more later |
 | `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes`, `rules` and the `groups` of a network the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 

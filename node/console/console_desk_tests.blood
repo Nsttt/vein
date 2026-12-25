@@ -158,6 +158,8 @@ test "the node hears what an admin says, and only looks from a viewer" {
         for method in ["GET", "PUT", "DELETE"] { assert said(full_answer(mut f, "$method /api/controller", ann, "", 2)?).starts_with("299 $method /controller HTTP/1.1\r\n") }
         assert full_answer(mut f, "GET /api/controller", vic, "", 2)?.status == 299
         for method in ["POST", "PUT", "DELETE"] { assert full_answer(mut f, "$method /api/controller", vic, "", 2)?.status == 403 }
+        // Nobody can read a copy of the controller, and all the same it is not for somebody who may only look.
+        for path in ["/api/controller/copy", "/api/controller/copy/piece/0"] { assert full_answer(mut f, "GET $path", vic, "", 2)?.status == 403 && full_answer(mut f, "GET $path", ann, "", 2)?.status == 299 }
         for path in ["/api/", "/api//status", "/api/a/../b", "/api/status?x=1", "/api/%73tatus", "/api/status/", "/api/a.b"] { assert full_answer(mut f, "GET $path", ann, "", 2)?.status == 400 }
     }
 }

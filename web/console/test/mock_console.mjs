@@ -120,14 +120,14 @@ function networkView(state, n) {
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { requireQuantumSafe: n.requireQuantumSafe }, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
-    handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed),
+    handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
   // The ID names another controller then, so the invite says which one it is now.
   if (v.handovers && v.invite) v.invite = v.invite.replace(/^vein1/, "vein2") + `${"c".repeat(103)}/`;
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -153,7 +153,7 @@ function statusView(state) {
     address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 1, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
     tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Nobody has asked yet whether there is a newer Vein", newest: "", released: "", signed: 0, asked: 0, from: "" },
   };
-  if (state.old) { delete v.apiVersion; delete v.access; delete v.newer; }
+  if (state.old) { delete v.apiVersion; delete v.access; delete v.rival; }
   return v;
 }
 
@@ -407,6 +407,21 @@ function node(state, method, path, body) {
     n.tickets.push(t);
     return { id: t.id, once, until: t.until, invite: networkView(state, n).invite.replace(/^(vein[12])\/(\w+)\//, `$1-secret/$2/${state.word(26)}/`) };
   }
+  if (path === "/controller/copy" && !state.old) {
+    const c = state.copies ||= { key: "", hours: 24, folder: "/var/lib/vein/copies", last: 0, problem: "" };
+    if (method === "POST") Object.assign(c, fields(body, { key: "text", hours: "number" })); else only(get);
+    return { ...c, mayRestore: !state.networks.length };
+  }
+  if (path === "/controller/copy/now" && !state.old) { only(post); state.copies.last = Date.now(); state.copy = "a copy ".repeat(30000); return state.copies; }
+  if (path.startsWith("/controller/copy/piece/") && !state.old) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.copy.length, at, data: Buffer.from(state.copy.slice(at, at + 131072)).toString("base64") }; }
+  if (path === "/controller/restore/piece" && !state.old) { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the copy is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
+  if (path === "/controller/restore" && !state.old) { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2 }; }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "rival" && parts.length === 4 && !state.old) {
+    only(post);
+    const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
+    n.wentOn = fields(body, { with: "text" }).with; n.rival = null; n.revision++;
+    return networkView(state, n);
+  }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
@@ -460,7 +475,7 @@ function part(state, networks, method, at, answer) {
   if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", newer: undefined, direct: undefined, relayed: undefined, networks: undefined };
   if (at === "/controller/network" && method === "GET") return answer().filter(n => networks.includes(n.id));
   const [, , id, more] = at.split("/").slice(1);
-  if (!at.startsWith("/controller/network/") || !networks.includes(id) || more === "handover" || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
+  if (!at.startsWith("/controller/network/") || !networks.includes(id) || more === "handover" || more === "rival" || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
   return answer();
 }
 

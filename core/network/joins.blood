@@ -263,7 +263,7 @@ priv fn note_turned_away(mut n: Node, i: u32, h: u64, now: Now) {
 /// Signs what the strangers of hosted network `h` have changed, unless that was done a moment ago. True if there is a new revision to
 /// announce.
 priv fn turn_joins(mut n: Node, h: u64, now: Now) -> bool {
-    if n.hosted[h].turned != 0 && n.hosted[h].turned + JOIN_EVERY > now.mono { return false }
+    if n.hosted[h].has_rival() || (n.hosted[h].turned != 0 && n.hosted[h].turned + JOIN_EVERY > now.mono) { return false }
     let turned = n.hosted[h].turn(n.identity, now.wall)
     let .Some(gone) = move turned else { return false }
     n.hosted[h].turned = now.mono
