@@ -75,7 +75,8 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Say how two others reach each other, make its controller hold more than one report with 64 names, or keep it busy with reports | `core/network/links_tests.blood` |
 | Get frames once they are put out | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
 
-They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say.
+They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say. They can also say that they have
+another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/behind_tests.blood`.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([HOW_IT_WORKS.md](HOW_IT_WORKS.md) has the list), and reach every port of theirs that neither a rule nor a firewall

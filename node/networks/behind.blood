@@ -1,0 +1,38 @@
+/// Which members of a network have an older Vein than the others, for whoever has to tell them.
+///
+/// Members say their version themselves, and anybody can say anything. So one member alone cannot make all others look old: a version counts if
+/// at least two say that they have it or a newer one, if this node has it, or if it is on the signed list of the newest release (newer.blood).
+/// Strangers whom an open network let in by itself do not count at all. It is only for people, and nothing else follows from it.
+namespace veind
+
+/// The version that members of `h` should have. `signed` is the newest release that this node has heard of, or empty.
+priv fn newest_among(h: vein.Hosted, signed: str) -> str {
+    let known = if is_newer(signed, VERSION) { signed.clone() } else { VERSION }
+    // The newest that members say, and the one after it, which two of them surpass or have.
+    let (first, second): (str, str) = (known.clone(), known)
+    for a in h.applicants {
+        // Most have what we have, and this runs on the thread that moves packets.
+        if !a.authorized || a.stranger || a.claim.version == second { continue }
+        if is_newer(a.claim.version, first) { second = std.mem.replace(mut first, a.claim.version.clone()) } else if is_newer(a.claim.version, second) { second = a.claim.version.clone() }
+    }
+    second
+}
+
+/// Whether somebody who says `version` has an older one than `newest`. Who says nothing is not known to.
+priv fn is_behind(version: str, newest: str) -> bool { version != newest && is_newer(newest, version) }
+
+/// `v`, which is about `h`, with how many of its members are behind.
+priv fn compared(v: HostedView, h: vein.Hosted, d: Desk) -> HostedView {
+    let newest = newest_among(h, signed_version(d.newer))
+    let count = h.applicants.filter({ a => a.authorized && is_behind(a.claim.version, newest) }).len()
+    HostedView { newest_version: newest, behind_members: count, ..v.clone() }
+}
+
+/// `v` with the word on whether it is behind.
+priv fn dated(v: MemberView, newest: str) -> MemberView { MemberView { behind: is_behind(v.claimed_version, newest), ..v.clone() } }
+
+/// Below the members of a network: how many should get a newer Vein. Empty when there is nothing to say.
+priv fn older_text(h: HostedView) -> str {
+    if h.behind_members == 0 { return "" }
+    "\n${h.behind_members} ${if h.behind_members == 1 { "member has" } else { "members have" }} an older Vein than ${shown(h.newest_version)}, by what they say.\n"
+}

@@ -1996,3 +1996,11 @@ mutant('RL13', 'node/newer', 'call any file good that has a name from the list',
        'if hash_of(path)? != list.files[i].hash', 'if hash_of(path)?.is_empty()')
 mutant('RL14', 'node/newer', 'go on with a list that a key signed which is out',
        'n.held = (try open_release_list(n.file.list, n.file.signature, n.keys)).ok()', 'n.held = (try read_release_list(n.file.list)).ok()')
+mutant('RL15', 'node/behind', 'let one member make all others look old',
+       '    second\n}', '    first\n}')
+mutant('RL16', 'node/behind', 'let strangers say what is new',
+       '!a.authorized || a.stranger || ', '!a.authorized || ')
+mutant('RL17', 'node/behind', 'forget what the first of two said when a newer one comes',
+       'second = std.mem.replace(mut first, a.claim.version.clone())', 'first = a.claim.version.clone()')
+mutant('RL18', 'node/behind', 'count who is not in the network',
+       'a.authorized && is_behind(', 'is_behind(')

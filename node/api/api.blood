@@ -484,14 +484,14 @@ priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
 
 priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
     let shared = h.shared_labels()
-    let old = h.too_old()
-    let rows = [aged(old, a.addr, named(h, shared, member_view(h, a, d, n, now))) for a in h.applicants]
+    let (old, newest) = (h.too_old(), newest_among(h, signed_version(d.newer)))
+    let rows = [dated(aged(old, a.addr, named(h, shared, member_view(h, a, d, n, now))), newest) for a in h.applicants]
     for e in h.expected { rows.push(named(h, shared, expected_view(h, e))) }
     rows
 }
 
 priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
-    for a in h.applicants { if a.addr == who { return .Some(aged(h.too_old(), who, named(h, h.shared_labels(), member_view(h, a, d, n, now)))) } }
+    for a in h.applicants { if a.addr == who { return .Some(dated(aged(h.too_old(), who, named(h, h.shared_labels(), member_view(h, a, d, n, now))), newest_among(h, signed_version(d.newer)))) } }
     for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h, e))) } }
     .None
 }
@@ -504,12 +504,12 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     if parts.len() == 2 {
         if get {
             let way = invite_way(n, now)
-            return std.json.encode([hosted_view(h, way, now) for h in n.hosted])
+            return std.json.encode([compared(hosted_view(h, way, now), h, d) for h in n.hosted])
         }
         if !post { fail move wrong }
         let h = create_network(read_host_body(body)?, d, mut n, now)?
         log_changes(mut d, n.hosted[h], [ChangeRow { what: "made", now: "${v4_text(n.hosted[h].v4_net)}/${n.hosted[h].v4_prefix}${if n.hosted[h].open { ", open to anyone with its ID" } else { "" }}" }], now.wall)
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+        return std.json.encode(compared(hosted_view(n.hosted[h], invite_way(n, now), now), n.hosted[h], d))
     }
     let id = parse_network(parts[2])?
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
@@ -526,7 +526,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
             d.unsaved.retain({ u => u != id })
             return done()
         }
-        let v = hosted_view(n.hosted[h], invite_way(n, now), now)
+        let v = compared(hosted_view(n.hosted[h], invite_way(n, now), now), n.hosted[h], d)
         if v.ask_links { v.links = .Some(links_view(n.hosted[h].links(now.mono), member_views(n.hosted[h], d, n, now))) }
         return std.json.encode(v)
     }
