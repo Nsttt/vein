@@ -121,23 +121,26 @@ test "nothing leaves on a card once the system says something else than before" 
         // As the last look had it.
         c.send(to, false, b"one")
         c.flush()
-        assert waits_for(mut near) == 1 && !c.halted
+        assert !c.halted
+        assert waits_for(mut near, 10 * vein.SECOND) == 1
         // A tunnel has come up since. Neither a queued packet leaves, nor a full batch of them, nor a short one.
         c.answers = [.Some(number_ip(4242))]
         c.send(to, false, b"two")
         c.flush()
-        assert waits_for(mut near) == 0 && c.halted
+        assert c.halted
+        assert waits_for(mut near, 50 * vein.MILLI) == 0
         for _k in 0..200u64 { c.halted = false; c.send(to, false, b"three") }
         c.halted = false
         c.send(to, true, b"four")
         c.flush()
-        assert waits_for(mut near) == 0
+        assert waits_for(mut near, 50 * vein.MILLI) == 0
     }
 }
 
-/// How many datagrams arrive within a moment.
-priv fn waits_for(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
-    let end = std.perf.now_ns() + 50 * vein.MILLI
+/// How many datagrams arrive, once there is one or after `most`. One that has to come gets a long time, since a busy machine hands it
+/// over late.
+priv fn waits_for(mut u: Udp, most: u64) -> u64 needs { std.os.Libc, UdpSys } {
+    let end = std.perf.now_ns() + most
     let count: u64 = 0
     while count == 0 && std.perf.now_ns() < end { count = u.receive() }
     count
