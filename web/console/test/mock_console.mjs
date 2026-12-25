@@ -135,7 +135,7 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed),
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed),
     // One with `old` knows no rules.
     groups: m.groups || [],
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
@@ -144,7 +144,7 @@ function memberView(state, n, m) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "tooOldFor", "cutOff", "groups"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "tooOldFor", "cutOff", "groups"]) delete v[f];
   return v;
 }
 
@@ -311,21 +311,22 @@ function replaceMember(state, n, address, b) {
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(b.replacedBy)) refuse(400, `"${b.replacedBy}" is not a node address`);
   if (!m || !(m.authorized || m.ip)) refuse(404, "no such member: it has to ask to join first");
   if (next?.authorized) refuse(409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network");
-  const place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, groups: m.groups, authorized: true, ignored: false };
-  Object.assign(m, { ip: 0, activeBridge: false, groups: [], authorized: false, ignored: true, description: `Replaced by ${b.replacedBy}` });
+  const place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, owner: m.owner || "", groups: m.groups, authorized: true, ignored: false };
+  Object.assign(m, { ip: 0, activeBridge: false, owner: "", groups: [], authorized: false, ignored: true, description: `Replaced by ${b.replacedBy}` });
   if (next) Object.assign(next, place); else n.members.push({ ...m, address: b.replacedBy, identity: "", expected: true, creationTime: 0, lastSeen: 0, on: false, claimedName: "", claimedSystem: "", claimedVersion: "", ...place });
   n.revision++;
   return n.members.find(m => m.address === b.replacedBy);
 }
 
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", groups: "list", leaveBehind: "flag", replacedBy: "text" } });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", owner: "text", groups: "list", leaveBehind: "flag", replacedBy: "text" } });
   if ("replacedBy" in b) return replaceMember(state, n, address, b);
   let m = n.members.find(m => m.address === address);
   if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
   const next = m ? { ...m } : { ip: 0 };
   if ("name" in b) { label(b.name, !state.old); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
+  if ("owner" in b) { label(b.owner, true); next.owner = b.owner; }
   if ("activeBridge" in b) next.activeBridge = b.activeBridge;
   if ("groups" in b) { if (b.groups.some(g => !n.groups?.includes(g))) refuse(404, "there is no such group: make it first"); next.groups = (n.groups || []).filter(g => b.groups.includes(g)); }
   if ("authorized" in b) next.authorized = b.authorized;

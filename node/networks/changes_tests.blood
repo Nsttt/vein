@@ -182,3 +182,31 @@ test "a log that is damaged or cannot be written stops nothing, and the owner he
         assert !o.d.log.unsaved && load_changes(t.path())?.0.rows.len() == 1
     }
 }
+
+test "a machine has an owner, whom the log names and members do not see" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
+        let (who, later) = (identity(2).public, identity(3).public)
+        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        let (path, ahead) = ("/controller/network/$id/member/${who.addr()}", "/controller/network/$id/member/${later.addr()}")
+        assert act_as(mut o, .Command, "POST $path", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
+        let revision = o.n.hosted[0].revision
+        for bad in ["\"a\\u0007\"", "\"${"x".repeat(64)}\"", "7", "\"\\u200b\""] { assert act_as(mut o, .Command, "POST $path", "{\"owner\":$bad}").status == 400 }
+        assert std.json.decode<MemberView>(act_as(mut o, .User("ann"), "POST $path", "{\"owner\":\"Ada\"}").body)?.owner == "Ada"
+        // Nothing for members, and nothing in what is signed.
+        assert o.n.hosted[0].revision == revision && !std.enc.hex_str(o.n.hosted[0].signed).contains("416461")
+        // One that is let in ahead keeps it when it comes, and all of it outlives a restart.
+        assert act_as(mut o, .User("ann"), "POST $ahead", "{\"authorized\":true,\"owner\":\"Bob\"}").status == 200
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        assert again.hosted[0].applicants[0].owner == "Ada" && again.hosted[0].expected[0].owner == "Bob"
+        assert again.hosted[0].admit(later, again.identity, NOON.wall) == .Ok && again.hosted[0].applicants[1].owner == "Bob"
+        assert std.json.decode<MemberView>(act_as(mut o, .User("bob"), "POST $path", "{\"owner\":\"\"}").body)?.owner == ""
+        assert told_at(mut o, "/controller/network/$id/change")?[..3].to_vec() == ["user bob: Owner of nas taken away. It was Ada", "user ann: Owner of ${later.addr()} set to Bob", "user ann: Let ${later.addr()} in before it asked, as 10.77.0.2"]
+        let rows = std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?
+        assert members_text(rows, 0).contains("LAST SEEN  OWNER") && !members_text([rows[0].clone()], 0).contains("OWNER")
+    }
+}

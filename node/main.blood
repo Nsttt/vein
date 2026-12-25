@@ -98,6 +98,8 @@ Control a network from the node that made it
                                    puts a member out and gives its name, IPv4 address, rights and note to another
                                    machine: for a key that was stolen or lost, or a new computer. vein id prints the
                                    address there, before or after it asks to join
+  vein net owner NETWORK MEMBER NAME
+                                   who answers for the machine. Members do not see it
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
   vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it

@@ -506,7 +506,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version), not_followed: a.behind && a.authorized,
         groups: names_of(h, a.groups),
-        used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] }, invited_by: a.invited.clone(),
+        used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] }, invited_by: a.invited.clone(), owner: a.owner.clone(),
     }
 }
 
@@ -515,7 +515,7 @@ priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
     let id = h.id
     MemberView {
         id: e.addr.text(), address: e.addr.text(), nwid: id.text(), identity: "", name: e.name.clone(), authorized: true, active_bridge: e.bridge,
-        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
+        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), owner: e.owner.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
     }
 }
 
@@ -786,6 +786,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     // An empty one means that it has none.
     if b.name is .Some(name) && !name.is_empty() { check_label(name)? }
     if b.description is .Some(text) { check_note(text)? }
+    if b.owner is .Some(name) && !name.is_empty() { check_label(name)? }
     let ip = wanted_ip(b)?
     let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip)? }
     let wanted = (b.authorized ?? h.applicants[a].authorized) && !ignores
@@ -797,6 +798,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
     if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
     if b.groups is .Some(names) { h.set_groups_of(who, names, me, wall) catch { e => fail host_refusal(e) } }
+    if b.owner is .Some(name) { h.applicants[a].owner = name.clone(); h.applicants[a].stranger = false }
     if b.name is .None && b.active_bridge is .None { return }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
@@ -828,5 +830,6 @@ priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u
     if b.active_bridge is .Some(on) { e.bridge = on }
     if b.description is .Some(text) { e.description = text.clone() }
     if b.groups is .Some(names) { e.groups = h.groups_named(names) catch { e => fail host_refusal(e) } }
+    if b.owner is .Some(name) { e.owner = name.clone() }
     h.expect(move e) catch { e => fail host_refusal(e) }
 }

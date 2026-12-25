@@ -154,14 +154,15 @@ priv struct Standing {
     ignored: bool = false
     name: str = ""
     description: str = ""
+    owner: str = ""
     bridge: bool = false
     v4: u32 = 0
     groups: str = ""
 }
 
 priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
-    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
-    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
+    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
     Standing {}
 }
 
@@ -183,6 +184,7 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
             note(mut out, "address", if was.v4 == 0 { "" } else { v4_text(was.v4) }, address)
         }
         note(mut out, "description", was.description, now.description)
+        note(mut out, "owner", was.owner, now.owner)
         note(mut out, "bridge", on_word(was.bridge), on_word(now.bridge))
         note(mut out, "groups", was.groups, now.groups)
     }
@@ -253,6 +255,7 @@ pub fn change_text(r: ChangeRow) -> str {
         "heard" => "Stopped ignoring $who"
         "name" => if r.member.is_empty() { "Renamed the network from ${r.was} to ${r.now}" } else if r.was.is_empty() { "Named ${r.member} ${r.now}" } else if r.now.is_empty() { "Took the name ${r.was} from ${r.member}" } else { "Renamed ${r.was} to ${r.now}" }
         "description" => "Note $about ${from_to(r)}"
+        "owner" => "Owner of $who ${from_to(r)}"
         "address" => "Address of $who ${from_to(r)}"
         "bridge" => if r.now == "on" { "Made $who a bridge" } else { "$who is no bridge any more" }
         "subnet" => "Range ${from_to(r)}"

@@ -277,19 +277,20 @@ addresses never change.
 | `identity` | text | | its public key, or empty while it is only expected |
 | `name` | text | yes | up to 63 bytes, or empty for none. Every member sees it |
 | `description` | text | yes | up to 500 bytes. Only the controller sees it |
+| `owner` | text | yes | who answers for the machine, up to 63 bytes, or empty. Only the controller sees it |
 | `authorized` | bool | yes | it is in |
 | `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
 | `expected` | bool | | you let it in before it ever asked |
-| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `groups`, `activeBridge` or `ipAssignments` makes it stay |
+| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `groups`, `owner`, `activeBridge` or `ipAssignments` makes it stay |
 | `groups` | list of text | yes | the names of all groups that it is in. An empty list takes it out of all |
-| `replacedBy` | text | only | the address of the machine that gets the place of this one: its name, IPv4 address, `activeBridge`, `description` and `groups`. It is a member at once, or as soon as it asks. This one is out and `ignored` then. It goes with no other field, and the answer is the new member. 409 if that is a member already |
+| `replacedBy` | text | only | the address of the machine that gets the place of this one: its name, IPv4 address, `activeBridge`, `description`, `owner` and `groups`. It is a member at once, or as soon as it asks. This one is out and `ignored` then. It goes with no other field, and the answer is the new member. 409 if that is a member already |
 | `activeBridge` | bool | yes | may bring other machines behind it |
 | `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
 | `ipv6` | text | | its fixed IPv6 address |
 | `dnsName` | text | | what finds it by name, such as `nas.home.internal`. Empty where nodes do not answer for names, and for a member whose name has no letter or digit that DNS knows |
 | `dnsNameShared` | bool | | another member has the same name in DNS, so neither is found by it. New ones cannot come about while nodes answer for names |
 | `creationTime` | time | | when it first asked |
-| `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
+| `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute. This is saved once a day and when the node stops, so after a crash it can be a day old |
 | `online` | bool | | heard from in the last three minutes |
 | `notFollowed` | bool | | the network was handed over to this node, and this member has not heard of it yet |
 | `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
@@ -330,7 +331,7 @@ of all networks also has those that were deleted.
 | `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, `program` for one that did not say who uses it, or `invite` for a machine that let itself in with a secret invite, with who made that in `by` |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `handoverKey`, `tookOver` (this node is the controller since then), `dns`, `routes`, `groups`, `rules`, and for members `allowed`, `putOut`, `replaced` (`now` is the address of who has the place), `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`, `groups`, and `ticketMade` and `ticketGone` for secret invites. There may be more later |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `handoverKey`, `tookOver` (this node is the controller since then), `dns`, `routes`, `groups`, `rules`, and for members `allowed`, `putOut`, `replaced` (`now` is the address of who has the place), `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `owner`, `address`, `bridge`, `groups`, and `ticketMade` and `ticketGone` for secret invites. There may be more later |
 | `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes`, `rules` and the `groups` of a network the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 
