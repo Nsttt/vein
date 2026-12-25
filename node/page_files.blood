@@ -1452,7 +1452,7 @@ function aboutPart(n) {
       tick(`broadcast-${n.id}`, "Pass broadcasts to all members", "Some programs find each other with them, such as games and printers. Without them there is less traffic. Finding addresses with ARP always works.",
         n.enableBroadcast, on => ask("POST", path, { enableBroadcast: on }), on => on ? "Broadcasts pass." : "Broadcasts are stopped.")),
     "askLinks" in n && h("fieldset", { class: "ticks" }, h("legend", {}, "Connections"),
-      tick(`ask-links-${n.id}`, "Ask members how they reach each other", "Once a minute each then says whom it has talked to, whether directly or through a heart and why, and how well that works. You see who talks to whom. Every member can see that you ask, and each machine can refuse.",
+      tick(`ask-links-${n.id}`, "Ask members how they reach each other", "Once a minute each then says whom it has talked to, which way and how well that works, and why a pair needs a heart. You see who talks to whom. Every member can see that you ask, and each machine can refuse.",
         n.askLinks, on => ask("POST", path, { askLinks: on }), on => on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")));
 }
 
