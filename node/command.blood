@@ -171,14 +171,20 @@ priv fn yes(b: bool) -> str { if b { "yes" } else { "no" } }
 
 priv fn or_dash(text: str) -> str { if text.is_empty() { "-" } else { shown(text) } }
 
+/// The ways out of this machine in one line, if there is a choice.
+priv fn cards_text(cards: Vec<CardView>) -> str {
+    if cards.len() < 2 { return "" }
+    "ways out: ${std.text.join(["${shown(c.name)}${if c.main { " (used by the system)" } else if c.emergency { " (for emergencies only)" } else { "" }}" for c in cards], ", ")}\n"
+}
+
 priv fn status_text(s: StatusView) -> str {
-    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
+    "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${cards_text(s.cards)}${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
 priv fn peers_text(peers: Vec<PeerView>) -> str {
     table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "PATH"], [
         [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}",
-            if p.outdated == "peer" { "none: its Vein is too old" } else if p.outdated == "self" { "none: this Vein is too old" } else if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
+            if p.outdated == "peer" { "none: its Vein is too old" } else if p.outdated == "self" { "none: this Vein is too old" } else if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}${if p.paths[0].card.is_empty() { "" } else { " over ${shown(p.paths[0].card)}" }}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
     ])
 }
 

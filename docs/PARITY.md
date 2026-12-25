@@ -170,6 +170,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
+| `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
 

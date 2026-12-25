@@ -172,7 +172,7 @@ drop tcp dport 23
 ```
 
 **Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
-stay away from. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
+stay away from, and those to use only in emergencies. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
 machine that shares a router with its heart, because the heart cannot tell anyone how such a machine looks from outside:
 
 ```json
@@ -254,7 +254,9 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. While
   two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
-  through the heart, within about a second.
+  through the heart, within about a second. With a cable and Wi-Fi, or
+  with a mobile card beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
+  `vein.conf` saves such a card for when nothing else works.
 - **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
   hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
   interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
@@ -288,8 +290,8 @@ system needs in files of its own.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
   both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
   members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
-  members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/all.sh` runs twenty-seven of them side by
-  side.
+  members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
+  ways to the internet, one of which dies. `lab/all.sh` runs twenty-eight of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -384,6 +386,10 @@ What ZeroTier has and this does not:
 - `vein wake` is tested with network cards made of software, and a real Windows PC sent the packet on its LAN. Nobody has woken a real machine
   that slept yet. It works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
   the member who is asked. Nobody hears whether a machine really woke.
+- A second network card helps only if the system has a default route over it too. On Linux, `rp_filter` must not be 1 for it, or the system
+  drops the answers that come in there: most distributions have 2. A VPN that takes all traffic with rules of its own, as WireGuard's `wg-quick` does,
+  may not notice that Vein uses the cards beside it: name them in `interfacePrefixBlacklist` if it should not. TCP to a heart, where UDP is
+  blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.

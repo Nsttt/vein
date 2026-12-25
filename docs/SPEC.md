@@ -852,6 +852,13 @@ module, with tests beside it in `*_tests.blood`.
     pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
     pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
 
+### core/paths.blood and core/lanes.blood, `namespace vein`
+
+    // In types.blood: Endpoint has `pub lane: u8 = 0` beside `ip` and `port`. It is never on the wire.
+    @derive(Copy, Eq) pub struct Lane { pub number: u8, pub card: u32, pub reserve: bool = false }
+    pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox)   // the caller's sockets beside the main one
+    // A datagram in the [[Outbox]] leaves from the socket that `to.lane` names, and `from.lane` says where one came in.
+
 ### core/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
@@ -974,6 +981,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `fair_queue.blood` holds the frames that came from the Windows driver: FQ-CoDel, RFC 8290, 1024 frames, a target of
   5 ms. The driver has a line of 4 MB of its own that never drops. Left in there, an upload delays the
   acknowledgements of a download by 30 to 60 ms, which cuts the download to a tenth.
+- `cards.blood` finds the network cards that lead out, and has a bound socket for each but the one that the system uses (section 3). It opens
+  none if the system sends everything through a VPN, since such a socket would go around it.
 - `udp_links.blood` gives up to 8 busy peers a socket of their own on macOS, bound to our port and connected to the peer,
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.

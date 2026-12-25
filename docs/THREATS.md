@@ -63,7 +63,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 They **can** say that they pass on what a route leads through them, and not do it. The page then shows what they say.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
-their LANs, over IPv4 and IPv6 ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
+their LANs, over IPv4 and IPv6 and over each network card ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
 address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
 that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
@@ -76,7 +76,7 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
 
-They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, which nodes talk to each other, when and how much, and write that down. They can drop or
+They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, and one for each network card that leads out, which nodes talk to each other, when and how much, and write that down. They can drop or
 delay what they pass on. The log of a heart names its clients.
 
 ## Whoever runs a controller

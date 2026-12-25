@@ -125,7 +125,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
     }
 }
 
@@ -168,11 +168,16 @@ priv fn true_place(d: Desk, e: vein.Endpoint) -> Option<vein.Endpoint> {
     .Some(d.pipes[k].1)
 }
 
+priv fn card_name(d: Desk, e: vein.Endpoint) -> str {
+    for l in d.lane_names { if l.0 == e.lane { return l.1.clone() } }
+    ""
+}
+
 priv fn peer_view(p: vein.PeerInfo, d: Desk, now: vein.Now) -> PeerView {
     let paths: Vec<PathView> = []
     if p.path is .Some(.Direct(e)) {
-        paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream() })
-        if p.second is .Some(s) { paths.push(PathView { address: endpoint_text(s), active: true, preferred: false }) }
+        paths.push(PathView { address: endpoint_text(true_place(d, e) ?? e), active: true, preferred: true, tcp: e.is_stream(), card: card_name(d, e) })
+        if p.second is .Some(s) { paths.push(PathView { address: endpoint_text(s), active: true, preferred: false, card: card_name(d, s) }) }
     }
     PeerView {
         address: if p.addr is .Some(a) { a.text() } else { "" },

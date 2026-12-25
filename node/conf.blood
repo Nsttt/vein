@@ -14,6 +14,7 @@
 ///       "reports": true,                      tell the controller of a network whether this machine forwards, if a route of that network
 ///                                             leads through it
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
+///       "interfacePrefixEmergency": ["wwan"],     use interfaces with these names only when no other works
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
 ///       "allowManagementFrom": ["192.168.1.20", "172.17.0.0/16"]    who gets an answer there
 ///     }
@@ -41,6 +42,7 @@ priv struct ConfFile {
     machine_name: Option<str> = .None
     reports: bool = true
     interface_prefix_blacklist: Vec<str> = []
+    interface_prefix_emergency: Vec<str> = []
     api_listen: Option<str> = .None
     allow_management_from: Vec<str> = []
 }
@@ -59,6 +61,8 @@ pub struct Conf {
     /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
     pub reports: bool = true
     pub ignored: Vec<str>
+    /// The starts of the names of interfaces to use only when nothing else works.
+    pub emergency: Vec<str> = []
     /// Where the local API listens for other machines, and which ones get an answer. Both are set or neither.
     pub api_listen: Option<vein.Endpoint> = .None
     pub allow_from: Vec<vein.Cidr> = []
@@ -106,7 +110,7 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if n > MAX_MBIT { fail BadText { message: "$name: $n is more than $MAX_MBIT" } }
     }
     c.relay = vein.RelayLimits { client: f.relay_mbit * vein.MBIT, total: f.relay_total_mbit * vein.MBIT, strangers: f.relay_strangers }
-    for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.allow_management_from.len()] {
+    for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.interface_prefix_emergency.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
     }
     if f.machine_name is .Some(name) {
@@ -121,11 +125,12 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if p == 0 || p > 65535 { fail BadText { message: "tcpPorts: $p is not a port" } }
         c.tcp_ports.push(p.to_u16())
     }
-    for i in f.interface_prefix_blacklist {
+    for (name, list) in [("interfacePrefixBlacklist", f.interface_prefix_blacklist.clone()), ("interfacePrefixEmergency", f.interface_prefix_emergency.clone())] {
         // An empty prefix fits every interface.
-        if i.is_empty() || shown(i) != i { fail BadText { message: "interfacePrefixBlacklist: \"${shown(i)}\" is not the start of a name" } }
-        c.ignored.push(i.clone())
+        for i in list { if i.is_empty() || shown(i) != i { fail BadText { message: "$name: \"${shown(i)}\" is not the start of a name" } } }
     }
+    c.ignored = f.interface_prefix_blacklist.clone()
+    c.emergency = f.interface_prefix_emergency.clone()
     if f.api_listen is .Some(text) {
         let .Some(at) = parse_endpoint(text) else { fail BadText { message: "apiListen: \"${shown(text)}\" is not IP:PORT" } }
         if at.port == 0 || is_no_place(at.ip) { fail BadText { message: "apiListen: \"${shown(text)}\" is not one address of this machine with a port" } }

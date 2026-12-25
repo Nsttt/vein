@@ -126,3 +126,9 @@ test "the gateway is that of the best default route, outside what is ignored" {
     let one = MacRoute { ip: mac_mapped(0, 0, 0, 0), prefix: 96, via: .Some(mac_mapped(192, 168, 1, 1)), link: 1, reject: false }
     assert mac_gateway([MacRoute { prefix: 97, ..one }, MacRoute { via: .None, ..one }, one], []) == .Some(vein.Endpoint.v4(192, 168, 1, 1, 0))
 }
+
+test "cards for emergencies are named like those to leave alone" {
+    let c = read_conf("{\"interfacePrefixEmergency\": [\"wwan\", \"usb\"], \"interfacePrefixBlacklist\": [\"docker\"]}")?
+    assert c.emergency == ["wwan", "usb"] && c.ignored == ["docker"] && default_conf().emergency.is_empty()
+    assert problem_of("{\"interfacePrefixEmergency\": [\"\"]}").contains("interfacePrefixEmergency")
+}

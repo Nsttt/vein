@@ -187,6 +187,32 @@ test "a node that starts with a dead uplink finds its heart over the other" {
     }
 }
 
+test "asking a heart over another card does not lead it astray" {
+    let l = lab(5, [.Symmetric, .Symmetric])
+    let g = l.w.add_gateway(.Symmetric)
+    let _ = l.w.add_uplink(l.members[0], g, false)
+    l.w.run(5 * vein.SECOND)
+    let _ = talk_for(mut l, 0, 1, 20)
+    // The questions get out there, and nothing comes in. The heart must not send there what the peer has for us.
+    l.w.hosts[l.members[0].to_u64()].uplinks[0].hears = false
+    assert longest_gap(mut l, 1, 0, false, 90 * vein.SECOND) <= 200 * vein.MILLI
+    assert over_uplink(l, 0) > 0 && home_lane(l, 0) == 0
+}
+
+test "one lost packet does not change the way to a heart" {
+    let l = two_uplinks(6, false)
+    let m = l.members[0].to_u64()
+    l.w.hosts[m].uplinks[0].delay = vein.MILLI
+    for _k in 0..10u64 {
+        // The answer to the next question gets lost, and only that.
+        while l.w.hosts[m].node.peers[slot_of_heart(l, 0)].asked == 0 { say(mut l, 0, 1); l.w.run(10 * vein.MILLI) }
+        main_uplink(mut l, true, false)
+        l.w.run(150 * vein.MILLI)
+        main_uplink(mut l, true, true)
+        for _t in 0..60u64 { l.w.run(20 * vein.MILLI); assert home_lane(l, 0) == 0 }
+    }
+}
+
 test "a lane is never on the wire" {
     let a = vein.Endpoint { lane: 3, ..vein.Endpoint.v4(192, 0, 2, 1, 5) }
     let m = std.bytes.Bytes.new()
@@ -198,5 +224,17 @@ test "a lane is never on the wire" {
 }
 
 namespace vein
+
+test "no lane on the card of the system is another way, nor one for emergencies in quiet times" {
+    let now = Now { mono: SECOND, wall: SECOND }
+    let n = Node.new(Identity.from_secret(mut [7; 64]), Drbg.new(mut [7; 32]), false, now)
+    let (same, other, saved) = (Lane { number: 1, card: 4 }, Lane { number: 2, card: 9 }, Lane { number: 3, card: 5, reserve: true })
+    let out = Outbox.new()
+    n.set_lanes(Lane { number: 0, card: 4 }, [same, other, saved], now, mut out)
+    assert !may_use(n, same) && may_use(n, other) && !may_use(n, saved)
+    let e = Endpoint.v4(192, 0, 2, 1, 5)
+    assert rank_of(n, e) == 2 && rank_of(n, Endpoint { lane: 1, ..e }) == 2 && rank_of(n, Endpoint { lane: 2, ..e }) == 1
+    assert rank_of(n, Endpoint { lane: 3, ..e }) == 0 && rank_of(n, Endpoint { lane: 8, ..e }) == 0
+}
 
 fn forget_spare(mut n: Node, at: u64) { n.peers[at].spare = Spare {} }

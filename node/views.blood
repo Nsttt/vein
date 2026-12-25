@@ -41,6 +41,8 @@ pub struct StatusView {
     pub kept_openings: Vec<str> = []
     /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
+    /// Every network card that leads out of this machine, if there is more than one.
+    pub cards: Vec<CardView> = []
     /// Members that this machine is talking to through a heart, because no direct path was found. At most 8: `relayed` counts them all.
     pub slow: Vec<SlowView> = []
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
@@ -79,6 +81,8 @@ pub struct PathView {
     pub preferred: bool
     /// A TCP connection, for want of UDP.
     pub tcp: bool = false
+    /// The network card, if it is not the one that the system uses.
+    pub card: str = ""
 }
 
 /// One element of GET /peer.
