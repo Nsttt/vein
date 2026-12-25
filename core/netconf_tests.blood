@@ -62,33 +62,71 @@ priv fn numbered_member(n: u64, v4: u32) -> Member {
 /// even with a genuine signature. Traps if the two disagree.
 priv fn judged(c: NetConfig) -> bool {
     let id = vector_identity()
-    let forged = (try open_config(sign_unchecked(c, id), id.public)).is_ok()
+    let forged = (try open_config(sign_unchecked(c, [], id), id.public)).is_ok()
     let signed = c.sign(id)
     assert forged == !signed.is_empty()
-    if !signed.is_empty() { assert signed == sign_unchecked(c, id) }
+    if !signed.is_empty() { assert signed == sign_unchecked(c, [], id) }
     forged
 }
 
-/// Signs any body as the vectors' controller.
-priv fn signed_body(body: [u8]) -> Vec<u8> {
-    let out: Vec<u8> = body.to_vec()
-    for b in vector_identity().sign(b"vein net v1", body) { out.push(b) }
-    out
+/// The head that vouches for `pieces`, whatever they are.
+priv fn head_for(pieces: [u8]) -> Head {
+    let h = Head { id: vector_net(), revision: 9, issued_at: 1_700_000_000, members: 0, charter: [0; 32], list: [0; 32] }
+    let .Some(p) = read_pieces(pieces) else { return h }
+    h.members = p.entries.len().to_u32()
+    h.charter = std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to])
+    h.list = list_hash(pieces, p)
+    h
 }
 
-/// True when `body` is refused, or decodes to a value that encodes to the same bytes.
-priv fn body_refused_or_canonical(body: [u8], mut scratch: std.bytes.Bytes) -> bool {
-    let .Some(c) = read_config(body) else { return true }
+/// Signed by the vectors' controller as revision 9, whatever `pieces` are.
+priv fn vouched(pieces: [u8]) -> Vec<u8> { vouched_by(vector_identity(), head_for(pieces), pieces) }
+
+/// `pieces` under the head `h`, signed by `by`.
+priv fn vouched_by(by: Identity, h: Head, pieces: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    push_start(mut out, h.id)
+    out.push_u64_be(h.revision)
+    out.push_u64_be(h.issued_at)
+    out.push_u32_be(h.members)
+    out.push_bytes(h.charter)
+    out.push_bytes(h.list)
+    let signature = by.sign(b"vein head v3", out)
+    out.push_bytes(signature)
+    out.push_bytes(pieces)
+    out.into_vec()
+}
+
+/// Whether the fields of a piece have a kind that is not among `kinds`.
+priv fn has_strange(piece: [u8], from: u64, kinds: [u16]) -> bool {
+    let .Some(fields) = read_fields(piece[from..piece.len() - 64]) else { return true }
+    fields.any({ f => !kinds.any({ k => k == f.kind }) })
+}
+
+/// True when `pieces` are refused, or say something that is written the same way. A field that we skip may be written any way.
+priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) -> bool {
+    let .Ok(c) = try open_pieces(head_for(pieces), pieces) else { return true }
+    let p = read_pieces(pieces) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let charter = pieces[p.charter.from..p.charter.to]
+    c.issued_at = std.bytes.load_u64_be(charter, 14)
     scratch.clear()
-    push_config(mut scratch, c)
-    let _ = try c.check()
-    std.bytes.eq(scratch, body)
+    write_charter(mut scratch, c)
+    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 0x8004, 0x8005, 0x8006, 0x8007]) { return false }
+    if c.members.len() + c.barred.len() != p.entries.len() { return false }
+    for m in c.members {
+        let .Some(e) = find_entry(p, m.key.addr()) else { return false }
+        let piece = pieces[e.from..e.to]
+        c.issued_at = std.bytes.load_u64_be(piece, 24)
+        scratch.clear()
+        write_certificate(mut scratch, c, m, e.addr)
+        if !std.bytes.eq(scratch, piece[..piece.len() - 64]) && !has_strange(piece, CERTIFICATE_FIELDS, [1, 0x8002, 0x8003, 0x8004, 0x8005]) { return false }
+    }
+    true
 }
 
 test "a config matches the Python and OpenSSL vector" {
     let signed = vector_config().sign(vector_identity())
     assert std.enc.hex_str(signed) == VEC_CONFIG
-    assert std.enc.hex_str(config_hash(signed)) == VEC_CONFIG_HASH
     let c = open_config(unhex(VEC_CONFIG), vector_identity().public)?
     let want = vector_config()
     assert c.id == want.id && c.revision == 9 && c.issued_at == 1_700_000_000 && c.mtu == 1320
@@ -117,48 +155,48 @@ test "no truncation, extension or changed byte of a signed config opens" {
     assert (try open_config(bad, key)).is_err()
 }
 
-test "a signature does not save a truncated, extended or misread body" {
+test "a head does not save truncated, extended or misread pieces" {
     let key = vector_identity().public
     let signed = unhex(VEC_CONFIG)
-    let body: Vec<u8> = signed[..signed.len() - 64].to_vec()
-    assert (try open_config(signed_body(body), key)).is_ok()
-    for n in 0..body.len() { assert (try open_config(signed_body(body[..n]), key)).is_err() }
-    let long = body.clone()
+    let good = signed[HEAD_LEN..]
+    assert vouched(good) == signed
+    let scratch = std.bytes.Bytes.new()
+    for n in 0..good.len() { assert (try open_config(vouched(good[..n]), key)) is .Err(.Value) }
+    let long = good.to_vec()
     long.push(0)
-    assert (try open_config(signed_body(long), key)).is_err()
-    // Offsets: 0 version, 36 name length, 37 name, 46 first rule (action, flags, ethertype, proto).
-    // 234 starts the members: 2 bytes of count, 64 of keys, 4 of address, then flags.
-    for (at, value) in [(0u64, 0u8), (0, 1), (0, 3), (37, 0xff), (46, 2), (47, 32 | 20), (48, 1), (51, 1), (304, 2)] {
-        let bad = body.clone()
-        assert bad[at] != value
-        bad[at] = value
-        assert read_config(bad).is_none()
-        assert (try open_config(signed_body(bad), key)) is .Err(.Value)
+    assert (try open_config(vouched(long), key)) is .Err(.Value)
+    // The start of the charter: its length, version, suite and network. The certificate after it begins the same way.
+    let member = 4 + std.bytes.load_u32_be(good, 0).to_u64() + 2 + 2
+    for at in [0u64, 4, 5, 6, 17, member - 2, member, member + 1, member + 2, member + 13, member + 14, member + 23] {
+        let bad = good.to_vec()
+        bad[at] ^= 1
+        assert (try open_config(vouched(bad), key)) is .Err(.Value)
+        assert refused_or_canonical_pieces(bad, mut scratch)
     }
 }
 
-test "every single-byte change of a body is refused or canonical" {
+test "every single-byte change of the pieces is refused or canonical" {
     let signed = unhex(VEC_CONFIG)
-    let body: Vec<u8> = signed[..signed.len() - 64].to_vec()
+    let good = signed[HEAD_LEN..]
     let scratch = std.bytes.Bytes.new()
-    let bad = body.clone()
-    for i in 0..body.len() {
+    let bad = good.to_vec()
+    for i in 0..good.len() {
         for x in 0..256u64 {
             bad[i] = x.to_u8()
-            assert body_refused_or_canonical(bad, mut scratch)
+            assert refused_or_canonical_pieces(bad, mut scratch)
         }
-        bad[i] = body[i]
+        bad[i] = good[i]
     }
 }
 
-test "random bodies are refused or canonical" {
+test "random pieces are refused or canonical" {
+    let signed = unhex(VEC_CONFIG)
     verify.property(seed: 31, trials: 4000) { mut t =>
         // A valid prefix gets the decoder into the lists before the noise starts.
-        let good = unhex(VEC_CONFIG)
-        let body: Vec<u8> = good[..t.pick(good.len() - 63)].to_vec()
-        for b in t.bytes(150) { body.push(b) }
+        let pieces: Vec<u8> = signed[HEAD_LEN..HEAD_LEN + t.pick(signed.len() - HEAD_LEN)].to_vec()
+        for b in t.bytes(150) { pieces.push(b) }
         let scratch = std.bytes.Bytes.new()
-        body_refused_or_canonical(body, mut scratch)
+        refused_or_canonical_pieces(pieces, mut scratch)
     }
 }
 
@@ -166,9 +204,129 @@ test "random signed bytes never trap" {
     let key = vector_identity().public
     verify.property(seed: 32, trials: 300) { mut t =>
         let junk = t.bytes(400)
-        (try open_config(junk, key)).is_err() && (try open_config(signed_body(junk), key)).is_err()
+        let _ = patch_config(junk, unhex(VEC_CONFIG)[..HEAD_LEN], junk)
+        (try open_config(junk, key)).is_err() && (try open_config(vouched(junk), key)).is_err()
     }
 }
+
+// ---- What changes ----
+
+/// `vector_config` a minute later, with another name for the peer.
+priv fn renamed_config() -> NetConfig {
+    let c = vector_config()
+    c.revision = 10
+    c.issued_at += 60
+    c.members[1].name = "nas"
+    c
+}
+
+test "one change makes one new certificate and a head, as the vectors have it" {
+    let id = vector_identity()
+    let first = unhex(VEC_CONFIG)
+    let second = renamed_config().sign_after(first, id)
+    assert std.enc.hex_str(second) == VEC_RENAMED
+    assert config_changes(first, second) is .Some(x) && !x.0 && x.1 == [vector_peer().public.addr()]
+    let news = pieces_of(second, false, [vector_peer().public.addr(), vector_peer().public.addr()])
+    assert std.enc.hex_str(news) == VEC_RENAMED_NEWS
+    assert patch_config(first, second[..HEAD_LEN], news) == .Some(second.clone())
+    let c = NetConfig { members: [vector_config().members[0].clone()], revision: 11, issued_at: 1_700_000_120, ..vector_config() }
+    let third = c.sign_after(second, id)
+    assert std.enc.hex_str(third) == VEC_WITHOUT
+    let gone = pieces_of(third, false, [vector_peer().public.addr()])
+    assert std.enc.hex_str(gone) == VEC_WITHOUT_NEWS
+    assert patch_config(second, third[..HEAD_LEN], gone) == .Some(third.clone())
+    // Somebody who is gone already may be named again, and what has not changed may come once more.
+    assert patch_config(third, third[..HEAD_LEN], gone) == .Some(third.clone())
+    assert patch_config([], third[..HEAD_LEN], third[HEAD_LEN..]) == .Some(third.clone())
+    assert patch_config(first, third[..HEAD_LEN], third[HEAD_LEN..]) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
+}
+
+test "a setting changes the charter and no certificate" {
+    let id = vector_identity()
+    let first = unhex(VEC_CONFIG)
+    let c = NetConfig { mtu: 1400, revision: 10, issued_at: 1_700_000_060, ..vector_config() }
+    let second = c.sign_after(first, id)
+    assert config_changes(first, second) is .Some(x) && x.0 && x.1.is_empty()
+    let news = pieces_of(second, true, [])
+    assert patch_config(first, second[..HEAD_LEN], news) == .Some(second.clone()) && open_config(second, id.public)?.mtu == 1400
+}
+
+test "whoever lacks something cannot make a config out of the news" {
+    let id = vector_identity()
+    let first = unhex(VEC_CONFIG)
+    let second = unhex(VEC_RENAMED)
+    let news = unhex(VEC_RENAMED_NEWS)
+    let bare = bare_config().sign(id)
+    for base in [bare, unhex(VEC_WITHOUT)] {
+        let made = patch_config(base, second[..HEAD_LEN], news)
+        if made is .Some(x) && !std.bytes.eq(base, unhex(VEC_WITHOUT)) { assert (try open_config(x, id.public)) is .Err(.Value) }
+    }
+    assert patch_config([], second[..HEAD_LEN], news) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
+    // The news under the wrong head.
+    assert patch_config(first, first[..HEAD_LEN], news) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
+}
+
+// ---- Fields from the future ----
+
+test "a field that may be skipped changes nothing" {
+    let got = open_config(unhex(VEC_SKIPPABLE), vector_identity().public)?
+    assert same_config(got, vector_config()) && got.barred.is_empty()
+}
+
+test "a charter or a rule that says more than we know is not taken for less" {
+    let key = vector_identity().public
+    for text in [VEC_NEW_CHARTER, VEC_NEW_RULE, VEC_NEW_ACTION] {
+        let signed = unhex(text)
+        assert (try open_config(signed, key)) is .Err(.Unknown)
+        // It has to be sound all the same.
+        let spoilt = signed.clone()
+        spoilt[signed.len() - 1] ^= 1
+        assert (try open_config(spoilt, key)) is .Err(.Value)
+    }
+}
+
+test "a charter that needs a newer Vein counts before the certificates look wrong to this one" {
+    let key = vector_identity().public
+    for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
+        let pieces: Vec<u8> = unhex(text)[HEAD_LEN..].to_vec()
+        // The last byte of an address, as if addresses came from keys in another way.
+        let first = 4 + std.bytes.load_u32_be(pieces, 0).to_u64() + 2 + 2
+        pieces[first + START_LEN + 9] ^= 1
+        assert (try open_config(vouched(pieces), key)) is .Err(why) && why == (if unknown { BadInput.Unknown } else { .Value })
+    }
+}
+
+test "a member with a certificate that we do not understand is kept apart, with its addresses" {
+    let key = vector_identity().public
+    for text in [VEC_NEW_MEMBER, VEC_OTHER_KEYS] {
+        let got = open_config(unhex(text), key)?
+        assert got.members.len() == 1 && got.members[0].name == "controller"
+        assert got.barred == [Barred { addr: vector_peer().public.addr(), v4: 0x0a0700fe }]
+        // We could not write it as it was.
+        assert got.sign(vector_identity()).is_empty()
+        // Nobody else can have its address, or a route that leads away from it.
+        got.members[0].v4 = 0x0a0700fe
+        assert (try got.check()) is .Err(.Value)
+    }
+}
+
+test "a certificate without keys is refused, unless something says why" {
+    let key = vector_identity().public
+    let one = std.bytes.Bytes.new()
+    push_start(mut one, vector_net())
+    one.push_bytes(vector_peer().public.addr().b)
+    one.push_u64_be(5)
+    one.push_bytes([0u8; 64])
+    let charter = unhex(VEC_CONFIG)[HEAD_LEN + 4..HEAD_LEN + 4 + std.bytes.load_u32_be(unhex(VEC_CONFIG), HEAD_LEN).to_u64()].to_vec()
+    let pieces = std.bytes.Bytes.new()
+    push_charter(mut pieces, charter)
+    pieces.push_u16_be(1)
+    pieces.push_u16_be(one.len().to_u16())
+    pieces.push_bytes(one)
+    assert (try open_config(vouched(pieces), key)) is .Err(.Value)
+}
+
+// ---- Everything that a config can say ----
 
 test "every config round-trips" {
     let id = vector_identity()
@@ -212,6 +370,8 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         for _ in 0..1 + t.pick(4) { servers.push(mapped_v4(0x0a00_0000 + t.pick(65536).to_u32())) }
         c.dns = .Some(Dns { domain: "a${t.pick(1000)}.example", servers })
     }
+    // As it comes back.
+    c.members.sort_by { a, b => std.bytes.cmp(a.key.addr().b, b.key.addr().b) }
     c
 }
 
@@ -258,7 +418,7 @@ priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
 
 test "only the controller named in the network id can sign" {
     let peer = vector_peer()
-    let signed = sign_unchecked(vector_config(), peer)
+    let signed = sign_unchecked(vector_config(), [], peer)
     // Wrong key for the signature, then a good signature from the wrong node.
     assert (try open_config(signed, vector_identity().public)) is .Err(.Value)
     assert (try open_config(signed, peer.public)) is .Err(.Value)
@@ -270,9 +430,12 @@ test "only the controller named in the network id can sign" {
 test "a config signature cannot come from another context" {
     let id = vector_identity()
     let good = unhex(VEC_CONFIG)
-    let forged: Vec<u8> = good[..good.len() - 64].to_vec()
-    for b in id.sign(b"vein card v1", good[..good.len() - 64]) { forged.push(b) }
-    assert (try open_config(forged, id.public)) is .Err(.Value)
+    for context in ["vein card v1", "vein charter v3", "vein member v3", "vein net v1"] {
+        let forged: Vec<u8> = good[..HEAD_LEN - 64].to_vec()
+        for b in id.sign(std.bytes.of_str(context), good[..HEAD_LEN - 64]) { forged.push(b) }
+        for b in good[HEAD_LEN..] { forged.push(b) }
+        assert (try open_config(forged, id.public)) is .Err(.Value)
+    }
 }
 
 test "duplicate members and addresses are refused" {
@@ -396,10 +559,15 @@ test "the largest config opens, and one more of anything does not" {
     c.v4_prefix = 8
     c.name = name.clone()
     let any = vector_config().rules[3]
-    for _ in 0..256u64 { c.rules.push(any) }
+    let six = range("fd00::/8")
+    for _ in 0..256u64 {
+        c.rules.push(Rule { accept: false, syn: true, ethertype: .Some(1), proto: .Some(6), from: .Some(six), to: .Some(six), sport_lo: 1, sport_hi: 2, dport_lo: 3, dport_hi: 4 })
+    }
+    c.broadcast = false
     for i in 0..1024u64 {
         let m = numbered_member(i + 1, 0x0a000001 + i.to_u32())
         m.name = name.clone()
+        m.bridge = true
         c.members.push(move m)
     }
     for i in 0..128u32 {
@@ -409,8 +577,9 @@ test "the largest config opens, and one more of anything does not" {
     c.dns = .Some(Dns { domain: longest_domain(), servers: [server, server, server, server] })
     let id = vector_identity()
     let signed = c.sign(id)
-    assert signed.len() == MAX_CONFIG_LEN
-    assert MAX_CONFIG_LEN == 153_066
+    // The sizes in docs/SPEC.md, section 6.
+    assert signed.len() == 279_454 && signed.len() < MAX_CONFIG_LEN
+    assert std.bytes.load_u32_be(signed, HEAD_LEN) == 24_310
     assert open_config(signed, id.public)?.members.len() == 1024
     c.members.push(numbered_member(5000, 0))
     assert !judged(c)
@@ -518,32 +687,6 @@ test "DNS settings are a plain domain and one to four servers" {
         assert !dns_stands("lab", [server, range(ip).ip])
     }
     for ip in ["192.168.1.1", "1.1.1.1", "fd42::35", "2606:4700:4700::1111"] { assert dns_stands("lab", [range(ip).ip]) }
-}
-
-test "the end of a config has one spelling" {
-    let signed = vector_config().sign(vector_identity())
-    let body: Vec<u8> = signed[..signed.len() - 64].to_vec()
-    let n = body.len()
-    // From the end: flags, 2 servers, their count, the domain, its length, then two routes of 34 bytes.
-    let routes = n - 1 - 32 - 1 - 11 - 1 - 68
-    assert body[n - 1] == 1 && body[routes - 1] == 2 && body[routes + 17] == 1 && body[routes + 34 + 17] == 0
-    for (at, value) in [(n - 1, 2u8), (n - 1, 0x81), (routes - 1, 1), (routes - 1, 3), (routes + 17, 2), (routes + 34 + 33, 1), (routes + 68, 254)] {
-        let bad = body.clone()
-        bad[at] = value
-        assert read_config(bad).is_none()
-        assert (try open_config(signed_body(bad), vector_identity().public)) is .Err(.Value)
-    }
-    // Servers for no domain.
-    let bare = bare_config()
-    let plain = std.bytes.Bytes.new()
-    push_config(mut plain, bare)
-    let tail = plain.len() - 5
-    assert std.bytes.eq(plain.view_of()[tail..], [0, 0, 0, 0, 0])
-    let lone: Vec<u8> = plain.view_of()[..tail + 3].to_vec()
-    lone.push(1)
-    for b in range("10.7.0.1").ip { lone.push(b) }
-    lone.push(0)
-    assert read_config(lone).is_none()
 }
 
 test "sign writes nothing when a long member name could pose as other fields" {

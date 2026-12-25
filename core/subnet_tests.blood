@@ -34,14 +34,14 @@ test "a network moves with everybody and everything that names an address, in on
     assert p.snags.is_empty() && h.revision == before.revision && h.v4_net == before.v4_net && h.applicants[0].v4 == before.applicants[0].v4
     assert [(x.old - before.v4_net, x.new - four("10.9.8.0")) for x in p.machines] == [(1u32, 1u32), (2, 2), (3, 3), (9, 9)]
     h.set_subnet(move p, by, WALL)?
-    assert h.revision == before.revision + 1 && h.hash == config_hash(h.signed)
+    assert h.revision == before.revision + 1
     assert h.applicants[2].v4 == four("10.9.8.3") && h.expected[0].v4 == four("10.9.8.9")
     assert rules_of(h) == [
         "accept tcp from 10.9.8.0/22 to 10.9.8.1/32 dport 443", "drop from 10.9.8.3/32", "drop to 192.168.7.0/24", "accept from ::/0 to fd00::/8", "accept from 0.0.0.0/0", "drop tcp dport 23",
     ]
     let c = open_config(h.signed, by.public)?
     assert c.revision == h.revision && c.v4_net == four("10.9.8.0") && c.v4_prefix == 22
-    assert [m.v4 for m in c.members] == [four("10.9.8.1"), four("10.9.8.2")]
+    assert [m.1 for m in signed_members(h)?] == [four("10.9.8.1"), four("10.9.8.2")]
     assert [r.via for r in c.routes] == [Option<[u8; 16]>.Some(range("10.9.8.2").ip), .Some(range("10.9.8.9").ip), .Some(h.id.v6(applicant(2).addr()))]
     assert [r.target for r in c.routes] == [r.target for r in before.routes]
     let servers: Vec<[u8; 16]> = if c.dns is .Some(d) { d.servers.clone() } else { [] }

@@ -416,7 +416,7 @@ priv fn open_network(net: NetId, owner: Identity) -> Hosted fails { HostError } 
 
 /// Whether the signed blob in force is sound and lists `count` members.
 priv fn stands(h: Hosted, count: u64) -> bool {
-    h.revision > 0 && !h.signed.is_empty() && h.hash == std.crypto.blake2s_256(h.signed)
+    h.revision > 0 && !h.signed.is_empty()
         && h.applicants.filter({ a => a.authorized }).len() == count
 }
 
@@ -455,7 +455,7 @@ test "a change the config format refuses leaves the network as it was" {
         sport_lo: 9, sport_hi: 1, dport_lo: 0, dport_hi: 65535,
     }
     assert (try h.set_rules([bad], owner, 0)) is .Err(_)
-    assert h.rules.is_empty() && h.revision == before.revision && h.signed == before.signed && h.hash == before.hash
+    assert h.rules.is_empty() && h.revision == before.revision && h.signed == before.signed
     // Two applicants that clash, put there by an older version or by hand.
     let a = Applicant { key: numbered_key(7536961), addr: numbered_key(7536961).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
     let b = Applicant { key: numbered_key(7661482), addr: numbered_key(7661482).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
@@ -465,7 +465,7 @@ test "a change the config format refuses leaves the network as it was" {
     let kept = h.clone()
     assert (try h.authorize(numbered_key(7661482).addr(), 0, owner, 0)) is .Err(_)
     assert !h.is_member(numbered_key(7661482))
-    assert h.revision == kept.revision && h.signed == kept.signed && h.hash == kept.hash
+    assert h.revision == kept.revision && h.signed == kept.signed
     h.set_member(numbered_key(1).addr(), true, "one", owner, 0)?
     assert open_config(h.signed, owner.public)?.members.len() == 2
 }
@@ -592,7 +592,7 @@ test "asking for a config from a false address does not flood that address" {
     let revision = r.nodes[1].hosted[0].revision
     assert r.nodes[1].hosted[0].is_member(r.nodes[2].identity.public)
     let get = std.bytes.Bytes.new()
-    put_net_get(mut get, net, revision, 0)
+    put_net_fetch(mut get, net, 0, revision, 0)
     let answers: u64 = 0
     for _k in 0..2000u64 {
         advance(mut r, MILLI / 2)
@@ -833,7 +833,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let place = [rig_endpoint(t.below(5)), bystander(1), Endpoint.v4(127, 0, 0, 1, 9), Endpoint { ip: [0xff; 16], port: 0 }][t.below(4)]
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
-    let state = [NetState.Ok, .Pending, .Denied, .Unknown][t.below(4)]
+    let state = [NetState.Pending, .Denied, .Unknown][t.below(3)]
     match t.below(23) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
@@ -848,9 +848,13 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         }
         8 => put_unreachable(mut m, who)
         9 => if t.below(2) == 0 { put_net_hello(mut m, net, number) } else { put_net_hello_with(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }) }
-        10 => put_net_status(mut m, net, state, number, (number & 0x7ffff).to_u32(), [1; 32])
-        11 => put_net_get(mut m, net, number, (number & 0xffff).to_u16())
-        12 => put_net_chunk(mut m, net, number, (number & 0xffff).to_u16(), noise)
+        10 => if t.below(2) == 0 { put_net_status(mut m, net, state) } else {
+            // The true head, one of another revision by the same controller, or noise.
+            let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
+            put_net_head(mut m, if t.below(3) == 0 || r.nodes[1].hosted.is_empty() { c[..std.num.min(c.len(), HEAD_LEN)] } else { r.nodes[1].hosted[0].head() })
+        }
+        11 => put_net_fetch(mut m, net, number, t.next(), (number & 0xffff).to_u16())
+        12 => put_net_part(mut m, net, number, t.next(), (number & 0x7ffff).to_u32(), (number & 0xffff).to_u16(), noise)
         13 => put_frame(mut m, r.net.tag(), noise)
         14 => put_frame(mut m, r.net.tag(), rig_frame(r, 2, Mac.BROADCAST, 3))
         15 => put_vessels(mut m, [VesselRef { kind: .Artery, id: who, timestamp: number }, VesselRef { kind: .Aorta, id: ARTERY, timestamp: number }])

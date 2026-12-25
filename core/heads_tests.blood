@@ -1,0 +1,683 @@
+/// Which config counts, and what a node does with one that it cannot read. The rules are in docs/SPEC.md, section 4.
+namespace vein
+
+/// Has A hear the controller say `m`.
+priv fn told(mut l: vein.sim.Lab, m: [u8]) -> Outbox needs { std.test.Asserts } { hear(mut l.w, LAB_A, LAB_CONTROLLER, m) }
+
+priv fn say_status(net: NetId, state: NetState) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_net_status(mut m, net, state)
+    m
+}
+
+/// Has A put `signed` in force as revision `revision`, all in one piece.
+priv fn deliver(mut l: vein.sim.Lab, revision: u64, signed: [u8]) -> Outbox needs { std.test.Asserts } {
+    let _ = told(mut l, head_message(signed))
+    let m = part_message(l.net, revision, signed)
+    told(mut l, m)
+}
+
+priv fn state_of_a(l: vein.sim.Lab) -> NetState { l.w.hosts[LAB_A.to_u64()].node.networks[0].state }
+priv fn fetches(l: vein.sim.Lab) -> u64 { l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() }
+priv fn is_up(l: vein.sim.Lab) -> bool { l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_) }
+
+/// Lets time pass for A alone, and drops what it wants to send: the real controller of the lab would contradict the tests.
+priv fn a_waits(mut l: vein.sim.Lab, span: u64) {
+    l.w.now += span
+    l.w.with_node(LAB_A) { mut n, now, mut out => n.tick(now, mut out); out.clear() }
+}
+
+/// `piece` with one more field, in its place among the others.
+priv fn longer(piece: [u8], kind: u16, context: [u8], by: Identity) -> std.bytes.Bytes {
+    let start = if context.len() == CHARTER_CONTEXT.len { CHARTER_FIELDS } else { CERTIFICATE_FIELDS }
+    let at = start
+    for f in read_fields(piece[start..piece.len() - 64]) ?? [] { if f.kind < kind { at = start + f.to } }
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(piece[..at])
+    push_field_head(mut b, kind, 0)
+    b.push_bytes(piece[at..piece.len() - 64])
+    let signature = by.sign(context, b)
+    b.push_bytes(signature)
+    b
+}
+
+/// `signed` with one more field in its charter, or of the certificate of `who`.
+priv fn with_field(l: vein.sim.Lab, signed: [u8], who: Option<Addr>, kind: u16) -> Vec<u8> needs { std.test.Asserts } {
+    let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let held = signed[HEAD_LEN..]
+    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let out = std.bytes.Bytes.new()
+    let charter = held[p.charter.from..p.charter.to]
+    if who is .None { push_charter(mut out, longer(charter, kind, CHARTER_CONTEXT, by)) } else { push_charter(mut out, charter) }
+    out.push_u16_be(p.entries.len().to_u16())
+    for e in p.entries {
+        if who != .Some(e.addr) { push_entry(mut out, held, e); continue }
+        let b = longer(held[e.from..e.to], kind, MEMBER_CONTEXT, by)
+        out.push_u16_be(b.len().to_u16())
+        out.push_bytes(b)
+    }
+    let head = open_head(signed[..HEAD_LEN], by.public) ?? head_for(out)
+    let q = read_pieces(out) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    head.charter = std.crypto.blake2s_256(out.view_of()[q.charter.from..q.charter.to])
+    head.list = list_hash(out, q)
+    vouched_by(by, head, out)
+}
+
+test "two configs under one revision: the first stays, and the node says so once" {
+    let l = settled_lab(71, 1)
+    let one = next_config(l, LAB_A, FUTURE, "one")
+    let two = next_config(l, LAB_A, FUTURE, "two")
+    // While the first is on its way.
+    assert told(mut l, head_message(one)).datagrams.len() == 1
+    let out = told(mut l, head_message(two))
+    assert out.datagrams.is_empty() && out.events == [Event.TwoHeads(l.net)]
+    assert told(mut l, part_message(l.net, FUTURE, one)).events.contains(Event.NetworkUp(l.net))
+    // And when it is in force.
+    let again = told(mut l, head_message(two))
+    assert again.datagrams.is_empty() && again.events.is_empty() && fetches(l) == 0
+    assert config_at(l.w, LAB_A).name == "one"
+}
+
+test "a head with another date and nothing else that is new is nothing to fetch" {
+    let l = settled_lab(91, 1)
+    let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let now = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed.clone()
+    let head = open_head(now[..HEAD_LEN], boss.public) ?? head_for([])
+    head.issued_at += 3600
+    let later = vouched_by(boss, head, now[HEAD_LEN..])
+    assert later != now && told(mut l, head_message(later)).datagrams.is_empty() && fetches(l) == 0
+}
+
+test "an older head changes nothing, neither what is in force nor what is on its way" {
+    let l = settled_lab(72, 1)
+    let before = config_at(l.w, LAB_A).revision
+    let old = next_config(l, LAB_A, before - 1, "old")
+    assert told(mut l, head_message(old)).datagrams.is_empty() && fetches(l) == 0
+    let newest = next_config(l, LAB_A, FUTURE + 2, "newest")
+    let between = next_config(l, LAB_A, FUTURE + 1, "between")
+    let _ = told(mut l, head_message(newest))
+    // Even when the fetch has stopped.
+    for wait in [0u64, 3 * SECOND] {
+        a_waits(mut l, wait)
+        let _ = told(mut l, head_message(between))
+        assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].head.revision == FUTURE + 2
+    }
+    assert told(mut l, part_message(l.net, FUTURE + 1, between)).events.is_empty()
+    assert told(mut l, part_message(l.net, FUTURE + 2, newest)).events.contains(Event.NetworkUp(l.net))
+}
+
+test "a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good" {
+    let l = settled_lab(89, 1)
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    let _ = told(mut l, head_message(next))
+    // A length that does not go with the size, and a number that there is not. Neither says how long the pieces are.
+    for (size, chunk, len) in [(5000u32, 0u16, 10u64), (100, 1, 100), (0, 0, 10), (0xffff_ffff, 0, 1024)] {
+        let m = std.bytes.Bytes.new()
+        put_net_part(mut m, l.net, 0, FUTURE, size, chunk, Vec.filled(len, 7u8))
+        let _ = told(mut l, m)
+        assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].size == 0
+    }
+    // This one fits by itself and has the wrong size, so the true ones do not count any more.
+    let wrong = std.bytes.Bytes.new()
+    put_net_part(mut wrong, l.net, 0, FUTURE, 3000, 0, Vec.filled(1024, 7u8))
+    let _ = told(mut l, wrong)
+    assert told(mut l, part_message(l.net, FUTURE, next)).events.is_empty() && fetches(l) == 1
+    for _k in 0..6u64 {
+        a_waits(mut l, 2 * SECOND)
+        let _ = told(mut l, head_message(next))
+    }
+    assert told(mut l, part_message(l.net, FUTURE, next)).events == [Event.NetworkUp(l.net)]
+}
+
+test "when the first of two configs under one revision never comes, the other one is taken" {
+    let l = settled_lab(90, 1)
+    let one = next_config(l, LAB_A, FUTURE, "one")
+    let two = next_config(l, LAB_A, FUTURE, "two")
+    let _ = told(mut l, head_message(one))
+    for _k in 0..6u64 {
+        a_waits(mut l, 2 * SECOND)
+        let _ = told(mut l, head_message(two))
+    }
+    assert told(mut l, part_message(l.net, FUTURE, two)).events == [Event.NetworkUp(l.net)] && config_at(l.w, LAB_A).name == "two"
+}
+
+test "a member that puts a change off knows that it is not up to date" {
+    let l = settled_lab(92, 1)
+    // It takes forty at once, less what it took on its way here.
+    let taken: u64 = 0
+    while taken < 50 {
+        if deliver(mut l, FUTURE + taken, next_config(l, LAB_A, FUTURE + taken, "n$taken")).events.is_empty() { break }
+        assert l.w.hosts[LAB_A.to_u64()].node.networks[0].settled
+        taken += 1
+    }
+    assert taken > 30 && taken <= 40 && fetches(l) == 0
+    // So it asks again in a moment and does not wait for a minute.
+    assert !l.w.hosts[LAB_A.to_u64()].node.networks[0].settled
+}
+
+test "a controller cannot keep a member busy with heads to check" {
+    let l = settled_lab(88, 1)
+    // The one it has costs nothing, however often it comes.
+    let same = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed.clone()
+    for _k in 0..200u64 { let _ = told(mut l, head_message(same)) }
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    let bad = next.clone()
+    bad[HEAD_LEN - 1] ^= 1
+    // So many that are false use up what it is willing to check. Then a good one has to wait.
+    for _k in 0..HEAD_BURST / HEAD_COST { let _ = told(mut l, head_message(bad)) }
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 0 && !l.w.hosts[LAB_A.to_u64()].node.networks[0].settled
+    a_waits(mut l, 2 * SECOND)
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 1
+}
+
+test "what is still arriving is finished before a newer head counts, and what has stopped makes room" {
+    let l = settled_lab(73, 1)
+    let first = next_config(l, LAB_A, FUTURE, "first")
+    let second = next_config(l, LAB_A, FUTURE + 1, "second")
+    let _ = told(mut l, head_message(first))
+    let _ = told(mut l, head_message(second))
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].head.revision == FUTURE
+    a_waits(mut l, 3 * SECOND)
+    // The same head again sets it going, and that counts as news of it.
+    let _ = told(mut l, head_message(first))
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].heard == l.w.now
+    let _ = told(mut l, head_message(second))
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].head.revision == FUTURE
+    a_waits(mut l, 3 * SECOND)
+    let _ = told(mut l, head_message(second))
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].head.revision == FUTURE + 1
+}
+
+test "a refusal in the middle of a fetch stays a refusal, until the controller answers a new question" {
+    for state in [NetState.Denied, .Unknown] {
+        let l = settled_lab(74, 1)
+        let next = next_config(l, LAB_A, FUTURE, "next")
+        let _ = told(mut l, head_message(next))
+        let out = told(mut l, say_status(l.net, state))
+        assert out.events == [Event.NetworkDown(l.net)] && fetches(l) == 0 && !is_up(l) && state_of_a(l) == state
+        assert l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) is .None
+        // What was on its way.
+        assert told(mut l, part_message(l.net, FUTURE, next)).events.is_empty()
+        assert told(mut l, head_message(next)).datagrams.is_empty() && fetches(l) == 0 && state_of_a(l) == state
+        // Now it asks, and is told that it is on the network again.
+        a_waits(mut l, SECOND)
+        let _ = told(mut l, head_message(next))
+        assert fetches(l) == 1 && l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].from == 0
+        assert told(mut l, part_message(l.net, FUTURE, next)).events == [Event.NetworkUp(l.net)] && is_up(l)
+    }
+}
+
+test "a refusal in the middle of the first fetch is one too" {
+    let l = settled_lab(85, 1)
+    let net = l.net
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    // As if it had just joined: there is no config, and no head to compare with.
+    l.w.with_node(LAB_A) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    a_waits(mut l, SECOND)
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 1
+    let _ = told(mut l, say_status(net, .Denied))
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 0 && told(mut l, part_message(net, FUTURE, next)).events.is_empty() && !is_up(l)
+    // It asks, and is refused once more.
+    a_waits(mut l, 11 * SECOND)
+    assert !l.w.hosts[LAB_A.to_u64()].node.networks[0].refused
+    let _ = told(mut l, say_status(net, .Unknown))
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 0
+    a_waits(mut l, 11 * SECOND)
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 1
+}
+
+test "an approval reaches somebody who waits for it without another question" {
+    let l = settled_lab(86, 1)
+    let net = l.net
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    l.w.with_node(LAB_A) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    a_waits(mut l, SECOND)
+    let _ = told(mut l, say_status(net, .Pending))
+    let _ = told(mut l, head_message(next))
+    assert fetches(l) == 1
+}
+
+test "after a refusal the same revision may come back, and another one under its number may not" {
+    let l = settled_lab(75, 1)
+    let same = next_config(l, LAB_A, FUTURE, "same")
+    let other = next_config(l, LAB_A, FUTURE, "other")
+    let old = next_config(l, LAB_A, FUTURE - 1, "old")
+    assert deliver(mut l, FUTURE, same).events.contains(Event.NetworkUp(l.net))
+    let _ = told(mut l, say_status(l.net, .Denied))
+    a_waits(mut l, SECOND)
+    let _ = told(mut l, head_message(old))
+    assert fetches(l) == 0
+    assert told(mut l, head_message(other)).events == [Event.TwoHeads(l.net)] && fetches(l) == 0
+    let _ = told(mut l, head_message(same))
+    assert fetches(l) == 1 && told(mut l, part_message(l.net, FUTURE, same)).events == [Event.NetworkUp(l.net)]
+}
+
+test "a config that needs a newer Vein takes the network down, and no restart brings the older one back" {
+    for whose in 0..2u64 {
+        let l = settled_lab(76, 2)
+        let a = LAB_A.to_u64()
+        let older = l.w.hosts[a].node.config_blob(l.net) ?? []
+        let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+        let me = address_of(l.w, LAB_A)
+        let plain = next_config(l, LAB_A, FUTURE, "later")
+        let next = with_field(l, plain, if whose == 0 { .None } else { .Some(me) }, 0xfff0)
+        assert deliver(mut l, FUTURE, next).events == [Event.NetworkDown(l.net)]
+        assert !is_up(l) && state_of_a(l) == .Outdated && l.w.hosts[a].node.config_blob(l.net) == .Some(next.clone())
+        // The controller goes on saying so.
+        a_waits(mut l, 70 * SECOND)
+        assert told(mut l, head_message(next)).events.is_empty() && state_of_a(l) == .Outdated && fetches(l) == 0
+        let n = lone_node(9, false, l.w.clock())
+        n.identity = l.w.hosts[a].node.identity
+        n.addr = me
+        let out = Outbox.new()
+        let _ = n.join(l.net)
+        assert n.restore(next, boss, l.w.clock(), mut out) && n.config(0) is .None && n.network_infos()[0].state == .Outdated
+        assert !n.restore(older, boss, l.w.clock(), mut out) && n.config(0) is .None
+        // Until there is one that it understands.
+        let c = open_config(plain, boss)?
+        let good = NetConfig { revision: FUTURE + 1, ..c }.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
+        assert deliver(mut l, FUTURE + 1, good).events == [Event.NetworkUp(l.net)] && state_of_a(l) == .Ok
+    }
+}
+
+test "a network with more members than this Vein can have is turned off, if it says that it needs a newer one" {
+    let by = vector_identity()
+    let c = bare_config()
+    for k in 0..1024u64 { c.members.push(numbered_member(k + 1, 0)) }
+    let full = c.sign(by)
+    let nothing: [u8; 0] = []
+    for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
+        // One more certificate than there may be, and the charter of `text`.
+        let other = unhex(text)[HEAD_LEN..].to_vec()
+        let p = read_pieces(other) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+        let q = read_pieces(full[HEAD_LEN..]) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+        let e = find_entry(p, vector_peer().public.addr()) ?? p.entries[0]
+        let out = std.bytes.Bytes.new()
+        push_charter(mut out, other[p.charter.from..p.charter.to])
+        out.push_u16_be(1025)
+        let done = false
+        for x in q.entries {
+            if !done && std.bytes.cmp(e.addr.b, x.addr.b) is .Less { push_entry(mut out, other, e); done = true }
+            push_entry(mut out, full[HEAD_LEN..], x)
+        }
+        if !done { push_entry(mut out, other, e) }
+        let signed = vouched(out)
+        assert patch_config(nothing, signed[..HEAD_LEN], out) is .Some(made) && made == signed
+        assert (try open_config(signed, by.public)) is .Err(why) && (why == BadInput.Unknown) == unknown
+    }
+}
+
+test "a member that we do not understand is left alone, and nobody else gets its addresses" {
+    let l = settled_lab(77, 2)
+    let b = address_of(l.w, LAB_B)
+    let m = frame_message(l.net, vein.sim.frame_to(l, 1, vein.sim.mac_of(l, 0), 1))
+    assert hear(mut l.w, LAB_A, LAB_B, m).deliveries.len() == 1
+    let v4 = config_at(l.w, LAB_A).members.find({ x => x.key.addr() == b })
+    let plain = next_config(l, LAB_A, FUTURE, "later")
+    let next = with_field(l, plain, .Some(b), 0xfff0)
+    assert deliver(mut l, FUTURE, next).events == [Event.NetworkUp(l.net)]
+    let c = config_at(l.w, LAB_A)
+    assert c.members.len() == 1 && c.barred.len() == 1 && c.barred[0].addr == b && v4 is .Some(x) && x.v4 == c.barred[0].v4 && x.v4 != 0
+    // There is no session left through which it could say anything.
+    assert slot_for(l.w, LAB_A, LAB_B) == NONE
+    // Nor does a frame go there, or an answer to who has its address.
+    let ours = vein.sim.frame_to(l, 0, l.net.mac(b), 1)
+    let s = vein.l2.Switch.new(l.net, address_of(l.w, LAB_A))
+    s.configure(c, 1)
+    let reply = std.bytes.Bytes.new()
+    assert s.outbound(c, ours, 2, mut reply) == .Drop(.NoRoute)
+    let who_has = std.bytes.Bytes.new()
+    who_has.push_bytes([0xffu8; 6])
+    who_has.push_bytes(l.net.mac(address_of(l.w, LAB_A)).b)
+    who_has.push_u16_be(0x0806)
+    who_has.push_u64_be(0x0001_0800_0604_0001)
+    who_has.push_bytes(l.net.mac(address_of(l.w, LAB_A)).b)
+    who_has.push_u32_be(c.members[0].v4)
+    who_has.push_bytes([0u8; 6])
+    who_has.push_u32_be(c.barred[0].v4)
+    assert !(s.outbound(c, who_has, 2, mut reply) is .Answer) && reply.is_empty()
+}
+
+test "a field that may be skipped does not stop anybody" {
+    let l = settled_lab(78, 1)
+    let plain = next_config(l, LAB_A, FUTURE, "later")
+    let next = with_field(l, plain, .None, 0x7ff0)
+    assert deliver(mut l, FUTURE, next).events == [Event.NetworkUp(l.net)] && config_at(l.w, LAB_A).name == "later"
+}
+
+// ---- Only what changed ----
+
+/// Somebody who asks for pieces.
+priv const WHO: Addr = Addr { b: [1; 10] }
+priv const OTHER: Addr = Addr { b: [2; 10] }
+
+/// What the controller has sent to A so far, in bytes.
+priv fn sent_to_a(l: vein.sim.Lab) -> u64 {
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[slot_for(l.w, LAB_CONTROLLER, LAB_A).to_u64()].tx_bytes
+}
+
+/// Renames the member that A is, and waits until A has heard.
+priv fn rename_a(mut l: vein.sim.Lab, name: str) {
+    let who = address_of(l.w, LAB_A)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        n.hosted[0].set_member(who, false, name, n.identity, now.wall) ?? {}
+        n.announce(0, now, mut out)
+    }
+    l.w.run(3 * SECOND)
+}
+
+test "a new name for one of 1000 members costs each of them less than 1 KB" {
+    let l = settled_lab(79, 1)
+    vein.sim.crowd(mut l, 1000)
+    l.w.run(70 * SECOND)
+    assert config_at(l.w, LAB_A).members.len() == 1001
+    let before = sent_to_a(l)
+    rename_a(mut l, "a name as long as names can be, which is sixty-three bytes long")
+    assert config_at(l.w, LAB_A).members.any({ m => m.name.starts_with("a name as long") })
+    let cost = sent_to_a(l) - before
+    if cost >= 1024 { std.test.fail_msg("$cost bytes") }
+}
+
+test "a controller that does not know what came before sends everything" {
+    let l = settled_lab(80, 1)
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].changed.clear()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].known_from = 0
+    rename_a(mut l, "one")
+    assert config_at(l.w, LAB_A).members[0].name == "one"
+    // As after a restart, with a change that nobody has written down.
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out =>
+        n.hosted[0].changed.clear()
+        n.hosted[0].known_from = n.hosted[0].revision + 1
+    }
+    rename_a(mut l, "two")
+    assert config_at(l.w, LAB_A).members[0].name == "two"
+}
+
+test "a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck" {
+    let l = settled_lab(87, 1)
+    let c = LAB_CONTROLLER.to_u64()
+    vein.sim.crowd(mut l, 300)
+    l.w.run(70 * SECOND)
+    let old = config_at(l.w, LAB_A)
+    assert old.members.len() == 301
+    let who = address_of(l.w, LAB_A)
+    // Everybody else goes at once, so the news is a long list of who is gone, and everything is one member.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out =>
+        let at: u64 = 0
+        while at < n.hosted[0].applicants.len() {
+            if n.hosted[0].applicants[at].addr == who { at += 1 } else { let _ = n.hosted[0].applicants.try_remove(at) }
+        }
+        n.hosted[0].publish(n.identity, now.wall) ?? {}
+    }
+    let revision = l.w.hosts[c].node.hosted[0].revision
+    let m = std.bytes.Bytes.new()
+    assert l.w.hosts[c].node.hosted[0].put_part(who, old.revision, revision, 0, l.w.now, mut m)
+    assert read_message(m) is .Some(.NetPart { from, size, .. }) && from == old.revision && size > 3000
+    let head = l.w.hosts[c].node.hosted[0].signed.clone()
+    let _ = told(mut l, head_message(head))
+    let _ = told(mut l, m)
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].left > 1
+    // What a restart forgets.
+    l.w.hosts[c].node.hosted[0].transfers.clear()
+    l.w.hosts[c].node.hosted[0].changed.clear()
+    l.w.hosts[c].node.hosted[0].known_from = 0
+    l.w.run(5 * SECOND)
+    assert config_at(l.w, LAB_A).revision == revision && config_at(l.w, LAB_A).members.len() == 1
+}
+
+test "a member whose config is not what the controller thinks gets everything in the end" {
+    let l = settled_lab(81, 2)
+    let a = LAB_A.to_u64()
+    // The same revision, with something else in it. That takes a broken disk, or a bug.
+    let odd = next_config(l, LAB_A, config_at(l.w, LAB_A).revision, "odd")
+    l.w.hosts[a].node.networks[0].signed = move odd
+    rename_a(mut l, "three")
+    assert config_at(l.w, LAB_A).name != "odd" && config_at(l.w, LAB_A).members.any({ m => m.name == "three" })
+    assert l.w.hosts[a].node.config_blob(l.net) == .Some(l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed.clone())
+}
+
+/// What `h` hands out for the way from `from` to its present revision: the revision that the answer builds on, and the pieces.
+priv fn fetch_all(mut h: Hosted, from: u64) -> (u64, Vec<u8>) {
+    let all: Vec<u8> = []
+    let base: u64 = 0
+    let to = h.revision
+    for chunk in 0..2000u16 {
+        let m = std.bytes.Bytes.new()
+        if !h.put_part(WHO, from, to, chunk, 1, mut m) { break }
+        let .Some(.NetPart { from: said, size, bytes, .. }) = read_message(m) else { break }
+        base = said
+        for b in bytes { all.push(b) }
+        if all.len() >= size.to_u64() { break }
+    }
+    (base, all)
+}
+
+test "after any changes, whoever fetches what is new ends where whoever fetches everything does" {
+    let by = vector_identity()
+    verify.property(seed: 82, trials: 60) { mut t =>
+        let .Ok(h) = try hosted(true) else { return false }
+        if (try h.publish(by, WALL)) is .Err(_) { return false }
+        // Three members that fetch now and then, and what they have.
+        let held: Vec<Vec<u8>> = [h.signed.clone(), h.signed.clone(), []]
+        for step in 0..50u64 {
+            let who = applicant(1 + t.pick(12))
+            let wall = WALL + step * t.pick(3) * SECOND
+            let _ = match t.pick(9) {
+                0 | 1 | 2 => { let _ = h.admit(who, by, wall); true }
+                3 => (try h.deauthorize(who.addr(), by, wall)).is_ok()
+                4 => (try h.remove_applicant(who.addr(), by, wall)).is_ok()
+                5 => (try h.set_member(who.addr(), t.bool(), "n${t.pick(3)}", by, wall)).is_ok()
+                6 => (try h.set_broadcast(t.bool(), by, wall)).is_ok()
+                7 => (try h.set_mtu(1280 + t.pick(3).to_u16(), by, wall)).is_ok()
+                _ => (try h.authorize(who.addr(), 0, by, wall)).is_ok()
+            }
+            let k = t.pick(5)
+            if k >= 3 { continue }
+            let from = if held[k].is_empty() { 0 } else if open_head(held[k][..HEAD_LEN], by.public) is .Some(x) { x.revision } else { 0 }
+            let (base, news) = fetch_all(mut h, from)
+            if base != from && base != 0 { return false }
+            let nothing: [u8; 0] = []
+            let made = patch_config(if base == 0 { nothing[..] } else { held[k].view_of() }, h.head(), news)
+            if made != .Some(h.signed.clone()) || (try open_config(h.signed, by.public)) is .Err(_) { return false }
+            held[k] = h.signed.clone()
+        }
+        true
+    }
+}
+
+test "a controller remembers the last 1024 changes, and whole revisions of them" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let start = h.revision
+    assert h.admit(applicant(1), by, WALL) == .Ok
+    let first = h.revision
+    for k in 0..1023u64 { h.set_member(applicant(1).addr(), k % 2 == 0, "", by, WALL)? }
+    assert h.changed.len() == 1024 && fetch_all(mut h, start).0 == start
+    h.set_member(applicant(1).addr(), false, "x", by, WALL)?
+    assert h.changed.len() <= 1024 && fetch_all(mut h, start).0 == 0 && fetch_all(mut h, first).0 == first
+    // One that names a revision that never was, or is still to come.
+    assert fetch_all(mut h, h.revision + 5).0 == 0
+    // Whatever members ask, it keeps no more than this.
+    for k in 0..40u64 { let _ = fetch_all(mut h, first + k) }
+    assert h.transfers.len() == 16
+}
+
+test "no member can push out what another one is halfway through" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let start = h.revision
+    for k in 0..40u64 { h.set_mtu(1300 + k.to_u16(), by, WALL)? }
+    let old = h.revision
+    let m = std.bytes.Bytes.new()
+    assert h.put_part(WHO, start + 3, old, 0, SECOND, mut m)
+    // The other one asks for as many as it can, before the network changes and after. Those of before cannot be made again either.
+    for k in 0..40u64 { assert h.put_part(OTHER, start + 4 + k % 30, old, 0, 2 * SECOND + k, mut m) }
+    h.set_mtu(1400, by, WALL)?
+    for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 3 * SECOND + k, mut m) }
+    assert h.transfers.len() == 16 && h.put_part(WHO, start + 3, old, 0, 30 * SECOND, mut m)
+    // When it has not asked for a minute, it has to make room.
+    for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 100 * SECOND + k, mut m) }
+    assert h.transfers.len() == 16 && !h.put_part(WHO, start + 3, old, 0, 101 * SECOND, mut m)
+}
+
+test "what several members fetch does not go because the one who asked first asks for more" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let start = h.revision
+    for k in 0..40u64 { h.set_mtu(1300 + k.to_u16(), by, WALL)? }
+    let old = h.revision
+    let m = std.bytes.Bytes.new()
+    assert h.put_part(OTHER, start, old, 0, SECOND, mut m) && h.put_part(WHO, start, old, 0, SECOND + 1, mut m)
+    for k in 1..=15u64 { assert h.put_part(OTHER, start + k, old, 0, 2 * SECOND + k, mut m) }
+    h.set_mtu(1400, by, WALL)?
+    for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 3 * SECOND + k, mut m) }
+    assert h.transfers.len() == 16 && h.put_part(WHO, start, old, 0, 4 * SECOND, mut m)
+}
+
+test "a transfer goes on when the controller forgets what led to it" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    assert h.admit(applicant(1), by, WALL) == .Ok
+    let start = h.revision
+    h.set_mtu(1400, by, WALL)?
+    let old = h.revision
+    let m = std.bytes.Bytes.new()
+    assert h.put_part(WHO, start, old, 0, 1, mut m)
+    let before = m.clone()
+    for k in 0..1100u64 { h.set_member(applicant(1).addr(), k % 2 == 0, "", by, WALL)? }
+    assert h.known_from > start
+    m.clear()
+    assert h.put_part(WHO, start, old, 0, 2, mut m) && std.bytes.eq(m, before)
+}
+
+test "revisions with nothing between them share one set of pieces, and each is told its own" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let start = h.revision
+    // The clock went on, so the next revision is far above the last.
+    h.set_mtu(1400, by, WALL + 100 * SECOND)?
+    for from in [start, start + 1, start + 7] { assert fetch_all(mut h, from).0 == from }
+    assert h.transfers.len() == 1
+}
+
+test "a revision that is gone is not handed out, and one that somebody is halfway through is" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    h.publish(by, WALL)?
+    let old = h.revision
+    let m = std.bytes.Bytes.new()
+    assert h.put_part(WHO, 0, old, 0, 1, mut m)
+    let before = m.clone()
+    h.set_mtu(1400, by, WALL)?
+    m.clear()
+    assert h.put_part(WHO, 0, old, 0, 2, mut m) && std.bytes.eq(m, before)
+    assert !h.put_part(WHO, 0, old, 1, 2, mut m) && !h.put_part(WHO, 0, old - 1, 0, 2, mut m) && !h.put_part(WHO, old, h.revision + 1, 0, 2, mut m)
+}
+
+test "certificates that say the same keep their bytes from one revision to the next" {
+    let by = vector_identity()
+    let h = hosted(true)?
+    for k in 1..=5u64 { let _ = h.admit(applicant(k), by, WALL + k * SECOND) }
+    let before = h.signed.clone()
+    h.set_member(applicant(3).addr(), true, "", by, WALL + 100 * SECOND)?
+    assert config_changes(before, h.signed) is .Some(x) && !x.0 && x.1 == [applicant(3).addr()]
+    h.set_mtu(1400, by, WALL + 200 * SECOND)?
+    assert config_changes(before, h.signed) is .Some(x) && x.0 && x.1 == [applicant(3).addr()]
+}
+
+test "nobody can speak for the IPv4 or IPv6 address of a member that we do not understand" {
+    let l = settled_lab(83, 3)
+    let b = address_of(l.w, LAB_B)
+    let other = l.w.hosts[l.members[2].to_u64()].node.address()
+    let next = with_field(l, next_config(l, LAB_A, FUTURE, "later"), .Some(b), 0xfff0)
+    let c = open_config(next, l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public)?
+    let s = vein.l2.Switch.new(l.net, address_of(l.w, LAB_A))
+    s.configure(c, 1)
+    let from = c.members.find_index({ m => m.key.addr() == other }) ?? 9
+    // An ARP answer to everybody: "this IPv4 address is mine".
+    for (v4, wrong) in [(c.members[from].v4, false), (c.barred[0].v4, true)] {
+        let f = std.bytes.Bytes.new()
+        f.push_bytes([0xffu8; 6])
+        f.push_bytes(l.net.mac(other).b)
+        f.push_u16_be(0x0806)
+        f.push_u64_be(0x0001_0800_0604_0002)
+        f.push_bytes(l.net.mac(other).b)
+        f.push_u32_be(v4)
+        f.push_bytes([0xffu8; 6])
+        f.push_u32_be(v4)
+        assert s.inbound(c, from.to_u32(), f, 2) == (if wrong { Option<vein.l2.DropReason>.Some(.SpoofedAddress) } else { .None })
+    }
+    for (whose, wrong) in [(other, false), (b, true)] {
+        let f = std.bytes.Bytes.new()
+        f.push_bytes(l.net.mac(address_of(l.w, LAB_A)).b)
+        f.push_bytes(l.net.mac(other).b)
+        f.push_u16_be(0x86dd)
+        f.push_u32_be(0x6000_0000)
+        f.push_u32_be(0x0000_3b40)
+        f.push_bytes(l.net.v6(whose))
+        f.push_bytes(l.net.v6(address_of(l.w, LAB_A)))
+        assert s.inbound(c, from.to_u32(), f, 2) == (if wrong { Option<vein.l2.DropReason>.Some(.SpoofedAddress) } else { .None })
+    }
+}
+
+test "random and damaged pieces of a config are refused or mean exactly their bytes" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let key = vector_identity().public
+    let scratch = std.bytes.Bytes.new()
+    let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION]
+    for text in texts {
+        let whole = unhex(text)
+        for _k in 0..20u64 {
+            let pieces: Vec<u8> = whole[HEAD_LEN..].to_vec()
+            for _j in 0..1 + r.below(3) {
+                if pieces.is_empty() { break }
+                let at = r.below(pieces.len())
+                match r.below(5) {
+                    0 => { pieces[at] = (r.next() & 255).to_u8() }
+                    1 => { pieces[at] ^= 1 << r.below(8).to_u8() }
+                    2 => { pieces.truncate(at) }
+                    3 => { for _i in 0..1 + r.below(40) { pieces.push((r.next() & 255).to_u8()) } }
+                    // Some bytes twice, which makes fields and entries that repeat.
+                    _ => {
+                        let end = std.num.min(pieces.len(), at + 1 + r.below(200))
+                        let again: Vec<u8> = pieces[..end].to_vec()
+                        for b in pieces[at..] { again.push(b) }
+                        pieces = move again
+                    }
+                }
+            }
+            assert refused_or_canonical_pieces(pieces, mut scratch)
+            // The hashes do not let any of it through under the true head, unless nothing has changed.
+            let under = whole[..HEAD_LEN].to_vec()
+            for b in pieces { under.push(b) }
+            let got = try open_config(under, key)
+            assert (got is .Err(.Value)) || (got is .Err(.Length)) || std.bytes.eq(under, whole)
+            // As news for somebody who has something else.
+            for base in [whole.clone(), unhex(VEC_WITHOUT), under.clone()] {
+                if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) {
+                    let end = try open_config(made, key)
+                    assert (end is .Err(.Value)) || (end is .Err(.Length)) || std.bytes.eq(made, whole)
+                }
+            }
+        }
+    }
+}
+
+test "a member that asks for pieces notices within seconds that nobody answers" {
+    let l = settled_lab(84, 1)
+    let i = slot_for(l.w, LAB_A, LAB_CONTROLLER).to_u64()
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].asked == 0
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    assert told(mut l, head_message(next)).datagrams.len() == 1
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].asked == l.w.now
+}

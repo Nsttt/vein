@@ -38,6 +38,13 @@ priv fn listeners() -> Rig {
     r
 }
 
+/// What node `from` knows of member `who`. The config lists members by address, so their numbers there say nothing.
+priv fn ear_of(r: Rig, from: u64, who: u64) -> Ear {
+    let key = r.nodes[who].identity.public
+    let m = r.nodes[from].networks[0].config[0].members.find_index({ m => m.key == key }) ?? 0
+    r.nodes[from].networks[0].ears[m].clone()
+}
+
 /// The heart and the four members.
 priv fn all_five() -> Vec<u64> { [0, 1, 2, 3, 4] }
 
@@ -217,7 +224,7 @@ test "what members said goes with them when the list of members changes" {
     assert heard_by(r, 5) == [4]
     // And it comes back as somebody who has said nothing.
     admit_only(mut r, 3, [1, 2, 3, 4])
-    assert !r.nodes[1].networks[0].ears[1].known && r.nodes[1].networks[0].ears[2].known
+    assert !ear_of(r, 1, 2).known && ear_of(r, 1, 3).known
 }
 
 test "a member with an older Vein gets everything, and nobody tells it anything" {

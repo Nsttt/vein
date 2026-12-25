@@ -198,6 +198,7 @@ priv fn status_words(n: NetworkView) -> str {
         "AUTHORIZATION_PENDING" => "waiting for authorization"
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
+        "VEIN_TOO_OLD" => "off: this Vein is too old for it"
         "PORT_STARTING" => "coming up"
         "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
         _ => shown(n.status)

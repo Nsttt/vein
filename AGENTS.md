@@ -9,8 +9,8 @@ run every part themselves: there is no company in the middle. It runs on Linux, 
 What it aims for, in this order: be as compatible and as extensible as possible, then do what ZeroTier cannot. Weigh protocol choices by
 that, and explain them to the owner in plain words, with one clear recommendation.
 
-Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, and addresses keep 80 bits. The direction for
-membership is a certificate for each member instead of today's signed list of all. Its design is written down before any code.
+Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, and a network is a
+charter with its settings and a certificate for each member. `docs/CERTIFICATES.md` says why, how to add a setting, and what comes next.
 
 ## Words
 

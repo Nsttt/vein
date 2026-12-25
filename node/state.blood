@@ -449,17 +449,18 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.mtu = f.mtu
         h.revision = f.revision
         h.signed = std.enc.hex_decode_vec(f.signed)?
-        h.hash = vein.config_hash(h.signed)
         let signed: Vec<vein.Public> = []
+        let old = false
         // A network whose settings broke a limit has no signed config until the next change mends it.
         if !h.signed.is_empty() {
-            let c = vein.open_config(h.signed, me)?
+            let c = vein.open_config(h.signed, me) catch { _ => { old = true; vein.open_old_config(h.signed, me)? } }
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
             // The file does not list these again.
             h.routes = c.routes.clone()
             h.dns = c.dns.clone()
             h.broadcast = c.broadcast
             for m in c.members { signed.push(m.key) }
+            if old { h.signed.clear() }
         } else { for a in f.applicants { signed.push(vein.Public.parse(a.key)?) } }
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"))?
         for a in f.applicants {
@@ -498,7 +499,12 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
 /// because nobody else has it.
 pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
-    for path in files_in(std.path.join(dir, "hosted"), ".json")? { n.hosted.push(read_hosted(path, n.identity.public)?) }
+    for path in files_in(std.path.join(dir, "hosted"), ".json")? {
+        let h = read_hosted(path, n.identity.public)?
+        // Saved by a Vein with config version 2: everybody gets the same settings anew, in version 3.
+        if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }
+        n.hosted.push(move h)
+    }
     let links: Vec<Link> = []
     for path in files_in(std.path.join(dir, "networks"), ".json")? {
         let text = read_file(path)?

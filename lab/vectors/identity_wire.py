@@ -75,6 +75,42 @@ def endpoint(ip, port):
     return ip + struct.pack(">H", port)
 
 
+def rule3(action, *fields):
+    body = bytes([action]) + b"".join(fields)
+    return struct.pack(">H", len(body)) + body
+
+
+class Network:
+    """Config version 3: docs/SPEC.md, section 4."""
+
+    def __init__(self, by, net):
+        self.by = by
+        self.start = b"\x03\x01" + net
+
+    def charter(self, date, *fields):
+        body = self.start + struct.pack(">Q", date) + b"".join(fields)
+        return body + ed_sign(self.by.seed, b"vein charter v3" + body)
+
+    def certificate(self, date, addr, *fields):
+        body = self.start + addr + struct.pack(">Q", date) + b"".join(fields)
+        return body + ed_sign(self.by.seed, b"vein member v3" + body)
+
+    def head(self, revision, date, charter, certificates):
+        certificates = sorted(certificates, key=lambda c: c[14:24])
+        body = (self.start + struct.pack(">QQI", revision, date, len(certificates)) + blake(charter)
+                + blake(*[blake(c) for c in certificates]))
+        return body + ed_sign(self.by.seed, b"vein head v3" + body)
+
+    def config(self, revision, date, charter, certificates):
+        return self.head(revision, date, charter, certificates) + pieces(charter, certificates)
+
+
+def pieces(charter, certificates, gone=()):
+    entries = [(c[14:24], struct.pack(">H", len(c)) + c) for c in certificates] + [(a, bytes(2) + a) for a in gone]
+    return (struct.pack(">I", len(charter)) + charter + struct.pack(">H", len(entries))
+            + b"".join(e for _, e in sorted(entries)))
+
+
 def rule(action, flags, ethertype=0, proto=0, src=bytes(17), dst=bytes(17), ports=(0, 65535, 0, 65535)):
     return struct.pack(">BBHB", action, flags, ethertype, proto) + src + dst + struct.pack(">4H", *ports)
 
@@ -114,6 +150,42 @@ def main():
             + struct.pack(">H", len(routes)) + b"".join(routes) + dns + b"\x01")
     signed = body + ed_sign(heart.seed, b"vein net v1" + body)
 
+    # The same network in version 3.
+    date = 1_700_000_000
+    tcp = field(3, b"\x06")
+    rules3 = (rule3(1, tcp, field(5, mapped + bytes([10, 7, 0, 0, 96 + 24])), field(7, struct.pack(">HH", 22, 80)))
+              + rule3(0, field(1, b""), tcp, field(4, b"\xfd" + bytes(15) + b"\x08"))
+              + rule3(0, field(2, b"\x88\xcc"))
+              + rule3(1))
+    settings = [field(1, b"lab net"), field(2, b"".join(routes)), field(3, dns[:12] + dns[13:]), field(0x8004, struct.pack(">H", 1320)),
+                field(0x8005, struct.pack(">IB", 0x0A070000, 24)), field(0x8006, b""), field(0x8007, rules3)]
+
+    def member(who, called, v4, bridge=False, more=b""):
+        return [field(1, called.encode()), field(0x8002, who.x), field(0x8003, who.ed), field(0x8004, struct.pack(">I", v4)),
+                field(0x8005, b"") if bridge else b"", more]
+
+    three = Network(heart, net)
+    charter = three.charter(date, *settings)
+    boss = three.certificate(date, heart.addr, *member(heart, "controller", 0x0A070001))
+    cafe = three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True))
+    config = three.config(9, date, charter, [cafe, boss])
+    # A minute later the peer has another name, and then it is gone.
+    nas = three.certificate(date + 60, peer.addr, *member(peer, "nas", 0x0A0700FE, True))
+    renamed = three.config(10, date + 60, charter, [boss, nas])
+    without = three.config(11, date + 120, charter, [boss])
+    # What a later version could write. 0x7fff is a field that may be skipped, and 0xffff one that may not.
+    skip, must = field(0x7FFF, b"later"), field(0xFFFF, b"")
+    plain = settings[:3] + [skip] + settings[3:]
+    named = member(peer, "caf\u00e9", 0x0A0700FE, True)
+    skippable = three.config(9, date, three.charter(date, *plain),
+                             [boss, three.certificate(date, peer.addr, named[0], skip, *named[1:])])
+    new_charter = three.config(9, date, three.charter(date, *settings, must), [boss, cafe])
+    new_member = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, *named, must)])
+    # Its keys are of a kind that nobody knows, so only the address says who it is.
+    other_keys = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, field(0x8004, struct.pack(">I", 0x0A0700FE)), must)])
+    new_rule = three.config(9, date, three.charter(date, *settings[:-1], field(0x8007, rule3(0, field(8, b"\x00\x01")) + rules3)), [boss, cafe])
+    new_action = three.config(9, date, three.charter(date, *settings[:-1], field(0x8007, rule3(2, tcp) + rules3)), [boss, cafe])
+
     vectors = [
         ("X", heart.x), ("ED", heart.ed), ("ADDR", heart.addr), ("CARD", heart.card),
         ("PEER_KEYS", peer.keys), ("PEER_ADDR", peer.addr), ("PEER_CARD", peer.card),
@@ -132,9 +204,10 @@ def main():
         ("UNREACHABLE", message(0x09, peer.addr)),
         ("NET_HELLO", message(0x10, net, rev)),
         ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"))),
-        ("NET_STATUS", message(0x11, net, b"\x01", rev, struct.pack(">I", len(signed)), blake(signed))),
-        ("NET_GET", message(0x12, net, rev, b"\x00\x02")),
-        ("NET_CHUNK", message(0x13, net, rev, b"\x00\x02", b"chunk")),
+        ("NET_STATUS", message(0x11, net, b"\x01", bytes(44))),
+        ("NET_HEAD", message(0x14, config[:162])),
+        ("NET_FETCH", message(0x15, net, rev, txid, b"\x00\x02")),
+        ("NET_PART", message(0x16, net, rev, txid, struct.pack(">I", 2053), b"\x00\x02", b"chunk")),
         ("NET_REPORT", message(0x18, net, field(1, b"\x01\x02"))),
         ("FRAME", message(0x20, blake(b"vein tag v1", net)[:4], bytes(range(60)))),
         ("WAKE", message(0x23, net, txid, bytes.fromhex("021122334455"))),
@@ -144,7 +217,10 @@ def main():
         ("GROUPS", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 0), bytes.fromhex("01005e0000fb3333000000fb"))),
         ("GROUPS_ALL", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 8, 1))),
         ("GROUPS_HEARD", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 2))),
-        ("CONFIG", signed), ("CONFIG_HASH", blake(signed)),
+        ("OLD_CONFIG", signed), ("CONFIG", config),
+        ("RENAMED", renamed), ("RENAMED_NEWS", pieces(b"", [nas])), ("WITHOUT", without), ("WITHOUT_NEWS", pieces(b"", [], [peer.addr])),
+        ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys),
+        ("NEW_RULE", new_rule), ("NEW_ACTION", new_action),
     ]
     print("/// Generated by lab/vectors/identity_wire.py with hashlib and OpenSSL. Do not edit.")
     print("namespace vein\n")

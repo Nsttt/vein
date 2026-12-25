@@ -1,0 +1,105 @@
+/// Config version 2, which was one signed file with everything in it. Nothing is sent in it any more. A node that is updated still has
+/// its networks saved that way: a controller makes version 3 out of them when it starts, and a member goes on with its own until the
+/// controller has something newer.
+namespace vein
+
+priv const OLD_CONTEXT: [u8; 11] = b"vein net v1"
+priv const OLD_MIN_LEN: u64 = 110
+priv const OLD_MAX_LEN: u64 = 153_066
+priv const OLD_SYN: u8 = 1
+priv const OLD_ETHERTYPE: u8 = 2
+priv const OLD_PROTO: u8 = 4
+priv const OLD_FROM: u8 = 8
+priv const OLD_TO: u8 = 16
+
+/// Reads a signed config of version 2, with the same checks as [[open_config]].
+pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput } {
+    if signed.len() < OLD_MIN_LEN || signed.len() > OLD_MAX_LEN { fail .Length }
+    let end = signed.len() - SIGNATURE_LEN
+    if !controller.verify(OLD_CONTEXT, signed[..end], signed[end..]) { fail .Value }
+    let c = match move read_old(signed[..end]) {
+        .Some(c) => c
+        .None => fail .Value
+    }
+    if c.id.controller != controller.addr() { fail .Value }
+    c.check()?
+    c
+}
+
+priv fn read_old(body: [u8]) -> Option<NetConfig> {
+    let r = std.bytes.Reader.new(body)
+    if r.u8()? != 2 { return .None }
+    let id = take_net_id(mut r)?
+    let revision = r.u64_be()?
+    let issued_at = r.u64_be()?
+    let mtu = r.u16_be()?
+    let v4_net = r.u32_be()?
+    let v4_prefix = r.u8()?
+    let name = take_text(mut r, MAX_NAME)?
+    let rule_count = r.u16_be()?.to_u64()
+    if rule_count > MAX_RULES { return .None }
+    let rules: Vec<Rule> = Vec.with_capacity(rule_count)
+    for _ in 0..rule_count { rules.push(take_rule(mut r)?) }
+    let member_count = r.u16_be()?.to_u64()
+    if member_count > MAX_MEMBERS { return .None }
+    let members: Vec<Member> = Vec.with_capacity(member_count)
+    for _ in 0..member_count { members.push(take_member(mut r)?) }
+    let route_count = r.u16_be()?.to_u64()
+    if route_count > MAX_ROUTES { return .None }
+    let routes: Vec<IpRoute> = Vec.with_capacity(route_count)
+    for _ in 0..route_count { routes.push(take_route(mut r)?) }
+    let domain = take_text(mut r, MAX_DOMAIN)?
+    let servers: Vec<[u8; 16]> = []
+    for _ in 0..r.u8()? { servers.push(take_16(mut r)?) }
+    if domain.is_empty() && !servers.is_empty() { return .None }
+    let dns: Option<Dns> = if domain.is_empty() { .None } else { .Some(Dns { domain, servers }) }
+    let flags = r.u8()?
+    if flags > 1 || r.remaining() != 0 { return .None }
+    .Some(NetConfig {
+        id, revision, issued_at, mtu, v4_net, v4_prefix, name, rules, members, routes, dns, broadcast: flags == 0,
+    })
+}
+
+priv fn take_text(mut r: std.bytes.Reader, max: u64) -> Option<str> {
+    let len = r.u8()?.to_u64()
+    if len > max { return .None }
+    (try std.bytes.to_str(r.take(len)?)).ok()
+}
+
+priv fn take_member(mut r: std.bytes.Reader) -> Option<Member> {
+    let key = Public { x: take_32(mut r)?, ed: take_32(mut r)? }
+    let v4 = r.u32_be()?
+    let flags = r.u8()?
+    if flags > 1 { return .None }
+    .Some(Member { key, v4, bridge: flags == 1, name: take_text(mut r, MAX_NAME)? })
+}
+
+priv fn take_rule(mut r: std.bytes.Reader) -> Option<Rule> {
+    let action = r.u8()?
+    let flags = r.u8()?
+    if action > 1 || flags > 31 { return .None }
+    let ethertype = r.u16_be()?
+    let proto = r.u8()?
+    let from = take_cidr(mut r)?
+    let to = take_cidr(mut r)?
+    let has_ethertype = flags & OLD_ETHERTYPE != 0
+    let has_proto = flags & OLD_PROTO != 0
+    let has_from = flags & OLD_FROM != 0
+    let has_to = flags & OLD_TO != 0
+    let zero = Cidr { ip: [0; 16], prefix: 0 }
+    // An unused field with a value in it would be a second spelling of the same rule.
+    if (!has_ethertype && ethertype != 0) || (!has_proto && proto != 0) { return .None }
+    if (!has_from && from != zero) || (!has_to && to != zero) { return .None }
+    .Some(Rule {
+        accept: action == 1
+        syn: flags & OLD_SYN != 0
+        ethertype: if has_ethertype { .Some(ethertype) } else { .None }
+        proto: if has_proto { .Some(proto) } else { .None }
+        from: if has_from { .Some(from) } else { .None }
+        to: if has_to { .Some(to) } else { .None }
+        sport_lo: r.u16_be()?
+        sport_hi: r.u16_be()?
+        dport_lo: r.u16_be()?
+        dport_hi: r.u16_be()?
+    })
+}

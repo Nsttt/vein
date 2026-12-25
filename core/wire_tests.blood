@@ -5,7 +5,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
     [
         unhex(VEC_HELLO), unhex(VEC_PROBE), unhex(VEC_PROBE_ACK), unhex(VEC_WHOIS), unhex(VEC_WHOIS_OK),
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
-        unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
+        unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_HEAD), unhex(VEC_NET_FETCH), unhex(VEC_NET_PART), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
         unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD),
     ]
@@ -45,9 +45,10 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
             body.push_bytes(fields)
             out.push_bytes(framed(0x10, body))
         }
-        .NetStatus { net, status, revision, size, hash } => put_net_status(mut out, net, status, revision, size, hash)
-        .NetGet { net, revision, chunk } => put_net_get(mut out, net, revision, chunk)
-        .NetChunk { net, revision, chunk, bytes } => put_net_chunk(mut out, net, revision, chunk, bytes)
+        .NetStatus { net, status } => put_net_status(mut out, net, status)
+        .NetHead { signed } => put_net_head(mut out, signed)
+        .NetFetch { net, from, to, chunk } => put_net_fetch(mut out, net, from, to, chunk)
+        .NetPart { net, from, to, size, chunk, bytes } => put_net_part(mut out, net, from, to, size, chunk, bytes)
         .NetReport { net, fields } => {
             let body = std.bytes.Bytes.new()
             body.push_bytes(net.octets())
@@ -78,6 +79,8 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
 /// True when `plain` is refused, or decodes to a value that encodes to the same bytes.
 priv fn refused_or_canonical(plain: [u8], mut scratch: std.bytes.Bytes) -> bool {
     let .Some(m) = read_message(plain) else { return true }
+    // Only a controller of config version 2 says this, and we never do.
+    if m is .NetStatus { status, .. } && status is .Ok { return true }
     scratch.clear()
     put_again(mut scratch, m)
     std.bytes.eq(scratch, plain)
@@ -104,9 +107,10 @@ test "writers match the vectors" {
     put_unreachable(mut out, to)
     put_net_hello(mut out, net, 9)
     put_net_hello_with(mut out, net, 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" })
-    put_net_status(mut out, net, .Pending, 9, config.len().to_u32(), config_hash(config))
-    put_net_get(mut out, net, 9, 2)
-    put_net_chunk(mut out, net, 9, 2, b"chunk")
+    put_net_status(mut out, net, .Pending)
+    put_net_head(mut out, config[..HEAD_LEN])
+    put_net_fetch(mut out, net, 9, 0x0102030405060708, 2)
+    put_net_part(mut out, net, 9, 0x0102030405060708, 2053, 2, b"chunk")
     put_net_report(mut out, net, Forwarding { v4: .Some(true), v6: .Some(false) })
     put_frame(mut out, net.tag(), frame)
     let mac = Mac { b: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55] }
@@ -138,16 +142,18 @@ test "the reader returns the vectors' fields" {
     let c = Claim {}
     assert read_message(v[10]) is .Some(.NetHello { have, fields, .. }) && have == 9 && c.hear(fields) && !c.hear(fields)
     assert c == Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }
-    assert read_message(v[11]) is .Some(.NetStatus { net: n, status, revision, size, hash }) && n == net && status == .Pending && revision == 9 && size == 571 && std.enc.hex_str(hash) == VEC_CONFIG_HASH
-    assert read_message(v[13]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
-    assert read_message(v[14]) is .Some(.NetReport { net: n, fields }) && n == net && forwarding_in(fields) == .Some(Forwarding { v4: .Some(true), v6: .Some(false) })
-    assert read_message(v[15]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
-    assert read_message(v[16]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
-    assert read_message(v[17]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
-    assert read_message(v[18]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
-    assert read_message(v[19]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60
-    assert read_message(v[20]) is .Some(.Groups { tag, boot, number, kind, raw }) && tag == net.tag() && boot == 0x0102030405060708 && number == 7 && kind == .These && raw.len() == 12 && mac_number(raw[6..]) == 0x3333_0000_00fb
-    assert read_message(v[21]) is .Some(.Groups { number, kind, .. }) && number == 8 && kind == .All && read_message(v[22]) is .Some(.Groups { kind: last, .. }) && last == .Heard
+    assert read_message(v[11]) is .Some(.NetStatus { net: n, status }) && n == net && status == .Pending
+    assert read_message(v[12]) is .Some(.NetHead { signed }) && open_head(signed, vector_identity().public) is .Some(h) && h.revision == 9 && h.members == 2
+    assert read_message(v[13]) is .Some(.NetFetch { net: n, from, to, chunk }) && n == net && from == 9 && to == 0x0102030405060708 && chunk == 2
+    assert read_message(v[14]) is .Some(.NetPart { net: n, from, to, size, chunk, bytes }) && n == net && from == 9 && to == 0x0102030405060708 && size == 2053 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
+    assert read_message(v[15]) is .Some(.NetReport { net: n, fields }) && n == net && forwarding_in(fields) == .Some(Forwarding { v4: .Some(true), v6: .Some(false) })
+    assert read_message(v[16]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
+    assert read_message(v[17]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
+    assert read_message(v[18]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
+    assert read_message(v[19]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
+    assert read_message(v[20]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60
+    assert read_message(v[21]) is .Some(.Groups { tag, boot, number, kind, raw }) && tag == net.tag() && boot == 0x0102030405060708 && number == 7 && kind == .These && raw.len() == 12 && mac_number(raw[6..]) == 0x3333_0000_00fb
+    assert read_message(v[22]) is .Some(.Groups { number, kind, .. }) && number == 8 && kind == .All && read_message(v[23]) is .Some(.Groups { kind: last, .. }) && last == .Heard
 }
 
 test "every message round-trips" {
@@ -215,20 +221,20 @@ priv fn round_trips(mut t: std.Tape) -> bool {
                 && (plain || (heard.system == "Linux" && claim.name.starts_with(heard.name) && heard.name.len() == std.num.min(claim.name.len(), 63)))
         }
         10 => {
-            let state = [NetState.Ok, NetState.Pending, NetState.Denied, NetState.Unknown][t.pick(4)]
-            let size = t.draw<u32>()
-            let h = std.crypto.blake2s_256(data)
-            put_net_status(mut out, net, state, n, size, h)
-            read_message(out) is .Some(.NetStatus { net: w, status, revision, size: z, hash }) && w == net && status == state && revision == n && z == size && hash == h
+            let state = [NetState.Pending, NetState.Denied, NetState.Unknown][t.pick(3)]
+            put_net_status(mut out, net, state)
+            read_message(out) is .Some(.NetStatus { net: w, status }) && w == net && status == state
         }
         11 => {
-            put_net_get(mut out, net, n, chunk)
-            read_message(out) is .Some(.NetGet { net: w, revision, chunk: c }) && w == net && revision == n && c == chunk
+            let to = t.draw<u64>()
+            put_net_fetch(mut out, net, n, to, chunk)
+            read_message(out) is .Some(.NetFetch { net: w, from, to: z, chunk: c }) && w == net && from == n && z == to && c == chunk
         }
         12 => {
             t.assume(data.len() > 0)
-            put_net_chunk(mut out, net, n, chunk, data)
-            read_message(out) is .Some(.NetChunk { net: w, revision, chunk: c, bytes }) && w == net && revision == n && c == chunk && std.bytes.eq(bytes, data)
+            let (to, size) = (t.draw<u64>(), t.draw<u32>())
+            put_net_part(mut out, net, n, to, size, chunk, data)
+            read_message(out) is .Some(.NetPart { net: w, from, to: z, size: s, chunk: c, bytes }) && w == net && from == n && z == to && s == size && c == chunk && std.bytes.eq(bytes, data)
         }
         17 => {
             // Rising, and each a group.
@@ -375,9 +381,14 @@ test "the reader refuses values the format does not define" {
     assert read_message(framed(0x11, status)).is_some()
     status[12] = 4
     assert read_message(framed(0x11, status)).is_none()
-    assert read_message(framed(0x13, zeros[..22])).is_none()
-    assert read_message(framed(0x13, zeros[..22 + 1024])).is_some()
-    assert read_message(framed(0x13, zeros[..22 + 1025])).is_none()
+    // Something behind the status. Only version 2 had that, and only for a member.
+    status[56] = 1
+    for s in 0..4u8 { status[12] = s; assert read_message(framed(0x11, status)).is_some() == (s == 0) }
+    for kind in [0x12u8, 0x13] { assert read_message(framed(kind, zeros[..30])).is_none() }
+    assert [read_message(framed(0x14, zeros[..n])).is_some() for n in [161u64, 162, 163]] == [false, true, false]
+    assert read_message(framed(0x16, zeros[..34])).is_none()
+    assert read_message(framed(0x16, zeros[..34 + 1024])).is_some()
+    assert read_message(framed(0x16, zeros[..34 + 1025])).is_none()
     assert read_message(framed(0x00, [])).is_none()
     assert read_message(framed(0x45, zeros[..16])).is_none()
     let probe = framed(0x02, zeros[..8])
@@ -442,10 +453,13 @@ test "writers refuse a body the format cannot hold" {
     put_relay(mut out, net.controller, big[..65526])
     put_relayed(mut out, net.controller, big[..65526])
     put_frame(mut out, 1, big[..65532])
+    put_net_part(mut out, net, 0, 1, 5, 0, [])
+    put_net_part(mut out, net, 0, 1, 5, 0, big[..1025])
+    put_net_head(mut out, big[..161])
+    put_net_status(mut out, net, .Ok)
+    put_net_status(mut out, net, .Outdated)
     put_frame_part(mut out, 1, 1, false, big[..1523])
     put_groups(mut out, 1, 1, 1, .These, Vec.filled(65, 1))
-    put_net_chunk(mut out, net, 1, 0, [])
-    put_net_chunk(mut out, net, 1, 0, big[..1025])
     put_vessel(mut out, big[..231])
     put_vessel(mut out, big[..986])
     assert out.is_empty()

@@ -82,18 +82,22 @@ test "frames are taken from members only, even from the heart and the controller
 
 test "a removed member cannot speak from the seat it had" {
     let l = vein.sim.lab(32, [.Open, .Open])
-    // The controller is the first member. Once it is out, A moves into seat 0.
+    // Members sit in the order of their addresses. Once the controller is out, the next one has its seat.
     let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
     l.w.run(5 * SECOND)
     vein.sim.chatter(mut l, 0, 1, 3, 200)
-    assert config_at(l.w, LAB_B).members[0].key == l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let seat = config_at(l.w, LAB_B).members.find_index({ m => m.key == boss }) ?? 9
+    // Somebody has to come after it, or nobody gets its seat.
+    assert seat < 2
     let gone = address_of(l.w, LAB_CONTROLLER)
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
         let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall)
         n.announce(0, now, mut out)
     }
     l.w.run(2 * SECOND)
-    assert config_at(l.w, LAB_B).members[0].key == l.w.hosts[LAB_A.to_u64()].node.identity.public
+    let after = config_at(l.w, LAB_B)
+    assert after.members.len() == 2 && after.members[seat].key != boss && !after.members.any({ m => m.key == boss })
     let m = frame_message(l.net, vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), 1))
     assert hear(mut l.w, LAB_B, LAB_A, m).deliveries.len() == 1
     assert hear(mut l.w, LAB_B, LAB_CONTROLLER, m).deliveries.is_empty()
@@ -182,7 +186,7 @@ priv const FUTURE: u64 = 9_000_000_000_000
 test "only the controller says who is in a network" {
     let l = settled_lab(35, 2)
     let m = std.bytes.Bytes.new()
-    put_net_status(mut m, l.net, .Denied, 0, 0, [0; 32])
+    put_net_status(mut m, l.net, .Denied)
     for liar in [LAB_B, LAB_HEART] {
         assert hear(mut l.w, LAB_A, liar, m).events.is_empty()
         assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_)
@@ -191,17 +195,39 @@ test "only the controller says who is in a network" {
     assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .None
 }
 
+/// The present config of `host`, signed by the controller as revision `revision` after `change`.
+priv fn next_config(l: vein.sim.Lab, host: u32, revision: u64, name: str) -> Vec<u8> needs { std.test.Asserts } {
+    let c = NetConfig { revision, name: name.clone(), ..config_at(l.w, host) }
+    c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
+}
+
+/// The NET_HEAD of a signed config.
+priv fn head_message(signed: [u8]) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_net_head(mut m, signed[..HEAD_LEN])
+    m
+}
+
+/// The only NET_PART of a signed config that is short enough for one.
+priv fn part_message(net: NetId, revision: u64, signed: [u8]) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_net_part(mut m, net, 0, revision, (signed.len() - HEAD_LEN).to_u32(), 0, signed[HEAD_LEN..])
+    m
+}
+
 test "nobody but the controller can feed a config download" {
     let l = settled_lab(36, 2)
-    let status = std.bytes.Bytes.new()
-    put_net_status(mut status, l.net, .Ok, FUTURE, 100, [7; 32])
-    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, status).datagrams.len() == 1
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    assert next.len() < CHUNK
+    // Nor announce one.
+    for liar in [LAB_B, LAB_HEART] { assert hear(mut l.w, LAB_A, liar, head_message(next)).datagrams.is_empty() }
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(next)).datagrams.len() == 1
     let chunk = std.bytes.Bytes.new()
-    put_net_chunk(mut chunk, l.net, FUTURE, 0, [0u8; 100])
+    put_net_part(mut chunk, l.net, 0, FUTURE, 100, 0, [0u8; 100])
     // A wrong chunk would spoil the download, and the next one, for as long as the liar likes.
     let _ = hear(mut l.w, LAB_A, LAB_B, chunk)
     assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() == 1
-    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].left == 1
+    assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].left == 1 && l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].size == 0
     let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, chunk)
     assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.is_empty()
 }
@@ -230,40 +256,29 @@ test "the revision in force is not fetched again" {
     let h = LAB_CONTROLLER.to_u64()
     let revision = l.w.hosts[h].node.hosted[0].revision
     assert config_at(l.w, LAB_A).revision == revision
-    let size = l.w.hosts[h].node.hosted[0].signed.len().to_u32()
-    for step in 0..2u64 {
-        let m = std.bytes.Bytes.new()
-        put_net_status(mut m, l.net, .Ok, revision + step, size, l.w.hosts[h].node.hosted[0].hash)
-        assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).datagrams.len() == step
-    }
-}
-
-/// Offers `c`, signed by the controller, to A as revision FUTURE of the lab's network, in one status and its chunks.
-/// Returns whether A put it in force.
-priv fn takes_offer(mut l: vein.sim.Lab, c: NetConfig, spoil_hash: bool) -> bool needs { std.test.Asserts } {
-    let signed = c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
-    assert signed.len() > 0 && signed.len() <= CHUNK
-    let hash = config_hash(signed)
-    if spoil_hash { hash[31] ^= 1 }
-    let status = std.bytes.Bytes.new()
-    put_net_status(mut status, l.net, .Ok, FUTURE, signed.len().to_u32(), hash)
-    let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, status)
-    let chunk = std.bytes.Bytes.new()
-    put_net_chunk(mut chunk, l.net, FUTURE, 0, signed)
-    hear(mut l.w, LAB_A, LAB_CONTROLLER, chunk).events.contains(Event.NetworkUp(l.net))
+    let same = l.w.hosts[h].node.hosted[0].signed.clone()
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(same)).datagrams.is_empty()
+    let next = next_config(l, LAB_A, revision + 1, "next")
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(next)).datagrams.len() == 1
 }
 
 test "a downloaded config must be the one that was announced" {
     let l = settled_lab(39, 1)
-    let good = NetConfig { revision: FUTURE, ..config_at(l.w, LAB_A) }
-    let other = NetId { controller: l.net.controller, number: l.net.number + 1 }
+    let good = next_config(l, LAB_A, FUTURE, "good")
+    let other = next_config(l, LAB_A, FUTURE, "other")
+    let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     // One key signs all networks of a controller, so the signature does not tell them apart.
-    assert !takes_offer(mut l, NetConfig { id: other, ..good.clone() }, false)
-    assert !takes_offer(mut l, NetConfig { revision: FUTURE + 1, ..good.clone() }, false)
-    assert !takes_offer(mut l, good, true)
+    let elsewhere = NetConfig { revision: FUTURE, id: NetId { controller: l.net.controller, number: l.net.number + 1 }, ..config_at(l.w, LAB_A) }.sign(by)
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(elsewhere)).datagrams.is_empty()
+    for wrong in [other, elsewhere] {
+        let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(good))
+        assert hear(mut l.w, LAB_A, LAB_CONTROLLER, part_message(l.net, FUTURE, wrong)).events.is_empty()
+        assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.is_empty()
+    }
     assert config_at(l.w, LAB_A).revision < FUTURE
-    assert takes_offer(mut l, good, false)
-    assert config_at(l.w, LAB_A).revision == FUTURE
+    let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(good))
+    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, part_message(l.net, FUTURE, good)).events.contains(Event.NetworkUp(l.net))
+    assert config_at(l.w, LAB_A).name == "good" && config_at(l.w, LAB_A).revision == FUTURE
 }
 
 test "the member list goes to members only" {
@@ -273,20 +288,24 @@ test "the member list goes to members only" {
     let closed = l.w.hosts[h].node.host("closed", 0x0a4e_0000, 24, false, now) ?? l.net
     assert closed != l.net
     let ask = std.bytes.Bytes.new()
-    put_net_get(mut ask, closed, 1, 0)
-    // Before it applies, and while it waits to be let in.
-    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.is_empty()
+    let first = l.w.hosts[h].node.hosted[1].revision
+    put_net_fetch(mut ask, closed, 0, first, 0)
+    // Before it applies, and while it waits to be let in: it hears that, and nothing more.
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
+    assert read_message(l.w.hosts[h].node.message) is .Some(.NetStatus { status, .. }) && status == .Pending
     let hello = std.bytes.Bytes.new()
     put_net_hello(mut hello, closed, 0)
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, hello).datagrams.len() == 1
-    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.is_empty()
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
+    let said = l.w.hosts[h].node.message.clone()
+    assert read_message(said) is .Some(.NetStatus { net, status }) && net == closed && status == .Pending
     let who = address_of(l.w, LAB_A)
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
         let _ = try n.hosted[1].authorize(who, 0, n.identity, now.wall)
         out.clear()
     }
     ask.clear()
-    put_net_get(mut ask, closed, 2, 0)
+    put_net_fetch(mut ask, closed, 0, l.w.hosts[h].node.hosted[1].revision, 0)
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
 }
 
@@ -315,7 +334,7 @@ test "a controller remembers when and where it last heard a member ask" {
     // The same for one that fetches.
     l.w.run(SECOND)
     let get = std.bytes.Bytes.new()
-    put_net_get(mut get, l.net, revision, 0)
+    put_net_fetch(mut get, l.net, 0, revision, 0)
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, get).datagrams.len() == 1 && seat_at(l, LAB_A).last_seen == l.w.clock().wall / MILLI
     // What a heart passes on does not say where it is from.
     let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
