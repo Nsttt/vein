@@ -1077,6 +1077,8 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     if n.peers[at].pending != NONE && n.peers[at].pending_sent != 0 && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
     // Trouble of a minute ago says nothing about now.
     if n.peers[at].pending_sent + 60 * SECOND < now.mono { n.peers[at].tries = 0 }
+    // Nor does what was refused before our own heart came. One more try would go to the heart after it, and this is the only one for the move.
+    if goes_home(n, i, now.mono) { n.peers[at].tries = 0 }
     // A cookie is good for the endpoint that asked for it.
     if !n.peers[at].cookied { next_home(mut n, i) }
     n.peers[at].cookied = false
@@ -3005,10 +3007,7 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // The peer never took up the session we opened: it restarted, or dropped it for another.
     let ignored = opened_by_us && !n.peers[at].helloed && age > 5 * SECOND
     let lost = n.peers[at].unanswered != 0 && n.peers[at].unanswered + DEAD_AFTER < t
-    let home = in_use && goes_home(n, i, t)
-    // A new reason, and not one more try of what was refused before: that would go to the heart after our own, and there is only one try.
-    if home { n.peers[at].tries = 0 }
-    if due || ignored || lost || is_silent(n, i, t) || home { start_handshake(mut n, i, now, mut out) }
+    if due || ignored || lost || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) }
     if n.peers[at].owed != 0 && n.peers[at].owed + KEEPALIVE < t {
         if route_to(n, i, t) is .Some(route) { let _ = send_on(mut n, i, route, "", t, mut out) }
         n.peers[at].owed = 0
