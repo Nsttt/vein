@@ -1846,3 +1846,20 @@ mutant('ED16', 'node/console_users', 'give the networks back with the role',
 mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
        'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
        'n.hosted.len() == last')
+
+# ---- another key for a member: replace.blood. HO01 to HO16 are for handover.blood ----
+
+mutant('HO21', 'replace', 'let the old key back into an open network',
+       '        h.applicants[i].ignored = true\n', '')
+mutant('HO22', 'replace', 'leave routes to the old IPv6 address',
+       '        if h.routes[i].via == .Some(from) { h.routes[i].via = .Some(to) }\n', '')
+mutant('HO23', 'replace', 'leave rules for the old IPv6 address',
+       '        if h.rules[i].to == .Some(old) { h.rules[i].to = .Some(new) }\n', '')
+mutant('HO24', 'replace', 'take the place of a member for another one',
+       '        if h.applicants[i].authorized && !h.applicants[i].stranger { fail .IsMember }\n', '')
+mutant('HO25', 'replace', 'keep half of a change that failed',
+       '{ h = move before; fail e }', '{ let _ = before.revision; fail e }')
+mutant('HO26', 'replace', 'tell nobody that the old key is out while the new one is still to come',
+       '    h.publish(by, wall)?\n', '')
+mutant('HO27', 'replace', 'forget the right to bridge',
+       '        h.applicants[i].bridge = place.bridge\n', '')

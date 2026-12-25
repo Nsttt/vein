@@ -1,0 +1,79 @@
+/// Another key for a member: when its key was stolen or lost, or the machine is a new one.
+///
+/// A key is who a machine is, so a new key is a new member. This gives it all that the operator gave the old one, and puts the old one out, in one
+/// revision. The IPv6 address and the MAC come from the key and are new.
+namespace vein
+
+/// What a member has because the operator gave it. Whatever is added to a member for the operator to set belongs in here too, such as the groups
+/// of #10, or it is lost with the old key.
+priv struct Given {
+    name: str
+    v4: u32
+    bridge: bool
+    description: str
+}
+
+/// Takes the place of `old`, a member or one that was put out or is expected, and gives it to `new`. That one is a member at once if it has
+/// asked, and otherwise as soon as it does. `old` stays out, also of an open network. Rules, routes and name servers that name the IPv6
+/// address of `old` name that of `new` then.
+pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
+    if old == new { fail .BadSettings }
+    let before = h.clone()
+    h.swap_keys(old, new, by, wall) catch { e => { h = move before; fail e } }
+}
+
+fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
+    let place = Given { name: "", v4: 0, bridge: false, description: "" }
+    if h.expected.find_index({ e => e.addr == old }) is .Some(i) {
+        let e = h.expected[i].clone()
+        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description }
+        let _ = h.unexpect(old)
+    } else {
+        let .Some(i) = h.find(old) else { fail .NoMember }
+        let a = h.applicants[i].clone()
+        // Whoever only asked has nothing to give.
+        if !a.authorized && a.v4 == 0 { fail .NoMember }
+        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description }
+        h.applicants[i].authorized = false
+        h.applicants[i].unsigned = false
+        h.applicants[i].stranger = false
+        h.applicants[i].bridge = false
+        h.applicants[i].v4 = 0
+        // An open network would let it straight back in.
+        h.applicants[i].ignored = true
+        h.applicants[i].description = "Replaced by ${new.text()}"
+    }
+    h.move_v6(h.id.v6(old), h.id.v6(new))
+    if h.find(new) is .Some(i) {
+        // Its own place would be gone, and nobody asked for that.
+        if h.applicants[i].authorized && !h.applicants[i].stranger { fail .IsMember }
+        h.applicants[i].name = place.name.clone()
+        h.applicants[i].v4 = 0
+        h.applicants[i].bridge = place.bridge
+        h.applicants[i].description = place.description.clone()
+        h.applicants[i].unsigned = false
+        // Not one that is in already for the count of those who are.
+        h.applicants[i].authorized = false
+        h.authorize(new, place.v4, by, wall)?
+        return
+    }
+    if h.expected.any({ e => e.addr == new }) { let _ = h.unexpect(new) }
+    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone() })?
+    // It gets no config yet, and the others have to hear that the old one is out.
+    h.publish(by, wall)?
+}
+
+/// Puts `to` wherever the settings name the IPv6 address `from`.
+fn Hosted.move_v6(mut h: Hosted, from: [u8; 16], to: [u8; 16]) {
+    let old = Cidr { ip: from, prefix: 128 }
+    let new = Cidr { ip: to, prefix: 128 }
+    for i in 0..h.routes.len() {
+        if h.routes[i].via == .Some(from) { h.routes[i].via = .Some(to) }
+        if h.routes[i].target == old { h.routes[i].target = new }
+    }
+    for i in 0..h.rules.len() {
+        if h.rules[i].from == .Some(old) { h.rules[i].from = .Some(new) }
+        if h.rules[i].to == .Some(old) { h.rules[i].to = .Some(new) }
+    }
+    if h.dns is .Some(d) { h.dns = .Some(Dns { domain: d.domain.clone(), servers: [if ip == from { to } else { ip } for ip in d.servers] }) }
+}

@@ -194,7 +194,9 @@ says what happens then.
 ## What nothing here protects against
 
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
-- Somebody who has the key of a machine. They are that machine, and nobody notices two with one key.
+- Somebody who has the key of a machine. They are that machine, and nobody notices two with one key. Give the machine a new key: remove `identity` from its state
+  directory and restart it. Then *Replace the key* on the page, or `vein net replace`, puts the old key out and gives the new one its place, in one step
+  (`core/replace_tests.blood`, `lab/revoke.sh`). Do it on the controller of each network that it is on. If it is a heart, sign a new list without the old key.
 - A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
   build it yourself.
 - Programs on a member that trust everybody who reaches them.

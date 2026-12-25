@@ -519,6 +519,8 @@ pub struct MemberBody {
     pub ignored: Option<bool> = .None
     /// As in [[HostBody]].
     pub leave_behind: Option<bool> = .None
+    /// The address of the node that gets the place of this one, which is out from then on. It goes with nothing else.
+    pub replaced_by: Option<str> = .None
 }
 
 /// What a request that failed says.

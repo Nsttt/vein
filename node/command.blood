@@ -66,7 +66,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers|rush")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|replace|bridge|about|subnet|rules|route|dns|broadcast|links|strangers|rush")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
@@ -78,6 +78,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net ignore" => (4, 4, false, "net ignore NETWORK ADDRESS")
         "net about" => (4, 4, false, "net about NETWORK \"TEXT\"")
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
+        "net replace" => (5, 5, false, "net replace NETWORK MEMBER NEW")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
         "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
@@ -540,6 +541,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 }
                 "ignore" => b.ignored = .Some(true)
                 "deny" => b.authorized = .Some(false)
+                "replace" => b.replaced_by = .Some(parse_address(words[4])?.text())
                 "bridge" => b.active_bridge = .Some(words[4] == "on")
                 _ => b.name = .Some(words[4].clone())
             }

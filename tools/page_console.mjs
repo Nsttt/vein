@@ -1061,6 +1061,55 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await o.close();
   });
 
+  side("console: another key for a member, for a machine that waits and for one that has not come yet", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], nas = n.members[0], ip = nas.ip, waits = n.members.find(x => !x.authorized && !x.ip && !x.ignored);
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.click("More about nas");
+    await v.click("Replace the key of nas");
+    await v.sees("The old key loses the network now and stays out.");
+    assert((await v.eval(`[...document.querySelectorAll("#replace-${nas.address}-list option")].map(o => o.value)`)).includes(waits.address));
+    await look(v, "console-replace-key");
+    await v.type("Address of the new machine", nas.address);
+    await v.click("Replace it");
+    await v.sees("A new key comes with a new address.");
+    assert(nas.authorized);
+    // Somebody who has a place already is no new machine.
+    await v.type("Address of the new machine", n.members[1].address);
+    await v.click("Replace it");
+    await v.sees("That machine is a member with a name");
+    await v.type("Address of the new machine", waits.address);
+    await v.click("Replace it");
+    await until("it has the place", () => waits.authorized && waits.name === "nas" && waits.ip === ip && !nas.authorized && nas.ignored);
+    await v.sees("Put out and ignored (3)");
+    // Escape takes it back, and one that nobody has heard of is expected.
+    const next = "zyxwvtsrqpnmkjhg";
+    await v.click("More about nas");
+    await v.click("Replace the key of nas");
+    await v.key(...ESCAPE);
+    await v.lacks("The old key loses the network now");
+    await v.click("Replace the key of nas");
+    await v.type("Address of the new machine", next.toUpperCase());
+    await v.click("Replace it");
+    await until("it is expected", () => n.members.some(x => x.address === next && x.expected && x.ip === ip && x.name === "nas"));
+    await v.sees("Not here yet");
+    await m.close();
+    const o = await startMock({}), w = await visit(o, "/console/");
+    await signIn(w, "viewer");
+    await w.click("office");
+    await w.click("More about nas");
+    await w.sees("Round trip");
+    await w.lacks("Replace the key");
+    await o.close();
+    const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
+    await signIn(u, "admin");
+    await u.click("office");
+    await u.click("More about nas");
+    await u.sees("Put out");
+    await u.lacks("Replace the key");
+    await x.close();
+  });
+
   side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
     await signIn(v, "admin");

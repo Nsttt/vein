@@ -149,6 +149,10 @@ volumes:
 **Keep the volume.** It holds the identity of the machine. A container without one is a new machine each time it is made: it has another
 address, and somebody has to let it in again. The old one stays in the list of members until you remove it.
 
+**If its key was stolen or lost,** or the volume is gone: give the machine a new one, by starting it with an empty volume or without the file `identity`. On the page, open the
+old member with *More* and choose *Replace the key*. The new machine gets its name, IPv4 address, rights and note, and the old key is out. The IPv6 address is a new one. A machine that
+talked to the old one just before may take up to a minute to find the new one at the same IPv4 address, since its system remembers the MAC.
+
 **Let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its
 address:
 
