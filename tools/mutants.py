@@ -210,8 +210,8 @@ mutant('DU52', 'due', 'forget the memory for pieces',
 # ---- controller ----
 
 mutant('C01', 'controller', 'admit everyone to a closed network',
-       '    if !h.open { return .Pending }\n',
-       '')
+       '    if !h.open || h.is_holding() { return .Pending }\n',
+       '    if h.is_holding() { return .Pending }\n')
 mutant('C02', 'controller', 'assign an address outside the subnet',
        'if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) {',
        'if v4_taken(h, v4) {')
@@ -1286,6 +1286,51 @@ mutant('J20', 'joins', 'count each /64 of a /56 that is full',
        'full += nears + if end - i >= wide_share(h, from[i]) { 1 } else { 0 }')
 mutant('J21', 'joins', 'say that shares are full in a private network',
        '    if !h.open { return 0 }\n',
+       '')
+
+# ---- an open network that fills up quickly ----
+
+mutant('OF01', 'rush', 'ask for approval although the operator does not want it',
+       'if h.approval_in_rush && !h.is_holding()',
+       'if !h.is_holding()')
+mutant('OF02', 'controller', 'let newcomers in while the network holds',
+       '    if !h.open || h.is_holding() { return .Pending }\n',
+       '    if !h.open { return .Pending }\n')
+mutant('OF03', 'joins', 'let those on the list in while the network holds',
+       '    if !h.open || h.is_holding() { return false }\n',
+       '    if !h.open { return false }\n')
+mutant('OF04', 'rush', 'count strangers for ever',
+       ' && h.awake.saturating_sub(at) < RUSH_TIME',
+       ' && h.awake >= at')
+mutant('OF05', 'rush', 'count those that the operator knows',
+       'if a.stranger && a.authorized && a.came',
+       'if a.authorized && a.came')
+mutant('OF06', 'rush', 'take three for a rush',
+       'priv const RUSH_LEAST: u64 = 8',
+       'priv const RUSH_LEAST: u64 = 3')
+mutant('OF07', 'rush', 'forget that a small subnet has fewer places',
+       'std.num.min(MAX_MEMBERS.saturating_sub(seats_taken(h)), addresses)',
+       'MAX_MEMBERS.saturating_sub(seats_taken(h))')
+mutant('OF08', 'rush', 'hold again at once after the operator has looked',
+       '    for i in 0..h.applicants.len() { h.applicants[i].came = .None }\n',
+       '')
+mutant('OF09', 'controller', 'end a rush when somebody says once more that the network is open',
+       '    if open != h.open { forget_rush(mut h) }\n',
+       '    forget_rush(mut h)\n')
+mutant('OF10', 'engine', 'do not save that a network holds',
+       ' || (holds && was_open) {',
+       ' {')
+mutant('OF11', 'engine', 'write to the disk for each one that waits in a rush',
+       '&& holds && !was_open && state is .Pending {',
+       '&& false {')
+mutant('OF12', 'node/state', 'let a restart end a rush',
+       '        h.held_since = f.held_since\n',
+       '')
+mutant('OF13', 'controller', 'drop those who wait when somebody says once more that the network is open',
+       '    if open && !h.is_holding() {',
+       '    if open {')
+mutant('OF14', 'node/api', 'say nothing among the problems when a network holds',
+       '    for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }\n',
        '')
 
 # ---- the network for games ----

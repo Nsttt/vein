@@ -317,6 +317,10 @@ test "strangers, when they were heard and where they came from survive a restart
         let o = vein.Origin { near: [1; 16], wide: [2; 16] }
         n.hosted[0].applicants[0].origin = .Some(o)
         n.hosted[0].stranger_hours = 1
+        n.hosted[0].set_approval_in_rush(true)
+        n.hosted[0].held_since = 1_800_000_000_000
+        n.hosted[0].applicants[0].came = .Some(4999)
+        n.hosted[0].applicants[1].came = .None
         // As after a change that is saved and not signed, while somebody waits for the next revision.
         n.hosted[0].applicants[2].unsigned = true
         let signed = n.hosted[0].signed.clone()
@@ -330,16 +334,19 @@ test "strangers, when they were heard and where they came from survive a restart
         assert h.stranger_hours == 1 && h.awake == 5000 && h.kept == 5000 && signed != h.signed
         assert h.applicants[0].stranger && h.applicants[0].heard == 5000 && h.applicants[0].origin == .Some(o) && h.is_member(identity(2).public)
         assert !h.applicants[1].stranger && h.applicants[1].heard == 0 && h.applicants[1].origin is .None && h.is_member(identity(3).public)
+        // A restart does not end a rush, nor does it forget who came in it.
+        assert h.approval_in_rush && h.held_since == 1_800_000_000_000 && h.is_holding() && h.applicants[0].came == .Some(4999) && h.applicants[1].came is .None
         assert h.applicants[2].unsigned && !h.is_member(identity(4).public) && h.standing(identity(4).public) == .Pending
         // A file of an older version keeps everybody, whatever they are, and nobody in it counts as a stranger.
         let path = t.join("hosted/$id.json")?
         let old = std.sys.Fs.read_text(path)?
-        for gone in ["\"stranger_hours\":1,", "\"awake\":5000", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
+        for gone in ["\"stranger_hours\":1,", "\"awake\":5000,", "\"approval_in_rush\":true,", "\"held_since\":1800000000000", ",\"came\":4999", ",\"came\":null", ",\"came\":0", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
         old = old.replace(",}", "}")
-        assert !old.contains("stranger")
+        assert !old.contains("stranger") && !old.contains("came") && !old.contains("rush")
         std.sys.write_text(path, old)?
         let first = node(1)
         let _ = load_networks(t.path(), mut first, now, mut out)?
+        assert !first.hosted[0].approval_in_rush && !first.hosted[0].is_holding() && first.hosted[0].applicants[0].came is .None
         assert first.hosted[0].stranger_hours == 0 && first.hosted[0].awake == 0 && !first.hosted[0].applicants.any({ a => a.stranger }) && !first.hosted[0].is_counting()
     }
 }

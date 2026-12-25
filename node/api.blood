@@ -162,6 +162,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
         if n.config(w.number) is .Some(c) { list.push(too_long_text(w.id, c.mtu, w.drops.of(.Oversize))) }
     }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
+    for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }
     list.append_cloned(d.unforwarded)
     if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
@@ -182,6 +183,12 @@ priv fn still_expected(n: vein.Node, id: vein.NetId, who: vein.Addr) -> bool { n
 
 priv fn unwelcome_text(id: vein.NetId, who: vein.Addr) -> str {
     "$who asked to join network $id, where it is expected, and cannot get in: a route leads to its address, or another member has its key. Change that, or delete it there."
+}
+
+/// The time is that of the clock and not how long ago, so the sentence stays the same.
+priv fn rush_text(h: vein.Hosted) -> str {
+    let since = log_time(std.time.Timestamp { ns: h.held_since.to_i64() * vein.MILLI.to_i64() })
+    "Network ${h.name} (${h.id}) has asked for approval by itself since ${since[0..10]} ${since[11..16]} UTC, because strangers took half of its free places within a day. Look at who came, on its page or with vein net members ${h.id}. When it is over: vein net rush ${h.id} over"
 }
 
 /// Where `e` really is. The endpoint of a TCP connection is made up, and means nothing once that is closed.
@@ -437,7 +444,8 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
-        stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(), invite: invite_text(h.id, way),
+        stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
+        approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, way),
     }
 }
 
@@ -663,6 +671,11 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
     if b.stranger_hours is .Some(hours) {
         if hours > vein.MAX_STRANGER_HOURS { fail Refusal { status: 400, message: "strangerHours has to be 0, which is for ever, or up to ${vein.MAX_STRANGER_HOURS}" } }
         h.stranger_hours = hours
+    }
+    if b.approval_in_rush is .Some(on) { h.set_approval_in_rush(on) }
+    if b.approval_since is .Some(at) {
+        if at != 0 { fail Refusal { status: 400, message: "approvalSince can only be set to 0, which lets newcomers in again" } }
+        h.end_hold()
     }
     if b.mtu is .Some(mtu) {
         if mtu < vein.MIN_MTU.to_u64() || mtu > MTU_MOST { fail Refusal { status: 400, message: "the MTU has to be ${vein.MIN_MTU} to $MTU_MOST" } }

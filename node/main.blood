@@ -94,6 +94,10 @@ Control a network from the node that made it
   vein net strangers NETWORK [30d|12h|forever]
                                    how long a machine that an open network let in by itself keeps its place when it
                                    is not heard of any more. One that you allow, name or give a note stays
+  vein net rush NETWORK [on|off|over]
+                                   whether an open network asks for approval by itself when strangers take half of
+                                   its free places within a day (off). Honest newcomers wait then too, until you
+                                   say that it is over
 
 The page with a login runs in a container: see docs/CONSOLE.md. In there these say who may use it
   vein console user add NAME [viewer]

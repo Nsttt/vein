@@ -32,6 +32,8 @@ pub struct Applicant {
     pub heard: u64 = 0
     /// Where it was when it was let in, for a stranger.
     pub origin: Option<Origin> = .None
+    /// What [[Hosted.awake]] was when an open network let it in, while that counts for a rush. See rush.blood.
+    pub came: Option<u64> = .None
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -108,6 +110,10 @@ pub struct Hosted {
     /// milliseconds, or 0. See joins.blood.
     pub turned_away: u64 = 0
     pub turned_away_at: u64 = 0
+    /// Whether an open network asks for approval by itself when it fills up quickly, and since when it does, in Unix milliseconds, or 0.
+    /// Members do not see either. See rush.blood.
+    pub approval_in_rush: bool = false
+    pub held_since: u64 = 0
     /// What members say about the routes that lead through them. See reports.blood.
     priv heard: Vec<Heard> = []
     /// And how they reach each other.
@@ -457,9 +463,11 @@ pub fn Hosted.set_mtu(mut h: Hosted, mtu: u16, by: Identity, wall: u64) fails { 
 /// Lets anyone in who asks, or only those the operator approves. Members stay either way. Members never see this
 /// setting, so there is no new revision.
 pub fn Hosted.set_open(mut h: Hosted, open: bool) {
+    // The operator has decided anew who gets in. To say once more that it is open does not end a rush.
+    if open != h.open { forget_rush(mut h) }
     h.open = open
     // Those who still wait ask again within a minute, and then get in like anyone new.
-    if open { h.applicants.retain({ a => !untouched(a) }) }
+    if open && !h.is_holding() { h.applicants.retain({ a => !untouched(a) }) }
 }
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
@@ -491,6 +499,7 @@ pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetS
 /// a place now, and is a member with the next revision: see joins.blood.
 fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wall: u64) -> NetState {
     let crowd = from is .Some(o) && lets_in(h, who) && is_crowd(h, o)
+    if !crowd && lets_in(h, who) { mind_rush(mut h, wall) }
     let seat = seat_of(h, who)
     if seat is .Some(i) {
         // The network was full when it came, and may not be any more.
@@ -507,7 +516,7 @@ fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wa
     if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }
     if h.expected.find_index({ e => e.addr == who.addr() }) is .Some(e) { return h.welcome(who, e, by, wall) }
     h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND, origin: from })
-    if !h.open { return .Pending }
+    if !h.open || h.is_holding() { return .Pending }
     try { let_in(mut h, h.applicants.len() - 1, by)?; NetState.Pending } catch { _ => NetState.Denied }
 }
 

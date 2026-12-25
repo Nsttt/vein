@@ -116,11 +116,11 @@ function linksView(n) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -183,11 +183,18 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
-  if ("private" in b) next.private = b.private;
+  if ("private" in b) { if (b.private !== n.private) next.approvalSince = 0; next.private = b.private; }
+  if ("approvalInRush" in b) { next.approvalInRush = b.approvalInRush; if (!b.approvalInRush) next.approvalSince = 0; }
+  if ("approvalSince" in b) {
+    if (b.approvalSince !== 0) refuse(400, "approvalSince can only be set to 0, which lets newcomers in again");
+    next.approvalSince = 0;
+    // They ask again within a minute.
+    if (n.approvalSince) next.members = n.members.filter(m => m.authorized || m.ip || m.ignored);
+  }
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
   if ("askLinks" in b) next.askLinks = b.askLinks;
   if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
