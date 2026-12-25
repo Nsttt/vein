@@ -26,7 +26,7 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
     }
     for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }
     for k in 0..n.networks.len() {
-        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))) }
+        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(std.num.min(report_due(n, k), links_due(n, k, t)), groups_due(n, k, t)))) }
     }
     due
 }
@@ -129,6 +129,13 @@ priv fn report_due(n: Node, k: u64) -> u64 {
     if n.networks[k].reported == 0 { 0 } else { n.networks[k].reported + REPORT_EVERY }
 }
 
+/// For [[tick_links]].
+priv fn links_due(n: Node, k: u64, t: u64) -> u64 {
+    let due = n.networks[k].links_due
+    // It has yet to pick its turn, or to give it up.
+    if is_asked(n, k) { if due == 0 { t } else { due } } else if due == 0 { std.u64.MAX } else { t }
+}
+
 /// For [[tick_groups]].
 priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     let due = std.u64.MAX
@@ -179,11 +186,11 @@ pub fn Node.tick_checked(mut n: Node, p: Promise, now: Now, mut out: Outbox) {
 priv fn timer_marks(n: Node) -> Vec<u64> {
     let m: Vec<u64> = [
         n.probes.len(), n.wanted.len(), n.notices.len(), n.free_slots.len(), n.slots.len(),
-        n.asks.len(), n.free_peers.len(), n.peers.len(), n.hearts.len(), n.grafts.len(), n.networks.len(), n.outside.code().to_u64(), n.joins_second, if n.moved { 1 } else { 0 },
+        n.asks.len(), n.free_peers.len(), n.peers.len(), n.hearts.len(), n.grafts.len(), n.networks.len(), n.outside.code().to_u64(), n.joins_second, if n.moved { 1 } else { 0 }, if n.tells_links { 1 } else { 0 },
         n.alone_since, n.next_call, n.next_round, n.calls.len(), n.sources.len(), n.victims.len(), n.tolls.places.len(), n.tolls.places_before.len(), n.shelves.held(),
     ]
-    for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.stranger_hours, if h.open { 1 } else { 0 }] { m.push(x) } }
-    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.fetch.len(), w.config.len(), if w.settled { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
+    for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.told.len(), h.stranger_hours, if h.open { 1 } else { 0 }] { m.push(x) } }
+    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), if w.settled { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
     for p in n.peers {
         for x in [
             p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.via.to_u64(), p.waiting.len(), p.probed, p.other_probed,
