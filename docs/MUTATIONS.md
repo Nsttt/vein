@@ -59,6 +59,9 @@ D01 to D20 are for paths that die, without D07. That one kept the second path of
 expires 15 s after the last look at it, which stops the other as well. D05, D06 and D10 survived at first and have tests of
 their own now. E27 to E29 were run again, since their text had moved. All are caught.
 
+I01 to I13 are for more than one way out. I02, I04, I06 and I07 survived at first and have tests of their own now. E51 and E57 were run again, since
+their text had moved. All are caught.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
