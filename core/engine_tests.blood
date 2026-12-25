@@ -397,6 +397,35 @@ test "only a heart can say a peer is unreachable" {
     assert vein.sim.got(l, 2, 1) == 1
 }
 
+test "a heart that says again and again that it does not know somebody keeps nobody from asking the next one" {
+    let l = vein.sim.lab(907, [.Open, .Open])
+    let liar = l.w.add_host(.None, true, 20 * MILLI)
+    let last = l.w.add_host(.None, true, 5 * MILLI)
+    l.w.run(5 * SECOND)
+    vein.sim.chatter(mut l, 0, 1, 50, 1)
+    // A is somewhere else now, and only the last of three hearts knows it. The liar is the second that B asks, and with that try B turns to the old place of A too.
+    let g = l.w.add_gateway(.Symmetric)
+    l.w.move_host(LAB_A, .Some(g))
+    for h in [LAB_HEART, liar] { l.w.cut(LAB_A, h, 1000) }
+    for h in [liar, last] { l.w.introduce(LAB_B, h) }
+    l.w.introduce(LAB_A, last)
+    l.w.run(400 * SECOND)
+    let m = std.bytes.Bytes.new()
+    put_unreachable(mut m, address_of(l.w, LAB_A))
+    l.w.arrivals.clear()
+    let start = l.w.now
+    let asked = false
+    while !vein.sim.heard(l, 0, 1) && l.w.now < start + 10 * SECOND {
+        vein.sim.say(mut l, 1, 0)
+        let _ = hear(mut l.w, LAB_B, liar, m)
+        let b = l.w.hosts[LAB_B.to_u64()].node.peers[slot_for(l.w, LAB_B, LAB_A).to_u64()]
+        if b.pending_refused && b.pending_via == slot_for(l.w, LAB_B, liar) { asked = true }
+        l.w.run(20 * MILLI)
+    }
+    assert asked
+    if l.w.now - start > 2 * SECOND { std.test.fail_msg("${(l.w.now - start) / MILLI} ms") }
+}
+
 test "a peer that one heart cannot reach is tried through the other" {
     let l = vein.sim.lab(42, [.Open])
     let second = l.w.add_host(.None, true, 10 * MILLI)
