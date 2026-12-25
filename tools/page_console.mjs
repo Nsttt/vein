@@ -4,19 +4,23 @@ import { join } from "node:path";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { startMock } from "./mock_console.mjs";
 
 const PASSWORD = "open sesame";
 const TAB = ["Tab", 9], ENTER = ["Enter", 13], ESCAPE = ["Escape", 27];
 
 /** What the tests below share, and `done`, for when they are over. */
-function kitFor({ b, tab, ...given }) {
-  const tabs = [];
-  const visit = async (m, path) => { const t = await tab(b, `${m.url}${path}`); tabs.push(t); return t; };
+function kitFor({ b, tab, test: run, ...given }) {
+  // Many tests run at once, so each knows which tabs are its own.
+  const tabs = [], own = new AsyncLocalStorage();
+  const visit = async (m, path) => { const t = await tab(b, `${m.url}${path}`); tabs.push(t); own.getStore()?.push(t); return t; };
+  /** What a test opened goes when it ends. Its complaints stay in `tabs`. */
+  const test = (what, f) => own.run([], async () => { await run(what, f); for (const x of own.getStore()) await x.close(); });
   const signIn = async (t, user, password = PASSWORD) => { await t.type("Name", user); await t.type("Password", password); await t.key(...ENTER); };
   const field = id => `document.getElementById(${JSON.stringify(id)})`;
   const done = () => { for (const x of tabs) assert.deepEqual(x.complaints, [], "the browser complains about nothing"); };
-  return { ...given, visit, signIn, field, done };
+  return { ...given, test, visit, signIn, field, done };
 }
 
 /** Side by side, since each has a console of its own. Only the steps of the story need each other. */

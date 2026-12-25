@@ -101,6 +101,8 @@ async function tab(b, url) {
     return r.result.value;
   };
   t.go = url => send("Page.navigate", { url });
+  /** A page nobody looks at any more still asks the console every two seconds, in a process of its own. */
+  t.close = () => b.send("Target.disposeBrowserContext", { browserContextId });
   t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
   // The style writes some words in capitals, and innerText with them.
