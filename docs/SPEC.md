@@ -73,6 +73,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
+| 0x22 | GROUPS | tag u32be, boot u64be, number u32be, kind u8 (0 these, 1 everything, 2 heard), mac[6] each (at most 64, rising, only with kind 0). See [Multicast](#multicast) |
 | 0x23 | WAKE | netid[12], txid u64be, mac[6]. Please wake that machine on your LAN |
 | 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
@@ -96,6 +97,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
 | 9 | PARTS | nothing yet: the sender puts frames together that come in two pieces | HELLO |
+| 10 | GROUPS | nothing yet: the sender hears which multicast groups we listen to | HELLO |
 | 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
@@ -345,6 +347,7 @@ Limits on what others can make a node do:
 - UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
+- Multicast groups: 64 for each member of a network, and only what members say of themselves.
 - Pieces of long frames: 16 for each peer, for 256 peers at once, a second each. See [Long frames](#long-frames).
 
 ### Hearts over TCP
@@ -678,11 +681,58 @@ A refused route is left out and the others stay. What is left, and what the user
 - The daemon turns `accept_ra` off on its interface. Otherwise one router advertisement from any member would take
   over the IPv6 traffic of all the others.
 - Frames from the wire go only to the local TAP, never back to the wire. That is why the mesh cannot loop.
-- Unknown unicast goes to bridges only. Broadcast and multicast go to every member, limited by a token bucket.
+- Unknown unicast goes to bridges only, broadcast to every member, and multicast to those who listen. See [Multicast](#multicast).
+- Out of the TAP go at most 1000 broadcast and multicast frames a second, in bursts of up to 2000, and 10,000 copies, in bursts of up to
+  20,000. Each packet of a frame that goes to several members is a copy, also of unknown unicast. In a network with more than ten others
+  the second limit comes first: with 1000 it leaves 10 broadcasts a second. A frame goes to all it is for or to nobody. Of what one
+  member sends, a receiver takes 1000 broadcast and multicast frames a second.
 - A network can turn broadcast off. Then frames to ff:ff:ff:ff:ff:ff are dropped by the sender and by every receiver,
   except ARP. Multicast still passes, because IPv6 needs it.
 - ARP requests and IPv6 neighbour solicitations for member addresses are answered locally.
 - Rules run on both ends: before sending and before delivering. First match wins, and the default is accept.
+
+### Multicast
+
+A frame for a multicast group goes to the members that listen to it, to every bridge, and to members that never said (`core/groups.blood`).
+
+**What a machine listens to** is not guessed from IGMP and MLD. Each system keeps the list for its interface, also of groups that are not
+IP, and the daemon reads it once a second (`node/listening.blood`):
+
+| system | from | wants everything when |
+|---|---|---|
+| Linux | `/proc/net/dev_mcast` | the interface has PROMISC or ALLMULTI, as with tcpdump or in a bridge |
+| macOS | the sysctl NET_RT_IFLIST2, which is what `getifmaddrs` reads | the same |
+| Windows | the adapter's OID_802_3_MULTICAST_LIST, through IOCTL_NDIS_QUERY_GLOBAL_STATS | its packet filter has ALL_MULTICAST, PROMISCUOUS or ALL_LOCAL |
+
+If the system does not say, the machine wants everything as well.
+
+**GROUPS** tells it to the other members, and never to a heart, which cannot read it when it passes it on:
+
+- It names at most 64 groups by MAC address. A machine with more says that it wants everything. A group stays on the list for a minute after
+  the system left it, so a program that joins and leaves all the time causes no messages.
+- It goes to each member with GROUPS in its HELLO, over a session that is there: at the start of each session, and at once when something
+  changes. The other side answers with kind 2 and the same `boot` and `number`. Until then it is told again after 1, 2, 4 and then 8
+  seconds, six times in all, and after that in the next session.
+- `boot` is the number of this start of the node, as in HELLO, and `number` rises with each change. Of one start, an older number changes
+  nothing.
+- What a member said counts while there is a session with it, since it could not tell of a change without one. After that the next frame
+  goes to it, which opens a session, and it says it anew. So with a stream that never ends, a member that does not listen gets one frame
+  every three minutes.
+- A member that has no GROUPS in its HELLO gets everything.
+
+A switch has to send 224.0.0.0/24 to everybody (RFC 4541), because not every machine reports those groups. Here the list comes from the system
+and has them, so mDNS goes to listeners only as well. Behind a bridge nobody has a list, so a bridge gets everything.
+
+A stream of one frame a second for five minutes to five listeners, in the simulator (`core/groups_tests.blood`):
+
+| members | | copies of frames | all packets of the sender | frames for who does not listen |
+|---|---|---|---|---|
+| 100 | to everybody | 29,700 | 42,741 | 28,200 |
+| | to those who listen | 1,688 | 8,555 | 188 |
+| 1000 | to everybody | 299,700 | 427,919 | 298,200 |
+| | to those who listen | 3,488 | 64,519 | 1,988 |
+
+### The interface
 
 The node sets the interface up: the derived MAC, the MTU (at least 1500 on a member that bridges), the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
@@ -877,6 +927,7 @@ module, with tests beside it in `*_tests.blood`.
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
         NetReport { net: NetId, fields: [u8] },
         Frame { tag: u32, frame: [u8] }, FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] },
+        Groups { tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8] },
     }
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
     pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
@@ -893,6 +944,7 @@ module, with tests beside it in `*_tests.blood`.
     put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
     pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
     put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
+    put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -942,6 +994,11 @@ module, with tests beside it in `*_tests.blood`.
     @derive(Copy, Eq) pub struct Lane { pub number: u8, pub card: u32, pub reserve: bool = false }
     pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox)   // the caller's sockets beside the main one
     // A datagram in the [[Outbox]] leaves from the socket that `to.lane` names, and `from.lane` says where one came in.
+
+### core/groups.blood, `namespace vein`
+
+    // In engine.blood. What the system listens to on the interface, about once a second. `.None` is everything.
+    pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now, mut out: Outbox)
 
 ### core/streams.blood, `namespace vein`
 
@@ -1008,7 +1065,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
         Broadcast }
-    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood }  // u32: member index
+    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood, Group(u64) }  // u32: member index, u64: MAC address
     pub struct Switch
     pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch
     pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
@@ -1016,6 +1073,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Switch.outbound(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
     // A frame from member `from`. `.None` means deliver it to the TAP.
     pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
+    pub fn Switch.may_copy(mut s: Switch, count: u64, now: u64) -> bool    // whether a frame for several members may go out in `count` packets
     pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
     // Frames dropped, by reason. The node keeps one for each network.
     pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
@@ -1024,7 +1082,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
     pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds         // slow: { tap: Tap, setup: TapSetup }
     pub linear struct Tap;  Tap.read(t, mut buf: [u8]) -> Option<u64>      // .None: nothing ready. Nothing in Tap waits
-    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.close(move t)
+    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.groups(t) -> Option<Vec<vein.Mac>>; Tap.close(move t)
     pub linear struct TapSetup;  TapSetup.configure(s, c: LinkConfig); TapSetup.follow(s); TapSetup.close(move s)   // slow
     pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
     // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.

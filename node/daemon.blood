@@ -330,6 +330,8 @@ priv fn attend(
                 next_six = now.mono + vein.SECOND
                 let six = lasting_six(o.conf.ignored)
                 if six.len() != d.six.len() || six.any({ a => !d.six.contains(a) }) { d.look = true }
+                // A program can join a group at any time, and wants its frames soon.
+                for i in 0..ports.open.len_linear() { n.set_groups(ports.open[i].net, ports.open[i].tap.groups(), now) }
             }
             cards.tick(o.conf, heart_addresses(d, n), [l.device.clone() for l in d.links if !l.device.is_empty()], mut n, now, mut poll, mut out)
             d.cards = cards.views()

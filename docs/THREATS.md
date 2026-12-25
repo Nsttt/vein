@@ -61,6 +61,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/heart_tests.blood` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/wake_tests.blood`, `lab/wake.sh` |
+| Keep multicast from others, or have others get more of it: each speaks only for itself | `core/groups_tests.blood` |
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/parts_tests.blood` |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
@@ -68,7 +69,8 @@ They **can** say that they pass on what a route leads through them, and not do i
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
-closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
+closes. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
+**A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
 address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
 that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
 
@@ -76,7 +78,7 @@ that is what a bridge is for. A member that is cut off from the controller does 
 
 | cannot | shown by |
 |---|---|
-| Read or change what it passes on | `lab/secrecy.sh`, which also searches its memory |
+| Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/secrecy.sh`, which also searches its memory, `core/groups_tests.blood` |
 | Add anybody to a network | `core/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/attack_tests.blood` |
 | Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/quiet.sh`, `core/heart_tests.blood` |
@@ -169,6 +171,7 @@ the router lets nobody remove them, only you can, in the settings of the router.
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/l2_tests.blood` |
 | questions about names | programs here | `core/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
+| the groups that members listen to | members | `core/untrusted_tests.blood`, `core/wire_tests.blood` |
 | signed configs and lists of hearts | controllers, hearts | `core/netconf_tests.blood`, `core/vessel_tests.blood`, `tools/fuzz.sh` for the lists |
 | connections of a heart | anybody | rubbish and packets cut anywhere in `node/tcp_tests.blood`, and `lab/tcp.sh` |
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/map.sh` |

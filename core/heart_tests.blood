@@ -62,6 +62,9 @@ priv fn has_bytes(plain: [u8], what: [u8]) -> bool {
 /// A LAN address that member `i` tells the others of.
 priv fn home_of_member(i: u64) -> Endpoint { Endpoint.v4(192, 168, 77, i.to_u8(), 9797) }
 
+/// A multicast group that member `i` listens to.
+priv fn group_of_member(i: u64, turn: u64) -> Mac { Mac { b: [0x01, 0x00, 0x5e, 0x55, turn.to_u8(), i.to_u8()] } }
+
 /// Three members that talk through a heart which has nothing to do with their network, for some minutes, and all that it hears and says.
 priv fn a_day_at_the_heart() -> (Rig, Vec<Overheard>) {
     let r = rig(3)
@@ -81,6 +84,14 @@ priv fn a_day_at_the_heart() -> (Rig, Vec<Overheard>) {
     let all: Vec<Overheard> = []
     overhear(mut r, 3 * SECOND, mut all)
     for round in 0..40u64 {
+        // Each listens to a multicast group, and to another one later.
+        for i in 1..4u64 {
+            let out = Outbox.new()
+            r.nodes[i].set_groups(0, .Some([group_of_member(i, round / 20)]), r.now, mut out)
+            let queue: Vec<Parcel> = []
+            collect(mut r, i, out, mut queue)
+            overhear_queue(mut r, mut queue, mut all)
+        }
         for (a, b) in [(1u64, 2u64), (2, 1), (2, 3), (3, 1)] {
             let f = rig_frame(r, a, r.net.mac(r.nodes[b].address()), 9)
             let buffer: Vec<u8> = Vec.filled(HEADROOM + f.len() + TAILROOM, 0u8)
@@ -123,6 +134,8 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
         std.bytes.store_u32_be_slice(mut tag, 0, r.net.tag())
         for what in [r.net.octets().to_vec(), tag.to_vec(), std.bytes.of_str("claimed")] { assert !has_bytes(o.plain, what) }
         for i in 1..4u64 { assert !has_bytes(o.plain, home_of_member(i).ip) && !has_bytes(o.plain, r.net.mac(r.nodes[i].address()).b) }
+        // Which multicast groups they listen to. They tell each other, and the test below sees that.
+        for i in 1..4u64 { for turn in 0..2u64 { assert !has_bytes(o.plain, group_of_member(i, turn).b) } }
         // Which arteries a machine uses that the heart is not in. The seed of one is looked up by its address, so the heart hears that.
         for k in [77u64, 78] { assert !has_bytes(o.plain, stranger(k).public.addr().b) }
     }
@@ -131,10 +144,20 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
     let list = kinds.items_view().to_vec()
     list.sort()
     assert list == [0x01, 0x02, 0x04, 0x06, 0x0a]
-    // CARD, BOOT, and four that say what the sender can read. None is about the person or the machine.
+    // CARD, BOOT, and five that say what the sender can read. None is about the person or the machine.
     let list = fields_seen.items_view().to_vec()
     list.sort()
-    assert list == [1, 2, 3, 9, 11, 12]
+    assert list == [1, 2, 3, 9, 10, 11, 12]
+}
+
+test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {
+    let (r, _) = a_day_at_the_heart()
+    for i in 1..4u64 {
+        let ears = r.nodes[i].networks[0].ears.clone()
+        let known: u64 = 0
+        for m in 0..ears.len() { if ears[m].known && ears[m].groups.contains(mac_number(group_of_member(m + 1, 1).b)) { known += 1 } }
+        assert known == 2
+    }
 }
 
 test "a heart never tells one client where another one is" {

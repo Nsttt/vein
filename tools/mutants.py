@@ -190,8 +190,8 @@ mutant('E31', 'engine', 'never ask again for a lost config chunk',
        'if asked != 0 && asked + CHUNK_RETRY > now.mono { continue }',
        'if asked != 0 { continue }')
 mutant('E32', 'engine', 'send unknown unicast to every member, not to bridges',
-       '!(plan is .Bridges) || w.config[0].members[m].bridge',
-       'true')
+       '.Bridges => n.networks[k].config[0].members[m].bridge',
+       '.Bridges => true')
 mutant('E33', 'engine', 'forward broadcasts from wire to wire',
        '    push_frame(mut out, k.to_u32(), frame)\n}',
        '    push_frame(mut out, k.to_u32(), frame)\n    if frame[0] & 1 == 0 { return }\n    let again = std.bytes.Bytes.new()\n    put_frame(mut again, tag, frame)\n    for j in 0..n.networks[k].peers.len() {\n        if j != m.to_u64() { send_frame(mut n, k, j.to_u32(), again, now, mut out) }\n    }\n}')
@@ -1226,3 +1226,60 @@ mutant('B15', 'engine', 'do not take a long frame for a sign of life of its path
 mutant('B16', 'engine', 'keep the pieces of a peer that is forgotten',
        '    n.shelves.drop(i, n.peers[at].shelf)\n',
        '')
+
+# ---- groups ----
+
+mutant('GR01', 'engine', 'send multicast to everybody',
+       '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(n, k, m, g, now)',
+       '.Group(_) => true')
+mutant('GR02', 'engine', 'send a bridge only what it asks for',
+       '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(',
+       '.Group(g) => may_want(')
+mutant('GR03', 'engine', 'believe for ever what a member said',
+       '    n.networks[k].ears[m].wants(g) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)\n',
+       '    n.networks[k].ears[m].wants(g)\n')
+mutant('GR04', 'groups', 'send nothing to a member that never said',
+       '!e.known || e.all || ',
+       'e.all || ')
+mutant('GR05', 'groups', 'let old news undo what is new',
+       '    if e.known && e.boot == boot && e.number.wrapping_sub(number) < 0x8000_0000 { return }\n',
+       '')
+mutant('GR06', 'groups', 'tell each thing once, heard or not',
+       'priv const TELL_TRIES: u32 = 6',
+       'priv const TELL_TRIES: u32 = 1')
+mutant('GR07', 'groups', 'go on telling what was heard',
+       'if e.heard == .Some(number) || e.next > now || e.tries >= TELL_TRIES { return false }',
+       'if e.next > now { return false }')
+mutant('GR08', 'groups', 'take back a group at once',
+       's.1 + LINGER > now',
+       's.1 + 1 > now')
+mutant('GR09', 'groups', 'leave out the groups above the most that a message holds',
+       'w.all_until > now || w.seen.len() > MAX_GROUPS',
+       'w.all_until > now')
+mutant('GR10', 'engine', 'tell a member that cannot hear it',
+       'if i == NONE || !n.peers[i.to_u64()].takes_groups || ',
+       'if i == NONE || ')
+mutant('GR11', 'engine', 'mix up what members said when the list changes',
+       'if kept is .Some(e) { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }',
+       'if kept is .Some(e) && old_ears.len() > 9 { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }')
+mutant('GR12', 'engine', 'do not count copies',
+       'if !(plan is .Unicast(_)) && !n.networks[k].switch.may_copy(',
+       'if false && !n.networks[k].switch.may_copy(')
+mutant('GR13', 'l2', 'let copies pass without a limit',
+       'spend(mut s.copies, count * COPY_COST, COPY_BURST, now)',
+       'spend(mut s.copies, 0, COPY_BURST, now)')
+mutant('GR14', 'wire', 'take addresses of machines for groups',
+       'if mac <= last || raw[6 * i] & 1 == 0 { return .None }',
+       'if mac <= last { return .None }')
+mutant('GR15', 'node/listening', 'leave out frames for who watches an interface on Linux',
+       '    if bits & TAKES_ALL != 0 { return .None }\n',
+       '')
+mutant('GR16', 'node/listening', 'say the groups of all interfaces of macOS',
+       '        if !ours { continue }\n',
+       '')
+mutant('GR17', 'node/listening', 'leave out frames for who watches an adapter of Windows',
+       'std.bytes.load_u32_le(filter, 0) & FILTER_ALL != 0 || ',
+       '')
+mutant('GR18', 'engine', 'keep what a member said when it says nothing any more',
+       '{ n.networks[k].ears[m.to_u64()].forget() }',
+       '{}')

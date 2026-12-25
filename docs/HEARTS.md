@@ -32,6 +32,8 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
 - The ID and the name of a network, who is a member, the addresses in it, its rules and routes.
 - What a machine is called, its system and its version of Vein. Only the controllers of its networks hear that.
 - The addresses that a machine has in its LAN. It tells them to the members of its networks, inside what is encrypted.
+- Which multicast groups a machine listens to, which would tell a little about its programs. The members of a network tell each other, inside
+  what is encrypted.
 - Which other arteries a client uses.
 
 ## What it tells others

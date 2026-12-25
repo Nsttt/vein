@@ -1,0 +1,86 @@
+namespace veind
+
+priv fn texts(list: Option<Vec<vein.Mac>>) -> str { if list is .Some(l) { std.text.join([m.text() for m in l], " ") } else { "everything" } }
+
+test "the groups of an interface on Linux are read from the table of the kernel" {
+    let table = "1    lo              1     0     333300000001\n3    vein0           2     0     01005e000001\n3    vein0           1     0     0180c200000e\n4    vein01          1     0     3333000000fb\n5    ib0             1     0     00ffffffff12401bffff000000000000ffffffff\n"
+    assert texts(read_dev_mcast("vein0", "0x1003", table)) == "01:00:5e:00:00:01 01:80:c2:00:00:0e"
+    assert texts(read_dev_mcast("vein01", "0x1003", table)) == "33:33:00:00:00:fb"
+    // Somebody watches it, it is not there, it is down, or its address is not one of Ethernet.
+    for (name, flags) in [("vein0", "0x1103"), ("vein0", "0x1203"), ("vein0", ""), ("vein0", "up"), ("vein2", "0x1003"), ("ib0", "0x1003")] { assert texts(read_dev_mcast(name, flags, table)) == "everything" }
+    assert texts(read_dev_mcast("vein0", "0x1003", "")) == "everything"
+    // Not all of a list is worse than none.
+    assert texts(read_dev_mcast("vein0", "0x1003", "$table${std.text.join(Vec.filled(20_000, "9    x               1     0     01005e0000010000000000\n"), "")}")) == "everything"
+}
+
+/// A `struct sockaddr_dl` with this name and address.
+priv fn push_card(mut b: std.bytes.Bytes, name: str, mac: [u8]) {
+    let at = b.len()
+    b.push_bytes([(8 + name.len() + mac.len).to_u8(), AF_LINK, 0, 0, 6, name.len().to_u8(), mac.len.to_u8(), 0])
+    b.push_str(name)
+    b.push_bytes(mac)
+    while (b.len() - at) % 4 != 0 { b.push_byte(0) }
+}
+
+/// One message of the kernel, with its length put in.
+priv fn message_of(kind: u8, link: u16, addrs: u32, flags: u32, rest: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u16_le((20 + rest.len).to_u16())
+    b.push_bytes([5, kind])
+    b.push_u32_le(addrs)
+    b.push_u32_le(flags)
+    b.push_u16_le(link)
+    b.push_u16_le(0)
+    b.push_u32_le(0)
+    b.push_bytes(rest)
+    b.into_vec()
+}
+
+priv fn mac_table(flags: u32) -> Vec<u8> {
+    let all: Vec<u8> = []
+    for (link, name, last) in [(7u16, "feth10", 1u8), (8, "feth1", 2), (7, "feth10", 3), (7, "feth10", 3)] {
+        let b = std.bytes.Bytes.new()
+        push_card(mut b, name, [2, 0, 0, 0, 0, 9])
+        push_card(mut b, "", [1, 0, 0x5e, 0, 0, last])
+        all.append_move(message_of(0x13, link, 0x30, 0, b))
+    }
+    // A group of IPv4, which names its MAC address in front, and one of an interface that has none.
+    let b = std.bytes.Bytes.new()
+    push_card(mut b, "", [1, 0, 0x5e, 0, 0, 0xfb])
+    push_card(mut b, "feth10", [2, 0, 0, 0, 0, 9])
+    b.push_bytes([16, AF_INET, 0, 0, 224, 0, 0, 251, 0, 0, 0, 0, 0, 0, 0, 0])
+    all.append_move(message_of(0x13, 7, 0x32, 0, b))
+    all.append_move(message_of(0x12, 7, 0, flags, []))
+    all.append_move(message_of(0x12, 8, 0, 0x100, []))
+    all
+}
+
+test "the groups of an interface on macOS are read from the table of the kernel" {
+    assert texts(read_mac_groups("feth10", mac_table(0x8863))) == "01:00:5e:00:00:01 01:00:5e:00:00:03 01:00:5e:00:00:fb"
+    for flags in [0x8963u32, 0x8a63] { assert texts(read_mac_groups("feth10", mac_table(flags))) == "everything" }
+    assert texts(read_mac_groups("feth1", mac_table(0x8863))) == "everything" && texts(read_mac_groups("feth", mac_table(0x8863))) == "everything"
+    // Cut or changed anywhere, it reads as something, and never traps.
+    let t = mac_table(0x8863)
+    for i in 0..t.len() {
+        let _ = read_mac_groups("feth10", t[..i])
+        for v in [0u8, 1, 255] { let u = t.clone(); u[i] = v; let _ = read_mac_groups("feth10", u) }
+    }
+}
+
+test "what macOS tells us of its interfaces are groups, and lo0 has none of Ethernet" {
+    provide { Native } {
+        if std.os.target() is .MacOs {
+            assert mac_groups("lo0") is .None && mac_groups("no such") is .None
+            // Which interfaces a machine has is its own affair, but what is said of them are groups.
+            for l in read_links(kernel_table(3)).links { if mac_groups(l.name) is .Some(list) { assert !list.is_empty() && list.all({ m => m.is_group() }) } }
+        }
+    }
+}
+
+test "the groups of an adapter on Windows are six bytes each, unless it takes everything" {
+    let answer: [u8; 24] = [0x33, 0x33, 0, 0, 0, 1, 1, 0x80, 0xc2, 0, 0, 0x0e, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert texts(read_card_groups([0x0b, 0, 0, 0], answer, 12)) == "33:33:00:00:00:01 01:80:c2:00:00:0e"
+    for filter in [0x0fu8, 0x2b, 0x8b] { assert texts(read_card_groups([filter, 0, 0, 0], answer, 12)) == "everything" }
+    for count in [0u64, 7, 30] { assert texts(read_card_groups([0x0b, 0, 0, 0], answer, count)) == "everything" }
+    assert oid_bytes(OID_GROUPS) == [3, 1, 1, 1] && oid_bytes(OID_FILTER) == [0x0e, 1, 1, 0]
+}

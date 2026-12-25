@@ -1,0 +1,112 @@
+/// Which multicast groups each member of a network listens to, so that a frame for a group goes only to those who want it.
+///
+/// Every member tells the others what its system listens to on the interface, as MAC addresses, which covers groups that are not
+/// IP. It tells only members, over their own sessions, and so never a heart. Who has said nothing gets everything, and so does a
+/// bridge: nobody knows what the LAN behind it listens to.
+namespace vein
+
+/// Most groups that a member names. One that listens to more says that it wants everything.
+pub const MAX_GROUPS: u64 = 64
+/// How long a group is still named after the system has left it. A program that joins and leaves all the time then causes
+/// no messages.
+priv const LINGER: u64 = 60 * SECOND
+/// How often a member is told the same thing before we wait for its next session.
+priv const TELL_TRIES: u32 = 6
+
+/// What a GROUPS message is about.
+@derive(Copy, Eq, Show)
+pub enum GroupsKind {
+    /// The groups that follow are all that its sender wants.
+    These
+    /// It wants every frame.
+    All
+    /// It has heard what we said.
+    Heard
+}
+
+/// What our own system listens to in one network.
+struct Wanted {
+    /// Nobody has asked the system yet, so there is nothing to say.
+    silent: bool = true
+    /// Each group with when the system last listened to it, in the order of the addresses.
+    priv seen: Vec<(u64, u64)> = []
+    /// Until when we want everything.
+    priv all_until: u64 = 0
+    /// What the others hear: everything, or these. The number rises with each change.
+    all: bool = false
+    groups: Vec<u64> = []
+    number: u32 = 0
+}
+
+/// What we know of one member, and what it knows of us.
+@derive(std.Default)
+struct Ear {
+    /// It has said what it wants. Until then it gets everything.
+    known: bool = false
+    priv all: bool = false
+    /// In rising order.
+    priv groups: Vec<u64> = []
+    /// Which start of its node said this, and the number it had there.
+    priv boot: u64 = 0
+    priv number: u32 = 0
+    /// It has confirmed our number `heard`.
+    priv heard: Option<u32> = .None
+    /// When to tell it again, and how often we have.
+    priv next: u64 = 0
+    priv tries: u32 = 0
+}
+
+/// Notes what the system listens to now: `list`, or everything. True when the others have to hear of it.
+fn Wanted.set(mut w: Wanted, list: Option<Vec<Mac>>, now: u64) -> bool {
+    if list is .Some(macs) {
+        for m in macs {
+            if !m.is_group() || m == Mac.BROADCAST { continue }
+            let bits = mac_number(m.b)
+            if w.seen.find_index({ s => s.0 == bits }) is .Some(i) { w.seen[i].1 = now } else { w.seen.push((bits, now)) }
+        }
+    } else { w.all_until = now + LINGER }
+    w.seen.retain({ s => s.1 + LINGER > now })
+    w.seen.sort()
+    let all = w.all_until > now || w.seen.len() > MAX_GROUPS
+    let groups: Vec<u64> = if all { [] } else { [s.0 for s in w.seen] }
+    if !w.silent && all == w.all && groups == w.groups { return false }
+    w.silent = false
+    w.all = all
+    w.groups = move groups
+    w.number = w.number.wrapping_add(1)
+    true
+}
+
+/// Whether the member wants a frame for `group`.
+fn Ear.wants(e: Ear, group: u64) -> bool { !e.known || e.all || (try e.groups.binary_search(group)) is .Ok(_) }
+
+/// Takes in what the member says. What it said before that comes late changes nothing.
+fn Ear.hear(mut e: Ear, boot: u64, number: u32, all: bool, raw: [u8]) {
+    if e.known && e.boot == boot && e.number.wrapping_sub(number) < 0x8000_0000 { return }
+    e.known = true
+    e.all = all
+    e.boot = boot
+    e.number = number
+    e.groups.clear()
+    for i in 0..raw.len / 6 { e.groups.push(mac_number(raw[6 * i..6 * i + 6])) }
+}
+
+/// Forgets what the member said, because it has a Vein that says nothing now.
+fn Ear.forget(mut e: Ear) { e.known = false; e.groups.clear() }
+
+/// Has the member told anew: there is news, or it may have forgotten.
+fn Ear.tell_anew(mut e: Ear) { e.heard = .None; e.next = 0; e.tries = 0 }
+
+/// The member has confirmed `number`.
+fn Ear.confirm(mut e: Ear, number: u32) { e.heard = .Some(number) }
+
+/// Whether to tell the member our number `number` now. Counts as done.
+fn Ear.is_due(mut e: Ear, number: u32, now: u64) -> bool {
+    if e.heard == .Some(number) || e.next > now || e.tries >= TELL_TRIES { return false }
+    e.next = now + (SECOND << std.num.min(e.tries, 3).to_u64())
+    e.tries += 1
+    true
+}
+
+/// A MAC address as a number, in the order of its bytes.
+fn mac_number(b: [u8]) -> u64 { (std.bytes.load_u16_be(b, 0).to_u64() << 32) | std.bytes.load_u32_be(b, 2).to_u64() }

@@ -36,6 +36,8 @@ pub const FIELD_WAKE: u16 = 11
 pub const FIELD_PLACE: u16 = 8
 /// The field of HELLO whose sender puts frames together that come in two pieces. What it holds does not matter.
 pub const FIELD_PARTS: u16 = 9
+/// The field of HELLO whose sender hears which groups we listen to. What it holds does not matter.
+pub const FIELD_GROUPS: u16 = 10
 /// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
 pub const FIELD_REPORTS: u16 = 12
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
@@ -61,6 +63,7 @@ priv const MSG_NET_CHUNK: u8 = 0x13
 priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_FRAME: u8 = 0x20
 priv const MSG_FRAME_PART: u8 = 0x21
+priv const MSG_GROUPS: u8 = 0x22
 priv const MSG_WAKE: u8 = 0x23
 priv const MSG_WAKE_OK: u8 = 0x24
 /// The flag of HELLO that says its sender is a heart.
@@ -139,6 +142,9 @@ pub enum Message {
     WakeOk { txid: u64, code: u8, lans: u8 }
     /// One of the two pieces of frame `number`, which has `size` bytes. See parts.blood.
     FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] }
+    /// Which groups its sender listens to, 6 bytes each. `boot` is the number of its start, and `number` rises with each change. See
+    /// groups.blood.
+    Groups { tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8] }
 }
 
 /// Decodes one plaintext. `.None` for anything malformed, and for the empty keepalive.
@@ -207,6 +213,21 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
         MSG_WAKE_OK => .WakeOk { txid: r.u64_be()?, code: r.u8()?, lans: r.u8()? }
+        MSG_GROUPS => {
+            let tag = r.u32_be()?
+            let boot = r.u64_be()?
+            let number = r.u32_be()?
+            let kind: GroupsKind = match r.u8()? { 0 => .These, 1 => .All, 2 => .Heard, _ => return .None }
+            let raw = take_rest(mut r, body)
+            if raw.len % 6 != 0 || raw.len / 6 > MAX_GROUPS || (kind != .These && raw.len != 0) { return .None }
+            let last: u64 = 0
+            for i in 0..raw.len / 6 {
+                let mac = mac_number(raw[6 * i..6 * i + 6])
+                if mac <= last || raw[6 * i] & 1 == 0 { return .None }
+                last = mac
+            }
+            .Groups { tag, boot, number, kind, raw }
+        }
         MSG_FRAME_PART => {
             let tag = r.u32_be()?
             let number = r.u32_be()?
@@ -257,7 +278,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 4 * FIELD_HEAD
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 5 * FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -268,6 +289,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     out.push_u64_be(boot)
     push_field_head(mut out, FIELD_NET_FIELDS, 0)
     push_field_head(mut out, FIELD_PARTS, 0)
+    push_field_head(mut out, FIELD_GROUPS, 0)
     push_field_head(mut out, FIELD_WAKE, 0)
     push_field_head(mut out, FIELD_REPORTS, 0)
     close_message(mut out, len)
@@ -462,6 +484,21 @@ pub fn put_frame_part(mut out: std.bytes.Bytes, tag: u32, number: u32, second: b
     out.push_byte(if second { 1 } else { 0 })
     out.push_u16_be(size.to_u16())
     out.push_bytes(if second { frame[piece_len(size, false)..] } else { frame[..piece_len(size, false)] })
+    close_message(mut out, len)
+}
+
+/// Appends a GROUPS. `groups` are MAC addresses in rising order, see [[mac_number]], and none unless `kind` is `These`.
+pub fn put_groups(mut out: std.bytes.Bytes, tag: u32, boot: u64, number: u32, kind: GroupsKind, groups: Vec<u64>) {
+    let len = 17 + 6 * groups.len()
+    if groups.len() > MAX_GROUPS || !open_message(mut out, MSG_GROUPS, len) { return }
+    out.push_u32_be(tag)
+    out.push_u64_be(boot)
+    out.push_u32_be(number)
+    out.push_byte(match kind { .These => 0, .All => 1, .Heard => 2 })
+    for g in groups {
+        out.push_u16_be((g >> 32).to_u16())
+        out.push_u32_be((g & 0xffff_ffff).to_u32())
+    }
     close_message(mut out, len)
 }
 

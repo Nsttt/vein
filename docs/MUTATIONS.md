@@ -338,3 +338,21 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | B14 | engine.blood | do not miss an answer to a long frame | - | caught | a pair that only sends long frames leaves a dead path as fast as one that sends short ones |
 | B15 | engine.blood | do not take a long frame for a sign of life of its path | - | caught | a pair that only sends long frames leaves a dead path as fast as one that sends short ones |
 | B16 | engine.blood | keep the pieces of a peer that is forgotten | - | caught | pieces find each other also in a session far down a large table, and go with the peer |
+| GR01 | engine.blood | send multicast to everybody | - | caught | 64 groups are named, and with one more a member gets everything (+11) |
+| GR02 | engine.blood | send a bridge only what it asks for | - | caught | a bridge gets everything, whatever it says |
+| GR03 | engine.blood | believe for ever what a member said | - | caught | a member counts as listening again when it has no session in which it could say so (+2) |
+| GR04 | groups.blood | send nothing to a member that never said | - | caught | 64 groups are named, and with one more a member gets everything (+11) |
+| GR05 | groups.blood | let old news undo what is new | - | caught | old news that comes late does not undo what is new |
+| GR06 | groups.blood | tell each thing once, heard or not | - | caught | news that gets lost is told again, and news that was heard is not |
+| GR07 | groups.blood | go on telling what was heard | - | caught | a member counts as listening again when it has no session in which it could say so (+3) |
+| GR08 | groups.blood | take back a group at once | - | caught | a program that joins and leaves without end causes one message and not one each time (+1) |
+| GR09 | groups.blood | leave out the groups above the most that a message holds | - | caught | 64 groups are named, and with one more a member gets everything (+1) |
+| GR10 | engine.blood | tell a member that cannot hear it | - | caught | a member with an older Vein gets everything, and nobody tells it anything |
+| GR11 | engine.blood | mix up what members said when the list changes | - | caught | what members said goes with them when the list of members changes |
+| GR12 | engine.blood | do not count copies | - | caught | each copy counts in the limit, also those of a frame for a machine that nobody knows |
+| GR13 | l2.blood | let copies pass without a limit | - | caught | each copy counts in the limit, also those of a frame for a machine that nobody knows (+1) |
+| GR14 | wire.blood | take addresses of machines for groups | - | caught | groups are at most 64, in rising order, and nothing but groups |
+| GR15 | listening.blood | leave out frames for who watches an interface on Linux | - | caught | the groups of an interface on Linux are read from the table of the kernel |
+| GR16 | listening.blood | say the groups of all interfaces of macOS | - | caught | the groups of an interface on macOS are read from the table of the kernel (+1) |
+| GR17 | listening.blood | leave out frames for who watches an adapter of Windows | - | caught | the groups of an adapter on Windows are six bytes each, unless it takes everything |
+| GR18 | engine.blood | keep what a member said when it says nothing any more | - | caught | a member with an older Vein gets everything, and nobody tells it anything |

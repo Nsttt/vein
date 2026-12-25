@@ -278,6 +278,8 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   addresses inside Vein networks, IPv6 addresses that start with `fe80`, that are temporary, or that are not ready or on their way
   out, and those on interfaces in `interfacePrefixBlacklist`. If a heart sees a temporary address, members hear of that one all the
   same: it is the way in from outside.
+  They also learn which multicast groups its system listens to on the interface of the network, so that a stream goes only to those
+  who want it.
 - **Networks.** The controller signs one file with the settings, the rules, and every member's keys. Members fetch it
   and check the signature. Each member decides alone whose frames to take. A heart cannot add anyone.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
@@ -296,7 +298,8 @@ system needs in files of its own.
   can be repeated. Tests join nodes across every pair of routers, and throw random and damaged packets at them.
 - `lab/` builds small internets from Linux network namespaces and runs the real program in them. `lab/basic.sh`
   joins two machines behind two routers. `lab/symmetric.sh` uses routers that cannot be opened. `lab/bridge.sh`
-  brings a whole LAN in, with DHCP, and `lab/long.sh` joins two LANs with frames of full size. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
+  `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
@@ -310,7 +313,7 @@ system needs in files of its own.
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
   In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
-  `lab/all.sh` runs thirty-four of them side by side.
+  `lab/all.sh` runs thirty-five of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
@@ -367,7 +370,6 @@ What ZeroTier has and this does not:
 - Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - Using more than one path at once.
 - Tags and capabilities in rules, and single sign-on.
-- Multicast only to those who want it. Here the sender sends a copy to every member.
 - Signed installers.
 
 ## Limits

@@ -265,7 +265,8 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay:
     let endpoint = if gateway is .Some(g) {
         vein.Endpoint.v4(192, 168, w.gateways[g.to_u64()].range, (i + 10).to_u8(), PORT)
     } else {
-        vein.Endpoint.v4(198, 51, 100, (i + 1).to_u8(), PORT)
+        // 198.51.100.1 and on, for large networks also past .255.
+        vein.Endpoint.v4(198, 51, (100 + (i + 1) / 256).to_u8(), ((i + 1) & 255).to_u8(), PORT)
     }
     let kept = secret
     let identity = vein.Identity.from_secret(mut secret)

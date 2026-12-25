@@ -398,6 +398,8 @@ priv struct Peer {
     waked: WakeDone = WakeDone {}
     /// Whether its last HELLO says that it takes frames in two pieces. `.None` before the first one.
     takes_parts: Option<bool> = .None
+    /// Its last HELLO says that it hears which groups we listen to.
+    takes_groups: bool = false
     /// Long frames sent to it, which numbers them, and its place in `Node.shelves`.
     split: u32 = 0
     shelf: u32 = NONE
@@ -461,6 +463,9 @@ priv struct Network {
     may_wake: bool = false
     /// When a frame from our own side was last too long, or 0.
     long_at: u64 = 0
+    /// Which groups our system listens to, and which each member does, by member index.
+    wanted: Wanted = Wanted {}
+    ears: Vec<Ear> = []
 }
 
 /// A vessel we hold, or an artery we want.
@@ -558,6 +563,8 @@ pub struct Node {
     /// The two pieces of a long frame to send, and one that came in two.
     priv halves: [std.bytes.Bytes; 2]
     priv whole: std.bytes.Bytes
+    /// The members that the frame in hand goes to.
+    priv targets: Vec<u32>
     priv shelves: Shelves
     priv second: u64
     priv handshakes: u64
@@ -600,7 +607,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
-        halves: [std.bytes.Bytes.with_capacity(1024), std.bytes.Bytes.with_capacity(1024)], whole: std.bytes.Bytes.with_capacity(2048), shelves: Shelves.new(),
+        halves: [std.bytes.Bytes.with_capacity(1024), std.bytes.Bytes.with_capacity(1024)], whole: std.bytes.Bytes.with_capacity(2048), shelves: Shelves.new(), targets: [],
         second: 0, handshakes: 0, sources: std.SecureMap.with_key(k3), tolls: new_tolls(k4), joins_second: 0, refused: 0,
     }
 }
@@ -1257,6 +1264,7 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
     }
     let waiting = std.mem.take(mut n.peers[at].waiting)
     for w in waiting { if may_hear(n, i, w) { send_plain(mut n, i, w, now, mut out) } }
+    tell_groups_anew(mut n, i)
     n.peers[at].next_probe = now.mono
     if n.peers[at].shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
 }
@@ -1395,6 +1403,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             note_frame_from(mut n, i, route, now, mut out)
             on_piece(mut n, i, Piece { session: n.slots[slot.to_u64()].index, tag, number, second, size: size.to_u64(), bytes }, now, mut out)
         }
+        .Groups { tag, boot, number, kind, raw } => on_groups(mut n, i, tag, boot, number, kind, raw, now, mut out)
         .Hello { version, oldest, flags: _, fields } => {
             let fit: Fit = if version < OLDEST_VERSION { .PeerTooOld } else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }
             if fit != .Ok { n.peers[at].fit = fit }
@@ -1415,6 +1424,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             n.peers[at].fit = fit
             if fit == .Ok {
                 n.peers[at].takes_parts = .Some(field_of(fields, FIELD_PARTS) is .Some(_))
+                note_takes_groups(mut n, i, field_of(fields, FIELD_GROUPS) is .Some(_))
                 note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
                 note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
@@ -1824,6 +1834,9 @@ priv fn settle_peers(mut n: Node, now: Now) {
     // Old marks stay until the end, so making room for a new member cannot drop another one.
     let marks: Vec<bool> = Vec.filled(n.peers.len(), false)
     for k in 0..n.networks.len() {
+        // Whoever stays keeps what it said, though its place in the list may be another one.
+        let old_ears = std.mem.take(mut n.networks[k].ears)
+        let old_seats = std.mem.take(mut n.networks[k].seats)
         n.networks[k].peers.clear()
         n.networks[k].seats.clear()
         if n.networks[k].config.is_empty() { continue }
@@ -1842,6 +1855,8 @@ priv fn settle_peers(mut n: Node, now: Now) {
                 }
             }
             n.networks[k].peers.push(slot)
+            let kept: Option<u32> = if slot == NONE { .None } else { old_seats.get_cloned(slot) }
+            n.networks[k].ears.push(if kept is .Some(e) { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} })
         }
     }
     for i in 0..marks.len() { n.peers[i].shared = marks[i] }
@@ -2219,8 +2234,14 @@ pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now
     if plan is .Drop(.Oversize) { too_long(mut n, k, now); return }
     if plan is .Drop(why) { n.networks[k].drops.note(why); return }
     if plan is .Answer { push_frame(mut out, net, n.reply); return }
-    if vein.l2.is_long(buffer[HEADROOM..HEADROOM + len], n.networks[k].config[0].mtu) {
-        split_frame(mut n, k, plan, buffer[HEADROOM..HEADROOM + len], now, mut out)
+    let long = vein.l2.is_long(buffer[HEADROOM..HEADROOM + len], n.networks[k].config[0].mtu)
+    aim(mut n, k, plan, now.mono)
+    if !(plan is .Unicast(_)) && !n.networks[k].switch.may_copy(n.targets.len() * if long { 2 } else { 1 }, now.mono) {
+        n.networks[k].drops.note(.Storm)
+        return
+    }
+    if long {
+        split_frame(mut n, k, buffer[HEADROOM..HEADROOM + len], now, mut out)
         return
     }
     // type, zero, length of tag and frame, tag
@@ -2233,20 +2254,78 @@ pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now
     let end = HEADROOM + len
     let padded = (end + 15) / 16 * 16
     for b in end..padded { buffer[b] = 0 }
-    match plan {
-        .Unicast(m) => send_frame(mut n, k, m, buffer[0..padded], now, mut out)
-        .Flood | .Bridges => {
-            for m in 0..n.networks[k].peers.len() {
-                if !is_meant(n.networks[k], plan, m) { continue }
-                send_frame(mut n, k, m.to_u32(), buffer[0..padded], now, mut out)
-            }
+    for t in 0..n.targets.len() { send_frame(mut n, k, n.targets[t], buffer[0..padded], now, mut out) }
+}
+
+/// Puts the members that a frame with this plan goes to into `n.targets`.
+priv fn aim(mut n: Node, k: u64, plan: vein.l2.Plan, now: u64) {
+    n.targets.clear()
+    if plan is .Unicast(m) { n.targets.push(m); return }
+    for m in 0..n.networks[k].peers.len() {
+        if n.networks[k].peers[m] == NONE { continue }
+        let goes = match plan {
+            .Flood => true
+            .Bridges => n.networks[k].config[0].members[m].bridge
+            .Group(g) => n.networks[k].config[0].members[m].bridge || may_want(n, k, m, g, now)
+            _ => false
         }
-        .Drop(_) | .Answer => {}
+        if goes { n.targets.push(m.to_u32()) }
     }
 }
 
-/// Whether a frame with this plan, which is not for one member alone, goes to member `m`.
-priv fn is_meant(w: Network, plan: vein.l2.Plan, m: u64) -> bool { !(plan is .Bridges) || w.config[0].members[m].bridge }
+/// Whether member `m` may want a frame for group `g`. What it said counts as long as it could tell us of a change, which takes a
+/// session. After that it gets the next frame, and tells us anew in the session which that opens.
+priv fn may_want(n: Node, k: u64, m: u64, g: u64, now: u64) -> bool {
+    n.networks[k].ears[m].wants(g) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)
+}
+
+/// Sets which groups the system listens to on the interface of network `net`, or `.None` for everything. Call it about once a
+/// second. As long as nobody has called it, the other members hear nothing and send everything.
+pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now) {
+    let k = net.to_u64()
+    if k >= n.networks.len() || !n.networks[k].wanted.set(list, now.mono) { return }
+    for m in 0..n.networks[k].ears.len() { n.networks[k].ears[m].tell_anew() }
+}
+
+/// Has peer `i` told anew what we listen to. It may have restarted.
+priv fn tell_groups_anew(mut n: Node, i: u32) {
+    for k in 0..n.networks.len() { if n.networks[k].seats.get_cloned(i) is .Some(m) { n.networks[k].ears[m.to_u64()].tell_anew() } }
+}
+
+/// Notes whether peer `i` hears which groups we listen to. One that does not cannot say which it wants either.
+priv fn note_takes_groups(mut n: Node, i: u32, takes: bool) {
+    n.peers[i.to_u64()].takes_groups = takes
+    if takes { return }
+    for k in 0..n.networks.len() { if n.networks[k].seats.get_cloned(i) is .Some(m) { n.networks[k].ears[m.to_u64()].forget() } }
+}
+
+/// Tells members of network `k` what we listen to, until each has confirmed it. Only over a session that is there: a member without
+/// one sends us everything.
+priv fn tick_groups(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    if n.networks[k].wanted.silent { return }
+    let number = n.networks[k].wanted.number
+    for m in 0..n.networks[k].ears.len() {
+        let i = n.networks[k].peers[m]
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !usable(n, n.peers[i.to_u64()].current, now.mono) { continue }
+        if !n.networks[k].ears[m].is_due(number, now.mono) { continue }
+        n.message.clear()
+        put_groups(mut n.message, n.networks[k].tag, n.boot, number, if n.networks[k].wanted.all { .All } else { .These }, n.networks[k].wanted.groups)
+        send_message(mut n, i, .None, now, mut out)
+    }
+}
+
+/// A member says what it listens to, or that it has heard what we do.
+priv fn on_groups(mut n: Node, i: u32, tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8], now: Now, mut out: Outbox) {
+    let .Some((k, m)) = seat_by_tag(n, i, tag) else { return }
+    if kind is .Heard {
+        if boot == n.boot { n.networks[k].ears[m.to_u64()].confirm(number) }
+        return
+    }
+    n.networks[k].ears[m.to_u64()].hear(boot, number, kind is .All, raw)
+    n.message.clear()
+    put_groups(mut n.message, tag, boot, number, .Heard, [])
+    send_message(mut n, i, .None, now, mut out)
+}
 
 priv fn send_frame(mut n: Node, k: u64, member: u32, plain: [u8], now: Now, mut out: Outbox) {
     let i = n.networks[k].peers[member.to_u64()]
@@ -2263,23 +2342,14 @@ priv fn too_long(mut n: Node, k: u64, now: Now) {
 
 /// Sends a frame that does not fit into one packet, in two pieces. A member with an older Vein cannot put them together and
 /// gets nothing. Before we have heard from a member it gets them too: they wait for its session, and it may leave them out.
-priv fn split_frame(mut n: Node, k: u64, plan: vein.l2.Plan, frame: [u8], now: Now, mut out: Outbox) {
+priv fn split_frame(mut n: Node, k: u64, frame: [u8], now: Now, mut out: Outbox) {
     if frame.len > MAX_SPLIT { too_long(mut n, k, now); return }
     for h in 0..2u64 {
         n.halves[h].clear()
         put_frame_part(mut n.halves[h], n.networks[k].tag, 0, h == 1, frame)
     }
     let missed = false
-    match plan {
-        .Unicast(m) => missed = !send_pieces(mut n, k, m, now, mut out)
-        .Flood | .Bridges => {
-            for m in 0..n.networks[k].peers.len() {
-                if !is_meant(n.networks[k], plan, m) { continue }
-                if !send_pieces(mut n, k, m.to_u32(), now, mut out) { missed = true }
-            }
-        }
-        .Drop(_) | .Answer => {}
-    }
+    for t in 0..n.targets.len() { if !send_pieces(mut n, k, n.targets[t], now, mut out) { missed = true } }
     if missed { too_long(mut n, k, now) }
 }
 
@@ -2723,7 +2793,12 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }
-    for k in 0..n.networks.len() { if n.networks[k].tag != 0 { tick_network(mut n, k, now, mut out); tick_report(mut n, k, now, mut out) } }
+    for k in 0..n.networks.len() {
+        if n.networks[k].tag == 0 { continue }
+        tick_network(mut n, k, now, mut out)
+        tick_report(mut n, k, now, mut out)
+        tick_groups(mut n, k, now, mut out)
+    }
     tick_outside(mut n, now, mut out)
 }
 

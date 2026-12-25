@@ -1,0 +1,322 @@
+/// Multicast goes to those who listen: what members say about it, what they believe of each other, and what that saves.
+namespace vein
+
+priv const MDNS: u64 = 0x0100_5e00_00fb
+/// The address that Ethernet itself uses for LLDP. It is not made from an IP address.
+priv const LLDP: u64 = 0x0180_c200_000e
+
+priv fn mac_of_group(g: u64) -> Mac {
+    let m = Mac { b: [0; 6] }
+    for i in 0..6u64 { m.b[i] = ((g >> (40 - 8 * i)) & 255).to_u8() }
+    m
+}
+
+/// Has the system of node `i` listen to these groups.
+priv fn listen(mut r: Rig, i: u64, groups: Option<Vec<u64>>) {
+    let list: Option<Vec<Mac>> = if groups is .Some(g) { .Some([mac_of_group(x) for x in g]) } else { .None }
+    r.nodes[i].set_groups(0, list, r.now)
+}
+
+/// Node `from` sends a marked frame to a group.
+priv fn cast(mut r: Rig, from: u64, group: u64, mark: u8) {
+    let f = rig_frame(r, from, mac_of_group(group), mark)
+    send_from(mut r, from, f)
+}
+
+/// Which nodes of 1 to 9 got a frame with this mark.
+priv fn heard_by(r: Rig, mark: u8) -> Vec<u64> { [i for i in 1..=9u64].filter({ i => heard(r, i, mark) > 0 }) }
+
+/// Four members that have spoken to each other. Only 1, 2 and 3 say what they want: 2 listens to mDNS and 3 to nothing.
+priv fn listeners() -> Rig {
+    let r = talking_rig(4)
+    listen(mut r, 1, .Some([]))
+    listen(mut r, 2, .Some([MDNS]))
+    listen(mut r, 3, .Some([]))
+    pass(mut r, 300 * MILLI, [0, 1, 2, 3, 4])
+    r
+}
+
+/// The heart and the four members.
+priv fn all_five() -> Vec<u64> { [0, 1, 2, 3, 4] }
+
+test "a frame for a group goes to those who listen and to those who never said, and a broadcast to all" {
+    let r = listeners()
+    cast(mut r, 1, MDNS, 5)
+    assert heard_by(r, 5) == [2, 4]
+    cast(mut r, 1, LLDP, 6)
+    assert heard_by(r, 6) == [4]
+    cast(mut r, 1, 0xffff_ffff_ffff, 7)
+    assert heard_by(r, 7) == [2, 3, 4]
+    // It is the same from any side, also from one that said nothing itself.
+    cast(mut r, 3, MDNS, 8)
+    cast(mut r, 4, MDNS, 9)
+    assert heard_by(r, 8) == [2, 4] && heard_by(r, 9) == [2]
+}
+
+test "whoever joins a group gets its frames a moment later, and whoever leaves it for a minute more" {
+    let r = listeners()
+    listen(mut r, 3, .Some([LLDP]))
+    pass(mut r, 200 * MILLI, all_five())
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [3, 4]
+    for (seconds, still) in [(1u64, true), (58, true), (2, false)] {
+        pass(mut r, seconds * SECOND, all_five())
+        listen(mut r, 3, .Some([]))
+        // Sessions stay in use meanwhile.
+        for i in 2..=4u64 { say(mut r, 1, i, 1); say(mut r, i, 1, 1) }
+        pass(mut r, 200 * MILLI, all_five())
+        r.taps.clear()
+        cast(mut r, 1, LLDP, 6)
+        assert heard_by(r, 6).contains(3) == still
+    }
+}
+
+test "a program that joins and leaves without end causes one message and not one each time" {
+    let r = listeners()
+    let before = r.nodes[3].networks[0].wanted.number
+    for k in 0..100u64 {
+        listen(mut r, 3, .Some(if k % 2 == 0 { [LLDP] } else { [] }))
+        pass(mut r, 500 * MILLI, all_five())
+    }
+    assert r.nodes[3].networks[0].wanted.number == before + 1
+    // One that takes a new group each time ends up with everything, and that is one message as well.
+    for k in 0..200u64 { listen(mut r, 3, .Some([0x0100_5e01_0000 + k])); pass(mut r, 100 * MILLI, all_five()) }
+    assert r.nodes[3].networks[0].wanted.all && r.nodes[3].networks[0].wanted.number <= before + 67
+}
+
+test "a bridge gets everything, whatever it says" {
+    let r = listeners()
+    let list = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in 1..=4u64]
+    list[2].bridge = true
+    let signed = config_of(r.net, 2, move list).sign(r.controller)
+    for i in 1..=4u64 { put_config(mut r, i, signed) }
+    pass(mut r, 200 * MILLI, all_five())
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [3, 4]
+}
+
+test "64 groups are named, and with one more a member gets everything" {
+    for (count, everything) in [(64u64, false), (65, true)] {
+        let r = listeners()
+        listen(mut r, 3, .Some([0x0100_5e00_1000 + i for i in 0..count]))
+        pass(mut r, 200 * MILLI, all_five())
+        cast(mut r, 1, LLDP, 5)
+        cast(mut r, 1, 0x0100_5e00_1000 + count - 1, 6)
+        assert heard_by(r, 5) == if everything { [3, 4] } else { [4] }
+        assert heard_by(r, 6) == [3, 4]
+    }
+    // The same when the system cannot say, or somebody watches the interface.
+    let r = listeners()
+    listen(mut r, 3, .None)
+    pass(mut r, 200 * MILLI, all_five())
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [3, 4]
+    // Addresses of machines and the one for everybody are no groups.
+    let r = listeners()
+    listen(mut r, 3, .Some([0x0200_0000_0001, 0xffff_ffff_ffff]))
+    assert r.nodes[3].networks[0].wanted.groups.is_empty()
+}
+
+test "news that gets lost is told again, and news that was heard is not" {
+    let r = listeners()
+    listen(mut r, 3, .Some([LLDP]))
+    // Everything that node 3 sends in the next second is lost.
+    r.hold = .Some(3)
+    pass(mut r, 900 * MILLI, all_five())
+    r.held.clear()
+    r.hold = .None
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [4]
+    pass(mut r, 300 * MILLI, all_five())
+    cast(mut r, 1, LLDP, 6)
+    assert heard_by(r, 6) == [3, 4]
+    // From now on nobody has anything to tell.
+    pass(mut r, 2 * SECOND, all_five())
+    for i in 1..=3u64 { for e in r.nodes[i].networks[0].ears { assert e.tries <= 2 } }
+}
+
+test "old news that comes late does not undo what is new" {
+    let r = listeners()
+    let m = std.bytes.Bytes.new()
+    let boot = r.nodes[3].boot
+    let last = r.nodes[3].networks[0].wanted.number
+    listen(mut r, 3, .Some([LLDP]))
+    pass(mut r, 200 * MILLI, all_five())
+    put_groups(mut m, r.net.tag(), boot, last, .These, [])
+    tell(mut r, 3, 1, m)
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [3, 4]
+    // From another start of the node the number says nothing.
+    m.clear()
+    put_groups(mut m, r.net.tag(), boot ^ 1, last, .These, [])
+    tell(mut r, 3, 1, m)
+    cast(mut r, 1, LLDP, 6)
+    assert heard_by(r, 6) == [4]
+}
+
+test "a member counts as listening again when it has no session in which it could say so" {
+    let r = listeners()
+    // Longer than a session lasts, and nobody says anything.
+    pass(mut r, 200 * SECOND, all_five())
+    cast(mut r, 1, LLDP, 5)
+    pass(mut r, SECOND, all_five())
+    assert heard_by(r, 5) == [2, 3, 4]
+    // That opened sessions, and in those it has said it again.
+    cast(mut r, 1, LLDP, 6)
+    assert heard_by(r, 6) == [4]
+}
+
+test "a node that restarts is told again what the others listen to" {
+    let r = listeners()
+    let node = node_of(2, false, r.now)
+    node.add_heart(r.nodes[0].identity.public, rig_endpoint(0))
+    r.nodes[1] = move node
+    admit_only(mut r, 3, [1, 2, 3, 4])
+    cast(mut r, 1, MDNS, 5)
+    pass(mut r, 2 * SECOND, all_five())
+    cast(mut r, 1, MDNS, 6)
+    assert heard_by(r, 5) == [2, 3, 4] && heard_by(r, 6) == [2, 4]
+}
+
+test "what members said goes with them when the list of members changes" {
+    let r = listeners()
+    // Node 2 is put out, so 3 and 4 move up.
+    admit_only(mut r, 2, [1, 3, 4])
+    cast(mut r, 1, MDNS, 5)
+    assert heard_by(r, 5) == [4]
+    // And it comes back as somebody who has said nothing.
+    admit_only(mut r, 3, [1, 2, 3, 4])
+    assert !r.nodes[1].networks[0].ears[1].known && r.nodes[1].networks[0].ears[2].known
+}
+
+test "a member with an older Vein gets everything, and nobody tells it anything" {
+    let r = listeners()
+    let card = r.nodes[3].identity.card()
+    // HELLO as the last version said it, with PARTS and without GROUPS.
+    tell(mut r, 3, 1, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, [0, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0, 3, 0, 0, 0, 9, 0, 0]))
+    cast(mut r, 1, LLDP, 5)
+    assert heard_by(r, 5) == [3, 4]
+    r.log = true
+    listen(mut r, 1, .Some([LLDP]))
+    pass(mut r, 50 * MILLI, [1])
+    let to = [rig_endpoint(i) for i in 1..=4u64]
+    assert !r.sent.any({ p => p.to == to[2] }) && r.sent.any({ p => p.to == to[1] }) && r.sent.any({ p => p.to == to[3] })
+}
+
+test "a heart is told nothing, and whoever is not a member is not believed" {
+    let r = talking_rig(2)
+    r.log = true
+    listen(mut r, 1, .Some([MDNS]))
+    pass(mut r, 50 * MILLI, [1])
+    assert r.sent.any({ p => p.to == rig_endpoint(2) }) && !r.sent.any({ p => p.to == rig_endpoint(0) })
+    let m = std.bytes.Bytes.new()
+    put_groups(mut m, r.net.tag(), 1, 1, .All, [])
+    let before = r.nodes[2].networks[0].ears.clone()
+    tell(mut r, 0, 2, m)
+    assert r.nodes[2].networks[0].ears.len() == before.len()
+    for i in 0..before.len() { assert r.nodes[2].networks[0].ears[i].known == before[i].known && r.nodes[2].networks[0].ears[i].all == before[i].all }
+}
+
+test "each copy counts in the limit, also those of a frame for a machine that nobody knows" {
+    let r = talking_rig(4)
+    let list = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in 1..=4u64]
+    for i in 1..4u64 { list[i].bridge = true }
+    let signed = config_of(r.net, 2, move list).sign(r.controller)
+    for i in 1..=4u64 { put_config(mut r, i, signed) }
+    let f = rig_frame(r, 1, Mac { b: [2, 9, 9, 9, 9, 9] }, 5)
+    let buffer: Vec<u8> = Vec.filled(HEADROOM + 60 + TAILROOM, 0u8)
+    let copies: u64 = 0
+    for _ in 0..7000u64 {
+        for k in 0..60u64 { buffer[HEADROOM + k] = f[k] }
+        let out = Outbox.new()
+        r.nodes[1].on_frame(0, mut buffer, 60, r.now, mut out)
+        copies += out.datagrams.len()
+    }
+    // Three bridges, and a burst of 20000.
+    assert copies == 19_998 && r.nodes[1].network_infos()[0].drops.of(.Storm) == 7000 - 6666
+}
+
+/// Sends one frame `rounds` times and returns how often memory was taken for it.
+priv fn cast_warm(mut n: Node, mut buffer: [u8], now: Now, mut out: Outbox, rounds: u64) -> u64 {
+    let before = std.perf.heap_allocs()
+    for _ in 0..rounds { out.clear(); n.on_frame(0, mut buffer, 60, now, mut out) }
+    std.perf.heap_allocs() - before
+}
+
+test "multicast allocates nothing once warm" {
+    let r = listeners()
+    let f = rig_frame(r, 1, mac_of_group(MDNS), 5)
+    let buffer: Vec<u8> = Vec.filled(HEADROOM + 60 + TAILROOM, 0u8)
+    for k in 0..60u64 { buffer[HEADROOM + k] = f[k] }
+    let out = Outbox.new()
+    let _ = cast_warm(mut r.nodes[1], mut buffer, r.now, mut out, 3)
+    assert cast_warm(mut r.nodes[1], mut buffer, r.now, mut out, 1000) == 0 && out.datagrams.len() == 2
+}
+
+// ---- Large networks ----
+
+/// What a stream of one frame each second costs in a network.
+@derive(Eq, Show)
+priv struct Load {
+    /// Copies of frames that left the sender, and everything that it sent, also to open sessions and keep them.
+    copies: u64
+    datagrams: u64
+    /// Frames that somebody got who listens, and who does not.
+    wanted: u64
+    vain: u64
+}
+
+/// A network with `count` members, of which one sends `frames` frames to a group that five of the others listen to. With `say` they say so. Each of the
+/// others has a config with only itself and the sender in it, or a thousand of them would not fit into memory.
+priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
+    let w = vein.sim.World.new(77)
+    w.skip(1_000_000 * SECOND)
+    let _ = w.add_host(.None, true, 10 * MILLI)
+    for _ in 0..count { let _ = w.add_host(.None, false, 20 * MILLI) }
+    w.use_heart(0)
+    let owner = identity_of(200)
+    let net = NetId { controller: owner.public.addr(), number: 1 }
+    let list = [member_of(w.hosts[i].node.identity.public, i.to_u32()) for i in 1..=count]
+    for i in 1..=count {
+        let c = config_of(net, 1, if i == 1 { list.clone() } else { [list[0].clone(), list[i - 1].clone()] })
+        c.v4_net = 0x0a4d_0000
+        c.v4_prefix = 16
+        let signed = c.sign(owner)
+        w.with_node(i.to_u32()) { mut n, now, mut out =>
+            let _ = n.join(net)
+            let _ = n.restore(signed, owner.public, now, mut out)
+            if say { n.set_groups(0, .Some(if i > 1 && i <= 6 { [mac_of_group(MDNS)] } else { [] }), now) }
+        }
+    }
+    w.run(2 * SECOND)
+    let f = std.bytes.Bytes.new()
+    f.push_bytes(mac_of_group(MDNS).b)
+    f.push_bytes(net.mac(w.hosts[1].node.address()).b)
+    f.push_u16_be(0x88b5)
+    f.resize(60, 0)
+    let start = w.hosts[1].sent
+    let copies: u64 = 0
+    for _ in 0..frames {
+        w.send_frame(1, 0, f)
+        copies += w.hosts[1].node.targets.len()
+        w.run(SECOND)
+    }
+    let wanted = w.arrivals.filter({ a => a.host > 1 && a.host <= 6 }).len()
+    Load { copies, datagrams: w.hosts[1].sent - start, wanted, vain: w.arrivals.len() - wanted }
+}
+
+test "a stream to five listeners among 100 members leaves 1688 copies instead of 29700" {
+    let before = stream_in(100, false, 300)
+    let after = stream_in(100, true, 300)
+    assert before.copies == 300 * 99 && before.wanted == 1500 && before.vain == 300 * 94
+    // The first frame goes to all, and one more after three minutes, when the sessions with those who do not listen are over.
+    assert after.copies == 300 * 5 + 2 * 94 && after.wanted == 1500 && after.vain == 2 * 94
+    assert after.datagrams * 4 < before.datagrams
+}
+
+test "among 1000 members it is 3488 copies instead of 299700" {
+    let after = stream_in(1000, true, 300)
+    assert after.copies == 300 * 5 + 2 * 994 && after.wanted == 1500 && after.vain == 2 * 994
+    let before = stream_in(1000, false, 10)
+    assert before.copies == 10 * 999 && before.vain == 10 * 994
+}

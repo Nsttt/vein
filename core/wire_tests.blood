@@ -7,7 +7,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
         unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
-        unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2),
+        unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD),
     ]
 }
 
@@ -64,6 +64,7 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
         .Wake { net, txid, mac } => put_wake(mut out, net, txid, mac)
         .WakeOk { txid, code, lans } => put_wake_ok(mut out, txid, code, lans)
+        .Groups { tag, boot, number, kind, raw } => put_groups(mut out, tag, boot, number, kind, [mac_number(raw[6 * i..6 * i + 6]) for i in 0..raw.len / 6])
         .FramePart { tag, number, second, size, bytes } => {
             // Any frame with this piece in the right half.
             let frame: Vec<u8> = Vec.filled(size.to_u64(), 0u8)
@@ -114,6 +115,9 @@ test "writers match the vectors" {
     frame.push(60)
     put_frame_part(mut out, net.tag(), 7, false, frame)
     put_frame_part(mut out, net.tag(), 7, true, frame)
+    put_groups(mut out, net.tag(), 0x0102030405060708, 7, .These, [0x0100_5e00_00fb, 0x3333_0000_00fb])
+    put_groups(mut out, net.tag(), 0x0102030405060708, 8, .All, [])
+    put_groups(mut out, net.tag(), 0x0102030405060708, 7, .Heard, [])
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -142,6 +146,8 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[17]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
     assert read_message(v[18]) is .Some(.FramePart { tag, number, second, size, bytes }) && tag == net.tag() && number == 7 && !second && size == 61 && bytes.len() == 31 && bytes[30] == 30
     assert read_message(v[19]) is .Some(.FramePart { second, size, bytes, .. }) && second && size == 61 && bytes.len() == 30 && bytes[29] == 60
+    assert read_message(v[20]) is .Some(.Groups { tag, boot, number, kind, raw }) && tag == net.tag() && boot == 0x0102030405060708 && number == 7 && kind == .These && raw.len() == 12 && mac_number(raw[6..]) == 0x3333_0000_00fb
+    assert read_message(v[21]) is .Some(.Groups { number, kind, .. }) && number == 8 && kind == .All && read_message(v[22]) is .Some(.Groups { kind: last, .. }) && last == .Heard
 }
 
 test "every message round-trips" {
@@ -158,7 +164,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let data = t.bytes(120)
     let card: [u8; 128] = [0; 128]
     for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
-    let same = match t.pick(18) {
+    let same = match t.pick(19) {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card, n)
@@ -223,6 +229,15 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             t.assume(data.len() > 0)
             put_net_chunk(mut out, net, n, chunk, data)
             read_message(out) is .Some(.NetChunk { net: w, revision, chunk: c, bytes }) && w == net && revision == n && c == chunk && std.bytes.eq(bytes, data)
+        }
+        17 => {
+            // Rising, and each a group.
+            let list = [((i + 1) << 41 | 1 << 40 | n & 0xffff) for i in 0..data.len() / 2]
+            let kind = [GroupsKind.These, .All, .Heard][t.pick(3)]
+            if kind != .These { list.clear() }
+            put_groups(mut out, chunk.to_u32(), n, chunk.to_u32(), kind, list)
+            read_message(out) is .Some(.Groups { tag, boot, number, kind: k, raw }) && tag == chunk.to_u32() && boot == n && number == tag && k == kind
+                && raw.len() == 6 * list.len() && [mac_number(raw[6 * i..6 * i + 6]) for i in 0..list.len()] == list
         }
         16 => {
             let second = t.bool()
@@ -390,6 +405,27 @@ test "a piece has exactly its half of the frame" {
     assert read_message(framed(0x21, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])).is_none()
 }
 
+/// A GROUPS of this kind with these MAC addresses.
+priv fn groups_of(kind: u8, macs: Vec<u64>) -> Vec<u8> {
+    let b = std.bytes.Bytes.zeroed(16)
+    b.push_byte(kind)
+    for m in macs { b.push_u16_be((m >> 32).to_u16()); b.push_u32_be((m & 0xffff_ffff).to_u32()) }
+    framed(0x22, b)
+}
+
+test "groups are at most 64, in rising order, and nothing but groups" {
+    let many = [0x0100_5e00_0000 + i for i in 0..65u64]
+    assert read_message(groups_of(0, many[..64].to_vec())).is_some() && read_message(groups_of(0, many)).is_none()
+    assert read_message(groups_of(0, [])).is_some() && read_message(groups_of(1, [])).is_some() && read_message(groups_of(2, [])).is_some() && read_message(groups_of(3, [])).is_none()
+    assert read_message(groups_of(1, [0x0100_5e00_0001])).is_none() && read_message(groups_of(2, [0x0100_5e00_0001])).is_none()
+    // The same one twice, the wrong way round, the address of a machine, and half an address.
+    assert read_message(groups_of(0, [0x0100_5e00_0001, 0x0100_5e00_0001])).is_none() && read_message(groups_of(0, [0x3333_0000_0001, 0x0100_5e00_0001])).is_none()
+    assert read_message(groups_of(0, [0x0200_5e00_0001])).is_none() && read_message(groups_of(0, [0])).is_none()
+    let cut = std.bytes.Bytes.zeroed(17)
+    cut.push_bytes([1, 0, 0x5e])
+    assert read_message(framed(0x22, cut)).is_none()
+}
+
 test "endpoint_at survives any index" {
     let raw: [u8; 36] = [9; 36]
     assert endpoint_at(raw, 1) == .Some(Endpoint { ip: [9; 16], port: 0x0909 })
@@ -407,6 +443,7 @@ test "writers refuse a body the format cannot hold" {
     put_relayed(mut out, net.controller, big[..65526])
     put_frame(mut out, 1, big[..65532])
     put_frame_part(mut out, 1, 1, false, big[..1523])
+    put_groups(mut out, 1, 1, 1, .These, Vec.filled(65, 1))
     put_net_chunk(mut out, net, 1, 0, [])
     put_net_chunk(mut out, net, 1, 0, big[..1025])
     put_vessel(mut out, big[..231])
