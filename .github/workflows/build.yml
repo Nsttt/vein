@@ -131,10 +131,8 @@ jobs:
           echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c -
           tar -C "$RUNNER_TEMP" --strip-components 1 -xzf "$RUNNER_TEMP/xwin.tar.gz" "$name/xwin"
           "$RUNNER_TEMP/xwin" --accept-license --arch x86_64 --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$RUNNER_TEMP/sdk"
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends lld
-      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
-      - run: blood pkg fetch
-      - run: WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh && tools/ci/built.sh out/windows/*
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+      - run: BLOOD_LINUX=$RUNNER_TEMP/blood WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh && tools/ci/built.sh out/windows/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/windows, enableCrossOsArchive: true }
 
