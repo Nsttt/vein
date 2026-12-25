@@ -223,9 +223,12 @@ priv fn links_of(n: Node, k: u64, now: Now) -> (u64, Vec<Link>) {
 /// would all report at once.
 priv fn turn_of(a: Addr, members: u64) -> u64 { std.bytes.load_u64_be(a.b, 2) % (std.num.max(members, 1) * LINK_TURN) + 1 }
 
+/// Whether the controller of network `k` asks us, and we may answer.
+priv fn is_asked(n: Node, k: u64) -> bool { n.tells_links && !n.networks[k].config.is_empty() && n.networks[k].config[0].ask_links }
+
 /// Tells the controller of network `k` how we reach the others, once a minute, if it asks and we may.
 priv fn tick_links(mut n: Node, k: u64, now: Now, mut out: Outbox) {
-    if !n.tells_links || n.networks[k].config.is_empty() || !n.networks[k].config[0].ask_links { n.networks[k].links_due = 0; return }
+    if !is_asked(n, k) { n.networks[k].links_due = 0; return }
     let t = now.mono
     let turn = turn_of(n.addr, n.networks[k].config[0].members.len())
     if n.networks[k].links_due == 0 { n.networks[k].links_due = t + turn }
