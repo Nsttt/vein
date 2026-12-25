@@ -37,6 +37,7 @@ membership is a certificate for each member instead of today's signed list of al
 - `README.md`: install, build, how it works and how it is tested. `docs/SPEC.md`: the protocol, and house rules for the code in section 8.
 - `docs/THREATS.md`: what Vein withstands. Read it before touching anything that a stranger's packet can reach.
 - `docs/PARITY.md`: how the program has to behave beside ZeroTier's. `docs/API.md`: the local API. `docs/BLOOD.md`: new things in Blood.
+- `docs/SPEED.md`: how fast it is and where the time goes. Before and after a change to the packet path, run `tools/compare.sh`.
 - `PRODUCT.md` and `DESIGN.md`: the console, for whom it is and how it looks. The site has its own look, in `site/DESIGN.md`.
 
 ## Rules

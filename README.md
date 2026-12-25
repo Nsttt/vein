@@ -331,7 +331,7 @@ system needs in files of its own.
   Windows have joined real nodes there, but nobody has used the Windows one on a real Windows yet.
 - `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
 - `tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than
-  chance. It runs before each release.
+  chance. It runs before each release. `docs/SPEED.md` has how fast Vein is, and where the time goes.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.
   [docs/MUTATIONS.md](docs/MUTATIONS.md) has the result.
 - By hand, Linux, macOS and Windows machines shared one network, installed from the packages, between a home network and a
