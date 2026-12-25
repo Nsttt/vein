@@ -196,8 +196,8 @@ mutant('DU47', 'due', 'forget that a heart had to pass something on',
        ' || p.path_sent != 0 { return t }',
        ' { return t }')
 mutant('DU48', 'due', 'forget to call the members when no heart answers',
-       'let due = if n.calls.is_empty() { n.next_round } else { n.next_call }',
-       'let due = std.u64.MAX')
+       'if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }',
+       'std.u64.MAX')
 mutant('DU49', 'due', 'forget to forget places',
        'std.num.min(alone_due(n, t), places_due(n))',
        'alone_due(n, t)')
@@ -2204,8 +2204,6 @@ mutant('PQ34', 'tolls', 'drop key exchanges like everything long when others hav
        '\n        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
 mutant('PQ35', 'tolls', 'keep room for any number of packets as long as a key exchange',
        ' && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
-mutant('DU55', 'due', 'forget that a member is asked for the aorta again',
-       '    for i in 0..n.peers.len() { due = std.num.min(due, asks_again_at(n, i.to_u32(), t)) }\n', '')
 mutant('DU53', 'due', 'forget an offer that is out',
        'p.exchange.number != 0 || ', '')
 mutant('DU54', 'due', 'forget to wipe a key whose time is up',
