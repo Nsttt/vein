@@ -635,8 +635,8 @@ mutant('D02', 'paths', 'do not wonder when nothing comes back',
        '(quiet && spoke) || (late',
        '(late')
 mutant('D03', 'paths', 'do not follow a peer that has left the path',
-       '    if !n.peers[at].on_path { return }\n',
-       '    if t > 0 { return }\n')
+       '    if !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at',
+       '    if t > 0 || !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at')
 mutant('D04', 'paths', 'use the second path as soon as it is faster once',
        'n.peers[at].spare.wins >= SPARE_WINS',
        'n.peers[at].spare.wins >= 1')
