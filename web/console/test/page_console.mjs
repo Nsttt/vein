@@ -876,6 +876,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
       await v.click("Save owner");
       await until("it says that it is saved", () => v.eval(`document.getElementById("note").textContent === "${next} answers for nas now."`));
       assert.equal(nas.owner, next);
+      // Not what was there before, until the page has asked again. It draws now and then meanwhile, as when somebody types elsewhere.
+      await v.eval(`typeInto(document.getElementById("find-${n.id}"), "nas")`);
+      assert.equal(await v.eval(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.getElementById("${id}").value))))`), next, "the field has what was just saved");
       await v.eval(`(() => { const e = document.getElementById("${id}"); typeInto(e, "${was}", "input"); })()`);
       if (overtaken) await v.eval(`[...document.querySelectorAll("summary")].find(x => x.innerText === "Show who changed what").click()`);
       await until("it is no longer busy", () => v.eval(`!document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
