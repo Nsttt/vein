@@ -125,13 +125,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       # The libraries of the Windows SDK come from Microsoft, under its license, and do not leave this job: they are not ours to pass on.
+      # They take a minute and a half, in which the images that packaging/windows/build.sh wants get ready too.
       - run: |
-          name=xwin-0.10.0-x86_64-unknown-linux-musl
-          curl -sSfL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/$name.tar.gz" -o "$RUNNER_TEMP/xwin.tar.gz"
-          echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c -
-          tar -C "$RUNNER_TEMP" --strip-components 1 -xzf "$RUNNER_TEMP/xwin.tar.gz" "$name/xwin"
-          "$RUNNER_TEMP/xwin" --accept-license --arch x86_64 --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$RUNNER_TEMP/sdk"
-      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+          sdk() {
+            name=xwin-0.10.0-x86_64-unknown-linux-musl
+            curl -sSfL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/0.10.0/$name.tar.gz" -o "$RUNNER_TEMP/xwin.tar.gz" &&
+              echo "d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88  $RUNNER_TEMP/xwin.tar.gz" | sha256sum -c - &&
+              tar -C "$RUNNER_TEMP" --strip-components 1 -xzf "$RUNNER_TEMP/xwin.tar.gz" "$name/xwin" &&
+              "$RUNNER_TEMP/xwin" --accept-license --arch x86_64 --cache-dir "$RUNNER_TEMP/xwin-cache" splat --output "$RUNNER_TEMP/sdk"
+          }
+          sdk & sdk=$!
+          docker build -q -t vein-lab lab & lab=$!
+          docker pull -q "$(sed -n 's/^sdk=//p' app/windows/build.sh)" & dotnet=$!
+          tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+          # One by one, since a plain wait forgets who failed.
+          wait $sdk; wait $lab; wait $dotnet
       - run: BLOOD_LINUX=$RUNNER_TEMP/blood WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh && tools/ci/built.sh out/windows/*
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/windows, enableCrossOsArchive: true }
