@@ -313,7 +313,8 @@ system needs in files of its own.
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
   In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
-  `lab/all.sh` runs thirty-five of them side by side.
+  `lab/mlkem.sh` compares our ML-KEM with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
+  `lab/all.sh` runs thirty-six of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that

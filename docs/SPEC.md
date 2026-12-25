@@ -1016,6 +1016,25 @@ module, with tests beside it in `*_tests.blood`.
     pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64)
     pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error }
 
+### core/mlkem.blood, `namespace vein.mlkem`
+
+ML-KEM-768 of FIPS 203, with the names that Blood's own is going to have. It is ours, and nobody outside has reviewed it.
+
+    pub const MLKEM768_SEED_LEN: u64 = 64; MLKEM768_EK_LEN = 1184; MLKEM768_DK_LEN = 2400; MLKEM768_CT_LEN = 1088; MLKEM768_SHARED_LEN = 32
+    pub struct Mlkem768EncapsKey                        // public. from_bytes checks it (section 7.2 there), to_bytes
+    pub struct Mlkem768DecapsKey                        // secret, not Copy. from_seed, from_bytes, to_bytes, encaps_key, wipe, is_wiped
+    pub fn mlkem768_encaps_deterministic_into(ek: Mlkem768EncapsKey, m: [u8; 32], mut ct_out: [u8], mut ss_out: [u8])
+    // Never says that a ciphertext was not made for this key. The secret is then one that nobody else has.
+    pub fn mlkem768_decaps_into(dk: Mlkem768DecapsKey, ct: [u8], mut ss_out: [u8]) fails { Mlkem768Error }
+
+No branch, no address and no division depends on a secret. `lab/mlkem.sh` checks that on the compiled program: valgrind takes the secrets for
+memory that was never written, and reports each branch and each address that depends on one. Reading the machine code finds no division. This
+holds for the processor and the compiler it ran with, so the lab runs again with each change, on x86-64 in CI and on arm64 on a Mac. It says
+nothing about what a processor gives away in other ways, such as its power use.
+
+On an Apple M1 Max a key pair takes 18 microseconds, and so does opening a ciphertext. Checking a public key and making a secret for it takes 21.
+An X25519 takes 9 there, and a handshake has five of them on each side (`blood bench core/mlkem_bench.blood`).
+
 ### core/session.blood, `namespace vein.session`
 
     pub const OVERHEAD: u64 = 32                        // 16-byte header, 16-byte tag
