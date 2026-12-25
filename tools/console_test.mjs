@@ -213,6 +213,13 @@ async function main() {
       assert.equal(said.status, 403);
       assert.match(said.json.error, /vein copy key/);
     }
+    // The same goes for the handover key, which can give the network to another controller.
+    for (const body of [{ key: "vein-key1/x/" }, {}]) {
+      const said = await admin.post(`${path}/handover`, body);
+      assert.equal(said.status, 403);
+      assert.match(said.json.error, /vein net handover/);
+    }
+    assert.equal((await admin.get(path)).json.handoverKey, "");
     assert.deepEqual([(await admin.get("/api/controller/copy")).json.key, (await admin.post("/api/controller/copy", { hours: 6 })).json.hours], ["", 6]);
     assert.equal((await admin.ask("DELETE", path)).status, 200);
     for (const bad of ["/api/", "/api/../console/user", "/api/%2e%2e/x", "/api//status", "/api/status?x", "/api/status%0d%0aX:y"]) assert.equal((await admin.get(bad)).status, 400, bad);

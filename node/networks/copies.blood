@@ -365,8 +365,9 @@ pub fn finish_restore(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } fails 
     true
 }
 
-/// Whether a request is from an administrator of this machine. Whoever names the key for copies can read them, and has the identity of this controller
-/// from then on. So neither the token of the controller is enough for that, nor being an admin of the console, whichever token that one uses.
+/// Whether a request is from an administrator of this machine. Two keys keep somebody the controller who was thrown out long ago: whoever names the one for
+/// copies can read them, and has the identity of this controller, and whoever names the handover key can give the network to a machine of their own. So neither
+/// the token of the controller is enough for that, nor being an admin of the console, whichever token that one uses.
 priv fn is_owner(access: Access, d: Desk) -> bool { access is .Full && !(d.author is .User(_)) }
 
 /// Whether there is anything here that a copy would push aside. The token of the controller is not for the networks that this machine is on, and with

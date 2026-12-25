@@ -158,7 +158,7 @@ if the key of this controller is lost or stolen, every machine has to join a new
 
 1. `vein handover init`, on another machine. It writes `handover.json`, which has the secret, and prints a line with the public key. The line is signed with
    the key, so a wrong letter is noticed. That matters because the key cannot be changed later.
-2. Paste the line into the page, or `vein net handover NETWORK LINE` on the controller. The next charter has the key.
+2. `vein net handover NETWORK LINE` on the controller, as an administrator. The page and the token of the controller cannot do that, since whoever has the key can take the network for good. The next charter has the key.
 
 Members write it down when they get that charter. One that is off until after a handover never saw the key, and has to join again. So has one that
 the thief reached first. An older Vein skips the field, and stays with the old controller until it is updated. Its saved charter has the key, so it can

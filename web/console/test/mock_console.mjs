@@ -387,13 +387,8 @@ function node(state, method, path, body) {
   if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4 && !state.old) { only(get); return state.changes.filter(c => c.network === parts[2]); }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4 && !state.old) {
     only(post);
-    const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
-    const key = /^vein-key1\/([0-9a-z]{154})\/$/.exec(fields(body, { key: "text" }).key)?.[1].slice(0, 52);
-    if (!key) refuse(400, "a letter of this handover key is wrong or missing");
-    if (n.handoverKey && n.handoverKey !== key) refuse(409, "the network has a handover key already. Members go on with that one, so it cannot be changed");
-    n.handoverKey = key;
-    n.revision++;
-    return networkView(state, n);
+    if (!state.networks.some(n => n.id === parts[2])) refuse(404, `this node does not host ${parts[2]}`);
+    refuse(403, `whoever has the handover key can take the network for good, so only an administrator of this machine can name it. Run this where the controller runs: vein net handover ${parts[2]} KEY`);
   }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "ticket" && !state.old) {
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);

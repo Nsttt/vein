@@ -2326,6 +2326,8 @@ mutant('PS55', 'node/copies', 'put back an invite that may have been used since 
        '        h.tickets.clear()\n', '')
 mutant('PS57', 'spare', 'keep a group by its number alone',
        'x.number == g.number && x.name == g.name', 'x.number == g.number')
+mutant('PS73', 'node/api', 'let the token of the controller name a handover key',
+       '        if !is_owner(access, d) { fail', '        if false { fail')
 mutant('PS58', 'node/copies', 'let the token of the controller name the key for copies',
        '    if b.key is .Some(_) && !owner { fail', '    if false { fail')
 mutant('PS59', 'node/copies', 'let an admin of a console with the full token name the key for copies',

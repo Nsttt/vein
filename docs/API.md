@@ -25,7 +25,7 @@ directory:
 
 | file | what it may do |
 |---|---|
-| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls, but for naming the key for copies |
+| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls, but for naming the key for copies and a handover key |
 | `usertoken.secret` | `/status`, `/network`, `/artery` and `/newer`: joining and leaving networks. On this machine only |
 | `authtoken.secret` | everything |
 
@@ -134,7 +134,7 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | GET, POST `/controller/network/ID/ticket`, DELETE `/controller/network/ID/ticket/TICKET` | invites that let a machine in by themselves: see [A secret invite](#a-secret-invite) |
 | GET `/controller/change`, `/controller/network/ID/change` | who changed what, in all networks or in one: see [The log of changes](#the-log-of-changes) |
 | GET `/controller/handover/ID` | for a network that this node is on and does not control: `request`, the line that `vein handover sign` takes, with `id` and `name` |
-| POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. The console refuses this to admins of single networks |
+| POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. Whoever has that key can take the network for good, so this takes the token from `authtoken.secret`, and no `X-Vein-By: user`: otherwise the answer is 403 |
 | POST `/controller/handover` | `{"handover": LINE}`, the answer to that: this node controls the network from now on. It answers the network |
 | POST `/controller/network/ID/rival` | `{"with": "theirs"}` or `{"with": "ours"}`, when `rival` is there: goes on as the only controller, with what the other one signed or with what this one has. It answers the network |
 | GET, POST `/controller/copy` | [copies of this controller](CONSOLE.md): `key`, the public key that they are encrypted for, `hours` between two, `folder`, `last`, `problem`, and `mayRestore`. A POST sets `key` and `hours`. An empty key ends them. Whoever names the key can read the copies, so `key` takes the token from `authtoken.secret`, and no `X-Vein-By: user`: otherwise the answer is 403 |

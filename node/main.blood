@@ -138,7 +138,7 @@ Control a network from the node that made it
 
 Give a network another controller, when the key of this one is stolen or lost
   vein handover init               before that, on another machine: makes the key for it, in handover.json
-  vein net handover NETWORK [KEY]  on the controller: names that key, or shows it
+  vein net handover NETWORK [KEY]  on the controller, as an administrator: names that key, or shows it
   vein net take NETWORK            on a member that is to be the controller: prints what to sign
   vein handover sign handover.json REQUEST
                                    where handover.json is: signs that, and prints the last step
