@@ -28,7 +28,7 @@ simulator, in a browser and in the daemon (`node/`, package `veind`).
 
 The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, the
 construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
-preshared key is zero unless configured. This lets the Linux kernel's WireGuard check our handshake, and
+preshared key is the result of [a second key exchange](#the-second-key-exchange), or zero without one. This lets the Linux kernel's WireGuard check our handshake, and
 `lab/cases/wireguard.sh` does that with a plain WireGuard peer built on these two modules (`lab/checks/wireguard`).
 
 Timers start from the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, keepalive after
@@ -66,6 +66,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
 | 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
 | 0x0C | OUTSIDE | u8: how others see the sender. 1 its port stays the same, 2 it changes from place to place, 3 no UDP, all else not known |
+| 0x0D | OFFER | algorithm u8, number u64be, public key (1184 bytes). See [The second key exchange](#the-second-key-exchange) |
+| 0x0E | ANSWER | algorithm u8, number u64be, ciphertext (1088 bytes) |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, 44 zeros: to somebody who is not a member |
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
@@ -105,8 +107,9 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
-| 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
+| 14 | EXCHANGE | one byte for each algorithm of the [second key exchange](#the-second-key-exchange) that the sender can do. 1 is ML-KEM-768 | HELLO |
 | 16 | TICKET | 16 random bytes that let the sender into the network by itself. See [Tickets](#tickets) | NET_HELLO |
+| 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -138,6 +141,107 @@ Of a HELLO with a version below 2 only that byte counts. No release had one.
 
 A decoder must accept arbitrary bytes. It returns `.None` or fails. **It never traps**: a trap kills the
 daemon, so any reachable trap on untrusted input is a remote denial of service.
+
+### The second key exchange
+
+X25519 can be broken once there is a large quantum computer, and whoever records traffic today can wait for one. So two nodes that can do
+it make a second exchange, with ML-KEM-768 (FIPS 203), **inside** a session that is there already. Its result is the preshared key of the
+next handshake. That is the place WireGuard has for this, so the packets outside stay WireGuard's. Whoever wants to read such a session has to
+break both. `core/exchange.blood` has all of it.
+
+A session is **bare** if its handshake had no preshared key, and **sealed** if it had one. This protects what is said, not who says it:
+a node still shows who it is with X25519 and Ed25519, so somebody with a quantum computer could pose as a node on the day they have it.
+
+**The messages.** The value of the HELLO field EXCHANGE is a list of numbers, one byte each: the algorithms its sender can do. There is one, 1 for
+ML-KEM-768. A number that a reader does not know is skipped. With several, both use the highest that both have.
+
+    OFFER  (0x0D) = algorithm u8 | number u64be | public key[1184]
+    ANSWER (0x0E) = algorithm u8 | number u64be | ciphertext[1088]
+
+`number` is random and new for each key pair, and the answer repeats it. Both sides then have
+
+    key = BLAKE2s-256("vein exchange v1" || algorithm || number || ML-KEM secret || X25519 key of who offered || that of who answered
+                      || BLAKE2s-256(public key || ciphertext))
+    id  = 1 + (the first 2 bytes of BLAKE2s-256("vein exchange id v1" || key), as u16be) mod 1023
+
+**What passes in a bare session.** Between two that can do the exchange, only what makes a session and opens a path: HELLO, PROBE, PROBE_ACK,
+ENDPOINTS, VESSELS, VESSEL, OUTSIDE, OFFER and ANSWER. Everything else waits for a sealed one, for at most 10 seconds and 32 messages as it waits for a
+session: all from 0x10 on, so frames and all that is said about networks, and WHOIS, WHOIS_OK, RELAY, RELAYED and UNREACHABLE, which say who
+looks for whom. A heart counts as there only when its session is sealed.
+
+Until the first HELLO of a peer nobody knows whether it can. So these wait for that too, once. With a peer that cannot, everything
+passes as before, and `vein peers` and the page say so.
+
+**Which key a handshake uses.** The preshared key enters only with the response, so the one who responds decides, and has to know what the other one
+has. The initiation says it, in the only place it has: **the last 10 bits of the nanoseconds in its timestamp are the `id` of the key that the
+sender would like, or 0 for none.** That is a time like any other to WireGuard, at most a microsecond off, and it is encrypted.
+
+- The responder uses the key with that `id` if it has one, and otherwise none.
+- The initiator tries all keys it has on the response, and then none. The X25519 part is computed once for all of them.
+- A node from before this puts any bits there. It has no key with us, so nobody looks at them. After a machine went back to such a version, one
+  handshake in 1023 fails and is tried again.
+- Of two keys that one pair has at the same time, no two have the same `id`: whoever answers draws again.
+
+The other way would be to guess: to respond with the key, and without it when nothing comes of that. It needs a second handshake after each
+restart and after each lost packet, and cannot tell the two apart.
+
+**Who has which key.** Each side has at most two for a peer: the one that a session has been made with (*proven*), and a newer one that none has (*new*).
+
+| what happens | what it does |
+|---|---|
+| We need a key | Draw a seed and a number, send OFFER. Again every second with the same ones, for as long as we need it |
+| OFFER comes | Draw 32 random bytes, answer, keep the key as *new*. The same number again gets the same answer again. One that we had before that gets nothing |
+| OFFER comes while ours is out | The side with the lower X25519 key drops its own and answers. The other one ignores it, and its own goes on |
+| ANSWER comes to the number we have out | Keep the key as *new*, wipe the seed, start a handshake at once that names it |
+| ANSWER comes to anything else | Nothing |
+| A handshake was made with the *new* key, and its session is in use | It is *proven* now, and the one before is wiped. So is what we would need to answer again |
+| A bare session comes into use whose handshake began after a key was made | The other side does not have that key, so it has restarted or its time is up. Wipe it |
+| A key is too old | Wipe it |
+
+The initiator of a bare session offers at once, together with its first HELLO, unless it knows that the peer cannot. If there is no offer within
+3 seconds the other side makes one. So a bare session between two that can always leads to a sealed one, whatever was lost.
+
+| lost, late or twice | then |
+|---|---|
+| OFFER lost, or ANSWER lost | The same OFFER again after a second. The same ANSWER to it, since the 32 bytes are kept until the key is proven |
+| Both offer at once, in one session or in two | The rule of the lower key leaves one of the two exchanges. If one side never saw the offer of the other, there was only one |
+| An answer comes after we dropped our offer | It has the wrong number. Nothing happens |
+| The handshake with the new key is lost | It is repeated like any other, and names the same key |
+| Its response is lost | The initiator repeats, the responder has the key still. It counts as proven only when a packet comes in the new session |
+| One side has restarted | It names 0, or gets a response without the key. Both show the other side at once that the key is gone, and the bare session starts an exchange |
+| An initiation from before is played back | Its timestamp is old. The response goes nowhere, and no key is touched, since only a session in use counts |
+
+**How long a key is used.** With each key pair new, whoever steals a node's memory gets nothing for sessions whose keys are gone.
+
+- A key that frames went under is used for **3 minutes** at most, as long as a session is. A pair that talks makes a new one for each session: when it is time to renew
+  after 120 s, the initiator offers first, and the handshake follows when the answer is there. If none has come after 10 s it goes ahead with the key it has.
+  If no exchange works for 3 minutes, the frames stop. That is loud, but going on quietly is what this has to prevent.
+- A key that carried no frames is used for **an hour** at most, and a new one is made after 50 minutes. That is so with a heart, and with a controller that is
+  not a member we talk to. A new one every 2 minutes would send 2.4 KB each time, and make an idle machine cost its heart more than twice of what it does now.
+- The key of a pair that has stopped talking is wiped when its time is up, and its next frame needs a new exchange.
+
+**A peer that did it once** and says in a later HELLO that it cannot has gone back to an older Vein. It goes on without, or it would be cut off for no fault
+of its owner. But not quietly: `Event.Exposed` puts it into the log, and `vein peers` and the page show it until it can again. The node remembers
+this until it stops. A network can rule it out: see the charter field in section 4.
+
+**Sizes.** Of the UDP datagrams, and with the headers of IPv6 and UDP:
+
+| | directly | with headers | through a heart | with headers |
+|---|---|---|---|---|
+| OFFER | 1232 | 1280 | 1280 | 1328 |
+| ANSWER | 1136 | 1184 | 1184 | 1232 |
+
+1280 is what every IPv6 link has to carry. An OFFER through a heart is 48 bytes over that, still less than a full frame through a heart (up to 1500). On a path
+that cannot carry it the system cuts the datagram, as it does with those frames.
+
+**What others can make a node do.** An exchange needs a session, so a stranger has paid for a handshake first, which costs us more than an answer.
+
+- Of one peer, 4 offers are answered at once, and then one a second. An answer costs about 25 microseconds.
+- A public key is checked before anything is computed with it. A bad one gets no answer.
+- Only an answer to the offer that is out is opened, and only one. A wrong one makes a key that the other side does not have, which harms only
+  the one who sent it.
+- All of it has a fixed size and a place in the peer's entry. Nothing is allocated.
+- A response is tried with two keys and without, but the slow part is done once.
 
 ## 3. Paths
 
