@@ -29,6 +29,7 @@ side by side.
 | A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
 | A machine and a copy of it, a controller that is stolen, and invites that let in by themselves | `twins.sh`, `handover.sh`, `tickets.sh` |
+| A member whose end date comes, also while the controller is off | `ends.sh` |
 | UDP blocked and allowed again | `tcp.sh` |
 | Routers that map ports, keep them open forever, or lie | `map.sh` |
 | IPv4, IPv6 or both, a LAN without IPv4, and one of the two dying | `dual.sh`, `lan6.sh`, `both.sh` |

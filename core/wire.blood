@@ -98,6 +98,8 @@ pub enum NetState {
     Unknown
     /// Not from a controller: our own word for a config with something that this Vein is too old for.
     Outdated
+    /// Nor is this: our end date has come, and the controller does not answer. See ends.blood.
+    Over
 }
 
 /// A vessel by name, and the version of it a node has. Timestamp 0: it has none and wants one.
@@ -482,7 +484,7 @@ priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } e
 
 /// Appends a NET_STATUS. Nothing is written for a member: that gets a head.
 pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
-    let code: u8 = match status { .Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated => return }
+    let code: u8 = match status { .Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated | .Over => return }
     if !open_message(mut out, MSG_NET_STATUS, 13 + STATUS_PADDING) { return }
     out.push_bytes(net.octets())
     out.push_byte(code)

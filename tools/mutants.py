@@ -74,8 +74,7 @@ mutant('DU09', 'due', 'forget reports',
        'std.num.min(report_due(n, k), groups_due(n, k, t))',
        'groups_due(n, k, t)')
 mutant('DU10', 'due', 'forget to ask controllers',
-       'std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))',
-       'std.num.min(report_due(n, k), groups_due(n, k, t))')
+       'std.num.min(network_due(n, k, t), std.num.min(over_due', 'std.num.min(std.u64.MAX, std.num.min(over_due')
 mutant('DU11', 'due', 'forget a handshake under way',
        'if p.pending != NONE || !p.waiting',
        'if !p.waiting')
@@ -952,7 +951,6 @@ mutant('RW04', 'node/conf', 'send rows although the file says no',
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
        '    if parts.len() != end + 1 || !parts[end].is_empty() {',
-       '    if parts.len() != (if secret { 6 } else { 5 }) || !parts[parts.len() - 1].is_empty() {',
        '    if parts.len() < 4 {')
 mutant('A09', 'node/http', 'let any host name ask',
        '    admit_local(h)?\n    access_of(h, tokens)?',
@@ -1759,7 +1757,7 @@ mutant('CV48', 'engine', 'remember a controller that has put us out',
        'else if (was[i] || n.peers[i].last_direct is .Some(_)) &&',
        'else if was[i] &&')
 mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has the config we can read',
-       '    if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }\n',
+       '    if n.networks[k].state is .Outdated | .Over { on_whois_answer(mut n, controller) }\n',
        '')
 
 # ---- what members know ----
@@ -2090,11 +2088,51 @@ mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
 
 # Issue 13: the owner of a machine.
 mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahead',
-       'groups: x.groups.clone(), owner: x.owner.clone(),\n    })\n    try { h.publish',
-       'groups: x.groups.clone(),\n    })\n    try { h.publish')
+       'owner: x.owner.clone(), until: x.until,\n    })\n    try { h.publish', 'until: x.until,\n    })\n    try { h.publish')
 mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
-       ' && a.groups.is_empty() && a.owner.is_empty()',
-       ' && a.groups.is_empty()')
+       ' && a.owner.is_empty() && a.until == 0', ' && a.until == 0')
+
+# Issue 13: end dates of members.
+mutant('ED31', 'ends', 'put a member out a second after its end',
+       'until != 0 && until <= wall / SECOND', 'until != 0 && until < wall / SECOND')
+mutant('ED32', 'ends', 'go by the own clock while the controller answers',
+       'w.ends.is_empty() || (w.answered != 0 && w.answered + END_TRUST > now.mono)', 'w.ends.is_empty()')
+mutant('ED33', 'ends', 'stop with a member at its end, whatever the clock is worth',
+       'w.ends[count].0.saturating_add(END_PATIENCE) <= now.wall', 'w.ends[count].0 <= now.wall')
+mutant('ED34', 'ends', 'give away the addresses of a member whose time is over',
+       '        c.barred.push(Barred { addr: gone, v4: c.members[m].v4 })\n', '')
+mutant('ED35', 'controller', 'let somebody in again whose end has come',
+       '    if has_ended(h.applicants[i].until, wall) { fail .Over }\n', '')
+mutant('ED36', 'controller', 'let in one that is expected after its end',
+       '    if has_ended(h.expected[e].until, wall) { return .Pending }\n', '')
+mutant('ED37', 'controller', 'forget the end of a machine that was let in ahead',
+       'owner: x.owner.clone(), until: x.until,\n    })\n    try { h.publish', 'owner: x.owner.clone(),\n    })\n    try { h.publish')
+mutant('ED38', 'controller', 'let an open network take in one that waited with an end',
+       ' && a.owner.is_empty() && a.until == 0', ' && a.owner.is_empty()')
+mutant('ED39', 'due', 'sleep past the end of a member', 'std.num.min(over_due(n, k, now), std.num.min(report_due(n, k), groups_due(n, k, t)))', 'std.num.min(report_due(n, k), groups_due(n, k, t))',
+       equivalent='a member whose controller does not answer never rests: a question or a handshake is under way')
+mutant('ED40', 'netconf', 'take an end date of nothing',
+       '                if m.until == 0 { return false }\n', '')
+mutant('ED41', 'engine', 'stay off when the controller answers again',
+       'w.state is .Outdated | .Over && w.controller == a', 'w.state is .Outdated && w.controller == a')
+mutant('ED42', 'node/state', 'forget end dates over a restart',
+       '        until: a.until, stranger: a.stranger, heard: a.heard, origin: if', '        until: 0, stranger: a.stranger, heard: a.heard, origin: if')
+mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
+       '[u16; 6] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL]', '[u16; 5] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS]')
+mutant('ED44', 'handover', 'lose the end dates with a handover',
+       'groups: m.groups.clone(), until: m.until,', 'groups: m.groups.clone(),')
+mutant('ED45', 'handover', 'let in again whose time is over with a handover',
+       'authorized: !has_ended(m.until, wall)', 'authorized: true')
+mutant('ED46', 'handover', 'refuse to take over once the time of a member has come',
+       'let c = if w.over == 0 { w.config[0].clone() } else { signed_config(n, k) ?? fail .TooOld }', 'let c = w.config[0].clone()')
+mutant('ED47', 'ends', 'take what the old controller signed for a config of the new one',
+       'let key = n.signer(id)?', 'let key = n.controller_key(id)?')
+mutant('ED48', 'replace', 'give a new key more time than the old one had',
+       '    if has_ended(place.until, wall) { fail .Over }\n', '')
+mutant('ED49', 'replace', 'forget the end date with a new key',
+       '        h.applicants[i].until = place.until\n', '')
+mutant('ED50', 'replace', 'forget the end date with a new key that has not asked yet',
+       'groups: place.groups.clone(), until: place.until })?', 'groups: place.groups.clone() })?')
 
 # ---- the second key exchange ----
 

@@ -1,0 +1,139 @@
+/// End dates of members: a guest for a week, who then loses the network without anybody's click.
+///
+/// The controller puts a member out when its date comes, and looks once a second, so one that came while it was off is seen to at the start.
+/// The date is in the certificate too. So whoever cannot reach the controller stops with that member by itself, and the member stops with
+/// all others. Clocks are often wrong, so nobody goes by their own while the controller answers, and then only an hour later.
+namespace vein
+
+/// How long after its end a member still counts for others, by their own clocks.
+pub const END_PATIENCE: u64 = 3600
+/// The word of the controller about who is in counts for so long before the own clock does. A member asks it every minute.
+priv const END_TRUST: u64 = 180 * SECOND
+
+// ---- The controller ----
+
+/// Whether `until`, in Unix seconds, or 0 for no end, has come at `wall`.
+pub fn has_ended(until: u64, wall: u64) -> bool { until != 0 && until <= wall / SECOND }
+
+/// Gives a member an end date, or takes it away with 0. Members have it with the next revision. For one that is not in now it is only
+/// written down.
+pub fn Hosted.set_until(mut h: Hosted, who: Addr, until: u64, by: Identity, wall: u64) fails { HostError } {
+    if has_ended(until, wall) { fail .Over }
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    let old = h.applicants[i].until
+    if old == until { return }
+    let was_stranger = h.applicants[i].stranger
+    h.applicants[i].until = until
+    h.applicants[i].stranger = false
+    if !h.applicants[i].authorized { return }
+    h.publish(by, wall) catch { e => { h.applicants[i].until = old; h.applicants[i].stranger = was_stranger; fail e } }
+}
+
+/// Puts out everybody whose date has come, in one revision, and answers who they are. Those who were only expected are expected no more. Nobody
+/// is put out if that cannot be signed: the next second tries again.
+pub fn Hosted.end(mut h: Hosted, by: Identity, wall: u64) -> Vec<Addr> {
+    let gone: Vec<Addr> = []
+    for e in h.expected { if has_ended(e.until, wall) { gone.push(e.addr) } }
+    if !gone.is_empty() { h.expected.retain({ e => !has_ended(e.until, wall) }) }
+    let out: Vec<Addr> = []
+    for a in h.applicants { if a.authorized && has_ended(a.until, wall) { out.push(a.addr) } }
+    if out.is_empty() { return gone }
+    for a in mut h.applicants { if out.contains(a.addr) { a.authorized = false } }
+    if (try h.publish(by, wall)) is .Err(_) {
+        for a in mut h.applicants { if out.contains(a.addr) { a.authorized = true } }
+        return gone
+    }
+    gone.append_move(move out)
+    gone
+}
+
+/// Once a second, for hosted network `h`. True if there is a new revision, which everybody has heard of then.
+priv fn tick_ends(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
+    let revision = n.hosted[h].revision
+    let gone = n.hosted[h].end(n.identity, now.wall)
+    if gone.is_empty() { return false }
+    let id = n.hosted[h].id
+    for a in gone { out.events.push(Event.Ended(id, a)) }
+    if n.hosted[h].revision == revision { note_change(mut n, h, now, mut out); return false }
+    n.announce(h, now, mut out)
+    true
+}
+
+// ---- Members ----
+
+/// The members of `c` that have an end, the first one first.
+priv fn end_list(c: NetConfig) -> Vec<(u64, Addr)> {
+    let list: Vec<(u64, Addr)> = []
+    for m in c.members { if m.until != 0 { list.push((m.until, m.key.addr())) } }
+    list.sort()
+    list
+}
+
+/// How many of the ends of `w` have come here and now: none while the controller answers.
+priv fn over_now(w: Network, now: Now) -> u64 {
+    if w.ends.is_empty() || (w.answered != 0 && w.answered + END_TRUST > now.mono) { return 0 }
+    let count: u64 = 0
+    while count < w.ends.len() && w.ends[count].0.saturating_add(END_PATIENCE) <= now.wall / SECOND { count += 1 }
+    count
+}
+
+/// Has network `k` work by `c`, which is what the controller has signed, without the members whose time is over. Nobody else gets their addresses.
+priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outbox) {
+    n.networks[k].reign.hear(c.heir)
+    n.networks[k].ends = end_list(c)
+    let over = over_now(n.networks[k], now)
+    n.networks[k].over = over
+    for i in 0..over {
+        let gone = n.networks[k].ends[i].1
+        let .Some(m) = c.members.find_index({ m => m.key.addr() == gone }) else { continue }
+        c.barred.push(Barred { addr: gone, v4: c.members[m].v4 })
+        let _ = c.members.try_remove(m)
+    }
+    let me = c.members.find_index({ m => m.key == n.identity.public })
+    n.networks[k].settled = true
+    n.networks[k].config.clear()
+    let .Some(m) = me else {
+        // It is our own time. The settings stay, in case that the controller says otherwise once it is back.
+        n.networks[k].me = NONE
+        n.networks[k].state = .Over
+        out.events.push(Event.NetworkDown(n.networks[k].id))
+        settle_peers(mut n, now)
+        return
+    }
+    n.networks[k].me = m.to_u32()
+    n.networks[k].state = .Ok
+    n.networks[k].switch.configure(c, now.mono)
+    n.networks[k].config.push(move c)
+    settle_peers(mut n, now)
+    out.events.push(Event.NetworkUp(n.networks[k].id))
+}
+
+/// Looks whether network `k` has to go on without somebody now, or with somebody again.
+priv fn tick_over(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    if n.networks[k].ends.is_empty() || over_now(n.networks[k], now) == n.networks[k].over { return }
+    if signed_config(n, k) is .Some(c) { bring_up(mut n, k, move c, now, mut out) }
+}
+
+/// What the controller has signed for network `k`, with those whose time is over. After a handover that is the one before, for a moment.
+priv fn signed_config(n: Node, k: u64) -> Option<NetConfig> {
+    let id = n.networks[k].id
+    let key = n.signer(id)?
+    let read = try open_config_of(n.networks[k].signed, .Some(id), key)
+    if move read is .Ok(c) { .Some(move c) } else { .None }
+}
+
+/// For [[tick_over]]: when it has something to do.
+priv fn over_due(n: Node, k: u64, now: Now) -> u64 {
+    let w = n.networks[k]
+    if w.ends.is_empty() { return std.u64.MAX }
+    if over_now(w, now) != w.over { return now.mono }
+    let trust = if w.answered == 0 { 0 } else { w.answered + END_TRUST }
+    let trusted = trust > now.mono
+    for e in w.ends {
+        let at = e.0.saturating_add(END_PATIENCE).saturating_mul(SECOND)
+        if at > now.wall { return std.num.max(now.mono.saturating_add(at - now.wall), trust) }
+        // It has come, and only the word of the controller keeps this one in.
+        if trusted { return trust }
+    }
+    std.u64.MAX
+}

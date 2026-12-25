@@ -71,7 +71,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "handover" => (2, 2, false, "handover init|sign")
         "handover init" => (2, 2, false, "handover init")
         "handover sign" => (4, 4, false, "handover sign handover.json REQUEST")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|quantum|strangers|rush|handover|take")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|until|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|quantum|strangers|rush|handover|take")
         "net handover" => (3, 4, false, "net handover NETWORK [KEY]")
         "net take" => (3, 3, false, "net take NETWORK|HANDOVER")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
@@ -87,6 +87,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
         "net replace" => (5, 5, false, "net replace NETWORK MEMBER NEW")
         "net owner" => (5, 5, false, "net owner NETWORK MEMBER NAME (or \"\" for nobody)")
+        "net until" => (5, 5, false, "net until NETWORK MEMBER 7d|12h|forever")
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
         "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
@@ -129,6 +130,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
         "net invite" => words.len() > 3 && !((words[3] == "once") || (words.len() == 4 && (words[3] == "hour" || words[3] == "list")) || (words.len() == 5 && words[3] == "take-back"))
+        "net until" => words.len() == 5 && read_hours(words[4]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "net groups" => words.len() > 3 && !((words.len() == 5 && (words[3] == "add" || words[3] == "del")) || (words.len() == 6 && words[3] == "rename"))
@@ -225,6 +227,7 @@ priv fn status_words(n: NetworkView) -> str {
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
         "VEIN_TOO_OLD" => "off: this Vein is too old for it"
+        "ENDED" => "off: the end date of this machine has come"
         "PORT_STARTING" => "coming up"
         "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
         _ => shown(n.status)
@@ -251,10 +254,17 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
     ])
 }
 
+/// How much longer `m` is a member, or nothing without an end.
+priv fn left_text(m: MemberView, now: u64) -> str {
+    if m.until == 0 || (!m.authorized && !m.expected) { return "" }
+    let hours = m.until.saturating_sub(now) / 3_600_000
+    if hours < 1 { ", less than an hour more" } else if hours < 48 { ", $hours hours more" } else { ", ${hours / 24} days more" }
+}
+
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     let rows: Vec<Vec<str>> = [
-        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { yes(m.authorized) } else { "${yes(m.authorized)}, too old for ${listed(m.too_old_for)}" },
+        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected${left_text(m, now)}" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { "${yes(m.authorized)}${left_text(m, now)}" } else { "${yes(m.authorized)}${left_text(m, now)}, too old for ${listed(m.too_old_for)}" },
             yes(m.active_bridge), if m.not_followed { "has not followed" } else if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ]
     let head: Vec<str> = ["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"]
@@ -611,6 +621,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 "expect" => {
                     b.authorized = .Some(true)
                     if words.len() > 4 { b.name = .Some(words[4].clone()) }
+                }
+                "until" => {
+                    let hours = read_hours(words[4]) ?? 0
+                    b.until = .Some(if hours == 0 { 0 } else { std.sys.Clock.wall().ns.to_u64() / vein.MILLI + hours * 3_600_000 })
                 }
                 "ignore" => b.ignored = .Some(true)
                 "deny" => b.authorized = .Some(false)

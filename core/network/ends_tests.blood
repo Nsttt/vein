@@ -1,0 +1,354 @@
+/// End dates: on time where the controller is, and an hour later wherever it is not.
+namespace vein
+
+priv const AN_HOUR: u64 = 3600 * SECOND
+
+/// Three members of a network that node 1 hosts, which all know each other. The rig talks in that network from here on.
+priv fn hosted_rig() -> Rig fails { HostError } {
+    let r = rig(4)
+    let net = host_on(mut r, 1, false)
+    r.net = net
+    for i in [2u64, 3, 4] { r.nodes[1].hosted[0].expect(Expected { addr: r.nodes[i].address(), name: "m$i", v4: 0, bridge: false, description: "" })? }
+    for i in [2u64, 3, 4] { let _ = r.nodes[i].join(net) }
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
+    r
+}
+
+priv fn state_of(r: Rig, i: u64) -> Option<NetState> { if network_at(r.nodes[i], r.net) is .Some(k) { .Some(r.nodes[i].networks[k].state) } else { .None } }
+
+/// How many members node `i` works with.
+priv fn known_to(r: Rig, i: u64) -> u64 {
+    let .Some(k) = network_at(r.nodes[i], r.net) else { return 0 }
+    if r.nodes[i].networks[k].config.is_empty() { 0 } else { r.nodes[i].networks[k].config[0].members.len() }
+}
+
+/// Gives member `i` an end `span` from now, and everybody hears of it.
+priv fn ends_in(mut r: Rig, i: u64, span: u64) fails { HostError } {
+    let who = r.nodes[i].address()
+    let by = r.nodes[1].identity.clone()
+    let until = (r.now.wall + span) / SECOND
+    r.nodes[1].hosted[0].set_until(who, until, by, r.now.wall)?
+    let out = Outbox.new()
+    r.nodes[1].announce(0, r.now, mut out)
+    carry(mut r, 1, move out)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3, 4])
+}
+
+/// Whether a frame of `from` reaches `to`.
+priv fn talks(mut r: Rig, from: u64, to: u64, mark: u8) -> bool {
+    say(mut r, from, to, mark)
+    pass(mut r, 2 * SECOND, [0, 2, 3, 4])
+    say(mut r, from, to, mark)
+    pass(mut r, SECOND, [0, 2, 3, 4])
+    heard(r, to, mark) > 0
+}
+
+test "whose end date comes is put out within a second, with one revision for all of them" {
+    let r = hosted_rig()?
+    ends_in(mut r, 2, 60 * SECOND)?
+    ends_in(mut r, 3, 57 * SECOND)?
+    let before = r.nodes[1].hosted[0].revision
+    // Everybody has it in the signed certificate.
+    let c = open_config(r.nodes[1].hosted[0].signed, r.nodes[1].identity.public)?
+    let end = r.nodes[1].hosted[0].applicants[0].until
+    assert end != 0 && c.members.any({ m => m.key == r.nodes[2].identity.public && m.until == end })
+    assert c.members.any({ m => m.key == r.nodes[4].identity.public && m.until == 0 })
+    r.now.wall = end * SECOND - SECOND - 1
+    pass(mut r, 500 * MILLI, [0, 1, 2, 3, 4])
+    assert r.nodes[1].hosted[0].revision == before && state_of(r, 2) == .Some(.Ok)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3, 4])
+    let h = r.nodes[1].hosted[0]
+    assert h.revision > before && !h.is_member(r.nodes[2].identity.public) && !h.is_member(r.nodes[3].identity.public)
+    // They hear it like anybody who is put out, and the last one is alone.
+    assert state_of(r, 2) == .Some(.Pending) && state_of(r, 3) == .Some(.Pending) && state_of(r, 4) == .Some(.Ok) && known_to(r, 4) == 1
+    // They are not let in again with the date they had, and keep their address for the day they come back.
+    let who = r.nodes[2].address()
+    let by = r.nodes[1].identity.clone()
+    assert (try r.nodes[1].hosted[0].authorize(who, 0, by, r.now.wall)) is .Err(.Over)
+    let v4 = r.nodes[1].hosted[0].applicants[0].v4
+    r.nodes[1].hosted[0].set_until(who, 0, by, r.now.wall)?
+    r.nodes[1].hosted[0].authorize(who, 0, by, r.now.wall)?
+    assert r.nodes[1].hosted[0].applicants[0].v4 == v4 && v4 != 0
+}
+
+test "a date that came while the controller was off is seen to as soon as it runs" {
+    let r = hosted_rig()?
+    ends_in(mut r, 2, 60 * SECOND)?
+    let h = r.nodes[1].hosted[0].clone()
+    // A week later, from what it had on the disk.
+    let now = Now { mono: 5 * SECOND, wall: r.now.wall + 168 * AN_HOUR }
+    let n = node_of(2, false, now)
+    n.hosted.push(move h)
+    let out = Outbox.new()
+    n.tick(now, mut out)
+    assert !n.hosted[0].is_member(r.nodes[2].identity.public) && n.hosted[0].is_member(r.nodes[3].identity.public)
+    let gone = r.nodes[2].address()
+    assert out.events.any({ e => e is .Ended(id, a) && id == r.net && a == gone })
+}
+
+test "without the controller all stop with a member an hour after its end, and it stops with them" {
+    let r = hosted_rig()?
+    ends_in(mut r, 2, 30 * SECOND)?
+    assert talks(mut r, 2, 3, 1) && talks(mut r, 4, 2, 2)
+    let end = r.nodes[1].hosted[0].applicants[0].until * SECOND
+    // Node 1 is off from here on.
+    r.hold = .Some(1)
+    pass(mut r, 200 * SECOND, [0, 2, 3, 4])
+    r.now.wall = end + AN_HOUR - 10 * SECOND
+    pass(mut r, 5 * SECOND, [0, 2, 3, 4])
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
+    assert talks(mut r, 2, 3, 3)
+    pass(mut r, 5 * SECOND, [0, 2, 3, 4])
+    assert state_of(r, 2) == .Some(.Over) && known_to(r, 2) == 0
+    for i in [3u64, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 2 }
+    assert !talks(mut r, 2, 3, 4) && !talks(mut r, 4, 2, 5) && talks(mut r, 3, 4, 6)
+    // Nobody else gets its addresses, or a member could take them over.
+    let .Some(k) = network_at(r.nodes[3], r.net) else { return }
+    let gone = r.nodes[2].address()
+    assert r.nodes[3].networks[k].config[0].barred.any({ b => b.addr == gone && b.v4 != 0 })
+    // It goes on asking, and is back once the controller has a later date for it.
+    let who = r.nodes[2].address()
+    let by = r.nodes[1].identity.clone()
+    r.nodes[1].hosted[0].set_until(who, 0, by, r.now.wall)?
+    r.hold = .None
+    r.held.clear()
+    pass(mut r, 150 * SECOND, [0, 1, 2, 3, 4])
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
+    assert talks(mut r, 2, 3, 7)
+}
+
+/// As [[pass]], with a controller whose clock is right, `ahead` behind the others.
+priv fn pass_wrong(mut r: Rig, span: u64, ahead: u64) {
+    for _ in 0..span / SECOND {
+        pass(mut r, SECOND, [0, 2, 3, 4])
+        let out = Outbox.new()
+        r.nodes[1].tick(Now { mono: r.now.mono, wall: r.now.wall - ahead }, mut out)
+        carry(mut r, 1, move out)
+    }
+}
+
+test "a wrong clock puts nobody out while the controller answers" {
+    let r = hosted_rig()?
+    ends_in(mut r, 2, 24 * AN_HOUR)?
+    // The clocks of the members say next week.
+    let ahead = 168 * AN_HOUR
+    r.now.wall += ahead
+    pass_wrong(mut r, 400 * SECOND, ahead)
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok); assert known_to(r, i) == 3 }
+    // Nobody hears of it any more.
+    r.hold = .Some(1)
+    pass(mut r, 100 * SECOND, [0, 2, 3, 4])
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
+    pass(mut r, 150 * SECOND, [0, 2, 3, 4])
+    assert state_of(r, 2) == .Some(.Over) && known_to(r, 3) == 2 && known_to(r, 4) == 2
+    // It answers again, with the same revision as before, and all is as it was.
+    r.hold = .None
+    r.held.clear()
+    pass_wrong(mut r, 150 * SECOND, ahead)
+    for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
+    assert talks(mut r, 2, 3, 1)
+}
+
+test "whoever starts without the controller long after the end comes up without the member" {
+    let r = hosted_rig()?
+    ends_in(mut r, 2, 60 * SECOND)?
+    let signed = r.nodes[1].hosted[0].signed.clone()
+    let boss = r.nodes[1].identity.public
+    for (hours, left) in [(0u64, 3u64), (2, 2)] {
+        let now = Now { mono: 7 * SECOND, wall: r.now.wall + hours * AN_HOUR }
+        for i in [2u64, 3] {
+            let n = node_of((i + 1).to_u8(), false, now)
+            let out = Outbox.new()
+            let _ = n.join(r.net)
+            assert n.restore(signed, boss, now, mut out)
+            let off = i == 2 && left == 2
+            assert n.networks[0].state == (if off { NetState.Over } else { NetState.Ok })
+            assert n.networks[0].config.len() == (if off { 0 } else { 1 })
+            if !off { assert n.networks[0].config[0].members.len() == left }
+            assert out.events.any({ e => if off { e is .NetworkDown(_) } else { e is .NetworkUp(_) } })
+            // What was signed stays, for the next start and for a controller that says it is still so.
+            assert n.config_blob(r.net) is .Some(b) && std.bytes.eq(b, signed)
+        }
+    }
+}
+
+test "a machine that is only expected can have an end too, and never comes in after it" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
+    let end = DAWN / SECOND + 100
+    for n in 1..=2u64 { h.expect(Expected { addr: key_no(n).addr(), name: "", v4: 0, bridge: false, description: "", until: end })? }
+    assert h.admit(key_no(1), by, DAWN) == .Ok && h.applicants[0].until == end
+    // Later than its end, and before the next second has looked.
+    assert h.admit(key_no(2), by, DAWN + 100 * SECOND) == .Pending
+    let _ = h.admit(key_no(3), by, DAWN)
+    h.authorize(key_no(3).addr(), 0, by, DAWN)?
+    h.set_until(key_no(3).addr(), end, by, DAWN)?
+    let gone = h.end(by, DAWN + 100 * SECOND)
+    // One revision for both that were in: the second one would have a higher number than the clock.
+    assert h.revision == DAWN / MILLI + 100_000 && !h.is_member(key_no(3))
+    assert gone.len() == 3 && gone.contains(key_no(1).addr()) && gone.contains(key_no(2).addr())
+    assert h.expected.is_empty() && !h.is_member(key_no(1)) && h.end(by, DAWN + 101 * SECOND).is_empty()
+}
+
+test "nobody comes back by itself after its end, by an open network or with an invite" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, true)?
+    for n in 1..=2u64 { assert h.admit(key_no(n), by, DAWN) == .Ok }
+    h.set_until(key_no(1).addr(), DAWN / SECOND + 100, by, DAWN)?
+    // One that has a date is nobody's stranger, so it is not put out for being silent.
+    assert !h.applicants[0].stranger && h.applicants[1].stranger
+    let later = DAWN + 100 * SECOND
+    assert h.end(by, later) == [key_no(1).addr()]
+    assert h.admit(key_no(1), by, later) == .Pending && !h.is_member(key_no(1)) && h.is_member(key_no(2))
+    let ticket: [u8; 16] = [7; 16]
+    h.add_ticket(ticket, false, 1, "ann", "", later)?
+    assert h.redeem(key_no(1), ticket, by, later) == .NotYou
+    // One that waited with a date, and was never in.
+    h.open = false
+    assert h.admit(key_no(3), by, later) == .Pending
+    h.set_until(key_no(3).addr(), later / SECOND + 1, by, later)?
+    h.open = true
+    assert h.admit(key_no(3), by, later + SECOND) == .Pending && h.redeem(key_no(3), ticket, by, later + SECOND) != .Taken
+    assert !h.is_member(key_no(3))
+}
+
+test "a date has to be ahead, and one that cannot be signed changes nothing" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
+    let _ = h.admit(key_no(1), by, DAWN)
+    h.authorize(key_no(1).addr(), 0, by, DAWN)?
+    let now = DAWN / SECOND
+    for bad in [now, 1, now - 1] { assert (try h.set_until(key_no(1).addr(), bad, by, DAWN)) is .Err(.Over) }
+    assert (try h.set_until(key_no(9).addr(), now + 1, by, DAWN)) is .Err(.NoMember) && h.applicants[0].until == 0
+    let revision = h.revision
+    h.set_until(key_no(1).addr(), now + 9, by, DAWN)?
+    assert h.revision == revision + 1
+    // The same again is no news.
+    h.set_until(key_no(1).addr(), now + 9, by, DAWN)?
+    assert h.revision == revision + 1
+    // The greatest number there is stops nothing.
+    h.set_until(key_no(1).addr(), std.u64.MAX, by, DAWN)?
+    assert open_config(h.signed, by.public)?.members[0].until == std.u64.MAX && h.end(by, std.u64.MAX).is_empty()
+}
+
+test "members with a Vein from before end dates lose the one who has it, and that is said before" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
+    for n in 1..=3u64 {
+        let _ = h.admit(key_no(n), by, DAWN)
+        h.authorize(key_no(n).addr(), 0, by, DAWN)?
+    }
+    // Number 3 knows, and the others have said nothing.
+    h.applicants[2].known = own_known()
+    let before = h.signed.clone()
+    h.set_until(key_no(1).addr(), DAWN / SECOND + 100, by, DAWN)?
+    let left = h.left_behind(before)
+    // The first loses the network, since it could not read its own certificate, and the second loses the first.
+    assert left.len() == 2 && left[0].who == key_no(1).addr() && !left[0].network.is_empty()
+    assert left[1].who == key_no(2).addr() && left[1].network.is_empty() && left[1].members.len() == 1
+}
+
+test "an end date is written as another program writes it, and one of another form or of nothing is refused" {
+    let id = vector_identity()
+    let first = unhex(VEC_CONFIG)
+    let c = NetConfig { revision: 10, issued_at: 1_700_000_060, ..vector_config() }
+    c.members[1].until = 1_700_086_400
+    assert std.enc.hex_str(c.sign_after(first, id)) == VEC_UNTIL
+    let back = open_config(unhex(VEC_UNTIL), id.public)?
+    assert back.members[0].until == 0 && back.members[1].until == 1_700_086_400 && back.members[1].v4 == 0x0a0700fe
+    // Only the certificate of that member is new.
+    assert config_changes(first, unhex(VEC_UNTIL)) is .Some(x) && !x.0 && x.1 == [vector_peer().public.addr()]
+    let key = vector_peer().public
+    for (len, value, good) in [(8u64, 5u8, true), (8, 0, false), (7, 5, false), (9, 5, false), (0, 5, false)] {
+        let one = std.bytes.Bytes.new()
+        push_start(mut one, vector_net())
+        one.push_bytes(key.addr().b)
+        one.push_u64_be(1_700_000_000)
+        push_field(mut one, MEMBER_X, key.x)
+        push_field(mut one, MEMBER_ED, key.ed)
+        push_field(mut one, MEMBER_UNTIL, Vec.filled(len, value))
+        let sealed = one.into_vec()
+        for _ in 0..SIGNATURE_LEN { sealed.push(0) }
+        let read = bare_config()
+        read.id = vector_net()
+        assert read_certificate(mut read, sealed) == good
+        if good { assert read.members[0].until == 0x0505050505050505 }
+    }
+}
+
+test "a member whose time was over finds its controller again without a heart, also after a restart" {
+    for restarts in [false, true] {
+        let l = settled_lab(95, 1)
+        let net = l.net
+        l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => let _ = n.join(net) }
+        l.members.push(LAB_CONTROLLER)
+        l.w.run(5 * SECOND)
+        vein.sim.chatter(mut l, 0, 1, 50, 1)
+        assert vein.sim.path_is_direct(l, 0, 1)
+        let who = l.w.hosts[LAB_A.to_u64()].node.identity.public.addr()
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+            n.hosted[0].set_until(who, now.wall / SECOND + 60, n.identity, now.wall) ?? {}
+            n.announce(0, now, mut out)
+        }
+        l.w.run(5 * SECOND)
+        assert is_up(l)
+        // The heart and the controller are gone. The operator takes the date back there, and no member can hear it.
+        for h in [0u64, LAB_CONTROLLER.to_u64()] { l.w.hosts[h].online = false }
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out => n.hosted[0].set_until(who, 0, n.identity, now.wall) ?? {} }
+        l.w.run(3700 * SECOND)
+        assert state_of_a(l) == .Over && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
+        if restarts { l.w.reboot(LAB_A) }
+        assert state_of_a(l) == .Over && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
+        l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
+        l.w.run(120 * SECOND)
+        assert is_up(l) && config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
+    }
+}
+
+/// A lab with a handover key where member C has an end in a minute, whose controller and heart then go away for good.
+priv fn orphaned(seed: u64) -> (vein.sim.Lab, Addr) needs { std.test.Asserts } {
+    let l = lab_with_key(seed, 3)
+    let who = address_of(l.w, LAB_C)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        n.hosted[0].set_until(who, now.wall / SECOND + 60, n.identity, now.wall) ?? {}
+        n.announce(0, now, mut out)
+    }
+    l.w.run(5 * SECOND)
+    assert config_at(l.w, LAB_A).members.any({ m => m.key.addr() == who && m.until != 0 }) && config_at(l.w, LAB_B).members.len() == 3
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    (move l, who)
+}
+
+test "whoever takes over a network has its end dates, and those whose time came meanwhile are out with their address" {
+    for waits in [false, true] {
+        let (l, who) = orphaned(611)
+        if waits { l.w.run(3700 * SECOND) }
+        assert config_at(l.w, LAB_A).members.any({ m => m.key.addr() == who }) != waits
+        let v4 = if l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants.find_index({ a => a.addr == who }) is .Some(i) { l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants[i].v4 } else { 0 }
+        takes_over(mut l, LAB_A, 1)
+        l.w.run(5 * SECOND)
+        let h = l.w.hosts[LAB_A.to_u64()].node.hosted[0]
+        let .Some(i) = h.find(who) else { assert false; return }
+        assert h.applicants[i].until != 0 && h.applicants[i].v4 == v4 && v4 != 0 && h.applicants[i].authorized != waits
+        // The new controller puts the others out on time.
+        if !waits { l.w.run(60 * SECOND) }
+        assert !l.w.hosts[LAB_A.to_u64()].node.hosted[0].applicants[i].authorized && config_at(l.w, LAB_B).members.len() == 2
+        assert l.w.hosts[LAB_C.to_u64()].node.config(0) is .None && boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+    }
+}
+
+test "an end date counts also while the new controller has not said anything yet" {
+    let (l, who) = orphaned(612)
+    // B has heard who runs the network now, and that one is off before it could give a config.
+    let signed = handover_to(l, LAB_A, 1, OWNER)
+    l.w.hosts[LAB_A.to_u64()].online = false
+    l.w.with_node(LAB_B) { mut n, now, mut out =>
+        let r = n.networks[0].reign.clone()
+        r.follow(signed)
+        follow(mut n, 0, move r, now, mut out)
+    }
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && config_at(l.w, LAB_B).members.len() == 3
+    l.w.run(3700 * SECOND)
+    assert config_at(l.w, LAB_B).members.len() == 2 && !config_at(l.w, LAB_B).members.any({ m => m.key.addr() == who })
+}

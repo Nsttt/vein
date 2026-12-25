@@ -25,6 +25,8 @@ pub enum Author {
     Program
     /// Nobody just now: a machine came with an invite that lets it in. This is who made that.
     Invite(str)
+    /// Nobody at all: the end date of a machine has come.
+    Date
 }
 
 /// One change. The API shows it like this.
@@ -33,7 +35,7 @@ pub enum Author {
 pub struct ChangeRow {
     /// Unix milliseconds.
     pub at: u64 = 0
-    /// `user`, `command`, `program` or `invite`, and for the first the name of the user, and for the last who made the invite.
+    /// `user`, `command`, `program`, `invite` or `date`, and for the first the name of the user, and for the last who made the invite.
     pub from: str = ""
     pub by: str = ""
     /// The network, with the name that it had after the change. Empty for a change to the users of the console.
@@ -157,13 +159,14 @@ priv struct Standing {
     description: str = ""
     owner: str = ""
     bridge: bool = false
+    until: u64 = 0
     v4: u32 = 0
     groups: str = ""
 }
 
 priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
-    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
-    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), until: a.until, bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
+    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), until: e.until, bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
     Standing {}
 }
 
@@ -186,6 +189,7 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
         }
         note(mut out, "description", was.description, now.description)
         note(mut out, "owner", was.owner, now.owner)
+        note(mut out, "until", date_text(was.until * 1000), date_text(now.until * 1000))
         note(mut out, "bridge", on_word(was.bridge), on_word(now.bridge))
         note(mut out, "groups", was.groups, now.groups)
     }
@@ -203,6 +207,14 @@ pub fn replaced_changes(h: vein.Hosted, who: vein.Addr, next: str) -> Vec<Change
 pub fn dismissal(h: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
     let was = standing_of(h, who)
     [ChangeRow { what: if was.place == "expected" { "unexpected" } else { "forgotten" }, member: who.text(), member_name: was.name.clone(), was: was.place.clone() }]
+}
+
+/// Puts into the log that the end date of `who` has come in network `id`.
+pub fn log_end(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wall: u64) needs { std.sys.Fs, std.os.Libc } {
+    let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { return }
+    let asks = std.mem.replace(mut d.author, .Date)
+    log_changes(mut d, n.hosted[h], [ChangeRow { what: "ended", member: who.text(), member_name: standing_of(n.hosted[h], who).name }], wall)
+    d.author = move asks
 }
 
 /// How the users of the console differ between `a` and `b`.
@@ -249,6 +261,7 @@ pub fn change_text(r: ChangeRow) -> str {
         "unexpected" => "Took back that $who may come in"
         "putOut" => "Put $who out"
         "replaced" => "Gave the place of $who to ${r.now}, and put its old key out"
+        "ended" => "Put $who out"
         "ticketMade" => "Made an invite that lets in by itself, ${r.now}"
         "ticketGone" => "Took back the invite ${r.now}"
         "forgotten" => if r.was == "in" { "Put $who out and forgot it" } else { "Forgot $who" }
@@ -285,7 +298,7 @@ pub fn change_text(r: ChangeRow) -> str {
         "role" => "Role of $who changed from ${r.was} to ${r.now}"
         "password" => "New password for $who"
         "networks" => "Networks of $who${if r.now.is_empty() { "" } else { " added: ${r.now.replace("\n", ", ")}" }}${if r.was.is_empty() { "" } else { " taken away: ${r.was.replace("\n", ", ")}" }}"
-        "until" => if r.now.is_empty() { "$who has no end date any more. It was ${r.was}" } else { "$who may come until ${r.now}" }
+        "until" => if r.now.is_empty() { "$who has no end date any more. It was ${r.was}" } else { "$who ${if r.user.is_empty() { "is a member" } else { "may come" }} until ${r.now}" }
         // A newer Vein wrote it.
         _ => "${r.what} $about ${from_to(r)}"
     }
@@ -298,7 +311,7 @@ pub fn change_text(r: ChangeRow) -> str {
 pub fn ChangeLog.add(mut l: ChangeLog, move rows: Vec<ChangeRow>, author: Author, at: u64) {
     for r in mut rows {
         r.at = at
-        r.from = match author { .User(_) => "user", .Command => "command", .Program => "program", .Invite(_) => "invite" }
+        r.from = match author { .User(_) => "user", .Command => "command", .Program => "program", .Invite(_) => "invite", .Date => "date" }
         r.by = match author { .User(name) | .Invite(name) => name.clone(), _ => "" }
         l.unsaved = true
     }
@@ -387,7 +400,7 @@ pub fn changes_text(rows: Vec<ChangeRow>, all: bool, now: u64) -> str {
     let lines: Vec<Vec<str>> = []
     for k in 0..rows.len() {
         let r = rows[rows.len() - 1 - k]
-        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", "invite" => "an invite of ${shown_line(r.by)}", _ => "a program" }]
+        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", "invite" => "an invite of ${shown_line(r.by)}", "date" => "its end date", _ => "a program" }]
         if all { line.push(or_dash(r.network_name)) }
         line.push(shown_line(r.text.replace("\n", " ")))
         lines.push(move line)

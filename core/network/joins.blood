@@ -281,10 +281,12 @@ priv fn hears(n: Node, now: u64) -> bool {
 /// For all networks we host. Time that passed while the machine slept counts as one second.
 priv fn tick_joins(mut n: Node, now: Now, mut out: Outbox) {
     if n.hosted.is_empty() { return }
-    let counts = n.joins_second != now.mono / SECOND && hears(n, now.mono)
+    let fresh = n.joins_second != now.mono / SECOND
+    let counts = fresh && hears(n, now.mono)
     n.joins_second = now.mono / SECOND
     for h in 0..n.hosted.len() {
         if counts { n.hosted[h].awake += 1 }
+        if fresh && tick_ends(mut n, h, now, mut out) { continue }
         if turn_joins(mut n, h, now) { n.announce(h, now, mut out) }
             else if n.hosted[h].has_news() {
             n.hosted[h].kept = n.hosted[h].awake

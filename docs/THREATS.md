@@ -89,6 +89,7 @@ still protects the session as before: an attacker has to break both.
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/switch/parts_tests.blood` |
 | Say how two others reach each other, make its controller hold more than one report with 64 names, or keep it busy with reports | `core/network/links_tests.blood` |
 | Get frames once they are put out | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
+| Stay after their end date, or change it: it is in what the controller signs. Whoever keeps them from the controller too gains an hour | `core/network/ends_tests.blood`, `lab/cases/ends.sh` |
 
 They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say. They can also say that they have
 another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/networks/behind_tests.blood`.
@@ -99,7 +100,7 @@ closes. They can also see which multicast groups each of the others listens to, 
 **A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
 send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
 address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
-that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
+that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again. Only an end date works without it, by the clock of each member.
 
 ## Whoever runs a heart
 

@@ -833,6 +833,60 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: a member with an end date, and what comes after it", async () => {
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), day = 86400000;
+    await signIn(v, "admin");
+    await v.click("More about nas");
+    const told = what => until(`the word "${what}"`, () => v.eval(`document.getElementById("note").innerText.includes(${JSON.stringify(what)})`));
+    // A field for a day takes no typed text, so the value goes in as the picker does it.
+    const pick = to => v.eval(`(() => { const e = document.getElementById("until-${nas.address}"); e.value = "${to}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    const d = new Date(Date.now() + 7 * day), text = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    await pick(text);
+    await v.click("Save last day");
+    await told("nas is a member until");
+    assert.equal(nas.until, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), "the end of that day, where the person is");
+    await v.sees("Member until");
+    await look(v, "console-end-date");
+    // A day that is over is refused, and says so at the field.
+    await pick("2020-01-01");
+    await v.click("Save last day");
+    await v.sees("That end date has come already.");
+    await pick("");
+    await v.click("Save last day");
+    await told("nas has no end date.");
+    assert.equal(nas.until, 0);
+    // Members that are too old for it are named first.
+    const old = m.addMember(n, { name: "old nas", authorized: true, ip: n.range.at + 99, on: true, old: true });
+    await pick(text);
+    await v.click("Save last day");
+    await v.sees("old nas is too old for members with an end date");
+    assert.equal(nas.until, 0);
+    await v.click("Leave them behind");
+    await until("the end date", () => nas.until > 0);
+    old.authorized = false;
+    // It comes.
+    Object.assign(nas, { authorized: false, until: Date.now() - 1000 }); n.revision++;
+    await v.click("Put out and ignored (4)");
+    await v.sees("Ended");
+    // The date is long, and a phone is narrow.
+    const row = `[...document.querySelectorAll("#app details td")].filter(x => x.innerText.includes("Ended"))`;
+    await v.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 1, mobile: true });
+    await until("the phone", () => v.eval("innerWidth === 375"));
+    assert.deepEqual(await v.eval(`${row}.flatMap(x => [...x.querySelectorAll("*")]).filter(x => x.getBoundingClientRect().right > innerWidth).map(x => x.textContent)`), []);
+    await v.send("Emulation.clearDeviceMetricsOverride", {});
+    await look(v, "console-ended");
+    await v.click("Let back in nas");
+    await told("nas is on the network, without an end date.");
+    assert.deepEqual([nas.authorized, nas.until], [true, 0]);
+    // A network that this machine is a member of.
+    m.state.access = "full";
+    m.state.joined.push({ id: n.id, nwid: n.id, name: "office", mac: "", status: "ENDED", mtu: 1320, bridge: false, broadcastEnabled: true, netconfRevision: 1, portDeviceName: "", portError: "", allowManaged: true, allowGlobal: false, allowDefault: false, allowDNS: false, assignedAddresses: [], routes: [], dns: { domain: "", servers: [] }, members: 0, dropped: 0 });
+    await v.click("Networks it is on");
+    await v.sees("The time here is over");
+    await v.sees("Ask whoever runs the network for a later one.");
+    await m.close();
+  });
+
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");
@@ -1232,7 +1286,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
   });
 
   side("console: another key for a member, for a machine that waits and for one that has not come yet", async () => {
-    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], nas = n.members[0], ip = nas.ip, waits = n.members.find(x => !x.authorized && !x.ip && !x.ignored);
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], nas = n.members[0], ip = nas.ip, waits = n.members.find(x => !x.authorized && !x.ip && !x.ignored), last = Date.now() + 86400000;
+    nas.until = last;
     await signIn(v, "admin");
     await v.click("office");
     await v.click("More about nas");
@@ -1250,7 +1305,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("That machine is a member with a name");
     await v.type("Address of the new machine", waits.address);
     await v.click("Replace it");
-    await until("it has the place", () => waits.authorized && waits.name === "nas" && waits.ip === ip && !nas.authorized && nas.ignored);
+    await until("it has the place", () => waits.authorized && waits.name === "nas" && waits.ip === ip && waits.until === last && !nas.authorized && nas.ignored && !nas.until);
     await v.sees("Put out and ignored (3)");
     // Escape takes it back, and one that nobody has heard of is expected.
     const next = "zyxwvtsrqpnmkjhg";
@@ -1261,7 +1316,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Replace the key of nas");
     await v.type("Address of the new machine", next.toUpperCase());
     await v.click("Replace it");
-    await until("it is expected", () => n.members.some(x => x.address === next && x.expected && x.ip === ip && x.name === "nas"));
+    await until("it is expected", () => n.members.some(x => x.address === next && x.expected && x.ip === ip && x.name === "nas" && x.until === last));
     await v.sees("Not here yet");
     await m.close();
     const o = await startMock({}), w = await visit(o, "/console/");

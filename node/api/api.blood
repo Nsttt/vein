@@ -295,6 +295,7 @@ priv fn state_word(s: vein.NetState) -> str {
         .Denied => "ACCESS_DENIED"
         .Unknown => "REQUESTING_CONFIGURATION"
         .Outdated => "VEIN_TOO_OLD"
+        .Over => "ENDED"
     }
 }
 
@@ -503,7 +504,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
     MemberView {
         id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
         active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
-        description: a.description.clone(), ignored: a.ignored, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
+        description: a.description.clone(), until: a.until * 1000, ignored: a.ignored, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
@@ -518,7 +519,7 @@ priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
     let id = h.id
     MemberView {
         id: e.addr.text(), address: e.addr.text(), nwid: id.text(), identity: "", name: e.name.clone(), authorized: true, active_bridge: e.bridge,
-        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), owner: e.owner.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
+        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), owner: e.owner.clone(), until: e.until * 1000, expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
     }
 }
 
@@ -624,6 +625,7 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .Full => (409, "the network is full")
         .NoAddress => (409, "no IPv4 address of the subnet is free: members and routes inside it have them all")
         .BadAddress => (400, "that address is outside the subnet, reserved or taken")
+        .Over => (409, "the end date of this machine has come already: give it a later one, or none, and let it in with that")
         .BadSettings => (400, "the network would break a limit")
         .TooManyRules => (400, "at most ${vein.MAX_RULES} rules")
         .Clash => (409, "it has the same key or MAC address as another member")
@@ -792,8 +794,13 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if b.description is .Some(text) { check_note(text)? }
     if b.owner is .Some(name) && !name.is_empty() { check_label(name)? }
     let ip = wanted_ip(b)?
-    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip)? }
+    let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip, wall)? }
     let wanted = (b.authorized ?? h.applicants[a].authorized) && !ignores
+    // First, so that one who comes in is signed with it, once.
+    if b.until is .Some(ms) {
+        let until = end_from(ms, wall)?
+        h.set_until(who, until, me, wall) catch { e => fail host_refusal(e) }
+    }
     // It comes in with its new name, so the old one is in nobody's way.
     if wanted && !h.applicants[a].authorized && b.name is .Some(name) { h.applicants[a].name = name.clone() }
     if ip != 0 && !wanted { fail Refusal { status: 400, message: "only an authorized member has an address" } }
@@ -808,6 +815,17 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
 }
 
+/// The latest end date: the end of the year 2200.
+priv const END_MOST: u64 = 7_289_654_400_000
+
+/// An end date of the API, in Unix milliseconds, as the core has it. A second that has begun counts as a whole one.
+priv fn end_from(ms: u64, wall: u64) -> u64 fails { Refusal } {
+    if ms == 0 { return 0 }
+    if ms <= wall / vein.MILLI { fail Refusal { status: 400, message: "that end date has come already" } }
+    if ms > END_MOST { fail Refusal { status: 400, message: "that end date is too far away: 0 is for none" } }
+    (ms + 999) / 1000
+}
+
 /// The one address in `b`, or 0.
 priv fn wanted_ip(b: MemberBody) -> u32 fails { Refusal, BadText } {
     let .Some(list) = b.ip_assignments else { return 0 }
@@ -819,7 +837,7 @@ priv fn wanted_ip(b: MemberBody) -> u32 fails { Refusal, BadText } {
 }
 
 /// The same as [[change_member]] for someone who has never asked. `"authorized": true` lets them in once they do.
-priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u32) fails { Refusal } {
+priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u32, wall: u64) fails { Refusal } {
     let at = h.expected.find_index({ e => e.addr == who })
     if at is .None && b.authorized != .Some(true) { fail host_refusal(.NoMember) }
     if b.ignored == .Some(true) { fail Refusal { status: 400, message: "it has not asked to join, so there is nothing to ignore: delete it, and it is not expected any more" } }
@@ -835,5 +853,6 @@ priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u
     if b.description is .Some(text) { e.description = text.clone() }
     if b.groups is .Some(names) { e.groups = h.groups_named(names) catch { e => fail host_refusal(e) } }
     if b.owner is .Some(name) { e.owner = name.clone() }
+    if b.until is .Some(ms) { e.until = end_from(ms, wall)? }
     h.expect(move e) catch { e => fail host_refusal(e) }
 }

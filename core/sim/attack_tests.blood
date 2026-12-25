@@ -162,7 +162,8 @@ priv fn send_from(mut r: Rig, i: u64, frame: [u8]) {
     let buffer: Vec<u8> = Vec.filled(HEADROOM + frame.len + TAILROOM, 0u8)
     for k in 0..frame.len { buffer[HEADROOM + k] = frame[k] }
     let out = Outbox.new()
-    r.nodes[i].on_frame(0, mut buffer, frame.len, r.now, mut out)
+    let k = (network_at(r.nodes[i], r.net) ?? 0).to_u32()
+    r.nodes[i].on_frame(k, mut buffer, frame.len, r.now, mut out)
     carry(mut r, i, move out)
 }
 

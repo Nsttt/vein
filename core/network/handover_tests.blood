@@ -112,6 +112,7 @@ test "a new controller signs all that the config said, whatever a charter or a c
     // Whoever adds a field sets it here, and then hosted_from has to know it.
     let c = NetConfig { ask_links: true, sealed: true, groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 4, name: "servers" }], ..vector_config() }
     c.members[1].groups = [1, 4]
+    c.members[1].until = WALL / SECOND + 100
     c.rules[2].to_group = .Some(4)
     let me = vector_peer()
     let h = hosted_from(c, me.public, WALL)?
@@ -119,6 +120,13 @@ test "a new controller signs all that the config said, whatever a charter or a c
     let new = contents(open_config_of(h.signed, .Some(c.id), me.public)?)
     let old = contents(open_config(c.sign(vector_identity()), vector_identity().public)?)
     assert old.len() > 1 && new == old
+    // One whose time is over is not in the first thing that the new controller signs, and keeps its place in the list.
+    c.members[0].until = WALL / SECOND + 50
+    let wall = WALL + 60 * SECOND
+    let later = hosted_from(c, me.public, wall)?
+    later.publish(me, wall)?
+    assert open_config_of(later.signed, .Some(c.id), me.public)?.members.len() == c.members.len() - 1
+    assert !later.is_member(c.members[0].key) && later.is_member(me.public) && later.applicants[0].v4 == c.members[0].v4 && later.applicants[0].name == c.members[0].name
 }
 
 test "the old key changes nothing any more, whatever it signs" {

@@ -329,13 +329,15 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     if h.to != n.identity.public { fail .OtherNode }
     if w.state is .Outdated { fail .TooOld }
     if w.config.is_empty() { fail .NotOnIt }
+    // The one in force is without those whose time is over. They keep their names and addresses.
+    let c = if w.over == 0 { w.config[0].clone() } else { signed_config(n, k) ?? fail .TooOld }
     // Whoever we cannot read would be put out.
-    if !w.config[0].barred.is_empty() { fail .TooOld }
+    if !c.barred.is_empty() { fail .TooOld }
     let .Some(heir) = w.reign.heir else { fail .NoKey }
     if h.number != heir.number { fail .OtherNumber }
     if h.by != heir.key { fail .OtherKey }
     if !handover_holds(signed) { fail .Broken }
-    let made = hosted_from(w.config[0], n.identity.public, now.wall) catch { _ => fail .TooOld }
+    let made = hosted_from(c, n.identity.public, now.wall) catch { _ => fail .TooOld }
     made.reign = w.reign.clone()
     made.reign.follow(signed)
     // It may have been off since we started. Then only what it signed says its key.
@@ -358,7 +360,7 @@ priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostE
     h.groups = c.groups.clone()
     h.created_at = wall / SECOND
     for m in c.members {
-        h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), authorized: true, asked_at: wall / SECOND, behind: m.key != me })
+        h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: m.until, authorized: !has_ended(m.until, wall), asked_at: wall / SECOND, behind: m.key != me })
     }
     h
 }
