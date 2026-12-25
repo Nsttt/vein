@@ -247,8 +247,8 @@ mutant('E50', 'engine', 'keep a heart that no vessel lists any more',
        '        n.peers[i].heart = place is .Some(_)\n',
        '        n.peers[i].heart = place is .Some(_) || was_heart\n')
 mutant('E51', 'engine', 'never try the second endpoint of a heart',
-       '        let e = n.peers[at].homes[(k + step) % count]\n',
-       '        let e = n.peers[at].homes[(k + step * count) % count]\n')
+       '        let e = landing(n, at, (k + step) % count)\n',
+       '        let e = landing(n, at, (k + step * count) % count)\n')
 mutant('E52', 'engine', 'forget which endpoint of a heart answered',
        '    if n.peers[at].heart && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
        '')
@@ -265,7 +265,7 @@ mutant('E56', 'engine', 'ask for newer vessels only when a session opens',
        'n.peers[at].vessels_sent + poll <= t)',
        'n.peers[at].vessels_sent + poll == 0)')
 mutant('E57', 'engine', 'look for a heart inside our own network',
-       'if step == count || !is_overlay(n, e) {',
+       'if step == count || !(is_overlay(n, e) || is_shut(n, e.lane)) {',
        'if step > 0 {')
 mutant('E58', 'engine', 'keep cards only while we are a heart',
        '                if n.peers[at].public == .Some(public) {',
@@ -674,8 +674,8 @@ mutant('D16', 'paths', 'count each of many answers at one moment as a win',
        ' else if n.peers[at].spare.won + spare_gap(n, at) - SECOND <= t {',
        ' else {')
 mutant('D15', 'paths', 'go back at once to a path that has died',
-       ' && !n.peers[at].spare.died)) { return true }',
-       ')) { return true }')
+       'if known { looking && !n.peers[at].spare.died }',
+       'if known { looking }')
 mutant('D21', 'engine', 'send to a heart that does not answer although a direct path has worked',
        'let lost = heart == NONE || owes_answer(n.peers[heart.to_u64()], now)',
        'let lost = heart == NONE')
@@ -688,6 +688,48 @@ mutant('D12', 'engine', 'let a frame keep a path alive',
 mutant('D13', 'paths', 'follow a peer again and again',
        '    if n.peers[at].moved_at + MOVE_REST > t { begin_doubt(mut n, i, t); return }\n',
        '')
+
+# ---- more than one way out ----
+
+mutant('I01', 'lanes', 'leave the card of the system for a faster one',
+       'if l.reserve { 0 } else if l.card == n.main.card { 2 } else { 1 }',
+       'if l.reserve { 0 } else { 1 }')
+mutant('I02', 'lanes', 'use a card for emergencies all the time',
+       'l.card != n.main.card && (!l.reserve || n.reserve_on)',
+       'l.card != n.main.card')
+mutant('I03', 'engine', 'answer over a card for emergencies that rests',
+       '            if leads_inside(n, to) || is_shut(n, to.lane) { return false }\n            let start = out.data.len()\n            let sent',
+       '            if leads_inside(n, to) { return false }\n            let start = out.data.len()\n            let sent')
+mutant('I04', 'lanes', 'take two lanes on one card for two ways',
+       'l.card != n.main.card && (!l.reserve',
+       '(!l.reserve')
+mutant('I05', 'lanes', 'ask hearts over other cards when nobody talks',
+       '        if !late && !n.talks && !better { continue }\n',
+       '')
+mutant('I06', 'lanes', 'leave the heart where it heard us last',
+       '    if sent || (late && n.peers[at].probed + DOUBT_EVERY <= t) { n.peers[at].probed = 0 }\n',
+       '')
+mutant('I07', 'lanes', 'change the lane of a heart after one lost packet',
+       'if asked != 0 && asked + 2 * step <= t { asked } else { 0 }',
+       'asked')
+mutant('I08', 'lanes', 'never let a card for emergencies rest',
+       '    n.reserve_on = false\n    drop_lanes(',
+       '    drop_lanes(')
+mutant('I09', 'lanes', 'keep paths over a card that is gone',
+       'if n.peers[i].direct is .Some(e) && is_shut(n, e.lane) {',
+       'if n.peers[i].direct is .Some(e) && false && is_shut(n, e.lane) {')
+mutant('I10', 'lanes', 'do not tell peers when the way to a heart changes',
+       '    offer_again(mut n, now, mut out)\n}\n\n/// The places',
+       '}\n\n/// The places')
+mutant('I11', 'lanes', 'say hello on the main card only',
+       'n.peers[at].homes.len() * (1 + n.lanes.len())',
+       'n.peers[at].homes.len()')
+mutant('I12', 'engine', 'let the peer guess where we are on another card',
+       '            if w.seen[1] is .Some(e) && !four.contains(e) { four.push(e) }\n',
+       '')
+mutant('I13', 'engine', 'wait for the next look at a heart that has gone quiet',
+       'let quiet = n.peers[at].path_sent != 0',
+       'let quiet = false && n.peers[at].path_sent != 0')
 
 # ---- who may ask what, and the queue behind the Windows driver ----
 
