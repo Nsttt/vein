@@ -26,7 +26,8 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
     }
     for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }
     for k in 0..n.networks.len() {
-        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(std.num.min(report_due(n, k), links_due(n, k, t)), groups_due(n, k, t)))) }
+        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))) }
+        if n.networks[k].tag != 0 { due = std.num.min(due, links_due(n, k, t)) }
     }
     due
 }

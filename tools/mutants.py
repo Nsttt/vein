@@ -1270,8 +1270,8 @@ mutant('LR23', 'engine', 'name whoever we talk to on another network',
        'n.networks[k].ears[member.to_u64()].talked = now.mono\n    send_plain(',
        'for w in 0..n.networks.len() { if n.networks[w].seats.get_cloned(i) is .Some(m) { n.networks[w].ears[m.to_u64()].talked = now.mono } }\n    send_plain(')
 mutant('LR24', 'due', 'sleep through the time to report how others are reached',
-       'std.num.min(report_due(n, k), links_due(n, k, t))',
-       'report_due(n, k)')
+       '        if n.networks[k].tag != 0 { due = std.num.min(due, links_due(n, k, t)) }\n',
+       '')
 mutant('J17', 'joins', 'count a stranger each time it asks',
        'n.peers[at].turned_away.contains(number) || ',
        '')
