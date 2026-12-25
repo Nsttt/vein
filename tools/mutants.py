@@ -878,8 +878,8 @@ mutant('J01', 'joins', 'sign a revision for each stranger',
        'n.hosted[h].turned + JOIN_EVERY > now.mono',
        'n.hosted[h].turned > now.mono')
 mutant('J02', 'joins', 'let one address take every place',
-       '    wide >= share_of(',
-       '    wide >= 9 * share_of(')
+       '    wide >= wide_share(',
+       '    wide >= 9 * wide_share(')
 mutant('J03', 'joins', 'do not count IPv6 by /64',
        ' || (from.near != from.wide && near >= share_of(h, PART_NEAR))',
        '')
