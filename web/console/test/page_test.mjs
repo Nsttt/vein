@@ -2,7 +2,7 @@
 //   node web/console/test/page_test.mjs [VEIN]      VEIN is the program, by default out/vein
 // One half has a real console, the real node it controls, and another one that joins. The other goes into all its corners, with
 // web/console/test/mock_console.mjs in the place of both. They run side by side, in about a minute, and ONLY=real or ONLY=mock runs one. CHROME names the browser, or Playwright's is used. SHOTS names a directory for pictures of every view, in both themes
-// and at two widths. The nodes run without rights, so they have no interface. Everything else is real.
+// and at two widths. LIMIT is how many seconds all may take, 240 by default. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
@@ -204,7 +204,9 @@ async function look(t, name) {
 }
 
 let count = 0;
-async function test(what, f) { await f(); count++; console.log(`  ok  ${what}`); }
+/** What has begun and is not through, and since when. A test that fails stays in here too, and says so itself. */
+const open = new Map();
+async function test(what, f) { open.set(what, Date.now()); await f(); open.delete(what); count++; console.log(`  ok  ${what}`); }
 
 async function main() {
   const b = await browser();
@@ -507,7 +509,12 @@ async function realTests(b) {
 }
 
 let code = 0;
-const limit = setTimeout(() => { console.error("took too long"); clean(); process.exit(1); }, 240000);
+// LIMIT is in seconds. A good run takes about a minute, and two on a slow machine.
+const limit = setTimeout(() => {
+  console.error(`took too long. ${open.size ? "Not through yet:" : "No test was under way."}`);
+  for (const [what, since] of open) console.error(`  after ${Math.round((Date.now() - since) / 1000)} s: ${what}`);
+  clean(); process.exit(1);
+}, (Number(process.env.LIMIT) || 240) * 1000);
 function clean() { for (const c of children) c.kill("SIGKILL"); try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch { /* The browser may still write. */ } }
 // Whoever stops this must not leave a browser and nodes that run on behind.
 for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { clean(); process.exit(1); });
