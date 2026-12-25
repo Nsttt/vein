@@ -685,8 +685,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     for (const hidden of ["peers", "users", "machine"]) { await w.go(`${m.url}/console/#${hidden}`); await w.sees("The networks that you manage."); }
     await w.click("Your account");
     await w.sees("an admin of single networks. Another admin chooses which ones. You can sign in until");
-    // Its time ends while it is there.
-    // The page finds out by itself, since it asks every two seconds. A click may come too late for what is on it.
+    // Its time ends while it is there. The page asks every two seconds, so it hears of that by itself, and then there is nothing left to click.
     vic().until = Date.now() - 1000;
     await w.sees("Your login has ended.");
     await signIn(w, "viewer");
