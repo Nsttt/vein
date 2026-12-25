@@ -793,8 +793,30 @@ function waitingPart(n, list) {
 }
 
 /** What is known of a member and what can be done with it, in a row of its own below it. */
+/** Another key for a member: a stolen or lost one, or a new computer. The new machine gets all that the old one has here. */
+function replacePart(n, m) {
+  const id = `replace-${m.address}`, to = `replace-by-${m.address}`, who = whoIs(m), on = open.has(id), waits = (members.get(n.id)?.list || []).filter(isWaiting).slice(0, 100);
+  const stop = () => { open.delete(id); drafts.delete(to); errors.delete(id); focusNext = id; draw(); };
+  const swap = () => run(id, async () => {
+    const want = tidy(typed(to));
+    if (!ADDRESS.test(want)) throw wrong("Type the address of the new machine, 16 letters and digits.", to);
+    if (want === m.address) throw wrong("This is the address that it has now. A new key comes with a new address.", to);
+    await ask("POST", memberPath(n.id, m.address), { replacedBy: want });
+    open.delete(id); open.delete(`more-${m.address}`);
+  }, `${who} has a new key. The old one is out.`, [to], "members");
+  return [button("Replace the key", () => { if (on) stop(); else { open.add(id); focusNext = to; draw(); } }, { id, about: `of ${who}`, expanded: on }),
+    on && h("div", { key: `${id}-ask`, class: "ask stack", role: "group", "aria-label": `Replace the key of ${who}`, onkeydown: e => { if (e.key === "Escape") stop(); } },
+      form(id, swap,
+        h("p", {}, `For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`),
+        h("div", { class: "fields" }, field(id, to, "Address of the new machine", { mono: true, list: `${id}-list`, hint: waits.length ? "Pick one that waits for approval, or type what the Vein app or “vein id” shows there." : "The Vein app or “vein id” shows it there. If it has not asked to join yet, it gets in as soon as it does." })),
+        h("datalist", { id: `${id}-list` }, waits.map(x => h("option", { value: x.address }, clean(seen(x.claimedName) ? x.claimedName : x.name)))),
+        h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Replacing it…" : "Replace it"), button("Cancel", stop, { id: `${id}-no` }))))];
+}
+
 function moreRow(n, m, how) {
   const id = `more-${m.address}`, note = `note-${m.address}`, noteForm = `notes-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`, who = whoIs(m), path = memberPath(n.id, m.address);
+  // Older nodes do not know it. They have no reason to know who has not asked, so that tells them apart.
+  const [swapButton, swapForm] = "expected" in m && m.address !== status.address ? replacePart(n, m) : [];
   const p = peerAt.get(m.address), fields = [{ id: note, label: "Private note", of: x => x.description }];
   const saveNote = () => run(noteForm, () => sendOver(noteForm, () => ask("GET", path), learnMember(n.id), fields, () => ask("POST", path, { description: typed(note, m.description).trim() })), "The note is saved.", [note]);
   const [outButton, outAsks] = m.expected ? [] : careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
@@ -826,7 +848,7 @@ function moreRow(n, m, how) {
         h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, lines: true, wide: true, hint: "Only people who control the network see it." })), meanwhile(noteForm, m, fields, saveNote), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
       groupTicks(n, m),
-      h("div", { class: "row" }, outButton, forgetButton), outAsks, forgetAsks]));
+      h("div", { class: "row" }, swapButton, outButton, forgetButton), swapForm, outAsks, forgetAsks]));
 }
 
 function memberRows(n, m) {

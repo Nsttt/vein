@@ -302,8 +302,22 @@ function freeIp(n) {
   return refuse(409, "the network is full");
 }
 
+function replaceMember(state, n, address, b) {
+  const m = n.members.find(m => m.address === address), next = n.members.find(m => m.address === b.replacedBy);
+  if (Object.keys(b).length > 1) refuse(400, "replacedBy goes with nothing else: the new machine gets what the old one has. Change it after that");
+  if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(b.replacedBy)) refuse(400, `"${b.replacedBy}" is not a node address`);
+  if (!m || !(m.authorized || m.ip)) refuse(404, "no such member: it has to ask to join first");
+  if (next?.authorized) refuse(409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network");
+  const place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, authorized: true, ignored: false };
+  Object.assign(m, { ip: 0, activeBridge: false, authorized: false, ignored: true, description: `Replaced by ${b.replacedBy}` });
+  if (next) Object.assign(next, place); else n.members.push({ ...m, address: b.replacedBy, identity: "", expected: true, creationTime: 0, lastSeen: 0, on: false, claimedName: "", claimedSystem: "", claimedVersion: "", ...place });
+  n.revision++;
+  return n.members.find(m => m.address === b.replacedBy);
+}
+
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", groups: "list", leaveBehind: "flag" } });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", groups: "list", leaveBehind: "flag", replacedBy: "text" } });
+  if ("replacedBy" in b) return replaceMember(state, n, address, b);
   let m = n.members.find(m => m.address === address);
   if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
   const next = m ? { ...m } : { ip: 0 };

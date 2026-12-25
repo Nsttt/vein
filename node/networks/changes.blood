@@ -186,6 +186,11 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
     out
 }
 
+/// What it is to give the place that `who` has on the list `h` to the node with address `next`.
+pub fn replaced_changes(h: vein.Hosted, who: vein.Addr, next: str) -> Vec<ChangeRow> {
+    [ChangeRow { what: "replaced", member: who.text(), member_name: standing_of(h, who).name.clone(), now: next.clone() }]
+}
+
 /// What it is to take `who` off the list `h`.
 pub fn dismissal(h: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
     let was = standing_of(h, who)
@@ -235,6 +240,7 @@ pub fn change_text(r: ChangeRow) -> str {
         "expected" => "Let $who in before it asked, as ${r.now}"
         "unexpected" => "Took back that $who may come in"
         "putOut" => "Put $who out"
+        "replaced" => "Gave the place of $who to ${r.now}, and put its old key out"
         "forgotten" => if r.was == "in" { "Put $who out and forgot it" } else { "Forgot $who" }
         "ignored" => "Ignored $who"
         "heard" => "Stopped ignoring $who"

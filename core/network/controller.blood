@@ -128,6 +128,8 @@ pub struct Hosted {
 pub enum HostError {
     NoNetwork
     NoMember
+    /// It cannot take the place of another one, because it has one.
+    IsMember
     /// As many members as a config can hold.
     Full
     /// Members, and routes inside the subnet, have every address.

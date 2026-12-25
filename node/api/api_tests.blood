@@ -956,3 +956,30 @@ test "two machines with one key are in the problems, with both places, and in th
         assert v.used_twice.is_empty() && twice_text(vein.Twice { who, places: [.None, .None] }, b.d, b.n).contains("the key of nas, $who")
     }
 }
+
+test "a member's key is replaced in one request, which says nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let (old, new) = (identity(2).public.addr(), identity(3).public.addr())
+        let path = "/controller/network/$net/member"
+        for k in [2u8, 3] { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
+        let _ = view<MemberView>(mut b, "POST $path/$old", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":true,\"description\":\"cellar\",\"ipAssignments\":[\"10.77.0.9\"]}")?
+        for (body, wanted) in [("{\"replacedBy\":\"$new\",\"name\":\"x\"}", 400u16), ("{\"replacedBy\":\"$old\"}", 400), ("{\"replacedBy\":\"x\"}", 400)] { assert status(mut b, "POST $path/$old", body) == wanted }
+        assert status(mut b, "POST $path/$new", "{\"replacedBy\":\"$old\"}") == 404
+        // It answers the new one.
+        let v = view<MemberView>(mut b, "POST $path/$old", "{\"replacedBy\":\"$new\"}")?
+        let rows = view<Vec<ChangeRow>>(mut b, "GET /controller/network/$net/change", "")?
+        assert rows[0].what == "replaced" && rows[0].member == old.text() && rows[0].text == "Gave the place of nas to $new, and put its old key out" && rows[1].what != "replaced"
+        assert v.address == new.text() && v.name == "nas" && v.ip_assignments == ["10.77.0.9"] && v.active_bridge && v.description == "cellar" && v.authorized
+        let gone = view<MemberView>(mut b, "GET $path/$old", "")?
+        assert gone.ignored && !gone.authorized && gone.ip_assignments.is_empty()
+        // On the disk as well.
+        let n = node(1)
+        let out = vein.Outbox.new()
+        let _ = load_networks(t.path(), mut n, NOW, mut out)?
+        assert n.hosted[0].is_member(identity(3).public) && n.hosted[0].standing(identity(2).public) == .Denied
+    }
+}

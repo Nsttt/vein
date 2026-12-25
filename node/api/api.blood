@@ -566,7 +566,10 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     let who = parse_address(parts[4])?
     let before = find_member(n.hosted[h], who, d, n, now)
     if post {
-        change_hosted(h, .Member { who, body: read_body<MemberBody>(body)? }, mut d, mut n, now, mut out)?
+        let change = read_body<MemberBody>(body)?
+        let next = change.replaced_by.clone()
+        change_hosted(h, .Member { who, body: move change }, mut d, mut n, now, mut out)?
+        if next is .Some(text) && find_member(n.hosted[h], parse_address(text)?, d, n, now) is .Some(v) { return std.json.encode(v) }
         if find_member(n.hosted[h], who, d, n, now) is .Some(v) { return std.json.encode(v) }
         // One we no longer expect is forgotten, and this is the last of it.
         if before is .Some(v) { return std.json.encode(MemberView { authorized: false, expected: false, ip_assignments: [], ..v.clone() }) }
@@ -588,6 +591,7 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
     let (status, message): (u16, str) = match e {
         .NoNetwork => (404, "no such network")
         .NoMember => (404, "no such member: it has to ask to join first")
+        .IsMember => (409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network")
         .Full => (409, "the network is full")
         .NoAddress => (409, "no IPv4 address of the subnet is free: members and routes inside it have them all")
         .BadAddress => (400, "that address is outside the subnet, reserved or taken")
@@ -681,6 +685,8 @@ priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now
     if news || n.hosted[h].revision != before.revision { n.announce(h, now, mut out) }
     let rows: Vec<ChangeRow> = match change {
         .Settings { .. } => setting_changes(before, n.hosted[h])
+        // One step for whoever did it, so one line.
+        .Member { who, body } if body.replaced_by is .Some(_) => replaced_changes(before, who, body.replaced_by ?? "")
         .Member { who, .. } => member_changes(before, n.hosted[h], who)
         .Dismiss { who } => dismissal(before, who)
     }
@@ -733,6 +739,15 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
 
 /// Applies POST /controller/network/ID/member/ADDRESS.
 priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
+    if b.replaced_by is .Some(text) {
+        if b.name is .Some(_) || b.authorized is .Some(_) || b.active_bridge is .Some(_) || b.ip_assignments is .Some(_) || b.description is .Some(_) || b.ignored is .Some(_) {
+            fail Refusal { status: 400, message: "replacedBy goes with nothing else: the new machine gets what the old one has. Change it after that" }
+        }
+        let new = parse_address(text)?
+        if new == who { fail Refusal { status: 400, message: "a machine cannot take its own place: it needs a new key first, which gives it a new address" } }
+        h.replace(who, new, me, wall) catch { e => fail host_refusal(e) }
+        return
+    }
     let ignores = b.ignored == .Some(true)
     if ignores && b.authorized == .Some(true) { fail Refusal { status: 400, message: "a member that is ignored cannot be authorized" } }
     // An empty one means that it has none.

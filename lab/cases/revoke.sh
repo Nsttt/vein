@@ -1,9 +1,10 @@
 #!/bin/bash
-# Removing a member: it loses the network at once, nobody listens to it, and it can come back as it was.
+# Removing a member: it loses the network at once, nobody listens to it, and it can come back as it was. And another machine gets the place of one
+# whose key was stolen.
 LAB=${LAB:-revok}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12; nat gw3 13
-behind alice gw1 2; behind bob gw2 2; behind carol gw3 2
+behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw2 3
 member alice 1; member bob 2; member carol 3
 pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 has_interface() { in_ns "$1" ip link show vein0; }
@@ -47,11 +48,29 @@ kill -INT "$OTHERS"; wait "$OTHERS"
 check "bob and carol lost nothing meanwhile" unbroken "$STATE/others"
 sed 's/^/      /' "$STATE/last"
 
-# This time she cannot hear the controller, so she still believes she is a member.
+# Carol's key was stolen. Dave is her new computer.
+CAROL=$(address_of carol); DAVE=$(address_of dave)
+vein_in ctl net bridge "$NET" "$CAROL" on >/dev/null
+node dave --heart "$HEART"
+wait_for 5 vein_in dave status
+vein_in dave join "$NET" >/dev/null
+check "dave asks to join" wait_for 10 has_asked dave
+START=$(seconds)
+check "he gets carol's place in one step" vein_in ctl net replace "$NET" "$CAROL" "$DAVE"
+check "with her address" wait_for 10 has_addresses dave 3
+check "her name and her right to bridge" eval 'vein_in ctl net members "$NET" | grep "$DAVE" | grep "carol .* 10.77.0.3 .*yes  *yes"'
+check "her old key loses the network" wait_for 5 fails has_interface carol
+echo "      $(since "$START") s after the command"
+# Bob has just talked to carol, so his system remembers her MAC for this address. It takes a while to ask again, and then his node answers with dave's.
+check "bob reaches dave there" wait_for 60 in_ns bob ping -c1 -W1 10.77.0.3
+echo "      $(since "$START") s after the command"
+check "she stays out after a restart" eval 'crash carol; node carol --heart "$HEART"; sleep 4; ! has_interface carol && vein_in carol networks | grep denied'
+
+# This time alice cannot hear the controller, so she still believes she is a member.
 strand gw1
 check "the controller removes her while she cannot hear it" vein_in ctl net deny "$NET" "$ALICE"
 sleep 1
 check "she still has the interface" has_interface alice
 refute "nobody answers her" pings alice 10.77.0.2
-refute "and nobody reaches her" pings carol 10.77.0.1
+refute "and nobody reaches her" pings dave 10.77.0.1
 complete
