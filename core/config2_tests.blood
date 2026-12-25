@@ -82,6 +82,8 @@ test "every config of version 2 reads as it was written" {
     let id = vector_identity()
     verify.property(seed: 34, trials: 100) { mut t =>
         let c = draw_config(mut t)
+        // Version 2 had no place for this.
+        c.ask_links = false
         let .Ok(got) = try open_old_config(old_config(c, id), id.public) else { return false }
         same_config(c, got)
     }
