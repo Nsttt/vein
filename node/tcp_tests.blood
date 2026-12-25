@@ -243,7 +243,9 @@ test "what was sent arrives whole and in order through full buffers" {
         defer close_ends(move e)
         let c = call(e.port)?
         defer std.sys.Net.close_quiet(move c)
-        pass_heart(mut e, 200 * vein.MILLI)?
+        // The kernel hands over the call within a moment, or after some on a busy machine.
+        for _i in 0..5000u64 { if e.serves.pipes.len_linear() == 0 { pass_heart(mut e, 200 * vein.MILLI)? } }
+        assert e.serves.pipes.len_linear() == 1
         let id = e.serves.pipes[0].id
         let want = std.bytes.Bytes.new()
         let got = std.bytes.Bytes.new()
