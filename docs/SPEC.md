@@ -212,6 +212,43 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
   So two equal paths do not take turns, nor does one that comes and goes.
 - A pair that has sent no frame for 60 s asks nothing of this. An idle machine sends what it always did.
 
+### More than one way out
+
+A machine with a cable and Wi-Fi, or a router with fibre and LTE, has two ways to the internet, and the system sends everything along one of
+them. The other is no second path unless a node uses it on purpose. So the daemon opens one more UDP socket for each **card** that has a
+default route of its own and is not the one the system uses, at most 4, and binds it to that card. To the engine such a socket is a **lane**, a number from 1. Lane 0 is the main
+socket, which goes where the system sends it.
+
+An [[Endpoint]] in the engine has a lane beside address and port. It is never on the wire. So "this peer at this address, over this
+card" is a path like any other, and all of [When a path dies](#when-a-path-dies) holds for it. What is special:
+
+- **Two on one card are one.** Paths over different cards are preferred as first and second, and only then different addresses of the peer. The daemon
+  says which card lane 0 uses now.
+- **The system's choice counts.** A path over another card is never taken because it is faster: that card may cost money or battery. It is
+  taken when the path over the system's card dies. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
+  that costs no frame. A card that comes and goes sooner than that is left alone.
+- **Hearts.** While a pair talks, the node asks each heart over each lane every 15 s. That tells it its address there, which goes
+  into ENDPOINTS, so peers can open their routers for it. When the heart says nothing on the lane in use, although it was asked, the node asks on
+  all lanes every 200 ms, and goes on where the heart answers. The peers hear of that at once.
+- **A heart follows its client.** It answers where the last packet came from, also after a PROBE. So after each PROBE to a heart on another lane, and
+  once more after its answer, the node sends one on the lane in use. Between the two the heart may use the other lane, which has just worked.
+- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anything was heard on
+  another. When a heart or a peer owes an answer for 2 s, and nobody has been heard on the others for as long, the lane is opened to use. The others are then asked every 5 s,
+  and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
+- **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
+  chooses another card, every path of lane 0 is in doubt.
+- An idle node sends nothing on other lanes, unless it needs one to be reached. A heart uses none.
+
+| system | how a socket is bound to a card |
+|---|---|
+| Linux | `SO_BINDTODEVICE`. What comes in on another card does not reach it |
+| macOS | `IP_BOUND_IF` and `IPV6_BOUND_IF` |
+| Windows | `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, which choose the card for what goes out |
+
+Each such socket has a port of its own that the system picks. With our port on both, the systems would let other programs in on it, or take turns.
+The daemon looks at the routes every second. Interfaces of ours, tunnels and those in `interfacePrefixBlacklist` get no lane. TCP to a heart
+goes where the system sends it.
+
 ### Why a path is relayed
 
 `vein path` says why a pair has no direct path (`core/outside.blood`), and says so when nobody can know. Two routers that give every
@@ -339,7 +376,7 @@ then be direct, if one of them maps ports.
 
 The user can name interfaces by the start of their names. Their addresses are not offered to peers, nothing goes to an
 endpoint in their subnets, and a datagram from there is dropped. Link-local addresses are the exception, as every
-interface has the same. The node does not bind to single interfaces, so if the default route itself leads through such
+interface has the same. The main socket is not bound to an interface, so if the default route itself leads through such
 an interface, packets for the rest of the world still go there.
 
 ### Vessels
