@@ -27,16 +27,21 @@ jobs:
     uses: ./.github/workflows/build.yml
 
   random:
-    name: random input
+    name: random input ${{ matrix.part }}
     needs: ready
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
+    strategy:
+      # When one finds something, the others go on: they try other input.
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4, 5, 6] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: tools/fuzz.sh 30
+      # Half an hour in all, and a minute for each machine to get going. Each draws its own numbers, so they try different input.
+      - run: tools/fuzz.sh 6
 
   draft:
     needs: [build, random]
