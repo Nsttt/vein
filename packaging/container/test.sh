@@ -113,8 +113,8 @@ check "waiting: the log says so once, with the address to let in, and it is not 
   wait_for 15 "health_is self unhealthy \"network $net: waiting for approval. Whoever runs it has to let $self in\"" && sleep 3 &&
   logged self "network $net: looking for its controller" 1 && logged self "network $net: waiting for approval. Whoever runs it has to let $self in" 1 && logged self "is up on" 0'
 self=$(address_in self) refused=$(address_in refused)
-check "refused: the same" 'wait_for 15 "ask GET $members && says $refused" && ask POST $members/$refused -d "{\"ignored\":true}" && wait_for 20 "health_is refused unhealthy \"network $net: refused\"" && logged refused "network $net: refused. Whoever runs it does not take $refused" 1'
-check "up: the log says so once, it is healthy, and it answers" 'ask POST $members/$self -d "{\"authorized\":true}" && wait_for 20 "health_is self healthy ok" && logged self "($net) is up on vein0 as" 1 && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
+check "refused: the same" 'wait_for 15 "ask GET $members && says $refused" && ask POST $members/$refused -d "{\"ignored\":true}" && wait_for 20 "health_is refused unhealthy \"network $net: refused\" && logged refused \"network $net: refused. Whoever runs it does not take $refused\" 1"'
+check "up: the log says so once, it is healthy, and it answers" 'ask POST $members/$self -d "{\"authorized\":true}" && wait_for 20 "health_is self healthy ok && logged self \"($net) is up on vein0 as\" 1" && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
 check "a broken invite is named in the log, and it is not healthy" 'wait_for 5 "health_is bad unhealthy \"VEIN_JOIN: a part of this invite is missing\"" && logged bad "VEIN_JOIN: a part of this invite is missing: copy all of it" 1'
 check "without invites, and before anybody gives it a heart, it is healthy" 'wait_for 5 "health_is plain healthy ok"'
 check "a restart keeps the identity, and joins nothing again" 'docker restart -t 5 $name-self && wait_for 20 "health_is self healthy ok" && [ "$(address_in self)" = "$self" ] && logged self "joined network $net" 1 && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
