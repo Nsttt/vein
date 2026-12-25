@@ -810,8 +810,7 @@ mutant('D04', 'paths', 'use the second path as soon as it is faster once',
        'n.peers[at].spare.wins >= SPARE_WINS',
        'n.peers[at].spare.wins >= 1')
 mutant('D05', 'paths', 'take the second path without having asked it',
-       'n.peers[at].spare.ack >= n.peers[at].doubt { take_spare',
-       'n.peers[at].spare.at is .Some(_) { take_spare')
+       'p.spare.at is .Some(_) && p.spare.ack >= p.doubt }', 'p.spare.at is .Some(_) }')
 mutant('D06', 'paths', 'take another port of the same machine for a second path',
        '(e.ip != b.ip || card_of(n, e) != card_of(n, b))',
        '(e != b || card_of(n, e) != card_of(n, b))')
@@ -831,8 +830,16 @@ mutant('D19', 'paths', 'let a path expire that has only just been taken',
        '    n.peers[at].direct_ack = t\n    n.peers[at].next_probe = if ack + SECOND <= t { t } else { t + DIRECT_PROBE }\n',
        '    n.peers[at].direct_ack = ack\n    n.peers[at].next_probe = t + DIRECT_PROBE\n')
 mutant('D20', 'paths', 'do nothing when a peer leaves right after we have moved',
-       'MOVE_REST > t { begin_doubt(mut n, i, t); return }',
-       'MOVE_REST > t { return }')
+       'MOVE_REST > t && !(n.peers[at].together && !lesser) { begin_doubt(mut n, i, t); return }',
+       'MOVE_REST > t && !(n.peers[at].together && !lesser) { return }')
+mutant('D24', 'paths', 'follow nobody for 2 s, also when both have come together since',
+       ' && !(n.peers[at].together && !lesser) { begin_doubt', ' { begin_doubt')
+mutant('D25', 'paths', 'take a frame that was still on its way for a peer that is with us',
+       'if !n.peers[at].together && n.peers[at].moved_at + n.peers[at].rtt + PATH_QUIET <= t { n.peers[at].together = true }', 'n.peers[at].together = true')
+mutant('D27', 'paths', 'go along to a card that the system does not use, just after we came from there',
+       '!(n.peers[at].together && !lesser)', '!n.peers[at].together')
+mutant('D26', 'engine', 'use a heart until the next tick though the second path answers',
+       '    if direct && is_turning(p, now) { return .Some(Route.Direct(p.spare.at?)) }\n', '')
 mutant('D17', 'paths', 'let the two sides use different paths',
        '    if n.peers[at].apart == 0 { n.peers[at].apart = t }\n',
        '    if t > 0 { return }\n')
@@ -855,7 +862,7 @@ mutant('D12', 'engine', 'let a frame keep a path alive',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.on_path || p.direct_late == 0')
 mutant('D13', 'paths', 'follow a peer again and again',
-       '    if n.peers[at].moved_at + MOVE_REST > t { begin_doubt(mut n, i, t); return }\n',
+       '    if n.peers[at].moved_at + MOVE_REST > t && !(n.peers[at].together && !lesser) { begin_doubt(mut n, i, t); return }\n',
        '')
 
 # ---- more than one way out ----

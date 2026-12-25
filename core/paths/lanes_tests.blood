@@ -75,6 +75,26 @@ test "a peer that leaves a path on which we were together is followed at once, a
     if worst >= 1000 { std.test.fail_msg("$worst ms") }
 }
 
+test "a machine that has just moved does not go along to a card that its system does not use" {
+    for k in 0..30u64 {
+        let l = two_uplinks(k % 6, false)
+        come_near(mut l)
+        change_over(mut l, 1)
+        let _ = both_ping(mut l, 30)
+        assert lane_used(l, 0, 1) == .Some(1)
+        // Back on the first card, as after a start. Then one slow answer is enough for the other side to try the second one.
+        change_over(mut l, 0)
+        let _ = both_ping(mut l, 5 + k % 12)
+        assert lane_used(l, 0, 1) == .Some(0)
+        let first = direct_between(l, 1, 0)
+        change_over(mut l, 1)
+        assert direct_between(l, 1, 0) != first
+        assert both_ping(mut l, 5) <= 300 && lane_used(l, 0, 1) == .Some(0)
+        // The other side comes back to it.
+        assert both_ping(mut l, 80) <= 300 && lane_used(l, 0, 1) == .Some(0) && direct_between(l, 1, 0) == first
+    }
+}
+
 test "no frame goes through a heart while the second path answers" {
     for k in 0..150u64 {
         let l = two_uplinks(k % 6, false)

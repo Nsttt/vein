@@ -38,7 +38,7 @@ for m in "alice 1" "erin 4" "frank 5"; do
 done
 check "carol is direct too" wait_for 15 pings_to carol 10.77.0.2 direct bob
 pinger carol bob 10.77.0.2
-# A node that has just moved follows nobody for 2 s, and then a gap is about twice as long. So let them settle.
+# Two that use different paths come together after up to 6 s. Whoever has just moved asks before it follows, and then a gap is longer. So let them settle.
 sleep 7
 check "nothing but the ARP of the system went over carol's card for emergencies: $(($(sent_over carol wwan0) - SAVED)) packets" [ $(($(sent_over carol wwan0) - SAVED)) -lt 25 ]
 
