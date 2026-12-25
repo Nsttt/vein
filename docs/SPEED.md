@@ -164,6 +164,22 @@ So a link that is full saves next to nothing. All of it is from network namespac
 Linux 7.0, and 7.1 before 7.1.5, get no rows, since they damage them on some network cards. `sendRows` in
 [vein.conf](PARITY.md#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
 
+## What rules cost
+
+`blood bench core/rules_bench.blood` sends a request of 1334 bytes and its answer through the switches of both ends, in a network of 100 members, without encryption. So
+each number is four looks at a frame. Medians of five runs on the Mac laptop, while it had other things to do:
+
+| rules | before answers were remembered, ns | with that, ns |
+|---|---|---|
+| none | 95 | 100 |
+| one that drops another port | 130 | 132 |
+| both ways allowed by hand, and `drop` | 140 | 232 |
+| one way allowed, and `drop` | the answer did not pass | 229 |
+| the same behind 20 rules for another protocol | the answer did not pass | 331 |
+
+To remember what was opened costs some 23 ns for each look, and only in a network that [closes](SPEC.md#a-network-that-closes). To encrypt such a packet once takes 1000 ns on the
+same machine. A rule for another protocol costs a little more than 1 ns.
+
 ## Has it become slower?
 
 `tools/compare.sh OLD NEW` compares two revisions on one machine, and runs before each release. This is how well it does:
