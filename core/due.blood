@@ -35,7 +35,10 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
 /// For [[tick_alone]].
 priv fn alone_due(n: Node, t: u64) -> u64 {
     if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) { return if n.alone_since != 0 || !n.calls.is_empty() { t } else { std.u64.MAX } }
-    if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }
+    if n.alone_since == 0 { return t }
+    let due = if n.calls.is_empty() { n.next_round } else { n.next_call }
+    for i in 0..n.peers.len() { due = std.num.min(due, asks_again_at(n, i.to_u32(), t)) }
+    due
 }
 
 /// For [[forget_places]].
@@ -206,7 +209,7 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
     for p in n.peers {
         for x in [
             p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.via.to_u64(), p.waiting.len(), p.probed, p.other_probed,
-            p.other_late, p.vessels_sent, p.owed, p.asked, p.unanswered, p.mute, p.udp_tried, p.offers, p.endpoints_sent, p.direct_ack, p.direct_late, p.next_probe, p.sought,
+            p.other_late, p.vessels_sent, p.aorta_asks.to_u64(), p.owed, p.asked, p.unanswered, p.mute, p.udp_tried, p.offers, p.endpoints_sent, p.direct_ack, p.direct_late, p.next_probe, p.sought,
             p.seek_tries.to_u64(), p.homes.len(), if p.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.direct is .Some(_) { 1 } else { 0 }, if p.fallen { 1 } else { 0 }, if p.reoffer { 1 } else { 0 },
             p.doubt, p.path_sent, p.path_talk.to_u64(), p.apart, p.moved_at, p.spare_sought, p.spare.ack, p.spare.probed, p.spare.missed, p.spare.wins, if p.spare.at is .Some(_) { 1 } else { 0 },
             p.exchange.number, p.exchange.sent, p.exchange.proven.id.to_u64(), p.exchange.fresh.id.to_u64(), if p.exchange.again { 1 } else { 0 },

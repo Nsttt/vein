@@ -335,6 +335,8 @@ priv struct Peer {
     cookied: bool = false
     /// When we last sent VESSELS, or 0.
     vessels_sent: u64 = 0
+    /// How many times it was asked for the aorta since no heart answers. See alone.blood.
+    aorta_asks: u8 = 0
     /// When the credit for checking vessels it sends is whole again.
     proofs: u64 = 0
     jar: vein.noise.CookieJar
@@ -2959,6 +2961,7 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
     put_vessel_in_force(mut n, k, move w, signed)
     // There may be more after this one, and a packet can get lost. So ask again soon, and not in ten minutes.
     n.peers[i.to_u64()].vessels_sent = 0
+    n.peers[i.to_u64()].aorta_asks = std.num.min(n.peers[i.to_u64()].aorta_asks, 1)
 }
 
 /// Adds what one list says about the heart in peer slot `peer`.

@@ -1486,6 +1486,12 @@ mutant('AL06', 'alone', 'hand over arteries to members as well',
        '{ o.kind is .Aorta && n.peers[i.to_u64()].shared }', '{ n.peers[i.to_u64()].shared }')
 mutant('AL07', 'alone', 'never ask a member for the aorta',
        '    ask_for_aorta(mut n, i, now, mut out)\n}', '}')
+mutant('AL10', 'alone', 'ask a member for the aorta once and never again',
+       'priv const AORTA_ASKS: u8 = 5', 'priv const AORTA_ASKS: u8 = 1')
+mutant('AL11', 'alone', 'ask a member that has nothing newer for ever',
+       ' || p.aorta_asks >= AORTA_ASKS || ', ' || ')
+mutant('AL12', 'alone', 'go on with the old count when a heart was there meanwhile',
+       '        if n.alone_since != 0 { for i in 0..n.peers.len() { n.peers[i].aorta_asks = 0 } }\n', '')
 mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',
@@ -2192,6 +2198,8 @@ mutant('PQ34', 'tolls', 'drop key exchanges like everything long when others hav
        '\n        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
 mutant('PQ35', 'tolls', 'keep room for any number of packets as long as a key exchange',
        ' && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
+mutant('DU55', 'due', 'forget that a member is asked for the aorta again',
+       '    for i in 0..n.peers.len() { due = std.num.min(due, asks_again_at(n, i.to_u32(), t)) }\n', '')
 mutant('DU53', 'due', 'forget an offer that is out',
        'p.exchange.number != 0 || ', '')
 mutant('DU54', 'due', 'forget to wipe a key whose time is up',

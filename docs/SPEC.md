@@ -365,6 +365,8 @@ A node remembers where it last reached each member of its networks directly, and
   A heart that finds its clients by itself saves nothing.
 - With a new session, a node that no heart answers also tells the member which version of the **aorta** it has, in VESSELS. A member that has a newer one sends it. So a node that was off while the only heart
   was replaced gets the new list. Nothing is said about arteries, which are nobody else's business.
+  The question or the answer can get lost, and a member that has nothing newer says nothing. So it asks again after 1, 2, 4 and 8 s, and after a new version at once.
+  From then on it asks once with each new session, until a heart has answered.
 
 ### When a path dies
 
@@ -624,7 +626,7 @@ A version is never sent to anyone who did not ask, so a change takes up to 10 mi
 **When the key has changed more than once** (`core/hearts/versions.blood`). A node takes a version only by the key that its own names, so one that has missed two changes of the key needs the version
 between them. Each node keeps, beside the version in force, the last one that each key before has signed, as far as they lead to it step by step: at most 16, the oldest goes first. It
 answers VESSELS with every version it has that is newer than the one named, the oldest first, each in a VESSEL of its own and out of the allowance for long answers. For timestamp 0 it
-sends the one in force alone. A node that has taken a version asks the same heart again at once, since there may be more and packets get lost. Nothing on the wire is new, so an older
+sends the one in force alone. A node that has taken a version asks whoever sent it again at once, since there may be more and packets get lost. Nothing on the wire is new, so an older
 node follows too, if the heart is new. The daemon saves them in `arteries.d/ID.older` and `aorta.older`, each with its length before it as u16be, with the one in force last: whoever puts a
 new file in the place of the artery while the node is off would otherwise take that one away.
 
