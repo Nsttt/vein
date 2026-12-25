@@ -35,9 +35,11 @@ priv fn vector_config() -> NetConfig {
     }
 }
 
+/// The same network with nothing in it. Property tests make thousands, so it derives no keys.
 priv fn bare_config() -> NetConfig {
     NetConfig {
-        rules: [], members: [], name: "", v4_net: 0, v4_prefix: 0, routes: [], dns: .None, broadcast: true, ..vector_config()
+        id: vector_net(), revision: 9, issued_at: 1_700_000_000, mtu: 1320, v4_net: 0, v4_prefix: 0, name: "", rules: [], members: [],
+        routes: [], dns: .None, broadcast: true,
     }
 }
 
