@@ -44,7 +44,9 @@ sleep 12
 check "nothing but the ARP of the system went over carol's card for emergencies: $(sent_over carol wwan0) packets" [ "$(sent_over carol wwan0)" -lt 25 ]
 
 for way in both up down; do
-  START=$(seconds); kills gw1 $way
+  # Not in the moment in which they have just come back: a node that has moved follows nobody for 2 s, and then the gap is about twice as long.
+  sleep 3
+  START=$(seconds); CUT=$START; kills gw1 $way
   [ $way = both ] && kills gw4 both
   sleep 5
   G=$(gap alice-bob "$START"); H=$(gap bob-alice "$START")
@@ -53,7 +55,9 @@ for way in both up down; do
   check "she is direct with bob over the other" over alice bob wlan0
   START=$(seconds); heals gw1
   if [ $way = both ]; then
-    check "carol's dies, and she goes on over the one for emergencies after $(gap carol-bob "$START") s" wait_for 10 over carol bob wwan0
+    check "carol's dies too, and she goes on over the one for emergencies" wait_for 10 over carol bob wwan0
+    G=$(gap carol-bob "$CUT")
+    check "after $G s" below "$G" 5
     START2=$(seconds); heals gw4
   fi
   check "it is back, and so is she before long" wait_for 75 over alice bob ""
