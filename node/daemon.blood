@@ -103,6 +103,8 @@ pub struct Desk {
     /// Every way out of this machine if there is more than one, and the name of each lane.
     pub cards: Vec<CardView> = []
     pub lane_names: Vec<(u8, str)> = []
+    /// What is known of newer versions.
+    pub newer: Newer = Newer {}
     priv local: Vec<vein.Endpoint>
     /// The machine's lasting IPv6 addresses, when last looked at.
     priv six: Vec<NicAddress>
@@ -264,6 +266,7 @@ priv fn serve(o: Options) needs { Native }
     let d = Desk.new(o.dir, udp.local_port(), move links)
     for p in permits { n.let_wake(p.net, p.wake) }
     d.own_hearts_only = o.conf.own_hearts_only
+    d.newer = load_newer(o.dir, o.conf.newer_from)
     d.permits = move permits
     d.machines = move machines
     d.blocked = move blocked

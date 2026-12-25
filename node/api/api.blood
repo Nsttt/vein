@@ -41,8 +41,8 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
 priv fn controller_may(first: str) -> bool { first == "status" || first == "peer" || first == "controller" }
 
 /// What the token of a user opens: the networks this machine is on, and arteries, since an invite may need one. [[user_graft]] keeps
-/// those of an administrator from them.
-priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" }
+/// those of an administrator from them. The app of a user also brings the list of the newest release, which counts by its signature.
+priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" || first == "newer" }
 
 /// Arteries that users may have added at one time. The node has room for a few more, for administrators.
 priv const USER_GRAFTS: u64 = 8
@@ -92,6 +92,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         }
         "machine" if parts.len() <= 2 => route_machine(method, parts, body, mut d)?
         "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
+        "newer" if parts.len() == 1 => route_newer(method, body, access, mut d, now.wall / vein.SECOND)?
         "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
@@ -128,7 +129,7 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, places: relay.places, max_clients: relay.room, pushed_out: relay.pushed_out,
         blocked_ranges: d.blocked.len(), blocked_packets: relay.blocked, port: d.port, clock: now.wall / vein.MILLI,
-        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online, now), slow: slow_views(n, d, peers, now),
+        tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online, now), slow: slow_views(n, d, peers, now), newer: newer_view(d.newer, now.wall / vein.SECOND),
     }
 }
 
@@ -165,6 +166,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }
     list.append_cloned(d.unforwarded)
     if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
+    list.append_move(newer_problems(d.newer, now.wall / vein.SECOND))
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }

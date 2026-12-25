@@ -18,6 +18,7 @@ jobs:
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, and node/package.blood says $version"; exit 1; }
           [ -s LICENSE ] || { echo "::error::there is no LICENSE, so nobody may use what this would release"; exit 1; }
           [ "$(sort -u docs/release-signers | grep -c '^releases@vein ')" -ge 2 ] || { echo "::error::docs/release-signers needs two keys, or nobody could check the release"; exit 1; }
+          tools/release_keys.sh --check || { echo "::error::the programs would not know the keys of docs/release-signers"; exit 1; }
 
   build:
     needs: ready

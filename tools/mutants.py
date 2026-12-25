@@ -1965,3 +1965,34 @@ mutant('AN14', 'answers', 'remember without a limit',
        's.notes[i].until > now && s.notes.len() < MAX_NOTES', 's.notes[i].until > now')
 mutant('AN15', 'answers', 'forget all with each new config',
        '        s.notes[i] = n\n', '        s.notes[i].until = 0\n')
+# ---- the list of the newest release ----
+
+mutant('RL01', 'node/newer', 'take a list that nobody has signed',
+       'if list.len() > LIST_MOST || !is_signed(list, signature, keys)', 'if list.len() > LIST_MOST')
+mutant('RL02', 'node/newer', 'take a signature that was made for something else',
+       'if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { continue }', 'if blob.len() < 64 { continue }')
+mutant('RL03', 'node/newer', 'believe the first key only',
+       ' is .Valid { return true }\n    }', ' is .Valid { return true }\n        break\n    }')
+mutant('RL04', 'node/newer', 'go back to an older list',
+       'if d.newer.held is .Some(h) && (new.signed < h.signed || ', 'if d.newer.held is .Some(h) && (')
+mutant('RL05', 'node/newer', 'take another list with the same date',
+       ' || (new.signed == h.signed && list != d.newer.file.list)', '')
+mutant('RL06', 'node/newer', 'take a list from the future',
+       'if new.signed > now + CLOCKS_DIFFER {', 'if false {')
+mutant('RL07', 'node/newer', 'call an old list the newest',
+       'h.signed + LIST_LASTS < now', 'false && h.signed < now')
+mutant('RL08', 'node/newer', 'let a user turn it on',
+       'if access is .User { fail Refusal { status: 403, message: "an administrator', 'if false { fail Refusal { status: 403, message: "an administrator')
+mutant('RL09', 'node/newer', 'ask without being told to',
+       'v.on && (now >=', '(now >=')
+mutant('RL10', 'node/newer', 'compare versions as text',
+       'if m != n { return m > n }', 'if m != n { return "$m" > "$n" }')
+mutant('RL11', 'node/newer', 'let a list through that is written another way',
+       'lines[0] != "vein-release 1"', 'false')
+mutant('RL12', 'node/newer', 'remember a list before it is saved',
+       '    write_file(newer_path(d.dir), std.json.encode(next))?\n    d.newer.file = move next\n    d.newer.held = .Some(move new)',
+       '    d.newer.held = .Some(move new)\n    write_file(newer_path(d.dir), std.json.encode(next))?\n    d.newer.file = move next')
+mutant('RL13', 'node/newer', 'call any file good that has a name from the list',
+       'if hash_of(path)? != list.files[i].hash', 'if hash_of(path)?.is_empty()')
+mutant('RL14', 'node/newer', 'go on with a list that a key signed which is out',
+       'n.held = (try open_release_list(n.file.list, n.file.signature, n.keys)).ok()', 'n.held = (try read_release_list(n.file.list)).ok()')

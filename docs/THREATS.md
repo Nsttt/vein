@@ -192,6 +192,9 @@ They may sit between you and the release, or have taken over the repository. The
 | Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
 | Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
 | Have us sign a file that our own builds did not make | `tools/release_test.sh` |
+| Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/newer_tests.blood`, `tools/newer_test.mjs` |
+| Learn more from `vein newer` than that a machine asked, and its IP address | `tools/newer_test.mjs`: every header of the request |
+| Get into the node through that question: the node asks nobody, and reads only a list of at most 16 KiB with a good signature | `node/newer_tests.blood` |
 
 They **can** keep a new release from you, and show you the last one before it. The list says when it was signed, and we sign it again at least
 every two months. So one that is older than three months means that something is wrong.
@@ -221,6 +224,7 @@ says what happens then.
 | answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/router/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/cases/map.sh` |
 | openings that a router tells of, before one is removed | the LAN | single cases in `node/router/openings_tests.blood`, and in `lab/cases/map.sh` openings of others, a port that changed hands and another router with the same address |
 | requests to the API | programs here, and those you allow | `node/api/http_tests.blood`: "no cut or changed byte of a head traps", and single cases in `lab/cases/cli.sh` |
+| the list of the newest release and its signature | whoever is on the way to it, through `vein newer` | `node/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
 | requests to the console, and TLS | whoever reaches it | single cases in `tools/console_test.mjs` |
 
 Before each release `tools/fuzz.sh` runs for half an hour.
