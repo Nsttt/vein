@@ -28,7 +28,7 @@ On Linux, a small internet inside one machine. Its processors do the work of the
 links. So this shows what the program costs, and not what a line carries.
 
 ```sh
-BLOOD_LINUX=DIR lab/docker.sh speed
+BLOOD_LINUX=DIR lab/docker.sh ways
 ```
 
 DIR has the Linux `blood` for the machine, and `tools/ci/get-blood.sh DIR linux-x86_64` or `linux-arm64` fills it. It takes about a minute
