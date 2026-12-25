@@ -86,7 +86,7 @@ speed() {
   done
 }
 
-if [ "${1:-}" = speed ]; then speed; exit; fi
+if [ "${1:-}" = speed ]; then speed; complete; exit; fi
 
 # Two pairs live through a real rekey while the rest runs. The initiator renews its session at 120 s.
 pair ro; kernel_end ro; our_end ro "${KERNEL_AT[@]}"
@@ -210,3 +210,4 @@ check "rekey at 120 s, started by us" [ "$(times_said ro "session up, we initiat
 report ro "$FIRST_RO"
 check "rekey at 120 s, started by the kernel" [ "$(times_said rk "session up, the peer initiated")" = 2 ]
 report rk "$FIRST_RK"
+complete
