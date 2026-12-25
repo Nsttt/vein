@@ -479,15 +479,17 @@ test "a member whose config is not what the controller thinks gets everything in
     assert l.w.hosts[a].node.config_blob(l.net) == .Some(l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed.clone())
 }
 
-/// What `h` hands out for the way from `from` to its present revision: the revision that the answer builds on, and the pieces.
-priv fn fetch_all(mut h: Hosted, from: u64) -> (u64, Vec<u8>) {
+/// What `h` hands out for the way from `from` to its present revision, in whole chunks or in quarters: the revision that the answer builds on, and the pieces.
+priv fn fetch_all(mut h: Hosted, from: u64, quarters: bool) -> (u64, Vec<u8>) {
     let all: Vec<u8> = []
     let base: u64 = 0
     let to = h.revision
-    for chunk in 0..2000u16 {
+    for k in 0..8000u16 {
+        let chunk = if quarters { QUARTERS | k } else { k }
         let m = std.bytes.Bytes.new()
         if !h.put_part(WHO, from, to, chunk, 1, mut m) { break }
-        let .Some(.NetPart { from: said, size, bytes, .. }) = read_message(m) else { break }
+        let .Some(.NetPart { from: said, size, chunk: which, bytes, .. }) = read_message(m) else { break }
+        if which != chunk || bytes.len() > (if quarters { QUARTER } else { CHUNK }) { break }
         base = said
         for b in bytes { all.push(b) }
         if all.len() >= size.to_u64() { break }
@@ -517,7 +519,7 @@ test "after any changes, whoever fetches what is new ends where whoever fetches 
             let k = t.pick(5)
             if k >= 3 { continue }
             let from = if held[k].is_empty() { 0 } else if open_head(held[k][..HEAD_LEN], by.public) is .Some(x) { x.revision } else { 0 }
-            let (base, news) = fetch_all(mut h, from)
+            let (base, news) = fetch_all(mut h, from, t.bool())
             if base != from && base != 0 { return false }
             let nothing: [u8; 0] = []
             let made = patch_config(if base == 0 { nothing[..] } else { held[k].view_of() }, h.head(), news)
@@ -536,13 +538,13 @@ test "a controller remembers the last 1024 changes, and whole revisions of them"
     assert h.admit(applicant(1), by, WALL) == .Ok
     let first = h.revision
     for k in 0..1023u64 { h.set_member(applicant(1).addr(), k % 2 == 0, "", by, WALL)? }
-    assert h.past.changed.len() == 1024 && fetch_all(mut h, start).0 == start
+    assert h.past.changed.len() == 1024 && fetch_all(mut h, start, false).0 == start
     h.set_member(applicant(1).addr(), false, "x", by, WALL)?
-    assert h.past.changed.len() <= 1024 && fetch_all(mut h, start).0 == 0 && fetch_all(mut h, first).0 == first
+    assert h.past.changed.len() <= 1024 && fetch_all(mut h, start, false).0 == 0 && fetch_all(mut h, first, false).0 == first
     // One that names a revision that never was, or is still to come.
-    assert fetch_all(mut h, h.revision + 5).0 == 0
+    assert fetch_all(mut h, h.revision + 5, false).0 == 0
     // Whatever members ask, it keeps no more than this.
-    for k in 0..40u64 { let _ = fetch_all(mut h, first + k) }
+    for k in 0..40u64 { let _ = fetch_all(mut h, first + k, false) }
     assert h.past.transfers.len() == 16
 }
 
@@ -618,7 +620,7 @@ test "revisions with nothing between them share one set of pieces, and each is t
     let start = h.revision
     // The clock went on, so the next revision is far above the last.
     h.set_mtu(1400, by, WALL + 100 * SECOND)?
-    for from in [start, start + 1, start + 7] { assert fetch_all(mut h, from).0 == from }
+    for from in [start, start + 1, start + 7] { assert fetch_all(mut h, from, true).0 == from }
     assert h.past.transfers.len() == 1
 }
 
@@ -733,4 +735,80 @@ test "a member that asks for pieces notices within seconds that nobody answers" 
     let next = next_config(l, LAB_A, FUTURE, "next")
     assert told(mut l, head_message(next)).datagrams.len() == 1
     assert l.w.hosts[LAB_A.to_u64()].node.peers[i].asked == l.w.now
+}
+
+// ---- Pieces that do not get through ----
+
+priv fn fetch_of(from: u64) -> Option<Fetch> {
+    let .Ok(h) = try hosted(true) else { return .None }
+    let by = vector_identity()
+    let _ = try h.publish(by, WALL)
+    let head = open_head(h.head(), by.public)?
+    .Some(Fetch { head, signed_head: [], from, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: 0, moved: 0 })
+}
+
+/// What `f` asks for at `t`, over a heart.
+priv fn asks(mut f: Fetch, t: u64) -> Vec<u16> { wants_of(mut f, true, t) }
+
+priv fn zeros(len: u64) -> Vec<u8> { Vec.filled(len, 0u8) }
+
+test "a chunk that does not come through a heart is asked for in quarters too, and one that comes directly is not" {
+    let .Some(f) = fetch_of(0) else { std.test.fail_msg("no network"); return }
+    let t = 100 * SECOND
+    assert asks(mut f, t) == [0] && asks(mut f, t + 100 * MILLI) == []
+    // How long all of it is nobody knows yet. The two do not go together, or the short one takes the room of the other in a full heart.
+    assert asks(mut f, t + 200 * MILLI) == [QUARTERS] && asks(mut f, t + 300 * MILLI) == [] && asks(mut f, t + 400 * MILLI) == [0]
+    let .Some(near) = fetch_of(0) else { return }
+    for k in 0..40u64 {
+        let list = wants_of(mut near, false, t + k * 100 * MILLI)
+        assert if k % 4 == 0 { list == [0] } else { list.is_empty() }
+    }
+    // The first quarter comes, so the others follow at once, and the few bytes of the second chunk.
+    assert take_chunk(mut f, 0, 1400, QUARTERS, zeros(256), t + 500 * MILLI)
+    assert asks(mut f, t + 500 * MILLI) == [QUARTERS | 1, QUARTERS | 2, QUARTERS | 3, QUARTERS | 4, QUARTERS | 5]
+    for k in 1..6u16 {
+        assert f.left > 0
+        assert take_chunk(mut f, 0, 1400, QUARTERS | k, zeros(if k == 5 { 120 } else { 256 }), t + SECOND)
+    }
+    assert f.left == 0
+}
+
+test "a controller that knows no quarters is not flooded with requests for them" {
+    let .Some(f) = fetch_of(0) else { std.test.fail_msg("no network"); return }
+    let t = 100 * SECOND
+    let _ = asks(mut f, t)
+    // Twenty chunks, and only the first one gets through.
+    assert take_chunk(mut f, 0, 20 * CHUNK, 0, zeros(CHUNK), t)
+    let (whole, quarters): (u64, u64) = (0, 0)
+    for k in 0..100u64 { for c in asks(mut f, t + k * 100 * MILLI) { if c & QUARTERS == 0 { whole += 1 } else { quarters += 1 } } }
+    // It answers 30 requests a second. In ten seconds these are 16 every 0.4 s, and four quarters.
+    assert whole == 25 * 16 && quarters >= 80 && quarters <= 100
+}
+
+test "whole chunks and quarters make the same pieces, in any order" {
+    verify.property(seed: 135, trials: 200) { mut t =>
+        let size = 1 + t.pick(5000)
+        let all = Vec.filled(size, 0u8)
+        for i in 0..size { all[i] = t.pick(256).to_u8() }
+        let .Some(f) = fetch_of(0) else { return false }
+        let list: Vec<u16> = []
+        for j in 0..(size + CHUNK - 1) / CHUNK { list.push(j.to_u16()) }
+        for q in 0..(size + QUARTER - 1) / QUARTER { list.push(QUARTERS | q.to_u16()) }
+        let now = 100 * SECOND
+        while f.left > 0 {
+            let c = list[t.pick(list.len())]
+            let (unit, start) = chunk_span(c)
+            let end = std.num.min(start + unit, size)
+            // One with a byte too few, and one that begins behind the end.
+            if end - start > 1 && take_chunk(mut f, 0, size, c, all.view_of()[start..end - 1], now) { return false }
+            if take_chunk(mut f, 0, size, QUARTERS | ((size + QUARTER - 1) / QUARTER).to_u16(), all.view_of()[0..1], now) { return false }
+            let had = f.left
+            let new = take_chunk(mut f, 0, size, c, all.view_of()[start..end], now)
+            // The same one again is nothing new.
+            if take_chunk(mut f, 0, size, c, all.view_of()[start..end], now) { return false }
+            if !new && f.left != had { return false }
+            now += 100 * MILLI
+        }
+        f.bytes == all
+    }
 }

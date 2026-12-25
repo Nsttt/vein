@@ -176,6 +176,15 @@ pub enum HostError {
 /// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
 pub const MAX_APPLICANTS: u64 = 2048
 pub const CHUNK: u64 = 1024
+/// A quarter of that. A heart that strangers have filled drops what is long and passes this on, so it gets there when a whole chunk does not.
+pub const QUARTER: u64 = CHUNK / 4
+/// This bit in the number of a chunk says that it counts quarters. The longest config has less than 9000 of them.
+pub const QUARTERS: u16 = 0x8000
+
+/// How long the piece is that number `chunk` stands for, unless it is the last one, and where it begins.
+pub fn chunk_span(chunk: u16) -> (u64, u64) {
+    if chunk & QUARTERS != 0 { (QUARTER, (chunk ^ QUARTERS).to_u64() * QUARTER) } else { (CHUNK, chunk.to_u64() * CHUNK) }
+}
 
 priv fn mask_of(prefix: u8) -> u32 {
     if prefix == 0 { 0 } else { 0xffff_ffffu32 << (32 - prefix.to_u32()) }

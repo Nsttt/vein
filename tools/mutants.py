@@ -358,8 +358,21 @@ mutant('E30', 'engine', 'a heart keeps the first address of a client',
        '            if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
        '            if n.is_heart && !n.peers[at].heart {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
 mutant('E31', 'engine', 'never ask again for a lost config chunk',
-       'if f.asked[j] != 0 && f.asked[j] + CHUNK_RETRY > t { continue }',
-       'if f.asked[j] != 0 { continue }')
+       'let due = f.asked[j] == 0 || f.asked[j] + CHUNK_RETRY <= t', 'let due = f.asked[j] == 0')
+mutant('QT01', 'engine', 'never ask for the quarters of a chunk',
+       'if (if narrow { due } else { other }) { want_quarters(f, j, mut list) }', '')
+mutant('QT02', 'engine', 'ask for the quarters of every chunk that does not come',
+       ' && f.tried + CHUNK_RETRY <= t', '')
+mutant('QT03', 'engine', 'go on with whole chunks though only quarters come',
+       'if f.whole_at + SECOND <= t { f.narrow = true }', '')
+mutant('QT04', 'engine', 'take a quarter that was here already for a new one',
+       ' || (unit == QUARTER && f.quarters[j] & quarter_bit(start / QUARTER % 4) != 0)', '')
+mutant('QT05', 'engine', 'ask for quarters on a direct path too',
+       'let other = relayed && ', 'let other = ')
+mutant('QT06', 'engine', 'never try a whole chunk again once quarters come',
+       '(if narrow { due } else { !due', '(if narrow { false } else { !due')
+mutant('QT07', 'engine', 'ask for a chunk and its quarters at once',
+       '!due && f.asked[j] + CHUNK_RETRY / 2 <= t', 'due && f.asked[j] != 0')
 mutant('E32', 'engine', 'send unknown unicast to every member, not to bridges',
        '.Bridges => n.networks[k].config[0].members[m].bridge',
        '.Bridges => true')
@@ -1721,7 +1734,7 @@ mutant('CV37', 'ledger', 'take what several members fetch for the property of th
        '    if g.transfers[t].owner != w.who { g.transfers[t].shared = true }\n',
        '')
 mutant('CV38', 'ledger', 'leave a member stuck that wanted what is new and gets everything',
-       'if w.from != 0 && g.transfers[t].from == 0 && w.chunk.to_u64() * CHUNK >= size { 0 } else { w.chunk }',
+       'if w.from != 0 && g.transfers[t].from == 0 && chunk_span(w.chunk).1 >= size { w.chunk & QUARTERS } else { w.chunk }',
        'w.chunk')
 mutant('CV39', 'engine', 'check every head that a controller sends',
        '    if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }\n',

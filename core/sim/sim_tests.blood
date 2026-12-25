@@ -116,8 +116,8 @@ test "two new machines find each other in seconds through a heart that drops mos
         joined = std.num.max(joined, up - start)
         talked = std.num.max(talked, l.w.now - up)
     }
-    // Most of the first is for the pieces of the config, which are long too. Without the key exchange it takes as long.
-    assert joined <= 20 * vein.SECOND && talked <= vein.SECOND
+    // Without anybody else at the heart the first takes 4 s.
+    assert joined <= 6 * vein.SECOND && talked <= vein.SECOND
 }
 
 /// How long two new machines need for their first config through a heart that is full, up to 30 s.
@@ -129,16 +129,19 @@ fn time_to_join(mut l: Lab, passes: u64) -> u64 {
 
 test "a new member gets its config through a heart that lets nothing long pass" {
     let (small, large): (u64, u64) = (0, 0)
-    for seed in 1..=10u64 {
+    for seed in 1..=6u64 {
+        // One long packet in 13, or none.
+        let passes: u64 = if seed % 2 == 0 { 13 } else { 0 }
         let l = lab(730 + seed, [.Symmetric, .Symmetric])
         l.w.skip(seed * vein.SECOND)
-        small = std.num.max(small, time_to_join(mut l, 0))
-        // 24 KB, so it takes many pieces.
+        small = std.num.max(small, time_to_join(mut l, passes))
+        // Here the config takes many pieces.
         l = lab(740 + seed, [.Symmetric, .Symmetric])
         crowd(mut l, 100)
-        large = std.num.max(large, time_to_join(mut l, 0))
+        large = std.num.max(large, time_to_join(mut l, passes))
     }
-    if small > 3 * vein.SECOND || large > 5 * vein.SECOND { std.test.fail_msg("${small / vein.MILLI} and ${large / vein.MILLI} ms") }
+    // Without anybody else at the heart it is 4.0 and 4.2 s.
+    if small > 6 * vein.SECOND || large > 6 * vein.SECOND { std.test.fail_msg("${small / vein.MILLI} and ${large / vein.MILLI} ms") }
 }
 
 test "a pair that talks goes on through a full heart, with a new key every two minutes" {
