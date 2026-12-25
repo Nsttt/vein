@@ -10,11 +10,13 @@ ROOT = Path(__file__).resolve().parent.parent
 PLACES = {f"{top}/{p.name}": str(p.relative_to(ROOT)) for top in ("core", "node") for p in (ROOT / top).rglob("*.blood")}
 MUTANTS = []
 
+
 def mutant(id, file, what, old, new, equivalent=None):
     m = {"id": id, "file": PLACES[f"{file}.blood" if "/" in file else f"core/{file}.blood"], "what": what, "old": old, "new": new}
     if equivalent:
         m["equivalent"] = equivalent
     MUTANTS.append(m)
+
 
 # ---- names ----
 
@@ -1608,6 +1610,7 @@ mutant('GR23', 'groups', 'forget the group that was asked in last',
        'if e.asked_until[i] < e.asked_until[at] { at = i }',
        'if e.asked_until[i] > e.asked_until[at] { at = i }')
 
+
 # ---- the pieces of a config ----
 
 mutant('CV01', 'netconf', 'skip the hash of the charter',
@@ -1782,13 +1785,13 @@ mutant('KN09', 'node/state', 'forget over a restart what machines know',
 # ---- answers in a network that closes ----
 
 mutant('AN01', 'rules', 'let answers past any rule that drops',
-       'else if i + 1 == rules.len() && rules[i] == blank(false) { .End }', 'else if true { .End }')
+       'else if r == blank(false) { .End }', 'else if true { .End }')
 mutant('AN02', 'answers', 'take a ping for the answer to one',
        'return !ping.asks }', 'return true }')
 mutant('AN03', 'answers', 'take a new connection for an answer',
        'return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }', 'return p.has_flags == .Seen }')
 mutant('AN04', 'answers', 'let a later piece write over the first',
-       ' && p.offset.to_u32() >= s.notes[i].state }', ' }')
+       ' && p.offset.to_u32() >= s.notes[i].state }', ' && (p.offset.to_u32() >= s.notes[i].state || true) }')
 mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
        'if goes && !answers { note_first(', 'if goes { note_first(')
 mutant('AN06', 'answers', 'remember a closed connection for hours',
