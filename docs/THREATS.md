@@ -186,6 +186,7 @@ They may sit between you and the release, or have taken over the repository. The
 | Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
 | Have us sign a file that our own builds did not make | `tools/release_test.sh` |
 | Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/newer_tests.blood`, `tools/newer_test.mjs` |
+| Get another package, or an older one after a newer one, onto a machine that uses the apt repository. An old repository is refused after 90 days | `packaging/linux/apt_test.sh` |
 | Learn more from `vein newer` than that a machine asked, and its IP address | `tools/newer_test.mjs`: every header of the request |
 | Get into the node through that question: the node asks nobody, and reads only a list of at most 16 KiB with a good signature | `node/newer_tests.blood` |
 

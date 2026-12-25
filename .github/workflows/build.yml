@@ -71,6 +71,7 @@ jobs:
       matrix:
         include:
           - { name: Linux install, run: packaging/linux/test.sh && packaging/linux/app/test.sh }
+          - { name: apt repository, run: packaging/linux/apt_test.sh }
           - { name: container, run: packaging/container/test.sh }
           - { name: Linux app, run: app/linux/test.sh }
     steps:

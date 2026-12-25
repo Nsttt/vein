@@ -21,6 +21,15 @@ change what is offered, and cannot sign it.
 
   Then run `tools/release_keys.sh` and commit what it writes. It builds the public keys into the program, which `vein newer` and `vein check` need.
 - **Publish both fingerprints** in a second place: [what a signature is worth](#what-a-signature-is-worth) says why.
+- **For the apt repository, make two keys more.** apt knows OpenPGP and not the signatures of `ssh-keygen`. The same holds for them: one in use, one locked
+  away, off every server.
+
+  ```sh
+  for k in vein-apt vein-apt-next; do gpg --quick-generate-key "$k <releases@vein>" ed25519 sign never; done
+  gpg --armor --export "=vein-apt <releases@vein>" "=vein-apt-next <releases@vein>" >docs/apt-keys.asc
+  ```
+
+  Commit `docs/apt-keys.asc`, and publish the fingerprints beside the others.
 - **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
   them the package works only from a terminal. They show your name to everybody who installs it.
 - **On Windows** `install.ps1` is not signed, and Windows warns of it. Nothing here does that yet.
@@ -51,8 +60,10 @@ change what is offered, and cannot sign it.
 
 5. Install it on a machine of each kind, over the release before. Then publish the draft on GitHub.
 
+6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
+
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
-list again with the date of today, and changes nothing else. Without that nobody can tell a quiet time from somebody who keeps the news
+list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
 from them.
 
 ## The list
@@ -163,6 +174,62 @@ Whoever has `release-signers` from an earlier time, or from somewhere else, noti
 come from us. Whoever gets it for the first time from the same repository as the release does not, since somebody who took over
 the repository would change both. So publish the fingerprints of both keys, which `ssh-keygen -lf vein-release.pub` prints, in a second place that
 has nothing to do with GitHub, such as your own site, and name that place in the README.
+
+## The apt repository
+
+`tools/apt.sh` makes one for Debian and Ubuntu, for amd64 and arm64, with the app in the tray. It is a directory of plain files, for any web server or any
+host of static pages:
+
+```sh
+gh release download v0.1.0 -D release
+tools/apt.sh release repository "=vein-apt <releases@vein>"
+```
+
+It checks the signed list of the release first, and takes only what is on it. Then it signs the repository and reads it as apt will. Put all of `repository` at
+its address, and `dists` last. What is there of the version before may stay for a day, for machines that are just loading it.
+
+People add it once, with the address in place of `ADDRESS`:
+
+```sh
+sudo install -d /etc/apt/keyrings
+sudo curl -sSf https://ADDRESS/vein.pgp -o /etc/apt/keyrings/vein.pgp
+gpg --show-keys --with-fingerprint /etc/apt/keyrings/vein.pgp       # compare with the fingerprints in the second place
+sudo tee /etc/apt/sources.list.d/vein.sources <<END
+Types: deb
+URIs: https://ADDRESS
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/vein.pgp
+END
+sudo apt update && sudo apt install vein            # on a desktop also vein-app
+```
+
+After that, Vein comes with `sudo apt upgrade` like everything else. The key counts for this repository alone, and this repository can still replace any package
+of the system, as every repository can.
+
+apt refuses the repository 90 days after it was made, and says so at each `apt update`. That is on purpose: somebody between a machine and the server could
+otherwise show it the same old one for ever. apt also keeps the newer one when it is shown an older one later.
+
+`packaging/linux/apt_test.sh` goes all the way in a container, from adding the repository to an update that keeps identity, networks and settings,
+and has apt refuse one that a stranger signed, one that has run out, and one with a changed package.
+
+**If a key of the repository is lost or stolen,** sign with the second one, which every machine has already. Then make a new second one, and ask people to load
+`vein.pgp` again: until then their machines still believe a stolen key.
+
+## Updating on the other systems
+
+There is nothing that updates by itself. Load the new package, `vein check FILE`, and install it over the old one. The service starts again with
+the new program, so the network is away for a second or two. Identity, networks and settings are in the state directory, which no package touches.
+
+| | update | tested by |
+|---|---|---|
+| Debian, Ubuntu without the repository | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` too | `packaging/linux/test.sh` |
+| Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, and `sudo ./install.sh app` if the app is there | `packaging/linux/test.sh` |
+| macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | |
+| Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
+| The container | build or load the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
+
+To go back, install the older package the same way. Read the notes of the release first: they say when that does not work.
 
 ## When the key is lost or stolen
 
