@@ -252,3 +252,14 @@ priv fn settle_path(mut n: Node, i: u32) {
     n.peers[at].led = .None
     n.peers[at].path_sent = 0
 }
+
+/// Asks at every place that peer `i` has named, over every lane. For when no heart answers: the path that worked last may be over a card or a
+/// router that is gone, and the LAN that both are on may be back.
+priv fn probe_all(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    for c in 0..n.peers[at].candidates.len() { probe(mut n, i, n.peers[at].candidates[c], now, mut out) }
+    for l in 0..n.lanes.len() {
+        if !may_use(n, n.lanes[l]) { continue }
+        for c in 0..n.peers[at].candidates.len() { probe(mut n, i, Endpoint { lane: n.lanes[l].number, ..n.peers[at].candidates[c] }, now, mut out) }
+    }
+}

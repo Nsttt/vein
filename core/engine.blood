@@ -708,6 +708,12 @@ priv fn is_silent(n: Node, i: u32, now: u64) -> bool {
 /// Whether `p` has let a request wait for so long that something seems wrong.
 priv fn owes_answer(p: Peer, now: u64) -> bool { p.asked != 0 && p.asked + DOUBT_AFTER <= now }
 
+/// Whether no heart answers, so that nobody can tell us and peer `i` where the other is now.
+priv fn is_on_its_own(n: Node, i: u32, now: u64) -> bool {
+    let heart = relay_heart(n, n.peers[i.to_u64()].via, now)
+    heart == NONE || owes_answer(n.peers[heart.to_u64()], now)
+}
+
 priv fn heart_answers(n: Node, i: u32, now: u64) -> bool { heart_alive(n, i, now) && !is_silent(n, i, now) }
 
 /// The round trip to a heart. One we have not measured yet is far away.
@@ -965,6 +971,14 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // A retry also goes where the peer last was. The peer ignores whichever copy comes second.
     if n.peers[at].tries > 1 && n.peers[at].last_direct is .Some(e) && route != .Direct(e) {
         let _ = send_packet(mut n, Route.Direct(e), packet, now.mono, mut out)
+    }
+    // With no heart left the peer may be at any place it has named.
+    if n.peers[at].tries > 1 && punches(n, i) && is_on_its_own(n, i, now.mono) {
+        for c in 0..n.peers[at].candidates.len() {
+            let e = n.peers[at].candidates[c]
+            if route == .Direct(e) || n.peers[at].last_direct == .Some(e) || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono) { continue }
+            let _ = send_packet(mut n, Route.Direct(e), packet, now.mono, mut out)
+        }
     }
 }
 
@@ -2651,6 +2665,7 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         for c in 0..n.peers[at].candidates.len() { probe(mut n, i, n.peers[at].candidates[c], now, mut out) }
     } else if !alive {
         n.peers[at].next_probe = t + SECOND
+        if busy && is_on_its_own(n, i, t) { probe_all(mut n, i, now, mut out) }
         if busy && n.peers[at].endpoints_sent + offer_gap(n.peers[at].offers) < t { offer_endpoints(mut n, i, now, mut out) }
     }
 }

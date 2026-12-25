@@ -168,6 +168,68 @@ test "a node that starts with a dead uplink finds its heart over the other" {
     }
 }
 
+/// Two members on one LAN, whose router passes nothing back that was sent to its outside address. Member 0 has another card, which leads out
+/// through another router.
+fn lan_and_card(seed: u64, reserve: bool) -> Lab {
+    let l = lab(seed, [])
+    l.w.no_hairpin = true
+    let g = l.w.add_gateway(.PortRestricted)
+    for _i in 0..2u64 {
+        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
+        l.w.introduce(h, HEART)
+        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
+        l.members.push(h)
+    }
+    let other = l.w.add_gateway(.PortRestricted)
+    let _ = l.w.add_uplink(l.members[0], other, reserve)
+    let _ = both_ping(mut l, 140 + seed * 10)
+    assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
+    l
+}
+
+/// The internet goes, on both cards.
+fn no_internet(mut l: Lab) {
+    l.w.hosts[HEART.to_u64()].online = false
+    let m = l.members[0].to_u64()
+    l.w.hosts[m].uplinks[0].sends = false
+    l.w.hosts[m].uplinks[0].hears = false
+}
+
+test "without internet on either card, a LAN that fails for a moment is used again as soon as it is back" {
+    for reserve in [false, true] { for wait in [0u64, 30, 120] { for out in [5u64, 15, 25, 38, 60, 200] {
+        let l = lan_and_card(out % 4, reserve)
+        no_internet(mut l)
+        // On a LAN the internet is not missed.
+        assert both_ping(mut l, wait) <= 200
+        l.w.lan_dead = true
+        let _ = both_ping(mut l, out)
+        l.w.lan_dead = false
+        let gap = both_ping(mut l, 40)
+        if gap > 300 { std.test.fail_msg("reserve $reserve, $wait and $out tenths: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(0)
+    } } }
+}
+
+test "a LAN is found again although the path that worked last went over a card whose internet is gone" {
+    for stay in [30u64, 200, 700] { for out in [5u64, 25, 60, 400, 2400] {
+        let l = lan_and_card(stay % 4, false)
+        l.w.lan_dead = true
+        let _ = both_ping(mut l, stay)
+        assert lane_used(l, 0, 1) == .Some(1)
+        no_internet(mut l)
+        let before = l.w.hosts[l.members[0].to_u64()].sent
+        let _ = both_ping(mut l, out)
+        // Ten frames a second and answers to none. The rest are questions, at most five a second after the first 160, and handshakes.
+        let extra = (l.w.hosts[l.members[0].to_u64()].sent - before).saturating_sub(out)
+        if extra > 250 + out * 14 / 10 { std.test.fail_msg("$extra packets beside the frames in $out tenths") }
+        l.w.lan_dead = false
+        // The last one is longer than a session lives, so it takes a handshake. By then there is one every 5 s and a third of a second.
+        let gap = both_ping(mut l, 100)
+        if gap > if out == 2400 { 5500 } else { 1200 } { std.test.fail_msg("$stay and $out tenths: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
+    } }
+}
+
 test "asking a heart over another card does not lead it astray" {
     let l = lab(5, [.Symmetric, .Symmetric])
     let g = l.w.add_gateway(.Symmetric)

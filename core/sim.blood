@@ -194,6 +194,10 @@ pub struct World {
     pub jitter: u64
     /// Extra delay of everything over IPv6.
     pub six_detour: u64
+    /// No LAN carries anything.
+    pub lan_dead: bool
+    /// Gateways pass nothing back to their own LAN that was sent to their outside address.
+    pub no_hairpin: bool
     pub arrivals: Vec<Arrival>
     pub hops: Vec<Hop>
     pub log_hops: bool
@@ -223,7 +227,7 @@ priv const PORT: u16 = 9797
 pub fn World.new(seed: u64) -> World {
     World {
         now: vein.SECOND, hosts: [], gateways: [], flights: [], cuts: [], pipes: [], pipe_count: 0, random: std.rand.seeded(seed),
-        loss: 0, duplicate: 0, jitter: 0, six_detour: 0, arrivals: [], hops: [], log_hops: false,
+        loss: 0, duplicate: 0, jitter: 0, six_detour: 0, lan_dead: false, no_hairpin: false, arrivals: [], hops: [], log_hops: false,
         fates: [], sample: [], hop_count: 0, events: [],
         wire: [], log_wire: false, delivered: 0, lost: 0, looped: 0, next_tick: vein.SECOND,
     }
@@ -502,9 +506,11 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
         if private {
             // Only neighbours on the same LAN can be reached at a private address.
             if to.ip[14] != w.gateways[g.to_u64()].range { return }
+            if w.lan_dead { w.lost += 1; return }
             lan = .Some(g)
             delay = 200_000
         } else {
+            if w.no_hairpin && to.ip == w.gateways[g.to_u64()].outside.ip { w.lost += 1; return }
             from = map_out(mut w, g.to_u64(), from, to)
         }
     } else if to.ip[12] == 192 && to.ip[13] == 168 { return }

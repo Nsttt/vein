@@ -731,6 +731,12 @@ mutant('I13', 'engine', 'wait for the next look at a heart that has gone quiet',
        'let quiet = n.peers[at].path_sent != 0',
        'let quiet = false && n.peers[at].path_sent != 0')
 
+mutant('I14', 'engine', 'wait for a heart although none answers, and look nowhere else',
+       '        if busy && is_on_its_own(n, i, t) { probe_all(mut n, i, now, mut out) }\n',
+       '')
+mutant('I15', 'engine', 'send handshakes only where the peer was last when no heart answers',
+       'if n.peers[at].tries > 1 && punches(n, i) && is_on_its_own(n, i, now.mono) {',
+       'if false {')
 mutant('Z01', 'node/exits', 'take a VPN with routes of its own for the ordinary way',
        'if !ways.any({ w => w.index == i && w.cost == low && !is_inner_card(w.name) }) { return false }',
        '{}')
