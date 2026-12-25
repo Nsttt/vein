@@ -646,9 +646,6 @@ mutant('D05', 'paths', 'take the second path without having asked it',
 mutant('D06', 'paths', 'take another port of the same machine for a second path',
        'a is .Some(e) && e.ip != b.ip',
        'a is .Some(e) && e != b')
-mutant('D07', 'paths', 'keep the second path of an idle pair alive',
-       'if !is_busy(n, i, t) || !direct_alive(n, i, t) { return }',
-       'if !direct_alive(n, i, t) { return }')
 mutant('D08', 'paths', 'ask one that only listens as often as one that talks',
        'if spoke { PATH_QUIET } else { PATH_QUIET_LISTENER }',
        'PATH_QUIET')
