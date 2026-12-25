@@ -449,3 +449,29 @@ test "the count of changes rises, whatever the clock does" {
     for wall in [WALL, WALL, 0u64, WALL + SECOND] { h.touch(wall); assert h.changes > last; last = h.changes }
     assert last == (WALL + SECOND) / MILLI
 }
+
+test "while nodes answer for names, no two members get the same one" {
+    let by = vector_identity()
+    let h = hosted(false)?
+    h.set_dns(.Some(Dns { domain: "lab.internal", servers: [h.id.name_server()] }), by, WALL)?
+    for n in 1..=3u64 { let _ = h.admit(applicant(n), by, WALL) }
+    let (one, two, three) = (applicant(1).addr(), applicant(2).addr(), applicant(3).addr())
+    h.authorize(one, 0, by, WALL)?
+    h.set_member(one, false, "NAS", by, WALL)?
+    // One who waits may be called anything, and does not come in with it.
+    h.set_member(two, false, "nas", by, WALL)?
+    assert (try h.authorize(two, 0, by, WALL)) is .Err(.NameTaken) && !h.is_member(applicant(2))
+    h.set_member(two, false, "tv", by, WALL)?
+    h.authorize(two, 0, by, WALL)?
+    let revision = h.revision
+    assert (try h.set_member(two, false, "nas!", by, WALL)) is .Err(.NameTaken) && h.revision == revision
+    assert (try h.expect(Expected { addr: applicant(4).addr(), name: "Tv", v4: 0, bridge: false, description: "" })) is .Err(.NameTaken) && h.expected.is_empty()
+    h.expect(Expected { addr: applicant(4).addr(), name: "box", v4: 0, bridge: false, description: "" })?
+    h.authorize(three, 0, by, WALL)?
+    assert (try h.set_member(three, false, "box", by, WALL)) is .Err(.NameTaken)
+    assert h.shared_labels().is_empty()
+    // With another name server, or none, it is nobody's business.
+    h.set_dns(.None, by, WALL)?
+    h.set_member(three, false, "nas", by, WALL)?
+    assert h.shared_labels() == ["nas"]
+}

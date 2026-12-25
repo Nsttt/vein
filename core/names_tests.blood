@@ -156,3 +156,17 @@ test "no question makes a node trap or answer with more than the longest answer"
         (plan is .Answer) == (reply.len() != 0) && reply.len() <= 62 + 12 + 255 + 4 + 16 + 28 + 11
     }
 }
+
+test "a label longer than DNS allows, or a pointer in its place, is no name" {
+    let c = named_network([1, 2, 3], [])
+    let long: str = ""
+    for _i in 0..63u64 { long.push("a") }
+    // 63 letters are a name that nobody has, and 64 are no question.
+    assert told(c, true, asking("$long.home.internal", 1))[128..132] == "8583"
+    assert told(c, true, asking("a$long.home.internal", 1))[128..132] == "8581"
+    let f = hex(A_ASK)
+    // The first label starts at 74.
+    f.set(74, 0xc0)
+    f.set(75, 12)
+    assert told(c, true, hex_text(f))[128..132] == "8581"
+}

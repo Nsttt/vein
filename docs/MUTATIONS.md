@@ -296,3 +296,14 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | J14 | controller.blood | drop a stranger that the operator has named | - | caught | a stranger that is not heard of loses its place, and whom the operator touched does not (+1) |
 | J15 | engine.blood | tell everybody where a client is | - | caught | a heart says where a client is only to the one it writes to |
 | J16 | state.blood | take somebody for a member who is in no config yet | - | caught | strangers, when they were heard and where they came from survive a restart |
+| DN01 | names.blood | find the first of two members with one name | - | caught | a name that two members have finds neither, and an address always finds its node |
+| DN02 | names.blood | give an IPv4 address to a machine that is not in the range | - | caught | a name leads to no IPv4 address while the machine is not in the range of the network |
+| DN03 | names.blood | follow a label past its longest | - | caught | a label longer than DNS allows, or a pointer in its place, is no name |
+| DN04 | names.blood | answer an answer | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN05 | names.blood | answer for every domain | - | caught | a node answers its own machine about the names of a network |
+| DN06 | l2.blood | send a question about names to the bridges | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN07 | l2.blood | let members answer for the name server | - | caught | no member speaks for the name server, not even a bridge |
+| DN08 | l2.blood | answer questions about names for others | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN09 | controller.blood | let in a second member with the same name | - | caught | while nodes answer for names, no two members get the same one |
+| DN10 | controller.blood | give a member the name of another one | - | caught | while nodes answer for names, no two members get the same one |
+| DN11 | controller.blood | expect somebody with the name of a member | - | caught | while nodes answer for names, no two members get the same one |
