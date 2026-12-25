@@ -59,5 +59,6 @@ pub fn narrowed(answer: str, how: Shown, networks: Vec<str>) -> Option<str> {
     let fields: Vec<str> = []
     for name in OPEN_STATUS { if v.get_view(name) is .Some(x) { fields.push("\"$name\":${x.encode()}") } }
     // As for any token that only controls networks. The page asks for nothing else then.
-    .Some("{${std.text.join(fields, ",")},\"access\":\"controller\",\"problems\":[]}")
+    fields.push("\"access\":\"controller\",\"problems\":[]")
+    .Some("{${std.text.join(fields, ",")}}")
 }
