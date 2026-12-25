@@ -2,14 +2,23 @@
 
     load.py serve [PORT]     the other end. The first byte of a connection says what it wants: G gets zeros without end, T has what it sends
                              counted, and E gets back each byte. After T it hears how many bytes came, and in how many microseconds.
+                             U asks how many UDP packets have come to the same port that start with the byte after the U.
     load.py turns out|in NAME ADDRESS SPACE[,PID]... [NAME ADDRESS SPACE[,PID]...]...
-                             for lab/compare.sh and lab/speed.sh: loads several ways in turns, a quarter of a second each. ADDRESS is reached
+                             for lab/compare.sh and lab/ways.sh: loads several ways in turns, a quarter of a second each. ADDRESS is reached
                              from the network namespace SPACE. For each it prints NAME, Mbit/s, the seconds that the processes PID have
                              used the processor for each GB, and the round trip of a ping under load in ms: the middle of its four turns.
 """
-import os, socket, socketserver, statistics, struct, subprocess, sys, time
+import os, socket, socketserver, statistics, struct, subprocess, sys, threading, time
 
 PORT, ROOM, TURN = 7001, 1 << 18, 0.25
+came = [0] * 256
+
+def count_udp(port):
+    s, b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), bytearray(2048)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 23)
+    s.bind(("", port))
+    while True:
+        if s.recv_into(b): came[b[0]] += 1
 
 class One(socketserver.BaseRequestHandler):
     def handle(self):
@@ -21,6 +30,7 @@ class One(socketserver.BaseRequestHandler):
                 while True: s.sendall(room)
             if want == b"E":
                 while (b := s.recv(1)): s.sendall(b)
+            if want == b"U": s.sendall(struct.pack("<Q", came[s.recv(1)[0]]))
             if want == b"T":
                 count = s.recv_into(room)
                 start = time.monotonic()
@@ -31,6 +41,8 @@ class One(socketserver.BaseRequestHandler):
 
 class Server(socketserver.ForkingMixIn, socketserver.TCPServer):
     allow_reuse_address = True
+    # Many connections at once, and more than one after the other whose process has not ended yet.
+    request_queue_size, max_children = 128, 500
 
 class Side:
     """One way to the other end: how to load it, and what came of it."""
@@ -75,5 +87,8 @@ def turns(to, *what):
     for s in sides: print(s.name, s.result())
 
 if __name__ == "__main__":
-    if sys.argv[1] == "serve": Server(("", int(sys.argv[2]) if len(sys.argv) > 2 else PORT), One).serve_forever()
+    if sys.argv[1] == "serve":
+        port = int(sys.argv[2]) if len(sys.argv) > 2 else PORT
+        threading.Thread(target=count_udp, args=[port], daemon=True).start()
+        Server(("", port), One).serve_forever()
     else: turns(*sys.argv[2:])
