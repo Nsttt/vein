@@ -114,7 +114,7 @@ the two is too old.
 
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/vectors_tests.blood` the exact bytes of
-today's, so that nobody changes them by accident.
+today's, so that nobody changes them by accident. `lab/mixed.sh` runs the program of the last release and the new one on one network.
 
 NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
 last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon

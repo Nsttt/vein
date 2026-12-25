@@ -345,6 +345,8 @@ system needs in files of its own.
 - `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
 - `packaging/linux/apt_test.sh` makes an apt repository, installs Vein from it, updates it, and has apt refuse repositories and packages that somebody
   changed.
+- `tools/mixed.sh` runs the last release and the new version on one network, and updates one machine after the other. Until there is a release it needs two
+  commits: `tools/mixed.sh OLD NEW`.
 - `tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than
   chance. It runs before each release. `docs/SPEED.md` has how fast Vein is, and where the time goes.
 - `tools/mutate.py` breaks the code on purpose, one small change at a time, and checks that a test notices.

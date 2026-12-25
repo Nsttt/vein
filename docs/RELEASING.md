@@ -47,6 +47,14 @@ change what is offered, and cannot sign it.
    DIR has the Linux `blood` for the processor of that machine: `tools/ci/get-blood.sh DIR linux-x86_64` fills it, or `linux-arm64`. It takes about
    five minutes. If a line says WORSE, find out why before you go on, or write into the notes of the release what got slower and what people get
    for it. Before the first release there is nothing to compare with.
+
+   Then see whether the two share a network, and whether an update keeps what a machine had. CI does this too:
+
+   ```sh
+   BLOOD_LINUX=DIR tools/mixed.sh
+   ```
+
+   It takes the last release and what is checked out. Without a release before, it says NOT TESTED and ends with 3: then name two commits.
 3. Merge that, and push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow *release* builds everything, runs all tests, tries
    random input for half an hour, and makes a **draft** with the packages. Nobody else sees it.
 4. On your Mac, in a copy of the repository that you trust: `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
@@ -225,11 +233,15 @@ the new program, so the network is away for a second or two. Identity, networks 
 |---|---|---|
 | Debian, Ubuntu without the repository | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` too | `packaging/linux/test.sh` |
 | Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, and `sudo ./install.sh app` if the app is there | `packaging/linux/test.sh` |
-| macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | |
+| macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | `tools/ci/update-mac.sh`, in CI only, since it installs Vein |
 | Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
 | The container | build or load the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
 
-To go back, install the older package the same way. Read the notes of the release first: they say when that does not work.
+Not all machines have to be updated at once. `lab/mixed.sh` has the last release and the new one on one network, first with a new member among old ones, and then
+with the heart, the controller and the other member updated one after the other. At each step they reach each other, directly and through the
+heart, and hear of a change that the controller makes.
+
+To go back, install the older package the same way. The same lab tries that with a member. Read the notes of the release first: they say when that does not work.
 
 ## When the key is lost or stolen
 
