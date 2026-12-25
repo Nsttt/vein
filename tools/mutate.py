@@ -140,6 +140,8 @@ def prepare(tree):
         status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
     if status != 0:
         sys.exit("the unchanged workspace does not check: " + (out + err)[-600:])
+    # The first test in a new store makes a lock file. When several start at once, one may look for it too early and give up. So one small one goes first.
+    run(["blood", "test", "core/types_tests.blood", "--release"], tree, TEST_LIMIT)
 
 
 def clone(tree, to):
