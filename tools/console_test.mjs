@@ -235,6 +235,46 @@ async function main() {
     assert.equal((await vic.get("/console/change")).status, 403);
   });
 
+  await check("an admin of one network sees and changes nothing of another, and is gone after the end date", async () => {
+    const make = async (name, subnet) => (await admin.post("/api/controller/network", { name, subnet })).json.id;
+    const mine = await make("mine", "10.81.0.0/24"), other = await make("others-secret", "10.82.0.0/24"), who = "2kv8rqh37ns1dc5t";
+    for (const id of [mine, other]) assert.equal((await admin.post(`/api/controller/network/${id}/member/${who}`, { authorized: true, name: id === mine ? "nas" : "hidden-machine" })).status, 200);
+    assert.equal((await admin.post("/console/user/net", { password: "net password", role: "networks", networks: [mine] })).status, 200);
+    const net = new Browser(port);
+    assert.deepEqual((await net.login("net", "net password")).json.networks, [mine]);
+    const at = `/api/controller/network/${mine}`, there = `/api/controller/network/${other}`;
+    assert.deepEqual((await net.get("/api/controller/network")).json.map(n => n.name), ["mine"]);
+    assert.equal((await net.post(at, { description: "by net" })).json.description, "by net");
+    assert.equal((await net.get(`${at}/member`)).json[0].name, "nas");
+    assert.equal((await net.post(`${at}/member/${who}`, { name: "box" })).json.name, "box");
+    assert.equal((await net.get(`${at}/change`)).json[0].by, "net");
+    assert.equal((await net.post(`${at}/subnet`, { subnet: "10.83.0.0/24" })).status, 200);
+    const status = (await net.get("/api/status")).json;
+    assert.deepEqual([status.address, status.problems, status.access], [mine.slice(0, 16), [], "controller"]);
+    // Who talks to whom (askLinks) is only in the answer about one network, and so for whoever may ask about that.
+    for (const id of [mine, other]) assert.equal((await admin.post(`/api/controller/network/${id}`, { askLinks: true })).status, 200);
+    assert.deepEqual((await net.get(at)).json.links.pairs, []);
+    assert(!(await net.get("/api/controller/network")).text.includes('"links"') && (await admin.get(there)).json.links);
+    // Every way that leads anywhere else, and every way to write the other ID that the node might understand.
+    const before = (await admin.get(there)).text, ways = [there, `${there}/member`, `${there}/member/${who}`, `${there}/change`, `${there}/subnet`, "/api/controller/change", "/api/controller", "/api/peer", `/api/peer/${who}`, "/api/network", "/api/artery", "/api/machine", "/api/blocked",
+      `/api/controller/network/${other.toUpperCase()}`, `/api/controller/network/${other.replaceAll("0", "o")}`, `/api/controller/network/${other.replaceAll("1", "l")}/member`, "/console/user", "/console/change"];
+    for (const path of ways) for (const method of ["GET", "POST", "PUT", "DELETE"]) {
+      const r = await net.ask(method, path, method === "GET" ? undefined : { name: "taken" });
+      assert([400, 403, 405].includes(r.status) && !r.text.includes("secret") && !r.text.includes("hidden"), `${method} ${path}: ${r.status} ${r.text}`);
+    }
+    for (const path of [`${at}/../${other}`, `${at}/%2e%2e/${other}`, `${at}//${other}`, `/api//controller/network/${other}`, `${at}?x=/${other}`]) assert.equal((await net.get(path)).status, 400, path);
+    for (const [method, path, body] of [["DELETE", at], ["POST", "/api/controller/network", { name: "x", subnet: "10.84.0.0/24" }], ["POST", "/console/user/net", { role: "admin" }], ["POST", "/console/user/net", { networks: [mine, other] }]]) assert.equal((await net.ask(method, path, body)).status, 403, `${method} ${path}`);
+    assert.equal((await admin.get(there)).text, before);
+    assert.equal((await admin.get("/api/controller/network")).json.length, 2);
+    // Two seconds are enough for an end.
+    assert.equal((await admin.post("/console/user/net", { until: Date.now() + 2000 })).status, 200);
+    assert.equal((await net.get(at)).status, 200);
+    await until("the time is over", async () => (await net.get(at)).status === 401);
+    assert.equal((await net.login("net", "net password")).status, 403);
+    assert.match(users(dir, "", "list"), new RegExp(`net +networks ${mine}, until 20\\d\\d-`));
+    for (const path of [at, there, "/console/user/net"]) assert.equal((await admin.ask("DELETE", path)).status, 200);
+  });
+
   await check("other names and other pages are refused", async () => {
     const r = await admin.get("/console/", { Host: "evil.example" });
     assert(r.status === 403 && r.text.includes('"hosts": ["evil.example"]'));

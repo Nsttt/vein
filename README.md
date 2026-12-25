@@ -426,7 +426,7 @@ What ZeroTier has and this does not:
   blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
-  Users are admins or viewers of all networks, not of single ones.
+  An admin of single networks has all rights in those, and cannot delete them.
 - The console's own HTTPS is young code that nobody has audited. On the open internet, put a web server in front.
 
 ## License

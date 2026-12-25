@@ -178,8 +178,8 @@ stay joined and show `REQUESTING_CONFIGURATION` until somebody leaves the networ
 when it comes back, but only if this node still controls another network or is a heart. Otherwise this node answers no
 strangers, and that member keeps the last settings it got until it leaves.
 
-The ID of a network that was deleted is not given out again soon, but it can be. Keep notes of your own with `id` and
-`creationTime` together, or in `description`.
+The ID of a network that was deleted is not given out again before 32,768 others were deleted too. If the state directory gets an old copy back, it can be. So
+keep notes of your own with `id` and `creationTime` together, or in `description`.
 
 ### How members reach each other
 

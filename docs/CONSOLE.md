@@ -238,8 +238,17 @@ Blood's TLS is young and nobody has audited it. On the open internet, use a web 
 
 ## Users
 
-An admin adds others under *Users*. An admin can do everything, also with other users. A viewer can look, also at who talks to whom in a network that asks its members, and change nothing but their own
-password. If nobody can log in any more, do it from the host:
+An admin adds others under *Users*, with one of three roles:
+
+- **Admin:** everything, also with other users.
+- **Viewer:** sees everything, also who talks to whom in a network that asks its members, and changes nothing but their own password.
+- **Admin of single networks:** changes the networks that an admin has chosen for them, and neither sees nor changes another one, on the page or through `/api/`. They cannot make
+  networks or delete one.
+
+Each of them can have a last day. When it is over their session ends, and nobody gets in with that name until an admin changes it. One admin without an end always
+remains.
+
+If nobody can log in any more, do it from the host:
 
 ```sh
 docker compose exec console vein console user password admin
@@ -304,7 +313,10 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
   addresses of your files with `/`, because on such a path `app.js` would be another file.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
-- A viewer gets 403 for every change.
+- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs. `GET /api/controller/network` has only
+  theirs, and `GET /api/status` only what is about the controller itself. In `/console/session` the role is `networks` then, with the IDs in `networks`. Whoever has an end date finds it in `until`.
+- An admin can do with `/console/user` what the page does. `GET` has all users, `DELETE /console/user/NAME` removes one, and `POST /console/user/NAME` takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs)
+  and `until`, a time in Unix milliseconds or 0 for no end.
 
 To work on a page without a node, `node tools/mock_console.mjs --ui DIR` plays a console with made-up data.
 

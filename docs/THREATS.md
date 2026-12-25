@@ -152,8 +152,12 @@ everything.
 |---|---|
 | Use the console or the API through your browser from another site | `node/console_gate_tests.blood`, `node/console_desk_tests.blood`, `tools/console_test.mjs` |
 | Write somebody else's name into the log of changes: the console says who is signed in, and passes on no header of a browser | `node/console_desk_tests.blood`, `tools/console_test.mjs` |
+| As an admin of single networks, see or change another network, or come back after the end date | `node/console_rights_tests.blood`, `node/console_desk_tests.blood`, `tools/console_test.mjs` |
 | Guess a password quickly, or lock you out by trying | `node/console_sessions_tests.blood` |
 | Put a script into the page through the name of a machine | `tools/page_test.mjs`: "a hostile name from another machine stays text" |
+
+An admin of a single network **can** do in it what any controller can, such as giving it the range of another network, or a route that members take. The limits are kept by the console: whoever has the token of the
+node, or can run `vein` there, has all networks.
 
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
 change that. Its own HTTPS is young: on the open internet, put a web server in front.

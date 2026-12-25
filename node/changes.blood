@@ -50,11 +50,16 @@ pub struct ChangeRow {
 }
 
 @derive(std.Json)
-priv struct ChangesFile { changes: Vec<ChangeRow> }
+priv struct ChangesFile {
+    changes: Vec<ChangeRow>
+    gone: Vec<u16> = []
+}
 
 pub struct ChangeLog {
     /// The oldest first.
     pub rows: Vec<ChangeRow> = []
+    /// The numbers of networks that were deleted. A console may still have users who are admins of those, so they are not given out again.
+    pub gone: Vec<u16> = []
     /// The last ones are not on the disk yet.
     pub unsaved: bool = false
 }
@@ -185,12 +190,24 @@ pub fn user_changes(a: Vec<ConsoleUser>, b: Vec<ConsoleUser>) -> Vec<ChangeRow> 
     let out: Vec<ChangeRow> = []
     for u in a { if user_at(b, u.name) is .None { out.push(ChangeRow { user: u.name.clone(), what: "userRemoved" }) } }
     for u in b {
-        let .Some(i) = user_at(a, u.name) else { out.push(ChangeRow { user: u.name.clone(), what: "userAdded", now: u.role.text() }); continue }
-        if a[i].role != u.role { out.push(ChangeRow { user: u.name.clone(), what: "role", was: a[i].role.text(), now: u.role.text() }) }
+        let .Some(i) = user_at(a, u.name) else { out.push(ChangeRow { user: u.name.clone(), what: "userAdded", now: u.role.words() }); note_limits(mut out, u.name, ConsoleUser { networks: [], until: 0, ..u.clone() }, u); continue }
+        if a[i].role != u.role { out.push(ChangeRow { user: u.name.clone(), what: "role", was: a[i].role.words(), now: u.role.words() }) }
+        note_limits(mut out, u.name, a[i], u)
         if a[i].password != u.password { out.push(ChangeRow { user: u.name.clone(), what: "password" }) }
     }
     out
 }
+
+/// Which networks somebody has, and until when they may come.
+priv fn note_limits(mut out: Vec<ChangeRow>, user: str, a: ConsoleUser, b: ConsoleUser) {
+    let from = out.len()
+    note_lines(mut out, "networks", a.networks, b.networks)
+    note(mut out, "until", date_text(a.until), date_text(b.until))
+    for i in from..out.len() { out[i].user = user.clone() }
+}
+
+/// A time in Unix milliseconds for people and logs, in UTC, or nothing for 0.
+pub fn date_text(ms: u64) -> str { if ms == 0 { "" } else { std.time.format_civil(std.time.utc(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 }), "%Y-%m-%d %H:%M UTC") } }
 
 // ---- In words ----
 
@@ -237,6 +254,8 @@ pub fn change_text(r: ChangeRow) -> str {
         "userRemoved" => "Removed the user $who"
         "role" => "Role of $who changed from ${r.was} to ${r.now}"
         "password" => "New password for $who"
+        "networks" => "Networks of $who${if r.now.is_empty() { "" } else { " added: ${r.now.replace("\n", ", ")}" }}${if r.was.is_empty() { "" } else { " taken away: ${r.was.replace("\n", ", ")}" }}"
+        "until" => if r.now.is_empty() { "$who has no end date any more. It was ${r.was}" } else { "$who may come until ${r.now}" }
         // A newer Vein wrote it.
         _ => "${r.what} $about ${from_to(r)}"
     }
@@ -289,24 +308,38 @@ pub fn ChangeLog.views(l: ChangeLog, network: Option<str>) -> Vec<ChangeRow> {
 
 pub fn changes_path(dir: str) -> str { std.path.join(dir, "changes.json") }
 
-pub fn changes_file(rows: Vec<ChangeRow>) -> str { std.json.encode(ChangesFile { changes: rows.clone() }) }
+pub fn changes_file(l: ChangeLog) -> str { std.json.encode(ChangesFile { changes: l.rows.clone(), gone: l.gone.clone() }) }
 
-pub fn read_changes(text: str) -> Vec<ChangeRow> fails { std.json.Bad } { std.json.decode<ChangesFile>(text)?.changes }
+pub fn read_changes(text: str) -> ChangeLog fails { std.json.Bad } {
+    let f = std.json.decode<ChangesFile>(text)?
+    ChangeLog { rows: f.changes.clone(), gone: f.gone.clone() }
+}
+
+/// Half of all numbers that a network can have. After that the first ones are given out again.
+priv const GONE_MOST: u64 = 32_768
+
+/// Remembers that the network with this number is no more.
+pub fn ChangeLog.retire(mut l: ChangeLog, number: u16) {
+    if l.gone.contains(number) { return }
+    l.gone.push(number)
+    if l.gone.len() > GONE_MOST { let _ = l.gone.try_remove(0) }
+    l.unsaved = true
+}
 
 /// The log in `dir`, and what is wrong with it. One that makes no sense is put aside: it must not keep a node from its start, nor
 /// anybody from a change. One that cannot be read now may be good, so that fails.
 pub fn load_changes(dir: str) -> (ChangeLog, str) needs { std.sys.Fs } fails { StateError } {
     let path = changes_path(dir)
     let .Some(bytes) = read_bytes_if_there(path)? else { return (ChangeLog {}, "") }
-    let rows = try read_changes(std.bytes.to_str(bytes) ?? "")
-    if move rows is .Ok(r) { return (ChangeLog { rows: move r }, "") }
+    let read = try read_changes(std.bytes.to_str(bytes) ?? "")
+    if move read is .Ok(l) { return (move l, "") }
     std.sys.Fs.rename(path, "$path.damaged") catch { std.sys.IoError { kind, .. } => fail io_message(kind, path) }
     (ChangeLog {}, "$path was damaged. It is $path.damaged now, and there is a new log of changes")
 }
 
 /// Writes the log if it has something new. What it is about is on the disk already, so this only waits and tries again when it fails.
 pub fn store_changes(mut d: Desk) needs { std.sys.Fs, std.os.Libc } {
-    if d.log.unsaved && (try write_file(changes_path(d.dir), changes_file(d.log.rows))) is .Ok { d.log.unsaved = false }
+    if d.log.unsaved && (try write_file(changes_path(d.dir), changes_file(d.log))) is .Ok { d.log.unsaved = false }
 }
 
 /// Puts `rows` about hosted network `h` into the log, as changes by whoever asks now.

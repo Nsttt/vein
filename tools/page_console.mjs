@@ -642,6 +642,59 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: an admin of single networks sees and changes those, until the last day", async () => {
+    const m = await startMock({ quick: true }), [office, cameras] = m.state.networks, v = await visit(m, "/console/#users"), vic = () => m.state.users.get("viewer");
+    m.state.problems = ["The last change of network cameras is not on the disk yet."];
+    await signIn(v, "admin");
+    await v.click("Rights of viewer");
+    await v.click("Admin of single networks");
+    await v.click("Save rights");
+    await v.sees("Choose the networks that this user may change.");
+    await v.click("office");
+    const day = new Date(Date.now() + 5 * 86400000), text = new Date(day - day.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    await v.eval(`(f => { f.value = "${text}"; f.dispatchEvent(new Event("input", { bubbles: true })); })(${field("rights-viewer-until")})`);
+    await look(v, "console-user-rights");
+    await v.click("Save rights");
+    await until("the rights are there", () => vic().role === "networks");
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+    assert.deepEqual([vic().networks, vic().until], [[office.id], end], "the whole last day counts");
+    await v.sees("Admin of single networks");
+    await v.sees("Until ");
+    await look(v, "console-users-limited");
+    // What that user sees.
+    m.state.asked.length = 0;
+    const w = await visit(m, "/console/");
+    await signIn(w, "viewer");
+    await w.sees("The networks that you manage.");
+    await w.sees("office");
+    await w.lacks("cameras");
+    await w.lacks("Make a network");
+    await w.lacks("is not on the disk yet");
+    assert.deepEqual(await w.eval("[...document.querySelectorAll('nav a')].map(a => a.firstChild.textContent)"), ["Networks", "Your account"]);
+    await look(w, "console-some-networks");
+    await w.click("office");
+    await w.sees("2 machines wait for approval");
+    await w.type("Name of the network", "bureau");
+    await w.key(...ENTER);
+    await until("the new name", () => office.name === "bureau");
+    await w.lacks("Delete this network");
+    await w.click("Show who changed what");
+    await w.sees("Changed name of the network");
+    await w.go(`${m.url}/console/#hosted/${cameras.id}`);
+    await w.sees("It is not one that you manage, or it has been deleted.");
+    for (const hidden of ["peers", "users", "machine"]) { await w.go(`${m.url}/console/#${hidden}`); await w.sees("The networks that you manage."); }
+    await w.click("Your account");
+    await w.sees("an admin of single networks. Another admin chooses which ones. You can sign in until");
+    // Its time ends while it is there.
+    vic().until = Date.now() - 1000;
+    await w.click("Networks");
+    await w.sees("Your login has ended.");
+    await signIn(w, "viewer");
+    await w.sees("The time that this user had is over: ask an admin.");
+    await v.sees("Ended on");
+    await m.close();
+  });
+
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");

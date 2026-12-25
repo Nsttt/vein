@@ -1,0 +1,59 @@
+/// What a user of the console who is an admin of single networks may ask of the node, and see of its answers.
+///
+/// The node knows only the token of the console, which opens everything about its networks. So this is the place where that ends. What is
+/// not named here is refused: a path that a later node has says nothing to such a user until somebody has looked at it.
+namespace veind
+
+/// What becomes of an answer before a user gets it.
+@derive(Copy, Eq, Show)
+pub enum Shown {
+    Whole
+    /// Of the status, only what says how the controller is. The rest names peers and other networks.
+    Status
+    /// Of a list of networks, only their own.
+    Own
+}
+
+/// Fields of the status that say nothing about other networks.
+priv const OPEN_STATUS: [str; 13] = ["address", "publicIdentity", "version", "online", "isHeart", "hearts", "heartsOnline", "ownHeartsOnly", "aorta", "port", "clock", "apiVersion", "tcpFallbackActive"]
+
+/// How much of the answer to `method` and `path` somebody sees who may change `networks` alone, or `.None` when they may not ask that.
+pub fn rights_at(networks: Vec<str>, method: str, path: str) -> Option<Shown> {
+    let get = method == "GET"
+    if path == "/status" { return if get { .Some(.Status) } else { .None } }
+    if path == "/controller/network" { return if get { .Some(.Own) } else { .None } }
+    let parts = path.split("/")
+    // The ID as we write it. The node may understand others, and then they are not on the list.
+    if parts.len() < 4 || parts[1] != "controller" || parts[2] != "network" || !networks.contains(parts[3]) { return .None }
+    let post = method == "POST" || method == "PUT"
+    let good = if parts.len() == 4 { get || post } else {
+        match parts[4] {
+            "member" => if parts.len() == 5 { get } else { parts.len() == 6 && (get || post || method == "DELETE") }
+            "change" => parts.len() == 5 && get
+            "subnet" => parts.len() == 5 && post
+            _ => false
+        }
+    }
+    if good { .Some(.Whole) } else { .None }
+}
+
+/// What is left of a good answer for somebody with `networks`. `.None` if it cannot be read, and then they get none of it.
+pub fn narrowed(answer: str, how: Shown, networks: Vec<str>) -> Option<str> {
+    if how is .Whole { return .Some(answer.clone()) }
+    let read = try std.json.Value.parse(answer)
+    let .Ok(v) = read else { return .None }
+    if how is .Own {
+        if !v.is_array() { return .None }
+        let left: Vec<str> = []
+        for i in 0..v.len() {
+            let .Some(n) = v.at_view(i) else { continue }
+            if n.get_view("id") is .Some(id) && id.as_str() is .Some(text) && networks.contains(text) { left.push(n.encode()) }
+        }
+        return .Some("[${std.text.join(left, ",")}]")
+    }
+    if !v.is_object() { return .None }
+    let fields: Vec<str> = []
+    for name in OPEN_STATUS { if v.get_view(name) is .Some(x) { fields.push("\"$name\":${x.encode()}") } }
+    // As for any token that only controls networks. The page asks for nothing else then.
+    .Some("{${std.text.join(fields, ",")},\"access\":\"controller\",\"problems\":[]}")
+}
