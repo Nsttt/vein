@@ -14,7 +14,7 @@ if [ "$(uname -s)" != Linux ] || [ -n "${BLOOD_LINUX:-}" ]; then
   : "${BLOOD_LINUX:?set it to the unpacked Linux release of Blood}"
   docker build -q -t vein-lab "$here/lab" >/dev/null
   mkdir -p "$here/out/linux"
-  tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=out -cf - . |
+  tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
     docker run --rm -i --init -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
       mkdir -p /root/vein && tar -C /root/vein -xf - 2>/dev/null && cd /root/vein &&
       PATH=/opt/blood:$PATH packaging/linux/build.sh "$@" >&2 && tar -C out/linux -cf - .' _ "$@" |

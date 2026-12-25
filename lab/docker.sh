@@ -8,7 +8,7 @@ set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 : "${BLOOD_LINUX:?set it to the unpacked Linux release of Blood}"
 docker build -q -t vein-lab "$here/lab" >/dev/null
-tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=out -cf - . |
+tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
   docker run --rm -i --init --privileged -e SERIAL -v "$BLOOD_LINUX:/opt/blood:ro" -v vein-lab-blood:/root/.cache/blood vein-lab bash -c '
     mkdir -p /root/vein && tar -C /root/vein -xf - && export PATH=/opt/blood:$PATH && cd /root/vein && lab/build.sh &&
     { blood cache prune --max-gb 1 >/dev/null || true; } &&

@@ -3,7 +3,7 @@
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p /root/vein-src
-tar -C "$here" --exclude=.git --exclude=.blood --exclude=out -cf - . | tar -C /root/vein-src -xf -
+tar -C "$here" --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . | tar -C /root/vein-src -xf -
 cd /root/vein-src
 blood pkg fetch
 blood build veind.main -o /root/vein-bin

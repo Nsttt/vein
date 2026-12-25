@@ -1,0 +1,4 @@
+[submodule ".repos/blood"]
+	path = .repos/blood
+	url = https://github.com/anomalyco/blood.git
+	branch = dev

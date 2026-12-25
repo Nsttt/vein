@@ -15,9 +15,24 @@ new one by hand. Every day the workflow *blood* looks for a newer release, and o
    `blood bench core/session_bench.blood`, here and in a copy of the commit before.
 4. Add the version to the list below: what we got without doing anything, and what we changed. What we could use goes under *To adopt*, with
    the place in our code that would get better. What does not concern us stays out.
-5. Make it a pull request of its own. CI builds the packages for every system with it.
+5. Move `.repos/blood` along, as below, and look there for what we wait for.
+6. Make it a pull request of its own. CI builds the packages for every system with it.
 
 If something in the new version keeps us from moving, write it here, with a link to the issue at Blood, and stay on the old one.
+
+## What is coming
+
+`.repos/blood` is a submodule with Blood's development branch, which is called `dev`. It is there to read: what the next release will have,
+how something in `std` works, and whether a fault is fixed already. Vein is built with the release in `workspace.blood` and never with this.
+A clone of Vein leaves it empty, and so does CI. To fill it, or to move it to the newest commit:
+
+```sh
+git submodule update --init --remote --filter=blob:none .repos/blood
+git -C .repos/blood log --oneline v0.0.23.. -- std pkg/tls     # what is new since our release, in the parts that we use
+```
+
+The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
+is noted here, and not the newest. Leave out the paths of the second for all of Blood, which gets a few hundred commits a day.
 
 ## To adopt
 

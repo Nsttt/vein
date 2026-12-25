@@ -9,7 +9,7 @@ docker build -q -t vein-lab-x86 - >/dev/null <<'END'
 FROM vein-lab
 RUN apt-get update && apt-get install -y --no-install-recommends libc6-dev-amd64-cross libgcc-14-dev-amd64-cross && rm -rf /var/lib/apt/lists/*
 END
-tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=out -cf - . |
+tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
   docker run --rm -i -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab-x86 bash -c '
     mkdir -p /root/vein && tar -C /root/vein -xf - && export PATH=/opt/blood:$PATH && cd /root/vein && blood pkg fetch >&2 &&
     blood build veind.main --target x86_64-unknown-linux-gnu -o /root/out >&2 && cat /root/out' >"$1"
