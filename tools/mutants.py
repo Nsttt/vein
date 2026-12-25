@@ -1645,24 +1645,24 @@ mutant('CV10', 'netconf', 'sign every piece anew',
 mutant('CV11', 'netconf', 'keep an old piece that says something else',
        '        && std.bytes.eq(old[fields..piece.len()], piece.view_of()[fields..]) {',
        ' {')
-mutant('CV12', 'controller', 'forget that the charter changed',
-       '    if charter { h.changed.push(Change { revision: next, addr: .None }) }\n',
+mutant('CV12', 'ledger', 'forget that the charter changed',
+       '    if charter { g.changed.push(Change { revision: next, addr: .None }) }\n',
        '    let _ = charter\n')
-mutant('CV13', 'controller', 'claim to know what came before when we do not',
-       'let knows = h.known_from != 0 && from >= h.known_from && from <= h.revision',
-       'let knows = from <= h.revision')
-mutant('CV14', 'controller', 'drop half a revision from what is remembered',
-       '    h.changed.retain({ x => x.revision > from })\n',
-       '    h.changed.retain({ x => x.revision >= from })\n    h.known_from = from - 1\n')
-mutant('CV15', 'controller', 'send the changes of one revision less',
+mutant('CV13', 'ledger', 'claim to know what came before when we do not',
+       'if g.known_from == 0 || from < g.known_from || from > revision { return false }',
+       'if from > revision { return false }')
+mutant('CV14', 'ledger', 'drop half a revision from what is remembered',
+       '    g.changed.retain({ x => x.revision > from })\n',
+       '    g.changed.retain({ x => x.revision >= from })\n    g.known_from = from - 1\n')
+mutant('CV15', 'ledger', 'send the changes of one revision less',
        'if x.revision <= from { made.from = x.revision; continue }',
        'if x.revision <= from + 1 { made.from = x.revision; continue }')
-mutant('CV16', 'controller', 'keep every transfer',
-       '    if h.transfers.len() >= MAX_TRANSFERS {',
-       '    if h.transfers.len() >= 10_000 {')
-mutant('CV17', 'controller', 'serve a present config under any revision',
-       '    if to != h.revision || h.signed.len() <= HEAD_LEN { return .None }',
-       '    if h.signed.len() <= HEAD_LEN { return .None }')
+mutant('CV16', 'ledger', 'keep every transfer',
+       '    if g.transfers.len() >= g.room {',
+       '    if g.transfers.len() >= 10_000 {')
+mutant('CV17', 'ledger', 'serve a present config under any revision',
+       '    if to != revision || signed.len() <= HEAD_LEN { return .None }',
+       '    if signed.len() <= HEAD_LEN { return .None }')
 mutant('CV18', 'engine', 'let a head count that we have not asked for after a refusal',
        '    if n.networks[k].refused { return }\n',
        '')
@@ -1711,21 +1711,21 @@ mutant('CV32', 'node/state', 'leave a network of version 2 as it is',
 mutant('CV33', 'engine', 'forget what a member saved from version 2',
        'else { try open_old_config(signed, controller) }',
        'else { try open_config(signed, controller) }')
-mutant('CV34', 'controller', 'let a member push out what others are halfway through',
-       'let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == h.revision)',
-       'let rank = (t.asked + TRANSFER_IDLE <= now, count - count, t.to == h.revision)')
-mutant('CV35', 'controller', 'take pieces for the right ones whatever somebody has',
+mutant('CV34', 'ledger', 'let a member push out what others are halfway through',
+       'let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == revision)',
+       'let rank = (t.asked + TRANSFER_IDLE <= now, count - count, t.to == revision)')
+mutant('CV35', 'ledger', 'take pieces for the right ones whatever somebody has',
        't.to == to && t.from <= from && from <= t.last',
        't.to == to && (t.from != 0 || from == 0)')
 mutant('CV36', 'engine', 'let approvals wait for the next question',
        '    if had || !(status is .Pending) { n.networks[k].refused = true }',
        '    n.networks[k].refused = true')
-mutant('CV37', 'controller', 'take what several members fetch for the property of the first',
-       '    if h.transfers[t].owner != who { h.transfers[t].shared = true }\n',
+mutant('CV37', 'ledger', 'take what several members fetch for the property of the first',
+       '    if g.transfers[t].owner != w.who { g.transfers[t].shared = true }\n',
        '')
-mutant('CV38', 'controller', 'leave a member stuck that wanted what is new and gets everything',
-       'if from != 0 && h.transfers[t].from == 0 && chunk.to_u64() * CHUNK >= size { 0 } else { chunk }',
-       'chunk')
+mutant('CV38', 'ledger', 'leave a member stuck that wanted what is new and gets everything',
+       'if w.from != 0 && g.transfers[t].from == 0 && w.chunk.to_u64() * CHUNK >= size { 0 } else { w.chunk }',
+       'w.chunk')
 mutant('CV39', 'engine', 'check every head that a controller sends',
        '    if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }\n',
        '')
@@ -1747,7 +1747,7 @@ mutant('CV44', 'alone', 'do not save where the controller is that has the config
 mutant('CV45', 'alone', 'do not take back where the controller is that has the config we can read',
        'if !(n.peers[at].shared || may_free_us(n, n.peers[at])) ||',
        'if !n.peers[at].shared ||')
-mutant('CV46', 'controller', 'do not count the transfer that wants room',
+mutant('CV46', 'ledger', 'do not count the transfer that wants room',
        'if t.owner == who && !t.shared { 1 } else { 0 }',
        '0')
 mutant('CV47', 'engine', 'take the answer of a controller of version 2 for none',

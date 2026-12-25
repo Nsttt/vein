@@ -422,14 +422,14 @@ test "a new name for one of 1000 members costs each of them less than 1 KB" {
 
 test "a controller that does not know what came before sends everything" {
     let l = settled_lab(80, 1)
-    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].changed.clear()
-    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].known_from = 0
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].past.changed.clear()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].past.known_from = 0
     rename_a(mut l, "one")
     assert config_at(l.w, LAB_A).members[0].name == "one"
     // As after a restart, with a change that nobody has written down.
     l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out =>
-        n.hosted[0].changed.clear()
-        n.hosted[0].known_from = n.hosted[0].revision + 1
+        n.hosted[0].past.changed.clear()
+        n.hosted[0].past.known_from = n.hosted[0].revision + 1
     }
     rename_a(mut l, "two")
     assert config_at(l.w, LAB_A).members[0].name == "two"
@@ -460,9 +460,9 @@ test "a controller that restarts in the middle of a fetch, and has less to send 
     let _ = told(mut l, m)
     assert l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].left > 1
     // What a restart forgets.
-    l.w.hosts[c].node.hosted[0].transfers.clear()
-    l.w.hosts[c].node.hosted[0].changed.clear()
-    l.w.hosts[c].node.hosted[0].known_from = 0
+    l.w.hosts[c].node.hosted[0].past.transfers.clear()
+    l.w.hosts[c].node.hosted[0].past.changed.clear()
+    l.w.hosts[c].node.hosted[0].past.known_from = 0
     l.w.run(5 * SECOND)
     assert config_at(l.w, LAB_A).revision == revision && config_at(l.w, LAB_A).members.len() == 1
 }
@@ -535,14 +535,14 @@ test "a controller remembers the last 1024 changes, and whole revisions of them"
     assert h.admit(applicant(1), by, WALL) == .Ok
     let first = h.revision
     for k in 0..1023u64 { h.set_member(applicant(1).addr(), k % 2 == 0, "", by, WALL)? }
-    assert h.changed.len() == 1024 && fetch_all(mut h, start).0 == start
+    assert h.past.changed.len() == 1024 && fetch_all(mut h, start).0 == start
     h.set_member(applicant(1).addr(), false, "x", by, WALL)?
-    assert h.changed.len() <= 1024 && fetch_all(mut h, start).0 == 0 && fetch_all(mut h, first).0 == first
+    assert h.past.changed.len() <= 1024 && fetch_all(mut h, start).0 == 0 && fetch_all(mut h, first).0 == first
     // One that names a revision that never was, or is still to come.
     assert fetch_all(mut h, h.revision + 5).0 == 0
     // Whatever members ask, it keeps no more than this.
     for k in 0..40u64 { let _ = fetch_all(mut h, first + k) }
-    assert h.transfers.len() == 16
+    assert h.past.transfers.len() == 16
 }
 
 test "no member can push out what another one is halfway through" {
@@ -558,10 +558,10 @@ test "no member can push out what another one is halfway through" {
     for k in 0..40u64 { assert h.put_part(OTHER, start + 4 + k % 30, old, 0, 2 * SECOND + k, mut m) }
     h.set_mtu(1400, by, WALL)?
     for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 3 * SECOND + k, mut m) }
-    assert h.transfers.len() == 16 && h.put_part(WHO, start + 3, old, 0, 30 * SECOND, mut m)
+    assert h.past.transfers.len() == 16 && h.put_part(WHO, start + 3, old, 0, 30 * SECOND, mut m)
     // When it has not asked for a minute, it has to make room.
     for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 100 * SECOND + k, mut m) }
-    assert h.transfers.len() == 16 && !h.put_part(WHO, start + 3, old, 0, 101 * SECOND, mut m)
+    assert h.past.transfers.len() == 16 && !h.put_part(WHO, start + 3, old, 0, 101 * SECOND, mut m)
 }
 
 test "whoever asks for one more makes room for it, and not another one who fetches as much" {
@@ -575,8 +575,8 @@ test "whoever asks for one more makes room for it, and not another one who fetch
     // Sixteen members, each halfway through something of its own that cannot be made again.
     for k in 0..16u64 { assert h.put_part(applicant(100 + k).addr(), start + 1 + k, old, 0, SECOND + k, mut m) }
     h.set_mtu(1400, by, WALL)?
-    assert h.put_part(applicant(107).addr(), old, h.revision, 0, 2 * SECOND, mut m) && h.transfers.len() == 16
-    for k in 0..16u64 { assert h.transfers.any({ t => t.to == old && t.owner == applicant(100 + k).addr() }) == (k != 7) }
+    assert h.put_part(applicant(107).addr(), old, h.revision, 0, 2 * SECOND, mut m) && h.past.transfers.len() == 16
+    for k in 0..16u64 { assert h.past.transfers.any({ t => t.to == old && t.owner == applicant(100 + k).addr() }) == (k != 7) }
 }
 
 test "what several members fetch does not go because the one who asked first asks for more" {
@@ -591,7 +591,7 @@ test "what several members fetch does not go because the one who asked first ask
     for k in 1..=15u64 { assert h.put_part(OTHER, start + k, old, 0, 2 * SECOND + k, mut m) }
     h.set_mtu(1400, by, WALL)?
     for k in 0..40u64 { assert h.put_part(OTHER, start + k, h.revision, 0, 3 * SECOND + k, mut m) }
-    assert h.transfers.len() == 16 && h.put_part(WHO, start, old, 0, 4 * SECOND, mut m)
+    assert h.past.transfers.len() == 16 && h.put_part(WHO, start, old, 0, 4 * SECOND, mut m)
 }
 
 test "a transfer goes on when the controller forgets what led to it" {
@@ -605,7 +605,7 @@ test "a transfer goes on when the controller forgets what led to it" {
     assert h.put_part(WHO, start, old, 0, 1, mut m)
     let before = m.clone()
     for k in 0..1100u64 { h.set_member(applicant(1).addr(), k % 2 == 0, "", by, WALL)? }
-    assert h.known_from > start
+    assert h.past.known_from > start
     m.clear()
     assert h.put_part(WHO, start, old, 0, 2, mut m) && std.bytes.eq(m, before)
 }
@@ -618,7 +618,7 @@ test "revisions with nothing between them share one set of pieces, and each is t
     // The clock went on, so the next revision is far above the last.
     h.set_mtu(1400, by, WALL + 100 * SECOND)?
     for from in [start, start + 1, start + 7] { assert fetch_all(mut h, from).0 == from }
-    assert h.transfers.len() == 1
+    assert h.past.transfers.len() == 1
 }
 
 test "a revision that is gone is not handed out, and one that somebody is halfway through is" {
