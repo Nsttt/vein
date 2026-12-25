@@ -1077,6 +1077,8 @@ function says(m) {
 
 /** What the network uses that the Vein of a machine is too old for, or nothing. */
 const oldFor = m => m.tooOldFor?.length > 0 && `Its Vein is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off there until somebody updates it" : "It cannot reach the members who have that until somebody updates it"}.`;
+/** For one that says it has an older version than others. The words are also what finds it. */
+const agedText = m => `Vein ${m.claimedVersion}, older than others`;
 
 /** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another member
  * has that name. */
@@ -1233,7 +1235,7 @@ function memberRows(n, m) {
           : seen(m.name) ? named(m.name) : h("span", { class: "soft" }, "No name"),
         m.groups?.length > 0 && h("p", { class: "note soft" }, m.groups.map(g => `@${g}`).join(" ")),
         m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
-      h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName))),
+      h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName)), m.behind && !m.cutOff && h("p", { class: "note soft" }, clean(agedText(m)))),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
       h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
       h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
@@ -1277,7 +1279,7 @@ function membersPart(n, list) {
   // Only those that an open network let in by itself, for who wants to see who came.
   const newest = `newest-${n.id}`, came = open.has(newest);
   const all = list.filter(m => m.authorized && (!came || m.stranger)), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
-  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${(m.groups || []).map(g => `@${g}`).join(" ")} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
+  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${(m.groups || []).map(g => `@${g}`).join(" ")} ${m.description || ""} ${howIs(m).at} ${m.behind ? agedText(m) : ""}`.toLowerCase().includes(word)) : all;
   const rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder), shown = open.has(whole) ? rows : rows.slice(0, SOME);
   const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = came ? "" : sorting.replace("-", ""), down = sorting.startsWith("-");
   const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
@@ -1291,6 +1293,8 @@ function membersPart(n, list) {
         h("input", { id: filter, type: "search", placeholder: "Find by name, address or note", autocomplete: "off", spellcheck: "false", autocapitalize: "off", value: typed(filter), oninput: keep(filter, ""), "aria-describedby": `${filter}-found` }),
         h("span", { id: `${filter}-found`, class: "soft num", role: "status" }, word ? `${found.length} of ${all.length}` : `${all.length}`))),
     came && h("div", { class: "row" }, h("p", { class: "soft" }, all.length ? "These got in by themselves, the last one first." : "Nobody who got in by itself is left."), button("Show all members", () => { open.delete(newest); focusNext = "members"; draw(); }, { id: newest })),
+    !came && n.behindMembers > 0 && h("div", { key: "behind", class: "row" }, h("p", {}, `${plural(n.behindMembers, "member has", "members have")} an older Vein than ${clean(n.newestVersion)}, by what they say. Whoever runs those machines can update them.`),
+      all.length > 5 && !word && button("Show them", () => { drafts.set(filter, "older than others"); draw(); }, { id: `behind-${n.id}` })),
     shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
     word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address, groups or note."),
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),

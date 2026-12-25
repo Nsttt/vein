@@ -301,6 +301,9 @@ priv fn newer_view(n: Newer, now: u64) -> NewerView {
     v
 }
 
+/// The newest release by the signed list, or empty. An old list still says that this one is out.
+priv fn signed_version(n: Newer) -> str { if n.held is .Some(h) { h.version.clone() } else { "" } }
+
 /// What the owner of this machine should know of it. Nothing but a newer version while nobody has turned it on.
 priv fn newer_problems(n: Newer, now: u64) -> Vec<str> {
     let list: Vec<str> = []
