@@ -31,6 +31,8 @@ pub fn rights_at(networks: Vec<str>, method: str, path: str) -> Option<Shown> {
             "member" => if parts.len() == 5 { get } else { parts.len() == 6 && (get || post || method == "DELETE") }
             "change" => parts.len() == 5 && get
             "subnet" => parts.len() == 5 && post
+            // It changes nothing, and knows only who is on that network.
+            "test" => parts.len() == 5 && post
             _ => false
         }
     }

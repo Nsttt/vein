@@ -732,7 +732,7 @@ const keep = (id, saved) => e => {
 };
 
 /** What nobody would miss: searches, choices, and passwords, which are not kept anywhere. */
-const LOOSE = /^(find-|login-|sure-|own-|pass-|rights-|user-password$|user-role$|user-nets$|new-self$)/;
+const LOOSE = /^(find-|login-|sure-|own-|pass-|rights-|user-password$|user-role$|user-nets$|new-self$|new-start$)/;
 const unsaved = () => [...drafts.keys()].filter(id => !LOOSE.test(id));
 const losing = () => unsaved().length > 0 || (demoted !== null && demoted.length > 0);
 
@@ -1024,20 +1024,21 @@ async function adopt(id) {
 }
 
 function createForm() {
-  const with_ = drafts.has("new-self") ? drafts.get("new-self") : true, range = freeRange(), clash = sharing(typed("new-range", range));
+  const with_ = drafts.has("new-self") ? drafts.get("new-self") : true, closed = drafts.get("new-start") === "closed", range = freeRange(), clash = sharing(typed("new-range", range));
   return form("new", () => run("new", async () => {
     const name = typed("new-name").trim(), about = typed("new-about").trim();
     if (!name) throw wrong("Give the network a name.", "new-name");
-    const made = await ask("POST", "/controller/network", { name, subnet: typed("new-range", range).trim(), private: true, ...about && { description: about } });
+    const made = await ask("POST", "/controller/network", { name, subnet: typed("new-range", range).trim(), private: true, ...about && { description: about }, ...closed && { rules: ["drop"] } });
     if (full() && with_) await adopt(made.id);
     await go(`#hosted/${made.id}`);
-  }, "The network is there. Give its invite to the machines that should join.", ["new-name", "new-about", "new-range", "new-self"], "title"),
+  }, "The network is there. Give its invite to the machines that should join.", ["new-name", "new-about", "new-range", "new-self", "new-start"], "title"),
     h("div", { class: "fields" },
       field("new", "new-name", "Name", { example: "home", hint: "Members see it." }),
       field("new", "new-range", "IPv4 range", { mono: true, saved: range, hint: "Members get their addresses from it. Pick one that no network around you uses." }),
       modern() && field("new", "new-about", "Description", { lines: true, hint: "Only you see it. You can leave it empty." })),
     clash.length > 0 && h("p", { key: "clash", class: "notice", role: "status" }, "This range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there."),
     full() && h("div", { key: "self", class: "tick" }, h("input", { type: "checkbox", id: "new-self", checked: with_, onchange: e => { drafts.set("new-self", e.target.checked); draw(); } }), h("label", { for: "new-self" }, "Put the controller on it too")),
+    modern() && startPart("new-start", "Who reaches whom", closed, on => { if (on) drafts.set("new-start", "closed"); else drafts.delete("new-start"); draw(); }),
     submit("new", "Make the network", "Making it…"));
 }
 
@@ -1210,12 +1211,14 @@ function moreRow(n, m, how) {
       oldFor(m) && fact("Needs an update", oldFor(m)),
       m.stranger && fact("Let in by", "Nobody. The network was open when it came"),
       m.identity && fact("Key", code(m.identity)),
+      !mayChange() && m.groups?.length > 0 && fact("Groups", m.groups.map(g => `@${g}`).join(" ")),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
     mayChange() && [
       "description" in m && form(noteForm, saveNote,
         h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, lines: true, wide: true, hint: "Only people who control the network see it." })), meanwhile(noteForm, m, fields, saveNote), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
+      groupTicks(n, m),
       h("div", { class: "row" }, outButton, forgetButton), outAsks, forgetAsks]));
 }
 
@@ -1228,6 +1231,7 @@ function memberRows(n, m) {
       h("td", { role: "cell", class: "m-name" },
         edits ? inPlace(name, seen(m.name) ? "the name" : `the name of ${m.address}`, m.name, seen(m.name) && clean(m.name), { none: "No name" }, now(x => x.name), x => save({ name: x }))
           : seen(m.name) ? named(m.name) : h("span", { class: "soft" }, "No name"),
+        m.groups?.length > 0 && h("p", { class: "note soft" }, m.groups.map(g => `@${g}`).join(" ")),
         m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
       h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName))),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
@@ -1273,7 +1277,7 @@ function membersPart(n, list) {
   // Only those that an open network let in by itself, for who wants to see who came.
   const newest = `newest-${n.id}`, came = open.has(newest);
   const all = list.filter(m => m.authorized && (!came || m.stranger)), filter = `find-${n.id}`, word = tidy(typed(filter)), whole = `all-${n.id}`;
-  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
+  const found = word ? all.filter(m => `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${(m.groups || []).map(g => `@${g}`).join(" ")} ${m.description || ""} ${howIs(m).at}`.toLowerCase().includes(word)) : all;
   const rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder), shown = open.has(whole) ? rows : rows.slice(0, SOME);
   const self = `self-${n.id}`, here = networks.some(x => x.id === n.id), by = came ? "" : sorting.replace("-", ""), down = sorting.startsWith("-");
   const head = SORTS.map(([x, label]) => h("th", { key: x, scope: "col", role: "columnheader", "aria-sort": x !== by ? undefined : down ? "descending" : "ascending" },
@@ -1288,7 +1292,7 @@ function membersPart(n, list) {
         h("span", { id: `${filter}-found`, class: "soft num", role: "status" }, word ? `${found.length} of ${all.length}` : `${all.length}`))),
     came && h("div", { class: "row" }, h("p", { class: "soft" }, all.length ? "These got in by themselves, the last one first." : "Nobody who got in by itself is left."), button("Show all members", () => { open.delete(newest); focusNext = "members"; draw(); }, { id: newest })),
     shown.length > 0 && table("Members", [...head, "Reached at", ""], shown.map(m => memberRows(n, m)).flat(), "people"),
-    word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address or note."),
+    word && !found.length && h("p", { class: "soft" }, "No member has that in its name, address, groups or note."),
     rows.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first ${SOME} of ${rows.length}.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })),
     !all.length && !came && h("div", { class: "blank" }, h("p", {}, n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them.")),
     full() && mayChange() && !here && h("div", { class: "row" }, h("p", { class: "soft" }, `${HERE} runs the network but is not on it.`),
@@ -1606,29 +1610,116 @@ function dnsPart(n, list) {
         n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no names now.", [domain, servers]), { id: off, about: "names", busy: busy.has(id) }))));
 }
 
-const RULES = `# Nobody may use telnet
-drop tcp dport 23
+const RULES = `# Laptops may open connections to the web servers, and ping them
+accept tcp from @laptops to @servers dport 443
+accept icmp from @laptops to @servers
 
-# Only 10.1.2.5 may open connections to the web server
-accept tcp from 10.1.2.5/32 to 10.1.2.80/32 dport 443
-drop tcp syn to 10.1.2.80/32`;
+# A machine that is in no group may do nothing
+drop from @none
+
+# Nobody may use telnet
+drop tcp dport 23`;
 const GRAMMAR = `accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp6|proto N] [syn]
-            [from RANGE] [to RANGE] [sport A[-B]] [dport A[-B]]`;
+            [from @GROUP] [from RANGE] [to @GROUP] [to RANGE] [sport A[-B]] [dport A[-B]]`;
 
-function rulesPart(n) {
+const ruleOf = line => line.replace(/#.*/, "").trim().split(/\s+/).join(" ");
+/** Whether there is a bare `drop`. It fits everything, so it ends the list, and only what a rule before it allows passes. */
+const closes = text => text.split("\n").some(x => ruleOf(x) === "drop");
+/** The same rules, for a network where nobody reaches anybody by default, or everybody does. */
+function started(text, closed) {
+  if (closed === closes(text)) return text;
+  return closed ? [text.trimEnd(), "drop"].filter(Boolean).join("\n") : text.split("\n").filter(x => ruleOf(x) !== "drop").join("\n").trimEnd();
+}
+const STARTS = [[false, "Everybody reaches everybody", "Rules say what does not pass."],
+  [true, "Nobody reaches anybody until a rule allows it", "Rules say what passes. Answers come back by themselves, and machines still find each other. Update Vein on every machine first, since an older one lets no answers back."]];
+const startPart = (name, legend, closed, pick) => h("fieldset", { class: "ticks" }, h("legend", {}, legend), STARTS.map(([on, label, hint]) => h("div", { key: String(on), class: "tick" },
+  h("input", { type: "radio", id: `${name}-${on ? "closed" : "open"}`, name, checked: closed === on, "aria-describedby": `${name}-${on}-hint`, onchange: () => pick(on) }),
+  h("label", { for: `${name}-${on ? "closed" : "open"}` }, label), h("p", { class: "hint", id: `${name}-${on}-hint` }, hint))));
+
+function groupsPart(n, list) {
+  if (!n.groups || (!mayChange() && !n.groups.length)) return null;
+  const path = `/controller/network/${n.id}`, id = `group-${n.id}`, name = `new-group-${n.id}`;
+  // The list as it is at this moment, because somebody else may have added a group too.
+  const change = f => ask("GET", path).then(now => ask("POST", path, { groups: f(now.groups.map(g => g.name)) }));
+  const row = g => {
+    const cellId = `group-name-${n.id}-${g.name}`, gone = `group-gone-${n.id}-${g.name}`, inside = list.filter(m => m.groups?.includes(g.name));
+    const [press, asks] = careful(gone, "Remove", `${g.members ? `${plural(g.members, "machine is", "machines are")} in @${g.name}, and ${g.members === 1 ? "loses" : "lose"} it.` : `Nobody is in @${g.name}.`} The machines stay on the network.`, "Remove the group", "Removing it…",
+      () => run(gone, () => change(all => all.filter(x => x !== g.name)), `The group @${g.name} is gone.`, [], "groups"), `the group ${g.name}`), below = mayChange() && belowRow(gone, 3, asks);
+    return [h("tr", { key: g.name, role: "row", class: below ? "shown" : undefined },
+      cell("Group", mayChange() ? inPlace(cellId, `the name of the group ${g.name}`, g.name, `@${g.name}`, { mono: true }, async () => (await ask("GET", path)).groups.some(x => x.name === g.name) ? g.name : "", to => ask("POST", path, { renameGroup: { name: g.name, to } })) : code(`@${g.name}`)),
+      cell("Machines", inside.length ? h("span", {}, inside.slice(0, 5).map((m, i) => [i > 0 && ", ", seen(m.name) ? named(m.name) : code(m.address)]), inside.length > 5 && ` and ${inside.length - 5} more`) : "Nobody"),
+      mayChange() && h("td", { class: "act", role: "cell" }, press)), below];
+  };
+  return h("section", { key: "groups", class: "rail" }, h("div", { class: "head" }, h("h2", { id: "groups", tabindex: "-1" }, "Groups"),
+      h("p", { class: "soft" }, "Rules can name a group, so a machine that comes into it needs no rule of its own. You put a machine into groups under “More” in the list of members.")),
+    n.groups.length > 0 && table("Groups", ["Group", "Machines", ...mayChange() ? [""] : []], n.groups.flatMap(row).filter(Boolean)),
+    mayChange() && form(id, () => run(id, async () => {
+      const x = typed(name).trim().replace(/^@/, "").toLowerCase();
+      if (!x) throw wrong("Type a name, such as laptops.", name);
+      if (n.groups.some(g => g.name === x)) throw wrong("There is such a group already.", name);
+      await change(all => [...all, x]);
+    }, "The group is there. Put machines into it under “More” in the list of members.", [name], name),
+      h("div", { class: "fields" }, field(id, name, "New group", { mono: true, example: "laptops", hint: "Small letters, digits, - and _." })),
+      submit(id, "Add group", "Adding…", drafts.has(name))));
+}
+
+/** The groups of one member, each a box. */
+function groupTicks(n, m) {
+  if (!m.groups || !n.groups?.length) return null;
+  const path = memberPath(n.id, m.address), who = whoIs(m);
+  return h("fieldset", { key: "groups", class: "ticks" }, h("legend", {}, "Groups"), n.groups.map(g => tick(`in-${m.address}-${g.name}`, `@${g.name}`, "", m.groups.includes(g.name),
+    async on => { const now = await ask("GET", path); return ask("POST", path, { groups: on ? [...now.groups, g.name] : now.groups.filter(x => x !== g.name) }); },
+    on => on ? `${who} is in @${g.name} now.` : `${who} is not in @${g.name} any more.`)));
+}
+
+const tried = new Map();              // network id -> { asked, results }: what became of a rule that somebody tried out
+
+/** May one machine open something to another? It goes by the rules in the box, saved or not. */
+function tryPart(n, list, text, draft) {
+  if (!mayChange() || !n.groups) return null;
+  const id = `try-${n.id}`, at = x => `find-try-${x}-${n.id}`, kind = typed(at("kind"), "tcp"), all = list.filter(m => m.authorized && m.identity), lines = text.split("\n");
+  const asked = JSON.stringify([typed(at("from")), typed(at("to")), kind, kind === "ping" ? "" : typed(at("port")), text]), last = tried.get(n.id), results = last && last.asked === asked ? last.results : null;
+  // Lines without a rule are not counted by the node.
+  const lineOf = number => lines.map((x, i) => ruleOf(x) && i + 1).filter(Boolean)[number - 1];
+  const find = x => {
+    const word = typed(at(x)).trim(), found = all.filter(m => [m.name, clean(m.name), m.address, m.ipAssignments[0]].includes(word));
+    if (!word) throw wrong(x === "from" ? "Say which machine begins." : "Say which machine it wants to reach.", at(x));
+    if (found.length !== 1) throw wrong(found.length ? "More than one machine has this name. Type its address." : "No member has this name or address.", at(x));
+    return found[0].address;
+  };
+  const go = () => run(id, async () => {
+    const body = { from: find("from"), to: find("to"), protocol: kind }, port = typed(at("port")).trim();
+    if (kind !== "ping") { if (!/^\d{1,5}$/.test(port) || port < 1 || port > 65535) throw wrong("Type a port from 1 to 65535.", at("port")); body.port = Number(port); }
+    const says = await ask("POST", `/controller/network/${n.id}/test`, { ...body, ...draft && { rules: lines } });
+    tried.set(n.id, { asked, results: says.results });
+  }, null, [], null);
+  const why = (number, rule) => number ? [`Line ${lineOf(number)} decides: `, code(clean(rule))] : "No rule is about it";
+  return h("div", { key: "try", class: "stack" }, h("h3", {}, "Try it out"), h("p", { class: "soft" }, "May one machine open this to another? Nothing is sent. ", draft && "It goes by the rules above, which are not saved yet."),
+    form(id, go,
+      h("div", { class: "fields" }, field(id, at("from"), "From machine", { list: at("who"), hint: "The name or address of a member." }), field(id, at("to"), "To machine", { list: at("who") }),
+        h("div", { key: "kind", class: "field narrow" }, h("label", { for: at("kind") }, "What"), h("select", { id: at("kind"), value: kind, onchange: e => { drafts.set(at("kind"), e.target.value); draw(); } }, [["tcp", "TCP"], ["udp", "UDP"], ["ping", "Ping"]].map(([x, label]) => h("option", { key: x, value: x }, label)))),
+        kind !== "ping" && field(id, at("port"), "Port", { digits: true, narrow: true })),
+      h("datalist", { id: at("who") }, all.slice(0, 200).map(m => h("option", { key: m.address, value: seen(m.name) ? clean(m.name) : m.address }))),
+      submit(id, "Try it", "Trying…", !results)),
+    results && h("dl", { key: "said", class: "facts", role: "status" }, results.map(r => fact(r.ip, h("div", { class: "stack" }, h("strong", {}, r.passes ? r.answered ? "Yes" : "It arrives, but no answer comes back" : "No"),
+      h("span", {}, why(r.rule, r.text)), r.passes && !r.answered && h("span", {}, "For the answer: ", why(r.answerRule, r.answerText)))))));
+}
+
+function rulesPart(n, list) {
   const path = `/controller/network/${n.id}`, id = `rules-${n.id}`, box = `text-${n.id}`, saved = n.rules.join("\n"), text = typed(box, saved);
-  const count = text.split("\n").length, bad = errors.get(id), line = bad && bad.line && bad.line <= count ? bad.line : 0;
-  if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules", class: "rail" }, h("h2", {}, "Rules"), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
+  const count = text.split("\n").length, bad = errors.get(id), line = bad && bad.line && bad.line <= count ? bad.line : 0, closed = closes(text);
+  if (!mayChange()) return n.rules.length > 0 && h("section", { key: "rules", class: "rail" }, h("h2", {}, "Rules"), closed && h("p", {}, "Only what a rule allows passes, and the answers to it."), h("pre", { tabindex: "0", "aria-label": "Rules" }, n.rules.map(r => clean(r)).join("\n")));
   const fields = [{ id: box, label: "Rules", of: x => x.rules.join("\n") }];
   labels.set(box, "Rules");
-  const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, now => ask("POST", path, { rules: typed(box, now.rules.join("\n")).split("\n") })), r => r.rules.length ? `${plural(r.rules.length, "rule is", "rules are")} in force.` : "No rules: everything passes.", [box]).then(() => {
+  const save = () => run(id, () => sendOver(id, () => ask("GET", path), learnNetwork, fields, now => ask("POST", path, { rules: typed(box, now.rules.join("\n")).split("\n") })), r => !r.rules.length ? "No rules: everything passes." : r.closed && r.rules.length === 1 ? "Nobody reaches anybody now." : `${plural(r.rules.length, "rule is", "rules are")} in force.`, [box]).then(() => {
     const e = errors.get(id), area = document.getElementById(box);
     if (!e || !e.line || !area) return;
     const lines = area.value.split("\n"), from = lines.slice(0, e.line - 1).join("\n").length + (e.line > 1 ? 1 : 0);
     area.focus();
     area.setSelectionRange(from, from + (lines[e.line - 1] || "").length);
   });
-  return h("section", { key: "rules", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Rules"), h("p", { class: "soft" }, "What may pass between members, one rule on each line. The first one that fits decides. What fits none passes.")),
+  return h("section", { key: "rules", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Rules"), h("p", { class: "soft" }, "What may pass between members, one rule on each line. The first one that fits decides. ", closed ? ["What fits none before the line with only ", h("code", {}, "drop"), " does not pass."] : "What fits none passes.")),
+    n.groups && startPart(`start-${n.id}`, "Without a rule", closed, on => { errors.delete(id); keep(box, saved)({ target: { value: started(text, on) } }); }),
     form(id, save,
       h("label", { for: box, class: "unseen" }, "Rules, one on each line"),
       h("div", { class: "rules" },
@@ -1639,7 +1730,8 @@ function rulesPart(n) {
       meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save rules", "Saving…", drafts.has(box)), drafts.has(box) && button("Undo changes", () => { drafts.delete(box); errors.delete(id); focusNext = box; draw(); }), h("span", { class: "hint" }, "Comments are not kept."))),
     h("details", { open: open.has("grammar"), ontoggle: e => { if (e.target.open) open.add("grammar"); else open.delete("grammar"); } }, h("summary", {}, "How to write rules"),
-      h("div", { class: "stack" }, h("pre", { tabindex: "0", "aria-label": "An example" }, RULES), h("p", {}, "All words that a rule may have, in this order. ", h("code", {}, "syn"), " fits the first packet of a TCP connection."), h("pre", { tabindex: "0", "aria-label": "The grammar" }, GRAMMAR))));
+      h("div", { class: "stack" }, h("pre", { tabindex: "0", "aria-label": "An example" }, RULES), h("p", {}, "All words that a rule may have, in this order. A group is about the machine that sends or gets something, whatever address it uses, and what is behind a bridge counts as the bridge. ", h("code", {}, "@none"), " stands for all that are in no group. ", h("code", {}, "syn"), " fits the first packet of a TCP connection."), h("pre", { tabindex: "0", "aria-label": "The grammar" }, GRAMMAR))),
+    tryPart(n, list, text, drafts.has(box)));
 }
 
 /** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
@@ -1693,7 +1785,7 @@ function networkView(id) {
     rushPart(n, list),
     crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), groupsPart(n, list || []), rulesPart(n, list || []), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
   ];
 }
 

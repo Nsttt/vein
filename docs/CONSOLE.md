@@ -1,7 +1,7 @@
 # The container: manage your networks
 
 One container has everything to manage Vein networks from a browser: a node that controls them, and a page with a login. There you
-make networks, invite machines, let them in, and set names, addresses, ranges, routes, name servers and rules. It runs wherever Docker
+make networks, invite machines, let them in, and set names, addresses, ranges, routes, name servers, groups and rules. It runs wherever Docker
 does, also on a Mac or on Windows. Your own machines join with [the app in the tray](APP.md), and
 [a service in a container](#a-service-on-a-network) with one setting.
 
