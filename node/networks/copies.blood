@@ -276,6 +276,8 @@ priv fn open_copy(sealed: [u8], key: str) -> (CopyNote, Vec<CopiedFile>) fails {
     if files.any({ f => !is_copied(f.name) }) { fail move bad }
     let .Some(at) = files.find_index({ f => f.name == COPY_NOTE }) else { fail move bad }
     let note = std.json.decode<CopyNote>(std.bytes.to_str(files[at].bytes) ?? "") catch { _ => fail move bad }
+    // Whoever made it can write anything there, and this date is shown at every start.
+    if note.made > vein.END_LATEST * 1000 { fail move bad }
     (note, files)
 }
 
@@ -544,7 +546,7 @@ pub fn rival_view(h: vein.Hosted, wall: u64) -> Option<RivalView> {
     if !h.has_rival() { return .None }
     let known = !h.rival[0].config.is_empty()
     .Some(RivalView {
-        revision: h.rival[0].head.revision, signed: h.rival[0].head.issued_at.saturating_mul(1000), known,
+        revision: h.rival[0].head.revision, signed: vein.kept_end(h.rival[0].head.issued_at) * 1000, known,
         changes: if known { [change_text(r) for r in all_changes(h, h.with_theirs(wall))] } else { [] },
     })
 }

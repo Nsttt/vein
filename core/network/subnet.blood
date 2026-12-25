@@ -134,7 +134,7 @@ pub fn Hosted.plan_move(h: Hosted, base: u32, prefix: u8) -> SubnetMove {
         p.after.rules[i].to = moved_range(mut p.snags, m, i, p.after.rules[i].to)
     }
     // Whatever else a config refuses, so that a plan without a snag can be signed.
-    if p.snags.is_empty() && (try p.after.draft(h.revision + 1, 0).check()) is .Err(_) { p.snags.push(.Limit) }
+    if p.snags.is_empty() && (try p.after.draft(h.revision.saturating_add(1), 0).check()) is .Err(_) { p.snags.push(.Limit) }
     p
 }
 

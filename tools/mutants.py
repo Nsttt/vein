@@ -2274,6 +2274,18 @@ mutant('PS63', 'spare', 'lose the end date of a member that this controller has 
        '            h.applicants[i].until = kept_end(m.until)\n', '')
 mutant('PS64', 'spare', 'let in again whose time is over, with what the other controller signed',
        'h.applicants[i].authorized = !has_ended(m.until, wall)', 'h.applicants[i].authorized = true')
+mutant('PS74', 'spare', 'keep any number as the end of a member that this controller has as well',
+       '            h.applicants[i].until = kept_end(m.until)\n', '            h.applicants[i].until = m.until\n')
+mutant('PS75', 'spare', 'keep any number as the end of a member that this controller does not have',
+       'until: kept_end(m.until), authorized', 'until: m.until, authorized')
+mutant('PS76', 'controller', 'go beyond the highest revision',
+       '    if h.revision == std.u64.MAX { fail .Last }\n', '')
+mutant('PS79', 'node/state', 'forget over a restart which revision it signed, if that is far ahead',
+       'if f.signed.is_empty() { sane(f.revision) } else { f.revision }', 'sane(f.revision)')
+mutant('PS77', 'node/copies', 'take any date from a copy',
+       '    if note.made > vein.END_LATEST * 1000 { fail move bad }\n', '')
+mutant('PS78', 'node/copies', 'show any number as the date of the other controller',
+       'vein.kept_end(h.rival[0].head.issued_at) * 1000', 'h.rival[0].head.issued_at.saturating_mul(1000)')
 mutant('PS65', 'spare', 'go on with a member whose time came while there were two controllers',
        '    for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }\n', '')
 mutant('PS24', 'controller', 'change a network that another controller with our key has overtaken',

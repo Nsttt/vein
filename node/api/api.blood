@@ -642,6 +642,7 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
         .Behind => (409, "another controller with the same key has signed something newer, so this one changes nothing. The page and vein net rival show what differs, and let you go on with one of the two")
         .NotYet => (409, "no member has said yet what the other controller signed. Try again in a minute, or go on with what this one has")
+        .Last => (409, "somebody has signed the highest revision there is with the key of this controller, so members take nothing later from it. Whoever that was has the key: hand the network over to another controller, or make a new one")
         .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
         .NoGroup => (404, "there is no such group: make it first")
         .BadGroup => (400, "a group has a name of its own, of up to ${vein.MAX_GROUP_NAME} small letters, digits, - and _, and is not called none. A network has at most ${vein.MAX_NAMED_GROUPS}")
