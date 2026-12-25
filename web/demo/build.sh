@@ -7,7 +7,10 @@
 set -eu
 cd "$(dirname "$0")/../.."
 if [ -z "${BLOOD_WASM_LD:-}" ]; then
-    BLOOD_WASM_LD=$(command -v wasm-ld || ls "$HOME"/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/wasm-ld 2>/dev/null | head -1)
+    # Of those that run, the one with the newest LLD: an old one cannot read what Blood makes.
+    BLOOD_WASM_LD=$(for l in "$(command -v wasm-ld || true)" "$HOME"/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/wasm-ld; do
+        v=$("$l" --version 2>/dev/null) && echo "$(echo "$v" | sed -n 's/.*LLD \([0-9.]*\).*/\1/p') $l"
+    done | sort -t. -k1,1n -k2,2n -k3,3n | tail -1 | cut -d' ' -f2-)
     [ -n "$BLOOD_WASM_LD" ] || { echo "no wasm-ld: set BLOOD_WASM_LD" >&2; exit 1; }
     export BLOOD_WASM_LD
 fi
