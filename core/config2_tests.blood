@@ -115,3 +115,33 @@ test "a member goes on with what it saved from version 2, until the controller h
     assert l.w.hosts[a].node.networks[0].head is .Some(_)
     assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
 }
+
+test "a controller that still has version 2 is asked once a minute, and not all the time" {
+    let l = settled_lab(62, 1)
+    let a = LAB_A.to_u64()
+    let net = l.net
+    let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+    let saved = old_config(config_at(l.w, LAB_A), l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
+    l.w.with_node(LAB_A) { mut n, now, mut out =>
+        n.leave(net, now)
+        let _ = n.join(net)
+        assert n.restore(saved, boss, now, mut out)
+    }
+    // What it says to a member: status 0, and the revision, length and hash of its config.
+    let m = std.bytes.Bytes.new()
+    put_net_status(mut m, net, .Pending)
+    let ok = std.bytes.Bytes.into_vec(move m)
+    ok[16] = 0
+    let asked: Vec<u64> = []
+    for _s in 0..180u64 {
+        l.w.now += SECOND
+        l.w.with_node(LAB_A) { mut n, now, mut out => n.tick(now, mut out); out.clear() }
+        let last = l.w.hosts[a].node.networks[0].asked
+        if last != 0 && !asked.contains(last) {
+            asked.push(last)
+            assert hear(mut l.w, LAB_A, LAB_CONTROLLER, ok).events.is_empty()
+        }
+    }
+    assert asked.len() >= 3 && asked.len() <= 4 && l.w.hosts[a].node.networks[0].state == .Ok
+    assert config_at(l.w, LAB_A).revision > 0
+}

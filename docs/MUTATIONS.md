@@ -74,7 +74,9 @@ by one.
 
 Config version 3 added 42: CV01 to CV42 for heads, charters, certificates and what has changed. Only these, and the twelve whose text had changed
 (E06, E08 to E12, E40, E66, E70, F01, F02, L07), were run then. All are caught. Two survived at first. Each took away the first of two checks that did the same, so
-now there is one.
+now there is one. CV43 to CV49 came with the merge, for a network that is off without a heart, for room in the cache of transfers, and for a controller that
+still has version 2. Only these, and E06, AL04, CV01, CV24, CV34, CV36 and CV37 beside them, were run then.
+All are caught. CV48 survived at first, and the test goes on until the controller refuses us now.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
@@ -463,3 +465,10 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV40 | engine.blood | trust the size in a chunk that does not fit | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
 | CV41 | engine.blood | go on for ever with a fetch that a wrong chunk has spoilt | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
 | CV42 | netconf.blood | judge the values of a charter that needs a newer Vein | - | caught | whatever else is wrong or new in a charter, one that needs a newer Vein says so (+5) |
+| CV43 | engine.blood | forget where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| CV44 | alone.blood | do not save where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| CV45 | alone.blood | do not take back where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| CV46 | controller.blood | do not count the transfer that wants room | - | caught | whoever asks for one more makes room for it, and not another one who fetches as much |
+| CV47 | engine.blood | take the answer of a controller of version 2 for none | - | caught | a controller that still has version 2 is asked once a minute, and not all the time |
+| CV48 | engine.blood | remember a controller that has put us out | survived | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| CV49 | engine.blood | wait for a heart to say who the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |

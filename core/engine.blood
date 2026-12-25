@@ -1799,7 +1799,10 @@ pub fn Node.restore(mut n: Node, signed: [u8], controller: Public, now: Now, mut
     // One of our own that is gone. Nobody could change it any more.
     if id.controller == n.addr && hosted_at(n, id) is .None { return false }
     let .Some(k) = network_at(n, id) else { return false }
-    put_in_force(mut n, k, move read, head, signed, now, mut out)
+    if !put_in_force(mut n, k, move read, head, signed, now, mut out) { return false }
+    // No list of members names the controller of this one, and without a heart nobody else can.
+    if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }
+    true
 }
 
 /// The signed config in force, to save, and the key of the controller that signed it when known.
@@ -1887,6 +1890,10 @@ priv fn take_down(mut n: Node, k: u64, state: NetState, now: Now, mut out: Outbo
     settle_peers(mut n, now)
 }
 
+/// Whether `p` controls a network that is off here because this Vein is too old. Only it has the config that ends that, so we keep where it
+/// was, or nobody could tell us without a heart.
+priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks.any({ w => w.tag != 0 && w.state is .Outdated && w.id.controller == a }) }
+
 /// Recomputes which peers we share a network with, and forgets sessions with those we no longer do.
 priv fn settle_peers(mut n: Node, now: Now) {
     let was: Vec<bool> = [p.shared for p in n.peers]
@@ -1923,10 +1930,10 @@ priv fn settle_peers(mut n: Node, now: Now) {
         // One that has yet to hear that its network is gone can only hear it in the session we have.
         if was[i] && n.peers[i].live && !is_needed(n.peers[i]) && !n.is_heart && n.hosted.is_empty() && !n.notices.any({ w => w.key.x == n.peers[i].x }) {
             drop_peer(mut n, i.to_u32())
-        } else if was[i] && !n.peers[i].shared && !n.is_heart {
+        } else if (was[i] || n.peers[i].last_direct is .Some(_)) && !n.peers[i].shared && !n.is_heart {
             n.peers[i].direct = .None
             n.peers[i].spare = Spare {}
-            n.peers[i].last_direct = .None
+            if !may_free_us(n, n.peers[i]) { n.peers[i].last_direct = .None }
             n.peers[i].candidates.clear()
         }
     }
@@ -1941,10 +1948,11 @@ priv fn hear_controller(mut n: Node, k: u64, now: Now) {
 }
 
 priv fn on_net_status(mut n: Node, i: u32, net: NetId, status: NetState, now: Now, mut out: Outbox) {
-    // A member gets a head. This is a controller that has not been updated: wait for that.
-    if status is .Ok || n.peers[i.to_u64()].addr != .Some(net.controller) { return }
+    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
     hear_controller(mut n, k, now)
+    // A member gets a head. This is a controller that has not been updated: wait for that.
+    if status is .Ok { return }
     // Until we have asked anew no head counts: it could have left before this. Whoever waits for approval and has nothing takes one all the
     // same, since that is how the approval comes.
     let had = n.networks[k].revision > 0 || !n.networks[k].fetch.is_empty()

@@ -278,8 +278,8 @@ mutant('E05', 'engine', 'accept a card for another session key',
        '            if public.x != n.peers[at].x { return }\n',
        '')
 mutant('E06', 'engine', 'let any peer send NET_STATUS',
-       'if status is .Ok || n.peers[i.to_u64()].addr != .Some(net.controller) { return }',
-       'if status is .Ok { return }')
+       'if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets',
+       'let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets')
 mutant('E07', 'engine', 'let any peer send NET_CHUNK',
        '    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }\n    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].fetch.is_empty()')
@@ -1331,7 +1331,7 @@ mutant('AL02', 'alone', 'call although a heart answers',
 mutant('AL03', 'alone', 'forget the places with a restart',
        '        n.peers[at].last_direct = .Some(on_main(r.at))\n', '')
 mutant('AL04', 'alone', 'remember a place for somebody who is no member',
-       'if !n.peers[at].shared || n.peers[at].heart ||', 'if n.peers[at].heart ||')
+       'if !(n.peers[at].shared || may_free_us(n, n.peers[at])) || n.peers[at].heart ||', 'if n.peers[at].heart ||')
 mutant('AL05', 'alone', 'answer where the peer was before, and not where it is',
        '    add_candidate(mut n, i, from)\n    probe(mut n, i, from, now, mut out)\n', '')
 mutant('AL06', 'alone', 'hand over arteries to members as well',
@@ -1595,3 +1595,24 @@ mutant('CV41', 'engine', 'go on for ever with a fetch that a wrong chunk has spo
 mutant('CV42', 'netconf', 'judge the values of a charter that needs a newer Vein',
        '    if needs_newer(b, fields) { return .Some(false) }\n    let has_mtu = false\n    for f in fields {',
        '    let has_mtu = needs_newer(b, fields)\n    for f in fields {')
+mutant('CV43', 'engine', 'forget where the controller is that has the config we can read',
+       'if !may_free_us(n, n.peers[i]) { n.peers[i].last_direct = .None }',
+       'n.peers[i].last_direct = .None')
+mutant('CV44', 'alone', 'do not save where the controller is that has the config we can read',
+       '(p.shared || may_free_us(n, p))',
+       'p.shared')
+mutant('CV45', 'alone', 'do not take back where the controller is that has the config we can read',
+       'if !(n.peers[at].shared || may_free_us(n, n.peers[at])) ||',
+       'if !n.peers[at].shared ||')
+mutant('CV46', 'controller', 'do not count the transfer that wants room',
+       'if t.owner == who && !t.shared { 1 } else { 0 }',
+       '0')
+mutant('CV47', 'engine', 'take the answer of a controller of version 2 for none',
+       '    hear_controller(mut n, k, now)\n    // A member gets a head. This is a controller that has not been updated: wait for that.\n    if status is .Ok { return }',
+       '    if status is .Ok { return }\n    hear_controller(mut n, k, now)')
+mutant('CV48', 'engine', 'remember a controller that has put us out',
+       'else if (was[i] || n.peers[i].last_direct is .Some(_)) &&',
+       'else if was[i] &&')
+mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has the config we can read',
+       '    if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }\n',
+       '')

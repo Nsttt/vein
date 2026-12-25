@@ -220,6 +220,7 @@ A node remembers where it last reached each member of its networks directly, and
 - This finds nobody who has moved while the other one moved too, nobody behind two routers that both pick a new port, and no two that are both behind a Linux gateway without a firewall,
   where the first call takes the port that the other one needs.
 - Only a PROBE_ACK makes a place one to remember. At most 256 are saved, the latest first, at most once a minute. Who is not a member any more goes from the file within seconds.
+  The controller of a network that is off because this Vein is too old stays in it, if it was a member: only it can say when that is over.
   A heart that finds its clients by itself saves nothing.
 - With a new session, a node that no heart answers also tells the member which version of the **aorta** it has, in VESSELS. A member that has a newer one sends it. So a node that was off while the only heart
   was replaced gets the new list. Nothing is said about arteries, which are nobody else's business.
