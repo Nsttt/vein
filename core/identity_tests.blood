@@ -17,7 +17,12 @@ priv fn vector_peer() -> Identity {
     Identity.from_secret(mut secret)
 }
 
-priv fn vector_net() -> NetId { NetId { controller: vector_identity().public.addr(), number: 0x1234 } }
+/// A network of the first identity. The next test checks that the address is its own.
+priv fn vector_net() -> NetId {
+    let controller = Addr { b: [0; 10] }
+    std.slice.copy_from(mut controller.b, unhex(VEC_ADDR))
+    NetId { controller, number: 0x1234 }
+}
 
 test "an identity matches the OpenSSL and hashlib vectors" {
     let id = vector_identity()

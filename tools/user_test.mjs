@@ -170,6 +170,8 @@ async function main() {
 }
 
 let code = 0;
+// Whoever stops this must not leave nodes that run on behind.
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { for (const c of children) c.kill("SIGKILL"); process.exit(1); });
 try { await main(); console.log(`${count} passed`); } catch (e) { console.error(e); code = 1; }
 for (const c of children) c.kill("SIGKILL");
 if (existsSync(at("guest"))) chmodSync(at("guest"), 0o700);

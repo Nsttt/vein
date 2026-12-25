@@ -1,13 +1,29 @@
 name: ci
+# The commit at the end is the one that is tested: the pull request, merged. tools/ci/already-passed.sh reads it.
+run-name: ${{ github.event.pull_request.title }} ${{ github.sha }}
 on:
   pull_request:
-  push:
-    branches: [main]
+    # Nothing that is built or tested here reads these. main.yml has the same list. The other documents go into packages, or are tested.
+    paths-ignore:
+      - .impeccable/**
+      - site/**
+      - AGENTS.md
+      - DESIGN.md
+      - PRODUCT.md
+      - SECURITY.md
+      - docs/ARTERIES.md
+      - docs/BLOOD.md
+      - docs/FROM_ZEROTIER.md
+      - docs/MUTATIONS.md
+      - docs/PARITY.md
+      - docs/RELEASING.md
+      - docs/THREATS.md
+      - docs/TRY.md
 permissions:
   contents: read
 concurrency:
-  # In a pull request only the last commit counts. Every push to main is a group of its own, so each gets its answer.
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  # Only the last commit counts.
+  group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
   build:

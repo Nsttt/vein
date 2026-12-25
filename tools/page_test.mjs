@@ -101,6 +101,8 @@ async function tab(b, url) {
     return r.result.value;
   };
   t.go = url => send("Page.navigate", { url });
+  /** A page nobody looks at any more still asks the console every two seconds, in a process of its own. */
+  t.close = () => b.send("Target.disposeBrowserContext", { browserContextId });
   t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
   // The style writes some words in capitals, and innerText with them.
@@ -477,6 +479,8 @@ async function realTests(b) {
 let code = 0;
 const limit = setTimeout(() => { console.error("took too long"); clean(); process.exit(1); }, 240000);
 function clean() { for (const c of children) c.kill("SIGKILL"); try { rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch { /* The browser may still write. */ } }
+// Whoever stops this must not leave a browser and nodes that run on behind.
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { clean(); process.exit(1); });
 try { await main(); } catch (e) { console.error(e); code = 1; }
 clearTimeout(limit);
 clean();
