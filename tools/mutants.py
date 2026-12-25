@@ -208,8 +208,8 @@ mutant('E37', 'engine', 'probe for real at once, without waiting for the peer to
        'n.peers[at].next_probe = now.mono + PUNCH_WAIT\n',
        'n.peers[at].next_probe = now.mono\n')
 mutant('E38', 'engine', 'believe a heart about paths that do not run through it',
-       '            if !(path is .Some(.Relay { heart, .. }) && heart == i) { return }\n',
-       '            let _ = path\n')
+       '            if !used && !tried { return }\n',
+       '            used = true\n')
 mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        'n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)',
        'n.probes.len() >= MAX_GUESSES')
@@ -253,11 +253,11 @@ mutant('E52', 'engine', 'forget which endpoint of a heart answered',
        '    if n.peers[at].heart && !n.peers[at].fallen && n.peers[at].trying is .Some(e) { n.peers[at].home = .Some(e) }\n',
        '')
 mutant('E53', 'engine', 'relay through the farthest heart',
-       'distance(n, r) < distance(n, best)',
-       'distance(n, r) > distance(n, best)')
+       'near < far || (near == far && a < b)',
+       'near > far || (near == far && a < b)')
 mutant('E54', 'engine', 'never go back to a nearer heart',
-       'heart_answers(n, via, now) && distance(n, best) + distance(n, best) / 4 >= distance(n, via) {',
-       'heart_answers(n, via, now) {')
+       '    if distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via }',
+       '    if true { via }')
 mutant('E55', 'engine', 'ask a heart to forward what is meant for itself',
        '    put_relayed(mut n.envelope, src, packet)\n',
        '    if n.peers[i.to_u64()].heart { put_relay(mut n.envelope, src, packet) } else { put_relayed(mut n.envelope, src, packet) }\n')
@@ -1088,3 +1088,22 @@ mutant('WK09', 'node/api', 'forget what the owner allowed when another setting c
 mutant('WK10', 'node/wake', 'send the packet to a LAN that this machine is not on',
        '        let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }\n',
        '        let i: u64 = 0\n')
+
+# ---- our own hearts first ----
+
+mutant('OH01', 'engine', 'take the nearest heart, whoever runs it',
+       '    if own != is_own(n.peers[b.to_u64()]) { return own }\n', '')
+mutant('OH02', 'engine', 'forget that a heart set by hand is our own',
+       '{ p.artery || !p.hand.is_empty() }', '{ p.artery }')
+mutant('OH03', 'engine', 'stay with a heart of the aorta when our own is back',
+       ' || is_own(n.peers[best.to_u64()]) != is_own(n.peers[via.to_u64()]) { return best }', ' { return best }')
+mutant('OH04', 'engine', 'let what comes late in the session before say where the peer is',
+       'if slot != n.peers[at].previous { n.peers[at].via = heart }', 'n.peers[at].via = heart')
+mutant('OH05', 'engine', 'wait for an answer when a heart says that the peer is not there',
+       'let tried = n.peers[j.to_u64()].pending != NONE && n.peers[j.to_u64()].pending_via == i', 'let tried = false')
+mutant('OH06', 'engine', 'ask the first heart again and again',
+       '    if next == NONE { first } else { next }\n', '    first\n')
+mutant('OH07', 'node/vessels', 'load the aorta all the same',
+       'if !own_only && read_bytes_if_there(path)? is .Some(signed) {', 'if read_bytes_if_there(path)? is .Some(signed) {')
+mutant('OH08', 'node/conf', 'use the aorta when the file has a mistake',
+       'Conf { own_hearts_only: own, problem', 'Conf { own_hearts_only: false, problem')

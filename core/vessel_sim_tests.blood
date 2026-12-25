@@ -171,6 +171,88 @@ test "a pair that shares only the farther heart keeps talking through it" {
     assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
 }
 
+/// Puts the aorta next to the members, and the artery's first heart far away.
+fn turn_sky(mut s: Sky) {
+    s.l.w.hosts[HEART.to_u64()].delay = vein.MILLI
+    s.l.w.hosts[s.artery.to_u64()].delay = 80 * vein.MILLI
+}
+
+/// Whether member `m` has a handshake under way with the peer in slot `at`.
+fn opening(s: Sky, m: u64, at: u64) -> bool { s.l.w.hosts[s.l.members[m].to_u64()].node.peers[at].pending != 0xffff_ffff }
+
+test "our own heart goes before a nearer one of the aorta, which helps out while ours is away" {
+    let s = sky(12, 2)
+    turn_sky(mut s)
+    for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+    s.l.w.hosts[s.artery.to_u64()].online = false
+    let _ = talk(mut s, 2, 0)
+    assert talk(mut s, 3, 45) && relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
+    s.l.w.hosts[s.artery.to_u64()].online = true
+    // The next renewal goes back.
+    for _k in 0..15u64 { assert talk(mut s, 4, 45) }
+    assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
+test "a heart set by hand is our own as well" {
+    let s = sky(13, 2)
+    turn_sky(mut s)
+    // One knows it from the artery, and the other from its settings.
+    s.l.w.graft(s.l.members[0], s.artery, s.artery, false)
+    s.l.w.introduce(s.l.members[1], s.artery)
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
+test "a heart that is in the aorta and in our artery is our own" {
+    let s = sky(14, 2)
+    turn_sky(mut s)
+    let wide = s.l.w.sign_vessel(.Aorta, HEART, 2, [HEART, s.artery], AORTA_KEY)
+    for h in 0..s.l.w.hosts.len() { assert s.l.w.give_vessel(h.to_u32(), wide) }
+    for m in s.l.members.clone() { assert s.l.w.give_vessel(m, s.l.w.sign_vessel(.Artery, s.artery, 1, [s.artery], ARTERY_KEY)) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
+test "a pair whose artery only one side has loses no time on it, and moves there when the other side has it too" {
+    let s = sky(15, 2)
+    turn_sky(mut s)
+    s.l.w.graft(s.l.members[0], s.artery, s.artery, false)
+    s.l.w.run(8 * vein.SECOND)
+    // Its own heart says at once that the other one is not there.
+    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= 800 * vein.MILLI
+    let (a, b) = (slot_at(s.l, s.l.members[0], s.l.members[1]), slot_at(s.l, s.l.members[1], s.l.members[0]))
+    let (waits, longest): (u64, u64) = (0, 0)
+    for _k in 0..6000u64 {
+        say(mut s.l, 0, 1)
+        say(mut s.l, 1, 0)
+        s.l.w.run(100 * vein.MILLI)
+        let waiting = opening(s, 0, a) || opening(s, 1, b)
+        waits = if waiting { waits + 1 } else { 0 }
+        longest = std.num.max(longest, waits)
+    }
+    // In ten minutes there were at least four renewals.
+    assert longest > 0 && longest <= 6
+    assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
+    s.l.w.graft(s.l.members[1], s.artery, s.artery, false)
+    for _k in 0..15u64 { assert talk(mut s, 4, 45) }
+    assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
+test "two with several hearts of their own meet at the one they share" {
+    let s = sky(16, 2)
+    turn_sky(mut s)
+    // The first has a nearer one that the second does not know.
+    let near = s.l.w.sign_vessel(.Artery, s.spare, 1, [s.spare], ARTERY_KEY)
+    let far = s.l.w.sign_vessel(.Artery, s.artery, 1, [s.artery], ARTERY_KEY)
+    for h in [s.l.members[0], s.spare] { assert s.l.w.give_vessel(h, near) }
+    for h in [s.l.members[0], s.l.members[1], s.artery] { assert s.l.w.give_vessel(h, far) }
+    s.l.w.run(8 * vein.SECOND)
+    assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= vein.SECOND
+    assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+}
+
 test "a heart whose first endpoint is dead is reached at its second" {
     for seed in 0..10u64 {
         let s = sky(60 + seed, 2)

@@ -307,6 +307,8 @@ priv struct Peer {
     pending: u32 = NONE
     pending_sent: u64 = 0
     pending_jitter: u64 = 0
+    /// The heart that the last handshake went through.
+    pending_via: u32 = NONE
     /// Handshakes sent since the last one that worked.
     tries: u64 = 0
     /// When `next` was made, and whether its initiation carried a new timestamp.
@@ -722,8 +724,19 @@ priv fn distance(n: Node, i: u32) -> u64 {
     if rtt == 0 { 3600 * SECOND } else { rtt }
 }
 
-/// The heart to relay through: `prefer` while it answers, or the nearest. A heart that has stopped answering is
-/// used only when there is no other.
+/// Whether heart `p` is one of our own: the user set it by hand, or it is in an artery. The others are for everybody.
+priv fn is_own(p: Peer) -> bool { p.artery || !p.hand.is_empty() }
+
+/// Whether we ask heart `a` before heart `b`: our own come first, wherever they are, and among those the nearest.
+priv fn goes_before(n: Node, a: u32, b: u32) -> bool {
+    let own = is_own(n.peers[a.to_u64()])
+    if own != is_own(n.peers[b.to_u64()]) { return own }
+    let (far, near) = (distance(n, b), distance(n, a))
+    near < far || (near == far && a < b)
+}
+
+/// The heart to relay through: `prefer` while it answers, or the first by [[goes_before]]. A heart that has stopped
+/// answering is used only when there is no other.
 priv fn relay_heart(n: Node, prefer: u32, now: u64) -> u32 {
     if heart_answers(n, prefer, now) { return prefer }
     let best = NONE
@@ -731,7 +744,7 @@ priv fn relay_heart(n: Node, prefer: u32, now: u64) -> u32 {
     for r in n.hearts {
         if !heart_alive(n, r, now) { continue }
         let well = !is_silent(n, r, now)
-        if best == NONE || (well && !answers) || (well == answers && distance(n, r) < distance(n, best)) {
+        if best == NONE || (well && !answers) || (well == answers && goes_before(n, r, best)) {
             best = r
             answers = well
         }
@@ -739,12 +752,13 @@ priv fn relay_heart(n: Node, prefer: u32, now: u64) -> u32 {
     best
 }
 
-/// The heart to open a session through: the nearest. The peer answers the same way, so both then use that one.
+/// The heart to open a session through: the first by [[goes_before]]. The peer answers the same way, so both then use that one.
 priv fn opening_heart(n: Node, i: u32, now: u64) -> u32 {
     let via = n.peers[i.to_u64()].via
     let best = relay_heart(n, NONE, now)
+    if best == NONE || !heart_answers(n, via, now) || is_own(n.peers[best.to_u64()]) != is_own(n.peers[via.to_u64()]) { return best }
     // Stay for a small difference, or two equal hearts would take turns.
-    if best != NONE && heart_answers(n, via, now) && distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via } else { best }
+    if distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via } else { best }
 }
 
 priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, i, n.peers[i.to_u64()].via, now) }
@@ -766,8 +780,20 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     if p.last_direct is .Some(e) { .Some(Route.Direct(e)) } else { .None }
 }
 
+/// The live heart to ask after `last`, in the order of [[goes_before]] and then from the start again.
+priv fn next_heart(n: Node, last: u32, now: u64) -> u32 {
+    let first = NONE
+    let next = NONE
+    for r in n.hearts {
+        if !heart_alive(n, r, now) { continue }
+        if first == NONE || goes_before(n, r, first) { first = r }
+        if last != NONE && r != last && goes_before(n, last, r) && (next == NONE || goes_before(n, r, next)) { next = r }
+    }
+    if next == NONE { first } else { next }
+}
+
 /// The route for the next handshake. The usual one comes first, then every live heart in turn, because a heart
-/// can answer us and still have lost the peer.
+/// can answer us and still have lost the peer, or never have had it: it may be one of our own, and not of the peer's.
 priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
     if p.fallen && (p.heart || !p.shared) && outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
@@ -775,16 +801,8 @@ priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
     if p.tries == 0 { return route_through(n, i, opening_heart(n, i, now), now) }
     if p.heart || (p.home is .Some(_) && !p.shared) { return route_to(n, i, now) }
     let .Some(addr) = p.addr else { return route_to(n, i, now) }
-    let live: u64 = 0
-    for r in n.hearts { if heart_alive(n, r, now) { live += 1 } }
-    if live == 0 { return route_to(n, i, now) }
-    let skip = p.tries % live
-    for r in n.hearts {
-        if !heart_alive(n, r, now) { continue }
-        if skip == 0 { return .Some(Route.Relay { heart: r, addr }) }
-        skip -= 1
-    }
-    .None
+    let heart = next_heart(n, p.pending_via, now)
+    if heart == NONE { route_to(n, i, now) } else { .Some(Route.Relay { heart, addr }) }
 }
 
 /// Picks where the next handshake to a heart goes: to the endpoint in use first, then to each of the others.
@@ -967,6 +985,7 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].tries += 1
     n.peers[at].pending_jitter = n.drbg.u64() % (333 * MILLI)
     if route is .Direct(e) { expect_answer(mut n, i, e, now.mono) }
+    n.peers[at].pending_via = if route is .Relay { heart, .. } { heart } else { NONE }
     let _ = send_packet(mut n, route, packet, now.mono, mut out)
     // A retry also goes where the peer last was. The peer ignores whichever copy comes second.
     if n.peers[at].tries > 1 && n.peers[at].last_direct is .Some(e) && route != .Direct(e) {
@@ -1234,7 +1253,9 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
     n.peers[at].rx_bytes = n.peers[at].rx_bytes.wrapping_add(plain.len)
     if plain.len > 0 && plain[0] == FRAME && n.peers[at].owed == 0 { n.peers[at].owed = now.mono }
     match route {
-        .Relay { heart, .. } => { n.peers[at].via = heart }
+        // What is still on its way in the session before says where the peer was. After a move to a heart that is farther away it comes
+        // later than what the peer sends now, and would take us back.
+        .Relay { heart, .. } => { if slot != n.peers[at].previous { n.peers[at].via = heart } }
         .Direct(from) => {
             // Hearts have no probes of their own to clients: a client is wherever it last spoke from.
             if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {
@@ -1399,13 +1420,18 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if !n.peers[at].heart { return }
             let found = n.by_addr.get_cloned(addr)
             let .Some(j) = found else { return }
-            // A heart is believed only about the path that runs through it.
+            // A heart is believed only about the path that runs through it, and about a handshake that did.
             let path = route_to(n, j, now.mono)
-            if !(path is .Some(.Relay { heart, .. }) && heart == i) { return }
-            n.peers[j.to_u64()].trace.missed = now.mono
-            let other = other_heart(n, i, now.mono)
+            let used = path is .Some(.Relay { heart, .. }) && heart == i
+            let tried = n.peers[j.to_u64()].pending != NONE && n.peers[j.to_u64()].pending_via == i
+            if !used && !tried { return }
+            let other = next_heart(n, i, now.mono)
+            if other == i { other = NONE }
             let tries = n.peers[j.to_u64()].tries
-            n.peers[j.to_u64()].via = other
+            if used {
+                n.peers[j.to_u64()].trace.missed = now.mono
+                n.peers[j.to_u64()].via = other
+            }
             // Ask the other hearts without delay, once each.
             let rest = if other != NONE && tries < n.hearts.len() { 100 * MILLI } else { patience(tries) }
             n.peers[j.to_u64()].backoff_until = now.mono + rest
@@ -1441,16 +1467,6 @@ priv fn direct_alive(n: Node, i: u32, now: u64) -> bool {
 
 /// Whether we look for a direct path to peer `i`. A heart needs none: its clients come to it.
 priv fn punches(n: Node, i: u32) -> bool { n.peers[i.to_u64()].shared && !n.peers[i.to_u64()].heart && !n.is_heart }
-
-/// The live heart after `not`, going round.
-priv fn other_heart(n: Node, not: u32, now: u64) -> u32 {
-    let at = n.hearts.find_index({ r => r == not }) ?? 0
-    for k in 1..n.hearts.len() {
-        let r = n.hearts[(at + k) % n.hearts.len()]
-        if heart_alive(n, r, now) { return r }
-    }
-    NONE
-}
 
 /// Whether probes may be sent to `e`. A peer picks these, so keep them away from groups and ourselves.
 pub fn may_probe(e: Endpoint) -> bool {

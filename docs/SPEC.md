@@ -165,9 +165,24 @@ nothing about is left out:
 The daemon looks at the IPv6 addresses every second and at everything else every 30 s. When one has changed, peers hear of it at
 once, over the direct path too, so a peer on the LAN finds the new one without a heart.
 
-A session is opened through the heart with the lowest round trip, and both sides then relay through that one while it
-answers. A renewal, every 120 s, moves to a nearer heart when that one is more than a fifth nearer. If the peer is not at
-the nearest heart, the retries go through the others.
+Hearts are asked in one order. **A node's own come first**: those set by hand and those of its arteries, also one that is in the aorta as well.
+Those that are in the aorta alone come after them, whatever is nearer, and help out while none of its own answers. Among its own, and among the others, the one
+with the lowest round trip comes first. A session is opened through the first, and both sides then relay through that one while it answers. A
+renewal, every 120 s, goes back to a heart of its own, or to one that is more than a fifth nearer.
+
+A heart knows only who has a session with it. If the peer is not there, the heart says so, and the handshake goes to the next one after 100 ms:
+
+- **Both have the artery:** they meet at its heart.
+- **Only one has it:** they meet at a heart that both have, such as the aorta's. The one with the artery asks its own heart first, at the
+  start and at each renewal, which costs a round trip there. No way leads through the artery until the other one has it too, because its heart has
+  no session with that one. Then the next renewal moves there.
+- **They have none in common:** they cannot reach each other, unless a direct endpoint of an earlier session still works.
+
+While a pair moves to another heart, packets of the session before are still on their way through the old one. They say nothing about where the peer is
+now: only those of the session in use do.
+
+With `ownHeartsOnly` in its settings a node does not load the aorta. So it has no key and no address of those hearts, nothing goes there over UDP or TCP, from
+the first packet on, and it takes no version of the aorta from anybody. It then reaches only who shares one of its own hearts.
 
 To reach peer B, node A sends the handshake as `RELAY{B, packet}` to a heart, which forwards
 `RELAYED{A, packet}`. The packet inside is a normal encrypted session packet between A and B, so a heart sees only
@@ -306,7 +321,7 @@ Limits on what others can make a node do:
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
-- UNREACHABLE counts only for a path that runs through the heart that sent it.
+- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
 
@@ -394,7 +409,7 @@ an interface, packets for the rest of the world still go there.
 ### Vessels
 
 A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
-user makes and that nodes are *grafted* to. The hearts of an artery are used beside the others, never instead of them.
+user makes and that nodes are *grafted* to. The hearts of an artery are used beside those of the aorta, and [before them](#3-paths).
 
     vessel = body || Ed25519(signer, "vein vessel v1" || body)
     body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
