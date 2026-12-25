@@ -153,7 +153,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein up                            runs in the foreground. $VEIN_JOIN has invites, and each is used once
 
 Files in the state directory: `identity`, `authtoken.secret`, `controllertoken.secret`, `usertoken.secret`, `aorta`, `arteries.d/ID.artery`, `grafts.json`,
-`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
+`hearts`, `networks/`, `hosted/`, `local.json`, `machines.json`, `invites.json`, `blocked.json`, `places.json`, `vein.conf`. State directory: `/var/lib/vein` (Linux), `/Library/Application Support/Vein` (macOS), `C:\ProgramData\Vein` (Windows).
 
 ### vein.conf
 

@@ -217,7 +217,7 @@ mutant('E40', 'engine', 'answer config requests without limit',
        ' || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }\n    n.hosted[h].note_seen(who',
        ' { return }\n    n.hosted[h].note_seen(who')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
-       'if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(',
+       'if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(',
        'if !follows(')
 mutant('E42', 'engine', 'take the first copy of an artery from any of its hearts, not just the seed',
        'w.key.x == x && w.key.addr() == seed })',
@@ -1154,3 +1154,24 @@ mutant('HL04', 'tolls', 'remember the addresses of the last second until the nex
        '        n.tolls.places.clear()\n        n.tolls.places_before.clear()\n', '        let _ = now\n')
 mutant('HL05', 'engine', 'take whoever asks to join for somebody we know',
        'a.authorized && a.addr == who', 'a.addr == who')
+
+# ---- without any heart ----
+
+mutant('AL01', 'alone', 'wait until somebody wants to talk',
+       'if n.calls.is_empty() && n.next_round <= t {', 'if false {')
+mutant('AL02', 'alone', 'call although a heart answers',
+       'if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) {', 'if n.is_heart {')
+mutant('AL03', 'alone', 'forget the places with a restart',
+       '        n.peers[at].last_direct = .Some(on_main(r.at))\n', '')
+mutant('AL04', 'alone', 'remember a place for somebody who is no member',
+       'if !n.peers[at].shared || n.peers[at].heart ||', 'if n.peers[at].heart ||')
+mutant('AL05', 'alone', 'answer where the peer was before, and not where it is',
+       '    add_candidate(mut n, i, from)\n    probe(mut n, i, from, now, mut out)\n', '')
+mutant('AL06', 'alone', 'hand over arteries to members as well',
+       '{ o.kind is .Aorta && n.peers[i.to_u64()].shared }', '{ n.peers[i.to_u64()].shared }')
+mutant('AL07', 'alone', 'never ask a member for the aorta',
+       '    ask_for_aorta(mut n, i, now, mut out)\n}', '}')
+mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
+       'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
+mutant('AL09', 'node/remembered', 'write the file whenever something is new',
+       '!(moved && d.next_remember <= now)', '!moved')

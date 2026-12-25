@@ -202,6 +202,22 @@ card or a router that is gone. So while no heart answers and there is no direct 
 peer has named, over every lane, once a second. Without a session its handshakes go to all of them too. Both have the limit for
 endpoints that a peer only named.
 
+### Without any heart
+
+A node remembers where it last reached each member of its networks directly, and tries that when no heart answers (`core/alone.blood`). The daemon saves these places in
+`places.json`, so it works after a restart too.
+
+- When no heart has answered for 3 s, the node **calls** the 64 members that it reached last, one every 250 ms, and all of them again every 20 s. A call is a handshake, or an empty
+  packet if there is a session in which something has come within 60 s. It does this whether anybody wants to talk or not, since two behind routers find each other
+  only if both send at about the same time, and a router closes such an opening after half a minute.
+- The place that a new session came from is asked with a PROBE. So one side may have a new address, or a new port, as long as the other is where it was.
+- This finds nobody who has moved while the other one moved too, nobody behind two routers that both pick a new port, and no two that are both behind a Linux gateway without a firewall,
+  where the first call takes the port that the other one needs.
+- Only a PROBE_ACK makes a place one to remember. At most 256 are saved, the latest first, at most once a minute. Who is not a member any more goes from the file within seconds.
+  A heart that finds its clients by itself saves nothing.
+- With a new session, a node that no heart answers also tells the member which version of the **aorta** it has, in VESSELS. A member that has a newer one sends it. So a node that was off while the only heart
+  was replaced gets the new list. Nothing is said about arteries, which are nobody else's business.
+
 ### When a path dies
 
 While frames flow, a node keeps a **second path** to a peer: another endpoint that has answered a PROBE and has another IP address than
@@ -423,7 +439,8 @@ No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists 
 bytes, so it fits one packet.
 
 - A vessel we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
-  names as `next`, and only when a heart of ours sent it or it came from a file. So a stolen heart key changes nothing.
+  names as `next`, and only when a heart of ours sent it, or for the aorta a member of a network of ours, or it came from a file. So a stolen heart key changes nothing, and neither does a
+  member that lies.
 - The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
   address, if it is itself a heart of the artery. An aorta comes only from a file, and the first one stays.
 - A node whose own keys, both of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
@@ -446,7 +463,7 @@ But with a new version it can:
 A version is never sent to anyone who did not ask, so a change takes up to 10 minutes to reach a node. Two things follow
 for whoever signs. A node that was away for a whole change of the signing key does not know the newest key and needs the
 file again, so wait between one change of the key and the next. And a node that was away while every heart it knew was
-replaced has nobody left to ask, so keep one old heart for a while.
+replaced can only ask the members that it [finds without a heart](#without-any-heart), and only for the aorta. So keep one old heart for a while.
 
 ## 4. Networks
 
@@ -905,6 +922,12 @@ module, with tests beside it in `*_tests.blood`.
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
+### core/alone.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Remembered { pub who: Addr, pub at: Endpoint, pub reached: u64 }   // Unix seconds
+    pub fn Node.remembered(n: Node) -> Vec<Remembered>                      // to save
+    pub fn Node.remember(mut n: Node, list: [Remembered])                   // after a restart, once the networks are there
+
 ### core/blocked.blood, `namespace vein`
 
     pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox)     // takes nothing from there, and forgets the strangers that are there
@@ -1025,6 +1048,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
   changes, after 10 idle seconds, and after a minute in any case.
 - `wake.blood` sends the magic packet on the machine's LANs, remembers the names that people give to MAC addresses in `machines.json`, and
   has `vein wake`.
+- `remembered.blood` keeps where members were last reached, in `places.json`.
 - `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name

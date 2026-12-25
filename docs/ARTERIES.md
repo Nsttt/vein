@@ -81,6 +81,17 @@ The row about finding the seed matters most. With ZeroTier, `orbit` finds the se
 contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
 with the seed's key and address is enough, and there may be no aorta at all.
 
+## When no heart answers
+
+New connections need a heart, but not between machines that know each other. A machine remembers where it last reached each member of its networks directly, also across a restart. While no heart answers, it
+calls them there every 20 seconds. This works if at least one of the two is still where it was and can be reached there, or if both are behind home routers that keep
+their ports. A machine that moves to another address finds the others, unless they have moved too.
+
+So a list with one heart is less of a risk than it sounds. A second heart somewhere else is still better.
+
+**Moving the only heart.** Put the new one on the list beside the old one, sign it, and wait until everybody has it, which takes ten minutes for those that are on. Then take the old one off, sign again, and
+switch it off a few weeks later. A machine that was off all that time knows only the old heart. If the list is the aorta, it gets the new one from a member that it can still reach. If not, give it the file again.
+
 ## Invites
 
 An invite says how a new machine finds the controller of the network. If the controller is on an artery, the invite names that and one of its hearts, and the new

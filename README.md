@@ -264,7 +264,8 @@ The packages land in `out/`. For the program alone, `blood build veind.main -o v
   minutes, and old ones are wiped.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
-  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. While
+  made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If
+  no heart answers, a node looks for the others where it last reached them, also after a restart. While
   two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
   through the heart, within about a second. With a cable and Wi-Fi, or
   with a mobile card beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
@@ -306,7 +307,8 @@ system needs in files of its own.
   members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
   ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
   that must not send that one a single packet. In `lab/fresh.sh` nobody has a heart of their own, and a network and its invite take no settings.
-  `lab/all.sh` runs thirty-one of them side by side.
+  In `lab/alone.sh` no heart is left and two machines start again, and in `lab/moved.sh` the only heart moves while one machine is off.
+  `lab/all.sh` runs thirty-three of them side by side.
 - `lab/many.sh` plays 10,000 idle machines and measures what they cost their heart. [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many) has the numbers.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that

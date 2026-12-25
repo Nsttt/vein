@@ -58,6 +58,9 @@ So whoever knows the address of a node can ask whether it is there now.
 | Anything about a client | on the disk | **nothing is written** |
 | Clients in its log | | **none**, at any time |
 
+Other machines write down where they last reached the members of their networks, so that they find them [when no heart answers](ARTERIES.md#when-no-heart-answers). A heart does not do even
+that.
+
 The log names only whom the heart has dealings with itself: other hearts that it uses, and members of networks that it is on or controls. A heart that is also your controller
 knows your networks, of course, and keeps their members on its disk.
 

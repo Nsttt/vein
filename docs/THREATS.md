@@ -58,6 +58,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Become the IPv6 router of the others | `lab/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
+| Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/heart_tests.blood` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/wake_tests.blood`, `lab/wake.sh` |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
@@ -107,6 +108,19 @@ Whoever **steals its key** can do all of that to every member, and the only way 
 
 They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
 cannot read traffic. [SPEC.md](SPEC.md#vessels) says more, and `core/vessel_tests.blood` tests it.
+
+## Whoever gets the disk of your machine
+
+The state directory can be read by the system and by administrators only. In it are:
+
+- the key of the machine, with which one can be that machine;
+- the networks it is on, with the names, keys and addresses in the network of all members;
+- **where it last reached other members directly:** `places.json` has the public or LAN IP address of up to 256 of them, and when that was. The machine needs this to find them when no heart
+  answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
+- on a controller, its networks, with where each member was last heard from;
+- on a heart, [nothing about its clients](HEARTS.md#what-it-keeps-and-for-how-long).
+
+`node/remembered_tests.blood` and `lab/alone.sh` test the third, and `lab/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
 
 ## A program or a user on your machine
 
