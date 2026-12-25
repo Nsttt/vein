@@ -62,7 +62,7 @@ What is waiting for a field, and what it should be:
 **Who would be left behind** is said before the operator turns such a thing on. A member names the must-know kinds that it knows, in the field
 KNOWS of NET_HELLO, and whoever says nothing knows what there was before that field. The controller compares what it is about to sign with
 that, and refuses it with a sentence such as "nas is too old for rules with groups and would lose the network", until the operator insists. So a new kind with the bit
-goes into two more places: the lists in `core/known.blood`, and its word for people in `node/known.blood`. [SPEC.md](SPEC.md#what-a-member-knows) has the rest.
+goes into two more places: the lists in `core/network/known.blood`, and its word for people in `node/networks/known.blood`. [SPEC.md](SPEC.md#what-a-member-knows) has the rest.
 
 Why the member lists every kind, and not only a number for its version: a feature can be taken back or come to one branch first, and then a number
 says something wrong. The list has 38 bytes today.

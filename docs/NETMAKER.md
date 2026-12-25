@@ -58,7 +58,7 @@ waiting, and both sides see at once when one has restarted and lost its key. To 
 - Their server switches it on and off for each machine, so whoever has the server can turn it off. Ours has no switch, and a peer that goes back to an
   older Vein is shown.
 
-They list one fault: machines that send all traffic through an exit may lose their connection. We did not find the reason. `lab/exit.sh` is the place
+They list one fault: machines that send all traffic through an exit may lose their connection. We did not find the reason. `lab/cases/exit.sh` is the place
 where we would see the same, and with #113 it runs with the exchange.
 
 ## 2. Phones, through the WireGuard app
@@ -66,7 +66,7 @@ where we would see the same, and with #113 it runs with the exchange.
 The README lists phones as something that ZeroTier has and we do not. Netmaker reaches them without an app of its own: one member is a gateway and
 the phone gets an ordinary WireGuard configuration as a QR code.
 
-Vein is close to that. Our outer packets are WireGuard's, `lab/wireguard.sh` runs them against the kernel's, and SPEC.md keeps the first byte of our
+Vein is close to that. Our outer packets are WireGuard's, `lab/cases/wireguard.sh` runs them against the kernel's, and SPEC.md keeps the first byte of our
 inner format apart from an IP packet. So a node can tell a phone from a member on the same port.
 
 How it could work, with *guest* as the word for such a device:
@@ -85,7 +85,7 @@ What it costs, and what the page has to say:
 - The controller has to keep the address for the guest, or it could give it to the next member. That is the one part that is not there.
 - Members only refuse handshakes of keys they do not know. That has to stay so: a guest is a key that the owner of the door has put in.
 
-**Before any design: try it.** A real iPhone and a real Android phone with the WireGuard app against `checks/wireguard`. If that works, the rest is
+**Before any design: try it.** A real iPhone and a real Android phone with the WireGuard app against `lab/checks/wireguard`. If that works, the rest is
 work and not risk.
 
 ## 3. A second router for the same LAN
@@ -93,7 +93,7 @@ work and not risk.
 `vein net route` leads a LAN through one member. When that machine is off, the LAN is gone. Netmaker lets several machines lead to one LAN. Each client
 looks every 2 seconds whether its router answers, and changes to another one.
 
-A Vein network cannot have the same target twice today (`routes_ok` in `core/netconf.blood`), and an older member would refuse the whole charter. So it
+A Vein network cannot have the same target twice today (`routes_ok` in `core/network/netconf.blood`), and an older member would refuse the whole charter. So it
 should be a new field: *spare routers for a route*. A node that does not know it is no less safe, so it needs no must-know bit, and older ones go on
 with the first router.
 
@@ -118,7 +118,7 @@ iptables -t nat -A PREROUTING -d 10.90.1.0/24 -j NETMAP --to 192.168.1.0/24
 vein net route NETWORK add 10.90.1.0/24 via IP
 ```
 
-Not tried yet. `lab/homes.sh` has two homes with one range already and is the place for it. Then it belongs into the README. A command can come later, if people ask.
+Not tried yet. `lab/cases/homes.sh` has two homes with one range already and is the place for it. Then it belongs into the README. A command can come later, if people ask.
 
 **On routers in general:** Netmaker turns on forwarding and translation by itself. #24 decided that Vein does not, and that is right as long as a
 *controller* asks for it. It would be fine if the owner of the machine does, with one command there that does all three steps and takes them back.
@@ -173,8 +173,8 @@ Nothing of this is decided.
 
 | | what | size |
 |---|---|---|
-| 1 | Try the WireGuard app of a phone against `checks/wireguard`, before any design for guests | an experiment |
-| 2 | Try two homes with one range in `lab/homes.sh`, then add it to the README | small |
+| 1 | Try the WireGuard app of a phone against `lab/checks/wireguard`, before any design for guests | an experiment |
+| 2 | Try two homes with one range in `lab/cases/homes.sh`, then add it to the README | small |
 | 3 | Spare routers for a route | middle |
 | 4 | Groups, both limits and a new secret for the invites of #13 | small |
 | 5 | A test with foreign IDs in the body for #93, and one that searches all answers for secrets | small |

@@ -17,13 +17,27 @@ Node, network, member, peer and controller mean the same in both.
 ## Before you start
 
 - **You need a heart of your own.** ZeroTier's company runs the planet, and nobody runs hearts for Vein. A container or a
-  server with a public address can be one: see the README.
+  server with a public address can be one: [Set up your first network](../README.md#set-up-your-first-network).
 - **You need a controller of your own.** ZeroTier Central has no counterpart here. [One container](CONSOLE.md) is a controller
   with a page in the browser, and any node can be one with `vein net`. If you run your own ZeroTier controller already, this is the same idea.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
   it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
   and `vein net allow NETWORK MEMBER IP` gives each machine its old address. `vein net subnet NETWORK SUBNET` moves a network to it.
-- **Read the warning at the top of the README.** Vein is young and nobody has audited it.
+- **Look at what is [not there yet](HOW_IT_WORKS.md#not-there-yet),** such as phones and Intel Macs. ZeroTier also has years of use by many people
+  behind it.
+
+## What is different
+
+| | ZeroTier | Vein |
+|---|---|---|
+| Who runs the common servers | its company | you, or someone you trust |
+| The page to manage networks | a website of the company, or a program from others | your own, in a container |
+| Sessions | its own. In 1.x a key that leaks later can open old traffic | WireGuard's handshake: old keys are wiped, so it does not |
+| Address of a node | 40 bits | 80 bits |
+| Membership | each member has a certificate of its own | every member has [the certificates of all others](CERTIFICATES.md), so whoever is put out is out as soon as they hear of it |
+| First contact with a moon, or artery | through the planet, or with a file that you copy | directly: `vein graft ID KEY@HOST:PORT` |
+| Which server relays | the best by its measure, whoever runs it | your own before the common ones, also when they are farther away |
+| Fixed addresses for each root, or heart | 32 | 8 |
 
 ## Commands
 
@@ -75,7 +89,10 @@ Node, network, member, peer and controller mean the same in both.
 
 It is at `http://127.0.0.1:9797` with the token in `X-Vein-Auth`, where ZeroTier has port 9993 and `X-ZT1-Auth`. Most paths
 and field names are ZeroTier's where the meaning is the same. `/moon` is `/artery`, and the roles of a peer are `AORTA`,
-`ARTERY`, `HEART` and `NODE`. [PARITY.md](PARITY.md) has all of them.
+`ARTERY`, `HEART` and `NODE`. [API.md](API.md) has all of them.
+
+A UI made for ZeroTier does not work unchanged: IDs are longer, a network has one subnet, a member has one IPv4 address, and rules are lines of
+text.
 
 ## When everything works
 

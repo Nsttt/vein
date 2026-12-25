@@ -72,6 +72,12 @@ check "a package from when the console was a service" "cd /root && dpkg-deb -R p
 check "installs over it" "dpkg -i /root/pkg/vein_*_$arch.deb >/root/said 2>&1 && grep -q 'no longer a service' /root/said"
 wait_for 5 "$running"
 check "the old console is gone, and its users are not" '! systemctl is-active vein-console && ! systemctl list-unit-files | grep vein-console && ! find /etc/systemd /var/lib/systemd | grep vein-console && [ -e /var/lib/vein-console/users.json ]'
+# Out of the packages themselves, since the small images of Debian install no documents.
+check "no link in the documents leads to a file that is not there" "mkdir /root/docs && dpkg-deb -x /root/pkg/vein_*_$arch.deb /root/docs && tar -C /root/docs -xzf /root/pkg/vein-*-linux-$arch.tar.gz &&"'
+  for d in /root/docs/usr/share/doc/vein /root/docs/vein-*; do
+    cd "$d" && [ -e GUIDE.md ] || exit 1
+    for f in $(grep -ohE "\]\([^)#[:space:]]+" *.md | cut -c3- | grep -v "^https*:" | sort -u); do [ -e "$f" ] || { echo "$d: $f"; exit 1; }; done
+  done'
 check "the license is where Debian wants it, and in the archive" "grep -q '^MIT License' /usr/share/doc/vein/copyright && tar -xzOf /root/pkg/vein-*-linux-$arch.tar.gz --wildcards '*/LICENSE' | cmp - /usr/share/doc/vein/copyright"
 check "runs at once and at boot" "$running && systemctl is-enabled vein"
 check "vein service status agrees" 'vein service status | grep -qi running'

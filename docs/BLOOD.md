@@ -12,7 +12,7 @@ new one by hand. Every day the workflow *blood* looks for a newer release, and o
 2. Read the notes of **every** release since ours, not only the last. Each has `UPGRADE.md` with what breaks, and `api-diff.txt` with every
    signature that came or went.
 3. `tools/test.sh`, and `blood lint` for warnings that are new. Then measure the packet path with both versions, one after the other:
-   `blood bench core/session_bench.blood`, here and in a copy of the commit before.
+   `blood bench core/session/session_bench.blood`, here and in a copy of the commit before.
 4. Add the version to the list below: what we got without doing anything, and what we changed. What we could use goes under *To adopt*, with
    the place in our code that would get better. What does not concern us stays out.
 5. Move `.repos/blood` along, as below, and look there for what we wait for.
@@ -44,9 +44,9 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`, so ours is in `core/mlkem.blood`. Blood has an open
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
-  `std.crypto` for `vein.mlkem`, and let `core/mlkem_tests.blood` and `lab/mlkem.sh` go on checking it.
+  `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 
 ## What we took
 

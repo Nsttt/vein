@@ -1,0 +1,71 @@
+# How Vein is tested
+
+Expected values come from outside the code: from RFCs, from separate Python programs in `lab/vectors/`, or from slow and simple models of the same
+thing. GitHub runs nearly all of this for every pull request, and `.github/workflows/build.yml` has the list.
+
+## The protocol
+
+- **Unit tests.** `tools/test.sh` runs them, for the protocol and the program.
+- **A made-up internet.** `core/sim/sim.blood` has latency and six kinds of routers. It is deterministic, so a failure can be repeated. Tests join
+  nodes across every pair of routers, and throw random and damaged packets at them.
+- **The kernel's WireGuard.** `lab/cases/wireguard.sh` lets it talk to our sessions, in both directions.
+- **ML-KEM.** `lab/cases/mlkem.sh` compares ours with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
+- **Random input.** `tools/fuzz.sh` throws it at a node, with new seeds each time. It runs for half an hour before each release.
+- **Broken on purpose.** `tools/mutate.py` changes the code in one small way at a time, and checks that a test notices.
+  [MUTATIONS.md](MUTATIONS.md) has the result.
+
+## The program in small internets
+
+The labs in `lab/cases/` build small internets from Linux network namespaces and run the real program in them. `lab/all.sh` runs thirty-six of them
+side by side.
+
+| what | labs |
+|---|---|
+| Two machines behind two routers, and routers that cannot be opened, with what the controller hears about each pair | `basic.sh`, `symmetric.sh` |
+| A whole LAN brought in, with DHCP, and two LANs with frames of full size | `bridge.sh`, `long.sh` |
+| Multicast that only some listen to, a game with a LAN list, mDNS, SSDP and a printer | `groups.sh`, `discover.sh` |
+| Captured traffic, searched for what should not be there, and what a heart logs and keeps | `secrecy.sh`, `quiet.sh` |
+| A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
+| Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
+| UDP blocked and allowed again | `tcp.sh` |
+| Routers that map ports, keep them open forever, or lie | `map.sh` |
+| IPv4, IPv6 or both, a LAN without IPv4, and one of the two dying | `dual.sh`, `lan6.sh`, `both.sh` |
+| A network with the range of a LAN, two homes with the same range, and a move to another range | `range.sh`, `homes.sh`, `subnet.sh` |
+| Names without a name server, and network cards of machines that are off | `names.sh`, `wake.sh` |
+| Two ways to the internet, one of which dies | `uplinks.sh` |
+| A heart of one's own, only the common ones, none left, and one that moves | `own.sh`, `fresh.sh`, `alone.sh`, `moved.sh` |
+| 10,000 idle machines, and [what they cost their heart](ARTERIES.md#a-heart-for-many) | `many.sh`, in `lab/speed/` |
+
+To run them, build with `lab/build.sh`, then run a script as root. They need iptables, iperf3, arping and python3 as well. On a Mac,
+`lab/docker.sh` does all of that in a container, and takes the names of labs, such as `lab/docker.sh basic`.
+
+## The page, the apps and the packages
+
+- **The page.** `web/console/test/page_test.mjs` clicks through it in a headless browser, with a real console, the node it controls and another one that
+  joins. It needs Node.js 22 and Chromium.
+- **The console.** `tools/console_test.mjs` treats it as browsers and attackers would: logins, other sites, slow and idle connections, paths that
+  lead out of a directory. Build `out/vein` first. It needs Node.js 22 and takes half a minute.
+- **The apps.** `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use them as a person does. The first one runs on a Mac, the
+  second in Wine, and the third on Debian, Ubuntu and Fedora in containers. `tools/user_test.mjs` joins, changes and leaves networks with the token
+  of a user, and takes that away again.
+- **The container.** `packaging/container/test.sh` builds the image, logs in, joins a second container to a network, looks at log and health in
+  each state, restarts everything, and looks at what the console may do.
+- **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
+  looks for what is left behind. `packaging/linux/app/test.sh` does so for the app, and `packaging/windows/test.ps1` for Windows, on a machine that
+  you can throw away.
+
+## Speed
+
+`tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than
+chance. It runs before each release. [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.
+
+## By hand
+
+Linux, macOS and Windows machines on separate networks were joined from the packages. What went wrong became tests, and a sixth kind of router in
+the simulator. On a Windows PC, broadcasts, multicasts, and Windows' own search by mDNS and SSDP found another member.
+
+These have been tested with software in their place, and not yet by hand: the app in the tray on a Windows desktop, a printer behind a bridge, a game
+between two homes, and waking a machine that sleeps. Finding devices has not been tried on a Mac.
+
+All of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and
+[SECURITY.md](../SECURITY.md) where to report a hole.

@@ -3,12 +3,11 @@
 Everything that `vein` and the page of [the container](CONSOLE.md) can do goes through one HTTP API. A UI of your own can use the same one. There are
 two ways:
 
-- **A program that talks to the node.** It has a token and calls the API, as ZeroTier's web UIs do. This file is for you.
+- **A program that talks to the node.** It has a token and calls the API. This file is for you.
 - **A web page that the console serves.** The console does the login and passes calls on, so the page needs no server and
   no token. See [CONSOLE.md](CONSOLE.md), then come back here for the calls.
 
-A UI made for ZeroTier does not work unchanged. Field names are the same where the meaning is, but IDs are longer, a
-network has one subnet, a member has one IPv4 address, and rules are lines of text.
+If you have a UI for ZeroTier already, [FROM_ZEROTIER.md](FROM_ZEROTIER.md#the-local-api) says what to change.
 
 ## What stays the same
 
@@ -345,4 +344,4 @@ is, since later versions may look different.
 | GET `/blocked` | the addresses and ranges that this node takes nothing from, as a list of texts such as `"203.0.113.0/24"` |
 | POST, DELETE `/blocked/RANGE` | blocks one or takes it back, at once and for good: `/blocked/203.0.113.7`, `/blocked/2001:db8::/32`. Both answer the new list. 400 for everybody at once, 404 for one that is not blocked, 409 for a range that has a heart of this node in it, or when 1024 are blocked |
 
-[PARITY.md](PARITY.md) has these in detail.
+[COMMANDS.md](COMMANDS.md#veinconf) has the settings behind these.

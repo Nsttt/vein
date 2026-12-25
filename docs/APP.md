@@ -56,7 +56,7 @@ the menu of the icon, and does the same.
 | Ubuntu | shows: Ubuntu brings the GNOME extension that it takes |
 | **GNOME elsewhere,** such as Fedora Workstation and Debian | **does not show** until you install the extension: `sudo dnf install gnome-shell-extension-appindicator`, or `sudo apt install` with the same name. Then log out and in, and turn it on in *Extensions* |
 | Sway or Hyprland with Waybar | shows, with the `tray` module |
-| Cinnamon, Budgie, COSMIC | should show. Nobody has tried it |
+| Cinnamon, Budgie, COSMIC | should show, but is not tested |
 | **i3** with its own bar | **does not show** |
 
 ## Who can use it
