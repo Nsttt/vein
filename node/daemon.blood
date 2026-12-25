@@ -27,6 +27,8 @@ priv const TOKEN_CLIENT: u64 = 1 << 32
 /// Above those of [[Streams]].
 priv const TOKEN_LINK: u64 = 1 << 35
 priv const TICK_NS: u64 = 100_000_000
+/// The longest time between two ticks, when nothing has to be done sooner. Each one wakes the processor.
+priv const REST_NS: u64 = vein.SECOND
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
 priv const FRAME_ROOM: u64 = 9216
@@ -374,6 +376,14 @@ priv fn attend(
             for p in d.asked_problems { d.problems.push(p.clone()) }
             tell_state(mut d, n, now)
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
+            // Everything else in here can wait a second: it looks for changes, or tries again what did not work. The poller of Windows
+            // has to be asked again and again: see above.
+            let busy = std.os.target() is .Windows || d.look || deaf_until != 0 || clients.len_linear() > 0 || !mapper.is_idle(now.mono) || !finder.is_idle() || !streams.is_idle()
+            if !busy {
+                let due = n.next_due(now)
+                for t in [next_six, next_local, d.next_mend, ports.listened + vein.SECOND] { due = std.num.min(due, t) }
+                next_tick = std.num.clamp(due, next_tick, now.mono + REST_NS)
+            }
         }
         events.clear()
         // A wait that may block costs more, since Blood then lets other threads have a turn. A busy node does without. One that
@@ -381,8 +391,11 @@ priv fn attend(
         let looks = in_vain < 8 || in_vain % 16 == 0
         if looks && std.sys.Poll.wait(mut poll, mut events, .Some(0))? > 0 { in_vain = 0 } else {
             in_vain = in_vain.wrapping_add(1)
-            let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(now.mono)))?
+            // By the clock of now, since a tick may have taken a while.
+            let _ = std.sys.Poll.wait(mut poll, mut events, .Some(next_tick.saturating_sub(std.sys.Clock.now())))?
         }
+        // Whatever came may have started a timer.
+        if !events.is_empty() && next_tick > now.mono + TICK_NS { next_tick = std.num.min(next_tick, std.sys.Clock.now() + TICK_NS) }
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
             if e.token.raw == TOKEN_API && !accept_client(api, mut clients, mut poll) {

@@ -842,14 +842,17 @@ priv fn opening_heart(n: Node, i: u32, now: u64) -> u32 {
 
 /// Whether peer `i` is reached through a heart of the aorta although one of our own has come since we last opened a session. At a start
 /// the nearest heart answers first, and that may be one of the aorta. Each arrival of a heart sets off one handshake for each peer in use.
-priv fn goes_home(n: Node, i: u32, now: u64) -> bool {
+priv fn goes_home(n: Node, i: u32, now: u64) -> bool { home_turn(n, i, now) <= now }
+
+/// When that handshake is due, or never.
+priv fn home_turn(n: Node, i: u32, now: u64) -> u64 {
     let p = n.peers[i.to_u64()]
-    if p.heart || p.via == NONE || !n.peers[p.via.to_u64()].heart || is_own(n.peers[p.via.to_u64()]) || !(route_to(n, i, now) is .Some(.Relay { .. })) { return false }
+    if p.heart || p.via == NONE || !n.peers[p.via.to_u64()].heart || is_own(n.peers[p.via.to_u64()]) || !(route_to(n, i, now) is .Some(.Relay { .. })) { return std.u64.MAX }
     let since: u64 = 0
     for r in n.hearts { if is_own(n.peers[r.to_u64()]) && heart_answers(n, r, now) { since = std.num.max(since, n.peers[r.to_u64()].arrived) } }
     // Not all at the same moment.
     let turn = since + HOMEWARD + i.to_u64() % 32 * 100 * MILLI
-    since != 0 && turn <= now && p.pending_sent < turn
+    if since != 0 && p.pending_sent < turn { turn } else { std.u64.MAX }
 }
 
 priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, i, n.peers[i.to_u64()].via, now) }
@@ -2772,7 +2775,7 @@ priv fn on_moved(mut n: Node, now: Now, mut out: Outbox) {
     offer_again(mut n, now, mut out)
 }
 
-/// Runs every timer. Call it about ten times a second.
+/// Runs every timer. Call it about ten times a second, or when [[Node.next_due]] says. A timer that is added here needs a line there.
 pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     n.probes.retain({ p => p.sent + 5 * SECOND > now.mono })
     n.shelves.tick(now.mono)
@@ -2867,12 +2870,14 @@ priv fn other_home(n: Node, i: u32) -> Option<Endpoint> {
     if list.is_empty() { .None } else { .Some(Endpoint { lane: home.lane, ..list[p.other_late % list.len()] }) }
 }
 
+/// How long to wait after a probe to the other place of heart `p` before the next one.
+priv fn other_gap(p: Peer) -> u64 { if p.other_late == 0 || p.other_late > OTHER_TRIES { HEART_PROBE } else { SECOND } }
+
 /// Asks a heart that has both IPv4 and IPv6 how it sees us over the one we do not use to it. Peers may have only that one.
 priv fn tick_other_home(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let late = n.peers[at].other_late
-    let gap = if late == 0 || late > OTHER_TRIES { HEART_PROBE } else { SECOND }
-    if n.is_heart || n.peers[at].fallen || (n.peers[at].other_probed != 0 && n.peers[at].other_probed + gap > now.mono) { return }
+    if n.is_heart || n.peers[at].fallen || (n.peers[at].other_probed != 0 && n.peers[at].other_probed + other_gap(n.peers[at]) > now.mono) { return }
     let .Some(home) = n.peers[at].home else { return }
     n.peers[at].other_probed = now.mono
     let place = other_home(n, i)
@@ -2889,21 +2894,26 @@ priv fn tick_other_home(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].probed = 0
 }
 
+/// How long to wait after a probe to heart `i` before the next one.
+priv fn heart_gap(n: Node, i: u32, t: u64) -> u64 {
+    let p = n.peers[i.to_u64()]
+    // Until the heart has said how it sees us, ask often: peers need the answer to reach us directly.
+    let unseen = p.home is .Some(e) && p.seen[family(e)] is .None
+    // Back on UDP, but for how long?
+    let settling = p.stream is .Some(_) && !p.fallen
+    if ((unseen || wants_second_look(n, i)) && !p.fallen) || settling || p.asked != 0 { SECOND }
+        else if p.relayed != 0 && p.relayed + HEART_PROBE_BUSY > t { HEART_PROBE_BUSY } else { HEART_PROBE }
+}
+
 priv fn tick_heart(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
     tick_other_home(mut n, i, now, mut out)
     tick_ways(mut n, i, now, mut out)
-    // Until the heart has said how it sees us, ask often: peers need the answer to reach us directly.
-    let fallen = n.peers[at].fallen
-    // Back on UDP, but for how long?
-    let settling = n.peers[at].stream is .Some(_) && !fallen
-    let unseen = n.peers[at].home is .Some(e) && n.peers[at].seen[family(e)] is .None
-    let gap = if ((unseen || wants_second_look(n, i)) && !fallen) || settling || n.peers[at].asked != 0 { SECOND }
-        else if n.peers[at].relayed != 0 && n.peers[at].relayed + HEART_PROBE_BUSY > t { HEART_PROBE_BUSY } else { HEART_PROBE }
     // Something went through it, and nothing has come from it since.
     let quiet = n.peers[at].path_sent != 0 && n.peers[at].path_sent + PATH_QUIET + 2 * n.peers[at].rtt <= t
-    if n.peers[at].probed != 0 && n.peers[at].probed + (if quiet { if n.peers[at].path_talk > 0 { DOUBT_EVERY } else { SECOND } } else { gap }) > t { return }
+    let gap = if quiet { if n.peers[at].path_talk > 0 { DOUBT_EVERY } else { SECOND } } else { heart_gap(n, i, t) }
+    if n.peers[at].probed != 0 && n.peers[at].probed + gap > t { return }
     n.peers[at].probed = t
     if outlet(n.peers[at]) is .Some(e) { probe(mut n, i, e, now, mut out) }
 }
@@ -2932,9 +2942,10 @@ priv fn tick_path(mut n: Node, i: u32, now: Now, mut out: Outbox) {
         }
     }
     tick_spare(mut n, i, now, mut out)
-    if n.peers[at].next_probe > t { return }
-    let alive = direct_alive(n, i, t)
     let late = n.peers[at].direct_late != 0
+    // Nothing to do, and `next_probe` stays, so an idle pair needs no ticks. When it speaks again it looks at once.
+    if n.peers[at].next_probe > t || (!busy && !late && n.peers[at].punch_until <= t) { return }
+    let alive = direct_alive(n, i, t)
     if alive {
         n.peers[at].next_probe = t + (if n.peers[at].doubt != 0 { DOUBT_EVERY } else if late { 500 * MILLI } else { SECOND })
         if (busy || late) && n.peers[at].direct is .Some(e) {
@@ -2972,20 +2983,24 @@ priv fn tick_wanted(mut n: Node, now: Now, mut out: Outbox) {
     }
 }
 
+/// How long to wait before asking peer `c`, the controller of network `k`, again.
+priv fn poll_gap(n: Node, k: u64, c: u32, t: u64) -> u64 {
+    let w = n.networks[k]
+    let stalled = !w.fetch.is_empty() && w.fetch[0].heard + NET_POLL_UNSETTLED < t
+    let silent = !usable(n, n.peers[c.to_u64()].current, t) || stalled || w.answered < w.asked
+    if silent && n.peers[c.to_u64()].last_rx + 60 * SECOND < t { NET_POLL_IDLE }
+        else if silent || !w.settled { NET_POLL_UNSETTLED }
+        else if w.state is .Ok { NET_POLL } else { NET_POLL_IDLE }
+}
+
 priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
     if id.controller == n.addr { tick_own(mut n, k, now, mut out); return }
     pump_fetch(mut n, k, now, mut out)
     let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
-    let up = usable(n, n.peers[c.to_u64()].current, now.mono)
     // One question is already waiting for a session.
-    if !up && !n.peers[c.to_u64()].waiting.is_empty() { return }
-    let stalled = !n.networks[k].fetch.is_empty() && n.networks[k].fetch[0].heard + NET_POLL_UNSETTLED < now.mono
-    let silent = !up || stalled || n.networks[k].answered < n.networks[k].asked
-    let gap = if silent && n.peers[c.to_u64()].last_rx + 60 * SECOND < now.mono { NET_POLL_IDLE }
-        else if silent || !n.networks[k].settled { NET_POLL_UNSETTLED }
-        else if n.networks[k].state is .Ok { NET_POLL } else { NET_POLL_IDLE }
-    if n.networks[k].asked != 0 && n.networks[k].asked + gap > now.mono { return }
+    if !usable(n, n.peers[c.to_u64()].current, now.mono) && !n.peers[c.to_u64()].waiting.is_empty() { return }
+    if n.networks[k].asked != 0 && n.networks[k].asked + poll_gap(n, k, c, now.mono) > now.mono { return }
     n.networks[k].asked = now.mono
     let have = if n.networks[k].config.is_empty() { 0 } else { n.networks[k].config[0].revision }
     n.message.clear()

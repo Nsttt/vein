@@ -530,6 +530,8 @@ test "random vessels come and go, and the tables stay whole" (seed: u64) {
         let signed = vessel_of(r, kind, id, stamp, hearts, 50, 50)
         let a = t.below(6)
         let b = t.below(6)
+        // Some of these change a node by hand.
+        r.promises.clear()
         match t.below(8) {
             0 | 1 => { let _ = give(mut r, a, signed) }
             2 => { let _ = r.nodes[a].sever(id, r.now) }

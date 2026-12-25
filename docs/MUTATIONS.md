@@ -68,6 +68,10 @@ OH01 to OH10 are for a node's own hearts, IV01 to IV03 for invites without an ar
 AL01 to AL09 for a node that no heart answers. OH10 survived at first, and a test counts the sessions now. E38, E41, E47, E53 and E54 were run again, since their text had moved. All are
 caught.
 
+DU01 to DU50 each take one line out of what a node says about its next tick. Only these, and Y06, whose text had changed, were run then.
+Nine survive, since another line covers the same moment, and the table says which. They stay in the code so that it follows the ticks one
+by one.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 ## What the new tests turned up in the engine
@@ -322,6 +326,58 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | DN09 | controller.blood | let in a second member with the same name | - | caught | while nodes answer for names, no two members get the same one |
 | DN10 | controller.blood | give a member the name of another one | - | caught | while nodes answer for names, no two members get the same one |
 | DN11 | controller.blood | expect somebody with the name of a member | - | caught | while nodes answer for names, no two members get the same one |
+| DU01 | due.blood | forget that our addresses changed | - | caught | sim.a machine changes its IPv6 address, and the peer finds the new one (+1) |
+| DU02 | due.blood | forget an artery that is gone | - | caught | random vessels come and go, and the tables stay whole |
+| DU03 | due.blood | forget probes that are out | - | caught | a heart follows a client that moves (+93) |
+| DU04 | due.blood | forget whom we look for | - | caught | random vessels come and go, and the tables stay whole (+5) |
+| DU05 | due.blood | forget announcements | - | caught | one that was let in before it asked joins a closed network by itself, and one that is ignored is told (+4) |
+| DU06 | due.blood | forget to say how others see us | - | caught | random vessels come and go, and the tables stay whole (+12) |
+| DU07 | due.blood | forget to ask a heart again where a stranger is | - | caught | sim.a node that rests does the same at the same moments as one that does not (+1) |
+| DU08 | due.blood | forget the strangers of our networks | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+152) |
+| DU09 | due.blood | forget reports | - | caught | sim.a node that rests does the same at the same moments as one that does not |
+| DU10 | due.blood | forget to ask controllers | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+144) |
+| DU11 | due.blood | forget a handshake under way | - | caught | a member that was away hears that its network is gone when it asks again (+9) |
+| DU12 | due.blood | forget messages that wait | - | caught | a peer that one heart cannot reach is tried through the other (+7) |
+| DU13 | due.blood | forget a connection | - | survived | the caller runs every tick while it has a connection, and a heart with one is probed every second |
+| DU14 | due.blood | forget that UDP is blocked | - | survived | a peer has fallen back only while it has a connection |
+| DU15 | due.blood | forget a seed | - | caught | a seed is found by its key and place without any heart (+8) |
+| DU16 | due.blood | forget a heart that owes an answer | - | survived | a heart that owes an answer has a handshake or a probe under way |
+| DU17 | due.blood | keep a session that is over | - | caught | a bridge that is off is said to be away (+33) |
+| DU18 | due.blood | forget a heart without a session | - | caught | a heart that is not in an artery cannot change it, however well it is signed (+5) |
+| DU19 | due.blood | keep a stranger for ever | - | caught | a heart forgets a client five minutes after it last heard of it (+4) |
+| DU20 | due.blood | forget a peer that never answered our HELLO | - | caught | sim.UDP that is away for three seconds, or loses every tenth packet, is not taken for blocked (+5) |
+| DU21 | due.blood | forget to renew a session | - | caught | a member that was away hears that its network is gone when it asks again (+27) |
+| DU22 | due.blood | renew only the sessions we began | - | caught | random vessels come and go, and the tables stay whole (+1) |
+| DU23 | due.blood | forget frames without an answer | - | caught | sim.a node that rests does the same at the same moments as one that does not |
+| DU24 | due.blood | forget requests without an answer | - | caught | sim.UDP that is away for three seconds, or loses every tenth packet, is not taken for blocked (+3) |
+| DU25 | due.blood | forget keepalives | - | caught | a peer that only listens keeps the session alive (+2) |
+| DU26 | due.blood | forget to tell a heart our vessels at once | - | survived | whatever has a heart hear our vessels again has it probed again too |
+| DU27 | due.blood | forget to probe a heart at once | - | survived | what sets this back sets back the others too, and otherwise 0 is long ago, except in the first 20 seconds of a machine |
+| DU28 | due.blood | forget to ask for newer vessels | - | caught | sim.a node that rests does the same at the same moments as one that does not (+4) |
+| DU29 | due.blood | forget to probe a heart | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+112) |
+| DU30 | due.blood | forget that a silent heart is dead | - | survived | a silent heart is probed every second long before that, and a probe that is out is due |
+| DU31 | due.blood | forget the other place of a heart at first | - | survived | what sets this back has the heart probed again too |
+| DU32 | due.blood | forget the other place of a heart | - | caught | a controller remembers when and where it last heard a member ask (+96) |
+| DU33 | due.blood | forget to punch | - | caught | sim.a node that rests does the same at the same moments as one that does not (+3) |
+| DU34 | due.blood | forget a path in doubt | - | survived | a path in doubt has a probe out |
+| DU35 | due.blood | forget a path that is dead | - | survived | the time at which it ended has passed, so it is due all the same |
+| DU36 | due.blood | forget that a path ends | - | caught | sim.IPv4 stops, and everything over IPv6 goes on (+7) |
+| DU37 | due.blood | forget to probe a path | - | caught | a listener keeps a relayed session alive by answering now and then (+84) |
+| DU38 | due.blood | forget the hourly save | - | caught | sim.a node that rests does the same at the same moments as one that does not |
+| DU39 | due.blood | forget strangers that wait for a revision | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+126) |
+| DU40 | due.blood | forget a network that wants to be asked for | - | caught | sim.nor does the time since the machine was switched on make a difference |
+| DU41 | due.blood | forget a config that is arriving | - | caught | sim.a node that rests does the same at the same moments as one that does not (+1) |
+| DU42 | due.blood | forget to ask ourselves | - | caught | sim.nor does the time since the machine was switched on make a difference |
+| DU43 | due.blood | forget that frames had no answer yet | - | caught | a sender notices within twenty seconds that the other side forgot the session (+24) |
+| DU44 | due.blood | forget the second path | - | caught | sim.a LAN is found again although the path that worked last went over a card whose internet is gone (+20) |
+| DU45 | due.blood | forget a machine that is to be woken | - | caught | sim.a machine that was to be woken is forgotten in time, also by a node that has nothing else to do |
+| DU46 | due.blood | forget the other ways out | - | caught | sim.a card for emergencies carries nothing until everything else is dead, and rests again after (+6) |
+| DU47 | due.blood | forget that a heart had to pass something on | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+149) |
+| DU48 | due.blood | forget to call the members when no heart answers | - | caught | a seed is found by its key and place without any heart (+1) |
+| DU49 | due.blood | forget to forget places | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+173) |
+| DU50 | due.blood | forget to move to our own heart | - | caught | sim.a pair with nothing else to do moves to its own heart at the same moment |
+| DU51 | due.blood | forget to tell again which groups we listen to | - | caught | sim.a node that rests does the same at the same moments as one that does not |
+| DU52 | due.blood | forget the memory for pieces | - | caught | sim.a node that rests does the same at the same moments as one that does not (+1) |
 | B01 | parts.blood | keep the pieces of any number of peers | - | caught | any number of peers that send only half of each frame fill three megabytes and stop nobody |
 | B02 | parts.blood | let a piece wait for ever | - | caught | two pieces that do not belong together make no frame |
 | B03 | parts.blood | put pieces of two sessions together | - | caught | two pieces that do not belong together make no frame |

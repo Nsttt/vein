@@ -117,6 +117,20 @@ fn Shelves.tick(mut s: Shelves, now: u64) {
     for i in 0..s.list.len() { if s.list[i].owner != NOBODY && s.list[i].used + SHELF_TTL < now { clear_shelf(mut s.list[i]) } }
 }
 
+/// When [[Shelves.tick]] has something to do next.
+fn Shelves.due(s: Shelves) -> u64 {
+    let due = std.u64.MAX
+    for x in s.list { if x.owner != NOBODY { due = std.num.min(due, x.used + SHELF_TTL + 1) } }
+    due
+}
+
+/// How many peers have a shelf, for tests.
+fn Shelves.held(s: Shelves) -> u64 {
+    let held: u64 = 0
+    for x in s.list { if x.owner != NOBODY { held += 1 } }
+    held
+}
+
 priv fn clear_shelf(mut x: Shelf) {
     x.owner = NOBODY
     x.bytes = []

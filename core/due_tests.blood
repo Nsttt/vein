@@ -1,0 +1,240 @@
+/// A node that leaves out the ticks with nothing to do must do the same as one that ticks ten times a second: the same packets at the
+/// same moments. The other simulator tests look for timers that [[vein.Node.next_due]] does not know, one tick at a time. Here
+/// whole histories are compared, where a tick that was left out would also change what comes later.
+namespace vein.sim
+
+/// Everything the world has sent, delivered and noted, and how many ticks that took.
+priv struct Tale {
+    /// Of the datagrams, and of the frames with when and where they arrived.
+    hash: [u8; 32]
+    events: Vec<(u64, u32, vein.Event)>
+    datagrams: u64
+    ticks: u64
+}
+
+priv fn tale_of(w: World) -> Tale {
+    let h = std.crypto.Blake2s.new()
+    let number: [u8; 8] = [0; 8]
+    for b in w.wire {
+        std.bytes.store_u64_le_slice(mut number, 0, b.len())
+        h.update(number)
+        h.update(b)
+    }
+    for a in w.arrivals {
+        for x in [a.at, a.host.to_u64(), a.net.to_u64(), a.frame.len()] {
+            std.bytes.store_u64_le_slice(mut number, 0, x)
+            h.update(number)
+        }
+        h.update(a.frame)
+    }
+    Tale { hash: h.finish(), events: w.events.clone(), datagrams: w.wire.len(), ticks: w.ticks }
+}
+
+priv fn node_mut(mut l: Lab, h: u32, f: (mut vein.Node, vein.Now, mut vein.Outbox) -> ()) { l.w.with_node(h, f) }
+
+priv fn group(k: u64) -> vein.Mac { vein.Mac { b: [0x01, 0, 0x5e, 0, 0, (k & 127).to_u8()] } }
+
+/// Member `a` sends member `b` a frame that takes two packets.
+priv fn long_to(mut l: Lab, a: u64, b: u64) {
+    let f = frame_to(l, a, mac_of(l, b), 4)
+    while f.len() < 1514 { f.push(7) }
+    l.w.send_frame(l.members[a], 0, f)
+}
+
+/// A network that is open to everyone and forgets silent strangers, two hearts, an artery, a member with a LAN behind it, people behind
+/// every kind of gateway, and things that happen to them.
+priv fn busy_history(seed: u64, rests: bool) -> Tale {
+    let l = lab(seed, [.PortRestricted, .Open, .Symmetric, .FullCone])
+    l.w.rests = rests
+    l.w.log_wire = true
+    let second = l.w.add_host(.None, true, 25 * vein.MILLI)
+    l.w.use_heart(second)
+    let now = l.w.clock()
+    l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].stranger_hours = 1
+    for m in l.members { l.w.hosts[m.to_u64()].tcp = true }
+    l.w.run(5 * vein.SECOND)
+    for k in 0..45u64 {
+        let m = l.w.random.below(l.members.len())
+        let o = l.w.random.below(l.members.len())
+        let who = l.members[m]
+        let i = who.to_u64()
+        match l.w.random.below(20) {
+            0 => l.w.loss = l.w.random.below(300)
+            1 => { l.w.loss = 0; l.w.heal() }
+            2 => l.w.hosts[i].udp = !l.w.hosts[i].udp
+            3 => l.w.hosts[i].online = !l.w.hosts[i].online
+            4 => l.w.reboot(who)
+            5 => { let g = l.w.add_gateway(.AddressRestricted); l.w.move_host(who, .Some(g)) }
+            6 => l.w.cut(who, if k % 2 == 0 { HEART } else { second }, 1000)
+            // A stranger comes, behind a heart or not.
+            7 | 8 => {
+                let g: Option<u32> = if k % 2 == 0 { .Some(l.w.add_gateway(.PortRestricted)) } else { .None }
+                let h = l.w.add_host(g, false, 30 * vein.MILLI)
+                l.w.introduce(h, if k % 3 == 0 { second } else { HEART })
+                let id = l.net
+                node_mut(mut l, h) { mut n, _now, mut _out => let _ = n.join(id) }
+                l.members.push(h)
+            }
+            // A route leads through a member, which says whether it forwards.
+            9 | 10 => {
+                let via = l.net.v6(addr_of(l, m))
+                let id = l.net
+                node_mut(mut l, CONTROLLER) { mut n, now, mut out =>
+                    let to = vein.Cidr { ip: [0xfd, 0x99, 0, (k & 255).to_u8(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 64 }
+                    let _ = try n.hosted[0].set_routes([vein.IpRoute { target: to, via: .Some(via) }], n.identity, now.wall)
+                    n.announce(0, now, mut out)
+                }
+                node_mut(mut l, who) { mut n, _now, mut _out => n.set_forwarding(id, vein.Forwarding { v4: .Some(true), v6: .Some(k % 2 == 0) }) }
+            }
+            11 => node_mut(mut l, who) { mut n, _now, mut _out => n.set_claim(vein.Claim { name: "m$k", system: "linux", version: "1" }) }
+            // Its LAN gives it another address, or a network of ours covers one.
+            12 => { let e = vein.Endpoint.v4(192, 168, 77, (k & 127).to_u8() + 1, PORT); node_mut(mut l, who) { mut n, _now, mut _out => n.set_local([e]) } }
+            13 => { let e = l.w.hosts[l.members[o].to_u64()].endpoint; node_mut(mut l, who) { mut n, now, mut out => n.set_inside(if k % 2 == 0 { [vein.Cidr { ip: e.ip, prefix: 128 }] } else { [] }, now, mut out) } }
+            // An hour in which nobody but the hearts was heard.
+            14 => node_mut(mut l, CONTROLLER) { mut n, _now, mut _out => n.hosted[0].awake += 3590 }
+            15 => { let id = l.net; node_mut(mut l, who) { mut n, now, mut _out => if k % 2 == 0 { n.leave(id, now) } else { let _ = n.join(id) } } }
+            16 => l.w.graft(who, CONTROLLER, second, k % 2 == 0)
+            17 => l.w.reset_gateway(l.w.random.below(l.w.gateways.len()).to_u32())
+            // Its system listens to other groups than before, or to everything.
+            18 => { let g: Option<Vec<vein.Mac>> = if k % 5 == 0 { .None } else { .Some([group(k)]) }; node_mut(mut l, who) { mut n, now, mut out => n.set_groups(0, g, now, mut out) } }
+            _ => if m != o { long_to(mut l, m, o) }
+        }
+        if m != o && k % 3 != 0 { chatter(mut l, m, o, 1 + l.w.random.below(40), 1) }
+        if k % 4 == 0 { l.w.run((1 + l.w.random.below(200)) * vein.SECOND) } else { l.w.run(l.w.random.below(9000) * vein.MILLI) }
+    }
+    tale_of(l.w)
+}
+
+priv fn is_same(a: Tale, b: Tale) -> bool { a.hash == b.hash && a.datagrams == b.datagrams && a.events == b.events }
+
+test "a node that rests does the same at the same moments as one that does not" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let from = setting("VEIN_SOAK_FROM", 0)
+        let seeds: Vec<u64> = [seed for seed in from..from + setting("VEIN_SOAK", 12)]
+        let all = std.tasks.par_map_dynamic(seeds, 1) { seed => (busy_history(seed, false), busy_history(seed, true)) }
+        let bad: u64 = 0
+        for i in 0..all.len() {
+            let (a, b) = all[i]
+            if is_same(a, b) { assert b.ticks < a.ticks; continue }
+            bad += 1
+            std.sys.Stdio.eprintln("seed ${seeds[i]}: ${a.datagrams} datagrams with every tick and ${b.datagrams} without")
+        }
+        assert bad == 0
+    }
+}
+
+/// The same on machines that have just been switched on: a moment that is 0 stands for "never", and that was not long ago.
+priv fn young_history(seed: u64, rests: bool) -> Tale {
+    let w = World.new(seed)
+    w.rests = rests
+    w.log_wire = true
+    let _ = w.add_host(.None, true, 10 * vein.MILLI)
+    let _ = w.add_host(.None, false, 15 * vein.MILLI)
+    let a = w.add_host(.None, false, 20 * vein.MILLI)
+    let _ = w.add_six(HEART)
+    let _ = w.add_six(a)
+    w.use_heart(HEART)
+    let net = vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+    w.with_node(CONTROLLER) { mut n, now, mut _out => net = n.host("lab", 0x0a4d_0000, 24, true, now) ?? net }
+    for h in [CONTROLLER, a] { w.with_node(h) { mut n, _now, mut _out => let _ = n.join(net) } }
+    w.run((10 + seed) * vein.SECOND)
+    let _ = w.give_vessel(a, w.sign_vessel(.Aorta, HEART, 1, [HEART], 40))
+    w.run(30 * vein.SECOND)
+    // The operator strikes the controller off its own list, and it asks again.
+    w.with_node(CONTROLLER) { mut n, _now, mut _out => n.hosted[0].applicants.clear() }
+    w.run(40 * vein.SECOND)
+    assert w.hosts[CONTROLLER.to_u64()].node.hosted[0].applicants.len() > 0
+    tale_of(w)
+}
+
+test "nor does the time since the machine was switched on make a difference" {
+    for seed in 0..6u64 {
+        let a = young_history(seed, false)
+        let b = young_history(seed, true)
+        assert is_same(a, b) && b.ticks < a.ticks
+    }
+}
+
+test "a quiet network needs a tenth of the ticks" {
+    let l = lab(83, [.PortRestricted, .PortRestricted])
+    l.w.rests = true
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 5, 1)
+    l.w.run(90 * vein.SECOND)
+    l.w.ticks = 0
+    l.w.run(600 * vein.SECOND)
+    // Four hosts, each of which would have ticked 6000 times. The controller counts seconds.
+    assert l.w.ticks > 0 && l.w.ticks < 2400
+    chatter(mut l, 0, 1, 5, 2)
+    assert got(l, 0, 2) == 5 && got(l, 1, 2) == 5 && path_is_direct(l, 0, 1)
+}
+
+test "a machine that was to be woken is forgotten in time, also by a node that has nothing else to do" {
+    let l = lab(84, [.PortRestricted, .PortRestricted])
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 5, 1)
+    l.w.run(90 * vein.SECOND)
+    let through = addr_of(l, 1)
+    let group: u64 = 0
+    node_mut(mut l, l.members[0]) { mut n, now, mut out => group = n.wake_through(through, vein.Mac { b: [0x02, 0, 0, 0, 0, 7] }, now, mut out) ?? 0 }
+    l.w.run(20 * vein.SECOND)
+    assert l.w.hosts[l.members[0].to_u64()].node.wake_infos(group).len() == 1
+    l.w.run(60 * vein.SECOND)
+    assert l.w.hosts[l.members[0].to_u64()].node.wake_infos(group).is_empty()
+}
+
+/// Two members talk through the aorta for so long that they have given up looking for a direct path. Then their own heart comes.
+priv fn homeward_history(seed: u64, rests: bool) -> Tale {
+    let s = sky(seed, 2)
+    s.l.w.rests = rests
+    s.l.w.log_wire = true
+    for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
+    s.l.w.run(5 * vein.SECOND)
+    s.l.w.hosts[s.artery.to_u64()].online = false
+    let _ = talk(mut s, 1, 0)
+    for _k in 0..8u64 { chatter(mut s.l, 0, 1, 1, 2); s.l.w.run(40 * vein.SECOND) }
+    assert relay_between(s, 0, 1) == HEART
+    chatter(mut s.l, 0, 1, 1, 3)
+    s.l.w.run(10 * vein.SECOND)
+    s.l.w.hosts[s.artery.to_u64()].online = true
+    s.l.w.run(45 * vein.SECOND)
+    assert relay_between(s, 0, 1) == s.artery
+    tale_of(s.l.w)
+}
+
+test "a pair with nothing else to do moves to its own heart at the same moment" {
+    for seed in 90..93u64 {
+        let a = homeward_history(seed, false)
+        let b = homeward_history(seed, true)
+        assert is_same(a, b) && b.ticks < a.ticks
+    }
+}
+
+/// Two members have a session and say nothing. One joins a group while the other cannot be reached, and later a long frame passes.
+priv fn group_history(seed: u64, rests: bool) -> Tale {
+    let l = lab(seed, [.PortRestricted, .PortRestricted])
+    l.w.rests = rests
+    l.w.log_wire = true
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 5, 1)
+    l.w.run(20 * vein.SECOND)
+    l.w.hosts[l.members[1].to_u64()].online = false
+    node_mut(mut l, l.members[0]) { mut n, now, mut out => n.set_groups(0, .Some([group(5)]), now, mut out) }
+    l.w.run(2 * vein.SECOND)
+    l.w.hosts[l.members[1].to_u64()].online = true
+    l.w.run(20 * vein.SECOND)
+    long_to(mut l, 0, 1)
+    l.w.run(vein.SECOND)
+    assert l.w.hosts[l.members[1].to_u64()].node.shelves.held() == 1
+    l.w.run(11 * vein.SECOND)
+    assert l.w.hosts[l.members[1].to_u64()].node.shelves.held() == 0
+    tale_of(l.w)
+}
+
+test "a pair that says nothing hears of groups at the same moments, and gives back the memory for long frames" {
+    for seed in 95..98u64 {
+        let a = group_history(seed, false)
+        let b = group_history(seed, true)
+        assert is_same(a, b) && b.ticks < a.ticks
+    }
+}

@@ -110,6 +110,9 @@ priv fn named_seed(o: Graft) -> Option<(vein.Addr, HeartLine)> {
 
 priv fn same_line(a: HeartLine, b: HeartLine) -> bool { a.key == b.key && a.host == b.host && a.port == b.port }
 
+/// Whether no lookup is running.
+pub fn Finder.is_idle(f: Finder) -> bool { f.asking.len_linear() == 0 }
+
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
 pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     if f.asking.len_linear() > 0 {
