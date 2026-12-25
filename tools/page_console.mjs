@@ -620,6 +620,26 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: a button that has to wait for another one says so, and takes no click in vain", async () => {
+    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`);
+    const waits = name => v.eval(`[...document.querySelectorAll("button")].find(e => (e.getAttribute("aria-label") || e.innerText).trim() === ${JSON.stringify(name)})?.getAttribute("aria-disabled") === "true"`);
+    await signIn(v, "admin");
+    await v.sees("wait for approval");
+    // Each pair shares one lock. The answer takes long enough to look at the second while the first is at work.
+    n.routes = [{ target: "192.168.50.0/24", via: null }]; n.revision++;
+    const [asks] = n.members.filter(x => !x.authorized && !x.ignored && !x.ip), route = "Remove the route to 192.168.50.0/24";
+    for (const [first, second] of [["Save names", "Turn off names"], [`Allow ${asks.address}`, `Ignore ${asks.address}`], [route, route]]) {
+      m.state.slow = 1500;
+      await v.click(first);
+      await until(`"${second}" waits`, () => waits(second), 1200);
+      m.state.slow = 0;
+      await until("the first is done", async () => !(await v.eval("document.querySelector('button[aria-disabled]') !== null")));
+    }
+    await v.click("Turn off names");
+    await until("the names are off", () => n.dns.domain === "");
+    await m.close();
+  });
+
   side("console: with the full token, the networks and arteries of the controller itself", async () => {
     const m = await startMock({ access: "full" }), v = await visit(m, "/console/");
     await signIn(v, "admin");
