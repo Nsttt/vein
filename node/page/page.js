@@ -851,11 +851,11 @@ if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
 
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
 const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
-const isInvite = t => /^vein1\/[0-9a-z]{20}\/[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}\/$/.test(t);
+const isInvite = t => /^vein1\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/$/.test(t);
 const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
 
 /** Why there is no invite, and how to change that. */
-const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller is on no artery. "),
+const noInvite = () => h("div", { class: "notice" }, h("p", {}, h("strong", {}, "There is no invite yet, because this controller has no list of hearts. "),
   "A new machine has to know a heart that the controller knows too. Without one the two never find each other."), arterySteps());
 
 /** For a node from before invites. */

@@ -21,6 +21,8 @@ pub struct StatusView {
     pub hearts_online: u64
     /// Only hearts of its arteries and those set by hand, and none of the aorta: `ownHeartsOnly` in vein.conf.
     pub own_hearts_only: bool = false
+    /// The ID of the aorta that this node uses, or empty.
+    pub aorta: str = ""
     /// Peers of our networks, by how they are reached.
     pub direct: u64
     pub relayed: u64
@@ -302,7 +304,7 @@ pub struct HostedView {
     pub last_turned_away: u64 = 0
     /// From how many places strangers hold all that one place can have. 0 while the network is private.
     pub full_shares: u64 = 0
-    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery.
+    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
 }
 

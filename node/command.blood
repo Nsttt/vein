@@ -335,14 +335,24 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
     }
 }
 
-/// Has the node find the artery of an invite, and answers the network to join.
+/// Has the node find the hearts of an invite, and answers the network to join.
 priv fn accept_invite(dir: str, i: Invite) -> vein.NetId needs { Native } fails { CommandError } {
-    // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
-    let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == i.artery.text() && !a.waiting })
-    if here && read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?.online { return i.net }
-    let grafted = try fetch(dir, "POST", "/artery/${i.artery}", std.json.encode(GraftBody { seed: .Some(i.seed.clone()) }))
-    // A user may not change an artery that an administrator put there, but may join all the same.
-    if grafted is .Err(e) && !here { fail e.clone() }
+    let status = read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?
+    match i.way {
+        .Artery { id, seed } => {
+            // One that is here and works stays as it is. If no heart answers, theirs may have moved, and the invite knows where to.
+            let here = read_view<Vec<ArteryView>>(fetch(dir, "GET", "/artery", "")?)?.any({ a => a.id == id.text() && !a.waiting })
+            if here && status.online { return i.net }
+            let grafted = try fetch(dir, "POST", "/artery/$id", std.json.encode(GraftBody { seed: .Some(seed.clone()) }))
+            // A user may not change an artery that an administrator put there, but may join all the same.
+            if grafted is .Err(e) && !here { fail e.clone() }
+        }
+        .Aorta(id) => {
+            let problem = aorta_problem(i.net, id, status.aorta, status.own_hearts_only)
+            // One that this machine is on already has found its controller some other way.
+            if !problem.is_empty() && (try fetch(dir, "GET", "/network/${i.net}", "")) is .Err(_) { fail CommandError { message: problem } }
+        }
+    }
     i.net
 }
 
@@ -418,7 +428,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
         }
         "invite" => {
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
-            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery, so a new machine could not find it. See vein artery init" } }
+            if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
         }
         "subnet" => {

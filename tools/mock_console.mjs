@@ -38,7 +38,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   const state = {
     old, access, down: false, asked: [], tries: new Map(), sessions: new Map(),
     users: new Map([["admin", { password: "open sesame", role: "admin" }], ["viewer", { password: "open sesame", role: "viewer" }]]),
-    address: word(16), key: word(52), arteries: [], networks: [], joined: [], peers: new Map(), word, made: 0,
+    address: word(16), key: word(52), arteries: [], aorta: "", networks: [], joined: [], peers: new Map(), word, made: 0,
   };
   state.arteries = [{ id: word(16), seeds: [`${state.key}@192.0.2.10:9797`] }];
   const now = Date.now(), minute = 60000, day = 86400000;
@@ -94,7 +94,7 @@ function networkView(state, n) {
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
-    invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : "",
+    invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
   if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;

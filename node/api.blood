@@ -121,12 +121,18 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
     let relay = n.relay_info(now)
     StatusView {
         address: n.address().text(), public_identity: n.identity.public.text(), version: VERSION, online: online > 0 || n.is_heart(),
-        is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online, own_hearts_only: d.own_hearts_only,
+        is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online, own_hearts_only: d.own_hearts_only, aorta: aorta_id(n),
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
         networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
         tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
     }
+}
+
+/// The ID of the aorta of this node, or nothing.
+pub fn aorta_id(n: vein.Node) -> str {
+    for w in n.vessel_infos() { if w.kind is .Aorta { return w.id.text() } }
+    ""
 }
 
 /// Whether somebody told this node of a heart, or of a place to hear of one.
@@ -403,7 +409,7 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
     list
 }
 
-priv fn hosted_view(h: vein.Hosted, way: Option<(vein.Addr, str)>, now: vein.Now) -> HostedView {
+priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),

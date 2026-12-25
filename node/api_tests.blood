@@ -759,14 +759,19 @@ test "what a machine says about itself stands beside the name, and is saved only
     }
 }
 
-test "a network has an invite once this node is on an artery" {
+test "a network has an invite once this node is on an artery, or has the aorta" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
-        assert net.invite.is_empty()
-        // One artery whose heart does not answer, and then one of this node itself, which is the better one.
+        assert net.invite.is_empty() && view<StatusView>(mut b, "GET /status", "")?.aorta == ""
+        let common = identity(8).public
+        let aorta = vein.Vessel { kind: .Aorta, id: common.addr(), timestamp: 5, next: common.ed, hearts: [vein.VesselHeart { key: common, endpoints: [vein.Endpoint.v4(192, 0, 2, 8, 9797)] }] }
+        assert b.n.add_vessel(aorta.sign([4; 32])?, NOW)
+        assert view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?.invite == "vein1/${net.id}/aorta/${common.addr()}/"
+        assert view<StatusView>(mut b, "GET /status", "")?.aorta == common.addr().text()
+        // An artery is better, whether its heart answers or not: the machine that comes gets it from the invite. First one whose heart does not answer, and then one of this node itself, which is the better one.
         let far = identity(7).public
         let near = b.n.identity.public
         for (key, place) in [(far, vein.Endpoint.v4(192, 0, 2, 1, 9797)), (near, vein.Endpoint.v4(192, 0, 2, 2, 9797))] {
@@ -775,7 +780,7 @@ test "a network has an invite once this node is on an artery" {
             assert b.n.add_vessel(w.sign(seed)?, NOW)
             let v = view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?
             let i = read_invite(v.invite)?
-            assert i.net.text() == net.id && i.artery == key.addr() && i.seed == "${key.text()}@${endpoint_text(place)}"
+            assert i.net.text() == net.id && i.way is .Artery { id, seed } && id == key.addr() && seed == "${key.text()}@${endpoint_text(place)}"
             assert view<Vec<HostedView>>(mut b, "GET /controller/network", "")?[0].invite == v.invite
         }
     }

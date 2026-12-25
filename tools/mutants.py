@@ -1111,3 +1111,12 @@ mutant('OH09', 'engine', 'wait for the renewal when our own heart comes',
        ' || (in_use && goes_home(n, i, t)) {', ' {')
 mutant('OH10', 'engine', 'open one session after the other when our own heart has come',
        'since != 0 && turn <= now && p.pending_sent < turn', 'since != 0 && turn <= now')
+
+# ---- invites without an artery ----
+
+mutant('IV01', 'node/invite', 'give an invite with the aorta although there is an artery',
+       'if w.kind is .Aorta { if rank == 0 { best', 'if w.kind is .Aorta { if true { rank = 9; best')
+mutant('IV02', 'node/invite', 'say nothing about another aorta',
+       '    if aorta != id { return', '    if false { return')
+mutant('IV03', 'node/asked', 'join all the same without the aorta of the invite',
+       'if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }', 'let _ = problem')

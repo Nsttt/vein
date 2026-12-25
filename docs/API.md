@@ -163,7 +163,7 @@ DELETE answers `{"result": true}`.
 | `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
-| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
+| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
@@ -248,7 +248,7 @@ private network it can then ask again, and in one that is open it comes straight
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `aorta` (the ID of the one it uses, or empty), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
 | GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths` (the one in use, and then a second one that has answered, with `preferred` false. `card` names the network card if it is not the one that the system uses), `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
 
 `reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
@@ -259,8 +259,10 @@ A controller does not have to be on its own networks. It then knows its members 
 
 ### An invite
 
-`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. It is no secret and
-no permission: a private network still has to let the machine in. Take it as it is, since later versions may look different.
+`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. A controller on no artery
+gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the common list of hearts. The other machine needs the same one, and `vein join` says so if
+it has another one, none, or `ownHeartsOnly`. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
+is, since later versions may look different.
 
 ## With the token of a user, or the full one
 

@@ -81,6 +81,12 @@ The row about finding the seed matters most. With ZeroTier, `orbit` finds the se
 contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
 with the seed's key and address is enough, and there may be no aorta at all.
 
+## Invites
+
+An invite says how a new machine finds the controller of the network. If the controller is on an artery, the invite names that and one of its hearts, and the new
+machine needs nothing else. If it has only the aorta, the invite names the aorta by its ID: `vein1/NETWORK/aorta/ID/`. A machine with the same aorta joins with it,
+and any other one says what is wrong: it uses another aorta, it has none, or it has `ownHeartsOnly` on.
+
 ## Your own hearts first
 
 A node opens connections through the hearts of its arteries, and those set by hand, as long as one of them answers. The hearts of the aorta help
