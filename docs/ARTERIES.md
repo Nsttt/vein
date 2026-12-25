@@ -107,6 +107,11 @@ A heart can only pass something on to a machine that is connected to it. So **bo
 one has it, the two meet at the aorta, if both have that. Nothing is lost by that but one question to your heart. As soon as the other machine gets the
 artery, the two move to your heart, within seconds if they are talking.
 
+**Nobody else picks a heart for you.** A member of your network could tell your machine about its own heart, and the two would then meet there. Vein does
+not do that, on purpose. A heart sees the IP address of everybody who connects to it, whom they talk to, and when. So whoever could name one would
+learn all that about you through a server of their own. Your machine connects only to hearts that you have chosen, and to those of the aorta. To
+meet at your heart, give the other one your artery.
+
 ### Only your own hearts
 
 To use no heart of the aorta at all, put this into `vein.conf` in the state directory, and restart the node:
