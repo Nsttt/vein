@@ -1,6 +1,8 @@
 Package {
     name: "veind"
+    // x-release-please-start-version
     version: "0.1.0"
+    // x-release-please-end
     entry: "veind.main"
     // Only the console uses tls, and no other file may.
     deps: [Dep { name: "vein" }, Dep { name: "tls", source: .Blood, caps: [.Fs] }]

@@ -73,7 +73,7 @@ These may be in `.env`, or in the environment:
 | `VEIN_PORT`, `VEIN_CONSOLE_PORT` | other ports of the host than 9797 and 9798. If Vein is installed on the host too, as for the app, it has 9797. Then say `VEIN_PORT=9799`, and `VEIN_HEART=ADDRESS:9799` if the container is the heart |
 | `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start: later `hosts` in `console.conf` counts |
 | `VEIN_UI` | a directory with [a page of your own](#your-own-page) |
-| `VEIN_IMAGE` | the image, if it is not called `vein` |
+| `VEIN_IMAGE` | the image, if it is not called `vein`. From the first release on, `ghcr.io/nsttt/vein` is the one of the newest release: with it there is nothing to build |
 
 **A copy.** The volume `node` holds the identity of the controller and all networks. Without it nobody can change the networks any more.
 This writes a copy, which is as secret as the volume:
@@ -98,7 +98,7 @@ ID, and nobody joins again. Members that are off follow when they are back. The 
 expected and whom you turned away, and it starts with approval for each new machine. If the key of the old one was stolen, put it out of the network too, and give out new
 invites.
 
-**A new version.** Build the image again, then `docker compose up -d`. The volumes stay.
+**A new version.** Build the image again, or run `docker compose pull` if `VEIN_IMAGE` names one in a registry. Then `docker compose up -d`. The volumes stay.
 
 **Commands** go to the node with `docker compose exec node vein status` and so on.
 

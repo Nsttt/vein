@@ -3,6 +3,14 @@
 GitHub builds and tests the packages. A person signs them, with a key that GitHub never has. So whoever breaks into the repository can
 change what is offered, and cannot sign it.
 
+| | who | what |
+|---|---|---|
+| 1 | `release-please.yml` | keeps a pull request open with the next version and `CHANGELOG.md`, by the commits on `main` |
+| 2 | a person | merges it |
+| 3 | `release-please.yml`, `release.yml` | make the tag and a draft, build and test everything, and put the packages into the draft |
+| 4 | a person | signs the draft, tries it and publishes it |
+| 5 | `image.yml` | puts [the image of the container](#the-image-of-the-container) into the registry of GitHub |
+
 ## Before the first one
 
 - `LICENSE` has to be there. Without it nobody may use the program, and the workflow refuses to go on.
@@ -20,6 +28,9 @@ change what is offered, and cannot sign it.
   than two keys the workflow and `tools/release.sh` refuse to go on, since a key that nobody has heard of before helps nobody.
 
   Then run `tools/release_keys.sh` and commit what it writes. It builds the public keys into the program, which `vein newer` and `vein check` need.
+  Until both keys are there, `release-please.yml` proposes no release, and says so in its run.
+- **Let the workflows open pull requests:** in the settings of the repository, under *Actions* and *General*, turn on *Allow GitHub Actions to create
+  and approve pull requests*.
 - **Publish both fingerprints** in a second place: [what a signature is worth](#what-a-signature-is-worth) says why.
 - **For the apt repository, make two keys more.** apt knows OpenPGP and not the signatures of `ssh-keygen`. The same holds for them: one in use, one locked
   away, off every server.
@@ -36,8 +47,10 @@ change what is offered, and cannot sign it.
 
 ## Each time
 
-1. Put the new version into `package.blood` of `core` and `node`, into `VERSION` in `node/main.blood`, and into the README. Describe what changed, and above all whether old and
-   new nodes understand each other.
+1. Look at the pull request *chore: release VERSION*. It puts the version into `package.blood` of `core` and `node` and into `VERSION` in `node/main.blood`, and it
+   grows with each commit on `main`. The commits say which version is next: with `fix:` or `perf:` the last number goes up, with `feat:` the one in the middle, and
+   `feat!:` is for what old nodes do not understand. Before 1.0.0 that also raises the one in the middle. For another version, push a commit with the line
+   `Release-As: 0.3.0` at the end of its message. The tests of this pull request wait until you click *Approve workflows to run*.
 2. Find out whether it is slower than the last release, on a Linux machine or a Mac with Docker that has little else to do:
 
    ```sh
@@ -55,9 +68,10 @@ change what is offered, and cannot sign it.
    ```
 
    It takes the last release and what is checked out. Without a release before, it says NOT TESTED and ends with 3: then name two commits.
-3. Merge that, and push a tag: `git tag v0.1.0 && git push origin v0.1.0`. The workflow *release* builds everything, runs all tests, tries
-   random input for half an hour, and makes a **draft** with the packages. Nobody else sees it.
-4. On your Mac, in a copy of the repository that you trust: `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
+3. Merge it. That makes the tag, such as `v0.1.0`, and a **draft** of the release, which nobody else sees. The workflow *release* then builds everything, runs all
+   tests, tries random input for half an hour, and puts the packages into the draft. If it breaks off for a reason that has nothing to do with the code, run its
+   failed jobs again. If the code is at fault, delete the draft, leave the tag, and mend it on `main`: the next pull request has the next version.
+4. On your Mac, in a copy of the repository that you trust: `git pull --tags`, and then `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
    what the workflow built from the commit that has the tag *in your copy*. Then it writes [the list](#the-list), signs it, checks the signature
    against `docs/release-signers`, and puts both into the draft. With certificates of Apple, it also makes the package for the Mac again,
    from that commit, and signs it:
@@ -66,13 +80,23 @@ change what is offered, and cannot sign it.
    SIGN_APP="Developer ID Application: ..." SIGN_PKG="Developer ID Installer: ..." NOTARY=vein tools/release.sh v0.1.0 KEY
    ```
 
-5. Install it on a machine of each kind, over the release before. Then publish the draft on GitHub.
+5. Install it on a machine of each kind, over the release before. Write into the notes of the draft whether old and new nodes understand each other. Then publish
+   it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
 
 6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
 
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
 list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
 from them.
+
+## The image of the container
+
+`ghcr.io/nsttt/vein` has an image for each release, under its version and, for the newest, as `latest`. Both are for amd64 and arm64. `image.yml` makes them once the
+release is published. It takes the program from the `.tar.gz` of the release, and only if that is on the signed list. To make the image again with the newest packages of
+Debian: `gh workflow run image.yml --ref v0.1.0`.
+
+**Nobody signs the image itself.** GitHub makes it, so whoever breaks into the repository could put another one there. Whoever wants to rule that out loads the `.tar.gz` for
+the own processor, checks it as [below](#how-people-check-it), puts it into `out/linux`, and runs `packaging/container/build.sh`.
 
 ## The list
 
@@ -235,7 +259,7 @@ the new program, so the network is away for a second or two. Identity, networks 
 | Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, and `sudo ./install.sh app` if the app is there | `packaging/linux/test.sh` |
 | macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | `tools/ci/update-mac.sh`, in CI only, since it installs Vein |
 | Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
-| The container | build or load the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
+| The container | `docker compose pull`, or build the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
 
 Not all machines have to be updated at once. `lab/cases/mixed.sh` has the last release and the new one on one network, first with a new member among old ones, and then
 with the heart, the controller and the other member updated one after the other. At each step they reach each other, directly and through the
@@ -263,7 +287,7 @@ it says:
 | `.tar.gz` for both processors | the same, byte for byte |
 | `.zip` for Windows | the same, byte for byte |
 | `.pkg` for the Mac | every file in it is the same, with its rights. The file around them is not: `pkgbuild` and `productbuild` write the time of the build into it, and nothing tells them another one. With certificates of Apple there are also signatures with a time that Apple gives |
-| the image of the container | not the same, and no part of a release. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
+| the image of the container | not the same, and not on the signed list. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
 
 It takes the same tools, too:
 

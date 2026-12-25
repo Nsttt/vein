@@ -1,0 +1,35 @@
+# When a person has published a release: puts the image of the container into the registry of GitHub, as ghcr.io/nsttt/vein, for both
+# processors. The program in it is the one of the release, and only if it is on the signed list.
+# To make it again with the newest packages of Debian: gh workflow run image.yml --ref v0.1.0
+name: image
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: image
+jobs:
+  push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: tools/ci/signed-linux.sh "$TAG"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with: { platforms: arm64 }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          tags=("$image:${TAG#v}")
+          # Not when an older one is made again.
+          [ "$(gh release view --json tagName --jq .tagName)" != "$TAG" ] || tags+=("$image:latest")
+          PLATFORMS=linux/amd64,linux/arm64 PUSH=yes packaging/container/build.sh "${tags[@]}"

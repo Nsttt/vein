@@ -29,9 +29,9 @@ service that comes back after a restart.
 
 | | install | remove, and keep the machine's identity | remove everything |
 |---|---|---|---|
-| Debian 12, Ubuntu 24.04 or later | `sudo apt install ./vein_0.1.0_amd64.deb`, on a desktop with `./vein-app_0.1.0_all.deb` too | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
+| Debian 12, Ubuntu 24.04 or later | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` too | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
 | Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, on a desktop also `sudo ./install.sh app` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
-| macOS 15 or later, Apple silicon | `sudo installer -pkg vein-0.1.0.pkg -target /` | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
+| macOS 15 or later, Apple silicon | `sudo installer -pkg vein-VERSION.pkg -target /` | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
 | Windows 10 or 11, x86-64 | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
 
 On Windows use a PowerShell that you opened with "Run as administrator". `uninstall.ps1` is in `C:\Program Files\Vein`. The

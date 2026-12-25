@@ -73,7 +73,7 @@ if [ -n "${DIR:-}" ]; then dir=$DIR; else
   # Anybody who may write to the repository can put another file into the draft. So it has to be what the workflow made from the commit
   # that has this tag here, in your own copy.
   commit=$(git rev-parse --verify "$tag^{commit}")
-  run=$(gh run list --workflow release.yml --event push --branch "$tag" --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+  run=$(gh run list --workflow release.yml --event workflow_dispatch --branch "$tag" --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
   [ -n "$run" ] || { echo "no run of the workflow release has succeeded for $tag at $commit, which is what the tag is here" >&2; exit 1; }
   # Only from the jobs that make them. Others run what came through the cache, and that could print anything.
   built=$(gh run view "$run" --log | awk -F '\t' '$1 == "build / Linux packages" || $1 == "build / macOS" || $1 == "build / Windows package"' |
