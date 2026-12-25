@@ -126,7 +126,19 @@ the network. It takes three things on that side, and Vein does none of them for 
 3. The firewall of that member has to let the packets through. On Linux, ufw and Docker may both stop them.
 
 Vein cannot see the last two. To put a LAN on the switch itself, let a member bridge: `vein net bridge NETWORK MEMBER on`. That needs no
-forwarding.
+forwarding, and lets devices there find yours and be found: [docs/BRIDGE.md](docs/BRIDGE.md) has every step.
+
+**Games and other programs that look around** find each other between members, as on one LAN, and also machines behind a bridge. Printers
+and media servers announce themselves by mDNS (Bonjour) and SSDP, which works without any setting. Many games send to 255.255.255.255
+instead, and name no interface. Windows and Linux pass that only to the network that comes first, which is your LAN. If a game does not list
+the others, say on the machine that looks for them that the Vein network comes first:
+
+```sh
+vein set NETWORK preferForGames=1
+```
+
+On Windows it is in the menu of the app, too. One network at a time can have it. While it is on, such programs do not find what is on your
+own LAN, so turn it off when you are done. On a Mac it does not work. A game that lets you type an address needs none of this.
 
 **Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it. The member
 needs the same three things.
@@ -262,7 +274,8 @@ system needs in files of its own.
   `lab/range.sh` has a network with the range of a LAN, and `lab/homes.sh` two homes with the same range.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
   both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
-  members by name without a name server. `lab/all.sh` runs twenty-five of them side by side.
+  members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
+  members and through a bridge. `lab/all.sh` runs twenty-six of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -345,6 +358,14 @@ What ZeroTier has and this does not:
   routers give them one.
 - On a LAN with the same range as a network, a machine gets no IPv4 address on that network, only the IPv6 one. A machine that
   moves to such a LAN, or away from one, notices within about 35 seconds.
+- A game or another program that sends to 255.255.255.255 or to a multicast group and names no interface does not reach the network on its
+  own: on Linux and Windows it takes `preferForGames`, and on a Mac it does not work. One that asks at every interface, or sends to the
+  range of the network, works everywhere.
+- Finding devices through a bridge is tested in a lab on Linux, with a printer, media servers and a game made of software. On a real Windows
+  PC, broadcasts, multicasts, and Windows' own search by mDNS and SSDP found another member. Not tried yet: a real printer through a
+  bridge, a real game between two homes, and any of this on a Mac.
+- A device behind a bridge that announces itself in one UDP packet of more than 1292 bytes may not be found, since the network carries packets
+  of 1320 bytes.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.

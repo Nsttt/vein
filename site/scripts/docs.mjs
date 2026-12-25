@@ -31,6 +31,7 @@ export const PAGES = [
   ] }] },
   { id: "more", group: "Use it", title: "Routes, names and rules", about: "Reach a whole LAN, send all traffic through a member, and set rules for everybody.",
     parts: [{ from: "README.md", section: "More you can do", bare: true, lift: 1 }] },
+  { id: "bridge", group: "Use it", title: "Bring a home LAN in", about: "Let printers, media servers and games at home find your machines, and be found.", parts: [{ from: "docs/BRIDGE.md" }] },
   { id: "hearts", group: "Use it", title: "Hearts and arteries", about: "The servers that introduce your machines, and the signed lists of them.", parts: [{ from: "docs/ARTERIES.md", edit: [
     ["The README has every\nstep.", "[Your first network](/docs/first-network/#a-heart-on-a-server-of-its-own) has every\nstep."],
   ] }] },
