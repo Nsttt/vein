@@ -121,3 +121,21 @@ test "a member that could not be reached a moment ago is called all the same" {
     s.l.w.hosts[b.to_u64()].online = true
     assert time_to_list(mut s) <= 21 * vein.SECOND
 }
+
+test "a heart that does not know somebody costs no more than its answer, also when their old place was tried" {
+    let l = lab(906, [.Open, .Open])
+    let (a, b) = (l.members[0], l.members[1])
+    let near = l.w.add_host(.None, true, 5 * vein.MILLI)
+    let far = l.w.add_host(.None, true, 80 * vein.MILLI)
+    l.w.run(5 * vein.SECOND)
+    chatter(mut l, 0, 1, 50, 1)
+    assert path_is_direct(l, 0, 1)
+    // One is somewhere else now, and only the farthest of three hearts knows it.
+    let g = l.w.add_gateway(.Symmetric)
+    l.w.move_host(a, .Some(g))
+    for h in [HEART, near] { l.w.cut(a, h, 1000) }
+    for h in [near, far] { l.w.introduce(b, h) }
+    l.w.introduce(a, far)
+    l.w.run(400 * vein.SECOND)
+    assert time_to_reach(mut l, 1, 0, 10 * vein.SECOND) <= 2 * vein.SECOND
+}
