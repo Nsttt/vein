@@ -1084,7 +1084,7 @@ function dnsPart(n, list) {
       h("div", { class: "fields" }, field(id, domain, "Domain", { mono: true, saved: n.dns.domain, example: "home.internal", hint: "One that ends in .internal is nobody's on the internet." }), field(id, servers, "Name servers", { mono: true, saved: theirs(n), hint: "Leave this empty, and each machine answers for the names of members itself. For a name server of your own, 1 to 4 IP addresses with commas between them." })),
       meanwhile(id, n, fields, save),
       h("div", { class: "row" }, submit(id, "Save names", "Saving…", drafts.has(domain) || drafts.has(servers)),
-        n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no names now.", [domain, servers]), { id: off, about: "names" }))));
+        n.dns.domain && button("Turn off", () => run(id, () => ask("POST", path, { dns: { domain: "", servers: [] } }), "The network has no names now.", [domain, servers]), { id: off, about: "names", busy: busy.has(id) }))));
 }
 
 const RULES = `# Nobody may use telnet

@@ -613,8 +613,12 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     nas.name = "store"; n.revision++;
     await v.lacks("so none of them is found by it");
     await v.type("Name servers", "10.77.0.2");
+    m.state.slow = 500;
     await v.click("Save names");
     await until("the name server", () => n.dns.servers.join() === "10.77.0.2");
+    // Until the page has heard of that, it takes no other click here, and has to look like it.
+    assert.equal(await v.eval(`document.getElementById("dnsoff-${n.id}").getAttribute("aria-disabled")`), "true");
+    m.state.slow = 0;
     await v.click("Turn off names");
     await until("no names", () => n.dns.domain === "");
     await m.close();
