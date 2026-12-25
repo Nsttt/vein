@@ -6,7 +6,8 @@
     tools/mutate.py --out after.json         also save the results
     tools/mutate.py --table first.json after.json    print the table of docs/MUTATIONS.md
 
-Each worker has its own copy of the workspace in a temporary directory, so the checkout is only read.
+Each worker has its own copy of the workspace in a temporary directory, so the checkout is only read. The first copy is checked,
+and the others are copies of that one, with what Blood knows about it.
 `blood` must be on PATH. The exit status is 0 when the only survivors are the ones marked equivalent.
 """
 import argparse
@@ -123,6 +124,22 @@ def problems(mutants):
             yield f"{m['id']}: changes nothing"
 
 
+def prepare(tree):
+    """Makes a copy of the workspace that is checked."""
+    tree.mkdir()
+    copy_workspace(tree)
+    status, out, err = run(["blood", "pkg", "fetch"], tree, CHECK_LIMIT)
+    if status == 0:
+        status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
+    if status != 0:
+        sys.exit("the unchanged workspace does not check: " + (out + err)[-600:])
+
+
+def clone(tree, to):
+    """Copies a prepared tree. The copies share their blocks on disk where the file system can do that."""
+    subprocess.run(["cp", "-cRp" if sys.platform == "darwin" else "-Rp", tree, to], check=True)
+
+
 def run_baseline(tree, groups):
     """Runs groups of tests on the unchanged code, side by side. Returns how many tests each has."""
     with ThreadPoolExecutor() as pool:
@@ -136,12 +153,6 @@ def run_baseline(tree, groups):
 def worker(tree, first, jobs, results, lock, state):
     """Tries mutants until none is left. The copies are the same, so only the first worker runs the unchanged code."""
     try:
-        copy_workspace(tree)
-        status, out, err = run(["blood", "pkg", "fetch"], tree, CHECK_LIMIT)
-        if status == 0:
-            status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
-        if status != 0:
-            raise RuntimeError("the unchanged workspace does not check: " + (out + err)[-600:])
         if first:
             state["baseline"] = run_baseline(tree, state["groups"])
             state["ready"].set()
@@ -215,9 +226,11 @@ def main():
     state = {"fault": None, "groups": groups, "baseline": {}, "ready": threading.Event()}
     with tempfile.TemporaryDirectory(prefix="vein-mutate-") as top:
         threads = []
-        for i in range(min(args.jobs, len(chosen))):
-            tree = Path(top).resolve() / str(i)
-            tree.mkdir()
+        trees = [Path(top).resolve() / str(i) for i in range(min(args.jobs, len(chosen)))]
+        prepare(trees[0])
+        for tree in trees[1:]:
+            clone(trees[0], tree)
+        for i, tree in enumerate(trees):
             threads.append(threading.Thread(target=worker, args=(tree, i == 0, jobs, results, lock, state)))
         for t in threads:
             t.start()
