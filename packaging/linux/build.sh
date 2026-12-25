@@ -14,9 +14,10 @@ if [ "$(uname -s)" != Linux ] || [ -n "${BLOOD_LINUX:-}" ]; then
   : "${BLOOD_LINUX:?set it to the unpacked Linux release of Blood}"
   docker build -q -t vein-lab "$here/lab" >/dev/null
   mkdir -p "$here/out/linux"
+  # VEIN_INSIDE is the directory in the container, for tools/repeat.sh.
   tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
-    docker run --rm -i --init -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
-      mkdir -p /root/vein && tar -C /root/vein -xf - 2>/dev/null && cd /root/vein &&
+    docker run --rm -i --init -e AT="${VEIN_INSIDE:-/root/vein}" -e SOURCE_DATE_EPOCH="$("$here/packaging/when.sh")" -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
+      mkdir -p "$AT" && tar -C "$AT" -xf - 2>/dev/null && cd "$AT" &&
       PATH=/opt/blood:$PATH packaging/linux/build.sh "$@" >&2 && tar -C out/linux -cf - .' _ "$@" |
     # A Mac's tar stops before the end, and docker would call that a broken pipe.
     { tar -C "$here/out/linux" -xf - && cat >/dev/null; }
@@ -31,6 +32,10 @@ out=$here/out/linux
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
+# Whoever builds this commit again gets the same bytes: docs/RELEASING.md. dpkg-deb takes the time from here, and with more threads xz packs
+# in another way.
+SOURCE_DATE_EPOCH=$(packaging/when.sh); export SOURCE_DATE_EPOCH DPKG_DEB_THREADS_MAX=1
+umask 022
 blood pkg fetch
 
 # The unit has one source, the program itself, which writes the same one for `vein service install`.
@@ -67,7 +72,7 @@ Section: net
 Priority: optional
 Depends: libc6 (>= $glibc), iproute2, init-system-helpers
 Suggests: systemd-resolved
-Installed-Size: $(du -k -s --exclude=DEBIAN "$root" | cut -f1)
+Installed-Size: $(find "$root" -path "$root/DEBIAN" -prune -o -type f -printf '%s\n' | awk '{ n += int(($1 + 1023) / 1024) } END { print n }')
 Description: virtual Ethernet switch across the internet
  Vein joins machines anywhere into one encrypted Ethernet network, directly
  between them where it can. The service starts at boot and stays joined.
@@ -85,7 +90,7 @@ END
   # Not the tests, nor what the tar of a Mac puts beside a file.
   rm -f "$work/$name"/app/test*
   find "$work/$name" -name '._*' -delete
-  tar -C "$work" --owner=0 --group=0 -czf "$out/$name.tar.gz" "$name"
+  tar -C "$work" --sort=name --mtime="@$SOURCE_DATE_EPOCH" --mode=u=rwX,go=rX --owner=0 --group=0 --numeric-owner -cf - "$name" | gzip -9n >"$out/$name.tar.gz"
   echo "built $out/$name.tar.gz"
 done
 packaging/linux/app/build.sh

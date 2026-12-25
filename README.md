@@ -345,6 +345,7 @@ system needs in files of its own.
 - `packaging/linux/app/test.sh` installs, upgrades and removes the Linux app.
 - `packaging/linux/apt_test.sh` makes an apt repository, installs Vein from it, updates it, and has apt refuse repositories and packages that somebody
   changed.
+- `tools/repeat.sh` builds the packages twice, in two places and at two times, and says whether they are the same.
 - `tools/mixed.sh` runs the last release and the new version on one network, and updates one machine after the other. Until there is a release it needs two
   commits: `tools/mixed.sh OLD NEW`.
 - `tools/compare.sh OLD NEW` measures two versions in turns, directly, through a heart and over TCP, and says which differences are more than

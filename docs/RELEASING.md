@@ -243,6 +243,38 @@ heart, and hear of a change that the controller makes.
 
 To go back, install the older package the same way. The same lab tries that with a member. Read the notes of the release first: they say when that does not work.
 
+## Building a release again
+
+Nobody has to believe that a package was made from the code of its tag: whoever builds it again gets the same bytes.
+
+```sh
+git checkout v0.1.0
+tools/ci/get-blood.sh DIR linux-x86_64                      # or linux-arm64, for the processor of your machine
+BLOOD_LINUX=DIR packaging/linux/build.sh
+tools/repeat.sh out/linux/vein_0.1.0_amd64.deb THEIRS.deb   # says SAME, INSIDE or DIFFERENT
+```
+
+`tools/repeat.sh linux`, `macos` or `windows` builds a commit twice, with a minute between, in another directory, time zone and `umask`, and compares. This is what
+it says:
+
+| package | |
+|---|---|
+| `.deb` for both processors, `vein-app` | the same, byte for byte. CI looks at one of them for every change |
+| `.tar.gz` for both processors | the same, byte for byte |
+| `.zip` for Windows | the same, byte for byte |
+| `.pkg` for the Mac | every file in it is the same, with its rights. The file around them is not: `pkgbuild` and `productbuild` write the time of the build into it, and nothing tells them another one. With certificates of Apple there are also signatures with a time that Apple gives |
+| the image of the container | not the same, and no part of a release. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
+
+It takes the same tools, too:
+
+- **Blood** is pinned, with its checksum. So are the C# compiler, the driver and all else that `packaging/windows/build.sh` loads, but not the libraries of the
+  Windows SDK, which `xwin` loads in the version that is current.
+- **Clang and the libraries for Linux** come from Debian 13 in `lab/Dockerfile`, in the version of the day. An update there can change the program.
+  Then compare with an image of the day of the release, or see with `tools/repeat.sh MINE THEIRS` that nothing but `vein` differs.
+- **On a Mac** the version of Xcode counts, for the app and for `vein`. The log of the workflow names its runner.
+
+All files in a package have the time of the commit (`packaging/when.sh`). `SOURCE_DATE_EPOCH` sets another one.
+
 ## When the key is lost or stolen
 
 Go on with the second key, which people know already, and make a new second one. If the first is only lost, its line can stay, and
