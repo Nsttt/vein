@@ -152,7 +152,7 @@ export function AboutPart({ n }: { n: Network }) {
               if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu);
               change.mtu = Number(size);
             }
-            if (Object.keys(change).length) await ask("POST", path, change);
+            return Object.keys(change).length ? ask<Network>("POST", path, change) : now;
           },
         ),
       "Saved.",
@@ -582,7 +582,7 @@ export function DnsPart({ n, list }: { n: Network; list: Member[] }) {
                 .split(/[\s,]+/)
                 .filter(Boolean);
             if (!d) throw wrong("Type the domain, such as lab.example.", domain);
-            await ask<Network>("POST", path, { dns: { domain: d, servers: s } });
+            return ask<Network>("POST", path, { dns: { domain: d, servers: s } });
           },
         ),
       "Saved. Members use these names where it is allowed.",
