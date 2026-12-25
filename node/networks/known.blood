@@ -8,6 +8,8 @@ priv fn kind_words(k: vein.Kind) -> str {
         (.Charter, 0x8007) => "rules"
         (.Certificate, 0x8004) => "members with an IPv4 address"
         (.Certificate, 0x8005) => "members that bridge"
+        (.Certificate, 0x8006) => "groups"
+        (.Rule, 8) | (.Rule, 9) => "rules with groups"
         (.Rule, _) | (.Action, _) => "rules of this kind"
         _ => "a setting"
     }

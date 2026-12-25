@@ -1,0 +1,172 @@
+/// Groups of members, which rules can name: `accept tcp from @laptops to @servers dport 443`.
+///
+/// The controller has the groups, each with a number and a name, and puts members into them. The charter has the names, and the certificate
+/// of a member the numbers of its groups. A rule has the number, so a group can get another name and no rule changes. The groups for
+/// multicast are something else: groups.blood.
+namespace vein
+
+/// Most groups in a network.
+pub const MAX_NAMED_GROUPS: u64 = 128
+/// Most groups that one member is in.
+pub const MAX_GROUPS_OF: u64 = 16
+/// Longest name of a group.
+pub const MAX_GROUP_NAME: u64 = 32
+/// What a rule says for the members in no group. No group has this number.
+pub const NO_GROUP: u16 = 0
+/// And its name in the text of a rule.
+pub const NO_GROUP_NAME: str = "none"
+
+@derive(Eq, Ord)
+pub struct NamedGroup {
+    pub number: u16
+    pub name: str
+}
+
+/// Whether a group can have this name: small letters, digits, `-` and `_`, and no `-` or `_` at the start.
+pub fn is_group_name(name: str) -> bool {
+    if name.is_empty() || name.len() > MAX_GROUP_NAME || name == NO_GROUP_NAME { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let word = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+        if !word && (i == 0 || (b != '-' && b != '_')) { return false }
+    }
+    true
+}
+
+/// Whether member `m` is in group `g`. For [[NO_GROUP]]: whether it is in none.
+pub fn Member.is_in(m: Member, g: u16) -> bool {
+    if g == NO_GROUP { return m.groups.is_empty() }
+    for own in m.groups { if own == g { return true } }
+    false
+}
+
+/// Numbers that rise, without 0.
+priv fn rises(list: Vec<u16>) -> bool {
+    let last: u16 = 0
+    for g in list {
+        if g <= last { return false }
+        last = g
+    }
+    true
+}
+
+/// Whether the groups of a config, and those of its members, keep to the limits. A member may be in a group that the charter does not name.
+priv fn groups_ok(c: NetConfig) -> bool {
+    if c.groups.len() > MAX_NAMED_GROUPS || !rises([g.number for g in c.groups]) { return false }
+    let names: Vec<str> = [g.name.clone() for g in c.groups]
+    names.sort()
+    for i in 0..names.len() { if !is_group_name(names[i]) || (i > 0 && names[i] == names[i - 1]) { return false } }
+    !c.members.any({ m => m.groups.len() > MAX_GROUPS_OF || !rises(m.groups) })
+}
+
+/// The field of the charter: number u16be, len u8 and name of each.
+priv fn push_groups(mut out: std.bytes.Bytes, groups: Vec<NamedGroup>) {
+    let size: u64 = 0
+    for g in groups { size += 3 + g.name.len() }
+    push_field_head(mut out, CHARTER_GROUPS, size)
+    for g in groups {
+        out.push_u16_be(g.number)
+        out.push_byte((g.name.len() & 255).to_u8())
+        out.push_str(g.name)
+    }
+}
+
+priv fn read_groups(v: [u8]) -> Option<Vec<NamedGroup>> {
+    let r = std.bytes.Reader.new(v)
+    let list: Vec<NamedGroup> = []
+    if v.is_empty() { return .None }
+    while r.remaining() > 0 {
+        if list.len() == MAX_NAMED_GROUPS { return .None }
+        let number = r.u16_be()?
+        let len = r.u8()?.to_u64()
+        list.push(NamedGroup { number, name: text_of(r.take(len)?, MAX_GROUP_NAME)? })
+    }
+    .Some(list)
+}
+
+/// The field of a certificate: the numbers, rising.
+priv fn read_groups_of(v: [u8]) -> Option<Vec<u16>> {
+    if v.is_empty() || v.len() % 2 != 0 || v.len() > 2 * MAX_GROUPS_OF { return .None }
+    let list: Vec<u16> = []
+    for i in 0..v.len() / 2 { list.push(std.bytes.load_u16_be(v, 2 * i)) }
+    if rises(list) { .Some(list) } else { .None }
+}
+
+/// Where the group with this name is in `list`.
+priv fn group_at(list: Vec<NamedGroup>, name: str) -> Option<u64> { list.find_index({ g => g.name == name }) }
+
+/// What group `number` is called.
+pub fn group_name(list: Vec<NamedGroup>, number: u16) -> str {
+    if number == NO_GROUP { return NO_GROUP_NAME }
+    for g in list { if g.number == number { return g.name.clone() } }
+    // Nobody can type this one, so it does not pass for another.
+    "?$number"
+}
+
+/// The number that the name of a group stands for in a rule.
+pub fn group_number(list: Vec<NamedGroup>, name: str) -> Option<u16> {
+    if name == NO_GROUP_NAME { return .Some(NO_GROUP) }
+    if group_at(list, name) is .Some(i) { .Some(list[i].number) } else { .None }
+}
+
+// ---- The controller ----
+
+/// Makes these the groups of the network, by name. One that stays keeps its members and its number. One that a rule names cannot go, and
+/// members lose one that goes.
+pub fn Hosted.set_groups(mut h: Hosted, names: Vec<str>, by: Identity, wall: u64) fails { HostError } {
+    if names.len() > MAX_NAMED_GROUPS || names.any({ x => !is_group_name(x) }) { fail .BadGroup }
+    let next: Vec<NamedGroup> = []
+    for g in h.groups {
+        if names.contains(g.name) { next.push(g.clone()); continue }
+        let gone = g.number
+        if h.rules.any({ r => r.from_group == .Some(gone) || r.to_group == .Some(gone) }) { fail .GroupInUse }
+    }
+    for name in names {
+        if group_at(next, name) is .Some(_) { continue }
+        let number: u16 = 1
+        // The lowest that is free, also of those that go now: whoever was in one of them is in it no more.
+        for g in next { if g.number == number { number += 1 } }
+        next.push(NamedGroup { number, name: name.clone() })
+        next.sort()
+    }
+    let before = h.clone()
+    // A number that comes back at once must not bring the old members with it.
+    let kept: Vec<u16> = []
+    for g in h.groups { if names.contains(g.name) { kept.push(g.number) } }
+    for i in 0..h.applicants.len() { h.applicants[i].groups.retain({ g => kept.contains(g) }) }
+    for i in 0..h.expected.len() { h.expected[i].groups.retain({ g => kept.contains(g) }) }
+    h.groups = move next
+    h.publish(by, wall) catch { e => { h = move before; fail e } }
+}
+
+/// Gives a group another name. Its members stay, and so do the rules that name it.
+pub fn Hosted.rename_group(mut h: Hosted, old: str, new: str, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = group_at(h.groups, old) else { fail .NoGroup }
+    if !is_group_name(new) { fail .BadGroup }
+    if group_at(h.groups, new) is .Some(o) && o != i { fail .BadGroup }
+    let was = std.mem.replace(mut h.groups[i].name, new.clone())
+    h.publish(by, wall) catch { e => { h.groups[i].name = move was; fail e } }
+}
+
+/// The numbers for these names, rising.
+pub fn Hosted.groups_named(h: Hosted, names: Vec<str>) -> Vec<u16> fails { HostError } {
+    let list: Vec<u16> = []
+    for name in names {
+        let .Some(i) = group_at(h.groups, name) else { fail .NoGroup }
+        if !list.contains(h.groups[i].number) { list.push(h.groups[i].number) }
+    }
+    if list.len() > MAX_GROUPS_OF { fail .ManyGroups }
+    list.sort()
+    list
+}
+
+/// Puts a member into these groups and out of all others. Whoever waits or is expected has them once they are in.
+pub fn Hosted.set_groups_of(mut h: Hosted, who: Addr, names: Vec<str>, by: Identity, wall: u64) fails { HostError } {
+    let list = h.groups_named(names)?
+    if h.expected.find_index({ e => e.addr == who }) is .Some(e) { h.expected[e].groups = move list; return }
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    let was = std.mem.replace(mut h.applicants[i].groups, move list)
+    h.applicants[i].stranger = false
+    if !h.applicants[i].authorized { return }
+    h.publish(by, wall) catch { e => { h.applicants[i].groups = move was; fail e } }
+}

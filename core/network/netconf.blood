@@ -58,6 +58,7 @@ priv const MUST_KNOW: u16 = 0x8000
 priv const CHARTER_NAME: u16 = 1
 priv const CHARTER_ROUTES: u16 = 2
 priv const CHARTER_DNS: u16 = 3
+priv const CHARTER_GROUPS: u16 = 9
 priv const CHARTER_ASK_LINKS: u16 = 11
 priv const CHARTER_MTU: u16 = 0x8004
 priv const CHARTER_SUBNET: u16 = 0x8005
@@ -68,6 +69,7 @@ priv const MEMBER_X: u16 = 0x8002
 priv const MEMBER_ED: u16 = 0x8003
 priv const MEMBER_V4: u16 = 0x8004
 priv const MEMBER_BRIDGE: u16 = 0x8005
+priv const MEMBER_GROUPS: u16 = 0x8006
 // All fields of a rule have to be known, so these need no bit.
 priv const RULE_SYN: u16 = 1
 priv const RULE_ETHERTYPE: u16 = 2
@@ -76,6 +78,8 @@ priv const RULE_FROM: u16 = 4
 priv const RULE_TO: u16 = 5
 priv const RULE_SPORT: u16 = 6
 priv const RULE_DPORT: u16 = 7
+priv const RULE_FROM_GROUP: u16 = 8
+priv const RULE_TO_GROUP: u16 = 9
 priv const ROUTE_LEN: u64 = 34
 
 /// An address range. IPv4 is IPv4-mapped, with 96 added to the prefix.
@@ -98,6 +102,9 @@ pub struct Rule {
     pub sport_hi: u16
     pub dport_lo: u16
     pub dport_hi: u16
+    /// The group of the member who sends the frame, and of the one who gets it, whatever addresses are in it. See member_groups.blood.
+    pub from_group: Option<u16> = .None
+    pub to_group: Option<u16> = .None
 }
 
 /// A machine the controller let in. `v4` is 0 when it has no IPv4 address.
@@ -106,6 +113,8 @@ pub struct Member {
     pub v4: u32
     pub bridge: bool
     pub name: str
+    /// The numbers of the groups it is in, rising.
+    pub groups: Vec<u16> = []
 }
 
 /// A member whose certificate has a field that this Vein does not know and must. We have nothing to do with it, and nobody else may
@@ -138,6 +147,8 @@ pub struct NetConfig {
     pub broadcast: bool = true
     /// The controller would like to hear how members reach each other. See links.blood.
     pub ask_links: bool = false
+    /// What the groups are called, by number. Rules and members have only the numbers.
+    pub groups: Vec<NamedGroup> = []
 }
 
 /// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
@@ -365,6 +376,7 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     if c.v4_net & hosts != 0 || (c.v4_net == 0 && c.v4_prefix != 0) { fail .Value }
     for r in c.rules { if !rule_ok(r) { fail .Value } }
     if c.dns is .Some(d) && !dns_ok(d) { fail .Value }
+    if !groups_ok(c) { fail .Value }
     let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let eds: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
     let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
@@ -592,6 +604,7 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         out.push_str(d.domain)
         for ip in d.servers { out.push_bytes(ip) }
     }
+    if !c.groups.is_empty() { push_groups(mut out, c.groups) }
     if c.ask_links { push_field_head(mut out, CHARTER_ASK_LINKS, 0) }
     push_field_head(mut out, CHARTER_MTU, 2)
     out.push_u16_be(c.mtu)
@@ -627,6 +640,10 @@ priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: 
         out.push_u32_be(m.v4)
     }
     if m.bridge { push_field_head(mut out, MEMBER_BRIDGE, 0) }
+    if !m.groups.is_empty() {
+        push_field_head(mut out, MEMBER_GROUPS, 2 * m.groups.len())
+        for g in m.groups { out.push_u16_be(g) }
+    }
 }
 
 /// An action, and a field for each condition.
@@ -651,6 +668,11 @@ priv fn write_rule(mut out: std.bytes.Bytes, r: Rule) {
     }
     push_ports(mut out, RULE_SPORT, r.sport_lo, r.sport_hi)
     push_ports(mut out, RULE_DPORT, r.dport_lo, r.dport_hi)
+    for (kind, group) in [(RULE_FROM_GROUP, r.from_group), (RULE_TO_GROUP, r.to_group)] {
+        let .Some(g) = group else { continue }
+        push_field_head(mut out, kind, 2)
+        out.push_u16_be(g)
+    }
 }
 
 priv fn push_ports(mut out: std.bytes.Bytes, kind: u16, lo: u16, hi: u16) {
@@ -731,6 +753,7 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
                 for _ in 0..v.len() / ROUTE_LEN { c.routes.push(take_route(mut r)?) }
             }
             CHARTER_DNS => c.dns = .Some(read_dns(v)?)
+            CHARTER_GROUPS => c.groups = read_groups(v)?
             CHARTER_ASK_LINKS => {
                 if !v.is_empty() { return .None }
                 c.ask_links = true
@@ -802,6 +825,10 @@ priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
                 if !v.is_empty() { return false }
                 m.bridge = true
             }
+            MEMBER_GROUPS => {
+                let .Some(list) = read_groups_of(v) else { return false }
+                m.groups = move list
+            }
             _ => if f.kind & MUST_KNOW != 0 { known = false }
         }
     }
@@ -820,7 +847,7 @@ priv fn read_rule(b: [u8]) -> Option<Rule> {
     let fields = b[1..]
     for f in read_fields(fields)? {
         let v = fields[f.from..f.to]
-        let len = match f.kind { RULE_SYN => 0, RULE_ETHERTYPE => 2, RULE_PROTO => 1, RULE_FROM | RULE_TO => 17, RULE_SPORT | RULE_DPORT => 4, _ => return .None }
+        let len = match f.kind { RULE_SYN => 0, RULE_ETHERTYPE => 2, RULE_PROTO => 1, RULE_FROM | RULE_TO => 17, RULE_SPORT | RULE_DPORT => 4, RULE_FROM_GROUP | RULE_TO_GROUP => 2, _ => return .None }
         if v.len() != len { return .None }
         match f.kind {
             RULE_SYN => r.syn = true
@@ -828,6 +855,8 @@ priv fn read_rule(b: [u8]) -> Option<Rule> {
             RULE_PROTO => r.proto = .Some(v[0])
             RULE_FROM => r.from = .Some(cidr_of(v)?)
             RULE_TO => r.to = .Some(cidr_of(v)?)
+            RULE_FROM_GROUP => r.from_group = .Some(std.bytes.load_u16_be(v, 0))
+            RULE_TO_GROUP => r.to_group = .Some(std.bytes.load_u16_be(v, 0))
             RULE_SPORT | RULE_DPORT => {
                 let lo = std.bytes.load_u16_be(v, 0)
                 let hi = std.bytes.load_u16_be(v, 2)

@@ -90,7 +90,7 @@ priv fn view_of(h: vein.Hosted, p: vein.SubnetMove) -> SubnetView {
         }
     }
     for i in 0..h.rules.len() {
-        if h.rules[i] != p.after.rules[i] { changes.push(ShiftView { kind: "rule", from: vein.l2.rule_text(h.rules[i]), to: vein.l2.rule_text(p.after.rules[i]) }) }
+        if h.rules[i] != p.after.rules[i] { changes.push(ShiftView { kind: "rule", from: vein.l2.rule_text(h.rules[i], h.groups), to: vein.l2.rule_text(p.after.rules[i], h.groups) }) }
     }
     let v = SubnetView { from: "${v4_text(h.v4_net)}/${h.v4_prefix}", to, revision: h.revision, plan: "", problems: [snag_text(h, to, s) for s in p.snags], changes }
     // A new revision is not all that can make a difference: who is expected is in none.

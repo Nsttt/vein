@@ -23,6 +23,8 @@ pub struct Applicant {
     pub claim: Claim = Claim {}
     /// What it knows of a config, or nothing if it has not said: see [[read_known]].
     pub known: Vec<u8> = []
+    /// The numbers of the groups it is in, rising. See member_groups.blood.
+    pub groups: Vec<u16> = []
     // See joins.blood.
     /// An open network let it in by itself, and the operator has done nothing about it since.
     pub stranger: bool = false
@@ -44,6 +46,7 @@ pub struct Expected {
     pub v4: u32
     pub bridge: bool
     pub description: str
+    pub groups: Vec<u16> = []
 }
 
 /// The pieces that lead from one revision to another, cut into chunks as members ask. It stays for a while after `to` was replaced, for
@@ -83,6 +86,7 @@ pub struct Hosted {
     pub broadcast: bool = true
     /// Whether members are asked how they reach each other. See links.blood.
     pub ask_links: bool = false
+    pub groups: Vec<NamedGroup> = []
     pub applicants: Vec<Applicant>
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
@@ -142,6 +146,14 @@ pub enum HostError {
     BadDns
     /// Another member has this name in DNS, where nodes answer for the names.
     NameTaken
+    /// There is no such group.
+    NoGroup
+    /// Not a name that a group can have, or one that another group has. Or too many groups.
+    BadGroup
+    /// A rule names the group that should go.
+    GroupInUse
+    /// More groups than one member can be in.
+    ManyGroups
 }
 
 /// Transfers kept per network.
@@ -279,12 +291,12 @@ pub fn Hosted.touch(mut h: Hosted, wall: u64) { h.changes = std.num.max(h.change
 fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     let members: Vec<Member> = []
     for a in h.applicants {
-        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone() }) }
+        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone(), groups: a.groups.clone() }) }
     }
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(),
     }
 }
 
@@ -472,7 +484,7 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
 priv fn untouched(a: Applicant) -> bool {
-    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty()
+    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.groups.is_empty()
 }
 
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
@@ -525,7 +537,7 @@ priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u
     let .Some(x) = h.expected.try_remove(e) else { return .Denied }
     h.applicants.push(Applicant {
         key: who, addr: x.addr, name: x.name.clone(), v4: x.v4, bridge: x.bridge, authorized: true, asked_at: wall / SECOND,
-        description: x.description.clone(),
+        description: x.description.clone(), groups: x.groups.clone(),
     })
     try { h.publish(by, wall)?; NetState.Ok } catch { _ => {
         let _ = try h.applicants.pop()

@@ -86,7 +86,14 @@ Control a network from the node that made it
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
   vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it
-  vein net rules NETWORK [FILE]    show the rules, or replace them
+  vein net groups NETWORK [add NAME | del NAME | rename NAME NEW]
+                                   groups of members that rules can name: accept tcp from @laptops to @servers dport 443
+  vein net group NETWORK MEMBER [GROUP]...
+                                   the groups that a member is in. Without any it is in none, which rules call @none
+  vein net rules NETWORK [FILE]    show the rules, or replace them. If the last one is just drop, only what a rule allows
+                                   passes, and the answers to it
+  vein net test NETWORK FROM TO tcp|udp PORT | ping
+                                   may one member open that to another, and which rule says so
   vein net route NETWORK add|del TARGET [via IP]
   vein net dns NETWORK DOMAIN IP...
   vein net dns NETWORK off
@@ -119,7 +126,7 @@ Options
   --leave-behind
                with vein net: makes a change also if some members have a Vein that is too old for it. Without this it is
                refused, and says who they are
-  --json       for scripts: id, status, peers, path, networks, arteries, blocked, net list, net log and net members
+  --json       for scripts: id, status, peers, path, networks, arteries, blocked, net list, net log, net members and net test
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """

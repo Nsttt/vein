@@ -439,7 +439,8 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
 priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
-        mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
+        mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r, h.groups) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
+        groups: group_views(h), closed: vein.l2.closes(h.rules),
         dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
@@ -452,7 +453,8 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
 /// How long ago a member may have asked us something and still count as online. It asks every minute.
 priv const ONLINE_MS: u64 = 180_000
 
-priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, now: vein.Now) -> MemberView {
+priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, now: vein.Now) -> MemberView {
+    let id = h.id
     let ms = now.wall / vein.MILLI
     // This node does not ask itself.
     let seen = if a.key == n.identity.public && n.network_infos().any({ w => w.id == id && w.up }) { ms } else { a.last_seen }
@@ -465,28 +467,30 @@ priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, no
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
+        groups: names_of(h, a.groups),
     }
 }
 
 /// One who was let in before asking.
-priv fn expected_view(id: vein.NetId, e: vein.Expected) -> MemberView {
+priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
+    let id = h.id
     MemberView {
         id: e.addr.text(), address: e.addr.text(), nwid: id.text(), identity: "", name: e.name.clone(), authorized: true, active_bridge: e.bridge,
-        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)),
+        ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
     }
 }
 
 priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
     let shared = h.shared_labels()
     let old = h.too_old()
-    let rows = [aged(old, a.addr, named(h, shared, member_view(h.id, a, d, n, now))) for a in h.applicants]
-    for e in h.expected { rows.push(named(h, shared, expected_view(h.id, e))) }
+    let rows = [aged(old, a.addr, named(h, shared, member_view(h, a, d, n, now))) for a in h.applicants]
+    for e in h.expected { rows.push(named(h, shared, expected_view(h, e))) }
     rows
 }
 
 priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
-    for a in h.applicants { if a.addr == who { return .Some(aged(h.too_old(), who, named(h, h.shared_labels(), member_view(h.id, a, d, n, now)))) } }
-    for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h.id, e))) } }
+    for a in h.applicants { if a.addr == who { return .Some(aged(h.too_old(), who, named(h, h.shared_labels(), member_view(h, a, d, n, now)))) } }
+    for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h, e))) } }
     .None
 }
 
@@ -530,6 +534,10 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
     if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
+    if parts[3] == "test" && parts.len() == 4 {
+        if !post { fail move wrong }
+        return std.json.encode(test_rules(n.hosted[h], read_body<TestBody>(body)?)?)
+    }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
         if !get { fail move wrong }
@@ -570,6 +578,10 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
         .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
         .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
+        .NoGroup => (404, "there is no such group: make it first")
+        .BadGroup => (400, "a group has a name of its own, of up to ${vein.MAX_GROUP_NAME} small letters, digits, - and _, and is not called none. A network has at most ${vein.MAX_NAMED_GROUPS}")
+        .GroupInUse => (409, "a rule names this group: change the rule first")
+        .ManyGroups => (400, "a member is in at most ${vein.MAX_GROUPS_OF} groups")
     }
     Refusal { status, message }
 }
@@ -686,12 +698,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         if mtu < vein.MIN_MTU.to_u64() || mtu > MTU_MOST { fail Refusal { status: 400, message: "the MTU has to be ${vein.MIN_MTU} to $MTU_MOST" } }
         h.set_mtu(mtu.to_u16(), me, wall) catch { e => fail host_refusal(e) }
     }
-    if b.rules is .Some(lines) {
-        let rules = vein.l2.parse_rules(std.text.join(lines, "\n")) catch {
-            vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
-        }
-        h.set_rules(move rules, me, wall) catch { e => fail host_refusal(e) }
-    }
+    change_groups(mut h, b, me, wall)?
     if b.routes is .Some(rows) {
         let routes = routes_from(rows)?
         h.set_routes(move routes, me, wall) catch { e => fail host_refusal(e) }
@@ -721,6 +728,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
     if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
     if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
+    if b.groups is .Some(names) { h.set_groups_of(who, names, me, wall) catch { e => fail host_refusal(e) } }
     if b.name is .None && b.active_bridge is .None { return }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
@@ -751,5 +759,6 @@ priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u
     if b.name is .Some(name) { e.name = name.clone() }
     if b.active_bridge is .Some(on) { e.bridge = on }
     if b.description is .Some(text) { e.description = text.clone() }
+    if b.groups is .Some(names) { e.groups = h.groups_named(names) catch { e => fail host_refusal(e) } }
     h.expect(move e) catch { e => fail host_refusal(e) }
 }

@@ -216,6 +216,9 @@ priv fn hand_to_bridge(mut n: Node, a: u64, k: u64, m: u32, now: Now, mut out: O
         n.networks[k].drops.note(why)
         return match why { .Rule => .Rule, .Broadcast => .NoBroadcast, .Storm => .TooOften, _ => .Away }
     }
+    let only: Vec<u32> = [m]
+    n.networks[k].switch.pick(n.networks[k].config[0], frame, now.mono, mut only)
+    if only.is_empty() { n.networks[k].drops.note(.Rule); return .Rule }
     let plain = std.bytes.Bytes.with_capacity(256)
     put_frame(mut plain, n.networks[k].tag, frame)
     send_frame(mut n, k, m, plain, now, mut out)

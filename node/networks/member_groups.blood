@@ -1,0 +1,147 @@
+/// Groups of members, and trying a rule out, for the API and the command line.
+namespace veind
+
+/// One group of a network.
+@derive(std.Json)
+pub struct GroupView {
+    pub name: str
+    /// How many are in it, with those who are expected.
+    pub members: u64
+}
+
+/// Another name for a group. Its members and rules stay.
+@derive(std.Json, Eq)
+@std.Json(deny_unknown_fields)
+pub struct RenameBody {
+    pub name: str
+    pub to: str
+}
+
+/// The body of POST /controller/network/ID/test: may `from` open something to `to`?
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct TestBody {
+    /// Addresses of members, or of machines that wait or are expected.
+    pub from: str
+    pub to: str
+    /// tcp, udp or ping.
+    pub protocol: str
+    pub port: Option<u64>
+    /// Rules to try in place of those that the network has.
+    pub rules: Option<Vec<str>>
+}
+
+@derive(std.Json)
+pub struct TestView {
+    /// For IPv4, unless one of the two has no such address, and for IPv6.
+    pub results: Vec<TestResult>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TestResult {
+    /// IPv4 or IPv6.
+    pub ip: str
+    pub passes: bool
+    /// The rule that decides: its number, from 1, and its text. 0 and nothing if no rule fits, and then it passes.
+    pub rule: u64
+    pub text: str
+    /// Whether the answer comes back, and the rule that keeps it, if one does.
+    pub answered: bool
+    pub answer_rule: u64
+    pub answer_text: str
+}
+
+priv fn group_views(h: vein.Hosted) -> Vec<GroupView> {
+    [GroupView {
+        name: g.name.clone(),
+        members: h.applicants.filter({ a => a.authorized && a.groups.contains(g.number) }).len() + h.expected.filter({ e => e.groups.contains(g.number) }).len(),
+    } for g in h.groups]
+}
+
+priv fn names_of(h: vein.Hosted, groups: Vec<u16>) -> Vec<str> { [vein.group_name(h.groups, g) for g in groups] }
+
+/// The rules in `lines`, for the groups of `h`.
+priv fn read_rules(h: vein.Hosted, lines: Vec<str>) -> Vec<vein.Rule> fails { Refusal } {
+    vein.l2.parse_rules(std.text.join(lines, "\n"), h.groups) catch {
+        vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
+    }
+}
+
+/// Who has this address, as far as rules look at it.
+priv fn stand_in(h: vein.Hosted, text: str) -> vein.Member fails { Refusal, BadText } {
+    let who = parse_address(text)?
+    for a in h.applicants { if a.addr == who { return vein.Member { key: a.key, v4: a.v4, bridge: a.bridge, name: "", groups: a.groups.clone() } } }
+    fail Refusal { status: 404, message: "$who has not asked to join yet, so there is no key to try it with" }
+}
+
+/// Tries whether one member may open something to another. Changes nothing.
+priv fn test_rules(h: vein.Hosted, b: TestBody) -> TestView fails { Refusal, BadText } {
+    let proto: u8 = match b.protocol { "tcp" => 6, "udp" => 17, "ping" => 1, _ => fail Refusal { status: 400, message: "protocol has to be tcp, udp or ping" } }
+    let port = b.port ?? 0
+    if proto != 1 && (port == 0 || port > 65535) { fail Refusal { status: 400, message: "tcp and udp need a port from 1 to 65535" } }
+    if proto == 1 && b.port is .Some(_) { fail Refusal { status: 400, message: "a ping has no port" } }
+    let rules = if b.rules is .Some(lines) { read_rules(h, lines)? } else { h.rules.clone() }
+    let from = stand_in(h, b.from)?
+    let to = stand_in(h, b.to)?
+    if from.key == to.key { fail Refusal { status: 400, message: "name two machines: rules are for what goes from one to another" } }
+    let results: Vec<TestResult> = []
+    for v6 in [false, true] {
+        let .Some(t) = vein.l2.try_out(rules, h.id, from, to, v6, proto, port.to_u16()) else { continue }
+        let (rule, text) = rule_named(h, rules, t.rule)
+        let (answer_rule, answer_text): (u64, str) = if t.passes && !t.answered { rule_named(h, rules, t.answer_rule) } else { (0, "") }
+        results.push(TestResult { ip: if v6 { "IPv6" } else { "IPv4" }, passes: t.passes, rule, text, answered: t.answered, answer_rule, answer_text })
+    }
+    TestView { results }
+}
+
+priv fn rule_named(h: vein.Hosted, rules: Vec<vein.Rule>, at: Option<u64>) -> (u64, str) { if at is .Some(i) { (i + 1, vein.l2.rule_text(rules[i], h.groups)) } else { (0, "") } }
+
+/// Applies what a change says about groups and rules. A group that is new is there before the rules that name it, and one that goes is
+/// there until they are gone.
+priv fn change_groups(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: u64) fails { Refusal } {
+    if b.rename_group is .Some(r) { h.rename_group(r.name, r.to, me, wall) catch { e => fail host_refusal(e) } }
+    if b.groups is .Some(names) && b.rules is .Some(_) {
+        let both = [g.name.clone() for g in h.groups]
+        for x in names { if !both.contains(x) { both.push(x.clone()) } }
+        h.set_groups(both, me, wall) catch { e => fail host_refusal(e) }
+    }
+    if b.rules is .Some(lines) {
+        let rules = read_rules(h, lines)?
+        h.set_rules(move rules, me, wall) catch { e => fail host_refusal(e) }
+    }
+    if b.groups is .Some(names) { h.set_groups(names, me, wall) catch { e => fail host_refusal(e) } }
+}
+
+// ---- The command line ----
+
+/// A port that something can listen on.
+priv fn read_port(text: str) -> Option<u64> {
+    let port = std.num.parse_u64(text) ?? 0
+    if port == 0 || port > 65535 { .None } else { .Some(port) }
+}
+
+/// `vein net groups NETWORK`: the groups and who is in them.
+priv fn groups_text(h: HostedView, members: Vec<MemberView>) -> str {
+    table(["GROUP", "MEMBERS"], [[g.name.clone(), or_dash(std.text.join([(if m.name.is_empty() { m.address.clone() } else { m.name.clone() }) for m in members if m.groups.contains(g.name)], ", "))] for g in h.groups])
+}
+
+/// The one member that `text` names, by its address or its name.
+priv fn member_named(members: Vec<MemberView>, text: str) -> str fails { CommandError } {
+    let found: Vec<str> = []
+    for m in members { if m.address == text { return m.address.clone() }; if !m.name.is_empty() && m.name == text { found.push(m.address.clone()) } }
+    if found.len() > 1 { fail CommandError { message: "more than one member is called \"${shown(text)}\": use its address" } }
+    if found.is_empty() { fail CommandError { message: "no member is called \"${shown(text)}\"" } }
+    found[0].clone()
+}
+
+/// What `vein net test` prints: a line for each version of IP.
+priv fn test_text(v: TestView) -> str {
+    let out: str = ""
+    for r in v.results {
+        let by = if r.rule == 0 { "no rule is about it" } else { "rule ${r.rule}: ${r.text}" }
+        let back = if !r.passes || r.answered { "" } else { ", but no answer comes back: rule ${r.answer_rule}: ${r.answer_text}" }
+        out.push("${r.ip}: ${if r.passes { "yes" } else { "no" }}, $by$back\n")
+    }
+    out
+}

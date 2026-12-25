@@ -20,7 +20,7 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 417 bytes: the head and one certificate |
 | after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 279,458 bytes |
+| everything, with 1024 members | 153,066 bytes | 323,878 bytes |
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
@@ -53,11 +53,12 @@ What is waiting for a field, and what it should be:
 | in | field | must know | issue |
 |---|---|---|---|
 | charter | the exchange against quantum computers is required | yes | #7 |
-| charter | groups: number and name | no: rules use the number | #10 |
 | charter | the key that may hand the network over | no | #14 |
-| certificate | groups the member is in | yes | #10 |
 | certificate | end date | yes | #13 |
-| rule | the group of who sends, and of who receives | all fields of a rule are | #10 |
+
+**Groups** were the first with the bit. Their numbers are in the certificate, with the bit: whoever skips them would let a member do what a rule for its group forbids. The names are in
+the charter without it, since rules use the number. A rule has one field for the group of who sends and one for who gets it, and not a new kind of range, so that a rule can name
+a group and a range together. That is how machines behind one bridge are told apart.
 
 **Who would be left behind** is said before the operator turns such a thing on. A member names the must-know kinds that it knows, in the field
 KNOWS of NET_HELLO, and whoever says nothing knows what there was before that field. The controller compares what it is about to sign with
