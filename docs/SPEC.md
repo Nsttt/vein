@@ -176,7 +176,8 @@ Hearts are asked in one order. **A node's own come first**: those set by hand an
 Those that are in the aorta alone come after them, whatever is nearer, and help out while none of its own answers. Among its own, and among the others, the one
 with the lowest round trip comes first. A session is opened through the first, and both sides then relay through that one while it answers. A
 renewal, every 120 s, goes back to a heart of its own, or to one that is more than a fifth nearer. When a heart of its own begins to answer, a node that talks
-to a peer through one of the aorta does not wait for that: it opens a new session 2 to 5 s later, once for each time that the heart comes.
+to a peer through one of the aorta does not wait for that: it opens a new session 2 to 5 s later, once for each time that the heart comes. That goes through its
+own heart, also when a handshake there was refused a moment ago.
 
 A heart knows only who has a session with it. If the peer is not there, the heart says so, and the handshake goes to the next one after 100 ms:
 

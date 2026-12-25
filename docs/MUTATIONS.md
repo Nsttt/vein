@@ -65,7 +65,8 @@ their text had moved. All are caught.
 VP01 to VP08 are for a VPN that takes all traffic. All are caught.
 
 OH01 to OH10 are for a node's own hearts, IV01 to IV03 for invites without an artery, HM01 to HM09 for a heart with many clients, HL01 to HL05 for what a heart learns, and
-AL01 to AL09 for a node that no heart answers. OH10 survived at first, and a test counts the sessions now. E38, E41, E47, E53 and E54 were run again, since their text had moved. All are
+AL01 to AL09 for a node that no heart answers. OH10 survived at first, and a test counts the sessions now. OH11 came later, for a machine that was at its
+heart in vain a moment ago. E38, E41, E47, E53 and E54 were run again, since their text had moved. All are
 caught.
 
 DU01 to DU50 each take one line out of what a node says about its next tick. Only these, and Y06, whose text had changed, were run then.
