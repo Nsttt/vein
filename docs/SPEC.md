@@ -642,7 +642,7 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
-A member with a new key is a new member. `Hosted.replace` (`core/replace.blood`) gives it the name, IPv4 address, rights and note of the old one, which is
+A member with a new key is a new member. `Hosted.replace` (`core/replace.blood`) gives it the name, IPv4 address, rights, groups and note of the old one, which is
 put out and ignored, so that an open network does not let it back in. Rules, routes and name servers that name exactly the old IPv6 address name the new one
 then. It is one revision. If the new machine has not asked yet, it is expected with all that. Nobody who is a member already can take the place, except one that
 an open network let in by itself. The MAC is new as well, so a system that has the old one in its ARP table reaches the new machine once that entry is old,

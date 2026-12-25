@@ -4,13 +4,14 @@
 /// revision. The IPv6 address and the MAC come from the key and are new.
 namespace vein
 
-/// What a member has because the operator gave it. Whatever is added to a member for the operator to set belongs in here too, such as the groups
-/// of #10, or it is lost with the old key.
+/// What a member has because the operator gave it. Whatever is added to a member for the operator to set belongs in here too,
+/// or it is lost with the old key.
 priv struct Given {
     name: str
     v4: u32
     bridge: bool
     description: str
+    groups: Vec<u16>
 }
 
 /// Takes the place of `old`, a member or one that was put out or is expected, and gives it to `new`. That one is a member at once if it has
@@ -23,22 +24,23 @@ pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u
 }
 
 fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
-    let place = Given { name: "", v4: 0, bridge: false, description: "" }
+    let place = Given { name: "", v4: 0, bridge: false, description: "", groups: [] }
     if h.expected.find_index({ e => e.addr == old }) is .Some(i) {
         let e = h.expected[i].clone()
-        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description }
+        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description, groups: e.groups }
         let _ = h.unexpect(old)
     } else {
         let .Some(i) = h.find(old) else { fail .NoMember }
         let a = h.applicants[i].clone()
         // Whoever only asked has nothing to give.
         if !a.authorized && a.v4 == 0 { fail .NoMember }
-        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description }
+        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description, groups: a.groups }
         h.applicants[i].authorized = false
         h.applicants[i].unsigned = false
         h.applicants[i].stranger = false
         h.applicants[i].bridge = false
         h.applicants[i].v4 = 0
+        h.applicants[i].groups = []
         // An open network would let it straight back in.
         h.applicants[i].ignored = true
         h.applicants[i].description = "Replaced by ${new.text()}"
@@ -51,6 +53,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         h.applicants[i].v4 = 0
         h.applicants[i].bridge = place.bridge
         h.applicants[i].description = place.description.clone()
+        h.applicants[i].groups = place.groups.clone()
         h.applicants[i].unsigned = false
         // Not one that is in already for the count of those who are.
         h.applicants[i].authorized = false
@@ -58,7 +61,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         return
     }
     if h.expected.any({ e => e.addr == new }) { let _ = h.unexpect(new) }
-    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone() })?
+    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone(), groups: place.groups.clone() })?
     // It gets no config yet, and the others have to hear that the old one is out.
     h.publish(by, wall)?
 }

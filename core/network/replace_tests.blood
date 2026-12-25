@@ -1,7 +1,7 @@
 /// Another key for a member, in one step.
 namespace vein
 
-/// A network with members 1 to 3, where 1 is a bridge called nas with a note, and routes, rules and names count on it.
+/// A network with members 1 to 3, where 1 is a bridge called nas with a note and a group, and routes, rules and names count on it.
 priv fn with_nas(open: bool) -> Hosted fails { HostError } {
     let by = vector_identity()
     let h = hosted(open)?
@@ -10,6 +10,8 @@ priv fn with_nas(open: bool) -> Hosted fails { HostError } {
     h.set_member(nas, true, "nas", by, WALL)?
     let at = h.find(nas) ?? 0
     h.applicants[at].description = "in the cellar"
+    h.set_groups(["laptops", "servers"], by, WALL)?
+    h.set_groups_of(nas, ["servers"], by, WALL)?
     let six = h.id.v6(nas)
     h.set_routes([
         IpRoute { target: range("192.168.7.0/24"), via: .Some(mapped_v4(h.applicants[at].v4)) }, IpRoute { target: range("fd77::/32"), via: .Some(six) },
@@ -34,7 +36,7 @@ test "a machine that asks gets all that the old key had, and the old one is out,
     assert h.revision == next / MILLI
     let c = open_config(h.signed, by.public)?
     let m = c.members[c.members.find_index({ x => x.key == new }) ?? 99]
-    assert m.name == "nas" && m.v4 == v4 && m.bridge && c.members.len() == 3 && !c.members.any({ x => x.key == applicant(1) })
+    assert m.name == "nas" && m.v4 == v4 && m.bridge && m.groups == [2] && c.members.len() == 3 && !c.members.any({ x => x.key == applicant(1) })
     assert h.standing(new) == .Ok && h.applicants[3].description == "in the cellar" && !h.applicants[3].stranger
     // What named its IPv6 address names the new one, and nothing else has changed.
     let six = h.id.v6(new.addr())
@@ -43,7 +45,7 @@ test "a machine that asks gets all that the old key had, and the old one is out,
     assert c.rules[0].to == .Some(Cidr { ip: six, prefix: 128 }) && c.rules[1].from == .Some(v6_subnet(h.id))
     assert h.applicants[1].v4 == others.v4 && h.applicants[1].name == others.name
     // The old one is told no.
-    assert h.standing(applicant(1)) == .Denied && h.applicants[0].v4 == 0 && !h.applicants[0].bridge && h.applicants[0].description.contains(new.addr().text())
+    assert h.standing(applicant(1)) == .Denied && h.applicants[0].v4 == 0 && !h.applicants[0].bridge && h.applicants[0].groups.is_empty() && h.applicants[0].description.contains(new.addr().text())
 }
 
 test "a machine that has not asked yet is in as soon as it does, and the old one is out before that" {
@@ -60,11 +62,11 @@ test "a machine that has not asked yet is in as soon as it does, and the old one
     assert h.admit(new, by, WALL) == .Ok
     let c = open_config(h.signed, by.public)?
     let m = c.members[c.members.find_index({ x => x.key == new }) ?? 99]
-    assert m.name == "nas" && m.v4 == v4 && m.bridge
+    assert m.name == "nas" && m.v4 == v4 && m.bridge && m.groups == [2]
     // Once more, before the next one came: what was written down moves on.
     h.replace(new.addr(), applicant(10).addr(), by, WALL)?
     h.replace(applicant(10).addr(), applicant(11).addr(), by, WALL)?
-    assert h.expected.len() == 1 && h.expected[0].addr == applicant(11).addr() && h.expected[0].v4 == v4 && h.expected[0].description == "in the cellar"
+    assert h.expected.len() == 1 && h.expected[0].addr == applicant(11).addr() && h.expected[0].v4 == v4 && h.expected[0].description == "in the cellar" && h.expected[0].groups == [2]
 }
 
 test "one that was put out first gives its place all the same, and so does one that an open network let the new key in beside" {
