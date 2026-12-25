@@ -155,6 +155,22 @@ after a crash, or when a laptop was carried away. It then leads to whoever gets 
 and removes them when it is back at that router: `lab/map.sh`. Until then `vein status` names them. If the machine never comes back, or
 the router lets nobody remove them, only you can, in the settings of the router. `"portMapping": false` in `vein.conf` opens nothing.
 
+## Somebody who changes what you download
+
+They may sit between you and the release, or have taken over the repository. They have none of the two keys that sign releases.
+
+| cannot | shown by |
+|---|---|
+| Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
+| Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
+| Have us sign a file that our own builds did not make | `tools/release_test.sh` |
+
+They **can** keep a new release from you, and show you the last one before it. The list says when it was signed, and we sign it again at least
+every two months. So one that is older than three months means that something is wrong.
+
+Whoever **steals a key** can sign anything, and everybody who has not heard of it believes them: [RELEASING.md](RELEASING.md#when-the-key-is-lost-or-stolen)
+says what happens then.
+
 ## What nothing here protects against
 
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
