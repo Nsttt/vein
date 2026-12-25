@@ -257,6 +257,7 @@ addresses never change.
 | `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `tooOldFor` | list | | what the network uses now that the Vein there is too old for, in words. It goes by what the machine said when it last asked, so one that has been off since this node was updated can be better than this says |
 | `cutOff` | true, false | | with `tooOldFor`: whether the network is off for it because of that. If not, only the members who have such a thing are out of its reach |
+| `usedTwice` | list | | two machines use its key: the `IP:PORT` of each, or an empty text if that is not known, which is so for a controller that is neither a heart nor a member. Empty while there is only one. `problems` in `/status` has it in words |
 | `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
 
 An open network lets machines in by itself. Those who come within three seconds share one `revision`, and until it is signed they are on

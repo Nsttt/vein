@@ -909,3 +909,19 @@ test "the status names long frames that were dropped, for ten minutes" {
         assert long_news(std.json.decode<StatusView>(later.body)?).is_empty()
     }
 }
+
+test "two machines with one key are in the problems, with both places, and in the list of members" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let who = identity(2).public.addr()
+        let e = vein.Endpoint.v4(203, 0, 113, 8, 9797)
+        let text = twice_text(vein.Twice { who, places: [.Some(e), .None] }, b.d, b.n)
+        assert text.starts_with("Two machines use the key of $who: one at 203.0.113.8:9797 and one behind a heart.") && text.contains("identity")
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let _ = b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall)
+        let v = view<MemberView>(mut b, "POST /controller/network/$net/member/$who", "{\"name\":\"nas\"}")?
+        assert v.used_twice.is_empty() && twice_text(vein.Twice { who, places: [.None, .None] }, b.d, b.n).contains("the key of nas, $who")
+    }
+}

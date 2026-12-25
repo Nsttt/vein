@@ -679,6 +679,10 @@ async function letIn(path, m, more) {
   try { return await ask("POST", path, { ...bare, name: claim }); } catch (e) { if (e.status !== 409 || e.leftBehind) throw e; return ask("POST", path, bare); }
 }
 
+/** Two machines take turns with one key, as when a disk was copied. */
+const isTwice = m => Array.isArray(m.usedTwice) && m.usedTwice.length === 2;
+const twicePlace = at => at ? code(at) : "behind a heart";
+
 /** How a member is doing: a word for it, where it is, and when it was last heard from. */
 function howIs(m) {
   const p = peerAt.get(m.address), up = p && p.online, last = Math.max(m.lastSeen || 0, (p && p.lastReceive) || 0);
@@ -686,6 +690,7 @@ function howIs(m) {
   if (problem) return { kind: "off", word: m.expected ? "Not here yet" : "Not known now", more: "", at, rank: m.address === status.address ? 3e15 : up || m.online ? 2e15 : last };
   if (m.address === status.address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
   if (m.authorized && m.cutOff) return { kind: "bad", word: "Its Vein is too old", more: "", at, rank: up || m.online ? 2e15 : last };
+  if (isTwice(m)) return { kind: "out", word: "Two machines have its key", more: "", at, rank: 2e15 };
   if (up && p.paths.length) return { kind: "good", word: p.paths[0].tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
@@ -774,6 +779,9 @@ function moreRow(n, m, how) {
   const [forgetButton, forgetAsks] = careful(forget, "Forget", `${who} loses the network, its name and its address. ${n.private ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`, "Forget it", "Forgetting it…",
     () => run(forget, async () => { await ask("DELETE", path); open.delete(id); }, `${who} is forgotten.`, [], "members"), who);
   return h("tr", { key: id, class: "edit", role: "row" }, h("td", { colspan: "6", role: "cell" },
+    isTwice(m) && !problem && h("div", { key: "twice", class: "notice bad" }, h("p", {}, h("strong", {}, "Two machines use this key. "), "One is ", m.usedTwice[0] && "at ", twicePlace(m.usedTwice[0]), " and one ", m.usedTwice[1] && "at ", twicePlace(m.usedTwice[1]), ". Connections to them break again and again."),
+      h("p", {}, "If one is a copy of the other, such as from a disk image or a container volume, stop it, remove the file ", h("code", {}, "identity"), " from its state directory, and start it again. Then it has a key of its own and asks to join."),
+      h("p", {}, "If you know of only one, somebody may have stolen the key. Put it out, and give the machine a new key.")),
     h("dl", { class: "facts" },
       fact("Address", copied(m.address, "address")),
       m.ipAssignments.length > 0 && fact("IPv4 address", copied(m.ipAssignments[0], "IPv4 address")),

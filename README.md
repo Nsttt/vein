@@ -305,6 +305,7 @@ system needs in files of its own.
   the controller hear which pairs are direct and why the others are not. `lab/bridge.sh`
   brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
   `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  `lab/twins.sh` runs a machine and a copy of it.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and

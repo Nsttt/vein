@@ -312,8 +312,8 @@ mutant('E16', 'engine', 'relay for others without being a heart',
        '        .Relay { dst, packet } => {\n            if !n.is_heart { return }\n',
        '        .Relay { dst, packet } => {\n')
 mutant('E17', 'engine', 'take endpoints from peers that share no network',
-       '            if !punches(n, i) { return }\n            let before',
-       '            let before')
+       '            if !punches(n, i) { return }\n            note_where',
+       '            note_where')
 mutant('E18', 'engine', 'probe multicast and loopback addresses',
        'if !may_probe(e) || is_overlay',
        'if is_overlay')
@@ -1801,3 +1801,21 @@ mutant('ED16', 'node/console_users', 'give the networks back with the role',
 mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
        'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
        'n.hosted.len() == last')
+
+# ---- one key on two machines: twice.blood. Lower numbers are for the other parts of #14 ----
+
+mutant('HO31', 'twice', 'believe a HELLO that was held back',
+       ' || newest.first + START_MARGIN > born { return }', ' { return }')
+mutant('HO32', 'twice', 'take each restart for a second machine',
+       '        s.list.push(Start { boot, first: now, last: now, at, relayed: at is .None })\n        return\n',
+       '        s.list.push(Start { boot, first: now, last: now, at, relayed: at is .None })\n        if s.list.len() > 1 { s.twice = now }\n        return\n')
+mutant('HO33', 'twice', 'remember every start',
+       '        if s.list.len() >= MAX_STARTS {', '        if false {')
+mutant('HO34', 'twice', 'have a heart keep the starts of strangers',
+       'if !n.peers[at].vouched || !n.knows(who) {', 'if !n.peers[at].vouched {')
+mutant('HO35', 'twice', 'log it each time',
+       'if twice != was && (was == 0 || was + TWICE_FOR <= now) {', 'if twice != was {')
+mutant('HO36', 'twice', 'say it for ever',
+       '    if twice == 0 || twice + TWICE_FOR <= now.mono { return .None }', '    if twice == 0 { return .None }')
+mutant('HO37', 'twice', 'say nothing of where a machine is that comes through a heart',
+       '        if !in_a_lan(place) { n.peers[at].starts.list[k].at = .Some(place); return }\n', '        let _ = place\n')

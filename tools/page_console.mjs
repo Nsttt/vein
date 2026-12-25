@@ -1004,6 +1004,23 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await o.close();
   });
 
+  side("console: a key that two machines use is out of range, with both places and what to do", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], nas = n.members[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("camera hall");
+    await v.lacks("Two machines have its key");
+    nas.usedTwice = ["203.0.113.8:9797", ""]; n.revision++;
+    await v.sees("Two machines have its key");
+    await v.click("More about nas");
+    await v.sees("One is at 203.0.113.8:9797 and one behind a heart.");
+    await v.sees("somebody may have stolen the key");
+    await look(v, "console-key-twice");
+    nas.usedTwice = []; n.revision++;
+    await v.lacks("Two machines");
+    await m.close();
+  });
+
   side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
     await signIn(v, "admin");

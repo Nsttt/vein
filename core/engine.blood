@@ -137,6 +137,8 @@ pub enum Event {
     NetworkDown(NetId)
     /// The controller has signed two different configs under one revision. We keep the first.
     TwoHeads(NetId)
+    /// Two machines use the key of a node that we have dealings with. See twice.blood.
+    KeyTwice(Addr)
     /// A network we host changed: save it.
     HostedChanged(NetId)
     /// Someone the operator let in before they asked has come, and no config with them in it can be signed.
@@ -398,6 +400,8 @@ priv struct Peer {
     net_fields: bool = false
     /// The same for NET_REPORT.
     reports: bool = false
+    /// The start numbers it has shown. See twice.blood.
+    starts: Starts = Starts {}
     /// Whether its last HELLO says that it reads WAKE. Nothing before the first one.
     wakes: Option<bool> = .None
     /// The last WAKE it sent us.
@@ -1460,6 +1464,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
                 note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
+                note_start(mut n, i, slot, route, fields, now.mono, mut out)
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
@@ -1490,6 +1495,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .ProbeAck { txid, seen } => on_probe_ack(mut n, i, txid, seen, now, mut out)
         .Endpoints { raw } => {
             if !punches(n, i) { return }
+            note_where(mut n, i, raw)
             let before = std.mem.take(mut n.peers[at].candidates)
             n.peers[at].passed_over.clear()
             note_named(mut n, i, raw, now.mono)

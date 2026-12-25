@@ -527,6 +527,7 @@ priv fn act(
             }
             .TwoHeads(id) => log("network $id: its controller has signed two different configurations as one. This machine keeps the first. Two controllers may be running with one key")
             .HostedChanged(_) => {}
+            .KeyTwice(who) => { for t in n.used_twice(read_clock()) { if t.who == who { log(twice_text(t, d, n)) } } }
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .VesselChanged(kind, id) => {
                 log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")

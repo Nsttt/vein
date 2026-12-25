@@ -410,6 +410,8 @@ pub struct MemberView {
     /// otherwise it only cannot reach the members who have that.
     pub too_old_for: Vec<str> = []
     pub cut_off: bool = false
+    /// Two machines use its key: the IP:PORT of each, or an empty text for one that comes through a heart. Nothing while there is only one.
+    pub used_twice: Vec<str> = []
 }
 
 /// The body of POST /network/ID.
