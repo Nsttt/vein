@@ -27,7 +27,7 @@ change what is offered, and cannot sign it.
 
 ## Each time
 
-1. Put the new version into `package.blood` of `core`, `node`, and into the README. Describe what changed, and above all whether old and
+1. Put the new version into `package.blood` of `core` and `node`, into `VERSION` in `node/main.blood`, and into the README. Describe what changed, and above all whether old and
    new nodes understand each other.
 2. Find out whether it is slower than the last release, on a Linux machine or a Mac with Docker that has little else to do:
 
