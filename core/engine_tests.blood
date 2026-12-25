@@ -675,14 +675,14 @@ test "a crowd of strangers cannot push out a member or a heart" {
     let _ = l.w.hosts[LAB_CONTROLLER.to_u64()].node.join(l.net)
     l.w.run(SECOND)
     let n = LAB_CONTROLLER.to_u64()
-    for k in 0..MAX_PEERS + 10 {
+    for k in 0..DEFAULT_ROOM + 10 {
         let x: [u8; 32] = [0; 32]
         std.bytes.store_u64_le_slice(mut x, 0, k + 1)
         let got = peer_for(mut l.w.hosts[n].node, x)
         assert got is .Some(_)
         heard_from(mut l.w.hosts[n].node, got ?? 0, l.w.now + k)
     }
-    assert l.w.hosts[n].node.peers.len() == MAX_PEERS
+    assert l.w.hosts[n].node.peers.len() == DEFAULT_ROOM
     assert slot_for(l.w, LAB_CONTROLLER, LAB_A) != NONE
     assert slot_for(l.w, LAB_CONTROLLER, LAB_HEART) != NONE
 }

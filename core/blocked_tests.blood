@@ -1,0 +1,158 @@
+/// Whom a node turns away, and who goes when there is no place.
+namespace vein
+
+priv fn range_of(a: u8, b: u8, c: u8, d: u8, bits: u8) -> Cidr { Cidr { ip: Endpoint.v4(a, b, c, d, 0).ip, prefix: 96 + bits } }
+
+/// Whether an address is in one of the ranges, the slow way.
+priv fn is_listed(list: [Cidr], e: Endpoint) -> bool {
+    for c in list { if c.contains(e.ip) { return true } }
+    false
+}
+
+test "an address is turned away if a range has it, however the ranges overlap" {
+    let random = std.rand.seeded(7)
+    for _round in 0..60u64 {
+        let n = node_of(3, true, Now { mono: SECOND, wall: SECOND })
+        let list: Vec<Cidr> = []
+        for _k in 0..random.next() % 12 {
+            // Close together, so that many touch or lie inside of each other.
+            let bits = (24 + random.next() % 9).to_u8()
+            let last = (random.next() & 255).to_u8()
+            let low = if bits == 32 { 0u8 } else { ((1u32 << (32 - bits.to_u32())) - 1).to_u8() }
+            list.push(range_of(203, 0, (random.next() % 2).to_u8(), last & (255 - low), bits))
+        }
+        if random.next() % 2 == 0 { list.push(Cidr { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], prefix: 32 }) }
+        let out = Outbox.new()
+        n.set_blocked(list, mut out)
+        for a in 0..3u64 { for b in 0..256u64 {
+            let e = Endpoint.v4(203, 0, a.to_u8(), b.to_u8(), 1)
+            assert n.turns_away(e) == is_listed(list, e)
+        } }
+        for e in [Endpoint { ip: [0x20, 1, 0xd, 0xb8, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9], port: 1 }, Endpoint { ip: [0x20, 1, 0xd, 0xb9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], port: 1 }, Endpoint { ip: [0; 16], port: 1 }, Endpoint { ip: [255; 16], port: 1 }] {
+            assert n.turns_away(e) == is_listed(list, e)
+        }
+    }
+}
+
+test "a blocked client is forgotten, gets nothing passed on, and cannot come back until it may" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let info = r.nodes[0].relay_info(r.now)
+    assert info.clients == 2 && info.places == 2 && info.room == DEFAULT_ROOM && info.blocked == 0
+    let one = r.nodes[1].address()
+    let out = Outbox.new()
+    // Node 1 is at 198.51.100.2, and node 2 beside it.
+    r.nodes[0].set_blocked([range_of(198, 51, 100, 2, 32)], mut out)
+    assert !r.nodes[0].by_addr.contains(one) && r.nodes[0].relay_info(r.now).clients == 1
+    check_tables(r.nodes[0])
+    pass(mut r, 30 * SECOND, [0, 1, 2])
+    let info = r.nodes[0].relay_info(r.now)
+    assert !r.nodes[0].by_addr.contains(one) && info.clients == 1 && info.blocked > 5
+    assert intrude(mut r, 0, stranger(5), rig_endpoint(1)) is .None && intrude(mut r, 0, stranger(5), bystander(1)).is_some()
+    r.nodes[0].set_blocked([], mut out)
+    pass(mut r, 15 * SECOND, [0, 1, 2])
+    assert r.nodes[0].by_addr.contains(one) && r.nodes[0].relay_info(r.now).blocked == info.blocked + 1
+}
+
+test "a member at a blocked address stays a member, without a direct path" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    let two = peer_no(r, 1, 2).to_u64()
+    assert r.nodes[1].peers[two].direct == .Some(rig_endpoint(2))
+    let out = Outbox.new()
+    r.nodes[1].set_blocked([range_of(198, 51, 100, 3, 32)], mut out)
+    assert r.nodes[1].peers[two].live && r.nodes[1].peers[two].direct is .None && out.events.contains(Event.PathRelayed(r.nodes[2].address()))
+}
+
+// ---- A full table ----
+
+/// The next stranger to go, by looking through everything each time.
+priv fn slow_choice(n: Node) -> u32 {
+    let (worst, oldest) = (NONE, std.u64.MAX)
+    for i in 0..n.peers.len() {
+        let p = n.peers[i]
+        if may_evict(p) && p.last_rx == 0 && p.last_initiation / SECOND + UNFINISHED < n.second && p.last_initiation < oldest { oldest = p.last_initiation; worst = i.to_u32() }
+    }
+    if worst != NONE { return worst }
+    let most: u64 = 0
+    for i in 0..n.peers.len() {
+        if !may_evict(n.peers[i]) { continue }
+        let crowd: u64 = 0
+        for p in n.peers { if may_evict(p) && p.source == n.peers[i].source { crowd += 1 } }
+        if crowd > most || (crowd == most && n.peers[i].last_rx < oldest) { most = crowd; oldest = n.peers[i].last_rx; worst = i.to_u32() }
+    }
+    worst
+}
+
+test "whoever has to go is the one that a look at everybody would find" {
+    let random = std.rand.seeded(11)
+    for round in 0..6u64 {
+        let n = node_of(3, true, Now { mono: SECOND, wall: SECOND })
+        n.second = 1000
+        for k in 0..300u64 {
+            let i = (peer_for(mut n, stranger(k + 1).public.x) ?? NONE).to_u64()
+            n.peers[i].source = Source { ip: Endpoint.v4(203, 0, 113, (random.next() % (3 + round * 20)).to_u8(), 0).ip }
+            // Each time is there once, so nobody has the same claim.
+            n.peers[i].last_initiation = (900 + random.next() % 99) * SECOND + k
+            n.peers[i].last_rx = if random.next() % 8 == 0 { 0 } else { (900 + random.next() % 99) * SECOND + k }
+            n.peers[i].member = random.next() % 10 == 0
+        }
+        for step in 0..200u64 {
+            let next = slow_choice(n)
+            assert evict_stranger(mut n) && !n.peers[next.to_u64()].live
+            // Some speak meanwhile, and are not the quietest any more.
+            if step % 3 == 0 { let i = random.next() % 300; if n.peers[i].live && n.peers[i].last_rx != 0 { n.peers[i].last_rx = 2000 * SECOND + step; n.victims.clear() } }
+        }
+        assert n.pushed_out == 200
+    }
+}
+
+test "one that has spoken since we looked is not pushed out" {
+    let n = node_of(3, true, Now { mono: SECOND, wall: SECOND })
+    n.second = 1000
+    for k in 0..100u64 { let i = (peer_for(mut n, stranger(k + 1).public.x) ?? NONE).to_u64(); n.peers[i].last_rx = 900 * SECOND + k }
+    assert evict_stranger(mut n) && !n.peers[0].live
+    n.peers[1].last_rx = 999 * SECOND
+    assert evict_stranger(mut n) && n.peers[1].live && !n.peers[2].live
+    // Members and hearts stay, whatever happens.
+    for i in 0..n.peers.len() { n.peers[i].member = true }
+    assert !evict_stranger(mut n) && n.pushed_out == 2
+}
+
+test "a heart with more room keeps more clients, and each packet finds its session" {
+    let r = rig(1)
+    r.nodes[0].set_room(20_000)
+    // It has sessions already, so it stays as it was.
+    pass(mut r, 2 * SECOND, [0, 1])
+    r.nodes[0].set_room(30_000)
+    assert r.nodes[0].room == 20_000 && r.nodes[0].slot_mask == 0x1ffff
+    let small = node_of(9, true, r.now)
+    small.set_room(1)
+    assert small.room == DEFAULT_ROOM && small.slot_mask == 0x3fff
+    small.set_room(std.u64.MAX)
+    assert small.room == MOST_ROOM && small.slot_mask == 0x3ffff
+    // Places beyond the 14 bits that were enough before.
+    let i = peer_for(mut r.nodes[0], stranger(1).public.x) ?? NONE
+    let taken: Vec<u32> = []
+    while taken.len() < 40_000 { taken.push(new_slot(mut r.nodes[0], i) ?? NONE) }
+    let who = intrude(mut r, 0, stranger(2), bystander(7))
+    assert who.is_some() && r.nodes[0].slots.len() > 40_000
+    for k in [0u64, 16_384, 39_999] { let s = taken[k]; assert slot_of(r.nodes[0], r.nodes[0].slots[s.to_u64()].index) == .Some(s) }
+}
+
+test "a full heart takes more than 4096, and says how many had to go" {
+    let r = rig(0)
+    r.nodes[0].set_room(5000)
+    let before = r.nodes[0].relay_info(r.now)
+    assert before.places == 0 && r.nodes[0].peers.cap() < 100
+    for k in 0..5100u64 {
+        let i = peer_for(mut r.nodes[0], stranger(k + 1).public.x) ?? NONE
+        assert i != NONE
+        r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + k
+    }
+    let info = r.nodes[0].relay_info(r.now)
+    assert info.places == 5000 && info.room == 5000 && info.pushed_out == 100
+    check_tables(r.nodes[0])
+}

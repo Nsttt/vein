@@ -62,8 +62,13 @@ priv const NOTICE_REPEATS: u64 = 16
 /// The same for a member we have no session with, which is probably switched off.
 priv const NOTICE_REPEATS_AWAY: u64 = 3
 priv const MAX_CONFIG: u64 = 262_144
-priv const MAX_PEERS: u64 = 4096
-priv const MAX_SLOTS: u64 = 16_384
+/// How many nodes a node keeps, unless its owner wants more, and the most that anybody can want.
+pub const DEFAULT_ROOM: u64 = 4096
+pub const MOST_ROOM: u64 = 65_536
+/// Sessions and handshakes under way that each of them can have at one time.
+priv const SLOTS_EACH: u64 = 4
+/// How many strangers to pick at once when there is no place for the next.
+priv const VICTIMS: u64 = 64
 priv const MAX_QUEUE: u64 = 32
 priv const MAX_CANDIDATES: u64 = 16
 /// Handshakes per second a node answers before it asks strangers to prove their address.
@@ -205,8 +210,8 @@ priv struct Probe {
     sent: u64
 }
 
-/// A session or a handshake in progress. The low 14 bits of `index` are the position in `Node.slots`, and the
-/// rest is random, so a packet finds its slot without a table.
+/// A session or a handshake in progress. The low bits of `index` are the position in `Node.slots`, 14 of them or as many as
+/// [[Node.set_room]] needs, and the rest is random, so a packet finds its slot without a table.
 priv struct Slot {
     index: u32
     peer: u32
@@ -489,6 +494,16 @@ pub struct Node {
     priv free_slots: Vec<u32>
     priv peers: Vec<Peer>
     priv free_peers: Vec<u32>
+    /// Most nodes in `peers`, and which bits of an index say where in `slots` it is.
+    priv room: u64 = DEFAULT_ROOM
+    priv slot_mask: u32 = 0x3fff
+    priv victims: Vec<Victim> = []
+    priv victims_second: u64 = 0
+    /// Strangers that had to make room for others.
+    priv pushed_out: u64 = 0
+    /// Whom we take nothing from, and how many packets that were. See blocked.blood.
+    priv blocked: Vec<Span> = []
+    priv blocked_packets: u64 = 0
     priv by_x: std.SecureMap<PeerKey, u32>
     priv by_addr: std.SecureMap<Addr, u32>
     priv hearts: Vec<u32>
@@ -573,12 +588,20 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
 
 pub fn Node.address(n: Node) -> Addr { n.addr }
 
+/// Sets how many nodes this one keeps, from [[DEFAULT_ROOM]] to [[MOST_ROOM]]. They take memory only once they are there. Call it before the
+/// node talks to anybody: later it changes nothing.
+pub fn Node.set_room(mut n: Node, clients: u64) {
+    if !n.slots.is_empty() { return }
+    n.room = std.num.clamp(clients, DEFAULT_ROOM, MOST_ROOM)
+    while n.slot_mask.to_u64() + 1 < n.room * SLOTS_EACH { n.slot_mask = n.slot_mask * 2 + 1 }
+}
+
 // ---- Peers and slots ----
 
 /// Finds or creates the peer with X25519 key `x`. Fails when the table is full of peers we need.
 priv fn peer_for(mut n: Node, x: [u8; 32]) -> Option<u32> {
     if n.by_x.get_cloned(PeerKey { x }) is .Some(i) { return .Some(i) }
-    if n.peers.len() - n.free_peers.len() >= MAX_PEERS && !evict_stranger(mut n) { return .None }
+    if n.peers.len() - n.free_peers.len() >= n.room && !evict_stranger(mut n) { return .None }
     let peer = Peer { live: true, x, jar: vein.noise.CookieJar.new(x), hand: [], homes: [], candidates: [], card: [], waiting: [] }
     let spare = (try n.free_peers.pop()).ok()
     let i = if spare is .Some(at) {
@@ -629,45 +652,69 @@ priv fn drop_peer(mut n: Node, i: u32) {
 
 priv fn may_evict(p: Peer) -> bool { p.live && !is_needed(p) && !p.member }
 
+/// A stranger that goes when there is no place, as it was when we looked. One that has spoken since stays.
+@derive(Copy)
+priv struct Victim {
+    peer: u32
+    x: [u8; 32]
+    heard: u64
+}
+
 /// Drops one stranger: one that never finished its handshake, or else the quietest of those that share an address
 /// with the most others. So a crowd from one machine only pushes out itself.
 priv fn evict_stranger(mut n: Node) -> bool {
-    let worst = NONE
-    let oldest = std.u64.MAX
+    if n.victims_second != n.second { n.victims.clear() }
+    for look in 0..2u64 {
+        if look == 1 { find_victims(mut n) }
+        while (try n.victims.pop()) is .Ok(v) {
+            let p = n.peers[v.peer.to_u64()]
+            if !may_evict(p) || p.x != v.x || p.last_rx != v.heard { continue }
+            drop_peer(mut n, v.peer)
+            n.pushed_out += 1
+            return true
+        }
+    }
+    false
+}
+
+/// Looks for the next [[VICTIMS]] to go, the last one first. That goes through the whole table, which would be too much for every
+/// handshake of a stranger at a full heart with many clients.
+priv fn find_victims(mut n: Node) {
+    n.victims_second = n.second
+    let list: Vec<(u64, u64)> = []
     for i in 0..n.peers.len() {
         let p = n.peers[i]
-        if may_evict(p) && p.last_rx == 0 && p.last_initiation / SECOND + UNFINISHED < n.second && p.last_initiation < oldest {
-            oldest = p.last_initiation
-            worst = i.to_u32()
-        }
+        if may_evict(p) && p.last_rx == 0 && p.last_initiation / SECOND + UNFINISHED < n.second { list.push((p.last_initiation, i)) }
     }
-    if worst == NONE {
-        let crowds: std.SecureMap<Source, u32> = std.SecureMap.with_key(sip_key(mut n.drbg))
-        for p in n.peers { if may_evict(p) { crowds.insert(p.source, (crowds.get_cloned(p.source) ?? 0) + 1) } }
-        let most: u32 = 0
-        for i in 0..n.peers.len() {
-            if !may_evict(n.peers[i]) { continue }
-            let crowd = crowds.get_cloned(n.peers[i].source) ?? 0
-            if crowd > most || (crowd == most && n.peers[i].last_rx < oldest) {
-                most = crowd
-                oldest = n.peers[i].last_rx
-                worst = i.to_u32()
-            }
+    if list.is_empty() {
+        let rows: Vec<(Source, u64, u64)> = []
+        for i in 0..n.peers.len() { if may_evict(n.peers[i]) { rows.push((n.peers[i].source, n.peers[i].last_rx, i)) } }
+        // Each address by itself, those heard last first. The place in that line says how many stay at this address if one goes.
+        rows.sort_by { a, b => match std.bytes.cmp(a.0.ip, b.0.ip) { .Equal => if a.1 != b.1 { b.1.cmp(a.1) } else { b.2.cmp(a.2) }, o => o } }
+        let ranks: Vec<(u64, u64, u64)> = []
+        let rank: u64 = 0
+        for k in 0..rows.len() {
+            rank = if k > 0 && rows[k - 1].0 == rows[k].0 { rank + 1 } else { 0 }
+            ranks.push((rank, rows[k].1, rows[k].2))
         }
+        ranks.sort_by { a, b => if a.0 != b.0 { b.0.cmp(a.0) } else if a.1 != b.1 { a.1.cmp(b.1) } else { a.2.cmp(b.2) } }
+        for r in ranks { if list.len() < VICTIMS { list.push((list.len(), r.2)) } }
+    } else { list.sort() }
+    list.truncate(VICTIMS)
+    for k in 0..list.len() {
+        let i = list[list.len() - 1 - k].1
+        n.victims.push(Victim { peer: i.to_u32(), x: n.peers[i].x, heard: n.peers[i].last_rx })
     }
-    if worst == NONE { return false }
-    drop_peer(mut n, worst)
-    true
 }
 
 priv fn new_slot(mut n: Node, peer: u32) -> Option<u32> {
     let spare = (try n.free_slots.pop()).ok()
     let at = if spare is .Some(s) { s } else {
-        if n.slots.len() >= MAX_SLOTS { return .None }
+        if n.slots.len() >= n.room * SLOTS_EACH { return .None }
         n.slots.push(Slot { index: 0, peer: NONE, handshake: [], session: [] })
         (n.slots.len() - 1).to_u32()
     }
-    n.slots[at.to_u64()].index = (n.drbg.u32() & 0xffff_c000) | at
+    n.slots[at.to_u64()].index = (n.drbg.u32() & ~n.slot_mask) | at
     n.slots[at.to_u64()].peer = peer
     .Some(at)
 }
@@ -685,7 +732,7 @@ priv fn free_slot(mut n: Node, slot: u32) {
 }
 
 priv fn slot_of(n: Node, index: u32) -> Option<u32> {
-    let at = index & 0x3fff
+    let at = index & n.slot_mask
     if at.to_u64() >= n.slots.len() { return .None }
     if n.slots[at.to_u64()].peer == NONE || n.slots[at.to_u64()].index != index { return .None }
     .Some(at)
@@ -1218,6 +1265,7 @@ priv fn heard_from(mut n: Node, i: u32, now: u64) {
 pub fn Node.on_datagram(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox) {
     // Anyone can write such a sender on a datagram, and the answer would go into somebody's connection.
     if from.is_stream() || n.is_ignored(from) { return }
+    if n.turns_away(from) { n.blocked_packets += 1; return }
     dispatch(mut n, Route.Direct(from), packet, now, mut out)
 }
 

@@ -133,10 +133,17 @@ pub struct RelayInfo {
     pub refused: u64
     /// Nodes that are here now.
     pub clients: u64
+    /// Places for nodes that are taken, also by some that are only just coming or have gone, and how many there are.
+    pub places: u64
+    pub room: u64
+    /// Strangers that had to make room for others.
+    pub pushed_out: u64
+    /// Packets from addresses that the owner has blocked.
+    pub blocked: u64
 }
 
 pub fn Node.relay_info(n: Node, now: Now) -> RelayInfo {
     let clients: u64 = 0
     if n.is_heart { for p in n.peers { if p.live && !p.heart && usable(n, p.current, now.mono) { clients += 1 } } }
-    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients }
+    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients, places: n.peers.len() - n.free_peers.len(), room: n.room, pushed_out: n.pushed_out, blocked: n.blocked_packets }
 }

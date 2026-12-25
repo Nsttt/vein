@@ -92,6 +92,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         }
         "machine" if parts.len() <= 2 => route_machine(method, parts, body, mut d)?
         "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
+        "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
@@ -124,7 +125,8 @@ priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
         is_heart: n.is_heart(), hearts: peers.filter({ p => serves_as_heart(p.role) }).len() + d.hearts_unfound, hearts_online: online, own_hearts_only: d.own_hearts_only, aorta: aorta_id(n),
         direct: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Direct(_)) }).len(),
         relayed: peers.filter({ p => p.shared && p.up && p.path is .Some(vein.Route.Relay { .. }) }).len(),
-        networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, port: d.port, clock: now.wall / vein.MILLI,
+        networks: n.network_infos().len(), refused: n.refused, clients: relay.clients, relayed_bytes: relay.carried, relay_refused_bytes: relay.refused, places: relay.places, max_clients: relay.room, pushed_out: relay.pushed_out,
+        blocked_ranges: d.blocked.len(), blocked_packets: relay.blocked, port: d.port, clock: now.wall / vein.MILLI,
         tcp_fallback_active: n.on_tcp(), port_mapping: d.mapping.clone(), mapped_endpoint: if d.mapped is .Some(e) { endpoint_text(e) } else { "" }, kept_openings: d.kept_openings.clone(), cards: d.cards.clone(), problems: problems(n, d, peers, online), slow: slow_views(n, d, peers, now),
     }
 }

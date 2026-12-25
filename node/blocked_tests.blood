@@ -1,0 +1,63 @@
+namespace veind
+
+test "ranges are blocked, kept and unblocked, and only good ones are taken" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        assert say(mut b, "GET /blocked", "").body == "[]"
+        assert view<Vec<str>>(mut b, "POST /blocked/203.0.113.9/24", "")? == ["203.0.113.0/24"]
+        assert view<Vec<str>>(mut b, "POST /blocked/2001:db8::/32", "")?.len() == 2
+        assert view<Vec<str>>(mut b, "POST /blocked/198.51.100.7", "")? == ["198.51.100.7", "203.0.113.0/24", "2001:db8::/32"]
+        // The same again is there once.
+        assert view<Vec<str>>(mut b, "POST /blocked/198.51.100.7/32", "")?.len() == 3
+        assert b.n.turns_away(vein.Endpoint.v4(203, 0, 113, 77, 1)) && !b.n.turns_away(vein.Endpoint.v4(203, 0, 114, 1, 1))
+        // It went to the disk, and counts after a restart.
+        assert load_blocked(t.path())? == b.d.blocked
+        assert view<Vec<str>>(mut b, "DELETE /blocked/203.0.113.0/24", "")?.len() == 2 && !b.n.turns_away(vein.Endpoint.v4(203, 0, 113, 77, 1))
+        assert status(mut b, "DELETE /blocked/203.0.113.0/24", "") == 404 && status(mut b, "GET /blocked/198.51.100.7", "") == 405 && status(mut b, "DELETE /blocked", "") == 405
+        for bad in ["", "x", "203.0.113.0/33", "203.0.113.0/24/1", "203.0.113.7:1", "0.0.0.0/0", "::/0"] { assert status(mut b, "POST /blocked/$bad", "") == 400 }
+        let s = view<StatusView>(mut b, "GET /status", "")?
+        assert s.blocked_ranges == 2 && s.blocked_packets == 0 && s.max_clients == 4096
+        for more in ["198.51.100.7", "2001:db8::/32"] { assert status(mut b, "DELETE /blocked/$more", "") == 200 }
+        assert !std.sys.Fs.exists(t.join("blocked.json")?)?
+        for bad in ["", "[]", "{\"blocked\":[\"x\"]}", "{\"blocked\":[],\"more\":1}"] {
+            std.sys.write_text(t.join("blocked.json")?, bad)?
+            assert (try load_blocked(t.path())) is .Err(e) && e.message.starts_with(t.join("blocked.json")?)
+        }
+    }
+}
+
+test "a heart that this node uses cannot be blocked, and what cannot be saved does not count" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        b.d.heart_places = [vein.Endpoint.v4(192, 0, 2, 9, 9797)]
+        assert status(mut b, "POST /blocked/192.0.2.0/24", "") == 409 && status(mut b, "POST /blocked/192.0.2.8", "") == 200
+        b.d.dir = t.join("file")?
+        std.sys.write_text(b.d.dir, "")?
+        assert status(mut b, "POST /blocked/192.0.2.7", "") == 500 && b.d.blocked.len() == 1 && !b.n.turns_away(vein.Endpoint.v4(192, 0, 2, 7, 1))
+    }
+}
+
+test "only so many ranges are blocked, and only with the full token" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        for i in 0..vein.MAX_BLOCKED { b.d.blocked.push(vein.Cidr { ip: vein.Endpoint.v4(203, 0, (i >> 8).to_u8(), (i & 255).to_u8(), 0).ip, prefix: 128 }) }
+        assert status(mut b, "POST /blocked/198.51.100.7", "") == 409
+        assert !user_may("blocked") && !controller_may("blocked")
+    }
+}
+
+test "the owner of a heart reads how full it is, in totals" {
+    let s = StatusView { address: "abc", public_identity: "k", version: "0.1.0", online: true, is_heart: true, hearts: 0, hearts_online: 0, direct: 0, relayed: 0, networks: 0, refused: 0, port: 1, clock: 0,
+        clients: 812, places: 830, max_clients: 10_000, relayed_bytes: 1_234_567_890, relay_refused_bytes: 0 }
+    assert heart_text(s) == "heart: 812 clients, 830 of 10000 places taken. 1.2 GB passed on, 0 bytes dropped for a limit\n"
+    let busy = StatusView { pushed_out: 17, relay_refused_bytes: 345_678, blocked_ranges: 2, blocked_packets: 90, ..s.clone() }
+    assert heart_text(busy).ends_with("taken, 17 strangers had to make room. 1.2 GB passed on, 345 kB dropped for a limit. 2 ranges blocked, 90 packets from there dropped\n")
+    assert heart_text(StatusView { is_heart: false, ..s.clone() }) == "" && status_text(s).contains("\nheart: 812 clients")
+    for (n, text) in [(0u64, "0 bytes"), (999, "999 bytes"), (1000, "1.0 kB"), (99_949, "99.9 kB"), (100_000, "100 kB"), (999_999, "999 kB"), (1_000_000, "1.0 MB"), (std.u64.MAX, "18446744 TB")] { assert size_text(n) == text }
+}

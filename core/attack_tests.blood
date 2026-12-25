@@ -335,13 +335,13 @@ test "a crowd of strangers does not push out a heart's clients" {
     pass(mut r, 2 * SECOND, [0, 1, 2])
     let client = r.nodes[1].address()
     // More identities than the table holds, all from one machine, within the time between two probes.
-    for n in 0..MAX_PEERS + 200 {
+    for n in 0..DEFAULT_ROOM + 200 {
         advance(mut r, 3 * MILLI)
         // Below the rate at which the node asks for cookies.
         if n % 90 == 0 { advance(mut r, SECOND / 50); r.nodes[0].handshakes = 0 }
         let _ = intrude(mut r, 0, stranger(n + 1), bystander(9))
     }
-    assert r.nodes[0].peers.len() <= MAX_PEERS
+    assert r.nodes[0].peers.len() <= DEFAULT_ROOM
     assert r.nodes[0].by_addr.contains(client)
     assert usable(r.nodes[0], r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current, r.now.mono)
     check_tables(r.nodes[0])
@@ -666,8 +666,8 @@ test "a new config does not cost members their sessions when the table is full" 
     let two = peer_no(r, 0, 2).to_u64()
     assert usable(r.nodes[0], r.nodes[0].peers[two].current, r.now.mono)
     // Strangers that spoke more recently than any member.
-    for n in 0..MAX_PEERS {
-        if r.nodes[0].by_x.len() == MAX_PEERS { break }
+    for n in 0..DEFAULT_ROOM {
+        if r.nodes[0].by_x.len() == DEFAULT_ROOM { break }
         let i = peer_for(mut r.nodes[0], stranger(n + 1).public.x) ?? NONE
         r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + 1
     }

@@ -33,6 +33,14 @@ pub struct StatusView {
     pub clients: u64 = 0
     pub relayed_bytes: u64 = 0
     pub relay_refused_bytes: u64 = 0
+    /// How many places for machines are taken, also by some that are only just coming or have gone, how many there are, and how many strangers
+    /// had to make room for others.
+    pub places: u64 = 0
+    pub max_clients: u64 = 0
+    pub pushed_out: u64 = 0
+    /// Ranges that the owner has blocked, and how many packets came from there. `GET /blocked` says which.
+    pub blocked_ranges: u64 = 0
+    pub blocked_packets: u64 = 0
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64

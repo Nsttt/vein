@@ -9,6 +9,7 @@
 ///       "relayMbit": 10,                      what a heart passes on for each machine that is on none of its networks, in Mbit/s
 ///       "relayTotalMbit": 100,                and for all of those together. 0 is no limit, for either
 ///       "relayStrangers": true,               whether it does that at all for machines that have nothing to do with its networks
+///       "maxClients": 4096,                   how many machines a heart keeps at one time, up to 65536. They take memory only once they are there
 ///       "ownHeartsOnly": false,               use only the hearts of its arteries and those set by hand, and never those of the aorta
 ///       "machineName": "anna-laptop",         what the controllers of its networks hear, in place of the name that the system has.
 ///                                             "" sends them neither a name nor the system and the version of Vein
@@ -40,6 +41,7 @@ priv struct ConfFile {
     relay_mbit: u64 = 10
     relay_total_mbit: u64 = 100
     relay_strangers: bool = true
+    max_clients: u64 = 4096
     own_hearts_only: bool = false
     machine_name: Option<str> = .None
     reports: bool = true
@@ -58,6 +60,7 @@ pub struct Conf {
     pub tcp_fallback: bool = true
     pub port_mapping: bool = true
     pub relay: vein.RelayLimits = vein.DEFAULT_RELAY
+    pub max_clients: u64 = vein.DEFAULT_ROOM
     /// The aorta is not even loaded.
     pub own_hearts_only: bool = false
     /// What to call this machine, or empty to say nothing about it. `.None` for the name that the system has.
@@ -125,7 +128,7 @@ pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
 
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
-    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, own_hearts_only: f.own_hearts_only, reports: f.reports, ..default_conf() }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, ..default_conf() }
     if f.port is .Some(p) {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())
@@ -134,6 +137,7 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
         if n > MAX_MBIT { fail BadText { message: "$name: $n is more than $MAX_MBIT" } }
     }
     c.relay = vein.RelayLimits { client: f.relay_mbit * vein.MBIT, total: f.relay_total_mbit * vein.MBIT, strangers: f.relay_strangers }
+    if f.max_clients < vein.DEFAULT_ROOM || f.max_clients > vein.MOST_ROOM { fail BadText { message: "maxClients: ${f.max_clients} is not from ${vein.DEFAULT_ROOM} to ${vein.MOST_ROOM}" } }
     for n in [f.advertise.len(), f.tcp_ports.len(), f.interface_prefix_blacklist.len(), f.interface_prefix_emergency.len(), f.allow_management_from.len()] {
         if n > MAX_LISTED { fail BadText { message: "at most $MAX_LISTED entries in one list" } }
     }

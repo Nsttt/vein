@@ -71,6 +71,8 @@ pub struct Desk {
     pub grafts: Vec<Graft>
     /// Machines to wake, by name.
     pub machines: Vec<Machine>
+    /// Whom this node takes nothing from.
+    pub blocked: Vec<vein.Cidr>
     /// Configured hearts whose address is not known yet, and where the others are.
     pub hearts_unfound: u64
     pub heart_places: Vec<vein.Endpoint>
@@ -120,7 +122,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], blocked: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -197,6 +199,7 @@ priv fn serve(o: Options) needs { Native }
     let _ = make_user_token(o.dir)?
     let permits = load_permits(o.dir)?
     let machines = load_machines(o.dir)?
+    let blocked = load_blocked(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
@@ -206,7 +209,9 @@ priv fn serve(o: Options) needs { Native }
     for i in 0..12u64 { map_nonce[i] = draw[i] }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_heart, read_clock())
     n.set_relay(o.conf.relay)
+    n.set_room(o.conf.max_clients)
     let out = vein.Outbox.new()
+    n.set_blocked(blocked, mut out)
     let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
 
@@ -244,6 +249,7 @@ priv fn serve(o: Options) needs { Native }
     d.own_hearts_only = o.conf.own_hearts_only
     d.permits = move permits
     d.machines = move machines
+    d.blocked = move blocked
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }

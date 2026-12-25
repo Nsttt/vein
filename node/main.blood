@@ -62,6 +62,12 @@ Arteries: hearts of your own
   vein artery init --aorta [HOST:PORT]...
                                    the same for an aorta, the hearts that everybody uses: aorta.json, and aorta
 
+Run a heart
+  vein status                      also how full it is, and what it passed on
+  vein block ADDRESS|RANGE         take nothing from an IP address or a range, such as 203.0.113.0/24, from now on
+  vein unblock ADDRESS|RANGE
+  vein blocked
+
 Control a network from the node that made it
   vein net new NAME SUBNET [open]  prints the network id; open lets anyone join
   vein net list
@@ -100,7 +106,7 @@ Options
                system's place)
   --port N     UDP port, and TCP port of the local API (default 9797, 0 picks one)
   --advertise  a public address that reaches this node, for example through a port forward
-  --json       for scripts: id, status, peers, path, networks, arteries, net list and net members
+  --json       for scripts: id, status, peers, path, networks, arteries, blocked, net list and net members
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """
