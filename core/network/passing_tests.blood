@@ -12,6 +12,13 @@ priv fn strand(mut l: vein.sim.Lab, host: u32, off: bool) {
     }
 }
 
+/// Gives the members another heart, which the controller does not know. Without that, whoever reaches a heart reaches the controller through it.
+priv fn share_heart(mut l: vein.sim.Lab) {
+    let r = l.w.add_host(.None, true, 10 * MILLI)
+    for m in l.members { l.w.introduce(m, r) }
+    l.w.run(5 * SECOND)
+}
+
 /// Puts `who` out, or lets it in, on the controller.
 priv fn set_member(mut l: vein.sim.Lab, who: u32, is_in: bool) needs { std.test.Asserts } {
     let a = address_of(l.w, who)
@@ -83,9 +90,12 @@ test "a new member is let in by one that cannot reach the controller, because a 
     set_member(mut l, LAB_C, false)
     l.w.run(5 * SECOND)
     assert !has_member(l, LAB_A, LAB_C)
-    // The heart is there, or the two could not find each other.
-    for (a, b) in [(LAB_A, LAB_CONTROLLER), (LAB_CONTROLLER, LAB_A)] { l.w.cut(a, b, 1000) }
-    l.w.run(20 * SECOND)
+    // They need some heart, or A and C could not find each other.
+    share_heart(mut l)
+    strand(mut l, LAB_A, true)
+    // It asks every minute, and only then does it notice.
+    l.w.run(70 * SECOND)
+    assert is_adrift(net_of(l, LAB_A), l.w.now)
     set_member(mut l, LAB_C, true)
     l.w.run(5 * SECOND)
     assert has_member(l, LAB_A, LAB_C)
@@ -127,16 +137,34 @@ test "one that hears nothing from the controller asks when a session begins, and
     assert read_message(last_said(l, LAB_B)) is .Some(.NetAsk { have: b, .. }) && b == FUTURE
 }
 
+test "a handshake of a stranger has a member ask others, when the controller does not answer" {
+    let l = adrift_lab(803, 2)
+    // Long ago, so that this one may ask again.
+    a_rests(mut l, 11 * SECOND)
+    let said = net_of(l, LAB_A).gossip.said
+    let now = l.w.clock()
+    // It takes A for a heart, so it knocks at once.
+    let guest = lone_node(77, false, now)
+    guest.add_heart(key_of(l, LAB_A), Endpoint.v4(198, 51, 100, 9, 9797))
+    let knock = Outbox.new()
+    guest.tick(now, mut knock)
+    let out = Outbox.new()
+    l.w.hosts[LAB_A.to_u64()].node.on_datagram(Endpoint.v4(198, 51, 100, 200, 9797), knock.datagram(knock.datagrams[0]), now, mut out)
+    assert net_of(l, LAB_A).gossip.said == said + 1 && out.datagrams.len() == 1
+}
+
 test "one that talks only to somebody who was put out looks for another member" {
     let l = settled_lab(804, 3)
+    // There is a heart. A machine without one looks for members anyway.
+    share_heart(mut l)
     strand(mut l, LAB_A, true)
-    // A has no session with B, and B hears nothing of A.
-    for (a, b) in [(LAB_A, LAB_B), (LAB_B, LAB_A)] { l.w.cut(a, b, 1000) }
+    // B is off for a while, so A has no session with it.
+    l.w.hosts[LAB_B.to_u64()].online = false
     l.w.run(200 * SECOND)
     set_member(mut l, LAB_C, false)
-    l.w.run(5 * SECOND)
+    l.w.hosts[LAB_B.to_u64()].online = true
+    l.w.run(70 * SECOND)
     assert has_member(l, LAB_A, LAB_C) && !has_member(l, LAB_B, LAB_C)
-    for (a, b) in [(LAB_A, LAB_B), (LAB_B, LAB_A)] { l.w.cut(a, b, 0) }
     // Both still think they are on one network, and talk.
     let gone = l.w.hosts[LAB_C.to_u64()].node.networks[0].state
     assert !(gone is .Ok)
@@ -442,7 +470,7 @@ priv fn cost_of_change(count: u64) -> (u64, u64) needs { std.test.Asserts } {
 test "a change is told once, to at most 16 members, and a network in which nothing changes says nothing of this" {
     let (few, few_all) = cost_of_change(5)
     // Whoever has shown that it has it is left out, so a pair does not need two.
-    assert few <= 4 && few_all >= 10 && few_all <= 20
+    assert few <= 4 && few_all >= 10 && few_all <= 14
     let (many, many_all) = cost_of_change(24)
     assert many <= 16 && many_all > 100 && many_all <= 24 * 16
 }
