@@ -144,6 +144,38 @@ test "a path that dies right after both have moved to it takes hardly longer" {
     }
 }
 
+/// Members 0 and 1 change places: 0 goes from IPv4 to IPv6 while 1, which was there for a moment, goes back. A frame of 1 is still on its way over IPv6.
+fn cross(mut l: Lab) {
+    let (a, b) = (slot_at(l, l.members[0], l.members[1]).to_u32(), slot_at(l, l.members[1], l.members[0]).to_u32())
+    l.w.with_node(l.members[1]) { mut n, now, mut out => vein.take_spare(mut n, b, now.mono, mut out) }
+    say_sized(mut l, 1, 0, 60)
+    l.w.with_node(l.members[1]) { mut n, now, mut out => vein.take_spare(mut n, b, now.mono, mut out) }
+    l.w.with_node(l.members[0]) { mut n, now, mut out => vein.take_spare(mut n, a, now.mono, mut out) }
+}
+
+test "two that cross each other do not change places again and again, and whoever came to a dead path finds out at once" {
+    let worst: u64 = 0
+    for seed in 0..24u64 {
+        let l = two_ways(seed % 6)
+        let _ = both_ping(mut l, 3 + seed % 7)
+        cross(mut l)
+        assert uses_six(l, 0, 1) && uses_four(l, 1, 0)
+        l.w.events.clear()
+        if seed % 2 == 0 {
+            // Both paths work. One of them comes to the other after a while, and that is all.
+            assert both_ping(mut l, 200) <= 300 && moves(l) <= 1 && uses_six(l, 0, 1) == uses_six(l, 1, 0)
+        } else {
+            // The frame is there, and then nothing more gets through that way.
+            l.w.run(50 * vein.MILLI)
+            l.w.hosts[l.members[0].to_u64()].v6_works = false
+            worst = std.num.max(worst, both_ping(mut l, 60))
+            assert uses_four(l, 0, 1) && uses_four(l, 1, 0)
+        }
+    }
+    // Without asking at once it takes 0.3 s longer.
+    if worst > 600 { std.test.fail_msg("$worst ms") }
+}
+
 test "without a second path a heart helps out before the path is given up" {
     for seed in 0..20u64 {
         let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)

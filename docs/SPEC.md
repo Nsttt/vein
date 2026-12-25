@@ -384,7 +384,9 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
 - Only a PROBE_ACK keeps a path alive. A frame that comes from there puts the question off, but the PROBE every 5 s stays. If only
   one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
   once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s only asks, or two
-  that move at the same moment would swap places for ever.
+  that move at the same moment would swap places for ever. That ends as soon as a frame of the peer comes along the new path, 250 ms and a round trip
+  after the move or later: then both are there, and when the peer leaves it does not cross us. It does not end when the peer would lead us to a card that
+  the system does not use: after a start one slow answer is enough for a peer to try that one.
 - Two equal paths may be first for one side and second for the other. When the frames of a peer keep coming along our second path, we use that too: the
   side with the lower X25519 key after 2 s, the other after 6 s. The path that was left for this is not taken again for being faster.
 - A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After two answers with no frame between it waits

@@ -382,6 +382,8 @@ priv struct Peer {
     /// Since when we doubt that path, or 0, and when we last changed it.
     doubt: u64 = 0
     moved_at: u64 = 0
+    /// A frame of the peer has come along that path since, and not one that was still on its way.
+    together: bool = false
     /// Where its frames came from when it left that path.
     led: Option<Endpoint> = .None
     rtt: u64 = 0
@@ -998,6 +1000,7 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     if outlet(p) is .Some(e) && (p.heart || !p.shared) { return .Some(Route.Direct(e)) }
     let direct = p.direct is .Some(_) && direct_alive(n, i, now)
     if direct && !is_doubted(p, now) { return .Some(Route.Direct(p.direct?)) }
+    if direct && is_turning(p, now) { return .Some(Route.Direct(p.spare.at?)) }
     let heart = relay_heart(n, prefer, now)
     if direct && !is_passed_by(n, p, heart, now) { return .Some(Route.Direct(p.direct?)) }
     // A heart that owes us an answer may be out of reach, for example because the internet is gone and the LAN is not. Then the path that
