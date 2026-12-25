@@ -25,7 +25,7 @@ directory:
 
 | file | what it may do |
 |---|---|
-| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls |
+| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls, but for naming the key for copies |
 | `usertoken.secret` | `/status`, `/network`, `/artery` and `/newer`: joining and leaving networks. On this machine only |
 | `authtoken.secret` | everything |
 
@@ -137,11 +137,11 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. The console refuses this to admins of single networks |
 | POST `/controller/handover` | `{"handover": LINE}`, the answer to that: this node controls the network from now on. It answers the network |
 | POST `/controller/network/ID/rival` | `{"with": "theirs"}` or `{"with": "ours"}`, when `rival` is there: goes on as the only controller, with what the other one signed or with what this one has. It answers the network |
-| GET, POST `/controller/copy` | [copies of this controller](CONSOLE.md): `key`, the public key that they are encrypted for, `hours` between two, `folder`, `last`, `problem`, and `mayRestore`. A POST sets `key` and `hours`. An empty key ends them |
+| GET, POST `/controller/copy` | [copies of this controller](CONSOLE.md): `key`, the public key that they are encrypted for, `hours` between two, `folder`, `last`, `problem`, and `mayRestore`. A POST sets `key` and `hours`. An empty key ends them. Whoever names the key can read the copies, so `key` takes the token from `authtoken.secret`, and no `X-Vein-By: user`: otherwise the answer is 403 |
 | POST `/controller/copy/now` | makes one within a second |
 | GET `/controller/copy/piece/N` | the newest copy from byte N on: `name`, `size`, `at`, and `data` in base64, at most 128 KiB |
-| POST `/controller/restore/piece` | `{"at": N, "data": BASE64}`: sends a copy to be put back, from byte 0 on, at most 64 MiB. Only to a node that controls no network |
-| POST `/controller/restore` | `{"key": "AGE-SECRET-KEY-1..."}`: opens and checks it, answers `address`, `made` and `networks`, and starts again a second later as that controller |
+| POST `/controller/restore/piece` | `{"at": N, "data": BASE64}`: sends a copy to be put back, from byte 0 on, at most 64 MiB. Only to a node that controls no network, and with the token of the controller only to one that is on none either |
+| POST `/controller/restore` | `{"key": "AGE-SECRET-KEY-1..."}`: opens and checks it, answers `address`, `made`, `networks` and `notJoined`, and starts again a second later as that controller. With the token of the controller it does not join the networks that the old machine was on: `notJoined` has their IDs |
 
 The console refuses the last six to admins of single networks and to viewers, since a copy has every network in it.
 

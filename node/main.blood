@@ -143,7 +143,8 @@ Give a network another controller, when the key of this one is stolen or lost
 
 Keep encrypted copies of a controller, and start another one from them
   vein copy init                   on another machine: makes the key for them, in copy.key
-  vein copy key KEY                on the controller: has copies made for that key from now on. off stops it
+  vein copy key KEY                on the controller, as an administrator: has
+                                   copies made for that key from now on. off stops it
   vein copy every HOURS            how often (24)
   vein copy now
   vein copy                        how that goes, and where the copies are

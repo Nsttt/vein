@@ -257,6 +257,8 @@ pub struct RestoredView {
     /// When the copy was made, in Unix milliseconds.
     pub made: u64
     pub networks: u64
+    /// Networks that the old machine was on, and that this one is not on, since [[is_owner]] did not hold for whoever put the copy back.
+    pub not_joined: Vec<str> = []
 }
 
 /// Opens a copy with the secret key in `key`, and checks that it is a whole one.
@@ -278,14 +280,16 @@ priv fn open_copy(sealed: [u8], key: str) -> (CopyNote, Vec<CopiedFile>) fails {
 }
 
 /// Lays a copy out beside the state in `dir`, tries whether a node can start with it, and marks it as ready. [[finish_restore]] does the rest, at the
-/// next start.
-priv fn stage_restore(dir: str, sealed: [u8], key: str) -> RestoredView needs { std.sys.Fs, std.os.Libc } fails { StateError, BadText } {
+/// next start. Without `whole` the networks that the machine was on stay out, and what they might do there.
+priv fn stage_restore(dir: str, sealed: [u8], key: str, whole: bool) -> RestoredView needs { std.sys.Fs, std.os.Libc } fails { StateError, BadText } {
     let (note, files) = open_copy(sealed, key)?
     let to = std.path.join(dir, "restore")
     clear_folder(to)?
     make_private(to)?
+    let not_joined: Vec<str> = []
     for f in files {
-        if f.name == COPY_NOTE { continue }
+        if f.name == COPY_NOTE || (!whole && f.name == "local.json") { continue }
+        if !whole && f.name.starts_with("networks/") { not_joined.push(f.name[9..f.name.len() - 5].clone()); continue }
         let path = std.path.join(to, f.name)
         if f.name.contains("/") { make_private(std.path.parent(path) ?? to)? }
         write_file(path, f.bytes)?
@@ -306,7 +310,7 @@ priv fn stage_restore(dir: str, sealed: [u8], key: str) -> RestoredView needs { 
         networks += 1
     }
     write_file(std.path.join(to, "ready"), "${note.made}")?
-    RestoredView { address: note.address.clone(), made: note.made, networks }
+    RestoredView { address: note.address.clone(), made: note.made, networks, not_joined }
 }
 
 /// Removes a folder of ours and what is in it, two levels deep.
@@ -359,9 +363,15 @@ pub fn finish_restore(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } fails 
     true
 }
 
-/// Whether there is anything here that a copy would push aside.
-priv fn may_restore(n: vein.Node) fails { Refusal } {
+/// Whether a request is from an administrator of this machine. Whoever names the key for copies can read them, and has the identity of this controller
+/// from then on. So neither the token of the controller is enough for that, nor being an admin of the console, whichever token that one uses.
+priv fn is_owner(access: Access, d: Desk) -> bool { access is .Full && !(d.author is .User(_)) }
+
+/// Whether there is anything here that a copy would push aside. The token of the controller is not for the networks that this machine is on, and with
+/// another identity it would lose its place there.
+priv fn may_restore(n: vein.Node, owner: bool) fails { Refusal } {
     if !n.hosted.is_empty() || !n.handed.is_empty() { fail Refusal { status: 409, message: "this node controls networks of its own, or did once. Put a copy back on a node that has none, such as a new one" } }
+    if !owner && !n.network_infos().is_empty() { fail Refusal { status: 403, message: "this machine is on a network, and would lose its place there. An administrator of it can put the copy back: vein copy restore FILE copy.key" } }
 }
 
 // ---- The API ----
@@ -408,11 +418,12 @@ pub struct PieceView {
 @std.Json(deny_unknown_fields)
 pub struct RestoreBody { pub key: str }
 
-priv fn copies_view(d: Desk, n: vein.Node) -> CopiesView {
-    CopiesView { key: d.copies.key.clone(), hours: d.copies.hours, folder: d.copies.folder.clone(), last: d.copies.last, problem: d.copies.problem.clone(), may_restore: (try may_restore(n)) is .Ok }
+priv fn copies_view(d: Desk, n: vein.Node, owner: bool) -> CopiesView {
+    CopiesView { key: d.copies.key.clone(), hours: d.copies.hours, folder: d.copies.folder.clone(), last: d.copies.last, problem: d.copies.problem.clone(), may_restore: (try may_restore(n, owner)) is .Ok }
 }
 
-priv fn set_copies(b: CopiesBody, mut d: Desk, wall: u64) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+priv fn set_copies(b: CopiesBody, owner: bool, mut d: Desk, wall: u64) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+    if b.key is .Some(_) && !owner { fail Refusal { status: 403, message: "whoever names the key can read the copies, so only an administrator of this machine can. Run this where the controller runs: vein copy key KEY" } }
     let key = b.key ?? d.copies.key
     let hours = b.hours ?? d.copies.hours
     if key.starts_with("AGE-SECRET") || key.starts_with("age-secret") { fail Refusal { status: 400, message: "this is the secret key. Keep it off the controller, and name the public one: it starts with age1" } }
@@ -440,22 +451,23 @@ priv fn copy_piece(d: Desk, n: vein.Node, at: u64) -> PieceView needs { std.sys.
 }
 
 /// /controller/copy and /controller/restore. A copy has every network in it, so neither is for an admin of single ones.
-pub fn route_copies(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n: vein.Node, now: vein.Now) -> str
+pub fn route_copies(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: Desk, mut n: vein.Node, now: vein.Now) -> str
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
     let get = method == "GET"
     let post = method == "POST"
+    let owner = is_owner(access, d)
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     if parts[1] == "copy" {
         if parts.len() == 2 {
-            if post { set_copies(read_body<CopiesBody>(body)?, mut d, now.wall)? } else if !get { fail move wrong }
-            return std.json.encode(copies_view(d, n))
+            if post { set_copies(read_body<CopiesBody>(body)?, owner, mut d, now.wall)? } else if !get { fail move wrong }
+            return std.json.encode(copies_view(d, n, owner))
         }
         if parts.len() == 3 && parts[2] == "now" {
             if !post { fail move wrong }
             if d.copies.key.is_empty() { fail Refusal { status: 409, message: "name the key first that copies are encrypted for" } }
             if n.hosted.is_empty() { fail Refusal { status: 409, message: "this node controls no network, so there is nothing to copy" } }
             d.copies.wanted = true
-            return std.json.encode(copies_view(d, n))
+            return std.json.encode(copies_view(d, n, owner))
         }
         if parts.len() == 4 && parts[2] == "piece" {
             if !get { fail move wrong }
@@ -465,7 +477,7 @@ pub fn route_copies(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n
         fail no_such("path")
     }
     if !post { fail move wrong }
-    may_restore(n)?
+    may_restore(n, owner)?
     if parts.len() == 3 && parts[2] == "piece" {
         let b = read_body<PieceBody>(body)?
         // A first piece begins anew.
@@ -479,7 +491,7 @@ pub fn route_copies(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut n
     if parts.len() != 2 { fail no_such("path") }
     let sealed = std.mem.take(mut d.copies.incoming)
     if sealed.is_empty() { fail Refusal { status: 409, message: "send the copy first" } }
-    let v = stage_restore(d.dir, sealed, read_body<RestoreBody>(body)?.key)?
+    let v = stage_restore(d.dir, sealed, read_body<RestoreBody>(body)?.key, owner)?
     // The answer has to leave first.
     d.copies.restart_at = now.mono + vein.SECOND
     std.json.encode(v)
@@ -563,7 +575,7 @@ priv fn init_copy() -> str needs { Native } fails { StateError } {
     let public = age_public_text(std.crypto.x25519_public(secret))
     write_file(COPY_KEY_FILE, "# opens the copies of a Vein controller: age -d -i $COPY_KEY_FILE FILE | tar -xf -\n# public key: $public\n${age_secret_text(secret)}\n")?
     std.mem.volatile_zero(mut secret)
-    "wrote $COPY_KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it and a copy can be your controller, and without it no copy opens.\nOn the controller, name the public key, on the page or with this:\n  vein copy key $public\n"
+    "wrote $COPY_KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it and a copy can be your controller, and without it no copy opens.\nOn the controller, name the public key, as an administrator:\n  vein copy key $public\n"
 }
 
 priv fn copies_text(v: CopiesView) -> str {
@@ -605,7 +617,7 @@ pub fn run_copy(dir: str, words: Vec<str>, json: bool) -> str needs { Native } f
                 let claim = lock_dir(dir)?
                 defer std.os.close_quiet(move claim)
                 if !files_in(std.path.join(dir, "hosted"), ".json")?.is_empty() || !files_in(std.path.join(dir, "handed"), ".json")?.is_empty() { fail StateError { message: "$dir has networks of its own. Put a copy back where there are none" } }
-                let v = stage_restore(dir, sealed, key)?
+                let v = stage_restore(dir, sealed, key, true)?
                 let _ = finish_restore(dir)?
                 v
             }

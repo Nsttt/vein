@@ -82,8 +82,9 @@ These may be in `.env`, or in the environment:
 | the disk or the machine broke, or you move to another one | put back a copy. It is the same controller, with everything that it knew | a copy, and `copy.key` |
 | somebody stole the key of the controller, or there is no copy | [another member takes over](#another-controller), with a key of its own | `handover.json` |
 
-**Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Paste the public key that it prints into the page, under *Networks*, *Copies of this controller*,
-or run `vein copy key age1...`. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.
+**Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Then name the public key that it prints
+where the controller runs: `docker compose exec node vein copy key age1...`, or `sudo vein copy key age1...` without the container. The page cannot do that, since whoever names the key can read the copies, and an admin of the page
+is not always the owner of the machine. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.
 
 - **Take them elsewhere.** They are in `/var/lib/vein/copies`, on the same disk as the controller. Download them on the page, copy the directory, or put `"copyDirectory": "/mnt/nas/vein"` into `vein.conf`, which has to be a place that the container sees.
 - `vein copy` says when the last one was made, `vein copy now` makes one, and `vein copy every 6` changes how often. If one fails, the page and `vein status` say so.
@@ -95,6 +96,8 @@ or run `vein copy key age1...`. From then on the controller makes a copy every 2
 ```sh
 vein copy restore vein-ADDRESS-DATE.age copy.key
 ```
+
+The page works on a machine that is on no network either. If the old one was on networks itself, it says so, and `vein join` brings them back. The command does that by itself.
 
 It starts again as the old controller. Members find it by themselves, and nobody joins again. If it has a public address of its own, change that where you gave it out. What the new machine had before is in `before-restore`, in its state directory.
 
@@ -368,7 +371,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
   addresses of your files with `/`, because on such a path `app.js` would be another file.
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - A file may have up to 16 MiB. Names that start with a dot are not served, nor links that lead out of the directory.
-- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs, and for naming a handover key. `GET /api/controller/network` has only
+- A viewer gets 403 for every change. An admin of single networks gets it for all that is not about one of theirs, and for naming a handover key. Nobody can name the key for copies through the console, not even an admin. `GET /api/controller/network` has only
   theirs, and `GET /api/status` only what is about the controller itself. In `/console/session` the role is `networks` then, with the IDs in `networks`. Whoever has an end date finds it in `until`.
 - An admin can do with `/console/user` what the page does. `GET` has all users, `DELETE /console/user/NAME` removes one, and `POST /console/user/NAME` takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs)
   and `until`, a time in Unix milliseconds or 0 for no end.

@@ -2314,6 +2314,16 @@ mutant('PS55', 'node/copies', 'put back an invite that may have been used since 
        '        h.tickets.clear()\n', '')
 mutant('PS57', 'spare', 'keep a group by its number alone',
        'x.number == g.number && x.name == g.name', 'x.number == g.number')
+mutant('PS58', 'node/copies', 'let the token of the controller name the key for copies',
+       '    if b.key is .Some(_) && !owner { fail', '    if false { fail')
+mutant('PS59', 'node/copies', 'let an admin of a console with the full token name the key for copies',
+       'access is .Full && !(d.author is .User(_))', 'access is .Full')
+mutant('PS60', 'node/copies', 'let the token of the controller replace a machine that is on a network',
+       '    if !owner && !n.network_infos().is_empty() { fail', '    if false { fail')
+mutant('PS61', 'node/copies', 'join the networks in a copy for whoever has the token of the controller',
+       '        if !whole && f.name.starts_with("networks/") {', '        if false {')
+mutant('PS62', 'node/copies', 'take what networks may do here from a copy for whoever has the token of the controller',
+       ' || (!whole && f.name == "local.json")', '')
 mutant('PS56', 'spare', 'lose the groups of a member that this controller has as well',
        '            h.applicants[i].groups = m.groups.clone()\n', '')
 mutant('PS41', 'node/age', 'take a key with a wrong letter',
