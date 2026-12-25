@@ -358,3 +358,6 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | GR18 | engine.blood | keep what a member said when it says nothing any more | - | caught | a member with an older Vein gets everything, and nobody tells it anything |
 | GR19 | engine.blood | tell others of a group only at the next tick | - | caught | whoever joins a group gets the very next frame, and whoever leaves it all of a minute more |
 | GR20 | listening.blood | take every frame of IPv6 for a report | - | caught | a report of our own system that it joined a group is known by its kind alone |
+| GR21 | engine.blood | let an answer in a group miss whoever has just asked there | - | caught | whoever asks in a group is answered there before it could say that it has joined |
+| GR22 | groups.blood | take whoever once asked in a group for a listener for ever | - | caught | whoever asks in a group is answered there before it could say that it has joined |
+| GR23 | groups.blood | forget the group that was asked in last | - | caught | the last four groups that a member has asked in count, and one that is asked in again stays |

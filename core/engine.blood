@@ -2276,7 +2276,7 @@ priv fn aim(mut n: Node, k: u64, plan: vein.l2.Plan, now: u64) {
 /// Whether member `m` may want a frame for group `g`. What it said counts as long as it could tell us of a change, which takes a
 /// session. After that it gets the next frame, and tells us anew in the session which that opens.
 priv fn may_want(n: Node, k: u64, m: u64, g: u64, now: u64) -> bool {
-    n.networks[k].ears[m].wants(g) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)
+    n.networks[k].ears[m].wants(g, now) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)
 }
 
 /// Sets which groups the system listens to on the interface of network `net`, or `.None` for everything, and tells the others if that is
@@ -2402,6 +2402,10 @@ priv fn on_frame_from(mut n: Node, i: u32, tag: u32, frame: [u8], now: Now, mut 
     if n.networks[k].switch.inbound(n.networks[k].config[0], m, frame, now.mono) is .Some(why) {
         n.networks[k].drops.note(why)
         return
+    }
+    if frame[0] & 1 == 1 {
+        let group = mac_number(frame[0..6])
+        if group != 0xffff_ffff_ffff { n.networks[k].ears[m.to_u64()].asks(group, now.mono) }
     }
     push_frame(mut out, k.to_u32(), frame)
 }

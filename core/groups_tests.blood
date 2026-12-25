@@ -50,9 +50,10 @@ test "a frame for a group goes to those who listen and to those who never said, 
     cast(mut r, 1, 0xffff_ffff_ffff, 7)
     assert heard_by(r, 7) == [2, 3, 4]
     // It is the same from any side, also from one that said nothing itself.
+    // Nodes 1 and 3 get what 4 answers, since they have just asked there.
     cast(mut r, 3, MDNS, 8)
     cast(mut r, 4, MDNS, 9)
-    assert heard_by(r, 8) == [2, 4] && heard_by(r, 9) == [2]
+    assert heard_by(r, 8) == [2, 4] && heard_by(r, 9) == [1, 2, 3]
 }
 
 test "whoever joins a group gets the very next frame, and whoever leaves it all of a minute more" {
@@ -71,6 +72,34 @@ test "whoever joins a group gets the very next frame, and whoever leaves it all 
         cast(mut r, 1, LLDP, 6)
         assert heard_by(r, 6).contains(3) == still
     }
+}
+
+test "whoever asks in a group is answered there before it could say that it has joined" {
+    let r = listeners()
+    listen(mut r, 1, .Some([LLDP]))
+    // Node 3 has joined and asks. Its word about that is still to come, and node 1 answers at once.
+    cast(mut r, 3, LLDP, 5)
+    cast(mut r, 1, LLDP, 6)
+    assert heard_by(r, 6) == [3, 4]
+    // Only in that group, and not for long.
+    cast(mut r, 1, MDNS, 7)
+    assert heard_by(r, 7) == [2, 4]
+    pass(mut r, 6 * SECOND, all_five())
+    cast(mut r, 1, LLDP, 8)
+    assert heard_by(r, 8) == [4]
+}
+
+test "the last four groups that a member has asked in count, and one that is asked in again stays" {
+    let r = listeners()
+    let group = 0x0100_5e01_0100u64
+    listen(mut r, 1, .Some([group + i for i in 1..=5u64]))
+    for i in 1..=4u64 { cast(mut r, 3, group + i, 5); pass(mut r, 100 * MILLI, all_five()) }
+    cast(mut r, 3, group + 1, 5)
+    pass(mut r, 100 * MILLI, all_five())
+    cast(mut r, 3, group + 5, 5)
+    let got: Vec<u64> = []
+    for i in 1..=5u64 { cast(mut r, 1, group + i, 10 + i.to_u8()); if heard(r, 3, 10 + i.to_u8()) > 0 { got.push(i) } }
+    assert got == [1, 3, 4, 5]
 }
 
 test "a program that joins and leaves without end causes one message and not one each time" {

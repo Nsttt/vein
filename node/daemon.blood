@@ -419,7 +419,7 @@ priv fn attend(
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
                 if pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out) { udp.renew_links() }
                 // At once, but not for each of many reports: the next tick sees to those.
-                if ports.joined && now.mono >= ports.listened + 50 * vein.MILLI { look_at_groups(mut ports, mut n, read_clock(), mut out) }
+                if ports.joined && now.mono >= ports.listened + 5 * vein.MILLI { look_at_groups(mut ports, mut n, read_clock(), mut out) }
                 // Windows wakes us without these flags when an adapter goes away.
                 if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }

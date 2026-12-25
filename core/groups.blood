@@ -10,6 +10,11 @@ pub const MAX_GROUPS: u64 = 64
 /// How long a group is still named after the system has left it. A program that joins and leaves all the time then causes
 /// no messages.
 priv const LINGER: u64 = 60 * SECOND
+/// How long a member that has sent to a group gets what others send there, though it has not said that it listens. Whoever asks in a
+/// group is answered there, and the answer can come before the word that it has joined.
+priv const ANSWERS: u64 = 5 * SECOND
+/// Groups of one member for which that counts at a time.
+priv const MAX_ASKED: u64 = 4
 /// How often a member is told the same thing before we wait for its next session.
 priv const TELL_TRIES: u32 = 6
 
@@ -46,6 +51,9 @@ struct Ear {
     priv all: bool = false
     /// In rising order.
     priv groups: Vec<u64> = []
+    /// The groups that it has sent to last, and until when that counts. See [[ANSWERS]].
+    priv asked: [u64; 4] = [0; 4]
+    priv asked_until: [u64; 4] = [0; 4]
     /// Which start of its node said this, and the number it had there.
     priv boot: u64 = 0
     priv number: u32 = 0
@@ -78,7 +86,22 @@ fn Wanted.set(mut w: Wanted, list: Option<Vec<Mac>>, now: u64) -> bool {
 }
 
 /// Whether the member wants a frame for `group`.
-fn Ear.wants(e: Ear, group: u64) -> bool { !e.known || e.all || (try e.groups.binary_search(group)) is .Ok(_) }
+fn Ear.wants(e: Ear, group: u64, now: u64) -> bool {
+    if !e.known || e.all || (try e.groups.binary_search(group)) is .Ok(_) { return true }
+    for i in 0..MAX_ASKED { if e.asked[i] == group && e.asked_until[i] > now { return true } }
+    false
+}
+
+/// The member has sent a frame to `group`. It takes the place of the one that ends first.
+fn Ear.asks(mut e: Ear, group: u64, now: u64) {
+    let at: u64 = 0
+    for i in 0..MAX_ASKED {
+        if e.asked[i] == group { at = i; break }
+        if e.asked_until[i] < e.asked_until[at] { at = i }
+    }
+    e.asked[at] = group
+    e.asked_until[at] = now + ANSWERS
+}
 
 /// Takes in what the member says. What it said before that comes late changes nothing.
 fn Ear.hear(mut e: Ear, boot: u64, number: u32, all: bool, raw: [u8]) {

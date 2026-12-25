@@ -43,6 +43,13 @@ check "carol joins the stream while it runs" wait_for 3 grep -q ' late$' "$STATE
 WAIT=$(awk -v s="$START" '/ late$/ { printf "%.2f", $1 - s; exit }' "$STATE/carol.got")
 check "and has it $WAIT s later" awk -v w="$WAIT" 'BEGIN { exit !(w != "" && w < 1) }'
 
+# A program that joins a group and asks in it at once, as many do that look for others. The answer goes to the group as well, and is there
+# before the word that the program has joined.
+background answers bob python3 -u "$here/groups.py" answer vein0 18
+wait_for 5 grep -q ready "$STATE/answers"; sleep 1.5
+ANSWERED=$(tool alice ask vein0 18)
+check "whoever joins a group and asks there at once is answered: $ANSWERED" [ "$ANSWERED" = "18 of 18" ]
+
 # Whoever looks at an interface sees what passes on the network, as on a LAN.
 in_ns bob ip link set vein0 promisc on
 sleep 1.5

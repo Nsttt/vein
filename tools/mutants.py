@@ -1236,8 +1236,8 @@ mutant('GR02', 'engine', 'send a bridge only what it asks for',
        '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(',
        '.Group(g) => may_want(')
 mutant('GR03', 'engine', 'believe for ever what a member said',
-       '    n.networks[k].ears[m].wants(g) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)\n',
-       '    n.networks[k].ears[m].wants(g)\n')
+       '    n.networks[k].ears[m].wants(g, now) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)\n',
+       '    n.networks[k].ears[m].wants(g, now)\n')
 mutant('GR04', 'groups', 'send nothing to a member that never said',
        '!e.known || e.all || ',
        'e.all || ')
@@ -1289,3 +1289,12 @@ mutant('GR19', 'engine', 'tell others of a group only at the next tick',
 mutant('GR20', 'node/listening', 'take every frame of IPv6 for a report',
        '    kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58',
        '    kind == 0x86dd && frame.len > 62 || frame.len > 62 && frame[20] == 0 && frame[54] == 58')
+mutant('GR21', 'engine', 'let an answer in a group miss whoever has just asked there',
+       'n.networks[k].ears[m.to_u64()].asks(group, now.mono)',
+       'let _ = group')
+mutant('GR22', 'groups', 'take whoever once asked in a group for a listener for ever',
+       'e.asked[i] == group && e.asked_until[i] > now',
+       'e.asked[i] == group && e.asked_until[i] > 0')
+mutant('GR23', 'groups', 'forget the group that was asked in last',
+       'if e.asked_until[i] < e.asked_until[at] { at = i }',
+       'if e.asked_until[i] > e.asked_until[at] { at = i }')

@@ -707,8 +707,10 @@ IP, and the daemon reads it once a second (`node/listening.blood`):
 If the system does not say, the machine wants everything as well.
 
 It also reads the list as soon as an IGMP or MLD report of its own system passes, which is the moment a program joins a group. What the
-report says is not used. So whoever is asked right after it has joined, as games are, has told the others by then. A group that is not
-IP has no such report, and takes up to a second.
+report says is not used. That word still takes a moment, and an answer can be faster. So a member that sends to a group gets what others send
+there for 5 seconds, whatever it has said, for the last four groups that it has sent to: whoever asks in a group is answered.
+
+A group that is not IP has no such report, and whoever joins one hears it up to a second late, unless it sends there itself.
 
 **GROUPS** tells it to the other members, and never to a heart, which cannot read it when it passes it on:
 
