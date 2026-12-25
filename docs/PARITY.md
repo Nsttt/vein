@@ -88,7 +88,7 @@ What a user lets a network do, per network and on this machine only, named as in
 
 `managed` off: no addresses and no routes. `global`: also addresses and routes outside private ranges. `default`: also
 0.0.0.0/0 and ::/0, set as two halves (0.0.0.0/1 and 128.0.0.0/1, ::/1 and 8000::/1) so that the old default route stays,
-with host routes for every heart and direct peer through the old gateway. `dns`: use the network's name servers for its domain.
+with host routes for every heart and direct peer through the old gateway. `dns`: use the network's name servers for its domain, or this node if it has none.
 
 ## 3. The local API
 
@@ -163,6 +163,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
+| `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |
@@ -171,8 +172,8 @@ The last two go together, and one without the other is a mistake. There any `Hos
 refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
-starts, with all defaults, and `vein status` shows the problem. Only `machineName` is different: while the file has a mistake, the node
-says nothing about itself, since the file may have asked for that.
+starts, with all defaults, and `vein status` shows the problem. Only `machineName` and `reports` are different: while the file has a mistake,
+the node says nothing about itself, since the file may have asked for that.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever

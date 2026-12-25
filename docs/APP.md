@@ -32,7 +32,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
   | Set an address and routes in private ranges | on when you join. Without it this machine has no IPv4 address there |
   | Also use ranges on the public internet | whoever runs the network could then draw in traffic for public addresses they pick |
   | Send all internet traffic through the network | the machine at the other end sees where your traffic goes |
-  | Look up names of the network | its name servers then answer for the names of the network |
+  | Look up names of the network | names that end in the domain of the network then lead to its members, or to what its name server says if it has one |
 
   These count for the whole machine, so for everybody who uses it.
 - **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what

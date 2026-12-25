@@ -52,7 +52,7 @@ test "a change of the subnet is shown first, and then it is that and nothing els
         // It is all there after a restart.
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert hosted_view(again.hosted[0], .None).subnet == "10.9.8.0/22" && again.hosted[0].revision == after.revision && again.hosted[0].expected[0].v4 == parse_v4("10.9.8.9")?
+        assert hosted_view(again.hosted[0], .None, NOW).subnet == "10.9.8.0/22" && again.hosted[0].revision == after.revision && again.hosted[0].expected[0].v4 == parse_v4("10.9.8.9")?
     }
 }
 

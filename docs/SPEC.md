@@ -71,6 +71,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be |
 | 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
@@ -93,6 +94,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
+| 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -393,7 +395,8 @@ The pieces travel together, and a signed config is saved as `head || pieces`:
     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 
 Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
-65,535 bytes and a certificate of up to 1024.
+65,535 bytes, a certificate of up to 1024, and up to 2048 entries. The limits of a network, such as 1024 members, are looked at after the
+charter: one that needs a newer Vein may have others.
 
 A member says which revision it has in force (NET_HELLO), and the controller answers with the head. The controller also sends the head
 when there is a new one, and repeats that for a minute to members that do not react. A member polls every 60 s, every 2 s while it waits for
@@ -481,6 +484,31 @@ nothing said sends all three empty.
   still makes room for a newcomer.
 - `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
   `claimed` of `node/text.blood`.
+
+### Reports of members
+
+A member tells the controller something about itself without being asked, in NET_REPORT. It sends one only to a controller whose last
+HELLO has REPORTS. The fields have numbers of their own, since no other message has them. A field that is missing says nothing, and
+changes nothing that was said before.
+
+| kind | name | value |
+|---|---|---|
+| 1 | FORWARDING | ipv4 u8, ipv6 u8: whether the system of the sender passes on packets that come for its address in this network. 1 yes, 2 no, all else not known |
+
+**Forwarding.** Whether a route works depends on the member at its `via`, and only that one knows whether its system forwards. So a member
+says it if a route of the config leads through it, for IPv4 and IPv6 each. All others say nothing, and so does one that cannot read the
+setting, or whose owner set `"reports": false`. It is one bit about a job that the operator gave to that machine, so nobody is asked first.
+
+- A report goes out when the answer changes, with each new config, at the start of each session with the controller, and every 60 s.
+  Nothing confirms it: one that got lost is followed by the next.
+- The controller keeps the last answer for each `via`, with the time, in memory only. There are at most 128, as many as routes. It takes
+  one only from a member, for the address of that member, and only while a route leads through it. All else is dropped. A report has no
+  answer, changes no revision, and nothing is saved for it.
+- An answer counts for 180 s. It goes at once when no route leads through that address any more, when the member is put out, and when it
+  gets another address. So a route that is new or that comes back starts with *not known*.
+- Not known are also a member of an older version, and a machine behind a bridge, whose address no member has.
+
+It is only for people. A member can lie about it, and then the operator reads something wrong, and nothing else follows from it.
 
 ### Strangers in an open network
 
@@ -602,6 +630,25 @@ A refused route is left out and the others stay. What is left, and what the user
 The node sets the interface up: the derived MAC, the MTU, the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
+
+### Names without a name server
+
+The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that
+anybody can find hashes to it. Then the node of each member answers its own machine, inside the interface, and nothing goes on the wire
+(`core/names.blood`). It is a `Dns` like any other in the config: the controller puts the address in when the operator names a domain and no
+server, and a new network gets the domain `NAME.internal`. An older node tells its system to ask there, and nobody answers.
+
+- A neighbour solicitation for the address is answered with the MAC that `NetId.mac` gives for it. Every other packet to it is a question
+  over UDP to port 53, from this machine's own address, or it is dropped. None is sent on, not even to a bridge.
+- A frame from the wire whose IPv6 source is that address is dropped, also one from a bridge.
+- A member has two names under the domain: its node address, and what `dns_label` makes of its name. That is small letters `a` to `z`
+  without accents (U+00C0 to U+017F and marks that follow a letter), digits, and one `-` for each run of everything else, but not at the
+  start or the end, and nothing for an apostrophe. At most 63 bytes. A name with nothing left has none.
+- If two members have the same label, it finds neither. If a member is called like the node address of another one, that one is found.
+- A gives the IPv4 address, and only while this machine has one in the network: otherwise the same address could be somebody on its LAN.
+  AAAA gives the IPv6 address. Any other type, and the domain itself, has an empty answer. Unknown names are NXDOMAIN, and names outside
+  the domain REFUSED. Answers may be kept for 10 seconds.
+- While nodes answer for names, the controller refuses to let in, expect or rename a member so that two have the same label.
 
 Rule text, one rule per line, `#` starts a comment:
 
@@ -727,6 +774,7 @@ module, with tests beside it in `*_tests.blood`.
         NetStatus { net: NetId, status: NetState, revision: u64, size: u32, hash: [u8; 32] },
         NetGet { net: NetId, revision: u64, chunk: u16 },
         NetChunk { net: NetId, revision: u64, chunk: u16, bytes: [u8] },
+        NetReport { net: NetId, fields: [u8] },
         Frame { tag: u32, frame: [u8] },
     }
     @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown }
@@ -741,6 +789,8 @@ module, with tests beside it in `*_tests.blood`.
     put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS
     put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
     put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
+    put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
+    pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
 
 ### core/netconf.blood, `namespace vein`
@@ -787,6 +837,13 @@ module, with tests beside it in `*_tests.blood`.
     pub enum Obstacle { Nothing, ... }                           // why there is no direct path
     pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
 
+### core/reports.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Forwarding { pub v4: Option<bool> = .None, pub v6: Option<bool> = .None }
+    pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
+    pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
+    pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
+
 ### core/streams.blood, `namespace vein`
 
     pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
@@ -803,6 +860,13 @@ module, with tests beside it in `*_tests.blood`.
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
+### core/names.blood, `namespace vein`
+
+    pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
+    pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
+    pub fn dns_label(name: str) -> str                              // what a name is in DNS, or nothing
+    pub fn Node.use_v4(mut n: Node, net: u32, on: bool)             // in engine.blood: whether names lead to IPv4 addresses
+
 ### core/controller.blood, `namespace vein`
 
     // Each signs a new revision, or fails and changes nothing.
@@ -814,6 +878,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
     pub fn Hosted.set_open(mut h, open: bool)                               // members do not see it: no new revision
     pub fn Hosted.expect(mut h, move e: Expected) fails { HostError }       // nor this. Adds one or changes it
     pub fn Hosted.unexpect(mut h, who: Addr) -> bool
+    pub fn Hosted.shared_labels(h: Hosted) -> Vec<str>                      // names in DNS that more than one member has
     pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
     pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
     pub fn Hosted.is_counting(h: Hosted) -> bool                           // save it before you stop: joins.blood
@@ -943,7 +1008,7 @@ Tools of the system are run from the system's directories only, whatever the `PA
 
 ## 8. House rules
 
-- Read `toolchain/macos/share/skill/SKILL.md` and its references before writing Blood.
+- Read `share/skill/SKILL.md` in the directory of Blood's toolchain and its references before writing Blood.
 - No trap may be reachable from untrusted bytes. Check lengths before indexing. Use wrapping or checked arithmetic on
   values an attacker controls.
 - Hot paths (seal, open, frame parse, switch lookup, rule match) allocate nothing once warm. Prove it with a test.

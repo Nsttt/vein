@@ -98,6 +98,23 @@ Check 'a route through this machine is a problem until it forwards, for IPv4 and
         if ($family -eq 'IPv4') { Need (Idle 'IPv6') 'the line about IPv6 went too' }
     }
 }
+Check 'a member is found by its name without a name server, and other names go where they went' {
+    $me = ((Address) -split '\s+')[1]
+    function Finds($name) { try { @(Resolve-DnsName $name -DnsOnly -ErrorAction Stop | Where-Object IPAddress).IPAddress } catch { } }
+    Vein net name $script:net $me 'Test PC'
+    Need (-not (Finds 'test-pc.home.internal')) 'it is found without leave'
+    Vein set $script:net allowDNS=1
+    Wait-For 30 'the name' { Clear-DnsClientCache; (Finds 'test-pc.home.internal') -contains '10.9.0.1' }
+    Need (@(Finds 'test-pc.home.internal').Count -eq 2) "not both addresses: $(Finds 'test-pc.home.internal')"
+    Need (Test-Connection 'test-pc.home.internal' -Count 1 -Quiet) 'programs do not find it'
+    Need (-not (Finds 'nobody.home.internal')) 'a name that nobody has is found'
+    Need (Finds 'example.com') 'other names are not found any more'
+    Vein net name $script:net $me 'Other PC'
+    Wait-For 60 'the new name' { Finds 'other-pc.home.internal' }
+    Wait-For 60 'the end of the old one' { -not (Finds 'test-pc.home.internal') }
+    Vein set $script:net allowDNS=0
+    Wait-For 30 'the end of the names' { Clear-DnsClientCache; -not (Finds 'other-pc.home.internal') }
+}
 $script:id = try { Address } catch { '' }
 Check 'the network comes back after a restart of the service' {
     Restart-Service vein

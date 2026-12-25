@@ -417,7 +417,7 @@ pub fn World.with_node(mut w: World, host: u32, f: (mut vein.Node, vein.Now, mut
 }
 
 priv fn take_out(mut w: World, host: u32) -> vein.Outbox {
-    std.mem.replace(mut w.hosts[host.to_u64()].out, vein.Outbox.new())
+    std.mem.replace(mut w.hosts[host.to_u64()].out, vein.Outbox.bare())
 }
 
 priv fn absorb(mut w: World, host: u32, move out: vein.Outbox) {

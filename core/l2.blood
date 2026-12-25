@@ -147,10 +147,18 @@ pub struct Switch {
     priv bridges: u64
     priv tap: Bucket
     priv swept: u64
+    /// Where this node answers for names, as in [[Row]]. Nobody else speaks for it.
+    priv server: (u64, u64)
+    priv server_mac: u64
+    /// Every name, if this node answers for them.
+    priv names: Option<vein.NameBook> = .None
+    /// Whether this machine is in the IPv4 range of the network.
+    priv v4_used: bool = false
 }
 
 /// A switch that drops everything until `configure` gives it a member list.
 pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch {
+    let server = id.name_server()
     Switch {
         id,
         me,
@@ -163,8 +171,14 @@ pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch {
         bridges: 0,
         tap: Bucket { credit: BURST, at: 0 },
         swept: 0,
+        server: (std.bytes.load_u64_be(server, 0), std.bytes.load_u64_be(server, 8)),
+        server_mac: mac_bits(id.name_server_mac().b, 0),
     }
 }
+
+/// Says whether this machine reaches members by their IPv4 addresses. Until then their names lead to IPv6 addresses only: what has
+/// that IPv4 address could be somebody on the LAN.
+pub fn Switch.use_v4(mut s: Switch, on: bool) { s.v4_used = on }
 
 /// Rebuilds the address tables from `c`. Learned MACs stay if their bridge is still a bridge and
 /// no member owns them now. Call it whenever the config changes, before passing `c` to anything else.
@@ -209,6 +223,7 @@ pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64) {
     s.macs.sort()
     s.v4s.sort()
     s.v6s.sort()
+    s.names = vein.NameBook.of(c)
     if s.bridges == 0 { return }
     s.stations.reserve(MAX_STATIONS)
     for old in old_stations {
@@ -244,6 +259,7 @@ pub fn Switch.outbound(
         forget(mut s, from)
     }
     if answer(s, me, frame, mut reply) { return .Answer }
+    if is_for_server(s, frame) { return if answer_name(s, c, me, frame, mut reply) { .Answer } else { .Drop(.NoRoute) } }
     if !allowed(c.rules, frame) { return .Drop(.Rule) }
     if unwanted_broadcast(c, to, frame) { return .Drop(.Broadcast) }
     if is_group(to) { return if take(mut s.tap, now) { .Flood } else { .Drop(.Storm) } }
@@ -275,7 +291,7 @@ pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], 
         // Only a bridge has other machines behind it, and a member is never one of them.
         if !s.peers[me.to_u64()].bridge || find(s.macs, 0, to).is_some() { return .Some(.NoRoute) }
     }
-    if !bridge && speaks_for_other(s, from, frame) { return .Some(.SpoofedAddress) }
+    if (!bridge && speaks_for_other(s, from, frame)) || speaks_for_server(s, frame) { return .Some(.SpoofedAddress) }
     if !allowed(c.rules, frame) { return .Some(.Rule) }
     if unwanted_broadcast(c, to, frame) { return .Some(.Broadcast) }
     if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }
@@ -343,6 +359,12 @@ priv fn speaks_for_other(s: Switch, from: u32, frame: [u8]) -> bool {
     if body == end { return true }
     if frame[body] != 136 { return false }
     end - body < 24 || is_others(s.v6s, from, std.bytes.load_u64_be(frame, body + 8), std.bytes.load_u64_be(frame, body + 16))
+}
+
+/// Whether a frame claims to come from the name server. That is this node itself, so not even a bridge may.
+priv fn speaks_for_server(s: Switch, frame: [u8]) -> bool {
+    let .Some((kind, at)) = ether(frame) else { return false }
+    kind == IPV6 && frame.len - at >= 40 && std.bytes.load_u64_be(frame, at + 16) == s.server.1 && std.bytes.load_u64_be(frame, at + 8) == s.server.0
 }
 
 priv fn is_others(rows: Vec<Row>, from: u32, hi: u64, lo: u64) -> bool {
@@ -459,7 +481,10 @@ priv fn answer_solicitation(s: Switch, me: u32, frame: [u8], mut reply: std.byte
     if frame[20] != ICMP6 || frame[21] != 255 || frame[54] != 135 || frame[55] != 0 { return false }
     let hi = std.bytes.load_u64_be(frame, 62)
     let lo = std.bytes.load_u64_be(frame, 70)
-    let .Some(mac) = answer_mac(s, me, find(s.v6s, hi, lo), frame) else { return false }
+    let to = mac_bits(frame, 0)
+    let server = s.names.is_some() && (hi, lo) == s.server && (is_group(to) || to == s.server_mac)
+    let known: Option<u64> = if server { .Some(s.server_mac) } else { answer_mac(s, me, find(s.v6s, hi, lo), frame) }
+    let .Some(mac) = known else { return false }
     let probe = std.bytes.load_u64_be(frame, 22) == 0 && std.bytes.load_u64_be(frame, 30) == 0
     if frame[22] == 255 || !options_ok(frame[78..54 + size], probe) { return false }
     if checksum(frame[22..54], frame[54..54 + size]) != 0 { return false }
@@ -504,10 +529,50 @@ priv fn options_ok(options: [u8], probe: bool) -> bool {
     true
 }
 
+// ---- Names ----
+
+/// Whether an IPv6 packet goes to the name server.
+priv fn is_for_server(s: Switch, frame: [u8]) -> bool {
+    frame.len >= 54 && std.bytes.load_u16_be(frame, 12) == IPV6 && std.bytes.load_u64_be(frame, 38) == s.server.0 && std.bytes.load_u64_be(frame, 46) == s.server.1
+}
+
+/// Writes the answer to a question that this machine asks the name server. False if it is something else.
+priv fn answer_name(s: Switch, c: vein.NetConfig, me: u32, frame: [u8], mut reply: std.bytes.Bytes) -> bool {
+    let .Some(book) = s.names else { return false }
+    let size = std.bytes.load_u16_be(frame, 18).to_u64()
+    if frame[14] >> 4 != 6 || frame[20] != UDP || size < 8 || 54 + size > frame.len { return false }
+    if std.bytes.load_u16_be(frame, 56) != 53 || std.bytes.load_u16_be(frame, 58).to_u64() != size { return false }
+    // Not for others, whose packets this machine might forward.
+    if find(s.v6s, std.bytes.load_u64_be(frame, 22), std.bytes.load_u64_be(frame, 30)) != .Some(me) { return false }
+    reply.push_bytes(frame[6..12])
+    push_mac(mut reply, s.server_mac)
+    reply.push_u16_be(IPV6)
+    reply.push_u32_be(0x6000_0000)
+    reply.push_u16_be(0)
+    reply.push_byte(UDP)
+    reply.push_byte(64)
+    reply.push_u64_be(s.server.0)
+    reply.push_u64_be(s.server.1)
+    reply.push_bytes(frame[22..38])
+    reply.push_u16_be(53)
+    reply.push_bytes(frame[54..56])
+    reply.push_u32_be(0)
+    if !book.answer(c, frame[62..54 + size], s.v4_used, mut reply) { reply.clear(); return false }
+    let long = reply.len() - 54
+    reply.put_u16_be(18, long.to_u16())
+    reply.put_u16_be(58, long.to_u16())
+    let sum = checksum_of(UDP, reply.view_range(22, 54), reply.view_range(54, 54 + long))
+    // 0 would mean that there is none.
+    reply.put_u16_be(60, if sum == 0 { 0xffff } else { sum })
+    true
+}
+
 /// The ICMPv6 checksum over the two addresses, the pseudo-header and `body`. It is 0 for a body
 /// that already holds the right checksum.
-priv fn checksum(addresses: [u8], body: [u8]) -> u16 {
-    let sum = sum16(addresses) + sum16(body) + body.len + ICMP6.to_u64()
+priv fn checksum(addresses: [u8], body: [u8]) -> u16 { checksum_of(ICMP6, addresses, body) }
+
+priv fn checksum_of(proto: u8, addresses: [u8], body: [u8]) -> u16 {
+    let sum = sum16(addresses) + sum16(body) + body.len + proto.to_u64()
     while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
     (0xffff - sum).to_u16()
 }

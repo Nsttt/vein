@@ -154,12 +154,24 @@ pub struct DropsView {
     pub broadcast: u64 = 0
 }
 
-/// The name servers of a network. No domain means none.
+/// What the member that is the gateway of routes says about itself.
+@derive(std.Json, Eq)
+pub struct GatewayView {
+    pub via: str
+    /// Whether its system passes packets on, or `null` if that is not known: it has not said so in the last three minutes, or no
+    /// member has this address.
+    pub forwards: Option<bool>
+}
+
+/// The name servers of a network. No domain means none, and a domain without servers that each node answers for it itself.
 @derive(std.Json, Eq)
 @std.Json(deny_unknown_fields)
 pub struct DnsView {
     pub domain: str = ""
     pub servers: Vec<str> = []
+    /// Each node answers itself, at the address in `servers`. Nobody has to say this in a POST, and it changes nothing there.
+    @std.Json(rename: "builtIn")
+    pub built_in: bool = false
 }
 
 /// One element of GET /network: a network this node has joined.
@@ -255,6 +267,8 @@ pub struct HostedView {
     /// One rule per line, as `vein net rules` writes them.
     pub rules: Vec<str>
     pub routes: Vec<RouteView>
+    /// Each address that `routes` lead through, once.
+    pub gateways: Vec<GatewayView> = []
     pub dns: DnsView
     /// Members may send Ethernet broadcasts other than ARP.
     pub enable_broadcast: bool
@@ -299,6 +313,10 @@ pub struct MemberView {
     pub stranger: bool = false
     /// Its fixed address in the network.
     pub ipv6: str = ""
+    /// What finds it in DNS, such as `nas.home.internal`. Empty if nodes do not answer for names here, if nothing in its name can be in
+    /// DNS, or if another member has the same one, which `dnsNameShared` says.
+    pub dns_name: str = ""
+    pub dns_name_shared: bool = false
     /// When we last heard from it, in Unix milliseconds, or 0, and whether that was in the last three minutes.
     pub last_seen: u64 = 0
     pub online: bool = false

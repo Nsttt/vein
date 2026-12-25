@@ -4,16 +4,23 @@ namespace vein
 
 priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
 
-/// Whether the fields from `at` to `end` are whole, in rising order, and as long as the two we know have to be.
-priv fn model_fields(p: [u8], at: u64, end: u64) -> bool {
+/// Whether the fields from `at` to `end` are whole and in rising order.
+priv fn model_own_fields(p: [u8], at: u64, end: u64) -> bool {
     if at == end { return true }
     if at + 4 > end { return false }
     let next = at + 4 + be16(p, at + 2)
     if next > end || be16(p, at) == 0 { return false }
+    if next + 4 <= end && be16(p, next) <= be16(p, at) { return false }
+    model_own_fields(p, next, end)
+}
+
+/// The same, and as long as the two that we know have to be.
+priv fn model_fields(p: [u8], at: u64, end: u64) -> bool {
+    if !model_own_fields(p, at, end) { return false }
+    if at == end { return true }
     if be16(p, at) == 1 && be16(p, at + 2) != 128 { return false }
     if be16(p, at) == 2 && be16(p, at + 2) != 8 { return false }
-    if next + 4 <= end && be16(p, next) <= be16(p, at) { return false }
-    model_fields(p, next, end)
+    model_fields(p, at + 4 + be16(p, at + 2), end)
 }
 
 /// Whether section 2 of the spec allows `p`, worked out from offsets alone.
@@ -37,6 +44,7 @@ priv fn model_accepts(p: [u8]) -> bool {
         return true
     }
     if kind == 0x0b { return n >= 232 && n <= 985 }
+    if kind == 0x0c { return n == 1 }
     if kind == 0x10 { return n >= 20 && model_fields(p, 24, 4 + n) }
     if kind == 0x11 {
         if n != 57 || p[16] > 3 { return false }
@@ -46,15 +54,16 @@ priv fn model_accepts(p: [u8]) -> bool {
     if kind == 0x14 { return n == 162 }
     if kind == 0x15 { return n == 30 }
     if kind == 0x16 { return n > 34 && n <= 34 + 1024 }
+    if kind == 0x18 { return n >= 12 && model_own_fields(p, 16, 4 + n) }
     kind == 0x20 && n >= 4
 }
 
 test "the reader agrees with an offset model near every length limit" {
-    let limits: [u64; 21] = [0, 1, 4, 8, 10, 19, 20, 26, 30, 34, 57, 128, 132, 147, 161, 231, 289, 304, 307, 984, 1058]
-    let kinds: [u8; 21] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x20, 0x45]
+    let limits: [u64; 22] = [0, 1, 4, 8, 10, 16, 19, 20, 26, 30, 34, 57, 128, 132, 147, 161, 231, 289, 304, 307, 984, 1058]
+    let kinds: [u8; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18, 0x20, 0x45]
     verify.property(seed: 51, trials: 20000) { mut t =>
-        let n = limits[t.pick(21)] + t.pick(3)
-        let p: Vec<u8> = [kinds[t.pick(21)], 0]
+        let n = limits[t.pick(22)] + t.pick(3)
+        let p: Vec<u8> = [kinds[t.pick(22)], 0]
         p.push((n / 256).to_u8())
         p.push((n % 256).to_u8())
         for _ in 0..n { p.push(0) }
@@ -75,6 +84,13 @@ test "the reader agrees with an offset model near every length limit" {
             let len = n - 24 + [0u64, 0, 0, 1][t.pick(4)]
             p[26] = (len / 256).to_u8()
             p[27] = (len % 256).to_u8()
+        }
+        // And as NET_REPORT has them, where 1 and 2 may have any length.
+        if p[0] == 0x18 && n >= 16 && t.bool() {
+            p[17] = [1u8, 1, 2, 0][t.pick(4)]
+            let len = n - 16 + [0u64, 0, 0, 1][t.pick(4)]
+            p[18] = (len / 256).to_u8()
+            p[19] = (len % 256).to_u8()
         }
         // The bytes with rules of their own: HELLO versions, endpoint count, status.
         if n > 0 { p[4] = [0u8, 1, 15, 16, 17, 255][t.pick(6)] }
@@ -313,10 +329,10 @@ priv fn many_rules(count: u64, strange: u64) -> Vec<u8> {
     out
 }
 
-test "rules that we do not know count toward the limit like any other" {
+test "too many rules are refused, unless one of them says that this Vein is too old" {
     let key = vector_identity().public
-    assert (try open_config(vouched(many_rules(256, 0)), key)).is_ok() && (try open_config(vouched(many_rules(257, 0)), key)) is .Err(.Value)
-    assert (try open_config(vouched(many_rules(256, 256)), key)) is .Err(.Unknown) && (try open_config(vouched(many_rules(257, 257)), key)) is .Err(.Value)
+    assert (try open_config(vouched(many_rules(256, 0)), key)).is_ok() && (try open_config(vouched(many_rules(257, 0)), key)) is .Err(.Length)
+    assert (try open_config(vouched(many_rules(256, 256)), key)) is .Err(.Unknown) && (try open_config(vouched(many_rules(257, 1)), key)) is .Err(.Unknown)
 }
 
 test "one fault anywhere in the pieces of a config is enough to refuse it" {
@@ -325,6 +341,26 @@ test "one fault anywhere in the pieces of a config is enough to refuse it" {
         verify.property(seed: 160 + fault, trials: 40) { mut t =>
             let got = try open_config(vouched(faulty_pieces(mut t, fault)), key)
             if fault == 0 { got.is_ok() } else { got is .Err(.Value) || got is .Err(.Length) }
+        }
+    }
+}
+
+test "whatever else is wrong or new in a charter, one that needs a newer Vein says so" {
+    let key = vector_identity().public
+    // Too many routes, five name servers, an MTU of three bytes, a name that is no text, a subnet of nothing, too many rules.
+    let odd: Vec<(u64, Vec<u8>)> = [(1, [0xff]), (2, be(0, 34 * 200)), (3, be(0, 90)), (0x8004, be(1, 3)), (0x8005, be(0, 5)), (0x8006, [1])]
+    for skip in 0..odd.len() + 1 {
+        for must in [true, false] {
+            let c: Vec<u8> = [3, 1]
+            for x in vector_net().octets() { c.push(x) }
+            push_be(mut c, 1, 8)
+            for i in 0..odd.len() { if i != skip { push_kind(mut c, odd[i].0, odd[i].1) } }
+            if must { push_kind(mut c, 0xfffe, []) }
+            push_be(mut c, 0, 64)
+            let out = be(c.len(), 4)
+            out.append_cloned(c)
+            push_be(mut out, 0, 2)
+            assert (try open_config(vouched(out), key)) is .Err(why) && why == (if must { BadInput.Unknown } else { .Value })
         }
     }
 }

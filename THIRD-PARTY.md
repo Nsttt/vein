@@ -5,7 +5,7 @@ Vein itself is under the MIT license, see [LICENSE](LICENSE). The parts below ar
 ## Blood's package tls 0.1.0
 
 - What: TLS for the console, when it does HTTPS of its own. It is part of the program on every system.
-- From: <https://github.com/anomalyco/blood>, tag `v0.0.19`, directory `pkg/tls`. `package.lock` has the commit and the hash.
+- From: <https://github.com/anomalyco/blood>, tag `v0.0.22`, directory `pkg/tls`. `package.lock` has the commit and the hash.
 - License: MIT. So is that of Blood's standard library, which is in the program too:
 
 ```

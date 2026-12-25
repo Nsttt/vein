@@ -8,16 +8,13 @@ namespace veind
 /// Routes that one line names. The rest are only counted.
 priv const NAMED_ROUTES: u64 = 3
 
-/// The IPv4 (or `v6`) routes of network `c` whose gateway is member `me`, and its address there.
-priv fn routes_through(c: vein.NetConfig, me: vein.Public, v6: bool) -> Option<([u8; 16], Vec<vein.Cidr>)> {
-    let own = c.id.v6(me.addr())
-    if !v6 {
-        let .Some(k) = c.members.find_index({ m => m.key == me && m.v4 != 0 }) else { return .None }
-        own = mapped_bits(c.members[k].v4)
-    }
-    // A gateway is of the same kind as the target: see `via_ok` in core/netconf.blood.
-    let targets = [r.target for r in c.routes.filter({ r => r.via == .Some(own) })]
-    if targets.is_empty() { .None } else { .Some((own, move targets)) }
+/// The routes of one kind that a network leads through this machine, and whether its system passes on what they bring.
+pub struct Passage {
+    pub net: vein.NetId
+    pub v6: bool
+    priv targets: Vec<vein.Cidr>
+    /// `.None` when the system does not say.
+    pub forwards: Option<bool>
 }
 
 /// One line for the owner of a machine that does not forward. A route may be there for another reason, or a program may do the
@@ -53,18 +50,32 @@ priv fn forwards(own: [u8; 16], device: str) -> Option<bool> needs { Native } {
     }
 }
 
-/// A line for every network that has routes through this machine while its system does not forward.
-pub fn not_forwarding(n: vein.Node, links: Vec<Link>) -> Vec<str> needs { Native } {
-    let list: Vec<str> = []
+/// Every network that has routes through this machine, once for each kind.
+pub fn passages(n: vein.Node, links: Vec<Link>) -> Vec<Passage> needs { Native } {
+    let list: Vec<Passage> = []
     for w in n.network_infos() {
         let .Some(l) = link_at(links, w.id) else { continue }
         // Without an interface nothing comes in, and the owner reads about that instead.
         if links[l].device.is_empty() { continue }
         let .Some(c) = n.config(w.number) else { continue }
         for v6 in [false, true] {
-            let .Some((own, targets)) = routes_through(c, n.identity.public, v6) else { continue }
-            if forwards(own, links[l].device) == .Some(false) { list.push(forwarding_text(w.id, targets, v6, std.os.target())) }
+            let .Some((own, targets)) = vein.routes_through(c, n.identity.public, v6) else { continue }
+            list.push(Passage { net: w.id, v6, targets, forwards: forwards(own, links[l].device) })
         }
     }
     list
+}
+
+/// A line for each of them where the system does not forward.
+pub fn not_forwarding(list: Vec<Passage>) -> Vec<str> {
+    [forwarding_text(p.net, p.targets, p.v6, std.os.target()) for p in list.filter({ p => p.forwards == .Some(false) })]
+}
+
+/// Has the controllers of our networks hear it, or nothing at all if the owner does not want that.
+pub fn report_forwarding(mut n: vein.Node, list: Vec<Passage>, may: bool) {
+    for w in n.network_infos() {
+        let is = vein.Forwarding {}
+        if may { for p in list { if p.net == w.id { if p.v6 { is.v6 = p.forwards } else { is.v4 = p.forwards } } } }
+        n.set_forwarding(w.id, is)
+    }
 }

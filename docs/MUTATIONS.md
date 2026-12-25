@@ -6,7 +6,8 @@ directory with `--release`, and records whether a test noticed. The mutants are 
     tools/mutate.py                     # all of them
     tools/mutate.py --only E01,S03
 
-It works on copies in a temporary directory, at most four side by side. Each copy must first pass unchanged. A mutant
+It works on copies in a temporary directory, at most four side by side. The unchanged code must first pass the tests that these mutants
+will meet. A mutant
 whose text no longer occurs exactly once in its file stops the run, so the list cannot go stale unnoticed. The exit
 status is 0 when the only survivors are the ones marked equivalent.
 
@@ -52,7 +53,7 @@ The token of users and invites added 12: U01 to U12. A08 went away with the page
 invites. Only these, and those whose text had changed (A01, A02, A03, A09, A10, A12, A15, A21, A22), were run then. All are caught.
 The table above is from before that.
 
-Config version 3 added 41: Y01 to Y41 for heads, charters, certificates and what has changed. Only these, and the twelve whose text had changed
+Config version 3 added 42: Z01 to Z42 for heads, charters, certificates and what has changed. Only these, and the twelve whose text had changed
 (E06, E08 to E12, E40, E66, E70, F01, F02, L07), were run then. All are caught. Two survived at first. Each took away the first of two checks that did the same, so
 now there is one.
 
@@ -299,44 +300,56 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | J14 | controller.blood | drop a stranger that the operator has named | - | caught | a stranger that is not heard of loses its place, and whom the operator touched does not (+1) |
 | J15 | engine.blood | tell everybody where a client is | - | caught | a heart says where a client is only to the one it writes to |
 | J16 | state.blood | take somebody for a member who is in no config yet | - | caught | strangers, when they were heard and where they came from survive a restart |
-| Y01 | netconf.blood | skip the hash of the charter | - | caught | a downloaded config must be the one that was announced (+3) |
-| Y02 | netconf.blood | ignore a field of the charter that must be known | - | caught | a charter or a rule that says more than we know is not taken for less (+1) |
-| Y03 | netconf.blood | take a member whose certificate has a field that must be known | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back (+3) |
-| Y04 | netconf.blood | ignore an unknown condition of a rule | - | caught | a charter or a rule that says more than we know is not taken for less (+3) |
-| Y05 | netconf.blood | take a certificate whose address is not that of its keys | - | caught | a head does not save truncated, extended or misread pieces (+3) |
-| Y06 | netconf.blood | take the pieces of another network | - | caught | a head does not save truncated, extended or misread pieces (+3) |
-| Y07 | netconf.blood | take entries in any order | - | caught | one fault anywhere in the pieces of a config is enough to refuse it |
-| Y08 | engine.blood | wait for the pieces of a config as if nobody had to answer | - | caught | a member that asks for pieces notices within seconds that nobody answers |
-| Y09 | netconf.blood | forget the addresses of members we cannot read | - | caught | a member with a certificate that we do not understand is kept apart, with its addresses |
-| Y10 | netconf.blood | sign every piece anew | - | caught | a new name for one of 1000 members costs each of them less than 1 KB (+3) |
-| Y11 | netconf.blood | keep an old piece that says something else | - | caught | a chosen address must be a free host of the subnet (+8) |
-| Y12 | controller.blood | forget that the charter changed | - | caught | after any changes, whoever fetches what is new ends where whoever fetches everything does (+2) |
-| Y13 | controller.blood | claim to know what came before when we do not | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+1) |
-| Y14 | controller.blood | drop half a revision from what is remembered | - | caught | a controller remembers the last 1024 changes, and whole revisions of them |
-| Y15 | controller.blood | send the changes of one revision less | - | caught | a transfer goes on when the controller forgets what led to it (+3) |
-| Y16 | controller.blood | keep every transfer | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+2) |
-| Y17 | controller.blood | serve a present config under any revision | - | caught | a revision that is gone is not handed out, and one that somebody is halfway through is (+1) |
-| Y18 | engine.blood | let a head count that we have not asked for after a refusal | - | caught | a refusal in the middle of a fetch stays a refusal, until the controller answers a new question (+1) |
-| Y19 | engine.blood | take another config under the revision in force | - | caught | after a refusal the same revision may come back, and another one under its number may not |
-| Y20 | engine.blood | take another config under the revision we are fetching | - | caught | two configs under one revision: the first stays, and the node says so once |
-| Y21 | engine.blood | let an older head replace a fetch | - | caught | an older head changes nothing, neither what is in force nor what is on its way |
-| Y22 | engine.blood | drop a fetch for every newer head | - | caught | what is still arriving is finished before a newer head counts, and what has stopped makes room |
-| Y23 | engine.blood | report a torn config every time | - | caught | two configs under one revision: the first stays, and the node says so once |
-| Y24 | engine.blood | stay on a network whose settings we do not understand | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
-| Y25 | engine.blood | do not save a config that is too new for us | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
-| Y26 | engine.blood | go on when our own certificate says more than we know | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
-| Y27 | engine.blood | give up when the pieces do not fit | - | caught | a member whose config is not what the controller thinks gets everything in the end |
-| Y28 | engine.blood | let any peer send NET_PART | - | caught | nobody but the controller can feed a config download |
-| Y29 | l2.blood | send frames to a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
-| Y30 | l2.blood | answer ARP for a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
-| Y31 | l2.blood | let others use the IPv4 address of a member that we cannot read | - | caught | nobody can speak for the IPv4 or IPv6 address of a member that we do not understand |
-| Y32 | state.blood | leave a network of version 2 as it is | - | caught | networks that a Vein with config version 2 saved go on: the controller signs them anew, and a member keeps what it had |
-| Y33 | engine.blood | forget what a member saved from version 2 | - | caught | a member goes on with what it saved from version 2, until the controller has something newer |
-| Y34 | controller.blood | let a member push out what others are halfway through | - | caught | no member can push out what another one is halfway through (+1) |
-| Y35 | controller.blood | take pieces for the right ones whatever somebody has | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+68) |
-| Y36 | engine.blood | let approvals wait for the next question | - | caught | a listener keeps a relayed session alive by answering now and then (+48) |
-| Y37 | controller.blood | take what several members fetch for the property of the first | - | caught | what several members fetch does not go because the one who asked first asks for more |
-| Y38 | controller.blood | leave a member stuck that wanted what is new and gets everything | - | caught | a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck |
-| Y39 | engine.blood | check every head that a controller sends | - | caught | a controller cannot keep a member busy with heads to check |
-| Y40 | engine.blood | trust the size in a chunk that does not fit | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
-| Y41 | engine.blood | go on for ever with a fetch that a wrong chunk has spoilt | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
+| DN01 | names.blood | find the first of two members with one name | - | caught | a name that two members have finds neither, and an address always finds its node |
+| DN02 | names.blood | give an IPv4 address to a machine that is not in the range | - | caught | a name leads to no IPv4 address while the machine is not in the range of the network |
+| DN03 | names.blood | follow a label past its longest | - | caught | a label longer than DNS allows, or a pointer in its place, is no name |
+| DN04 | names.blood | answer an answer | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN05 | names.blood | answer for every domain | - | caught | a node answers its own machine about the names of a network |
+| DN06 | l2.blood | send a question about names to the bridges | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN07 | l2.blood | let members answer for the name server | - | caught | no member speaks for the name server, not even a bridge |
+| DN08 | l2.blood | answer questions about names for others | - | caught | questions about names never leave the machine, and nobody else is answered |
+| DN09 | controller.blood | let in a second member with the same name | - | caught | while nodes answer for names, no two members get the same one |
+| DN10 | controller.blood | give a member the name of another one | - | caught | while nodes answer for names, no two members get the same one |
+| DN11 | controller.blood | expect somebody with the name of a member | - | caught | while nodes answer for names, no two members get the same one |
+| Z01 | netconf.blood | skip the hash of the charter | - | caught | a downloaded config must be the one that was announced (+3) |
+| Z02 | netconf.blood | ignore a field of the charter that must be known | - | caught | a charter or a rule that says more than we know is not taken for less (+1) |
+| Z03 | netconf.blood | take a member whose certificate has a field that must be known | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back (+3) |
+| Z04 | netconf.blood | ignore an unknown condition of a rule | - | caught | a charter or a rule that says more than we know is not taken for less (+3) |
+| Z05 | netconf.blood | take a certificate whose address is not that of its keys | - | caught | a head does not save truncated, extended or misread pieces (+3) |
+| Z06 | netconf.blood | take the pieces of another network | - | caught | a head does not save truncated, extended or misread pieces (+3) |
+| Z07 | netconf.blood | take entries in any order | - | caught | one fault anywhere in the pieces of a config is enough to refuse it |
+| Z08 | engine.blood | wait for the pieces of a config as if nobody had to answer | - | caught | a member that asks for pieces notices within seconds that nobody answers |
+| Z09 | netconf.blood | forget the addresses of members we cannot read | - | caught | a member with a certificate that we do not understand is kept apart, with its addresses |
+| Z10 | netconf.blood | sign every piece anew | - | caught | a new name for one of 1000 members costs each of them less than 1 KB (+3) |
+| Z11 | netconf.blood | keep an old piece that says something else | - | caught | a chosen address must be a free host of the subnet (+8) |
+| Z12 | controller.blood | forget that the charter changed | - | caught | after any changes, whoever fetches what is new ends where whoever fetches everything does (+2) |
+| Z13 | controller.blood | claim to know what came before when we do not | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+1) |
+| Z14 | controller.blood | drop half a revision from what is remembered | - | caught | a controller remembers the last 1024 changes, and whole revisions of them |
+| Z15 | controller.blood | send the changes of one revision less | - | caught | a transfer goes on when the controller forgets what led to it (+3) |
+| Z16 | controller.blood | keep every transfer | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+2) |
+| Z17 | controller.blood | serve a present config under any revision | - | caught | a revision that is gone is not handed out, and one that somebody is halfway through is (+1) |
+| Z18 | engine.blood | let a head count that we have not asked for after a refusal | - | caught | a refusal in the middle of a fetch stays a refusal, until the controller answers a new question (+1) |
+| Z19 | engine.blood | take another config under the revision in force | - | caught | after a refusal the same revision may come back, and another one under its number may not |
+| Z20 | engine.blood | take another config under the revision we are fetching | - | caught | two configs under one revision: the first stays, and the node says so once |
+| Z21 | engine.blood | let an older head replace a fetch | - | caught | an older head changes nothing, neither what is in force nor what is on its way |
+| Z22 | engine.blood | drop a fetch for every newer head | - | caught | what is still arriving is finished before a newer head counts, and what has stopped makes room |
+| Z23 | engine.blood | report a torn config every time | - | caught | two configs under one revision: the first stays, and the node says so once |
+| Z24 | engine.blood | stay on a network whose settings we do not understand | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
+| Z25 | engine.blood | do not save a config that is too new for us | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
+| Z26 | engine.blood | go on when our own certificate says more than we know | - | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back |
+| Z27 | engine.blood | give up when the pieces do not fit | - | caught | a member whose config is not what the controller thinks gets everything in the end |
+| Z28 | engine.blood | let any peer send NET_PART | - | caught | nobody but the controller can feed a config download |
+| Z29 | l2.blood | send frames to a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
+| Z30 | l2.blood | answer ARP for a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
+| Z31 | l2.blood | let others use the IPv4 address of a member that we cannot read | - | caught | nobody can speak for the IPv4 or IPv6 address of a member that we do not understand |
+| Z32 | state.blood | leave a network of version 2 as it is | - | caught | networks that a Vein with config version 2 saved go on: the controller signs them anew, and a member keeps what it had |
+| Z33 | engine.blood | forget what a member saved from version 2 | - | caught | a member goes on with what it saved from version 2, until the controller has something newer |
+| Z34 | controller.blood | let a member push out what others are halfway through | - | caught | no member can push out what another one is halfway through (+1) |
+| Z35 | controller.blood | take pieces for the right ones whatever somebody has | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+68) |
+| Z36 | engine.blood | let approvals wait for the next question | - | caught | a listener keeps a relayed session alive by answering now and then (+48) |
+| Z37 | controller.blood | take what several members fetch for the property of the first | - | caught | what several members fetch does not go because the one who asked first asks for more |
+| Z38 | controller.blood | leave a member stuck that wanted what is new and gets everything | - | caught | a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck |
+| Z39 | engine.blood | check every head that a controller sends | - | caught | a controller cannot keep a member busy with heads to check |
+| Z40 | engine.blood | trust the size in a chunk that does not fit | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
+| Z41 | engine.blood | go on for ever with a fetch that a wrong chunk has spoilt | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
+| Z42 | netconf.blood | judge the values of a charter that needs a newer Vein | - | caught | whatever else is wrong or new in a charter, one that needs a newer Vein says so (+5) |

@@ -286,6 +286,33 @@ test "a config that needs a newer Vein takes the network down, and no restart br
     }
 }
 
+test "a network with more members than this Vein can have is turned off, if it says that it needs a newer one" {
+    let by = vector_identity()
+    let c = bare_config()
+    for k in 0..1024u64 { c.members.push(numbered_member(k + 1, 0)) }
+    let full = c.sign(by)
+    let nothing: [u8; 0] = []
+    for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
+        // One more certificate than there may be, and the charter of `text`.
+        let other = unhex(text)[HEAD_LEN..].to_vec()
+        let p = read_pieces(other) ?? Pieces { charter: Span { from: 0, to: 0 }, entries: [] }
+        let q = read_pieces(full[HEAD_LEN..]) ?? Pieces { charter: Span { from: 0, to: 0 }, entries: [] }
+        let e = find_entry(p, vector_peer().public.addr()) ?? p.entries[0]
+        let out = std.bytes.Bytes.new()
+        push_charter(mut out, other[p.charter.from..p.charter.to])
+        out.push_u16_be(1025)
+        let done = false
+        for x in q.entries {
+            if !done && std.bytes.cmp(e.addr.b, x.addr.b) is .Less { push_entry(mut out, other, e); done = true }
+            push_entry(mut out, full[HEAD_LEN..], x)
+        }
+        if !done { push_entry(mut out, other, e) }
+        let signed = vouched(out)
+        assert patch_config(nothing, signed[..HEAD_LEN], out) is .Some(made) && made == signed
+        assert (try open_config(signed, by.public)) is .Err(why) && (why == BadInput.Unknown) == unknown
+    }
+}
+
 test "a member that we do not understand is left alone, and nobody else gets its addresses" {
     let l = settled_lab(77, 2)
     let b = address_of(l.w, LAB_B)

@@ -1,0 +1,119 @@
+/// What a member tells the controller of a network without being asked: NET_REPORT.
+///
+/// So far that is one thing. Where a route of the network leads through a member, that member says whether its system passes packets
+/// on. The operator gave it that job, and nobody else can know whether it does it. All others say nothing, and neither does one whose
+/// owner does not want it.
+namespace vein
+
+/// How often a member says it again. A report can get lost, and a controller forgets them all when it stops.
+priv const REPORT_EVERY: u64 = 60 * SECOND
+/// How long an answer counts: until three reports in a row have not come.
+priv const REPORT_TTL: u64 = 3 * REPORT_EVERY
+
+/// Whether a machine passes packets on, for each kind. `.None` when nobody knows.
+@derive(Copy, Eq)
+pub struct Forwarding {
+    pub v4: Option<bool> = .None
+    pub v6: Option<bool> = .None
+}
+
+fn Forwarding.is_silent(f: Forwarding) -> bool { f.v4 is .None && f.v6 is .None }
+
+/// What the member at address `via` said last, and when.
+@derive(Copy)
+pub struct Heard {
+    priv via: [u8; 16]
+    priv who: Addr
+    priv forwards: bool
+    priv at: u64
+}
+
+/// The IPv4 (or `v6`) routes of network `c` whose gateway is member `me`, and its address there.
+pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)> {
+    let own = c.id.v6(me.addr())
+    if !v6 {
+        let .Some(k) = c.members.find_index({ m => m.key == me && m.v4 != 0 }) else { return .None }
+        own = mapped_v4(c.members[k].v4)
+    }
+    // A gateway is of the same kind as the target: see `via_ok` in netconf.blood.
+    let targets = [r.target for r in c.routes.filter({ r => r.via == .Some(own) })]
+    if targets.is_empty() { .None } else { .Some((own, move targets)) }
+}
+
+// ---- The member ----
+
+/// Sets whether this machine passes on what comes for its address in network `id`. The controller hears it if a route leads through us.
+pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding) {
+    let .Some(k) = network_at(n, id) else { return }
+    if n.networks[k].forwarding == is { return }
+    n.networks[k].forwarding = is
+    n.networks[k].reported = 0
+}
+
+/// Notes whether peer `i` reads NET_REPORT. It says so at the start of each session, and may have forgotten what we told it.
+priv fn note_reports(mut n: Node, i: u32, reads: bool) {
+    n.peers[i.to_u64()].reports = reads
+    let .Some(a) = n.peers[i.to_u64()].addr else { return }
+    for k in 0..n.networks.len() { if n.networks[k].id.controller == a { n.networks[k].reported = 0 } }
+}
+
+/// Tells the controller of network `k` what we know about its routes through us, if there are any.
+priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    let is = n.networks[k].forwarding
+    if is.is_silent() || n.networks[k].config.is_empty() { return }
+    if n.networks[k].reported != 0 && n.networks[k].reported + REPORT_EVERY > now.mono { return }
+    let me = n.identity.public
+    // Only what the operator needs: nothing about a kind that no route sends us.
+    if routes_through(n.networks[k].config[0], me, false) is .None { is.v4 = .None }
+    if routes_through(n.networks[k].config[0], me, true) is .None { is.v6 = .None }
+    if is.is_silent() { return }
+    let id = n.networks[k].id
+    if id.controller == n.addr {
+        let .Some(h) = hosted_at(n, id) else { return }
+        n.hosted[h].hear_forwarding(me, is, now.mono)
+    } else {
+        let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
+        if !n.peers[c.to_u64()].reports || !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
+        n.message.clear()
+        put_net_report(mut n.message, id, is)
+        send_message(mut n, c, .None, now, mut out)
+    }
+    n.networks[k].reported = now.mono
+}
+
+// ---- The controller ----
+
+priv fn on_net_report(mut n: Node, i: u32, net: NetId, fields: [u8], now: Now) {
+    if !n.peers[i.to_u64()].vouched { return }
+    let .Some(who) = n.peers[i.to_u64()].public else { return }
+    let .Some(h) = hosted_at(n, net) else { return }
+    if forwarding_in(fields) is .Some(is) { n.hosted[h].hear_forwarding(who, is, now.mono) }
+}
+
+/// Keeps what `who` says about the routes that lead through it, and nothing else. So there is at most one answer for each route.
+fn Hosted.hear_forwarding(mut h: Hosted, who: Public, is: Forwarding, now: u64) {
+    let .Some(i) = seat_of(h, who) else { return }
+    if !h.is_member(who) { return }
+    let addr = h.applicants[i].addr
+    for (via, said) in [(mapped_v4(h.applicants[i].v4), is.v4), (h.id.v6(addr), is.v6)] {
+        h.heard.retain({ a => a.via != via })
+        if !h.routes.any({ r => r.via == .Some(via) }) { continue }
+        if said is .Some(forwards) { h.heard.push(Heard { via, who: addr, forwards, at: now }) }
+    }
+}
+
+/// Forgets answers of members that no route leads through any more, so that a route that comes back starts without one.
+fn Hosted.drop_heard(mut h: Hosted) {
+    for a in std.mem.take(mut h.heard) {
+        let stays = h.routes.any({ r => r.via == .Some(a.via) })
+            && h.applicants.any({ m => m.addr == a.who && m.authorized && (mapped_v4(m.v4) == a.via || h.id.v6(m.addr) == a.via) })
+        if stays { h.heard.push(a) }
+    }
+}
+
+/// Whether the member at `via`, the gateway of a route, passes packets on. `.None` when it has not said so lately, and for an address
+/// that no member has.
+pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool> {
+    let .Some(k) = h.heard.find_index({ a => a.via == via }) else { return .None }
+    if h.heard[k].at + REPORT_TTL > now { .Some(h.heard[k].forwards) } else { .None }
+}

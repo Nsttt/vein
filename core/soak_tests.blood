@@ -228,15 +228,16 @@ fn setting(name: str, normal: u64) -> u64 needs { std.sys.Env } {
 }
 
 test "after any trouble, everyone reaches everyone within thirty seconds" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let runs = setting("VEIN_SOAK", 30)
         let from = setting("VEIN_SOAK_FROM", 0)
         let worst: u64 = 0
         let total: u64 = 0
         let time: u64 = 0
         let bad: u64 = 0
-        for seed in from..from + runs {
-            let (took, span) = soak(seed)
+        let seeds: Vec<u64> = [seed for seed in from..from + runs]
+        let all = std.tasks.par_map_dynamic(seeds, 1) { seed => soak(seed) }
+        for (took, span) in all {
             worst = std.num.max(worst, took)
             total += took
             time += span

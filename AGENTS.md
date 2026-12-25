@@ -1,0 +1,56 @@
+# Working on Vein
+
+## What Vein is
+
+Vein joins machines on different networks into one virtual Ethernet switch, encrypted from end to end. It works like ZeroTier, but people
+run every part themselves: there is no company in the middle. It runs on Linux, macOS and Windows, and is written in
+[Blood](https://github.com/anomalyco/blood), a young language that changes fast.
+
+What it aims for, in this order: be as compatible and as extensible as possible, then do what ZeroTier cannot. Weigh protocol choices by
+that, and explain them to the owner in plain words, with one clear recommendation.
+
+Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, and a network is a
+charter with its settings and a certificate for each member. `docs/CERTIFICATES.md` says why, how to add a setting, and what comes next.
+
+## Words
+
+- **Node**: a machine with Vein. Its address is a hash of its keys.
+- **Heart**: a node that others can reach from the internet. It introduces nodes and forwards what it cannot read. ZeroTier's root.
+- **Artery**, **aorta**: a signed list of hearts, one's own or the common one. ZeroTier's moon and planet.
+- **Graft**: to add an artery to a node.
+- **Controller**: the node that signs the members, settings and rules of a network. Members check the signature themselves.
+- **Console**: the web page to manage networks, in a container of one's own.
+
+## Where things are
+
+- `core/`: the protocol, package `vein`. It does no I/O: packets and the time go in, packets come out. Keep it that way, since the same
+  code runs in the program, the simulator (`core/sim.blood`) and the browser.
+- `node/`: the program around it, package `veind`: the service, the commands, the local API and the console. What one system needs is in
+  files of its own, such as `tap_mac.blood`. The page is in `node/page/`, and `tools/page.sh` puts it into `node/page_files.blood`.
+- `app/`: the apps in the tray, for macOS, Linux and Windows. `packaging/`: packages, installers and the container.
+- `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
+- `checks/`: programs that try one thing alone, such as our sessions against the kernel's WireGuard. `tools/`: tests, fuzzing, releases.
+- `web/`: the engine as WebAssembly in a demo page. `site/`: the public site, Astro and Starlight, which uses that same engine.
+
+## What to read
+
+- `README.md`: install, build, how it works and how it is tested. `docs/SPEC.md`: the protocol, and house rules for the code in section 8.
+- `docs/THREATS.md`: what Vein withstands. Read it before touching anything that a stranger's packet can reach.
+- `docs/PARITY.md`: how the program has to behave beside ZeroTier's. `docs/API.md`: the local API. `docs/BLOOD.md`: new things in Blood.
+- `PRODUCT.md` and `DESIGN.md`: the console, for whom it is and how it looks. The site has its own look, in `site/DESIGN.md`.
+
+## Rules
+
+- Commit often, one finished change at a time, and push each commit to `origin`.
+- Run `tools/test.sh` before pushing a change to the code.
+- Review each finished change by itself, not several together: every round reads all of it again.
+- Run reviews, labs and other long waits in the background and wait for their notification, not with `sleep`. A review is void when
+  its checkout changes meanwhile, so do the next change in another worktree.
+- Stay on the newest Blood. Before a change to the code, run `tools/blood_update.sh --check`. If there is a newer one and no pull request
+  for it yet, move to it first, as a change of its own. `docs/BLOOD.md` says how, and lists what is new in Blood that we could use:
+  look there before writing something that Blood may have by now.
+- If `blood` is not found: `export PATH="$HOME/.blood/bin:$PATH"`. It fetches the version that `workspace.blood` pins.
+- Keep addresses, host names and other details of real machines out of the repo.
+- `README.md` says how to build and test. `docs/SPEC.md` has the protocol.
+- The site presents a product: everyday words on the home page, no warnings that Vein is an experiment, and no claims that are not
+  true, such as an audit. `README.md` and `docs/` keep the warnings, and `site/scripts/docs.mjs` leaves them out.

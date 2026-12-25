@@ -283,6 +283,17 @@ test "a charter or a rule that says more than we know is not taken for less" {
     }
 }
 
+test "a charter that needs a newer Vein counts before the certificates look wrong to this one" {
+    let key = vector_identity().public
+    for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
+        let pieces: Vec<u8> = unhex(text)[HEAD_LEN..].to_vec()
+        // The last byte of an address, as if addresses came from keys in another way.
+        let first = 4 + std.bytes.load_u32_be(pieces, 0).to_u64() + 2 + 2
+        pieces[first + START_LEN + 9] ^= 1
+        assert (try open_config(vouched(pieces), key)) is .Err(why) && why == (if unknown { BadInput.Unknown } else { .Value })
+    }
+}
+
 test "a member with a certificate that we do not understand is kept apart, with its addresses" {
     let key = vector_identity().public
     for text in [VEC_NEW_MEMBER, VEC_OTHER_KEYS] {

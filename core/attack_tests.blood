@@ -796,7 +796,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Pending, .Denied, .Unknown][t.below(3)]
-    match t.below(18) {
+    match t.below(19) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -821,6 +821,8 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         14 => put_frame(mut m, r.net.tag(), rig_frame(r, 2, Mac.BROADCAST, 3))
         15 => put_vessels(mut m, [VesselRef { kind: .Artery, id: who, timestamp: number }, VesselRef { kind: .Aorta, id: ARTERY, timestamp: number }])
         16 => put_vessel(mut m, if t.below(2) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
+        // Of a network that node 1 hosts, or it would go no further than that.
+        17 => put_net_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, Forwarding { v4: .Some(number > 3), v6: if number == 0 { .None } else { .Some(true) } })
         _ => m.push_bytes(noise)
     }
     m

@@ -1,0 +1,190 @@
+/// Names of members in DNS: what a name becomes there, who has it, and the answer to a question about it.
+///
+/// A network whose name server is [[NetId.name_server]] needs no other one. The node of each member answers its own machine from the
+/// signed list, inside the interface, so nobody else sees a question or can answer it. `core/l2.blood` has the frames around this.
+namespace vein
+
+/// The part of the name server's address that a member's address has in its place. No key can be found that hashes to it.
+priv const SERVER: Addr = Addr { b: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53] }
+
+/// Where the node of each member answers for the names of network `id`.
+pub fn NetId.name_server(id: NetId) -> [u8; 16] { id.v6(SERVER) }
+fn NetId.name_server_mac(id: NetId) -> Mac { id.mac(SERVER) }
+
+/// Whether nodes answer for `d` themselves.
+pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool { d is .Some(x) && x.servers.contains(id.name_server()) }
+
+/// The longest label in DNS.
+priv const MAX_LABEL: u64 = 63
+/// U+00C0 to U+017F without their accents.
+priv const LATIN: str = "aaaaaaaceeeeiiiidnooooo-ouuuuytsaaaaaaaceeeeiiiidnooooo-ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
+
+/// What `name` is in DNS: small letters without accents, digits, and one '-' for everything between them. Empty if nothing is left.
+pub fn dns_label(name: str) -> str {
+    let out: str = ""
+    let gap = false
+    for c in name.chars() {
+        // Accents that follow their letter, as macOS writes them, and apostrophes: "Ana's Mac" is anas-mac.
+        if (c >= 0x300 && c < 0x370) || c == '\'' || c == 0x2019 { continue }
+        let b: u8 = if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { c.to_u8() } else if c >= 'A' && c <= 'Z' { (c + 32).to_u8() }
+            else if c >= 0xc0 && c < 0x180 { LATIN.byte((c - 0xc0).to_u64()) } else { '-' }
+        if b == '-' { gap = true; continue }
+        if out.len() + (if gap { 2 } else { 1 }) > MAX_LABEL { break }
+        if gap && !out.is_empty() { out.push("-") }
+        gap = false
+        out.push(std.text.from_utf8_slice([b]) ?? "")
+    }
+    out
+}
+
+/// A name in the book, and the index of its member in the config.
+@derive(Eq, Ord)
+priv struct NameRow {
+    label: str
+    /// 0 for the address of a node, which is a name too and comes before what somebody is called.
+    called: u8
+    member: u32
+}
+
+/// Every name of one network, sorted.
+pub struct NameBook {
+    /// In small letters.
+    priv domain: str
+    priv rows: Vec<NameRow>
+}
+
+/// The names of `c`, if nodes answer for them.
+fn NameBook.of(c: NetConfig) -> Option<NameBook> {
+    let .Some(d) = c.dns else { return .None }
+    if !c.id.answers(c.dns) { return .None }
+    let rows: Vec<NameRow> = []
+    for i in 0..c.members.len() {
+        rows.push(NameRow { label: c.members[i].key.addr().text(), called: 0, member: i.to_u32() })
+        let label = dns_label(c.members[i].name)
+        if !label.is_empty() { rows.push(NameRow { label, called: 1, member: i.to_u32() }) }
+    }
+    rows.sort()
+    .Some(NameBook { domain: small(std.bytes.of_str(d.domain)), rows })
+}
+
+/// The member called `label`. When two are, it is neither: whoever came second would otherwise get what is meant for the first.
+priv fn NameBook.find(b: NameBook, label: str) -> Option<u32> {
+    let from: u64 = 0
+    let to = b.rows.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if b.rows[mid].label < label { from = mid + 1 } else { to = mid }
+    }
+    if from >= b.rows.len() || b.rows[from].label != label { return .None }
+    let shared = b.rows[from].called == 1 && from + 1 < b.rows.len() && b.rows[from + 1].label == label
+    if shared { .None } else { .Some(b.rows[from].member) }
+}
+
+/// `text` in small letters. What no name can have becomes a '?', which matches nothing.
+priv fn small(text: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len)
+    for c in text {
+        let plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
+        out.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else if plain { c } else { '?' })
+    }
+    out.to_str() ?? ""
+}
+
+/// Seconds that a system may keep an answer. Asking again costs nothing, and a member can be renamed or go.
+priv const NAME_TTL: u32 = 10
+priv const DNS_HEADER: u64 = 12
+priv const TYPE_A: u16 = 1
+priv const TYPE_AAAA: u16 = 28
+priv const TYPE_OPT: u16 = 41
+priv const TYPE_ANY: u16 = 255
+
+/// The question of a DNS message.
+priv struct Question {
+    /// In small letters, with dots between the labels.
+    name: str
+    kind: u16
+    class: u16
+    /// Where it ends in the message.
+    end: u64
+}
+
+priv fn read_question(message: [u8]) -> Option<Question> {
+    // One question, and no answers.
+    if std.bytes.load_u32_be(message, 4) != 0x0001_0000 { return .None }
+    let name: str = ""
+    let at = DNS_HEADER
+    while at < message.len && message[at] != 0 {
+        let size = message[at].to_u64()
+        // A higher number would be a pointer to an earlier name, and there is none.
+        if size > MAX_LABEL || at + 1 + size >= message.len || at + size > DNS_HEADER + 253 { return .None }
+        if !name.is_empty() { name.push(".") }
+        for c in message[at + 1..at + 1 + size] { if c == '.' { return .None } }
+        name.push(small(message[at + 1..at + 1 + size]))
+        at += 1 + size
+    }
+    if at + 5 > message.len { return .None }
+    .Some(Question { name, kind: std.bytes.load_u16_be(message, at + 1), class: std.bytes.load_u16_be(message, at + 3), end: at + 5 })
+}
+
+/// Appends the answer to the DNS message `query`. `v4` says whether this machine reaches members by their IPv4 addresses. False if it
+/// is nothing to answer.
+fn NameBook.answer(b: NameBook, c: NetConfig, query: [u8], v4: bool, mut out: std.bytes.Bytes) -> bool {
+    if query.len < DNS_HEADER || query[2] & 0x80 != 0 { return false }
+    let start = out.len()
+    // An answer that is the last word, for a question of the same kind, and yes, asking on is possible: some systems want to hear that.
+    out.push_bytes(query[0..2])
+    out.push_byte((query[2] & 0x79) | 0x84)
+    out.push_byte(0x80)
+    out.push_u64_be(0)
+    if query[2] & 0x78 != 0 { return refuse(mut out, start, 4) }
+    let .Some(q) = read_question(query) else { return refuse(mut out, start, 1) }
+    out.push_bytes(query[DNS_HEADER..q.end])
+    out.put_u16_be(start + 4, 1)
+    let inside = q.name.len() > b.domain.len() && q.name.ends_with(b.domain) && q.name.byte(q.name.len() - b.domain.len() - 1) == '.'
+    if (!inside && q.name != b.domain) || (q.class != 1 && q.class != 255) { return refuse(mut out, start, 5) }
+    let answers: u16 = 0
+    if inside {
+        let .Some(m) = b.find(q.name[..q.name.len() - b.domain.len() - 1]) else { return finish(mut out, start, query, q, 3) }
+        let member = m.to_u64()
+        if member >= c.members.len() { return finish(mut out, start, query, q, 3) }
+        if v4 && c.members[member].v4 != 0 && (q.kind == TYPE_A || q.kind == TYPE_ANY) {
+            push_answer(mut out, TYPE_A, 4)
+            out.push_u32_be(c.members[member].v4)
+            answers += 1
+        }
+        if q.kind == TYPE_AAAA || q.kind == TYPE_ANY {
+            push_answer(mut out, TYPE_AAAA, 16)
+            out.push_bytes(c.id.v6(c.members[member].key.addr()))
+            answers += 1
+        }
+    }
+    out.put_u16_be(start + 6, answers)
+    finish(mut out, start, query, q, 0)
+}
+
+/// The head of an answer about the name in the question.
+priv fn push_answer(mut out: std.bytes.Bytes, kind: u16, size: u16) {
+    out.push_u16_be(0xc000 | DNS_HEADER.to_u16())
+    out.push_u16_be(kind)
+    out.push_u16_be(1)
+    out.push_u32_be(NAME_TTL)
+    out.push_u16_be(size)
+}
+
+priv fn refuse(mut out: std.bytes.Bytes, start: u64, code: u16) -> bool {
+    out.put_u16_be(start + 2, out.view_range(start + 2, start + 3)[0].to_u16() << 8 | 0x80 | code)
+    true
+}
+
+/// Sets the result, and says that we know the extension of DNS if the question has it.
+priv fn finish(mut out: std.bytes.Bytes, start: u64, query: [u8], q: Question, code: u16) -> bool {
+    if std.bytes.load_u16_be(query, 10) != 0 && query.len >= q.end + 11 && query[q.end] == 0 && std.bytes.load_u16_be(query, q.end + 1) == TYPE_OPT {
+        out.push_byte(0)
+        out.push_u16_be(TYPE_OPT)
+        out.push_u16_be(1232)
+        out.push_u32_be(0)
+        out.push_u16_be(0)
+        out.put_u16_be(start + 10, 1)
+    }
+    refuse(mut out, start, code)
+}

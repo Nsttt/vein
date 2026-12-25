@@ -5,7 +5,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
     [
         unhex(VEC_HELLO), unhex(VEC_PROBE), unhex(VEC_PROBE_ACK), unhex(VEC_WHOIS), unhex(VEC_WHOIS_OK),
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
-        unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_HEAD), unhex(VEC_NET_FETCH), unhex(VEC_NET_PART), unhex(VEC_FRAME),
+        unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_HEAD), unhex(VEC_NET_FETCH), unhex(VEC_NET_PART), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
     ]
 }
 
@@ -47,6 +47,12 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .NetHead { signed } => put_net_head(mut out, signed)
         .NetFetch { net, from, to, chunk } => put_net_fetch(mut out, net, from, to, chunk)
         .NetPart { net, from, to, size, chunk, bytes } => put_net_part(mut out, net, from, to, size, chunk, bytes)
+        .NetReport { net, fields } => {
+            let body = std.bytes.Bytes.new()
+            body.push_bytes(net.octets())
+            body.push_bytes(fields)
+            out.push_bytes(framed(0x18, body))
+        }
         .Vessels { raw } => {
             let list: Vec<VesselRef> = []
             for i in 0..MAX_VESSELS { if vessel_ref_at(raw, i) is .Some(w) { list.push(w) } }
@@ -93,6 +99,7 @@ test "writers match the vectors" {
     put_net_head(mut out, config[..HEAD_LEN])
     put_net_fetch(mut out, net, 9, 0x0102030405060708, 2)
     put_net_part(mut out, net, 9, 0x0102030405060708, 2053, 2, b"chunk")
+    put_net_report(mut out, net, Forwarding { v4: .Some(true), v6: .Some(false) })
     put_frame(mut out, net.tag(), frame)
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
@@ -118,7 +125,8 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[12]) is .Some(.NetHead { signed }) && open_head(signed, vector_identity().public) is .Some(h) && h.revision == 9 && h.members == 2
     assert read_message(v[13]) is .Some(.NetFetch { net: n, from, to, chunk }) && n == net && from == 9 && to == 0x0102030405060708 && chunk == 2
     assert read_message(v[14]) is .Some(.NetPart { net: n, from, to, size, chunk, bytes }) && n == net && from == 9 && to == 0x0102030405060708 && size == 2053 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
-    assert read_message(v[15]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
+    assert read_message(v[15]) is .Some(.NetReport { net: n, fields }) && n == net && forwarding_in(fields) == .Some(Forwarding { v4: .Some(true), v6: .Some(false) })
+    assert read_message(v[16]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
 }
 
 test "every message round-trips" {
@@ -135,7 +143,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let data = t.bytes(120)
     let card: [u8; 128] = [0; 128]
     for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
-    let same = match t.pick(16) {
+    let same = match t.pick(17) {
         0 => {
             let flag = t.bool()
             put_hello(mut out, flag, card, n)
@@ -213,6 +221,12 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             put_vessel(mut out, blob)
             read_message(out) is .Some(.Vessel { signed }) && std.bytes.eq(signed, blob)
         }
+        15 => {
+            let known: [Option<bool>; 3] = [.None, .Some(true), .Some(false)]
+            let is = Forwarding { v4: known[t.pick(3)], v6: known[t.pick(3)] }
+            put_net_report(mut out, net, is)
+            read_message(out) is .Some(.NetReport { net: w, fields }) && w == net && forwarding_in(fields) == .Some(is)
+        }
         _ => {
             put_frame(mut out, n.to_u32(), data)
             read_message(out) is .Some(.Frame { tag, frame }) && tag == n.to_u32() && std.bytes.eq(frame, data)
@@ -275,10 +289,10 @@ test "random bytes are refused or canonical" {
 
 test "random bodies behind a valid header are refused or canonical" {
     verify.property(seed: 23, trials: 6000) { mut t =>
-        let kinds: [u8; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x20, 0x21]
+        let kinds: [u8; 18] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x18, 0x20, 0x21]
         let body = t.bytes(260)
         let plain = std.bytes.Bytes.new()
-        plain.push_byte(kinds[t.pick(17)])
+        plain.push_byte(kinds[t.pick(18)])
         plain.push_byte(0)
         plain.push_u16_be(body.len().to_u16())
         plain.push_bytes(body)
@@ -494,4 +508,30 @@ test "a node says how others see it, and a value from the future says nothing" {
     for code in 4..=255u8 { assert outside_of(code) == .Unknown }
     // One byte, no more and no less.
     assert read_message(framed(0x0c, "")) is .None && read_message(framed(0x0c, b"\x01\x01")) is .None
+}
+
+/// A NET_REPORT with these fields.
+priv fn reporting(fields: [(u16, [u8])]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes(vector_net().octets())
+    for f in fields {
+        b.push_u16_be(f.0)
+        b.push_u16_be(f.1.len().to_u16())
+        b.push_bytes(f.1)
+    }
+    framed(0x18, b)
+}
+
+priv fn said_in(plain: [u8]) -> Option<Forwarding> { if read_message(plain) is .Some(.NetReport { fields, .. }) { forwarding_in(fields) } else { .None } }
+
+test "a report from the future is read for what we know, and the numbers of its fields are its own" {
+    let yes_no = Forwarding { v4: .Some(true), v6: .Some(false) }
+    assert said_in(reporting([(1, [1, 2])])) == .Some(yes_no)
+    // 2 and 8 have a length in other messages, and not here.
+    assert said_in(reporting([(1, [1, 2]), (2, [9]), (8, []), (77, [1, 2, 3])])) == .Some(yes_no)
+    assert said_in(reporting([(1, [0, 9])])) == .Some(Forwarding {})
+    assert read_message(reporting([])).is_some() && said_in(reporting([])) is .None && said_in(reporting([(2, [1, 2])])) is .None
+    let long: [u8; 3] = [1, 2, 1]
+    for n in [0u64, 1, 3] { assert said_in(reporting([(1, long[..n])])) is .None }
+    assert read_message(reporting([(1, [1, 2]), (1, [1, 2])])).is_none() && read_message(framed(0x18, vector_net().octets()[..11])).is_none()
 }

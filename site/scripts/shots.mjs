@@ -5,7 +5,7 @@ const [out, ...only] = process.argv.slice(2), base = process.env.BASE ?? "http:/
 const all = [
   { name: "hero", path: "/", w: 1440, h: 900, wait: 9000 }, { name: "hero-1280", path: "/", w: 1280, h: 720, wait: 6000 }, { name: "hero-1920", path: "/", w: 1920, h: 1080, wait: 6000 },
   { name: "desktop", path: "/", w: 1440, h: 900, full: true, wait: 7000 }, { name: "mobile", path: "/", w: 390, h: 844, full: true, wait: 7000 }, { name: "tablet", path: "/", w: 820, h: 1180, full: true, wait: 7000 },
-  { name: "stopped", path: "/", w: 1440, h: 900, wait: 9000, then: async p => { await p.click("[data-power]"); await p.waitForTimeout(9000); } },
+  { name: "stopped", path: "/", w: 1440, h: 900, wait: 9000, then: async p => { await p.click("[data-power]"); await p.clock.runFor(9000); await p.waitForTimeout(400); } },
   { name: "docs", path: "/docs/", w: 1440, h: 900 }, { name: "docs-page", path: "/docs/first-network/", w: 1440, h: 1000 }, { name: "docs-table", path: "/docs/console/#consoleconf", w: 1440, h: 1000 }, { name: "docs-mobile", path: "/docs/from-zerotier/", w: 390, h: 844, full: true },
   { name: "search", path: "/docs/", w: 1440, h: 900, then: async p => { await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input"); await p.keyboard.type("allowDefault"); await p.waitForSelector(".pagefind-ui__result-link"); await p.waitForTimeout(300); } },
   { name: "get", path: "/get/", w: 1440, h: 900, full: true }, { name: "security", path: "/security/", w: 1440, h: 900, full: true }, { name: "get-mobile", path: "/get/", w: 390, h: 844, full: true }, { name: "lost", path: "/404.html", w: 1440, h: 900 },
@@ -19,7 +19,11 @@ await Promise.all(all.map(async s => {
   p.setDefaultTimeout(5000);
   p.on("console", m => m.type() === "error" && console.log(s.name, "console:", m.text())); p.on("pageerror", e => console.log(s.name, "error:", e.message));
   if (s.style) await p.addInitScript(css => addEventListener("DOMContentLoaded", () => { const t = document.createElement("style"); t.textContent = css; document.head.append(t); }), s.style);
-  const got = await p.goto(base + s.path); if (!got.ok()) throw new Error(`${s.path}: ${got.status()}`); await p.waitForTimeout(s.wait ?? 600); await s.then?.(p);
+  if (s.wait) await p.clock.install();
+  const got = await p.goto(base + s.path); if (!got.ok()) throw new Error(`${s.path}: ${got.status()}`);
+  // The clock of the demo is put forward. What the style sheet moves takes its real time.
+  if (s.wait) { await p.waitForSelector("[data-power]:not([disabled])", { state: "attached" }); await p.clock.runFor(s.wait); }
+  await p.waitForTimeout(600); await s.then?.(p);
   if (s.full) { await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 700) { scrollTo(0, y); await new Promise(r => setTimeout(r, 40)); } scrollTo(0, 0); }); await p.waitForTimeout(400); }
   const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   if (wide > 0) console.log(`${s.name}: ${wide}px too wide`);

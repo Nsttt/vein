@@ -31,8 +31,11 @@ pub const HEAD_LEN: u64 = 162
 /// The longest charter and certificate we read. Ours are shorter: this leaves room for fields that do not exist yet.
 pub const MAX_CHARTER_LEN: u64 = 65_535
 pub const MAX_CERTIFICATE_LEN: u64 = 1024
-/// The most that a fetch can bring: a charter, a certificate for each member, and everybody else who is gone.
-pub const MAX_PIECES_LEN: u64 = 6 + MAX_CHARTER_LEN + MAX_MEMBERS * (2 + MAX_CERTIFICATE_LEN) + MAX_MEMBERS * GONE_LEN
+/// The most members that some pieces can name. Twice what a network can have: that many can come while as many go. And a network of a newer
+/// Vein may have more, which we have to read far enough to see that it is one.
+priv const MAX_ENTRIES: u64 = 2 * MAX_MEMBERS
+/// The most that a fetch can bring.
+pub const MAX_PIECES_LEN: u64 = 6 + MAX_CHARTER_LEN + MAX_ENTRIES * (2 + MAX_CERTIFICATE_LEN)
 /// Size of the largest signed config.
 pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
@@ -49,8 +52,6 @@ priv const START_LEN: u64 = 14
 priv const CHARTER_FIELDS: u64 = START_LEN + 8
 priv const CERTIFICATE_FIELDS: u64 = START_LEN + 10 + 8
 priv const SIGNATURE_LEN: u64 = 64
-/// Bytes that say that a member is gone.
-priv const GONE_LEN: u64 = 12
 
 /// The bit of a kind that says: whoever does not know this field must not go on without it.
 priv const MUST_KNOW: u16 = 0x8000
@@ -182,11 +183,11 @@ priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
         id: head.id, revision: head.revision, issued_at: head.issued_at, mtu: 0, v4_net: 0, v4_prefix: 0, name: "", rules: [], members: [],
     }
     let .Some(known) = read_charter(mut c, pieces[p.charter.from..p.charter.to]) else { fail .Value }
+    // Before any look at the members or the limits: what we do not know may be the reason why the rest looks wrong to us. To refuse it
+    // would leave us with the older rules, and that is the less safe of the two.
+    if !known { fail .Unknown }
     // Somebody who is gone has no certificate, and that is refused too: it belongs into news and not into a config.
     for e in p.entries { if !read_certificate(mut c, pieces[e.from..e.to]) { fail .Value } }
-    // Before the check: what we do not know may be the reason why the rest looks wrong to us. To refuse it would leave us with the older
-    // rules, and that is the less safe of the two.
-    if !known { fail .Unknown }
     c.check()?
     c
 }
@@ -244,7 +245,7 @@ priv fn read_pieces(b: [u8]) -> Option<Pieces> {
     let p = Pieces { charter: Span { from: 4, to: 4 + charter_len }, entries: [] }
     let _ = r.take(charter_len)?
     let count = r.u16_be()?.to_u64()
-    if count > 2 * MAX_MEMBERS { return .None }
+    if count > MAX_ENTRIES { return .None }
     p.entries.reserve(count)
     let last: Option<Addr> = .None
     for _ in 0..count {
@@ -318,7 +319,8 @@ pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>> {
         if !e.gone { push_entry(mut body, news, e); count += 1 }
     }
     while i < old.entries.len() { push_entry(mut body, held, old.entries[i]); count += 1; i += 1 }
-    if count > MAX_MEMBERS { return .None }
+    // Whether it is too many for a network is for `open_config` to say, after a look at the charter.
+    if count > MAX_ENTRIES { return .None }
     out.push_u16_be(count.to_u16())
     out.push_bytes(body)
     .Some(out.into_vec())
@@ -690,13 +692,32 @@ priv fn starts_well(b: [u8], id: NetId) -> bool {
     b.len() >= START_LEN && b[0] == CONFIG_VERSION && b[1] == SUITE && std.bytes.eq(b[2..START_LEN], id.octets())
 }
 
-/// Puts what a charter says into `c`. `.None` if it is malformed, and `.Some(false)` if it has something that we do not know and must.
+/// Whether the fields `b` of a charter have something that we do not know and must: a field with that bit, or anything in a rule. This looks
+/// at kinds only and at no value, since a newer Vein may have other limits and forms.
+priv fn needs_newer(b: [u8], fields: Vec<Field>) -> bool {
+    for f in fields {
+        if f.kind == CHARTER_RULES {
+            let at = f.from
+            while at + 2 < f.to {
+                let end = at + 2 + std.bytes.load_u16_be(b, at).to_u64()
+                if end > f.to || end == at + 2 { break }
+                if b[at + 2] > 1 { return true }
+                if read_fields(b[at + 3..end]) is .Some(list) && list.any({ x => x.kind > RULE_DPORT }) { return true }
+                at = end
+            }
+        } else if f.kind & MUST_KNOW != 0 && f.kind != CHARTER_MTU && f.kind != CHARTER_SUBNET && f.kind != CHARTER_NO_BROADCAST { return true }
+    }
+    false
+}
+
+/// Puts what a charter says into `c`. `.None` if it is malformed, and `.Some(false)` if [[needs_newer]].
 priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
     if piece.len() < CHARTER_FIELDS + SIGNATURE_LEN || !starts_well(piece, c.id) { return .None }
     let b = piece[CHARTER_FIELDS..piece.len() - SIGNATURE_LEN]
-    let known = true
+    let fields = read_fields(b)?
+    if needs_newer(b, fields) { return .Some(false) }
     let has_mtu = false
-    for f in read_fields(b)? {
+    for f in fields {
         let v = b[f.from..f.to]
         match f.kind {
             CHARTER_NAME => c.name = text_of(v, MAX_NAME)?
@@ -723,23 +744,23 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
             }
             CHARTER_RULES => {
                 let at: u64 = 0
-                let count: u64 = 0
                 if v.is_empty() { return .None }
                 while at < v.len() {
-                    if v.len() - at < 2 || count >= MAX_RULES { return .None }
-                    count += 1
+                    // Whether they are too many is for `check` to say.
+                    if v.len() - at < 2 { return .None }
                     let len = std.bytes.load_u16_be(v, at).to_u64()
                     if len > v.len() - at - 2 { return .None }
-                    if !read_rule(mut c.rules, v[at + 2..at + 2 + len])? { known = false }
+                    c.rules.push(read_rule(v[at + 2..at + 2 + len])?)
                     at += 2 + len
                 }
             }
-            _ => if f.kind & MUST_KNOW != 0 { known = false }
+            // One that we may skip.
+            _ => {}
         }
     }
-    // Without one we could not set up the interface, unless something took its place that we do not know.
-    if !has_mtu && known { return .None }
-    .Some(known)
+    // Without one we could not set up the interface.
+    if !has_mtu { return .None }
+    .Some(true)
 }
 
 /// Puts what a certificate says into `c`: a member, or one we can have nothing to do with. False if it is malformed.
@@ -782,18 +803,16 @@ priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
     true
 }
 
-/// Adds one rule to `rules`. `.None` if it is malformed, and `.Some(false)` if it has something that we do not know: without
-/// that it would match more than it says.
-priv fn read_rule(mut rules: Vec<Rule>, b: [u8]) -> Option<bool> {
-    if b.is_empty() { return .None }
-    let known = b[0] <= 1
+/// Reads one rule. `.None` if it is malformed, or has something that we do not know: without that it would match more than it says.
+priv fn read_rule(b: [u8]) -> Option<Rule> {
+    if b.is_empty() || b[0] > 1 { return .None }
     let r = Rule {
         accept: b[0] == 1, syn: false, ethertype: .None, proto: .None, from: .None, to: .None, sport_lo: 0, sport_hi: 0xffff, dport_lo: 0, dport_hi: 0xffff,
     }
     let fields = b[1..]
     for f in read_fields(fields)? {
         let v = fields[f.from..f.to]
-        let len = match f.kind { RULE_SYN => 0, RULE_ETHERTYPE => 2, RULE_PROTO => 1, RULE_FROM | RULE_TO => 17, RULE_SPORT | RULE_DPORT => 4, _ => { known = false; v.len() } }
+        let len = match f.kind { RULE_SYN => 0, RULE_ETHERTYPE => 2, RULE_PROTO => 1, RULE_FROM | RULE_TO => 17, RULE_SPORT | RULE_DPORT => 4, _ => return .None }
         if v.len() != len { return .None }
         match f.kind {
             RULE_SYN => r.syn = true
@@ -811,8 +830,7 @@ priv fn read_rule(mut rules: Vec<Rule>, b: [u8]) -> Option<bool> {
             _ => {}
         }
     }
-    if known { rules.push(r) }
-    .Some(known)
+    .Some(r)
 }
 
 /// A text that is there: 1 to `max` bytes.

@@ -103,7 +103,7 @@ Every answer is JSON. One that failed has a status of 400 or more and says why, 
 | 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
 | 404 | no such path, network or member |
 | 405 | the path does not take this method |
-| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, or the member has the key or MAC address of another one. A new subnet does not fit, or the network has changed since its plan was made. For an artery: this node can hold no more |
+| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, the member has the key or MAC address of another one, or the name of another one where nodes answer for names. A new subnet does not fit, or the network has changed since its plan was made. For an artery: this node can hold no more |
 | 411 | the body has no `Content-Length` |
 | 413 | the body is over 262144 bytes |
 | 431 | the headers are over 8192 bytes |
@@ -158,12 +158,13 @@ DELETE answers `{"result": true}`.
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
-| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. An empty domain turns it off, whatever `servers` says, and so does `null` |
+| `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
+| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -214,6 +215,8 @@ addresses never change.
 | `activeBridge` | bool | yes | may bring other machines behind it |
 | `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
 | `ipv6` | text | | its fixed IPv6 address |
+| `dnsName` | text | | what finds it by name, such as `nas.home.internal`. Empty where nodes do not answer for names, and for a member whose name has no letter or digit that DNS knows |
+| `dnsNameShared` | bool | | another member has the same name in DNS, so neither is found by it. New ones cannot come about while nodes answer for names |
 | `creationTime` | time | | when it first asked |
 | `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
 | `online` | bool | | heard from in the last three minutes |

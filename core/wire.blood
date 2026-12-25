@@ -32,6 +32,11 @@ pub const FIELD_VEIN: u16 = 6
 pub const MAX_ABOUT: u64 = 32
 /// Field of WHOIS_OK: where the client is, as two numbers of 8 bytes that only the heart can read. See joins.blood.
 pub const FIELD_PLACE: u16 = 8
+/// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
+pub const FIELD_REPORTS: u16 = 12
+/// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
+/// one for IPv6. See [[Forwarding]].
+pub const REPORT_FORWARDING: u16 = 1
 
 priv const MSG_HELLO: u8 = 0x01
 priv const MSG_PROBE: u8 = 0x02
@@ -51,6 +56,7 @@ priv const MSG_NET_STATUS: u8 = 0x11
 priv const MSG_NET_HEAD: u8 = 0x14
 priv const MSG_NET_FETCH: u8 = 0x15
 priv const MSG_NET_PART: u8 = 0x16
+priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_FRAME: u8 = 0x20
 /// The flag of HELLO that says its sender is a heart.
 priv const HELLO_HEART: u8 = 1
@@ -128,6 +134,8 @@ pub enum Message {
     NetFetch { net: NetId, from: u64, to: u64, chunk: u16 }
     /// `size` is how long all the chunks are together.
     NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] }
+    /// What a member tells the controller unasked. `fields` have numbers of their own: see [[forwarding_in]].
+    NetReport { net: NetId, fields: [u8] }
     Frame { tag: u32, frame: [u8] }
 }
 
@@ -199,6 +207,7 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             if r.remaining() == 0 || r.remaining() > CHUNK_LEN { return .None }
             .NetPart { net, from, to, size, chunk, bytes: take_rest(mut r, body) }
         }
+        MSG_NET_REPORT => .NetReport { net: take_net_id(mut r)?, fields: take_own_fields(mut r, body)? }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         _ => return .None
     }
@@ -242,7 +251,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD + FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -252,6 +261,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
     push_field_head(mut out, FIELD_NET_FIELDS, 0)
+    push_field_head(mut out, FIELD_REPORTS, 0)
     close_message(mut out, len)
 }
 
@@ -395,6 +405,25 @@ pub fn put_net_part(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, si
     close_message(mut out, 34 + len)
 }
 
+/// Appends a NET_REPORT, for a node whose HELLO has FIELD_REPORTS.
+pub fn put_net_report(mut out: std.bytes.Bytes, net: NetId, is: Forwarding) {
+    let len = 12 + FIELD_HEAD + 2
+    if !open_message(mut out, MSG_NET_REPORT, len) { return }
+    out.push_bytes(net.octets())
+    push_field_head(mut out, REPORT_FORWARDING, 2)
+    for said in [is.v4, is.v6] { out.push_byte(match said { .None => 0, .Some(true) => 1, .Some(false) => 2 }) }
+    close_message(mut out, len)
+}
+
+/// What the fields of a NET_REPORT say about forwarding, or `.None` if they do not mention it.
+pub fn forwarding_in(fields: [u8]) -> Option<Forwarding> {
+    let .Some(v) = field_of(fields, REPORT_FORWARDING) else { return .None }
+    if v.len() != 2 { return .None }
+    .Some(Forwarding { v4: yes_or_no(v[0]), v6: yes_or_no(v[1]) })
+}
+
+priv fn yes_or_no(code: u8) -> Option<bool> { match code { 1 => .Some(true), 2 => .Some(false), _ => .None } }
+
 /// Appends a FRAME.
 pub fn put_frame(mut out: std.bytes.Bytes, tag: u32, frame: [u8]) {
     let len = 4 + frame.len()
@@ -451,9 +480,18 @@ priv fn take_rest(mut r: std.bytes.Reader, body: [u8]) -> [u8] from { body } {
     body[at..]
 }
 
+/// The fields up to the end of `body`, with the numbers that all messages but NET_REPORT share.
+priv fn take_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
+    let fields = take_own_fields(mut r, body)?
+    for (kind, len) in [(FIELD_CARD, CARD_LEN), (FIELD_BOOT, 8), (FIELD_PLACE, 16)] {
+        if field_of(fields, kind) is .Some(v) && v.len() != len { return .None }
+    }
+    .Some(fields)
+}
+
 /// The fields up to the end of `body`: each kind at most once, in rising order, so there is one way to write them. Kinds we
 /// do not know pass, whatever they hold.
-priv fn take_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
+priv fn take_own_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { body } {
     let fields = take_rest(mut r, body)
     let last: u16 = 0
     let at: u64 = 0
@@ -462,7 +500,6 @@ priv fn take_fields(mut r: std.bytes.Reader, body: [u8]) -> Option<[u8]> from { 
         let kind = std.bytes.load_u16_be(fields, at)
         let len = std.bytes.load_u16_be(fields, at + 2).to_u64()
         if kind <= last || len > fields.len() - at - FIELD_HEAD { return .None }
-        if (kind == FIELD_CARD && len != CARD_LEN) || (kind == FIELD_BOOT && len != 8) || (kind == FIELD_PLACE && len != 16) { return .None }
         last = kind
         at += FIELD_HEAD + len
     }

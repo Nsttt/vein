@@ -291,7 +291,9 @@ check "what is left" same "$(json ctl "[n['routes'] for n in j if n['name'] == '
 expect "no name servers" 0 ok ctl net dns api off
 expect "a route for the lab" 0 ok ctl net route lab add 192.168.50.0/24 via 10.77.0.2
 expect "name servers for it" 0 ok ctl net dns lab lab.example 10.77.0.2
-check "no name servers, as a form sends it" says '"dns":{"domain":"","servers":[]}' api ctl POST "/controller/network/$NET" -d '{"dns":{"domain":"","servers":["10.77.0.2"]}}'
+check "no name servers, as a form sends it" says '"dns":{"domain":"","servers":[],"builtIn":false}' api ctl POST "/controller/network/$NET" -d '{"dns":{"domain":"","servers":["10.77.0.2"]}}'
+expect "a domain that nodes answer for themselves" 0 ok ctl net dns lab lab.example
+check "at an address of their own" says '"builtIn":true' api ctl GET "/controller/network/$NET"
 expect "and back again" 0 ok ctl net dns lab lab.example 10.77.0.2
 changes() { json ctl "[n['changes'] for n in j if n['name'] == 'lab'][0]" net list; }
 before=$(changes); expect "a note" 0 ok ctl net about lab changed
@@ -301,7 +303,7 @@ VAST=$(api ctl POST /controller/network -d "@$STATE/vast" | grep -o '"nwid":"[^"
 check "an address in a vast subnet is found at once" timeout 1 ip netns exec "$(ns ctl)" "$VEIN" --dir "$STATE/ctl" net expect vast "$(address_of heart)"
 check "delete the vast one" says ' 200' api ctl DELETE "/controller/network/$VAST"
 heard() { [ "$(json alice "[(n['routes'], n['dns']) for n in j if n['name'] == 'lab'][0]" networks)" = "$1" ]; }
-check "alice hears of both" wait_for 5 heard "([{'target': '192.168.50.0/24', 'via': '10.77.0.2'}], {'domain': 'lab.example', 'servers': ['10.77.0.2']})"
+check "alice hears of both" wait_for 5 heard "([{'target': '192.168.50.0/24', 'via': '10.77.0.2'}], {'domain': 'lab.example', 'servers': ['10.77.0.2'], 'builtIn': False})"
 vein_in ctl net route lab del 192.168.50.0/24 >/dev/null; vein_in ctl net dns lab off >/dev/null
 PUBLIC=$(vein_in ctl net new public 11.0.0.0/24 open); vein_in alice join "$PUBLIC" >/dev/null
 check "a public range is not taken" wait_for 10 says "ok, but its IPv4 range is not used" vein_in alice networks

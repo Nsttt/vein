@@ -326,7 +326,7 @@ priv fn attend(
             d.hearts_unfound = finder.unfound()
             d.heart_places = finder.places()
             d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
-            if now.mono >= d.next_mend { mend(mut d, n, mut ports, now.mono); note_ranges(mut d, mut n, mut ports, mut out) }
+            if now.mono >= d.next_mend { mend(mut d, mut n, mut ports, may_report(o.conf), now.mono); note_ranges(mut d, mut n, mut ports, mut out) }
             n.tick(now, mut out)
             streams.tick(mut n, mut poll, now)
             d.problems = []
@@ -475,6 +475,7 @@ priv fn note_ranges(mut d: Desk, mut n: vein.Node, mut ports: Ports, mut out: ve
         // An address of the machine's own may have been taken for one of these.
         d.look = true
     }
+    for f in ports.fits { if !(f.stage is .Leaving) { n.use_v4(f.net, f.setup.v4 != 0) } }
     n.set_inside(ranges_held(ports.fits), read_clock(), mut out)
 }
 
@@ -535,12 +536,15 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 }
 
 /// Tries again what failed before: saves, and interfaces that are missing or half set up. Also follows what an
-/// interface depends on beside its own network: the others, the hearts and the peers. Looks whether this machine forwards, too.
-priv fn mend(mut d: Desk, n: vein.Node, mut ports: Ports, now: u64) needs { Native } {
+/// interface depends on beside its own network: the others, the hearts and the peers. Looks whether this machine forwards, too, and
+/// has the controllers hear it if we `may`.
+priv fn mend(mut d: Desk, mut n: vein.Node, mut ports: Ports, may: bool, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
     raise_all(mut d, n, mut ports, true)
-    d.unforwarded = not_forwarding(n, d.links)
+    let through = passages(n, d.links)
+    d.unforwarded = not_forwarding(through)
+    report_forwarding(mut n, through, may)
 }
 
 /// The poller reported an error on the TAP of network `net`. Somebody deleted it: close it, or the poller never

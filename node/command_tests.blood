@@ -5,14 +5,14 @@ test "check_words knows every command, its length and its choices" {
         "set N allowDefault=1", "set N allowDNS=false", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
         "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net new N S", "net new N S open", "net list", "net invite N", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net subnet N S", "net subnet N S P", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
-        "net route N del T", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
+        "net route N del T", "net dns N D", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
         "console", "console user list", "console user add ann", "console user add ann viewer", "console user password ann", "console user remove ann"] {
         assert (try check_words(good.split(" "), false)).is_ok()
     }
     for bad in ["", "frob", "up now", "status x", "path", "path a b", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
         "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne",
         "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net subnet N", "net subnet N S P x", "net rules", "net rules N a b",
-        "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N", "net dns N D",
+        "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N",
         "net dns N D 1 2 3 4 5", "watch x", "health x", "app", "app frob", "app allow a b", "app forbid", "app list x", "net broadcast N", "net broadcast N yes", "net broadcast N on x", "net strangers", "net strangers N 30", "net strangers N 0d", "net strangers N d", "net strangers N 5m", "net strangers N 4000d", "net strangers N 30d x", "service", "service frob", "service install x", "resolve x", "help", "ui",
         "console x", "console install", "console service", "console user", "console user frob", "console user list x", "console user add", "console user add ann admin", "console user add ann viewer x", "console user password", "console user remove ann x"] {
         assert (try check_words(bad.split(" "), false)).is_err()
@@ -37,7 +37,7 @@ test "people get one line of status, and see what is wrong with a network" {
     assert status_text(s) == "200 info abc 0.1.0 OFFLINE, hearts 0 of 1, peers 2 direct and 3 relayed, networks 4\n"
     let n = NetworkView { id: "n", nwid: "n", name: "a\x1b[2Jb", mac: "02:00:00:00:00:01", status: "PORT_ERROR", mtu: 1320, bridge: false, broadcast_enabled: true, netconf_revision: 1,
         port_device_name: "vein0", port_error: "it was deleted", allow_managed: true, allow_global: false, allow_default: false, allow_dns: false,
-        assigned_addresses: ["10.0.0.1/24", "fd00::1/48"], routes: [], dns: dns_view(.None), members: 1, dropped: 0 }
+        assigned_addresses: ["10.0.0.1/24", "fd00::1/48"], routes: [], dns: DnsView {}, members: 1, dropped: 0 }
     assert networks_text([n]).ends_with("n        a?[2Jb  02:00:00:00:00:01  vein0      10.0.0.1/24,fd00::1/48  no interface: it was deleted\n")
 }
 
