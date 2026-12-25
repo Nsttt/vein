@@ -5,11 +5,13 @@
 
 MUTANTS = []
 
+
 def mutant(id, file, what, old, new, equivalent=None):
     m = {"id": id, "file": f"{file}.blood" if "/" in file else f"core/{file}.blood", "what": what, "old": old, "new": new}
     if equivalent:
         m["equivalent"] = equivalent
     MUTANTS.append(m)
+
 
 # ---- names ----
 
@@ -1559,6 +1561,7 @@ mutant('GR23', 'groups', 'forget the group that was asked in last',
        'if e.asked_until[i] < e.asked_until[at] { at = i }',
        'if e.asked_until[i] > e.asked_until[at] { at = i }')
 
+
 # ---- the pieces of a config ----
 
 mutant('CV01', 'netconf', 'skip the hash of the charter',
@@ -1733,13 +1736,13 @@ mutant('KN09', 'node/state', 'forget over a restart what machines know',
 # ---- answers in a network that closes ----
 
 mutant('AN01', 'rules', 'let answers past any rule that drops',
-       'else if i + 1 == rules.len() && rules[i] == blank(false) { .End }', 'else if true { .End }')
+       'else if r == blank(false) { .End }', 'else if true { .End }')
 mutant('AN02', 'answers', 'take a ping for the answer to one',
        'return !ping.asks }', 'return true }')
 mutant('AN03', 'answers', 'take a new connection for an answer',
        'return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }', 'return p.has_flags == .Seen }')
 mutant('AN04', 'answers', 'let a later piece write over the first',
-       ' && p.offset.to_u32() >= s.notes[i].state }', ' }')
+       ' && p.offset.to_u32() >= s.notes[i].state }', ' && (p.offset.to_u32() >= s.notes[i].state || true) }')
 mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
        'if goes && !answers { note_first(', 'if goes { note_first(')
 mutant('AN06', 'answers', 'remember a closed connection for hours',
@@ -1831,36 +1834,3 @@ mutant('ED16', 'node/console_users', 'give the networks back with the role',
 mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
        'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
        'n.hosted.len() == last')
-
-# ---- answers in a network that closes ----
-
-mutant('AN01', 'rules', 'let answers past any rule that drops',
-       'else if r == blank(false) { .End }', 'else if true { .End }')
-mutant('AN02', 'answers', 'take a ping for the answer to one',
-       'return !ping.asks }', 'return true }')
-mutant('AN03', 'answers', 'take a new connection for an answer',
-       'return p.has_flags == .Seen && p.flags & (SYN | ACK) != SYN }', 'return p.has_flags == .Seen }')
-mutant('AN04', 'answers', 'let a later piece write over the first',
-       ' && p.offset.to_u32() >= s.notes[i].state }', ' && (p.offset.to_u32() >= s.notes[i].state || true) }')
-mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
-       'if goes && !answers { note_first(', 'if goes { note_first(')
-mutant('AN06', 'answers', 'remember a closed connection for hours',
-       'if p.flags & (FIN | RST) != 0 { s.notes[i].state = 2 }', 'if false { s.notes[i].state = 2 }')
-mutant('AN07', 'answers', 'go on with what a new rule forbids',
-       ' || (n.trace.what & 255 != PIECES && judge(rules, packet_of(n.trace)) != .Accept) { continue }', ' { continue }')
-mutant('AN08', 'rules', 'let what routers say into a closed network',
-       '(frame[at] == 135 || frame[at] == 136)', '(frame[at] >= 133 && frame[at] <= 136)')
-mutant('AN09', 'rules', 'find neighbours through a router',
-       ' && frame[start + 7] == 255 && end', ' && end')
-mutant('AN10', 'answers', 'remember what goes to a group',
-       '    if !group && trace_of(p)', '    if trace_of(p)')
-mutant('AN11', 'answers', 'let anybody answer for a machine behind an unknown bridge',
-       '(s.peers[who].bridge && s.ours', '(s.ours')
-mutant('AN12', 'answers', 'mix up VLANs',
-       'what: p.vlans << 8 | kind', 'what: kind')
-mutant('AN13', 'answers', 'push out what would be remembered longest',
-       's.notes[i].until < s.notes[best].until', 's.notes[i].until > s.notes[best].until')
-mutant('AN14', 'answers', 'remember without a limit',
-       's.notes[i].until > now && s.notes.len() < MAX_NOTES', 's.notes[i].until > now')
-mutant('AN15', 'answers', 'forget all with each new config',
-       '        s.notes[i] = n\n', '        s.notes[i].until = 0\n')
