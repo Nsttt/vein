@@ -1,0 +1,55 @@
+/// A node whose hearts are all gone, and a member that has the new list.
+namespace vein.sim
+
+priv fn aorta_version(s: Sky, host: u32) -> u64 {
+    for o in s.l.w.hosts[host.to_u64()].node.vessel_infos() { if o.kind is .Aorta { return o.timestamp } }
+    0
+}
+
+/// Member 1 was off while the only heart was replaced in two steps, each signed with another key. It has version 1, member 0 has 3, and only the heart
+/// on that answers.
+priv fn replaced_sky(seed: u64) -> Sky needs { std.test.Asserts } {
+    let s = sky(seed, 2)
+    for m in s.l.members.clone() { s.l.w.move_host(m, .None) }
+    let first = s.l.w.sign_change(.Aorta, HEART, 2, [HEART], AORTA_KEY, 50)
+    for h in 0..s.l.w.hosts.len() { assert s.l.w.give_vessel(h.to_u32(), first) }
+    s.l.w.run(5 * vein.SECOND)
+    assert talk(mut s, 1, 45) && path_is_direct(s.l, 0, 1)
+    let (a, b) = (s.l.members[1], s.l.members[0])
+    s.l.w.hosts[a.to_u64()].online = false
+    let second = s.l.w.sign_change(.Aorta, HEART, 3, [HEART, s.spare], 50, 51)
+    let third = s.l.w.sign_change(.Aorta, HEART, 4, [s.spare], 51, 52)
+    for v in [second, third] { for h in [b, s.spare, CONTROLLER] { assert s.l.w.give_vessel(h, v) } }
+    s.l.w.hosts[HEART.to_u64()].online = false
+    s.l.w.run(60 * vein.SECOND)
+    assert role_at(s, b, s.spare) == .Some(.Aorta) && aorta_version(s, b) == 4 && aorta_version(s, a) == 2
+    s.l.w.reboot(a)
+    s
+}
+
+/// How long it takes member 1 to get the new list once it is on, up to a minute.
+priv fn time_to_list(mut s: Sky) -> u64 {
+    let start = s.l.w.now
+    while aorta_version(s, s.l.members[1]) != 4 && s.l.w.now < start + 60 * vein.SECOND { s.l.w.run(100 * vein.MILLI) }
+    s.l.w.now - start
+}
+
+test "whichever packet is lost, a node whose hearts are all gone has the new list within seconds" {
+    let s = replaced_sky(901)
+    let (a, b) = (s.l.members[1], s.l.members[0])
+    for (from, to) in [(a, b), (b, a)] {
+        for after in 0..12u64 {
+            // Both call at the same moment, or only the one that came back.
+            for both in [false, true] {
+                let t = s.clone()
+                t.l.w.hosts[a.to_u64()].online = true
+                t.l.w.lose_one(from, to, after)
+                say(mut t.l, 1, 0)
+                if both { say(mut t.l, 0, 1) }
+                assert time_to_list(mut t) <= 3 * vein.SECOND
+                t.l.w.run(5 * vein.SECOND)
+                assert role_at(t, a, t.spare) == .Some(.Aorta)
+            }
+        }
+    }
+}

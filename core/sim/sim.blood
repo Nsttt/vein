@@ -128,6 +128,8 @@ priv struct Cut {
     to: u32
     /// Out of a thousand.
     loss: u64
+    /// Only the packet after this many, and then none any more.
+    after: Option<u64>
 }
 
 /// A TCP connection from host `client` to host `heart`. Nothing in it is lost or overtaken.
@@ -481,7 +483,13 @@ pub fn World.set_clock(mut w: World, host: u32, error: i64) {
 /// Loses `loss` in a thousand of the packets `from` sends to `to`, on top of the loss everywhere.
 pub fn World.cut(mut w: World, from: u32, to: u32, loss: u64) {
     w.cuts.retain({ c => c.from != from || c.to != to })
-    if loss > 0 { w.cuts.push(Cut { from, to, loss }) }
+    if loss > 0 { w.cuts.push(Cut { from, to, loss, after: .None }) }
+}
+
+/// Loses one packet that `from` sends to `to`: the one that arrives after `after` others.
+pub fn World.lose_one(mut w: World, from: u32, to: u32, after: u64) {
+    w.cut(from, to, 0)
+    w.cuts.push(Cut { from, to, loss: 1000, after: .Some(after) })
 }
 
 /// Jumps the clock ahead without running anything. Real machines have been up for days when a node starts, so
@@ -834,8 +842,9 @@ priv fn land(mut w: World) {
         if deaf { w.lost += 1; return }
         if !w.hosts[host.to_u64()].udp || (lane == 0 && !carries(w.hosts[host.to_u64()], f.to)) || (lane == 0 && f.to.is_v4() && !w.hosts[host.to_u64()].v4_in) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
-            let loss = w.cuts[k].loss
-            if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
+            let (loss, after) = (w.cuts[k].loss, w.cuts[k].after)
+            if after is .Some(left) { w.cuts[k].after = .Some(left.wrapping_sub(1)) }
+            if (after is .None || after == .Some(0)) && chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         }
         w.delivered += 1
         note_fate(mut w, f.hop, .Delivered)
