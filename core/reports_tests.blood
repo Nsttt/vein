@@ -71,6 +71,12 @@ test "what a member says counts for three minutes, and it says it every minute" 
     let four = four_of(r, 2)
     lead(mut r, [(7, four)])
     pass(mut r, SECOND, [0, 1, 2, 3])
+    // One got lost on the way, and nobody noticed.
+    r.nodes[1].hosted[0].heard.clear()
+    pass(mut r, 55 * SECOND, [0, 1, 2, 3])
+    assert says(r, four) is .None
+    pass(mut r, 6 * SECOND, [0, 1, 2, 3])
+    assert says(r, four) == .Some(false)
     for _ in 0..5u64 { pass(mut r, 50 * SECOND, [0, 1, 2, 3]); assert says(r, four) == .Some(false) }
     // It is switched off.
     pass(mut r, 115 * SECOND, [0, 1, 3])
