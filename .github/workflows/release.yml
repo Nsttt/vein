@@ -30,7 +30,7 @@ jobs:
     name: random input ${{ matrix.part }}
     needs: ready
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       # When one finds something, the others go on: they try other input.
       fail-fast: false
@@ -40,8 +40,8 @@ jobs:
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      # Together they try as much as one machine does in half an hour. Each draws its own numbers, so they try different input.
-      - run: tools/fuzz.sh 7
+      # Together they try as much as one machine does in an hour. Each draws its own numbers, so they try different input.
+      - run: tools/fuzz.sh 12
 
   draft:
     needs: [build, random]

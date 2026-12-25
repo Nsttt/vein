@@ -1,7 +1,8 @@
 # What Vein protects against
 
 Who might want to do harm, what they can do, what they cannot, and which test shows it. "No test" says that there is none. All tests are
-by the authors of the program: they show that we thought of something, and not that we thought of everything.
+by the authors of the program: they show that we thought of something, and not that we thought of everything. What somebody *can* do is
+no promise. It has a test only where one is named, mostly for the limit that it has.
 
 [SPEC.md](SPEC.md) has the protocol, [ARTERIES.md](ARTERIES.md) hearts, and [CONSOLE.md](CONSOLE.md) the page and its container.
 
@@ -11,11 +12,11 @@ Knows the address of a heart, a controller or a member, and no key.
 
 | cannot | shown by |
 |---|---|
-| Read or change traffic, or learn who is in a network from it | `lab/cases/secrecy.sh` |
-| Join a network that takes approval, or send its members a frame | `core/network/controller_tests.blood`, `core/sim/attack_tests.blood` |
-| Stop a node with a packet they make up | the random tests in `core/`, `tools/fuzz.sh` |
+| Read or change traffic, or learn who is in a network from it | `lab/cases/secrecy.sh`, `core/session/session_tests.blood`: "a packet with any bit changed is refused and leaves no mark" |
+| Join a network that takes approval, or send its members a frame | `core/network/controller_tests.blood`: "a closed network admits nobody by itself", `core/engine_tests.blood`: "frames are taken from members only, even from the heart and the controller" |
+| Stop a node with a packet they make up | `core/sim/sim_tests.blood`: "random and mutated datagrams never crash a node", `core/sim/attack_tests.blood`: "nothing a member, a heart or a stranger can say in a session stops a node", and [the others below](#everything-that-reads-bytes-from-others) |
 | Do anything with packets that were recorded earlier | `core/sim/attack_tests.blood`: "everything ever sent, played back from elsewhere, changes nothing" |
-| Push the clients of a heart out of it, or keep others out of a network by asking first | `core/sim/attack_tests.blood` |
+| From one address, push the clients of a heart out of it, or keep others out of a network by asking first | `core/sim/attack_tests.blood`: "a crowd of strangers does not push out a heart's clients", "strangers cannot keep everyone else out of a network by asking first" |
 | Make a controller write to its disk without end by changing what they say about themselves, or fill its memory with it | `core/sim/attack_tests.blood`: "a stranger that changes its name with each request causes no writes and gets no more room", `lab/cases/cli.sh` |
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/network/reports_tests.blood` |
 | Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/network/known_tests.blood` |
@@ -25,28 +26,30 @@ Knows the address of a heart, a controller or a member, and no key.
 | Go on once the owner of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
 | Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
-| Have a node flood somebody else | `core/sim/attack_tests.blood` |
-| Keep a heart or a controller busy with key exchanges: each session has to be opened first, and gets four answers at once and then one a second | `core/session/exchange_tests.blood` |
+| Have a node flood somebody else | `core/sim/attack_tests.blood`: "a list of endpoints does not turn a member into a flood", "asking for a config from a false address does not flood that address" |
+| Keep a heart or a controller busy with key exchanges: each session has to be opened first, and gets four answers at once and then one a second | `core/session/exchange_tests.blood`: "a stranger at a heart gets four answers at once and then one a second, and none to a bad key" |
 
 They **can**:
 
-- see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's;
+- see that a machine runs Vein: it answers a handshake if it is a heart or a controller, and packets have the shape of WireGuard's. A member answers no
+  stranger: `core/engine_tests.blood`, "a member ignores handshakes from strangers, and a heart answers them";
 - fill the line of a machine with traffic, as anywhere on the internet;
 - with many addresses, use up what a heart passes on for strangers, or take all its places, 4096 or what `maxClients` says, so that others have to go. Members of the
-  heart's own networks are not touched by that. `vein status` on the heart shows both, and `vein block` turns single addresses and ranges away;
+  heart's own networks are not touched by that (`core/hearts/tolls_tests.blood`). `vein status` on the heart shows both, and `vein block` turns single addresses and ranges away;
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
   /56 gets a quarter of the places, so with five of them they can fill it. The
   places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were
   turned away and that a share is full. The operator can have the network ask for approval by itself when strangers take half of the
-  free places within a day. That is off unless they turn it on: `vein net rush`;
+  free places within a day. That is off unless they turn it on: `vein net rush`. `core/network/joins_tests.blood`, `core/network/rush_tests.blood` and
+  `node/api/api_tests.blood` test all of this;
 - where that is on, set it off with enough addresses. Then all newcomers wait until the operator has looked, also honest ones. Members and
   those who are expected do not notice. Whoever takes a little less than half of the free places each day does not set it off, and the
-  last eight places may go without it;
+  last eight places may go without it: `core/network/rush_tests.blood`;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
   says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
 - come in with a **secret invite** that they got hold of, in a chat or in the history of a shell. It is good once or for a short time, the log says that somebody came with it, and *Take back* ends it;
 - learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the
-  place of each, the same number for the same place. Over a direct path they would see the address itself.
+  place of each, the same number for the same place, and nothing else (`core/network/joins_tests.blood`). Over a direct path they would see the address itself.
 
 ## Somebody who records traffic
 
@@ -74,7 +77,7 @@ still protects the session as before: an attacker has to break both.
 
 | cannot | shown by |
 |---|---|
-| Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/cases/hostile.sh`, `core/switch/l2_tests.blood` |
+| Pose as another member, with its MAC, IPv4 or IPv6 address | `lab/cases/hostile.sh`, `core/switch/l2_tests.blood`, `core/switch/l2_guard_tests.blood` |
 | Get around the rules: they are checked where a packet arrives, too | `lab/cases/rules.sh`, `lab/cases/hostile.sh` |
 | Open a connection in a network that closes by saying that it is an answer, or change the ports of a packet with a later piece of it | `core/switch/answers_tests.blood`, `lab/cases/rules.sh` |
 | Fill the memory for answers so that others lose their connections | `core/switch/answers_tests.blood`: "whoever fills the memory pushes out only their own" |
@@ -82,7 +85,7 @@ still protects the session as before: an attacker has to break both.
 | Become the IPv6 router of the others | `lab/cases/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/switch/names_tests.blood`, `lab/cases/names.sh`, `node/api/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/cases/range.sh` |
-| Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/hearts/heart_tests.blood` |
+| Give you a false list of hearts. They may hand you a newer aorta, and only the signature counts | `core/hearts/heart_tests.blood`: "members hand each other the aorta, only with the signature that has to be on it, and nothing about arteries" |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
 | Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/switch/wake_tests.blood`, `lab/cases/wake.sh` |
 | Keep multicast from others, or have others get more of it: each speaks only for itself | `core/switch/groups_tests.blood` |
@@ -99,8 +102,9 @@ their LANs, over IPv4 and IPv6 and over each network card ([HOW_IT_WORKS.md](HOW
 closes. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
 **A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
 send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
-address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
-that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again. Only an end date works without it, by the clock of each member.
+address that no member has, and for no other: `core/switch/l2_tests.blood`. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
+that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again,
+and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". Only an end date works without it, by the clock of each member.
 
 ## Whoever runs a heart
 
@@ -109,7 +113,7 @@ that is what a bridge is for. A member that is cut off from the controller does 
 | Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/cases/secrecy.sh`, which also searches its memory, `core/switch/groups_tests.blood` |
 | Read an invite that lets in, while a machine shows it to the controller | `core/network/tickets_tests.blood` |
 | Add anybody to a network | `core/network/netconf_tests.blood`: a config counts only with the signature of the controller |
-| Cut a pair that has a direct path, or keep a node from its other hearts | `core/sim/attack_tests.blood` |
+| Cut a pair that has a direct path, or keep a node from its other hearts | `core/sim/attack_tests.blood`: "a heart cannot cut a path that does not run through it", "a heart cannot stop a node from using its other hearts" |
 | Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/cases/quiet.sh`, `core/hearts/heart_tests.blood` |
 | Learn which network a machine is on, what it is called, where it is in its LAN, or which other arteries it uses | `core/hearts/heart_tests.blood`: "a heart learns keys, addresses, whom somebody looks for and how much passes, and nothing else" |
 | Get a packet from a machine that has `ownHeartsOnly` on, if the heart is only in the aorta | `lab/cases/own.sh`, `node/hearts/vessels_tests.blood`, `node/conf_tests.blood` |
@@ -128,18 +132,19 @@ which then talks to you like any other. Join only networks whose controller you 
 | Read what two members say to each other without being there | `lab/cases/secrecy.sh` for the packets. That it has no key for them follows from the handshake |
 | Take your internet traffic, your public addresses or your name lookups, unless you allow it | `core/network/routes_tests.blood`, `node/net/lan_tests.blood`, `lab/cases/exit.sh` |
 | Take your LAN, your router or your name server at all | the same. [SPEC.md](SPEC.md#what-a-controller-can-do-to-a-members-routing) has the list |
-| Run commands on your machine through names, domains or addresses | `core/network/netconf_tests.blood`, `core/sim/untrusted_tests.blood` |
-| Keep a member busy with endless changes | `core/sim/attack_tests.blood` |
+| Run commands on your machine through names, domains or addresses | `core/network/netconf_tests.blood`: "DNS settings are a plain domain and one to four servers", `node/text_tests.blood`, `node/system/system_mac_tests.blood`, `node/system/system_linux_tests.blood` |
+| Keep a member busy with endless changes | `core/sim/attack_tests.blood`: "a controller that never stops changing its network does not keep a member busy", `core/network/heads_tests.blood` |
 | Learn from a member whom it talks to, without all members seeing that the network asks for it, or against `"reportLinks": false` or `"reports": false` in its `vein.conf` | `core/network/links_tests.blood`, `node/conf_tests.blood`, `lab/cases/symmetric.sh` |
 | Learn from that what two members do on another network of theirs | `core/network/links_tests.blood` |
 
 A controller **can** learn whether the system of a member forwards packets, for IPv4 and IPv6: it only has to set a route through that
-member. The member tells it without asking, unless `"reports": false` is in its `vein.conf`. A member that no route leads through says
+member. The member tells it without asking, unless `"reports": false` is in its `vein.conf` (`lab/cases/exit.sh`). A member that no route leads through says
 nothing: `core/network/reports_tests.blood`.
 
 A controller **can** ask its members whom they talk to, and how they reach them: that is off unless its operator turns it on. Then it learns every minute which
 members have exchanged frames, but not what was in them, nor how much it was. Only a member that talks to more than 64 others shows which of them it has more traffic with. Whoever can sign in to its page sees that too. `vein networks` says on each member that the network asks, and
 whether this machine answers. It does, unless `vein.conf` says no. A member that refuses can still be named by the ones it talks to.
+`core/network/links_tests.blood` tests this.
 
 Whoever **steals its key** can do all of that to every member. If the network has a [handover key](CERTIFICATES.md#another-controller-for-a-network), its
 owner ends that by giving it another controller:
@@ -162,7 +167,8 @@ keep it on no machine that is on. A member that sees two handovers with one numb
 ## Whoever signs a list of hearts
 
 They can put other hearts on the list, make your node a heart if you use their artery, and make single addresses hard to reach. They
-cannot read traffic. [SPEC.md](SPEC.md#vessels) says more, and `core/hearts/vessel_tests.blood` tests it.
+cannot read traffic, no more than any heart can: `lab/cases/secrecy.sh`. Nobody else can change the list: `core/hearts/vessel_tests.blood`.
+[SPEC.md](SPEC.md#vessels) says more.
 
 Each version is signed with a key of its own, and names the next one. So whoever steals the key of a version that is out, in `artery.json`, can sign nothing that a node takes:
 `core/hearts/versions_tests.blood`, `node/hearts/artery_file_tests.blood`. Whoever steals `artery-next.json` can sign the next version, and with that keeps the list for good. Then only a new artery helps.
@@ -170,7 +176,7 @@ Each version is signed with a key of its own, and names the next one. So whoever
 
 ## Whoever gets the disk of your machine
 
-The state directory can be read by the system and by administrators only. In it are:
+The state directory can be read by the system and by administrators only (`node/state_tests.blood`, `node/system/guard_tests.blood`). In it are:
 
 - the key of the machine, with which one can be that machine;
 - the networks it is on, with the names, keys and addresses in the network of all members;
@@ -187,10 +193,11 @@ The state directory can be read by the system and by administrators only. In it 
 
 | cannot | shown by |
 |---|---|
-| Read the keys of the node or use its API without a token | `node/state_tests.blood`, `lab/cases/cli.sh`, on Windows `packaging/windows/test.ps1` |
+| Read the keys of the node or use its API without a token | `node/state_tests.blood`, `node/api/http_tests.blood`, `lab/cases/cli.sh`, on Windows `packaging/windows/test.ps1` |
 | Get the token by taking the port of a node that is off | `node/api/proof_tests.blood`, `tools/user_test.mjs`, `tools/console_test.mjs` |
 | Prepare the directory of the node before it is installed | `node/system/guard_tests.blood` |
-| Do more than join, leave and set networks, when an administrator allowed them to use the app | `node/api/api_tests.blood`, `tools/user_test.mjs` |
+| Do more than join, leave and set networks, and add arteries, when an administrator allowed them to use the app | `node/api/api_tests.blood`: "a user joins, leaves and grafts, and does nothing else", `tools/user_test.mjs` |
+| Harm others with what they write into the file that holds their token | `node/api/app_users_tests.blood`: "what a user writes into their own file harms nobody else" |
 
 Whoever may use the app **can** join a network that changes where the traffic of the whole machine goes. An administrator can do
 everything.
@@ -209,7 +216,7 @@ An admin of a single network **can** do in it what any controller can, such as g
 node, or can run `vein` there, has all networks.
 
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
-change that. Its own HTTPS is young: on the open internet, put a web server in front.
+change that: `node/console/console_conf_tests.blood`, "plain HTTP leaves this machine only when somebody says so". Its own HTTPS is young: on the open internet, put a web server in front.
 
 ## Two machines with one key
 
@@ -232,7 +239,7 @@ half a minute. So does a member that both of them talk to. It names both places.
 
 A node has the router send it a port, and takes that back when it stops. Some routers keep such an opening forever, so it is still there
 after a crash, or when a laptop was carried away. It then leads to whoever gets that address next. The node writes such openings down,
-and removes them when it is back at that router: `lab/cases/map.sh`. Until then `vein status` names them. If the machine never comes back, or
+and removes them when it is back at that router: `lab/cases/map.sh`. Until then `vein status` names them (`node/router/openings_tests.blood`). If the machine never comes back, or
 the router lets nobody remove them, only you can, in the settings of the router. `"portMapping": false` in `vein.conf` opens nothing.
 
 ## Somebody who changes what you download
@@ -268,21 +275,40 @@ says what happens then.
 
 ## Everything that reads bytes from others
 
-| reads | from | random input |
-|---|---|---|
-| handshakes and sessions | anybody | `core/session/noise_tests.blood`, `core/session/session_tests.blood`, `tools/fuzz.sh` |
-| the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/sim/untrusted_tests.blood`, `tools/fuzz.sh` |
-| frames | members | `core/switch/l2_tests.blood` |
-| handovers of a network | anybody with a session | `core/wire_tests.blood`, `core/network/handover_tests.blood`: "no bent handover makes a node trap or follow" |
-| keys and ciphertexts of the second exchange | whoever has a session, so anybody at a heart | changed bits and wrong lengths in `core/session/mlkem_tests.blood`, and in a session `core/session/exchange_tests.blood`, `core/sim/untrusted_tests.blood` |
-| signed configs, the pieces they are made of, and lists of hearts | controllers, hearts | `core/network/netconf_tests.blood`, `core/network/heads_tests.blood`, `core/sim/untrusted_tests.blood`, `core/hearts/vessel_tests.blood`, `tools/fuzz.sh` |
-| questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
-| the groups that members listen to | members | `core/sim/untrusted_tests.blood`, `core/wire_tests.blood` |
-| connections of a heart | anybody | rubbish and packets cut anywhere in `node/net/tcp_tests.blood`, and `lab/cases/tcp.sh` |
-| answers of the router: PCP, NAT-PMP, SSDP and XML | the LAN | `node/router/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/cases/map.sh` |
-| openings that a router tells of, before one is removed | the LAN | single cases in `node/router/openings_tests.blood`, and in `lab/cases/map.sh` openings of others, a port that changed hands and another router with the same address |
-| requests to the API | programs here, and those you allow | `node/api/http_tests.blood`: "no cut or changed byte of a head traps", and single cases in `lab/cases/cli.sh` |
-| the list of the newest release and its signature | whoever is on the way to it, through `vein newer` | `node/system/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
-| requests to the console, and TLS | whoever reaches it | single cases in `tools/console_test.mjs` |
+A trap is how Blood stops a program that reads past the end of something or counts too far. One that others can cause turns a node off,
+so nothing here may lead to one. The tests in the last column change good input a little, since pure noise is refused at the first byte. They
+have the tag `random`. `tools/test.sh` runs each with the same eight seeds, and `tools/fuzz.sh` with new ones. With the eight, many of them also count
+how much got past the first check, and fail when it is too little.
 
-Before each release `tools/fuzz.sh` runs for half an hour.
+**Whoever adds something that reads bytes from others adds a row here, and a test with the tag `random`.**
+
+| reads | from, and after which check | random and damaged input |
+|---|---|---|
+| datagrams, handshakes and cookies | anybody | `core/sim/sim_tests.blood`: "random and mutated datagrams never crash a node", `core/session/noise_tests.blood`: "arbitrary bytes are refused and never trap" |
+| packets of a session | anybody who knows its number. What is in them is read only when the seal is right | `core/session/session_tests.blood`: "arbitrary bytes never open and never trap" |
+| the messages inside, with the fields of a greeting, what a machine says about itself, what it knows, its reports, its groups, halves of long frames, requests to wake a machine, tickets, and what came of one | whoever has a session, so anybody at a heart or a controller | `core/sim/attack_tests.blood`: "nothing a member, a heart or a stranger can say in a session stops a node", `core/wire_tests.blood`: "good messages with a few bytes changed are refused or canonical" and two with random bytes, `core/sim/untrusted_tests.blood`: "the reader agrees with an offset model near every length limit", `core/network/known_tests.blood`: "no bytes make the reader of what somebody knows trap" |
+| frames | members, and programs here | `core/switch/l2_tests.blood`: "random frames never trap" |
+| frames in a network that closes, which remembers what may be answered | members, and programs here | `core/switch/answers_tests.blood`: "a network that closes stays whole through any frames, rules and members, one after the other", "no frame makes the memory trap", "the memory answers like a plain list, as long as there is room" |
+| questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
+| handovers of a network | anybody with a session, before any signature is checked. The tests sign with the right key and with wrong ones | `core/network/handover_tests.blood`: "whatever handovers come, a node follows only those that the key of the owner leads to", "no bent handover makes a node trap or follow" |
+| the pieces of a config, with the groups of members in the charter, in certificates and in rules | the controller. A hash in a head that it signed has to fit them. The tests sign what they damaged | `core/network/heads_tests.blood`: "random and damaged pieces of a config are refused or mean exactly their bytes", `core/network/netconf_tests.blood`: "random pieces are refused or canonical", "random signed bytes never trap" |
+| configs of version 2 | the disk, after an update, with the signature of the controller | `core/network/config2_tests.blood`: "random and damaged configs of version 2 are refused or mean exactly their bytes" |
+| lists of hearts | hearts and members, with the signature that the last one asks for. The tests sign what they damaged | `core/hearts/vessel_tests.blood`: "random and damaged vessels are refused or mean exactly their bytes", "random vessels come and go, and the tables stay whole" |
+| keys and ciphertexts of the second key exchange, in OFFER and ANSWER | whoever has a session, so anybody at a heart or a controller, also before the session has a key of that exchange | `core/session/mlkem_tests.blood`: "random and damaged keys and ciphertexts are refused or give a secret, and never trap", `core/session/exchange_tests.blood`: "whatever offers, answers and greetings come, nobody traps, and a pair still ends with one key" |
+| connections of a heart | anybody | `node/net/tcp_tests.blood`: "split_frames finds the packets that a naive reader finds, wherever the bytes are cut". What is in the packets goes the way of datagrams. `lab/cases/tcp.sh` sends rubbish |
+| answers of the router: PCP, NAT-PMP, SSDP, HTTP and XML | the LAN | `node/router/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/cases/map.sh` |
+| openings that a router tells of, before one is removed | the LAN | `node/random_tests.blood`: "whatever a router says of an opening, only what leads where ours did is taken for ours". `lab/cases/map.sh` has openings of others, a port that changed hands and another router with the same address |
+| addresses of a name | whoever answers DNS. The system reads the packets, in a process of ours that only prints what it found | that text: `node/random_tests.blood`: "no text that people pass on makes its reader trap, and an invite means the same when it is written again" |
+| the head of a request, to the API or the console | programs here, those you allow, and whoever reaches the console | `node/random_tests.blood`: "whatever a head says, nothing that looks at it traps, and nobody gets in without a token" |
+| the path and the body of a request to the API, with rules, routes, names, groups, invites, handovers and the list of the newest release | whoever has a token, or an account at the console | `node/random_tests.blood`: "no request makes a node trap, and whatever it took, it starts again with that", `core/switch/rules_tests.blood`: "any text parses or is refused, and never traps" |
+| the rest of a request to the console | whoever reaches it: a login takes a body from anybody, everything else a session | `node/random_tests.blood`: "no request makes the console trap, and each user gets only as far as their role", and real connections in `tools/console_test.mjs` |
+| TLS of the console | whoever reaches it, before anything else | `node/random_tests.blood`: "no bytes make the HTTPS of the console trap, before its handshake is over or after", "a certificate or a key that is damaged is refused or works, and never traps" |
+| answers of a node, to the console and to `vein` | whatever has the port of a node that is off. It has to prove that it knows the token before it gets that | `node/random_tests.blood`: "no answer in the place of a node makes a program trap, and none proves what it does not know" |
+| the file with the token of a user | that user, who can write anything into it | `node/random_tests.blood`: "no file makes a program trap that reads it, whoever wrote it" |
+| all other files of a node and of a console | administrators only. They are here because people edit them, and disks fail | the same, "a saved network that is damaged is refused or read, and never traps", "a damaged artery.json is signed or refused, and never traps", "whatever stands in the file of older versions, a node keeps only true ones" |
+| the list of the newest release and its signature | whoever is on the way to it. `vein newer` gets it without rights, and the node reads it only when a key that it knows has signed it. The test signs what it damaged | `node/system/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
+| invites, with a ticket or a controller in them, seeds, the lines with which a network is handed over, and addresses that people type or paste | whoever sent them | `node/random_tests.blood`: "no text that people pass on makes its reader trap, and an invite means the same when it is written again" |
+| routes, addresses, name servers and groups | the system. Some of it comes from the LAN, by DHCP | `node/random_tests.blood`: "no table of the system makes its reader trap" |
+
+Before each release `tools/fuzz.sh` runs for an hour in all, on six machines, and shares that among all of these tests. The page and the apps in the tray read only what a node
+says, with the JSON reader of their system. For names in there see `web/console/test/page_test.mjs`.
