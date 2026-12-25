@@ -66,7 +66,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|rules|route|dns|broadcast|links|strangers")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|strangers")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
@@ -81,6 +81,9 @@ priv fn form_of(name: str) -> Option<Form> {
         "net bridge" => (5, 5, false, "net bridge NETWORK MEMBER on|off")
         "net subnet" => (4, 5, true, "net subnet NETWORK SUBNET [PLAN]")
         "net rules" => (3, 4, false, "net rules NETWORK [FILE]")
+        "net groups" => (3, 6, false, "net groups NETWORK [add NAME|del NAME|rename NAME NEW]")
+        "net group" => (4, MANY, false, "net group NETWORK MEMBER [GROUP]...")
+        "net test" => (6, 7, true, "net test NETWORK FROM TO tcp|udp PORT (or: net test NETWORK FROM TO ping)")
         "net route" => (5, 7, false, "net route NETWORK add|del TARGET [via IP]")
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN [IP]... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
@@ -115,6 +118,8 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
+        "net groups" => words.len() > 3 && !((words.len() == 5 && (words[3] == "add" || words[3] == "del")) || (words.len() == 6 && words[3] == "rename"))
+        "net test" => words.len() >= 6 && !((words[5] == "ping" && words.len() == 6) || ((words[5] == "tcp" || words[5] == "udp") && words.len() == 7 && read_port(words[6]).is_some()))
         "set" => words.len() == 3 && read_setting(words[2]) is .None
         "get" => words.len() == 3 && !is_setting(words[2])
         "wake" => words.len() > 2 && (words.len() != 4 || words[2] != "via")
@@ -464,6 +469,33 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 std.Malformed { .. } => fail CommandError { message: "${words[3]}: not UTF-8" }
             }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { rules: .Some(text.lines()), ..empty }))?
+        }
+        "groups" => {
+            let v = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
+            if words.len() == 3 { return groups_text(v, read_view<Vec<MemberView>>(fetch(dir, "GET", "$path/member", "")?)?) }
+            let names = [g.name.clone() for g in v.groups]
+            let has = names.contains(words[4])
+            if words[3] == "add" && has { fail CommandError { message: "there is a group ${shown(words[4])} already" } }
+            if words[3] != "add" && !has { fail CommandError { message: "there is no group ${shown(words[4])}" } }
+            let b = HostBody { ..empty }
+            if words[3] == "rename" { b.rename_group = .Some(RenameBody { name: words[4].clone(), to: words[5].clone() }) } else {
+                if words[3] == "add" { names.push(words[4].clone()) } else { names.retain({ x => x != words[4] }) }
+                b.groups = .Some(move names)
+            }
+            let _ = fetch(dir, "POST", path, std.json.encode(b))?
+        }
+        "group" => {
+            let who = member_named(read_view<Vec<MemberView>>(fetch(dir, "GET", "$path/member", "")?)?, words[3])?
+            let names: Vec<str> = []
+            for i in 4..words.len() { names.push(words[i].clone()) }
+            let _ = fetch(dir, "POST", "$path/member/$who", std.json.encode(MemberBody { name: .None, authorized: .None, active_bridge: .None, ip_assignments: .None, groups: .Some(move names), leave_behind: empty.leave_behind }))?
+        }
+        "test" => {
+            let members = read_view<Vec<MemberView>>(fetch(dir, "GET", "$path/member", "")?)?
+            let port: Option<u64> = if words.len() == 7 { read_port(words[6]) } else { .None }
+            let b = TestBody { from: member_named(members, words[3])?, to: member_named(members, words[4])?, protocol: words[5].clone(), port, rules: .None }
+            let t = fetch(dir, "POST", "$path/test", std.json.encode(b))?
+            return if json { "$t\n" } else { test_text(read_view<TestView>(t)?) }
         }
         "about" => {
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { description: .Some(words[3].clone()), ..empty }))?

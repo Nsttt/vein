@@ -2407,6 +2407,10 @@ pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now
     if plan is .Answer { push_frame(mut out, net, n.reply); return }
     let long = vein.l2.is_long(buffer[HEADROOM..HEADROOM + len], n.networks[k].config[0].mtu)
     aim(mut n, k, plan, now.mono)
+    if !(plan is .Unicast(_)) && !n.targets.is_empty() {
+        n.networks[k].switch.pick(n.networks[k].config[0], buffer[HEADROOM..HEADROOM + len], now.mono, mut n.targets)
+        if n.targets.is_empty() { n.networks[k].drops.note(.Rule); return }
+    }
     if !(plan is .Unicast(_)) && !n.networks[k].switch.may_copy(n.targets.len() * if long { 2 } else { 1 }, now.mono) {
         n.networks[k].drops.note(.Storm)
         return

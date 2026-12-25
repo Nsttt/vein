@@ -503,8 +503,8 @@ mutant('L04', 'l2', 'do not limit broadcasts from the wire',
        'if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }',
        '{}')
 mutant('L05', 'l2', 'skip the rules on frames from the wire',
-       'if !allowed(c.rules, frame) { return .Some(.Rule) }',
-       '{}')
+       '        if !passes { return .Some(.Rule) }\n',
+       '')
 mutant('L06', 'l2', 'never forget a MAC behind a bridge',
        '        if since(now, x.seen) >= MAX_AGE {\n',
        '        if since(now, x.seen) == std.u64.MAX {\n')
@@ -555,7 +555,7 @@ mutant('N06', 'noise', 'the cookie secret never changes',
 # ---- rules ----
 
 mutant('R01', 'rules', 'let through packets that hide a field a rule names',
-       '.Unknown => return .Drop,',
+       '.Unknown => return (.Drop, i),',
        '.Unknown => {},')
 mutant('R02', 'rules', 'match syn on SYN+ACK too',
        'p.flags & 0x12 != 0x02',
@@ -1748,7 +1748,7 @@ mutant('AN05', 'answers', 'pay for the pieces of answers ourselves',
 mutant('AN06', 'answers', 'remember a closed connection for hours',
        'if p.flags & (FIN | RST) != 0 { s.notes[i].state = 2 }', 'if false { s.notes[i].state = 2 }')
 mutant('AN07', 'answers', 'go on with what a new rule forbids',
-       ' || (n.trace.what & 255 != PIECES && judge(rules, packet_of(n.trace)) != .Accept) { continue }', ' { continue }')
+       ' || (n.trace.what & 255 != PIECES && judge(c.rules, c.members, packet_of(n.trace), ends) != .Accept) { continue }', ' { continue }')
 mutant('AN08', 'rules', 'let what routers say into a closed network',
        '(frame[at] == 135 || frame[at] == 136)', '(frame[at] >= 133 && frame[at] <= 136)')
 mutant('AN09', 'rules', 'find neighbours through a router',
@@ -1765,6 +1765,39 @@ mutant('AN14', 'answers', 'remember without a limit',
        's.notes[i].until > now && s.notes.len() < MAX_NOTES', 's.notes[i].until > now')
 mutant('AN15', 'answers', 'forget all with each new config',
        '        s.notes[i] = n\n', '        s.notes[i].until = 0\n')
+
+# ---- groups of members ----
+
+mutant('GN01', 'rules', 'let anybody pass for the group of a rule',
+       'if r.from_group is .Some(g) && (ends.from.to_u64() >= members.len() || !members[ends.from.to_u64()].is_in(g)) { return false }', '')
+mutant('GN02', 'member_groups', 'forget those who are in no group',
+       'if g == NO_GROUP { return m.groups.is_empty() }', 'if g == NO_GROUP { return false }')
+mutant('GN03', 'rules', 'drop for all what only some may not have',
+       'if ends.to == SEVERAL { return r.accept }', 'if ends.to == SEVERAL { return true }')
+mutant('GN04', 'engine', 'send what goes to several to those who may not have it',
+       'if !(plan is .Unicast(_)) && !n.targets.is_empty() {', 'if false {')
+mutant('GN05', 'answers', 'leave the later pieces out of what is looked at for each',
+       'return is_finding(p) || (p.offset != 0 && is_later(s.ours[i], t, p, now))', 'return is_finding(p) || p.offset != 0')
+mutant('GN06', 'member_groups', 'let a group go that a rule names',
+       '{ fail .GroupInUse }', '{}')
+mutant('GN07', 'member_groups', 'put the members of a group that is gone into the next one',
+       'for i in 0..h.applicants.len() { h.applicants[i].groups.retain({ g => kept.contains(g) }) }', '')
+mutant('GN08', 'netconf', 'sign no groups of a member',
+       '    if !m.groups.is_empty() {\n', '    if false {\n')
+mutant('GN09', 'controller', 'forget the groups of one who was expected',
+       'groups: x.groups.clone(),', 'groups: [],')
+mutant('GN10', 'node/state', 'forget over a restart who is in which group',
+       'origin: parse_origin(a.origin), groups: a.groups.clone(),', 'origin: parse_origin(a.origin),')
+mutant('GN11', 'node/member_groups', 'read rules before the groups that come with them',
+       'if b.groups is .Some(names) && b.rules is .Some(_) {', 'if false && b.groups is .Some(names) {')
+mutant('GN12', 'rules', 'say that an answer comes back when a rule drops it',
+       'answered: passes && back != .Drop', 'answered: passes')
+mutant('GN13', 'rules', 'name the wrong rule after one for another protocol',
+       '{ i += 1; continue }', '{ continue }')
+mutant('GN14', 'node/changes', 'write numbers for groups into the log',
+       'vein.l2.rule_text(r, b.groups)', 'vein.l2.rule_text(r)')
+mutant('GN15', 'node/changes', 'say that a rule is new when a group has another name',
+       'if a.rules != b.rules { note_lines(', 'if true { note_lines(')
 
 # ---- ML-KEM ----
 

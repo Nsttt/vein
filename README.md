@@ -177,12 +177,20 @@ The first rule that fits decides, and what fits none passes. End the list with a
 passes. Answers find their way back by themselves, over TCP and UDP and for pings, and so do large packets in pieces. Machines still find each other:
 
 ```
-accept tcp from 10.77.0.5 to 10.77.0.80 dport 443
-accept icmp from 10.77.0.5
+accept tcp from @laptops to @servers dport 443
+accept icmp from @laptops
 drop
 ```
 
-Update Vein on every machine first: an older one lets no answers back.
+`@laptops` is a **group**. `vein net groups NETWORK add laptops` makes it, and `vein net group NETWORK MEMBER laptops` puts a machine into it, so a new laptop needs no
+new rule. `@none` stands for all machines that are in no group. A group is about the machine that sends or gets something, whatever
+address it uses, so nobody gets more rights by taking the address of somebody else. What is behind a bridge counts as the bridge. Ranges
+such as `from 10.77.0.5` work as well.
+
+`vein net test NETWORK laptop nas tcp 22` says whether the laptop may reach port 22 of the NAS, and which rule decides. The page of the
+console has all of this too.
+
+Update Vein on every machine first: an older one lets no answers back, and one that cannot read groups turns the network off. The controller names those before it changes anything.
 
 **Settings of a node** are in `vein.conf` in its state directory: the port, a port forward you made by hand, interfaces to
 stay away from, and those to use only in emergencies. [docs/PARITY.md](docs/PARITY.md) has every one. A heart behind port forwarding needs this, and so does a
@@ -390,7 +398,7 @@ What ZeroTier has and this does not:
 - Years of use by many people.
 - Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - Using more than one path at once.
-- Tags and capabilities in rules, and single sign-on.
+- Capabilities in rules, and single sign-on.
 - Signed installers.
 
 ## Limits

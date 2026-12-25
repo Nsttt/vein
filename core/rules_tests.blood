@@ -122,7 +122,7 @@ test "errors name the line and the word" {
 
 test "bad values are refused" {
     for bad in ["10.0.0.0/33", "10.0.0/8", "10.0.0.1/", "/8", "10.0.0.0/08", "10.0.0.0/+8", "fd00::/129", "fd00:::/8", "x", ".", ":", "1.2.3.4/8/8", "é"] {
-        assert refusal("drop from $bad") == "1: '$bad' is not an address range like 10.0.0.0/8 or fd00::/8"
+        assert refusal("drop from $bad") == "1: '$bad' is not an address range like 10.0.0.0/8 or fd00::/8, or a group like @servers"
     }
     for bad in ["65536", "-1", "1-", "-", "9-8", "1-2-3", "+1", "01", "99999999999999999999", "22,23"] {
         assert refusal("drop tcp dport $bad") == "1: '$bad' is not a port or a range like 8000-8080"

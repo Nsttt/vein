@@ -69,7 +69,7 @@ Node, network, member, peer and controller mean the same in both.
 | DNS | `vein net dns NETWORK DOMAIN IP...`, or without an IP: then each node answers for the names of members itself |
 | Active bridge | `vein net bridge NETWORK MEMBER on` |
 | Broadcast | `vein net broadcast NETWORK on` or `off`. The multicast limit has no counterpart. |
-| Flow rules | `vein net rules NETWORK FILE`. The language is smaller: no tags, no capabilities, no `tee`, `redirect` or `watch`. |
+| Flow rules | `vein net rules NETWORK FILE`. The language is smaller: no capabilities, no `tee`, `redirect` or `watch`. In place of tags there are groups: `vein net groups`. A list that ends with `drop` lets answers back by itself. |
 
 ## The local API
 

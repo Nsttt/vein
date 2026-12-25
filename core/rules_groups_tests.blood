@@ -1,0 +1,135 @@
+/// Rules that name groups, at both ends.
+namespace vein.l2
+
+priv fn named() -> Vec<vein.NamedGroup> { [vein.NamedGroup { number: 1, name: "laptops" }, vein.NamedGroup { number: 2, name: "servers" }] }
+
+/// Members 1 to 3 as in [[closed_with]]: 1 is a laptop, 2 a server, and 3 in no group.
+priv fn grouped(rules: str, bridges: [u8]) -> Closed fails { RuleError } {
+    let w = closed_with("", bridges)?
+    w.c.members[0].groups = [1]
+    w.c.members[1].groups = [2]
+    w.c.groups = named()
+    w.c.rules = parse_rules(rules, named())?
+    for i in 0..3u64 { w.ends[i].configure(w.c, T0) }
+    w
+}
+
+test "a rule names a group, and reads back the same" {
+    let text = "accept tcp from @laptops from 10.0.0.0/8 to @servers to 10.0.0.2/32 dport 443"
+    let r = parse_rules("$text\ndrop from @none", named())?
+    assert r[0].from_group == .Some(1) && r[0].to_group == .Some(2) && r[1].from_group == .Some(vein.NO_GROUP)
+    assert rule_text(r[0], named()) == text && rule_text(r[1], named()) == "drop from @none"
+    for (bad, why) in [("drop from @nobody", "1: there is no group 'nobody'"), ("drop from @laptops from @servers", "1: 'from' has a second group"), ("drop to @", "1: there is no group ''")] {
+        let said = try { let _ = parse_rules(bad, named())?; "" } catch { RuleError { line, message } => "$line: $message" }
+        assert said == why
+    }
+    // A group is about members, so any frame can have one.
+    assert parse_rules("drop arp from @laptops", named())?.len() == 1
+}
+
+test "laptops reach the servers on one port, both ends say so, and nothing else passes" {
+    let w = grouped("accept tcp from @laptops to @servers dport 443\ndrop", [])?
+    assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
+    assert stopped(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN))) && stopped(mut w, 2, 1, v4(2, 1, 6, tcp(5000, 443, SYN)))
+    assert stopped(mut w, 1, 3, v4(1, 3, 6, tcp(5000, 443, SYN))) && stopped(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, SYN)))
+    // Without a rule more, member 3 becomes a laptop.
+    w.c.members[2].groups = [1]
+    for i in 0..3u64 { w.ends[i].configure(w.c, w.now) }
+    assert passes(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, SYN)))
+    // And stops being one, also for what is running.
+    w.c.members[2].groups = []
+    for i in 0..3u64 { w.ends[i].configure(w.c, w.now) }
+    assert stopped(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, ACK))) && stopped(mut w, 2, 3, v4(2, 3, 6, tcp(443, 5000, ACK)))
+}
+
+test "the address of somebody else gives nobody the rights of their group" {
+    let w = grouped("accept udp from @laptops to @servers\ndrop", [3])?
+    // Member 3 bridges, so it may use any address that no member has, and here even the one of member 1.
+    let f = hex("${MACS[2]}${MACS[3]}")
+    f.push_bytes(v4(1, 2, 17, udp(5000, 443)).view_of()[12..])
+    assert stopped(mut w, 3, 2, f)
+    let behind = hex("${MACS[2]}$STATION")
+    behind.push_bytes(v4(1, 2, 17, udp(5000, 443)).view_of()[12..])
+    assert stopped(mut w, 3, 2, behind)
+    // The other way round, a laptop is one with any address of its own.
+    let own = hex("${MACS[2]}${MACS[1]}")
+    own.push_bytes(packet4(.{ proto: 17, from: [192, 168, 9, 9], to: [10, 0, 0, 2] }, udp(5000, 443)).view_of()[12..])
+    assert passes(mut w, 1, 2, own)
+}
+
+test "members in no group have a word of their own" {
+    let w = grouped("drop udp from @none\ndrop tcp to @none", [])?
+    assert stopped(mut w, 3, 1, v4(3, 1, 17, udp(1, 2))) && passes(mut w, 1, 3, v4(1, 3, 17, udp(1, 2)))
+    assert stopped(mut w, 1, 3, v4(1, 3, 6, tcp(1, 2, SYN))) && passes(mut w, 3, 1, v4(3, 1, 6, tcp(1, 2, SYN)))
+}
+
+/// Which members get a frame from member 1 that goes to all.
+priv fn reached(mut w: Closed, frame: [u8]) -> Vec<u32> {
+    let reply = std.bytes.Bytes.new()
+    if w.ends[0].outbound(w.c, frame, w.now, mut reply) is .Drop(_) { return [] }
+    let list: Vec<u32> = [1, 2]
+    w.ends[0].pick(w.c, frame, w.now, mut list)
+    list
+}
+
+test "a frame to everybody goes only to those who may have it" {
+    let w = grouped("accept udp to @servers dport 5353\ndrop", [])?
+    let first = to_group(0x2000, udp(5353, 5353))
+    let rest = to_group(2, hex(REST))
+    assert reached(mut w, rest).is_empty()
+    assert reached(mut w, first) == [1] && reached(mut w, rest) == [1]
+    assert w.ends[1].inbound(w.c, 0, first, w.now) is .None && w.ends[2].inbound(w.c, 0, first, w.now) == .Some(.Rule)
+    assert reached(mut w, to_group(0, udp(1, 2))).is_empty()
+    // ARP goes to all.
+    assert reached(mut w, hex(ARP_OWN_CLAIM)) == [1, 2]
+    // In a network that is open, too.
+    let open = grouped("drop udp to @servers dport 5353", [])?
+    assert reached(mut open, first) == [2] && reached(mut open, to_group(0, udp(1, 2))) == [1, 2]
+    // Rules that name nobody who gets a frame cost nothing here.
+    let plain = grouped("drop udp from @none", [])?
+    assert !plain.ends[0].picks && reached(mut plain, first) == [1, 2]
+}
+
+/// Members as in [[grouped]], but 3 has no IPv4 address.
+priv fn ask(rules: str, a: u64, b: u64, v6: bool, proto: u8, port: u16) -> Option<Tried> {
+    let c = network([1, 2, 3], [])
+    c.members[0].groups = [1]
+    c.members[1].groups = [2]
+    c.members[2].v4 = 0
+    try_out(parse_rules(rules, named()) ?? [], net(), c.members[a], c.members[b], v6, proto, port)
+}
+
+test "trying a rule out says what both ends would do" {
+    let one = "accept tcp from @laptops to @servers dport 22\naccept icmp from @laptops\ndrop"
+    let yes = Tried { passes: true, rule: .Some(0), answered: true, answer_rule: .Some(2) }
+    let no = Tried { passes: false, rule: .Some(2), answered: false, answer_rule: .Some(2) }
+    assert ask(one, 0, 1, false, 6, 22) == .Some(yes) && ask(one, 0, 1, true, 6, 22) == .Some(yes)
+    assert ask(one, 0, 1, false, 6, 23) == .Some(no) && ask(one, 1, 0, false, 6, 22) == .Some(no) && ask(one, 0, 1, false, 17, 22) == .Some(no)
+    // The rule is for the ping of IPv4 only.
+    assert ask(one, 0, 1, false, 1, 0) == .Some(Tried { rule: .Some(1), ..yes }) && ask(one, 0, 1, true, 1, 0) == .Some(no)
+    assert ask(one, 0, 2, false, 6, 22) is .None && ask(one, 0, 2, true, 6, 22) == .Some(no)
+    // Without rules nothing decides.
+    assert ask("", 0, 1, false, 6, 22) == .Some(Tried { passes: true, rule: .None, answered: true, answer_rule: .None })
+    // It arrives, and nothing comes back.
+    assert ask("accept tcp dport 22\ndrop tcp", 0, 1, false, 6, 22) == .Some(Tried { passes: true, rule: .Some(0), answered: false, answer_rule: .Some(1) })
+}
+
+test "trying out agrees with the switches of both ends" {
+    verify.property(seed: 41, trials: 1500) { mut t =>
+        let lines: [str; 12] = ["accept tcp from @laptops to @servers dport 443", "drop udp from @none", "accept icmp to @servers", "drop from 10.0.0.2", "accept udp dport 443", "drop tcp syn to @laptops",
+            "accept tcp sport 443", "accept from @none", "drop to @none dport 1", "accept ipv4", "accept arp", "drop"]
+        let text: str = ""
+        // The one with a port and no protocol is no rule.
+        for _ in 0..t.pick(5) { let i = t.pick(12); if i != 8 { text.push("${lines[i]}\n") } }
+        let w = grouped(text, []) catch { _ => return false }
+        let a = 1 + t.pick(3)
+        let b = 1 + (a + t.pick(2)) % 3
+        let proto = [6u8, 17, 1][t.pick(3)]
+        let .Some(said) = try_out(w.c.rules, net(), w.c.members[a - 1], w.c.members[b - 1], false, proto, 443) else { return false }
+        let there = match proto { 6 => tcp(50_000, 443, SYN), 17 => udp(50_000, 443), _ => echo(8, 7) }
+        let back = match proto { 6 => tcp(443, 50_000, SYN | ACK), 17 => udp(443, 50_000), _ => echo(0, 7) }
+        let went = both(mut w, a, b, v4(a.to_u8(), b.to_u8(), proto, there))
+        let came = both(mut w, b, a, v4(b.to_u8(), a.to_u8(), proto, back))
+        went == (said.passes, said.passes) && (!said.passes || came == (said.answered, said.answered))
+    }
+}

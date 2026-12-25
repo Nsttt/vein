@@ -54,6 +54,25 @@ test "the log says who changed what, and only what is different" {
     }
 }
 
+test "the log has groups by name, and a group that is renamed changes no rule" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let net = "/controller/network/${std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id}"
+        let who = identity(2).public
+        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        let member = "$net/member/${who.addr()}"
+        assert act_as(mut o, .Command, "POST $member", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
+        o.n.hosted[0].applicants[0].known = vein.own_known()
+        for (path, body) in [(net.clone(), "{\"groups\":[\"servers\",\"laptops\"],\"rules\":[\"drop from @servers\"]}"), (member.clone(), "{\"groups\":[\"servers\"]}"), (net.clone(), "{\"renameGroup\":{\"name\":\"servers\",\"to\":\"machines\"}}"), (member.clone(), "{\"groups\":[]}")] {
+            assert act_as(mut o, .User("ann"), "POST $path", body).status == 200
+        }
+        assert told_at(mut o, "$net/change")?[0..5] == ["user ann: Groups of nas taken away. It was machines", "user ann: Groups added:\nmachines\ntaken away:\nservers", "user ann: Groups of nas set to servers",
+            "user ann: Rules added:\ndrop from @servers", "user ann: Groups added:\nservers\nlaptops"]
+    }
+}
+
 test "who is let in ahead, and a range that moves everybody, are one change each" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

@@ -156,8 +156,8 @@ priv fn Shelf.goes_on(mut s: Shelf, t: Trace, p: Packet, back: bool, now: u64) -
 
 /// Whether a frame passes between us and member `who`, or a machine behind some bridge if that is the number after the last member. `p` is the frame, and
 /// `goes` says that we send it. One to a group opens nothing: whoever answers does it from another address.
-fn Switch.lets_through(mut s: Switch, rules: Vec<vein.Rule>, p: Packet, who: u64, goes: bool, group: bool, now: u64) -> bool {
-    let v = judge(rules, p)
+fn Switch.lets_through(mut s: Switch, c: vein.NetConfig, p: Packet, who: u64, goes: bool, group: bool, now: u64) -> bool {
+    let v = judge(c.rules, c.members, p, s.ends(who, goes))
     if v == .Drop { return false }
     if v == .End && is_finding(p) { return true }
     if p.offset != 0 {
@@ -189,6 +189,38 @@ fn Switch.lets_through(mut s: Switch, rules: Vec<vein.Rule>, p: Packet, who: u64
     true
 }
 
+/// Who is at the ends of a frame between us and member `who`.
+fn Switch.ends(s: Switch, who: u64, goes: bool) -> Ends {
+    let me = s.index ?? SEVERAL
+    let other = if who < s.peers.len() { who.to_u32() } else { SEVERAL }
+    if goes { Ends { from: me, to: other } } else { Ends { from: other, to: me } }
+}
+
+/// Whether member `m` may have a frame of ours that goes to several, or to every bridge. The rules were asked already, but not about groups
+/// of those who get it.
+fn Switch.may_have(mut s: Switch, c: vein.NetConfig, p: Packet, m: u32, now: u64) -> bool {
+    let i = m.to_u64()
+    let v = judge(c.rules, c.members, p, s.ends(i, true))
+    if v == .Drop || !s.closes { return v == .Accept }
+    let t = trace_with(p, p.number, PIECES)
+    if v == .End { return is_finding(p) || (p.offset != 0 && is_later(s.ours[i], t, p, now)) }
+    if p.more && p.offset == 0 { note_first(mut s.ours[i], t, p, now) }
+    true
+}
+
+/// Takes those out of `targets` who may not have `frame`, which has passed [[Switch.outbound]] and goes to more than one member.
+pub fn Switch.pick(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut targets: Vec<u32>) {
+    if !s.picks { return }
+    let p = examine(frame)
+    let kept: u64 = 0
+    for i in 0..targets.len() {
+        if !s.may_have(c, p, targets[i], now) { continue }
+        targets[kept] = targets[i]
+        kept += 1
+    }
+    targets.truncate(kept)
+}
+
 /// Remembers a packet by its first piece, which has passed.
 priv fn note_first(mut s: Shelf, t: Trace, p: Packet, now: u64) {
     let i = s.keep(t, now)
@@ -208,6 +240,7 @@ fn Switch.settle_answers(mut s: Switch, c: vein.NetConfig, moved: Vec<Option<u32
     let ours = std.mem.take(mut s.ours)
     let theirs = std.mem.take(mut s.theirs)
     s.closes = closes(c.rules)
+    s.picks = c.rules.any({ r => r.to_group.is_some() })
     if !s.closes || s.index.is_none() { return }
     for _ in 0..=c.members.len() {
         s.ours.push(Shelf {})
@@ -216,16 +249,16 @@ fn Switch.settle_answers(mut s: Switch, c: vein.NetConfig, moved: Vec<Option<u32
     for i in 0..ours.len() {
         // The last one is for whoever is behind some bridge.
         let who = if i == moved.len() { c.members.len() } else if moved[i] is .Some(m) { m.to_u64() } else { continue }
-        refit(mut s.ours[who], ours[i], c.rules, now)
-        refit(mut s.theirs[who], theirs[i], c.rules, now)
+        refit(mut s.ours[who], ours[i], c, s.ends(who, true), now)
+        refit(mut s.theirs[who], theirs[i], c, s.ends(who, false), now)
     }
 }
 
 /// Puts what is in `old` and still allowed into the empty shelf `s`.
-priv fn refit(mut s: Shelf, old: Shelf, rules: Vec<vein.Rule>, now: u64) {
+priv fn refit(mut s: Shelf, old: Shelf, c: vein.NetConfig, ends: Ends, now: u64) {
     for n in old.notes {
         // The later pieces of a packet are nothing without the first, so they need no rule.
-        if n.until <= now || (n.trace.what & 255 != PIECES && judge(rules, packet_of(n.trace)) != .Accept) { continue }
+        if n.until <= now || (n.trace.what & 255 != PIECES && judge(c.rules, c.members, packet_of(n.trace), ends) != .Accept) { continue }
         let i = s.keep(n.trace, now)
         s.notes[i] = n
     }

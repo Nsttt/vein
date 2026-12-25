@@ -133,7 +133,9 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     note(mut out, "links", on_word(a.ask_links), on_word(b.ask_links))
     note(mut out, "dns", dns_line(a.id, a.dns), dns_line(b.id, b.dns))
     note_lines(mut out, "routes", [route_line(r) for r in a.routes], [route_line(r) for r in b.routes])
-    note_lines(mut out, "rules", [vein.l2.rule_text(r) for r in a.rules], [vein.l2.rule_text(r) for r in b.rules])
+    note_lines(mut out, "groups", [g.name.clone() for g in a.groups], [g.name.clone() for g in b.groups])
+    // A group with another name is in the text of a rule, and the rule is the same.
+    if a.rules != b.rules { note_lines(mut out, "rules", [vein.l2.rule_text(r, a.groups) for r in a.rules], [vein.l2.rule_text(r, b.groups) for r in b.rules]) }
     out
 }
 
@@ -146,11 +148,12 @@ priv struct Standing {
     description: str = ""
     bridge: bool = false
     v4: u32 = 0
+    groups: str = ""
 }
 
 priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
-    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), bridge: a.bridge, v4: a.v4 } } }
-    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), bridge: e.bridge, v4: e.v4 } } }
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
+    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
     Standing {}
 }
 
@@ -173,6 +176,7 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
         }
         note(mut out, "description", was.description, now.description)
         note(mut out, "bridge", on_word(was.bridge), on_word(now.bridge))
+        note(mut out, "groups", was.groups, now.groups)
     }
     let name = if now.place.is_empty() { was.name.clone() } else { now.name.clone() }
     for i in 0..out.len() { out[i].member = who.text(); out[i].member_name = name.clone() }
@@ -242,8 +246,9 @@ pub fn change_text(r: ChangeRow) -> str {
         "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
         "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
         "dns" => "Names ${from_to(r)}"
-        "routes" | "rules" => {
-            let thing = if r.what == "routes" { "Routes" } else { "Rules" }
+        "groups" if !r.member.is_empty() => "Groups of $who ${from_to(r)}"
+        "routes" | "rules" | "groups" => {
+            let thing = if r.what == "routes" { "Routes" } else if r.what == "rules" { "Rules" } else { "Groups" }
             if r.was.is_empty() && r.now.is_empty() { return "$thing put in another order" }
             let parts: Vec<str> = []
             if !r.now.is_empty() { parts.push("added:\n${r.now}") }

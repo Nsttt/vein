@@ -510,6 +510,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 1 | name | UTF-8, 1 to 63 bytes |
 | charter | 2 | routes | 1 to 128 routes |
 | charter | 3 | DNS | domain_len u8, domain, 1 to 4 times ip[16] |
+| charter | 9 | groups | 1 to 128 times: number u16be, name_len u8, name. The numbers rise and are not 0. A name has 1 to 32 bytes: `a` to `z`, digits, `-` and `_`, and begins with a letter or digit. Not `none` |
 | charter | 11 | ask links | empty: members are asked [how they reach each other](#how-members-reach-each-other) |
 | charter | 0x8004 | MTU | u16be. Always there |
 | charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
@@ -520,6 +521,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | certificate | 0x8003 | Ed25519 key | 32 bytes. Always there, and `addr` follows from the two |
 | certificate | 0x8004 | IPv4 address | u32be |
 | certificate | 0x8005 | bridge | empty |
+| certificate | 0x8006 | groups | 1 to 16 numbers of groups, u16be, rising and not 0 |
 
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
@@ -752,7 +754,7 @@ It is for people, like FORWARDING. A member can lie about its own side, and noth
 
 ### Strangers in an open network
 
-A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address or the right
+A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address, groups or the right
 to bridge, or puts it out. `core/joins.blood` has all that is special about them. In a private network nothing of this happens.
 
 **Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
@@ -975,7 +977,7 @@ server, and a new network gets the domain `NAME.internal`. An older node tells i
 Rule text, one rule per line, `#` starts a comment:
 
     accept|drop [arp|ipv4|ipv6|ethertype 0xNNNN] [tcp|udp|icmp|icmp6|proto N] [syn]
-                [from CIDR] [to CIDR] [sport A[-B]] [dport A[-B]]
+                [from @GROUP] [from CIDR] [to @GROUP] [to CIDR] [sport A[-B]] [dport A[-B]]
 
 `syn` matches TCP with SYN set and ACK clear, which gives one-way connection rules. All terms must match. `sport`
 and `dport` need `tcp` or `udp`. A fragment other than the first never matches a rule that names ports or `syn`.
@@ -991,9 +993,35 @@ and `dport` need `tcp` or `udp`. A fragment other than the first never matches a
 | 5 | to | ip[16], prefix u8 |
 | 6 | sport | lo u16be, hi u16be. Never 0 to 65535, which is no condition |
 | 7 | dport | the same |
+| 8 | from group | u16be, the number of the group. 0: members in no group |
+| 9 | to group | the same |
 
 IPv4 CIDRs are IPv4-mapped, with 96 added to the prefix. **All kinds and actions must be known,** without any bit: a rule with a condition left
 out would match more than it says. See section 4.
+
+### Groups
+
+An operator puts members into groups and names those in rules: `accept tcp from @laptops to @servers dport 443` (`core/member_groups.blood`).
+The charter has a number and a name for each group, a certificate the numbers of the groups that the member is in, and a rule a number. So:
+
+- One more machine in a group is one new certificate. No rule changes.
+- A group gets another name without a change to rules or members. The names are only for people, so an older reader may skip them.
+- **`from @laptops` is about the member who sent the frame, and `to @servers` about the one who gets it, whatever addresses are in it.** Each end
+  knows the other from the session, so no address gives anybody the rights of a group. `from` and `to` with a range look at the address, and a rule
+  may have both.
+- `@none` stands for the members in no group, number 0. A new machine is one of them, until somebody puts it into a group. A rule for `@laptops` says nothing
+  about it, so a list that should hold for new machines too names `@none`, or ends with a bare `drop`.
+- **Behind a bridge or a router** there are machines that are no members. All they send comes from the member who bridges or routes, and all for them goes to
+  that member. So they have the groups of that member, all of them and nothing else. To tell them apart, a rule names the group and a range:
+  `accept from @office from 192.168.5.0/24`. The address is only as good as that member and its LAN.
+- A frame for everybody, for a multicast group, or for a machine that some bridge may have, goes to several members. The sender looks at the rules for each of them, and sends
+  it only to those who may have it. Each of them checks it again.
+- A member with groups cannot be read by a Vein that does not know them, and is out of its reach. A rule with a group turns the network off there. See
+  [What a member knows](#what-a-member-knows).
+- The controller refuses to take away a group that a rule names. The number of a group that is gone may be used again, since nobody is in it any more.
+
+`Hosted`, the API, the page and `vein net test` can try out whether one member may open something to another (`try_out` in `core/rules.blood`). It asks the same
+function as the switch.
 
 ### A network that closes
 
@@ -1071,10 +1099,10 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 24,314 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4 (ask links) + 6 (MTU) + 9 (subnet) + 4 (no
-broadcast) + 4 + 256 * 76 (rules). The largest certificate is 247: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge). So the largest
-signed config is 279,458 bytes: 162 (head) + 4 + 24,314 + 2 + 1024 * (2 + 247). When one member changes, each member that has
-the revision before fetches the head and at most 255 bytes of pieces, for as long as the controller remembers what changed.
+The largest charter with the fields of today is 31,870 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 4 (ask links) + 6 (MTU) + 9 (subnet) + 4 (no
+broadcast) + 4 + 256 * 88 (rules). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
+signed config is 323,878 bytes: 162 (head) + 4 + 31,870 + 2 + 1024 * (2 + 283). When one member changes, each member that has
+the revision before fetches the head and at most 291 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
 
@@ -1211,11 +1239,13 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     @derive(Copy, Eq) pub struct Cidr { pub ip: [u8; 16], pub prefix: u8 }     // IPv4-mapped, prefix 0..=128
     @derive(Copy, Eq) pub struct Rule { pub accept: bool, pub syn: bool, pub ethertype: Option<u16>,
         pub proto: Option<u8>, pub from: Option<Cidr>, pub to: Option<Cidr>,
-        pub sport_lo: u16, pub sport_hi: u16, pub dport_lo: u16, pub dport_hi: u16 }
-    pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str }
+        pub sport_lo: u16, pub sport_hi: u16, pub dport_lo: u16, pub dport_hi: u16,
+        pub from_group: Option<u16>, pub to_group: Option<u16> }
+    pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str, pub groups: Vec<u16> }
     pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
         pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member>,
-        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub ask_links: bool, pub barred: Vec<Barred> }
+        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub ask_links: bool, pub barred: Vec<Barred>,
+        pub groups: Vec<NamedGroup> }
     @derive(Copy, Eq) pub struct Barred { pub addr: Addr, pub v4: u32 }        // a member whose certificate we cannot read
     @derive(Copy, Eq) pub struct Head { pub id: NetId, pub revision: u64, pub issued_at: u64, pub members: u32,
         pub charter: [u8; 32], pub list: [u8; 32] }
@@ -1232,6 +1262,14 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>>           // checks the layout and nothing else
     // In config2.blood: what an older Vein saved.
     pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
+
+### core/member_groups.blood, `namespace vein`
+
+    @derive(Eq, Ord) pub struct NamedGroup { pub number: u16, pub name: str }
+    pub fn is_group_name(name: str) -> bool; pub fn Member.is_in(m: Member, g: u16) -> bool       // 0: in no group
+    pub fn group_name(list, number: u16) -> str; pub fn group_number(list, name: str) -> Option<u16>
+    pub fn Hosted.set_groups(mut h, names: Vec<str>, by, wall) fails { HostError }           // the ones that stay keep number and members
+    Hosted.rename_group(mut h, old: str, new: str, by, wall); Hosted.set_groups_of(mut h, who: Addr, names: Vec<str>, by, wall)
 
 ### core/known.blood, `namespace vein`
 
@@ -1361,9 +1399,10 @@ not due does something.
 ### core/rules.blood and core/l2.blood, `namespace vein.l2`
 
     pub struct RuleError { pub line: u64, pub message: str }
-    pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError }
-    pub fn rule_text(r: vein.Rule) -> str                          // parses back to the same rule
+    pub fn parse_rules(text: str, groups: Vec<vein.NamedGroup> = []) -> Vec<vein.Rule> fails { RuleError }
+    pub fn rule_text(r: vein.Rule, groups: Vec<vein.NamedGroup> = []) -> str   // parses back to the same rule
     pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool     // the rules alone, without what is remembered
+    pub fn try_out(rules, id: vein.NetId, a: vein.Member, b: vein.Member, v6: bool, proto: u8, port: u16) -> Option<Tried>   // may a open that to b?
     pub fn closes(rules: Vec<vein.Rule>) -> bool                   // whether one is a bare drop
     pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
     @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
@@ -1377,6 +1416,8 @@ not due does something.
     // A frame from member `from`. `.None` means deliver it to the TAP.
     pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
     pub fn Switch.may_copy(mut s: Switch, count: u64, now: u64) -> bool    // whether a frame for several members may go out in `count` packets
+    // Takes out those who may not have a frame that goes to several. After `outbound`
+    pub fn Switch.pick(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut targets: Vec<u32>)
     pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
     // Frames dropped, by reason. The node keeps one for each network.
     pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64

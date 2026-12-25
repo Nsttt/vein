@@ -166,6 +166,9 @@ DELETE answers `{"result": true}`.
 | `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
+| `closed` | bool | | a rule is just `drop`, which ends the list, so only what a rule allows passes, and the answers to it |
+| `groups` | list | yes | the groups that rules can name, as `[{"name": "servers", "members": 3}]`. To change them, POST the names alone: `["laptops", "servers"]`. One that is not in the list goes, unless a rule names it (409). A group that comes with the rules that name it is there first |
+| `renameGroup` | object | only | `{"name": "servers", "to": "machines"}`. Its members stay, and rules that name it follow |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
@@ -209,6 +212,27 @@ if both agreed**. `path` is `DIRECT`, `RELAYED` or `NONE`, and for the pair also
 last `asked` small questions along the direct path had no answer. With `asked` 0, loss is not known, and that is always so through a heart. One
 or two lost ones can be chance: [SPEC.md](SPEC.md#how-members-reach-each-other) says how good the number is. `reason` is for people and may change.
 
+### Trying rules out
+
+POST to `/controller/network/ID/test` says whether one member may open something to another. Nothing is sent, and nothing changes:
+
+```sh
+curl -H "X-Vein-Auth: $TOKEN" -d '{"from": "ADDRESS", "to": "ADDRESS", "protocol": "tcp", "port": 22}' http://127.0.0.1:9797/controller/network/ID/test
+```
+
+`protocol` is `tcp`, `udp` or `ping`, and a ping has no `port`. With `rules`, a list as above, it goes by those and not by the ones of the network. The answer is
+`{"results": [...]}`, with one for IPv4, if both have such an address, and one for IPv6:
+
+| field | |
+|---|---|
+| `ip` | `IPv4` or `IPv6` |
+| `passes` | whether it arrives |
+| `rule`, `text` | the rule that decides, counted from 1, and what it says. 0 and nothing if none fits |
+| `answered` | whether the answer comes back. In a network that is not `closed` a rule may drop it |
+| `answerRule`, `answerText` | the rule that drops the answer, if one does |
+
+It is about the two members. A machine behind one of them has other addresses, which rules may name. The port on the side of `from` is taken to be 50000.
+
 ### Another subnet
 
 A change of the subnet moves everybody at once, so look first. POST the new one to `/controller/network/ID/subnet`:
@@ -245,7 +269,8 @@ addresses never change.
 | `authorized` | bool | yes | it is in |
 | `ignored` | bool | yes | it asked, and you do not want to hear of it. It is told that it may not join |
 | `expected` | bool | | you let it in before it ever asked |
-| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `activeBridge` or `ipAssignments` makes it stay |
+| `stranger` | bool | | the network was open and let it in by itself, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `groups`, `activeBridge` or `ipAssignments` makes it stay |
+| `groups` | list of text | yes | the names of all groups that it is in. An empty list takes it out of all |
 | `activeBridge` | bool | yes | may bring other machines behind it |
 | `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
 | `ipv6` | text | | its fixed IPv6 address |
@@ -289,8 +314,8 @@ of all networks also has those that were deleted.
 | `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, or `program` for one that did not say who uses it |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
-| `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes` and `rules` the lines that went, and those that came |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `broadcast`, `links`, `dns`, `routes`, `groups`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`, `groups`. There may be more later |
+| `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes`, `rules` and the `groups` of a network the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 
 It has what is different after a request, and not what the request said. So one that changes nothing is not in it, nor is one that was refused. What

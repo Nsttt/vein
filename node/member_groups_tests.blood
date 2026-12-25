@@ -1,0 +1,86 @@
+/// Groups and trying rules out, through the API.
+namespace veind
+
+/// A network with members 2, 3 and 4 that are called laptop, nas and guest.
+priv fn with_three(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+    for (k, name) in [(2u8, "laptop"), (3, "nas"), (4, "guest")] {
+        let who = identity(k).public
+        let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
+        let _ = say(mut b, "POST /controller/network/$net/member/${who.addr()}", "{\"name\":\"$name\"}")
+    }
+    for i in 0..3u64 { b.n.hosted[0].applicants[i].known = vein.own_known() }
+    net
+}
+
+test "groups are made, given to members, named in rules, renamed and saved" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = with_three(mut b)?
+        let path = "/controller/network/$net"
+        let (laptop, nas) = (identity(2).public.addr(), identity(3).public.addr())
+        assert say(mut b, "POST $path", "{\"rules\":[\"drop from @guests\"]}").body.contains("line 1: there is no group 'guests'")
+        // Both at once, and the group is there first.
+        let v = view<HostedView>(mut b, "POST $path", "{\"groups\":[\"laptops\",\"servers\"],\"rules\":[\"accept tcp from @laptops to @servers dport 22\",\"drop\"]}")?
+        assert v.closed && [g.name.clone() for g in v.groups] == ["laptops", "servers"] && v.rules[0] == "accept tcp from @laptops to @servers dport 22"
+        assert view<MemberView>(mut b, "POST $path/member/$laptop", "{\"groups\":[\"laptops\"]}")?.groups == ["laptops"]
+        assert view<MemberView>(mut b, "POST $path/member/$nas", "{\"groups\":[\"servers\",\"laptops\"]}")?.groups == ["laptops", "servers"]
+        assert [g.members for g in view<HostedView>(mut b, "GET $path", "")?.groups] == [2, 1]
+        assert say(mut b, "POST $path/member/$nas", "{\"groups\":[\"other\"]}").status == 404
+        // One that a rule names stays, unless the rule goes with it.
+        let r = say(mut b, "POST $path", "{\"groups\":[\"laptops\"]}")
+        assert r.status == 409 && r.body.contains("a rule names this group")
+        assert view<HostedView>(mut b, "POST $path", "{\"renameGroup\":{\"name\":\"servers\",\"to\":\"machines\"}}")?.rules[0] == "accept tcp from @laptops to @machines dport 22"
+        for bad in ["{\"groups\":[\"No\"]}", "{\"groups\":[\"none\"]}", "{\"renameGroup\":{\"name\":\"machines\",\"to\":\"laptops\"}}"] { assert status(mut b, "POST $path", bad) == 400 }
+        // Somebody who has not come yet can have groups too.
+        let late = identity(9).public
+        assert view<MemberView>(mut b, "POST $path/member/${late.addr()}", "{\"authorized\":true,\"groups\":[\"laptops\"]}")?.groups == ["laptops"]
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        let h = again.hosted[0].clone()
+        assert h.groups == b.n.hosted[0].groups && h.rules == b.n.hosted[0].rules && [a.groups.clone() for a in h.applicants] == [a.groups.clone() for a in b.n.hosted[0].applicants]
+        assert h.expected[0].groups == [1] && again.hosted[0].admit(late, again.identity, NOW.wall) == .Ok && again.hosted[0].applicants[3].groups == [1]
+        assert view<HostedView>(mut b, "POST $path", "{\"groups\":[],\"rules\":[]}")?.groups.is_empty() && view<MemberView>(mut b, "GET $path/member/$nas", "")?.groups.is_empty()
+    }
+}
+
+test "the API and the command line say whether one member reaches another, and why" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = with_three(mut b)?
+        let path = "/controller/network/$net"
+        let (laptop, nas) = (identity(2).public.addr(), identity(3).public.addr())
+        let _ = say(mut b, "POST $path", "{\"groups\":[\"laptops\",\"servers\"],\"rules\":[\"accept tcp from @laptops to @servers dport 22\",\"drop\"]}")
+        let _ = say(mut b, "POST $path/member/$laptop", "{\"groups\":[\"laptops\"]}")
+        let _ = say(mut b, "POST $path/member/$nas", "{\"groups\":[\"servers\"]}")
+        let revision = b.n.hosted[0].revision
+        let there = view<TestView>(mut b, "POST $path/test", "{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"tcp\",\"port\":22}")?
+        let line = "yes, rule 1: accept tcp from @laptops to @servers dport 22"
+        assert test_text(there) == "IPv4: $line\nIPv6: $line\n"
+        let back = view<TestView>(mut b, "POST $path/test", "{\"from\":\"$nas\",\"to\":\"$laptop\",\"protocol\":\"tcp\",\"port\":22}")?
+        assert test_text(back) == "IPv4: no, rule 2: drop\nIPv6: no, rule 2: drop\n"
+        // Rules that are not saved yet.
+        let open = view<TestView>(mut b, "POST $path/test", "{\"from\":\"$nas\",\"to\":\"$laptop\",\"protocol\":\"udp\",\"port\":9,\"rules\":[\"drop ipv4 udp sport 9\"]}")?
+        assert test_text(open) == "IPv4: yes, no rule is about it, but no answer comes back: rule 1: drop ipv4 udp sport 9\nIPv6: yes, no rule is about it\n"
+        assert view<TestView>(mut b, "POST $path/test", "{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"ping\"}")?.results.len() == 2
+        for (bad, code) in [("{\"from\":\"$laptop\",\"to\":\"$laptop\",\"protocol\":\"ping\"}", 400u16), ("{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"tcp\"}", 400), ("{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"tcp\",\"port\":70000}", 400),
+            ("{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"gre\"}", 400), ("{\"from\":\"$laptop\",\"to\":\"${identity(9).public.addr()}\",\"protocol\":\"ping\"}", 404), ("{\"from\":\"$laptop\",\"to\":\"$nas\",\"protocol\":\"ping\",\"rules\":[\"nonsense\"]}", 400)] {
+            assert status(mut b, "POST $path/test", bad) == code
+        }
+        assert status(mut b, "GET $path/test", "") == 405 && b.n.hosted[0].revision == revision && b.n.hosted[0].rules.len() == 2
+    }
+}
+
+test "commands about groups are checked before anything asks the node" {
+    for good in ["net groups lab", "net groups lab add x", "net groups lab del x", "net groups lab rename x y", "net group lab nas", "net group lab nas a b c", "net test lab a b tcp 22", "net test lab a b ping"] { check_words(good.split(" "), false)? }
+    for bad in ["net groups lab add", "net groups lab frob x", "net groups lab rename x", "net groups lab add x y", "net group lab", "net test lab a b", "net test lab a b tcp", "net test lab a b ping 7", "net test lab a b gre 1", "net test lab a b tcp x", "net test lab a b tcp 65536"] {
+        assert (try check_words(bad.split(" "), false)) is .Err(_)
+    }
+    let a = MemberView { id: "", address: "aaaa", nwid: "", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0 }
+    let list: Vec<MemberView> = [a.clone(), MemberView { address: "bbbb", name: "twin", ..a.clone() }, MemberView { address: "cccc", name: "twin", ..a.clone() }]
+    assert member_named(list, "nas")? == "aaaa" && member_named(list, "cccc")? == "cccc" && (try member_named(list, "twin")) is .Err(_) && (try member_named(list, "x")) is .Err(_)
+}

@@ -84,6 +84,10 @@ test "every config of version 2 reads as it was written" {
         let c = draw_config(mut t)
         // Version 2 had no place for this.
         c.ask_links = false
+        // There were no groups then.
+        c.groups.clear()
+        for k in 0..c.members.len() { c.members[k].groups.clear() }
+        for k in 0..c.rules.len() { c.rules[k].from_group = .None; c.rules[k].to_group = .None }
         let .Ok(got) = try open_old_config(old_config(c, id), id.public) else { return false }
         same_config(c, got)
     }

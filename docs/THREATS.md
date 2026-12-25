@@ -58,6 +58,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Get around the rules: they are checked where a packet arrives, too | `lab/rules.sh`, `lab/hostile.sh` |
 | Open a connection in a network that closes by saying that it is an answer, or change the ports of a packet with a later piece of it | `core/answers_tests.blood`, `lab/rules.sh` |
 | Fill the memory for answers so that others lose their connections | `core/answers_tests.blood`: "whoever fills the memory pushes out only their own" |
+| Get the rights of a group by taking an address of somebody who is in it, also through a bridge | `core/rules_groups_tests.blood`, `lab/rules.sh` |
 | Become the IPv6 router of the others | `lab/hostile.sh` |
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |

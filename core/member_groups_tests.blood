@@ -1,0 +1,161 @@
+/// Groups of members: how the controller keeps them, and what comes of it at both ends.
+namespace vein
+
+priv fn numbers(h: Hosted, n: u64) -> Vec<u16> {
+    for a in h.applicants { if a.addr == applicant(n).addr() { return a.groups.clone() } }
+    [999]
+}
+
+priv fn with_members(count: u64) -> Hosted fails { HostError } {
+    let h = hosted(true)?
+    for n in 1..=count { let _ = h.admit(applicant(n), vector_identity(), n * SECOND) }
+    h
+}
+
+test "a name of a group is small letters, digits, - and _, and never the word for no group" {
+    for good in ["servers", "a", "9", "team-2_b", "x${std.text.join(Vec.filled(31, "y"), "")}"] { assert is_group_name(good) }
+    for bad in ["", "none", "Servers", "-a", "_a", "a b", "a@b", "é", "a\n", "x${std.text.join(Vec.filled(32, "y"), "")}"] { assert !is_group_name(bad) }
+}
+
+test "a config with groups comes back as it was signed, and only what changed is new" {
+    let by = vector_identity()
+    let h = with_members(3)?
+    h.set_groups(["laptops", "servers"], by, 10 * SECOND)?
+    h.set_groups_of(applicant(2).addr(), ["servers", "laptops", "servers"], by, 11 * SECOND)?
+    h.set_rules(vein.l2.parse_rules("accept from @laptops to @servers\ndrop from @none", h.groups)?, by, 12 * SECOND)?
+    let c = open_config(h.signed, by.public)?
+    assert [g.name.clone() for g in c.groups] == ["laptops", "servers"] && [g.number for g in c.groups] == [1, 2]
+    for m in c.members { assert m.groups == (if m.key == applicant(2) { [1u16, 2] } else { [] }) }
+    assert [vein.l2.rule_text(r, c.groups) for r in c.rules] == ["accept from @laptops to @servers", "drop from @none"]
+    // One more in a group is one certificate, and no other member has to fetch rules.
+    let before = h.signed.clone()
+    h.set_groups_of(applicant(3).addr(), ["servers"], by, 13 * SECOND)?
+    assert config_changes(before, h.signed) is .Some((charter, who)) && !charter && who == [applicant(3).addr()]
+}
+
+test "a group that gets another name keeps its members and its rules" {
+    let by = vector_identity()
+    let h = with_members(2)?
+    h.set_groups(["laptops", "servers"], by, 10 * SECOND)?
+    h.set_groups_of(applicant(1).addr(), ["servers"], by, 11 * SECOND)?
+    h.set_rules(vein.l2.parse_rules("accept to @servers", h.groups)?, by, 12 * SECOND)?
+    h.rename_group("servers", "machines", by, 13 * SECOND)?
+    assert vein.l2.rule_text(h.rules[0], h.groups) == "accept to @machines" && numbers(h, 1) == [2]
+    assert (try h.rename_group("servers", "x", by, 14 * SECOND)) is .Err(.NoGroup) && (try h.rename_group("machines", "laptops", by, 14 * SECOND)) is .Err(.BadGroup)
+    assert (try h.rename_group("machines", "none", by, 14 * SECOND)) is .Err(.BadGroup)
+}
+
+test "a group that a rule names cannot go, and one that goes takes nobody along into the next" {
+    let by = vector_identity()
+    let h = with_members(2)?
+    h.set_groups(["a", "b", "c"], by, 10 * SECOND)?
+    h.set_groups_of(applicant(1).addr(), ["a", "b"], by, 11 * SECOND)?
+    h.expect(Expected { addr: applicant(9).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    h.set_groups_of(applicant(9).addr(), ["b"], by, 12 * SECOND)?
+    h.set_rules(vein.l2.parse_rules("drop from @c", h.groups)?, by, 13 * SECOND)?
+    let revision = h.revision
+    assert (try h.set_groups(["a", "b"], by, 14 * SECOND)) is .Err(.GroupInUse) && h.revision == revision && h.groups.len() == 3
+    // The new one gets the number that b had.
+    h.set_groups(["a", "c", "d"], by, 15 * SECOND)?
+    assert [(g.number, g.name.clone()) for g in h.groups] == [(1, "a"), (2, "d"), (3, "c")]
+    assert numbers(h, 1) == [1] && h.expected[0].groups.is_empty()
+    assert open_config(h.signed, by.public)?.groups == h.groups
+}
+
+test "groups have limits, and what breaks one changes nothing" {
+    let by = vector_identity()
+    let h = with_members(1)?
+    let many = ["g$i" for i in 0..=MAX_NAMED_GROUPS]
+    assert (try h.set_groups(many, by, 10 * SECOND)) is .Err(.BadGroup) && h.groups.is_empty()
+    h.set_groups(many.slice(0, MAX_NAMED_GROUPS), by, 11 * SECOND)?
+    let who = applicant(1).addr()
+    assert (try h.set_groups_of(who, many.slice(0, MAX_GROUPS_OF + 1), by, 12 * SECOND)) is .Err(.ManyGroups) && numbers(h, 1).is_empty()
+    h.set_groups_of(who, many.slice(0, MAX_GROUPS_OF), by, 13 * SECOND)?
+    assert (try h.set_groups_of(who, ["nobody"], by, 14 * SECOND)) is .Err(.NoGroup) && numbers(h, 1).len() == MAX_GROUPS_OF
+    assert (try h.set_groups_of(applicant(7).addr(), ["g1"], by, 14 * SECOND)) is .Err(.NoMember)
+    assert open_config(h.signed, by.public)?.members[0].groups.len() == MAX_GROUPS_OF
+}
+
+test "a config with groups that are out of order, twice or too many is refused" {
+    let base = bare_config()
+    base.members = [numbered_member(1, 0)]
+    base.groups = [NamedGroup { number: 1, name: "a" }, NamedGroup { number: 5, name: "b" }]
+    base.members[0].groups = [1, 5, 9]
+    // 9 has no name here, and is a group all the same.
+    assert judged(base)
+    for wrong in [[5u16, 1], [1, 1], [0, 1]] {
+        let c = base.clone()
+        c.members[0].groups = wrong.to_vec()
+        assert !judged(c)
+        let d = base.clone()
+        d.groups = [NamedGroup { number: wrong[0], name: "a" }, NamedGroup { number: wrong[1], name: "b" }]
+        assert !judged(d)
+    }
+    for name in ["b", "none", "B", ""] {
+        let c = base.clone()
+        c.groups[0].name = name.clone()
+        assert !judged(c)
+    }
+    let c = base.clone()
+    c.members[0].groups = [(i + 1).to_u16() for i in 0..=MAX_GROUPS_OF]
+    assert !judged(c)
+}
+
+test "one who comes to a network with groups is in none, and one who was expected has theirs" {
+    let by = vector_identity()
+    let h = with_members(1)?
+    h.set_groups(["servers"], by, 10 * SECOND)?
+    h.expect(Expected { addr: applicant(2).addr(), name: "nas", v4: 0, bridge: false, description: "" })?
+    h.set_groups_of(applicant(2).addr(), ["servers"], by, 11 * SECOND)?
+    for n in 2..=3u64 { let _ = h.admit(applicant(n), by, (10 + n) * SECOND) }
+    assert numbers(h, 2) == [1] && numbers(h, 3).is_empty()
+    // A stranger that somebody puts into a group is none any more.
+    assert h.applicants[2].stranger
+    h.set_groups_of(applicant(3).addr(), ["servers"], by, 20 * SECOND)?
+    assert !h.applicants[2].stranger
+}
+
+test "whoever is too old for groups is named before they are used" {
+    let by = vector_identity()
+    let h = with_members(3)?
+    h.set_groups(["servers"], by, 10 * SECOND)?
+    for i in 0..3u64 { h.applicants[i].known = if i == 0 { [] } else { own_known() } }
+    // The names alone hurt nobody.
+    assert h.too_old().is_empty()
+    let before = h.signed.clone()
+    h.set_groups_of(applicant(2).addr(), ["servers"], by, 11 * SECOND)?
+    let list = h.left_behind(before)
+    assert list.len() == 1 && list[0].who == applicant(1).addr() && list[0].network.is_empty() && list[0].members == [Kind { part: .Certificate, number: 0x8006 }]
+    h.set_rules(vein.l2.parse_rules("drop from @none", h.groups)?, by, 12 * SECOND)?
+    assert h.left_behind(before)[0].network == [Kind { part: .Rule, number: 8 }]
+}
+
+/// Gives node 1 alone these rules, as if the others had not heard of them yet, and puts the nodes in `servers` into group 2.
+priv fn only_sender_has(mut r: Rig, rules: str, servers: [u64]) fails { vein.l2.RuleError } {
+    let c = r.nodes[1].networks[0].config[0].clone()
+    c.groups = [NamedGroup { number: 2, name: "servers" }]
+    for m in 0..c.members.len() {
+        c.members[m].groups = []
+        for s in servers { if c.members[m].key == r.nodes[s].identity.public { c.members[m].groups = [2] } }
+    }
+    c.rules = vein.l2.parse_rules(rules, c.groups)?
+    r.nodes[1].networks[0].switch.configure(c, r.now.mono)
+    r.nodes[1].networks[0].config[0] = move c
+}
+
+test "a node sends what goes to everybody only to those who may have it, also while they do not know the rules" {
+    let r = talking_rig(4)
+    only_sender_has(mut r, "drop to @servers", [3])?
+    cast(mut r, 1, 0xffff_ffff_ffff, 5)
+    assert heard_by(r, 5) == [2, 4]
+    cast(mut r, 1, MDNS, 6)
+    assert heard_by(r, 6) == [2, 4]
+    // Nobody may have it, and that is a rule that counts as one.
+    only_sender_has(mut r, "drop to @servers", [2, 3, 4])?
+    let before = r.nodes[1].networks[0].drops.of(.Rule)
+    cast(mut r, 1, 0xffff_ffff_ffff, 7)
+    assert heard_by(r, 7).is_empty() && r.nodes[1].networks[0].drops.of(.Rule) == before + 1
+    only_sender_has(mut r, "drop to @none", [3])?
+    cast(mut r, 1, 0xffff_ffff_ffff, 8)
+    assert heard_by(r, 8) == [3]
+}

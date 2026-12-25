@@ -23,8 +23,8 @@ priv const ICMP6: u8 = 58
 
 // ---- Text ----
 
-/// Reads one rule per line. Terms may come in any order, each at most once.
-pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError } {
+/// Reads one rule per line. Terms may come in any order, each at most once. `groups` says what the names after `@` stand for.
+pub fn parse_rules(text: str, groups: Vec<vein.NamedGroup> = []) -> Vec<vein.Rule> fails { RuleError } {
     let out: Vec<vein.Rule> = []
     let number: u64 = 0
     for line in text.split("\n") {
@@ -32,7 +32,7 @@ pub fn parse_rules(text: str) -> Vec<vein.Rule> fails { RuleError } {
         let words = words_of(line)
         if words.len() == 0 { continue }
         if out.len() == MAX_RULES { fail RuleError { line: number, message: "a network has at most $MAX_RULES rules" } }
-        out.push(parse_rule(number, words)?)
+        out.push(parse_rule(number, words, groups)?)
     }
     out
 }
@@ -69,7 +69,7 @@ priv fn blank(accept: bool) -> vein.Rule {
     }
 }
 
-priv fn parse_rule(line: u64, words: Vec<str>) -> vein.Rule fails { RuleError } {
+priv fn parse_rule(line: u64, words: Vec<str>, groups: Vec<vein.NamedGroup>) -> vein.Rule fails { RuleError } {
     let r = if words[0] == "accept" {
         blank(true)
     } else if words[0] == "drop" {
@@ -106,9 +106,14 @@ priv fn parse_rule(line: u64, words: Vec<str>) -> vein.Rule fails { RuleError } 
             }
             if r.proto.is_some() { fail RuleError { line, message: "'proto' is a second protocol" } }
             r.proto = .Some(p.to_u8())
+        } else if (word == "from" || word == "to") && words[i + 1].starts_with("@") {
+            let name = words[i + 1][1..]
+            let .Some(g) = vein.group_number(groups, name) else { fail RuleError { line, message: "there is no group '$name'" } }
+            if (if word == "from" { r.from_group } else { r.to_group }).is_some() { fail RuleError { line, message: "'$word' has a second group" } }
+            if word == "from" { r.from_group = .Some(g) } else { r.to_group = .Some(g) }
         } else if word == "from" || word == "to" {
             let .Some(c) = parse_cidr(words[i + 1]) else {
-                fail RuleError { line, message: "'${words[i + 1]}' is not an address range like 10.0.0.0/8 or fd00::/8" }
+                fail RuleError { line, message: "'${words[i + 1]}' is not an address range like 10.0.0.0/8 or fd00::/8, or a group like @servers" }
             }
             if (word == "from" && r.from.is_some()) || (word == "to" && r.to.is_some()) {
                 fail RuleError { line, message: "'$word' appears twice" }
@@ -248,8 +253,8 @@ priv fn parse_cidr(w: str) -> Option<vein.Cidr> {
     .Some(vein.Cidr { ip: octets, prefix: (base + prefix).to_u8() })
 }
 
-/// The rule as text. Every rule `parse_rules` can return reads back as the same rule.
-pub fn rule_text(r: vein.Rule) -> str {
+/// The rule as text. Every rule `parse_rules` can return reads back as the same rule, with the same groups.
+pub fn rule_text(r: vein.Rule, groups: Vec<vein.NamedGroup> = []) -> str {
     let s: str = if r.accept { "accept" } else { "drop" }
     if r.ethertype is .Some(t) {
         match t {
@@ -275,7 +280,9 @@ pub fn rule_text(r: vein.Rule) -> str {
         }
     }
     if r.syn { s.push(" syn") }
+    if r.from_group is .Some(g) { s.push(" from @${vein.group_name(groups, g)}") }
     if r.from is .Some(c) { s.push(" from ${cidr_text(c)}") }
+    if r.to_group is .Some(g) { s.push(" to @${vein.group_name(groups, g)}") }
     if r.to is .Some(c) { s.push(" to ${cidr_text(c)}") }
     push_ports(mut s, " sport ", r.sport_lo, r.sport_hi)
     push_ports(mut s, " dport ", r.dport_lo, r.dport_hi)
@@ -554,6 +561,23 @@ priv enum Fit {
     Unknown
 }
 
+/// The members at the two ends of a frame, by their places in the config. The groups in a rule are about these, and not about the addresses in
+/// the frame: we know from the session who sent it. What is behind a bridge or a router counts as that member.
+@derive(Copy)
+priv struct Ends { from: u32, to: u32 }
+
+/// In place of a member: several get the frame, or nobody knows yet who has the machine that it is for.
+priv const SEVERAL: u32 = 0xffff_fffe
+
+/// Whether the groups that a rule names fit. With several to get the frame, a rule that lets it through fits for now, and one that drops it
+/// does not. Then [[Switch.pick]] looks at each of them.
+priv fn fits_groups(r: vein.Rule, members: Vec<vein.Member>, ends: Ends) -> bool {
+    if r.from_group is .Some(g) && (ends.from.to_u64() >= members.len() || !members[ends.from.to_u64()].is_in(g)) { return false }
+    let .Some(g) = r.to_group else { return true }
+    if ends.to == SEVERAL { return r.accept }
+    ends.to.to_u64() < members.len() && members[ends.to.to_u64()].is_in(g)
+}
+
 priv fn fit(r: vein.Rule, p: Packet) -> Fit {
     if r.ethertype is .Some(t) && t != p.ethertype { return .No }
     if r.from is .Some(c) && !in_range(c, p.family, p.from_hi, p.from_lo) { return .No }
@@ -599,22 +623,80 @@ priv enum Verdict {
 /// Whether there is a bare `drop`. It fits everything, so it is the end of the list, whatever comes after it.
 pub fn closes(rules: Vec<vein.Rule>) -> bool { rules.any({ r => r == blank(false) }) }
 
-/// The first match decides, and no match accepts.
+/// The first match decides, and no match accepts. `members` are those of the config.
 ///
 /// A packet that hides a field the deciding rule names is dropped: tiny and overlapping fragments
 /// exist only to get past filters (RFC 1858, RFC 7112).
-priv fn judge(rules: Vec<vein.Rule>, p: Packet) -> Verdict {
+priv fn judge(rules: Vec<vein.Rule>, members: Vec<vein.Member>, p: Packet, ends: Ends) -> Verdict { ruling(rules, members, p, ends).0 }
+
+/// The same, and which rule it was: the number after the last one if none fits.
+priv fn ruling(rules: Vec<vein.Rule>, members: Vec<vein.Member>, p: Packet, ends: Ends) -> (Verdict, u64) {
+    let i: u64 = 0
     for r in rules {
         // [[fit]] would say so too, but most rules end here, and this is a third of the time.
-        if p.has_proto == .Seen && r.proto is .Some(want) && want != p.proto { continue }
-        match fit(r, p) {
-            .Yes => return if r.accept { .Accept } else if r == blank(false) { .End } else { .Drop },
-            .Unknown => return .Drop,
+        if p.has_proto == .Seen && r.proto is .Some(want) && want != p.proto { i += 1; continue }
+        match if fits_groups(r, members, ends) { fit(r, p) } else { Fit.No } {
+            .Yes => return (if r.accept { .Accept } else if r == blank(false) { .End } else { .Drop }, i),
+            .Unknown => return (.Drop, i),
             .No => {},
         }
+        i += 1
     }
-    .Accept
+    (.Accept, i)
 }
 
-/// Whether the rules alone let `frame` through. In a network that closes, [[Switch]] also lets answers through: see answers.blood.
-pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool { rules.is_empty() || judge(rules, examine(frame)) == .Accept }
+/// Whether the rules alone let `frame` through between two machines in no group. In a network that closes, [[Switch]] also lets answers
+/// through: see answers.blood.
+pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool { rules.is_empty() || judge(rules, [], examine(frame), Ends { from: SEVERAL, to: SEVERAL }) == .Accept }
+
+// ---- Trying rules out ----
+
+/// What becomes of a packet that somebody wants to send, and of the answer to it. The numbers are those of the rules that decide, from 0, or
+/// `.None` if none fits.
+@derive(Copy, Eq, Show)
+pub struct Tried {
+    pub passes: bool
+    pub rule: Option<u64>
+    pub answered: bool
+    pub answer_rule: Option<u64>
+}
+
+/// Tries whether `a` may open something to `b`: a TCP connection or UDP to `port`, or a ping with any other `proto`. Its own port is one
+/// that systems pick, 50000. `.None` if one of them has no such address.
+pub fn try_out(rules: Vec<vein.Rule>, id: vein.NetId, a: vein.Member, b: vein.Member, v6: bool, proto: u8, port: u16) -> Option<Tried> {
+    if !v6 && (a.v4 == 0 || b.v4 == 0) { return .None }
+    let p = nothing_seen()
+    p.ethertype = if v6 { IPV6 } else { IPV4 }
+    p.family = if v6 { 6 } else { 4 }
+    if v6 {
+        let (from, to) = (id.v6(a.key.addr()), id.v6(b.key.addr()))
+        p.from_hi = std.bytes.load_u64_be(from, 0)
+        p.from_lo = std.bytes.load_u64_be(from, 8)
+        p.to_hi = std.bytes.load_u64_be(to, 0)
+        p.to_lo = std.bytes.load_u64_be(to, 8)
+    } else {
+        p.from_lo = 0xffff_0000_0000 | a.v4.to_u64()
+        p.to_lo = 0xffff_0000_0000 | b.v4.to_u64()
+    }
+    p.has_proto = .Seen
+    p.proto = if proto == TCP || proto == UDP { proto } else if v6 { ICMP6 } else { ICMP }
+    if p.proto == TCP || p.proto == UDP { p.has_ports = .Seen; p.sport = 50_000; p.dport = port }
+    if p.proto == TCP { p.has_flags = .Seen; p.flags = 0x02 }
+    let members: Vec<vein.Member> = [a.clone(), b.clone()]
+    let (there, by) = ruling(rules, members, p, Ends { from: 0, to: 1 })
+    let q = p
+    q.from_hi = p.to_hi
+    q.from_lo = p.to_lo
+    q.to_hi = p.from_hi
+    q.to_lo = p.from_lo
+    q.sport = p.dport
+    q.dport = p.sport
+    if p.proto == TCP { q.flags = 0x12 }
+    let (back, back_by) = ruling(rules, members, q, Ends { from: 1, to: 0 })
+    let passes = there == .Accept
+    .Some(Tried {
+        passes, rule: if by < rules.len() { .Some(by) } else { .None },
+        // The last rule of a network that closes lets the answer back, once something was let through.
+        answered: passes && back != .Drop, answer_rule: if back_by < rules.len() { .Some(back_by) } else { .None },
+    })
+}
