@@ -658,6 +658,12 @@ mutant('D10', 'paths', 'forget the path that was left',
 mutant('D14', 'paths', 'count the wins of the second path, but not in a row',
        '            if s.missed > 0 { n.peers[at].spare.wins = 0 }\n',
        '')
+mutant('D17', 'paths', 'let the two sides use different paths',
+       '    if n.peers[at].apart == 0 { n.peers[at].apart = t }\n',
+       '    if t > 0 { return }\n')
+mutant('D18', 'paths', 'let both sides follow at the same moment',
+       'is .Less { JOIN_FIRST } else { JOIN_LAST }',
+       'is .Less { JOIN_FIRST } else { JOIN_FIRST }')
 mutant('D16', 'paths', 'count each of many answers at one moment as a win',
        ' else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {',
        ' else {')

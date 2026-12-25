@@ -330,6 +330,8 @@ priv struct Peer {
     path_talk: u8 = 0
     /// The last frame from the peer came along the path that we use.
     on_path: bool = false
+    /// Since when they come along our second path instead, or 0.
+    apart: u64 = 0
     /// Since when we doubt that path, or 0, and when we last changed it.
     doubt: u64 = 0
     moved_at: u64 = 0

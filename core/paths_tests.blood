@@ -76,6 +76,22 @@ test "without a second path a heart helps out before the path is given up" {
     }
 }
 
+test "two equal paths, and both sides end up on the same one" {
+    let differed: u64 = 0
+    for seed in 0..20u64 {
+        let l = dual(seed, [.FourFirst, .FourFirst])
+        l.w.jitter = 10 * vein.MILLI
+        let _ = talk_for(mut l, 0, 1, 2)
+        if uses_four(l, 0, 1) != uses_four(l, 1, 0) { differed += 1 }
+        let _ = talk_for(mut l, 0, 1, 10)
+        assert uses_four(l, 0, 1) == uses_four(l, 1, 0)
+        l.w.events.clear()
+        assert talk_for(mut l, 0, 1, 120) <= 200 * vein.MILLI && moves(l) == 0
+    }
+    // Otherwise this shows nothing.
+    assert differed > 0
+}
+
 test "a second path that is dead too is not taken for one that works" {
     for seed in 0..10u64 {
         let l = two_ways(seed)

@@ -201,6 +201,8 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
   one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
   once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s does not follow, or two
   that move at the same moment would swap places for ever.
+- Two equal paths may be first for one side and second for the other. When the frames of a peer keep coming along our second path, we use that too: the
+  side with the lower X25519 key after 2 s, the other after 6 s. The path that was left for this is not taken again for being faster.
 - A peer that only listens has nothing to say, so a node that sends to one would ask all the time. After two answers with no frame between it waits
   1 s, and then asks the path in use alone first.
 - The path that was left becomes the second one, and is asked every 15 s. There is no way back only because it answers again: both work, so nothing is

@@ -25,6 +25,10 @@ priv const SPARE_TTL: u64 = 40 * SECOND
 priv const SPARE_WINS: u64 = 4
 /// How long after a move we do not follow the peer to where it has moved.
 priv const MOVE_REST: u64 = 2 * SECOND
+/// How long the frames of a peer may come along our second path before we use that too. The two sides wait for different times, so that
+/// one follows and they do not change places.
+priv const JOIN_FIRST: u64 = 2 * SECOND
+priv const JOIN_LAST: u64 = 6 * SECOND
 
 /// Another direct path to a peer, beside the one in use.
 @derive(Copy)
@@ -42,6 +46,8 @@ struct Spare {
     won: u64 = 0
     /// We used it, and it died. So it has to win every time.
     died: bool = false
+    /// We left it because the peer does not use it. Being faster is no reason to go back.
+    shunned: bool = false
 }
 
 /// Whether the second path can be used without asking.
@@ -74,9 +80,13 @@ priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Ou
         n.peers[at].path_sent = 0
         n.peers[at].path_talk = 2
         n.peers[at].on_path = true
+        n.peers[at].apart = 0
         return
     }
-    if !n.peers[at].on_path { return }
+    if !n.peers[at].on_path {
+        if route is .Direct(e) && n.peers[at].spare.at == .Some(e) { join_peer(mut n, i, t, mut out) }
+        return
+    }
     n.peers[at].on_path = false
     if !punches(n, i) || !direct_alive(n, i, t) || n.peers[at].moved_at + MOVE_REST > t { return }
     if route is .Direct(e) {
@@ -88,6 +98,17 @@ priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Ou
         // The heart works, since this came through it.
         n.peers[at].doubt = std.num.max(t.saturating_sub(PATH_QUIET + n.peers[at].rtt), 1)
     }
+}
+
+/// Frames of peer `i` come along our second path, while ours go along the first. After a while we use the same one, since a path on which we
+/// hear nothing takes longer to be missed.
+priv fn join_peer(mut n: Node, i: u32, t: u64, mut out: Outbox) {
+    let at = i.to_u64()
+    if n.peers[at].apart == 0 { n.peers[at].apart = t }
+    let wait = if std.bytes.cmp(n.identity.public.x, n.peers[at].x) is .Less { JOIN_FIRST } else { JOIN_LAST }
+    if n.peers[at].apart + wait > t || !is_fresh(n.peers[at].spare, t) || !direct_alive(n, i, t) || n.peers[at].doubt != 0 { return }
+    take_spare(mut n, i, t, mut out)
+    n.peers[at].spare.shunned = true
 }
 
 /// From now on the path in use has to answer soon.
@@ -157,7 +178,7 @@ priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
     n.peers[at].spare.rtt = rtt
     n.peers[at].spare.missed = 0
     // Two equal paths must not take turns, nor may one that comes and goes be used each time it is back.
-    if !quicker { n.peers[at].spare.wins = 0 } else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {
+    if !quicker || n.peers[at].spare.shunned { n.peers[at].spare.wins = 0 } else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {
         n.peers[at].spare.wins += 1
         n.peers[at].spare.won = t
     }
@@ -182,6 +203,7 @@ priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, m
     if !alive || n.peers[at].direct != .Some(to) {
         n.peers[at].moved_at = t
         n.peers[at].on_path = false
+        n.peers[at].apart = 0
         n.peers[at].path_talk = 2
         if n.peers[at].addr is .Some(a) { out.events.push(Event.PathDirect(a, to)) }
     }
