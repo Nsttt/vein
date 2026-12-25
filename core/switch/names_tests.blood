@@ -1,0 +1,172 @@
+namespace vein.l2
+
+// Written by lab/vectors/names.py.
+priv const A_ASK: str = "82695d852ac76ac9a34c850e86dd60000000002a1140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c400035002a01e0beef01000001000000000000026d3204686f6d6508696e7465726e616c0000010001"
+priv const A_ANSWER: str = "6ac9a34c850e82695d852ac786dd60000000003a1140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c40003ab31fbeef85800001000100000000026d3204686f6d6508696e7465726e616c0000010001c00c000100010000000a00040a000002"
+priv const AAAA_ASK: str = "82695d852ac76ac9a34c850e86dd6000000000351140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c4000350035a949beef01000001000000000001024d3204486f6d6508494e5445524e414c00001c000100002904d0000000000000"
+priv const AAAA_ANSWER: str = "6ac9a34c850e82695d852ac786dd6000000000511140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c400051756dbeef85800001000100000001024d3204486f6d6508494e5445524e414c00001c0001c00c001c00010000000a0010fde4540d6f8001a482dea3a5053a000a00002904d0000000000000"
+priv const ANY_ASK: str = "82695d852ac76ac9a34c850e86dd60000000002a1140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c400035002affe1beef01000001000000000000026d3304686f6d6508696e7465726e616c0000ff0001"
+priv const ANY_ANSWER: str = "6ac9a34c850e82695d852ac786dd6000000000561140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c4000566d3dbeef85800001000200000000026d3304686f6d6508696e7465726e616c0000ff0001c00c000100010000000a00040a000003c00c001c00010000000a0010fde4540d6f806ddc17e271cf72a457c1"
+priv const MX_ASK: str = "82695d852ac76ac9a34c850e86dd60000000002a1140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c400035002a01d2beef01000001000000000000026d3204686f6d6508696e7465726e616c00000f0001"
+priv const MX_ANSWER: str = "6ac9a34c850e82695d852ac786dd60000000002a1140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c40002a7d51beef85800001000000000000026d3204686f6d6508696e7465726e616c00000f0001"
+priv const APEX_ASK: str = "82695d852ac76ac9a34c850e86dd6000000000271140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c40003500273653beef0100000100000000000004686f6d6508696e7465726e616c0000010001"
+priv const APEX_ANSWER: str = "6ac9a34c850e82695d852ac786dd6000000000271140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c400027b1d2beef8580000100000000000004686f6d6508696e7465726e616c0000010001"
+priv const NOBODY_ASK: str = "82695d852ac76ac9a34c850e86dd6000000000351140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c400035003501c4beef01000001000000000001026d3904686f6d6508696e7465726e616c000001000100002904d0000000000000"
+priv const NOBODY_ANSWER: str = "6ac9a34c850e82695d852ac786dd6000000000351140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c4000357d40beef85830001000000000001026d3904686f6d6508696e7465726e616c000001000100002904d0000000000000"
+priv const DEEPER_ASK: str = "82695d852ac76ac9a34c850e86dd60000000002c1140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c400035002c0064beef010000010000000000000178026d3204686f6d6508696e7465726e616c0000010001"
+priv const DEEPER_ANSWER: str = "6ac9a34c850e82695d852ac786dd60000000002c1140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c40002c7be0beef858300010000000000000178026d3204686f6d6508696e7465726e616c0000010001"
+priv const ELSEWHERE_ASK: str = "82695d852ac76ac9a34c850e86dd6000000000291140fde4540d6f80ba4febbbf8f3353888eafde4540d6f80000000000000000000539c40003500295cf9beef01000001000000000000026d3204686f6d65076578616d706c650000010001"
+priv const ELSEWHERE_ANSWER: str = "6ac9a34c850e82695d852ac786dd6000000000291140fde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea00359c400029d873beef85850001000000000000026d3204686f6d65076578616d706c650000010001"
+priv const SERVER_NS: str = "3333ff0000536ac9a34c850e86dd6000000000203afffde4540d6f80ba4febbbf8f3353888eaff0200000000000000000001ff000053870005cd00000000fde4540d6f800000000000000000005301016ac9a34c850e"
+priv const SERVER_NA: str = "6ac9a34c850e82695d852ac786dd6000000000203afffde4540d6f8000000000000000000053fde4540d6f80ba4febbbf8f3353888ea880068cd60000000fde4540d6f8000000000000000000053020182695d852ac7"
+
+/// The network of core/switch/l2_tests.blood, whose nodes answer for "home.internal".
+priv fn named_network(who: [u8], bridges: [u8]) -> vein.NetConfig {
+    let c = network(who, bridges)
+    c.dns = .Some(vein.Dns { domain: "Home.internal", servers: [c.id.name_server()] })
+    c
+}
+
+/// What the node of member 1 says to a question that its machine asks.
+priv fn told(c: vein.NetConfig, v4: bool, frame: str) -> str {
+    let s = switch_of(1, c)
+    s.use_v4(v4)
+    let reply = std.bytes.Bytes.new()
+    match s.outbound(c, hex(frame), T0, mut reply) {
+        .Answer => hex_text(reply)
+        .Drop(.NoRoute) => "drop NoRoute"
+        _ => "something else"
+    }
+}
+
+priv fn hex_text(b: [u8]) -> str {
+    let out: str = ""
+    for x in b { for d in [x >> 4, x & 15] { out.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1]) } }
+    out
+}
+
+test "a node answers its own machine about the names of a network" {
+    let c = named_network([1, 2, 3], [3])
+    for (ask, answer) in [(A_ASK, A_ANSWER), (AAAA_ASK, AAAA_ANSWER), (ANY_ASK, ANY_ANSWER), (MX_ASK, MX_ANSWER), (APEX_ASK, APEX_ANSWER), (NOBODY_ASK, NOBODY_ANSWER),
+        (DEEPER_ASK, DEEPER_ANSWER), (ELSEWHERE_ASK, ELSEWHERE_ANSWER), (SERVER_NS, SERVER_NA)] { assert told(c, true, ask) == answer }
+    // The kernel checks by unicast that the address is still there.
+    assert told(c, true, "${SERVER_NA[12..24]}${SERVER_NS[12..]}") == SERVER_NA
+}
+
+test "a name leads to no IPv4 address while the machine is not in the range of the network" {
+    let c = named_network([1, 2, 3], [])
+    // That address could be somebody on the LAN.
+    let none = told(c, false, A_ASK)
+    assert none != A_ANSWER && none.len() == A_ANSWER.len() - 32
+    assert told(c, false, AAAA_ASK) == AAAA_ANSWER
+}
+
+test "questions about names never leave the machine, and nobody else is answered" {
+    // Member 3 bridges, and would get frames to a MAC that nobody has.
+    let c = named_network([1, 2, 3], [3])
+    let q = hex(A_ASK)
+    // From another member's address, as if this machine forwarded it: 22 is where the sender is.
+    let other = q.clone()
+    let theirs = c.id.v6(key(2).addr())
+    for i in 0..16u64 { other.set(22 + i, theirs[i]) }
+    assert told(c, true, hex_text(other)) == "drop NoRoute"
+    // To another port, too short, an answer, and a ping.
+    for (at, b) in [(57u64, 54u8), (59, 4), (64, 0x80), (20, 58)] {
+        let f = q.clone()
+        f.set(at, b)
+        assert told(c, true, hex_text(f)) == "drop NoRoute"
+    }
+    // A network with name servers of its own, and one without any: not even then does it go to the bridge.
+    let own = c.clone()
+    own.dns = .Some(vein.Dns { domain: "home.internal", servers: [vein.Endpoint.v4(10, 0, 0, 2, 0).ip] })
+    assert told(own, true, A_ASK) == "drop NoRoute"
+    own.dns = .None
+    assert told(own, true, A_ASK) == "drop NoRoute"
+}
+
+test "no member speaks for the name server, not even a bridge" {
+    let c = named_network([1, 2, 3], [3])
+    let s = switch_of(1, c)
+    // The answer about m2 as member 2 and as a machine behind member 3 would send it.
+    let own = hex("${MACS[1]}${MACS[2]}${A_ANSWER[24..]}")
+    assert s.inbound(c, 1, own, T0) == .Some(.SpoofedAddress)
+    let bridged = hex("${MACS[1]}$STATION${A_ANSWER[24..]}")
+    assert s.inbound(c, 2, bridged, T0) == .Some(.SpoofedAddress)
+    // Any other address behind the bridge is fine.
+    bridged.set(37, 0x54)
+    assert s.inbound(c, 2, bridged, T0) == .None
+}
+
+test "what a name becomes in DNS" {
+    for (name, label) in [("nas", "nas"), ("NAS", "nas"), ("Ana's Mac", "anas-mac"), ("Ana\u{2019}s  Mac (2)", "anas-mac-2"), ("küche", "kuche"), ("ku\u{308}che", "kuche"), ("ŁÓDŹ", "lodz"),
+        ("--a__b..c--", "a-b-c"), ("日本", ""), ("日本 1", "1"), ("", ""), ("🦀", ""), ("a🦀b", "a-b"),
+        // 63 letters fit, and a name does not end in the middle of a gap.
+        ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] {
+        assert vein.dns_label(name) == label
+    }
+}
+
+test "a name that two members have finds neither, and an address always finds its node" {
+    let c = named_network([1, 2, 3], [])
+    c.members[2].name = "M2!"
+    // Bytes 64 and 65 say how it went, and 3 is that there is no such name.
+    assert told(c, true, A_ASK)[128..132] == "8583"
+    // Whoever is called like the address of another one does not get what is meant for that one.
+    c.members[2].name = key(2).addr().text()
+    assert told(c, true, A_ASK) == A_ANSWER
+    let there = hex_text(c.id.v6(key(2).addr()))
+    assert told(c, true, asking("${key(2).addr()}.home.internal", 28)).ends_with(there)
+}
+
+/// A question of member 1, with the head of another one. Nobody checks the sum of a packet that never was on a wire.
+priv fn asking(name: str, kind: u16) -> str {
+    let f = hex(A_ASK)
+    f.truncate(74)
+    for label in name.split(".") {
+        f.push_byte(label.len().to_u8())
+        f.push_str(label)
+    }
+    f.push_byte(0)
+    f.push_u16_be(kind)
+    f.push_u16_be(1)
+    f.put_u16_be(18, (f.len() - 54).to_u16())
+    f.put_u16_be(58, (f.len() - 54).to_u16())
+    hex_text(f)
+}
+
+test "no question makes a node trap or answer with more than the longest answer" {
+    let c = named_network([1, 2, 3], [3])
+    let s = switch_of(1, c)
+    s.use_v4(true)
+    let seeds = [hex(A_ASK), hex(AAAA_ASK), hex(ANY_ASK), hex(NOBODY_ASK), hex(SERVER_NS)]
+    verify.property(seed: 11, trials: 20_000) { mut t =>
+        let f = seeds[t.pick(seeds.len())].clone()
+        for _i in 0..t.pick(5) { f.set(54 + t.pick(f.len() - 54), t.draw<u8>()) }
+        if t.pick(3) == 0 { f.truncate(t.pick(f.len() + 1)) }
+        // With its length right, more of it gets read.
+        if t.pick(4) != 0 && f.len() >= 62 {
+            f.set(18, 0)
+            f.set(19, (f.len() - 54).to_u8())
+            f.set(58, 0)
+            f.set(59, (f.len() - 54).to_u8())
+        }
+        let reply = std.bytes.Bytes.new()
+        let plan = s.outbound(c, f, T0, mut reply)
+        (plan is .Answer) == (reply.len() != 0) && reply.len() <= 62 + 12 + 255 + 4 + 16 + 28 + 11
+    }
+}
+
+test "a label longer than DNS allows, or a pointer in its place, is no name" {
+    let c = named_network([1, 2, 3], [])
+    let long: str = ""
+    for _i in 0..63u64 { long.push("a") }
+    // 63 letters are a name that nobody has, and 64 are no question.
+    assert told(c, true, asking("$long.home.internal", 1))[128..132] == "8583"
+    assert told(c, true, asking("a$long.home.internal", 1))[128..132] == "8581"
+    let f = hex(A_ASK)
+    // The first label starts at 74.
+    f.set(74, 0xc0)
+    f.set(75, 12)
+    assert told(c, true, hex_text(f))[128..132] == "8581"
+}

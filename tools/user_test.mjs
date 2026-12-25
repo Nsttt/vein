@@ -1,7 +1,7 @@
 // What somebody without rights can do with `vein` and the token that `vein app allow` gave them, with two real nodes:
 //   node tools/user_test.mjs [VEIN]      VEIN is the program, by default out/vein
 // The apps in the tray do all they do with these commands. A locked directory with the app directory of the node beside it
-// stands in for being another user, so this needs no rights. lab/cli.sh does it with a real one. It takes about half a minute.
+// stands in for being another user, so this needs no rights. lab/cases/cli.sh does it with a real one. It takes about half a minute.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";

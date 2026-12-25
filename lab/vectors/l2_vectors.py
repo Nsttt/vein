@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Fixed frames for core/l2_tests.blood, written from docs/SPEC.md section 1, RFC 826 and RFC 4861.
+"""Fixed frames for core/switch/l2_tests.blood, written from docs/SPEC.md section 1, RFC 826 and RFC 4861.
 
 Shares no code with Blood: hashes come from hashlib, checksums from RFC 1071 below. Prints the
-constants at the top of core/l2_tests.blood, which core/l2_guard_tests.blood uses too:
+constants at the top of core/switch/l2_tests.blood, which core/switch/l2_guard_tests.blood uses too:
 
     python3 lab/vectors/l2_vectors.py
 """

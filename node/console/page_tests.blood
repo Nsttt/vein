@@ -1,0 +1,38 @@
+/// Tests of the files of the page, as far as they can be told from their text. web/console/test/page_test.mjs has the rest.
+namespace veind
+
+test "the page works at any place" {
+    let .Some(html) = page_file("/") else { assert false; return }
+    // The console has it at /console/, so its files are named from there.
+    for name in ["icon.svg", "page.css", "page.js"] { assert html.text.contains("=\"$name\"") }
+    assert !html.text.contains("=\"/") && !html.text.contains("//")
+}
+
+test "the page has nothing that its policy forbids" {
+    let .Some(html) = page_file("/") else { assert false; return }
+    let .Some(css) = page_file("/page.css") else { assert false; return }
+    let .Some(js) = page_file("/page.js") else { assert false; return }
+    for word in ["<style", "style=", "onclick", "<script>", "javascript:"] { assert !html.text.contains(word) }
+    let rest = css.text.clone()
+    // The fonts are ours.
+    for name in ["text.woff2", "code.woff2"] {
+        assert rest.contains("url($name)")
+        rest = rest.replace("url($name)", "")
+    }
+    for word in ["@import", "url(", "http:", "https:"] { assert !rest.contains(word) }
+    for word in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "https:"] { assert !js.text.contains(word) }
+}
+
+test "fonts go out as they are, and pictures load nothing" {
+    for name in ["text", "code"] {
+        let .Some(f) = page_file("/$name.woff2") else { assert false; return }
+        let bytes = f.bytes()
+        assert f.kind == "font/woff2" && bytes.len() > 4000 && bytes[..4].eq(b"wOF2")
+        // Bytes 8 to 11 say how long the file is.
+        assert std.bytes.load_u32_be(bytes, 8).to_u64() == bytes.len()
+    }
+    for name in ["icon", "mark"] {
+        let .Some(f) = page_file("/$name.svg") else { assert false; return }
+        for word in ["<script", "<image", "href", "<style", "on"] { assert !f.text.replace("frequency", "").contains(" $word") }
+    }
+}

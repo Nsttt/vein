@@ -1,0 +1,336 @@
+/// The network cards of this machine that lead to the internet, and a UDP socket for each but the one that the system uses.
+///
+/// The main socket goes where the system sends it. If that way dies without a word, the system keeps sending there, so a second way is only
+/// one with a socket that is bound to its card. The engine calls each such socket a lane: see core/paths/lanes.blood, which decides what
+/// goes where. Here is which cards there are, and the sockets.
+///
+/// Each has a port of its own that the system picks. Two sockets on our port would need SO_REUSEPORT, which on macOS lets any program
+/// join in, and what comes from other cards would go to either.
+namespace veind
+
+/// Cards beside the one that the system uses.
+priv const MAX_CARDS: u64 = 4
+priv const CARDS_EVERY: u64 = vein.SECOND
+/// Where poll tokens of these sockets start. Their descriptor is added.
+pub const TOKEN_CARD: u64 = 1 << 36
+
+/// A default route: the card it leads through and what the system thinks of it. The lowest `cost` wins.
+@derive(Eq)
+pub struct WayOut {
+    pub name: str
+    pub index: u32
+    pub cost: u64
+    /// Only for sockets that are bound to the card, so not the way that the system takes.
+    pub scoped: bool = false
+}
+
+/// One bound socket.
+priv linear struct CardSocket {
+    lane: vein.Lane
+    name: str
+    udp: Udp
+}
+
+/// The bound sockets of a node.
+pub linear struct Cards {
+    priv list: Vec<CardSocket>
+    /// The card that the system uses.
+    priv main: WayOut
+    priv last: u8
+    priv next: u64
+    /// Our addresses on each lane may have changed.
+    priv news: bool
+    /// The places we ask the system about, and what it said when we last decided. While it says the same, nothing has changed.
+    priv asker: Asker
+    priv places: Vec<vein.Endpoint>
+    priv answers: Vec<Option<[u8; 16]>>
+    /// It says something else now, so nothing leaves until we have looked again.
+    priv halted: bool
+    /// Some VPN takes the traffic of this machine, or we cannot tell.
+    priv taken: bool
+}
+
+/// Starts with nothing open.
+pub fn Cards.new() -> Cards { Cards { list: Vec.new_linear<CardSocket>(), main: WayOut { name: "", index: 0, cost: 0 }, last: 0, next: 0, news: false, asker: Asker.new(), places: [], answers: [], halted: false, taken: false } }
+
+pub fn Cards.close(move c: Cards) needs { std.sys.Net, std.os.Libc } {
+    let Cards { list, asker, .. } = move c
+    Asker.close(move asker)
+    Vec.drain_with(move list) { move s => let CardSocket { udp, .. } = move s; Udp.close(move udp) }
+}
+
+/// Whether an interface with this name is a tunnel, or leads to other systems on this machine. A default route through one that is not
+/// ours belongs to a VPN. Most have another way to take all traffic, and names prove nothing: [[is_plain_way]] is what counts.
+priv fn is_inner_card(name: str) -> bool {
+    let known: [view str; 20] = ["tun", "tap", "wg", "utun", "ipsec", "gif", "stf", "zt", "feth", "tailscale", "docker", "veth", "br-", "virbr", "awdl", "llw", "WireGuard", "Tailscale", "ZeroTier", "OpenVPN"]
+    name == "lo" || name == "lo0" || known.any({ k => name.starts_with(k) })
+}
+
+/// From all default routes the cards worth a socket, the one that the system uses first, or none when that is a tunnel. Those whose name
+/// starts with one of `ignored` are left out, but the system may use one all the same.
+priv fn choose_cards(move all: Vec<WayOut>, ignored: Vec<str>) -> Vec<WayOut> {
+    all.sort_by { a, b => a.cost.cmp(b.cost) }
+    let list: Vec<WayOut> = []
+    for w in all {
+        if list.any({ x => x.name == w.name }) { continue }
+        if is_inner_card(w.name) { if list.is_empty() { return [] }; continue }
+        if !list.is_empty() && ignored.any({ p => w.name.starts_with(p) }) { continue }
+        list.push(w.clone())
+    }
+    list
+}
+
+/// Every default route of this machine that is not ours.
+priv fn default_routes() -> Vec<WayOut> needs { Native } {
+    match std.os.target() {
+        .Linux => {
+            let list = linux_ways(table_text("/proc/net/route"), table_text("/proc/net/ipv6_route"))
+            for i in 0..list.len() { list[i].index = linux_index(list[i].name) }
+            list.filter({ w => w.index != 0 })
+        }
+        .MacOs => mac_ways(read_links(kernel_table(3)), read_all_routes(kernel_table(1), true))
+        .Windows => {
+            let list: Vec<WayOut> = []
+            for r in all_routes() {
+                if r.prefix != 0 || is_ours(r.luid) { continue }
+                let .Some(i) = interface_of(r.luid, r.target.family) else { continue }
+                if i.connected != 0 { list.push(WayOut { name: windows_alias(r.luid), index: r.index, cost: r.metric.to_u64() + i.metric.to_u64() + if r.target.family == V4 { 0 } else { ONLY_SIX } }) }
+            }
+            list
+        }
+        .Wasm => []
+    }
+}
+
+/// Added to the cost of an IPv6 route, since the way that IPv4 takes is the one that people mean.
+priv const ONLY_SIX: u64 = 1 << 40
+
+/// Reads /proc/net/route and /proc/net/ipv6_route.
+priv fn linux_ways(four: str, six: str) -> Vec<WayOut> {
+    let list: Vec<WayOut> = []
+    for line in four.lines() {
+        // Interface, target, gateway, flags, three counters with the metric last, mask. Flag 1 is up and 0x200 a refusal.
+        let w = words_of(line)
+        if w.len() < 8 || w[1] != "00000000" || w[7] != "00000000" || is_link_name(w[0]) { continue }
+        let .Some(flags) = table_number(w[3]) else { continue }
+        if flags & 1 != 0 && flags & 0x200 == 0 { list.push(WayOut { name: w[0].clone(), index: 0, cost: std.num.parse_u64(w[6]) ?? 0 }) }
+    }
+    for line in six.lines() {
+        // Target, prefix, source, prefix, gateway, metric, two counters, flags, interface.
+        let w = words_of(line)
+        if w.len() < 10 || w[1] != "00" || is_link_name(w[9]) || w[0] != "00000000000000000000000000000000" { continue }
+        let (.Some(metric), .Some(flags)) = (table_number(w[5]), table_number(w[8])) else { continue }
+        if flags & 1 != 0 && flags & 0x200 == 0 { list.push(WayOut { name: w[9].clone(), index: 0, cost: ONLY_SIX + metric.to_u64() }) }
+    }
+    list
+}
+
+/// macOS has one default route that counts, and a scoped one for each other card. A socket that is bound to the card uses that.
+priv fn mac_ways(all: MacLinks, routes: Vec<MacRoute>) -> Vec<WayOut> {
+    let list: Vec<WayOut> = []
+    for r in routes {
+        let v4 = r.prefix == 96 && r.ip == mac_mapped(0, 0, 0, 0)
+        if r.reject || r.via is .None || !(v4 || (r.prefix == 0 && r.ip == [0; 16])) { continue }
+        for l in all.links {
+            if l.index != r.link || pair_of(l.name) is .Some(_) { continue }
+            // The system has IPv6 default routes through tunnels of its own, which lead nowhere.
+            if !v4 && is_inner_card(l.name) { continue }
+            list.push(WayOut { name: l.name.clone(), index: l.index.to_u32(), cost: (if r.scoped { 1u64 } else { 0u64 }) + if v4 { 0 } else { ONLY_SIX }, scoped: r.scoped })
+        }
+    }
+    list
+}
+
+/// Binds the socket `u` to a card, so that all it sends leaves there.
+priv fn bind_card(u: Udp, w: WayOut) -> bool needs { std.os.Libc, UdpSys } {
+    match std.os.target() {
+        // SO_BINDTODEVICE.
+        .Linux => (try UdpSys.set_text(u.fd(), std.os.SOL_SOCKET, 25, std.bytes.of_str(w.name), w.name.len().to_u32())) is .Ok(_)
+        // IPV6_BOUND_IF. On an IPv6 socket it holds for the IPv4 packets as well, and there IP_BOUND_IF is refused.
+        .MacOs => option_set(u.fd, 41, 125, w.index.to_i32())
+        // IP_UNICAST_IF, which wants the number with its bytes turned around, and IPV6_UNICAST_IF, which does not.
+        .Windows => option_set(u.fd, 0, 31, swapped(w.index)) && option_set(u.fd, 41, 31, w.index.to_i32())
+        .Wasm => false
+    }
+}
+
+/// The bytes of `n` turned around.
+priv fn swapped(n: u32) -> i32 {
+    let turned = ((n & 255) << 24 | (n >> 8 & 255) << 16 | (n >> 16 & 255) << 8 | n >> 24).to_i64()
+    (if turned >= 1 << 31 { turned - (1 << 32) } else { turned }).to_i32()
+}
+
+/// Looks once a second which cards there are, opens and closes sockets, and tells the engine. A heart needs none: others come to it.
+/// `hearts` are the places of all hearts, and `devices` our own interfaces.
+pub fn Cards.tick(mut c: Cards, conf: Conf, hearts: Vec<vein.Endpoint>, devices: Vec<str>, mut n: vein.Node, now: vein.Now, mut poll: std.sys.Poller, mut out: vein.Outbox) needs { Native } {
+    if now.mono < c.next && !c.halted { return }
+    c.next = now.mono + CARDS_EVERY
+    let routes: Vec<WayOut> = if n.is_heart() { [] } else { default_routes() }
+    let found = choose_cards(routes.clone(), conf.ignored)
+    // Only when there is a choice, or was one.
+    if found.len() > 1 || c.list.len_linear() > 0 || c.taken {
+        // After the routes were read: what changes from now on shows in the answers, here or before something is sent.
+        c.places = places_to_ask(hearts)
+        c.answers = []
+        for e in c.places.clone() { c.answers.push(c.asker.ask(e)) }
+        let all = holders(devices)
+        let exits: Vec<(bool, Exit)> = []
+        for k in 0..c.places.len() { exits.push((!c.places[k].is_v4(), exit_of(c.answers[k], all, std.os.target() is .Linux))) }
+        let taken = !routes.is_empty() && !is_plain_way(exits, routes)
+        if taken && !c.taken { log("the system does not send everything over its default route, as with a VPN: Vein uses no other network card beside it") }
+        if c.taken && !taken { log("the system sends everything over its default route again") }
+        c.taken = taken
+        c.halted = false
+        if taken {
+            // The engine has to hear that the main socket leads elsewhere now, so that it asks its hearts and peers.
+            let to = if exits[0].1 is .Card(i) { i } else { 0u32 }
+            found = [WayOut { name: "", index: to, cost: 0 }]
+        }
+    }
+    let main = if found.is_empty() { WayOut { name: "", index: 0, cost: 0 } } else { found[0].clone() }
+    // Without any way out the last one stays the main one. The cable may be back in a moment.
+    if !found.is_empty() || n.is_heart() { c.main = main.clone() }
+    let changed = false
+    let i: u64 = 0
+    while i < c.list.len_linear() {
+        // A socket stays while its card is there, also when the system changes to that card: paths may be using it.
+        if !c.taken && found.any({ w => w.index == c.list[i].lane.card && w.name == c.list[i].name }) { i += 1; continue }
+        drop_card(mut c, i, mut poll)
+        changed = true
+    }
+    for w in found {
+        if w.name == main.name || c.list.len_linear() >= MAX_CARDS || has_card(c, w) { continue }
+        if add_card(mut c, w, conf.emergency.any({ p => w.name.starts_with(p) }), may_send_rows(conf), mut poll) { changed = true }
+    }
+    if changed { c.news = true }
+    let lanes: Vec<vein.Lane> = []
+    for k in 0..c.list.len_linear() { lanes.push(c.list[k].lane) }
+    n.set_lanes(vein.Lane { number: 0, card: c.main.index }, move lanes, now, mut out)
+}
+
+priv fn has_card(c: Cards, w: WayOut) -> bool {
+    for i in 0..c.list.len_linear() { if c.list[i].lane.card == w.index { return true } }
+    false
+}
+
+/// Opens a socket on card `w`. Without one everything works as before, so nobody has to hear of a failure but the log.
+priv fn add_card(mut c: Cards, w: WayOut, reserve: bool, rows: bool, mut poll: std.sys.Poller) -> bool needs { Native } {
+    let opened = try Udp.open(0)
+    let .Ok(udp) = move opened else { return false }
+    udp.allow_rows(rows)
+    let raw = udp.fd()
+    if !bind_card(udp, w) || (try std.sys.Poll.register(mut poll, raw, std.sys.Token { raw: TOKEN_CARD + raw.to_u64() }, std.sys.Interest.of(.Readable))) is .Err(_) {
+        Udp.close(move udp)
+        return false
+    }
+    // Not a number that was just given back: the engine may still know it.
+    loop {
+        c.last = if c.last == 255 { 1 } else { c.last + 1 }
+        let used = false
+        for i in 0..c.list.len_linear() { if c.list[i].lane.number == c.last { used = true } }
+        if !used { break }
+        continue
+    }
+    log("${w.name} is another way out${if reserve { ", for emergencies only" } else { "" }}")
+    c.list.push_linear(CardSocket { lane: vein.Lane { number: c.last, card: w.index, reserve }, name: w.name.clone(), udp: move udp })
+    true
+}
+
+priv fn drop_card(mut c: Cards, i: u64, mut poll: std.sys.Poller) needs { Native } {
+    let gone = c.list.try_remove(i)
+    if move gone is .Some(s) {
+        let CardSocket { udp, name, .. } = move s
+        log("$name is no way out any more")
+        let _ = try std.sys.Poll.deregister(mut poll, udp.fd())
+        Udp.close(move udp)
+    }
+}
+
+/// Whether the system still sends everything where it did when we looked. This is asked right before anything leaves on a card: a VPN may have
+/// started since, and once a second would be too late. If not, nothing leaves, and the next [[Cards.tick]] looks at everything again.
+priv fn Cards.may_send(mut c: Cards) -> bool needs { std.sys.Net, std.os.Libc, UdpSys } {
+    if c.halted { return false }
+    for k in 0..c.places.len() {
+        let to = c.places[k]
+        if c.asker.ask(to) != c.answers[k] { c.halted = true; return false }
+    }
+    true
+}
+
+/// Queues or sends a datagram whose `to` has a lane. Without that lane it is dropped.
+pub fn Cards.send(mut c: Cards, to: vein.Endpoint, short: bool, packet: [u8]) needs { std.sys.Net, std.os.Libc, UdpSys } {
+    for i in 0..c.list.len_linear() {
+        if c.list[i].lane.number != to.lane { continue }
+        if short { if c.may_send() { c.list[i].udp.send_short(to, packet, vein.SHORT_HOPS) }; return }
+        // A full batch would leave by itself.
+        if c.list[i].udp.queued == UDP_BATCH { c.flush() }
+        c.list[i].udp.queue(to, packet)
+        return
+    }
+}
+
+/// Sends what is queued, if it may leave.
+pub fn Cards.flush(mut c: Cards) needs { std.sys.Net, std.os.Libc, UdpSys } {
+    let waits = false
+    for i in 0..c.list.len_linear() { if c.list[i].udp.queued > 0 { waits = true } }
+    if !waits { return }
+    let good = c.may_send()
+    for i in 0..c.list.len_linear() { if good { c.list[i].udp.flush() } else { c.list[i].udp.queued = 0 } }
+}
+
+/// Hands the engine what waits in the socket with descriptor `raw`.
+pub fn Cards.receive(mut c: Cards, raw: i32, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.os.Libc, UdpSys } {
+    for i in 0..c.list.len_linear() {
+        if c.list[i].udp.fd() != raw { continue }
+        let lane = c.list[i].lane.number
+        let count = c.list[i].udp.receive()
+        for k in 0..count { n.on_datagram(vein.Endpoint { lane, ..c.list[i].udp.source(k) }, c.list[i].udp.datagram(k), now, mut out) }
+        return
+    }
+}
+
+/// Whether our addresses have to be looked at again. Once for each change.
+pub fn Cards.has_news(mut c: Cards) -> bool { std.mem.replace(mut c.news, false) }
+
+/// `places` with the port of the socket that is bound to the card of each address: what goes there arrives in that one, and is answered from
+/// there. Those in `known` were set by hand or come from the router, and stay.
+pub fn Cards.place(c: Cards, places: Vec<vein.Endpoint>, known: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> needs { Native } {
+    if c.list.len_linear() == 0 { return places.clone() }
+    let all = nic_addresses()
+    let list: Vec<vein.Endpoint> = []
+    for e in places {
+        let port = e.port
+        for i in 0..c.list.len_linear() {
+            if c.list[i].name != c.main.name && !known.contains(e) && all.any({ a => a.ip == e.ip && a.name == c.list[i].name }) { port = c.list[i].udp.local_port() }
+        }
+        list.push(vein.Endpoint { port, ..e })
+    }
+    list
+}
+
+/// What a person sees of one way out.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct CardView {
+    /// The network card.
+    pub name: str
+    /// The system uses it.
+    pub main: bool
+    /// It is used only when nothing else works.
+    pub emergency: bool = false
+}
+
+/// Every way out, the system's first. Empty when there is only that one.
+pub fn Cards.views(c: Cards) -> Vec<CardView> {
+    if c.list.len_linear() == 0 { return [] }
+    let list: Vec<CardView> = [CardView { name: c.main.name.clone(), main: true }]
+    for i in 0..c.list.len_linear() { if c.list[i].name != c.main.name { list.push(CardView { name: c.list[i].name.clone(), main: false, emergency: c.list[i].lane.reserve }) } }
+    list
+}
+
+/// The number and the name of each lane.
+pub fn Cards.names(c: Cards) -> Vec<(u8, str)> {
+    let list: Vec<(u8, str)> = []
+    for i in 0..c.list.len_linear() { list.push((c.list[i].lane.number, c.list[i].name.clone())) }
+    list
+}

@@ -2,9 +2,9 @@
 """Fixed vectors for core/identity, core/wire and core/netconf, written from docs/SPEC.md alone.
 
 Hashes come from hashlib and curve operations from OpenSSL 3, so none of this shares code with
-Blood. Prints core/vectors_tests.blood:
+Blood. Prints core/sim/vectors_tests.blood:
 
-    docker exec -i vein-lab python3 - < lab/vectors/identity_wire.py > core/vectors_tests.blood
+    docker exec -i vein-lab python3 - < lab/vectors/identity_wire.py > core/sim/vectors_tests.blood
 """
 
 import hashlib

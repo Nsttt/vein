@@ -1,6 +1,6 @@
 #Requires -RunAsAdministrator
 <#
-How fast Vein is on this Windows, against a member that runs `python3 lab/load.py serve`:
+How fast Vein is on this Windows, against a member that runs `python3 lab/speed/load.py serve`:
   powershell -ExecutionPolicy Bypass -File speed.ps1 -Tunnel 10.9.0.1 -Bare 192.0.2.7
 Tunnel is the address of that member in the network, and Bare the one it has without Vein. Both take turns, so a busy moment hits both.
 First TCP with 1 and with 16 connections: when packets are lost on the way, one connection gets slow, whoever loses them. Then UDP at a set rate, which says how much arrives.

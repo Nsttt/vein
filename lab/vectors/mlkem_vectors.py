@@ -1,6 +1,6 @@
-"""Prints core/mlkem_vectors_tests.blood: what NIST expects of ML-KEM-768.
+"""Prints core/session/mlkem_vectors_tests.blood: what NIST expects of ML-KEM-768.
 
-    python3 lab/vectors/mlkem_vectors.py DIRECTORY > core/mlkem_vectors_tests.blood
+    python3 lab/vectors/mlkem_vectors.py DIRECTORY > core/session/mlkem_vectors_tests.blood
 
 DIRECTORY has the two files `internalProjection.json` of https://github.com/usnistgov/ACVP-Server, from
 `gen-val/json-files/ML-KEM-keyGen-FIPS203` and `gen-val/json-files/ML-KEM-encapDecap-FIPS203`, as `keygen.json` and `encapdecap.json`.

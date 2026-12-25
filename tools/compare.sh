@@ -3,7 +3,7 @@
 # Without them it compares the last tag with what is checked out and committed. It needs Docker and a few minutes, on a machine that has little
 # else to do. BLOOD_LINUX is as for lab/docker.sh. It ends with 3 if something got worse, and with 1 or 2 if it could not measure.
 #
-# lab/compare.sh says how it measures, and lab/compare.py how it tells a difference from chance. ROUNDS=18 sees smaller ones and takes longer.
+# lab/speed/compare.sh says how it measures, and lab/speed/compare.py how it tells a difference from chance. ROUNDS=18 sees smaller ones and takes longer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${BLOOD_LINUX:?set it to the unpacked Linux release of Blood}"
@@ -32,5 +32,5 @@ tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e R
     mv /root/src $v
   done
   ! cmp -s /root/vein-old /root/vein-new || echo "The two programs are the same, byte for byte."
-  OLD_VEIN=/root/vein-old NEW_VEIN=/root/vein-new exec lab/compare.sh' || code=$?
+  OLD_VEIN=/root/vein-old NEW_VEIN=/root/vein-new exec lab/speed/compare.sh' || code=$?
 exit $code

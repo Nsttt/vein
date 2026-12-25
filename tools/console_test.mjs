@@ -569,7 +569,7 @@ async function main() {
       const b = new Browser(securePort, { host: `${host}:${securePort}`, origin: `https://${host}:${securePort}`, secure: { ca: pem, servername, rejectUnauthorized: true } });
       assert.match((await b.login("ann", "ann password")).headers["set-cookie"], /^__Host-vein-console=[0-9a-f]{64}; .*; Secure$/);
       assert.equal((await b.get("/api/status")).status, 200);
-      assert.equal((await b.get("/console/page.js")).text, readFileSync(join(import.meta.dirname, "../node/page/page.js"), "utf8"));
+      assert.equal((await b.get("/console/page.js")).text, readFileSync(join(import.meta.dirname, "../web/console/page/page.js"), "utf8"));
       assert.equal((await b.post("/api/controller/network", `{"x":"${"y".repeat(200000)}"}`)).status, 400);
       assert.equal((await b.post("/api/controller/network", "{}", { Origin: `http://${host}:${securePort}` })).status, 403);
     }

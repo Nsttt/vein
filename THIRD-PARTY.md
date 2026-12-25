@@ -42,8 +42,8 @@ SOFTWARE.
 
 ## Fonts of the page
 
-- What: Libre Franklin in `node/page/text.woff2` and Atkinson Hyperlegible Mono in `node/page/code.woff2`, cut down to Latin letters
-  and signs, and to the weights 400 to 700. The word Vein in `node/page/mark.svg` is drawn after Libre Franklin.
+- What: Libre Franklin in `web/console/page/text.woff2` and Atkinson Hyperlegible Mono in `web/console/page/code.woff2`, cut down to Latin letters
+  and signs, and to the weights 400 to 700. The word Vein in `web/console/page/mark.svg` is drawn after Libre Franklin.
 - From: <https://github.com/googlefonts/Libre-Franklin> and <https://github.com/googlefonts/atkinson-hyperlegible-next-mono>.
 - License: SIL Open Font License 1.1, <https://openfontlicense.org/>. Copyright 2020 The Libre Franklin Project Authors. Copyright
   2020-2024 The Atkinson Hyperlegible Mono Project Authors.
@@ -51,11 +51,11 @@ SOFTWARE.
 
 ## Fonts of the demo
 
-- What: OpenMono (regular and condensed) in `web/*.woff2`, cut down to Latin letters and signs.
+- What: OpenMono (regular and condensed) in `web/demo/*.woff2`, cut down to Latin letters and signs.
 - From: <https://github.com/anomalyco/openmono>.
 - License: SIL Open Font License 1.1, <https://openfontlicense.org/>. Copyright 2015-2026, Renzhi Li (aka. Belleve Invis), Copyright
   2025, Ahmed Hatem, Copyright 2026, Anomaly.
-- How they are used: `web/build.sh` puts them into `web/index.html`.
+- How they are used: `web/demo/build.sh` puts them into `web/demo/index.html`.
 
 ## The license of the fonts
 

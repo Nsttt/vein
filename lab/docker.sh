@@ -13,4 +13,4 @@ tar -C "$here" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --ex
     mkdir -p /root/vein && tar -C /root/vein -xf - && export PATH=/opt/blood:$PATH && cd /root/vein && lab/build.sh &&
     { blood cache prune --max-gb 1 >/dev/null || true; } &&
     if [ $# != 1 ] && [ -z "${SERIAL:-}" ]; then exec lab/all.sh "$@"; fi &&
-    { [ $# -gt 0 ] || set -- all; bad=0; for l in "$@"; do echo "== $l"; lab/$l.sh || bad=1; done; exit $bad; }' _ "$@"
+    { [ $# -gt 0 ] || set -- all; bad=0; for l in "$@"; do echo "== $l"; f=lab/cases/$l.sh; [ -e $f ] || f=lab/speed/$l.sh; [ -e $f ] || f=lab/$l.sh; $f || bad=1; done; exit $bad; }' _ "$@"

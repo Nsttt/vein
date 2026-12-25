@@ -3,11 +3,16 @@
 `equivalent` says why no test can or should see the change. The script fails if a test sees it anyway.
 """
 
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Where each file is. In `core/` and in `node/` no two have the same name, so a mutant names its file without the folder in between.
+PLACES = {f"{top}/{p.name}": str(p.relative_to(ROOT)) for top in ("core", "node") for p in (ROOT / top).rglob("*.blood")}
 MUTANTS = []
 
 
 def mutant(id, file, what, old, new, equivalent=None):
-    m = {"id": id, "file": f"{file}.blood" if "/" in file else f"core/{file}.blood", "what": what, "old": old, "new": new}
+    m = {"id": id, "file": PLACES[f"{file}.blood" if "/" in file else f"core/{file}.blood"], "what": what, "old": old, "new": new}
     if equivalent:
         m["equivalent"] = equivalent
     MUTANTS.append(m)

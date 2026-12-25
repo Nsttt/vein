@@ -11,8 +11,8 @@ run() { # NAME FILES...
   # The limit is only there to end a test that hangs. A slow runner needs more than the usual 30 seconds for the longest one.
   blood test "$@" --release --timeout 60 >"$out/$name" 2>&1; echo $? >"$out/$name.code"
 }
-all=$(ls core/*_tests.blood node/*_tests.blood web/*_tests.blood checks/*/*_tests.blood)
-slow='^core/(liveness|soak)_' engine='^core/(attack|engine|sim|controller)_'
+all=$(find core node web/demo lab/checks -name '*_tests.blood' | sort)
+slow='^core/sim/(liveness|soak)_' engine='^core/(sim/attack|engine|sim/sim|network/controller)_'
 # Each group more costs seconds of processor time and a gigabyte, for what the groups have in common is checked and linked in each.
 groups="slow engine core node0 node1"
 run slow $(grep -E "$slow" <<<"$all") &
