@@ -10,13 +10,13 @@ run() { # NAME FILES...
 }
 all=$(ls core/*_tests.blood node/*_tests.blood web/*_tests.blood checks/*/*_tests.blood)
 slow='^core/(liveness|soak)_' engine='^core/(attack|engine|sim|controller)_'
-groups="slow engine core node0 node1 node2 node3 other"
+# Each group more costs seconds of processor time and a gigabyte, for what the groups have in common is checked and linked in each.
+groups="slow engine core node0 node1"
 run slow $(grep -E "$slow" <<<"$all") &
 run engine $(grep -E "$engine" <<<"$all") &
-run core $(grep '^core/' <<<"$all" | grep -vE "$slow|$engine") &
+run core $(grep -v '^node/' <<<"$all" | grep -vE "$slow|$engine") &
 # These mostly wait, for sockets and for time to pass, and a group runs one test after the other.
-for i in 0 1 2 3; do run node$i $(grep '^node/' <<<"$all" | awk "NR % 4 == $i") & done
-run other $(grep -vE '^(core|node)/' <<<"$all") &
+for i in 0 1; do run node$i $(grep '^node/' <<<"$all" | awk "NR % 2 == $i") & done
 wait
 bad=0
 for g in $groups; do
