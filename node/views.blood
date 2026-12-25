@@ -19,6 +19,8 @@ pub struct StatusView {
     pub is_heart: bool
     pub hearts: u64
     pub hearts_online: u64
+    /// Only hearts of its arteries and those set by hand, and none of the aorta: `ownHeartsOnly` in vein.conf.
+    pub own_hearts_only: bool = false
     /// Peers of our networks, by how they are reached.
     pub direct: u64
     pub relayed: u64

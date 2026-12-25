@@ -132,3 +132,29 @@ test "cards for emergencies are named like those to leave alone" {
     assert c.emergency == ["wwan", "usb"] && c.ignored == ["docker"] && default_conf().emergency.is_empty()
     assert problem_of("{\"interfacePrefixEmergency\": [\"\"]}").contains("interfacePrefixEmergency")
 }
+
+test "a file that asks for own hearts only, or may have asked for it, keeps the aorta away" {
+    assert read_conf("{\"ownHeartsOnly\": true}")?.own_hearts_only && !read_conf("{}")?.own_hearts_only && !default_conf().own_hearts_only
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let path = std.path.join(t.path(), "vein.conf")
+        assert !load_conf(t.path()).own_hearts_only
+        for (text, own) in [
+            ("{\"ownHeartsOnly\": true, \"frob\": 1}", true), ("{\"ownHeartsOnly\": true,}", true), ("{\"ownheartsonly\": true}", true), ("{\"own_hearts_only\": true}", true),
+            ("{\"ownHeartOnly\": true}", true), ("{\"ownHeartsOnly\": \"yes\"}", true), ("ownHeartsOnly", true),
+            ("{\"ownHeartsOnly\" : false, \"frob\": 1}", false), ("{\"frob\": 1}", false), ("", false),
+        ] {
+            write_file(path, text)?
+            let c = load_conf(t.path())
+            assert c.own_hearts_only == own && !c.problem.is_empty() && c.problem.contains("not the aorta") == own
+        }
+        // As a Windows editor may save it.
+        let wide: Vec<u8> = [0xff, 0xfe]
+        for b in std.bytes.of_str("{\"ownHeartsOnly\": true}") { wide.push(b); wide.push(0) }
+        write_file(path, wide)?
+        assert load_conf(t.path()).own_hearts_only
+        write_file(path, [0xff, 0xfe])?
+        assert !load_conf(t.path()).own_hearts_only
+    }
+}

@@ -64,6 +64,8 @@ pub struct Desk {
     pub dir: str
     /// Where the local API listens.
     pub port: u16
+    /// Hearts of the aorta are not for this node, as vein.conf says.
+    pub own_hearts_only: bool
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
@@ -118,7 +120,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], grafts: [], machines: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -205,7 +207,7 @@ priv fn serve(o: Options) needs { Native }
     let n = vein.Node.new(move identity, vein.Drbg.new(mut seed), o.is_heart, read_clock())
     n.set_relay(o.conf.relay)
     let out = vein.Outbox.new()
-    let grafts = load_vessels(o.dir, mut n, read_clock())?
+    let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
 
     let Doors { udp, api } = open_doors(o.port)?
@@ -239,6 +241,7 @@ priv fn serve(o: Options) needs { Native }
     defer Gate.close(move gate)
     let d = Desk.new(o.dir, udp.local_port(), move links)
     for p in permits { n.let_wake(p.net, p.wake) }
+    d.own_hearts_only = o.conf.own_hearts_only
     d.permits = move permits
     d.machines = move machines
     d.grafts = move grafts
@@ -256,7 +259,7 @@ priv fn serve(o: Options) needs { Native }
     log("address ${n.address()}, port ${udp.local_port()}${if n.is_heart() { ", serving as a heart" } else { "" }}")
     use_asked(o.asked, mut d, mut n, read_clock(), mut out)?
     if o.hearts.is_empty() && !n.is_heart() && n.vessel_infos().is_empty() {
-        log("no heart is configured: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
+        log("no heart is configured${if o.conf.own_hearts_only { ", and with ownHeartsOnly it does not use those of the aorta" } else { "" }}: this node can only use networks it hosts itself. Graft an artery, add --heart, or put a line in ${std.path.join(o.dir, "hearts")}")
     }
     if std.tasks.Tasks.carrier_limit() < 2 { fail StateError { message: "the system does not let this program start a second thread" } }
     let bell = poll.waker(std.sys.Token { raw: TOKEN_FITTER })?

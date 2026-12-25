@@ -56,7 +56,7 @@ is still there and works.
 
 - An artery is a moon, and an aorta is a planet: seeds, a directory for the files (`arteries.d/`), updates that spread by
   themselves, and hearts that know they are hearts.
-- Arteries are used beside the aorta, never instead of it.
+- Arteries are used beside the aorta. Vein can also do [without the aorta](#only-your-own-hearts).
 - The key that signs the next version is part of the current one, so it can be changed.
 
 To make an artery, run `vein artery init HOST:PORT` and `vein artery sign artery.json` on its first heart. The README has every
@@ -74,11 +74,35 @@ an artery. `vein artery sign` refuses a version that nodes with the old one woul
 | Address of a node | 40 bits, so a collision can be searched for | 80 bits |
 | First copy of a moon, or artery | accepted if it names the seed among its roots | the same, and it must carry a valid signature by the key it names |
 | Finding the seed | through the planet | through a heart it knows, or directly: `vein graft ID KEY@HOST:PORT` |
+| Which one relays | the best by its measure, whoever runs it | your own before those of the aorta, also when they are farther away |
 | Fixed addresses per root, or heart | 32 | 8, so that a vessel always fits in one packet |
 
 The row about finding the seed matters most. With ZeroTier, `orbit` finds the seed through the planet, so the first
 contact needs the company's servers, unless the moon file is copied to every machine by hand. With Vein, one command
 with the seed's key and address is enough, and there may be no aorta at all.
+
+## Your own hearts first
+
+A node opens connections through the hearts of its arteries, and those set by hand, as long as one of them answers. The hearts of the aorta help
+out when none does, and for whoever is not at yours.
+
+A heart can only pass something on to a machine that is connected to it. So **both machines need the artery** for their traffic to go through your heart. If only
+one has it, the two meet at the aorta, if both have that. Nothing is lost by that but one question to your heart. As soon as the other machine gets the
+artery, the two move to your heart, within about two minutes.
+
+### Only your own hearts
+
+To use no heart of the aorta at all, put this into `vein.conf` in the state directory, and restart the node:
+
+```json
+{ "ownHeartsOnly": true }
+```
+
+The node then does not read the file `aorta`. Not one packet goes to a heart in it, over UDP or TCP, from the first one after the start. An update of Vein
+does not touch `vein.conf`, so it stays that way. `vein status` says `only its own`. What it costs: when none of your hearts answers, nobody helps out, and you do not reach a
+machine that has only the aorta. A node that is itself in the aorta is no heart of it while this is on.
+
+The other machines decide for themselves. If your hearts are all that a network should use, each of its members needs this setting.
 
 ## A heart for nodes without UDP
 

@@ -41,7 +41,7 @@ through a heart it has, or uses the endpoint in `KEY@HOST:PORT`, opens a session
 has the artery, across restarts. `sever ID` forgets the artery, and drops hearts no other vessel lists.
 
 A heart can have several endpoints. A node tries them in turn, one second apart, and stays with the first that answers. It
-prefers the heart with the lowest round trip for relaying, and keeps sessions with all of them.
+keeps sessions with all hearts. For relaying it prefers those of its arteries and those set by hand, and among these the one with the lowest round trip.
 
 ### core/vessel.blood, `namespace vein`
 
@@ -167,6 +167,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
+| `ownHeartsOnly` | `false` | use only the hearts of the arteries of this node and those set by hand. It does not read the file `aorta`, so nothing goes to those hearts |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6 |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
@@ -178,14 +179,15 @@ The last two go together, and one without the other is a mistake. There any `Hos
 refused. While the node cannot listen there, it tries again every 5 seconds and `problems` says why.
 
 `--port` and `--advertise` win over the file. An unknown key or a wrong value is an error that names it, but the node still
-starts, with all defaults, and `vein status` shows the problem. Only `machineName` and `reports` are different: while the file has a mistake,
-the node says nothing about itself, since the file may have asked for that.
+starts, with all defaults, and `vein status` shows the problem. Three are different. While the file has a mistake, the node says nothing about
+itself, since `machineName` or `reports` may have asked for that. And if the file names `ownHeartsOnly`, even with a slip in the name, and does not say `false`, that
+counts: a packet to a heart of the aorta cannot be taken back.
 
 Members of a network that the heart controls or is on have no limit. A heart on a server of its own knows no members, so to it every
 machine is a stranger, yours too: raise the limits there if your pairs are often relayed. An open network makes a member of whoever
 joins it.
 
-GET /status has more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
+GET /status has `ownHeartsOnly`, and more for this: `clients`, `relayedBytes` and `relayRefusedBytes` for a heart, `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, `keptOpenings` and
 `problems`. A path in GET /peer has `tcp`.
 
 ## 5. Systems

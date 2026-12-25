@@ -200,6 +200,15 @@ the routes that this machine does not use, and why it dropped frames.
 { "tcpPorts": [443] }
 ```
 
+**Your own hearts come first.** A node uses those of its arteries before those of the aorta, also when they are farther away. With this it uses
+no others at all:
+
+```json
+{ "ownHeartsOnly": true }
+```
+
+[docs/ARTERIES.md](docs/ARTERIES.md#your-own-hearts-first) says what that costs.
+
 **Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
 
@@ -291,7 +300,8 @@ system needs in files of its own.
   both, one of which dies. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
   members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
   members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/uplinks.sh` has machines with two
-  ways to the internet, one of which dies. `lab/all.sh` runs twenty-eight of them side by side.
+  ways to the internet, one of which dies. `lab/own.sh` has a heart of one's own that is farther away than the common one, and a machine
+  that must not send that one a single packet. `lab/all.sh` runs twenty-nine of them side by side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
