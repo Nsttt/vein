@@ -7,7 +7,7 @@ priv fn person(name: str, role: UserRole) -> ConsoleUser { ConsoleUser { name: n
 priv fn trouble_with(users: Vec<ConsoleUser>, c: UserChange) -> str {
     let list = users.clone()
     try {
-        match c { .Put { name, role, password } => put_user(mut list, name, role, password)?, .Drop { name } => drop_user(mut list, name)?, _ => {} }
+        match c { .Put { name, set } => put_user(mut list, name, set)?, .Drop { name } => drop_user(mut list, name)?, _ => {} }
         ""
     } catch { e => e.message }
 }
@@ -52,25 +52,35 @@ test "a made password is one that we take, and never the same" {
 test "the last admin stays" {
     let users: Vec<ConsoleUser> = [person("ann", .Admin), person("bob", .Viewer)]
     assert trouble_with(users, .Drop { name: "ann" }).contains("only admin")
-    assert trouble_with(users, .Put { name: "ann", role: .Some(.Viewer), password: .None }).contains("only admin")
-    assert trouble_with(users, .Put { name: "ann", role: .Some(.Admin), password: .Some(some_hash("aaaa")) }).is_empty()
+    assert trouble_with(users, .Put { name: "ann", set: UserSet { role: .Some(.Viewer), password: .None } }).contains("only admin")
+    assert trouble_with(users, .Put { name: "ann", set: UserSet { role: .Some(.Admin), password: .Some(some_hash("aaaa")) } }).is_empty()
     assert trouble_with(users, .Drop { name: "bob" }).is_empty()
-    put_user(mut users, "bob", .Some(.Admin), .None)?
+    put_user(mut users, "bob", UserSet { role: .Some(.Admin), password: .None })?
     drop_user(mut users, "ann")?
     assert users.len() == 1 && trouble_with(users, .Drop { name: "bob" }).contains("only admin")
 }
 
 test "a user is added with a password, as a viewer unless somebody says more" {
     let users: Vec<ConsoleUser> = []
-    assert !trouble_with(users, .Put { name: "ann", role: .Some(.Admin), password: .None }).is_empty()
-    assert !trouble_with(users, .Put { name: "Ann", role: .None, password: .Some(some_hash("aaaa")) }).is_empty()
+    assert !trouble_with(users, .Put { name: "ann", set: UserSet { role: .Some(.Admin), password: .None } }).is_empty()
+    assert !trouble_with(users, .Put { name: "Ann", set: UserSet { role: .None, password: .Some(some_hash("aaaa")) } }).is_empty()
     assert trouble_with(users, .Drop { name: "ann" }) == "there is no user \"ann\""
-    put_user(mut users, "ann", .None, .Some(some_hash("aaaa")))?
+    put_user(mut users, "ann", UserSet { role: .None, password: .Some(some_hash("aaaa")) })?
     assert users[0].role is .Viewer
-    put_user(mut users, "ann", .None, .Some(some_hash("bbbb")))?
+    put_user(mut users, "ann", UserSet { role: .None, password: .Some(some_hash("bbbb")) })?
     assert users.len() == 1 && users[0].password == some_hash("bbbb") && users[0].role is .Viewer
-    for i in 1..64u64 { put_user(mut users, "u$i", .None, .Some(some_hash("aaaa")))? }
-    assert trouble_with(users, .Put { name: "more", role: .None, password: .Some(some_hash("aaaa")) }).contains("64")
+    for i in 1..64u64 { put_user(mut users, "u$i", UserSet { role: .None, password: .Some(some_hash("aaaa")) })? }
+    assert trouble_with(users, .Put { name: "more", set: UserSet { role: .None, password: .Some(some_hash("aaaa")) } }).contains("64")
+}
+
+test "a file without the new rights is what it was, and one with them is checked" {
+    let plain = users_text([person("ann", .Admin)])
+    assert !plain.contains("networks") && !plain.contains("until")
+    let id = "2kv8rqh37ns1dc5t000g"
+    let text = users_text([ConsoleUser { networks: [id.clone()], until: 77, ..person("bob", .Networks) }])
+    let back = read_users(text)?
+    assert back[0].role is .Networks && back[0].networks == [id.clone()] && back[0].until == 77 && back[0].is_over(77) && !back[0].is_over(76) && !person("ann", .Admin).is_over(0xffff_ffff_ffff_ffff)
+    for (from, to) in [("\"networks\",", "\"viewer\","), (id.clone(), "x"), ("[\"$id\"]", "[\"$id\",\"$id\"]"), ("77", "-1"), ("77", "7289654400001")] { assert text.contains(from) && (try read_users(text.replace(from, to))).is_err() }
 }
 
 test "users come back as they were written, and a damaged file is refused" {

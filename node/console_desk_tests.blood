@@ -15,6 +15,7 @@ priv fn set_up(dir: str, conf: str) -> Front needs { Serving, WinSys } fails { S
         let _ = change_users(dir, .Add { name: name.clone(), role, password: cheap_hash("$name password")? }, .Command)?
     }
     let f = Front.open(dir, "/nowhere", "")?
+    f.wall = 1000
     // The same names share a counter every time.
     f.throttle = Throttle.new([7; 32])
     f
@@ -300,6 +301,80 @@ test "the console has a log of its users, which only admins see" {
     }
 }
 
+priv const LAB: str = "2kv8rqh37ns1dc5t000g"
+priv const HOME: str = "2kv8rqh37ns1dc5t0010"
+
+test "an admin of single networks changes those, and hears nothing of others" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        // Nobody gives themselves more than they have.
+        let vic = log_in(mut f, "vic", 1)?
+        for body in ["{\"networks\":[\"$LAB\"]}", "{\"role\":\"networks\"}", "{\"until\":0}", "{\"password\":\"another one\",\"current\":\"vic password\",\"until\":0}"] { assert full_answer(mut f, "POST /console/user/vic", vic, body, 2)?.status == 403 }
+        for bad in ["{\"networks\":[\"$LAB\"]}", "{\"role\":\"networks\",\"networks\":[\"x\"]}", "{\"role\":\"networks\",\"networks\":[\"$LAB\",\"$LAB\"]}", "{\"role\":\"networks\",\"networks\":[\"${LAB.replace("k", "K")}\"]}", "{\"role\":\"admin\",\"networks\":[\"$LAB\"]}"] {
+            let status = full_answer(mut f, "POST /console/user/vic", ann, bad, 2)?.status
+            assert status == 409 || status == 400
+        }
+        assert said(full_answer(mut f, "POST /console/user/vic", ann, "{\"role\":\"networks\",\"networks\":[\"$LAB\"]}", 2)?) == "200 {\"name\":\"vic\",\"user\":\"vic\",\"role\":\"networks\",\"networks\":[\"$LAB\"]}"
+        // It holds at once, for a session that was there.
+        assert said(full_answer(mut f, "GET /console/session", vic, "", 2)?) == "200 {\"user\":\"vic\",\"role\":\"networks\",\"node\":true,\"version\":\"$VERSION\",\"networks\":[\"$LAB\"]}"
+        assert said(full_answer(mut f, "POST /api/controller/network/$LAB", vic, "{}", 2)?).contains("X-Vein-By: user vic\r\n")
+        for line in ["GET /api/controller/network/$HOME", "POST /api/controller/network/$HOME", "GET /api/controller/network/$HOME/member", "GET /api/controller/network/$HOME/change", "GET /api/controller/change", "POST /api/controller/network", "DELETE /api/controller/network/$LAB",
+            "GET /api/peer", "GET /api/network", "GET /api/artery", "GET /api/controller", "GET /console/user", "GET /console/change", "DELETE /console/user/bob", "POST /console/user/bob"] {
+            let r = full_answer(mut f, line, vic, "", 2)?
+            // Whether there is such a network is not said either.
+            assert r.status == 403 && !said(r).contains(HOME)
+        }
+        // The two answers that have more than theirs are cut down, and one that cannot be read is not passed on.
+        for (line, answer, want) in [("GET /api/controller/network", "[{\"id\":\"$HOME\"},{\"id\":\"$LAB\"}]", "200 [{\"id\":\"$LAB\"}]"), ("GET /api/status", "{\"address\":\"a\",\"problems\":[\"$HOME\"]}", "200 {\"address\":\"a\",\"access\":\"controller\",\"problems\":[]}"), ("GET /api/status", "x$HOME", "502 {\"error\":\"the node gave an answer that makes no sense\"}")] {
+            let v = ask_front(mut f, line, vic, "", 2)?
+            assert v is .Ask { errand, .. } && said(f.told(errand, .Some((200, answer.clone())))) == want
+        }
+        // With the role go the networks, and they do not come back with it.
+        assert full_answer(mut f, "POST /console/user/vic", ann, "{\"role\":\"viewer\"}", 3)?.status == 200 && full_answer(mut f, "POST /console/user/vic", ann, "{\"role\":\"networks\"}", 3)?.status == 200
+        assert full_answer(mut f, "GET /api/controller/network/$LAB", vic, "", 3)?.status == 403
+        // They have their password like everybody.
+        assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"vic password\"}", 3)?.status == 200 && load_users(f.dir)?[2].role is .Networks
+        let rows = load_changes(f.dir)?.0.views(.None)
+        assert [r.text.clone() for r in rows if r.by == "ann"] == ["Role of vic changed from viewer to admin of single networks", "Networks of vic taken away: $LAB", "Role of vic changed from admin of single networks to viewer", "Networks of vic added: $LAB", "Role of vic changed from viewer to admin of single networks"]
+    }
+}
+
+test "after an end date nobody gets in, and a session ends at that moment" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        let bob = log_in(mut f, "bob", 1)?
+        let vic = log_in(mut f, "vic", 1)?
+        for bad in ["1000", "999", "1", "7289654400001", "18446744073709551615", "-1", "1.5", "\"2027\""] { let s = full_answer(mut f, "POST /console/user/vic", ann, "{\"until\":$bad}", 2)?.status; assert s == 400 || s == 409 }
+        assert said(full_answer(mut f, "POST /console/user/vic", ann, "{\"until\":5000}", 2)?).contains("\"role\":\"viewer\",\"until\":5000}")
+        assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":5000}", 2)?.status == 200
+        // Somebody has to be able to undo all of this.
+        assert said(full_answer(mut f, "POST /console/user/ann", ann, "{\"until\":5000}", 2)?).contains("only admin who has no end date") && full_answer(mut f, "DELETE /console/user/ann", bob, "", 2)?.status == 409
+        // The latest one goes into the log as well.
+        assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":7289654400000}", 2)?.status == 200 && load_changes(f.dir)?.0.views(.None)[0].text == "bob may come until 2201-01-01 00:00 UTC"
+        assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":5000}", 2)?.status == 200
+        f.wall = 4999
+        assert said(full_answer(mut f, "GET /console/session", vic, "", 3)?).contains("\"until\":5000") && full_answer(mut f, "GET /api/status", bob, "", 3)?.status == 299
+        f.wall = 5000
+        for who in [vic.clone(), bob.clone()] { for path in ["/console/session", "/api/status", "/console/user"] { assert full_answer(mut f, "GET $path", who, "", 3)?.status == 401 } }
+        assert full_answer(mut f, "POST /api/controller/network", bob, "{}", 3)?.status == 401
+        f.tick(3)
+        assert f.sessions.count() == 1
+        let late = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"vic password\"}", 4)?
+        assert late.status == 403 && said(late).contains("is over") && !late.more.contains("Set-Cookie")
+        // Only who knows the password hears that.
+        assert said(full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"guess\"}", 5)?) == "401 {\"error\":\"wrong name or password\"}"
+        assert full_answer(mut f, "POST /console/user/vic", ann, "{\"until\":0}", 6)?.status == 200
+        let _ = log_in(mut f, "vic", 7)?
+        assert ![u.until for u in load_users(f.dir)? if u.name == "vic"].contains(5000)
+    }
+}
+
 test "guessing the current password has to wait as well" {
     provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
@@ -320,9 +395,9 @@ test "what the command line changes counts at once" {
         let bob = log_in(mut f, "bob", 1)?
         let vic = log_in(mut f, "vic", 1)?
         let _ = change_users(f.dir, .Password { name: "vic", password: cheap_hash("new password")? }, .Command)?
-        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Viewer), password: .None }, .Command)?
+        let _ = change_users(f.dir, .Put { name: "ann", set: UserSet { role: .Some(.Viewer), password: .None } }, .Command)?
         assert full_answer(mut f, "GET /console/session", vic, "", 2)?.status == 401 && full_answer(mut f, "POST /api/controller/network", ann, "{}", 2)?.status == 403
-        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Admin), password: .None }, .Command)?
+        let _ = change_users(f.dir, .Put { name: "ann", set: UserSet { role: .Some(.Admin), password: .None } }, .Command)?
         let _ = change_users(f.dir, .Drop { name: "bob" }, .Command)?
         assert full_answer(mut f, "GET /console/session", bob, "", 2)?.status == 401
         f.tick(3)

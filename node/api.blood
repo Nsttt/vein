@@ -505,6 +505,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         }
         if !get && !post {
             forget(d.dir, "hosted", id)?
+            d.log.retire(id.number)
             log_changes(mut d, n.hosted[h], [ChangeRow { what: "deleted" }], now.wall)
             // Its members hear of it now, and so does this node, if it is one.
             n.unhost(h, now, mut out)
@@ -588,8 +589,12 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
     let name = b.name ?? ""
     check_label(name)?
     let (base, prefix) = parse_subnet(b.subnet ?? "")?
-    let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
-    let last = n.hosted.len() - 1
+    let last = n.hosted.len()
+    // The number is drawn, and some have been taken. Never more than half of them, so this ends.
+    while n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number) {
+        n.hosted.truncate(last)
+        let _ = n.host(name, base, prefix, !(b.private ?? true), now) catch { e => fail host_refusal(e) }
+    }
     try {
         let rest = HostBody { subnet: .None, name: .None, private: .None, ..b.clone() }
         // Its members can be found by name from the start, where they allow it.

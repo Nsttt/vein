@@ -23,6 +23,8 @@ pub struct Front {
     pub throttle: Throttle
     /// Why the node did not get the token last time, as it was logged.
     priv stranger: str
+    /// The time of day in Unix milliseconds. The caller sets it, and until then everybody with an end date is over it.
+    pub wall: u64 = 0xffff_ffff_ffff_ffff
     /// Lines for the log. Strangers can cause some, so there is a limit.
     pub news: Vec<str>
 }
@@ -32,6 +34,7 @@ pub struct Visitor {
     pub session: u64
     pub user: str
     pub role: UserRole
+    pub networks: Vec<str>
 }
 
 /// A password to look at, or to make a hash of, or both.
@@ -55,11 +58,13 @@ pub enum Errand {
     /// Log in `user`, whose password has the hash `stamp`, and end the sessions `old` that the browser had.
     Login { user: str, stamp: str, old: Vec<str> }
     /// Give `user` a new password, for the visitor with the cookies `ids`.
-    Password { user: str, role: Option<UserRole>, own: bool, ids: Vec<str> }
+    Password { user: str, set: UserSet, own: bool, ids: Vec<str> }
     /// Say who `user` is and whether the node answers. `more` goes into the head of the answer.
     Whoami { user: str, role: UserRole, more: str }
     /// Pass on what the node says.
     Api
+    /// The same, as far as somebody with these networks may see it.
+    Part { how: Shown, networks: Vec<str> }
 }
 
 /// One change to the list of users.
@@ -68,7 +73,7 @@ pub enum UserChange {
     Add { name: str, role: UserRole, password: PasswordHash }
     /// Only if there is one.
     Password { name: str, password: PasswordHash }
-    Put { name: str, role: Option<UserRole>, password: Option<PasswordHash> }
+    Put { name: str, set: UserSet }
     Drop { name: str }
 }
 
@@ -89,14 +94,32 @@ priv struct LoginBody { user: str, password: str }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-priv struct UserBody { password: Option<str> = .None, role: Option<str> = .None, current: Option<str> = .None }
+priv struct UserBody { password: Option<str> = .None, role: Option<str> = .None, current: Option<str> = .None, networks: Option<Vec<str>> = .None, until: Option<u64> = .None }
 
+/// `networks` and `until` are there for who has them.
 @derive(std.Json)
-priv struct SessionView { user: str, role: str, node: bool, version: str }
+priv struct SessionView {
+    user: str
+    role: str
+    node: bool
+    version: str
+    @std.Json(omit_empty)
+    networks: Option<Vec<str>> = .None
+    @std.Json(omit_empty)
+    until: Option<u64> = .None
+}
 
 /// The name is there twice, as `id` is in the API of the node.
 @derive(std.Json)
-priv struct UserView { name: str, user: str, role: str }
+priv struct UserView {
+    name: str
+    user: str
+    role: str
+    @std.Json(omit_empty)
+    networks: Option<Vec<str>> = .None
+    @std.Json(omit_empty)
+    until: Option<u64> = .None
+}
 
 /// The longest body that somebody without a session may send: a name and a password.
 priv const LOGIN_BODY_MAX: u64 = 4096
@@ -148,7 +171,7 @@ pub fn Front.has_users(f: Front) -> bool { !f.users.is_empty() }
 /// Ends sessions that are over: of time, of users who are gone, and those from before a new password.
 pub fn Front.tick(mut f: Front, now: u64) {
     if !f.users_read { return }
-    f.sessions.sweep(now, [(u.name.clone(), u.password.hash.clone()) for u in f.users])
+    f.sessions.sweep(now, [(u.name.clone(), u.password.hash.clone()) for u in f.users if !u.is_over(f.wall)])
 }
 
 /// Who has the session that the cookie of `h` names. A file of users that cannot be read lets nobody in.
@@ -163,9 +186,9 @@ priv fn Front.known(mut f: Front, ids: Vec<str>, now: u64) -> Option<Visitor> ne
     let i = f.sessions.find(ids, now)?
     let s = f.sessions.at(i)?
     let k = user_at(f.users, s.user)?
-    if f.users[k].password.hash != s.stamp { return .None }
+    if f.users[k].password.hash != s.stamp || f.users[k].is_over(f.wall) { return .None }
     f.sessions.touch(i, now)
-    .Some(Visitor { session: i, user: s.user.clone(), role: f.users[k].role })
+    .Some(Visitor { session: i, user: s.user.clone(), role: f.users[k].role, networks: f.users[k].networks.clone() })
 }
 
 priv fn Front.fresh_users(mut f: Front) needs { std.sys.Fs } fails { ConsoleReply } {
@@ -224,11 +247,17 @@ priv fn Front.must_know(mut f: Front, h: RequestHead, now: u64) -> Visitor needs
 
 priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
     let who = f.must_know(h, now)?
-    if h.method != "GET" && !(who.role is .Admin) { fail sorry(403, "you may look here, but not change anything: ask an admin") }
+    if h.method != "GET" && who.role is .Viewer { fail sorry(403, "you may look here, but not change anything: ask an admin") }
     let path: str = h.path[4..].clone()
     if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
+    let errand = Errand.Api
+    if who.role is .Networks {
+        // The same words whether there is such a network or not.
+        let .Some(how) = rights_at(who.networks, h.method, path) else { fail sorry(403, "you may see and change only the networks that an admin gave you, and not delete them") }
+        errand = .Part { how, networks: who.networks.clone() }
+    }
     let token = f.token()?
-    .Ask { request: node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body), token, errand: .Api }
+    .Ask { request: node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body), token, errand }
 }
 
 /// The token for the node. Read every time: the node may have made a new one, and nobody has to tell us.
@@ -273,12 +302,14 @@ priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict n
 /// Asks the node whether it is there, and then says who somebody is.
 pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
     let token = try f.token()
-    let .Ok(t) = token else { return .Say { reply: who_reply(user, role, more, false) } }
+    let .Ok(t) = token else { return .Say { reply: f.who_reply(user, role, more, false) } }
     .Ask { request: node_request("GET", "/status", f.conf.node.port, t, .Program, b""), token: t.clone(), errand: .Whoami { user: user.clone(), role, more: more.clone() } }
 }
 
-priv fn who_reply(user: str, role: UserRole, more: str, node: bool) -> ConsoleReply {
-    let r = json_reply(200, std.json.encode(SessionView { user: user.clone(), role: role.text(), node, version: VERSION }))
+priv fn Front.who_reply(f: Front, user: str, role: UserRole, more: str, node: bool) -> ConsoleReply {
+    let v = SessionView { user: user.clone(), role: role.text(), node, version: VERSION }
+    if user_at(f.users, user) is .Some(i) { v.networks = networks_of(f.users[i]); v.until = until_of(f.users[i]) }
+    let r = json_reply(200, std.json.encode(v))
     r.more.push(more)
     r
 }
@@ -331,16 +362,17 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
         return .Say { reply: json_reply(200, done()) }
     }
     let b = read_asked<UserBody>(body)?
-    let role: Option<UserRole> = .None
+    let set = UserSet { networks: b.networks.clone(), until: b.until }
     if b.role is .Some(text) {
-        if !admin { fail only_admin() }
-        role = UserRole.parse(text)
-        if role is .None { fail sorry(400, "a role is admin or viewer") }
+        set.role = UserRole.parse(text)
+        if set.role is .None { fail sorry(400, "a role is admin, networks or viewer") }
     }
+    if set.is_about_rights() && !admin { fail only_admin() }
+    if b.until is .Some(t) && t != 0 && t <= f.wall { fail sorry(400, "that end date is over already") }
     let .Some(password) = b.password else {
-        if role is .None { fail sorry(400, "say what to change: password or role") }
-        f.change(.Put { name: name.clone(), role, password: .None }, who.user)?
-        f.note("${who.user} changed the role of $name")
+        if !set.is_about_rights() { fail sorry(400, "say what to change: password, role, networks or until") }
+        f.change(.Put { name: name.clone(), set: move set }, who.user)?
+        f.note("${who.user} changed the rights of $name")
         return .Say { reply: f.user_reply(name) }
     }
     check_new_password(password) catch { BadText { message } => fail sorry(400, message) }
@@ -355,7 +387,7 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
     let salt = std.sys.Random.bytes(16) catch { _ => fail sorry(500, "the system has no randomness") }
     .Hash {
         job: HashJob { ticket, check: move check, make: .Some((std.bytes.of_str(password), move salt)) },
-        errand: .Password { user: name, role, own, ids: cookie_ids(h, f.conf.https) },
+        errand: .Password { user: name, set: move set, own, ids: cookie_ids(h, f.conf.https) },
     }
 }
 
@@ -371,7 +403,10 @@ priv fn Front.serve_changes(mut f: Front, h: RequestHead, now: u64) -> Verdict n
 
 priv fn only_admin() -> ConsoleReply { sorry(403, "only an admin may do this") }
 
-priv fn user_view(u: ConsoleUser) -> UserView { UserView { name: u.name.clone(), user: u.name.clone(), role: u.role.text() } }
+priv fn networks_of(u: ConsoleUser) -> Option<Vec<str>> { if u.role is .Networks { .Some(u.networks.clone()) } else { .None } }
+priv fn until_of(u: ConsoleUser) -> Option<u64> { if u.until == 0 { .None } else { .Some(u.until) } }
+
+priv fn user_view(u: ConsoleUser) -> UserView { UserView { name: u.name.clone(), user: u.name.clone(), role: u.role.text(), networks: networks_of(u), until: until_of(u) } }
 
 priv fn Front.user_reply(f: Front, name: str) -> ConsoleReply {
     let .Some(i) = user_at(f.users, name) else { return sorry(404, "there is no user \"$name\"") }
@@ -400,19 +435,19 @@ pub fn change_users(dir: str, c: UserChange, author: Author) -> Vec<ConsoleUser>
     match c {
         .Add { name, role, password } => {
             if user_at(users, name) is .Some(_) { fail BadText { message: "there is a user \"$name\" already" } }
-            put_user(mut users, name, .Some(role), .Some(password.clone()))?
+            put_user(mut users, name, UserSet { role: .Some(role), password: .Some(password.clone()) })?
         }
         .Password { name, password } => {
             if user_at(users, name) is .None { fail no_user(name) }
-            put_user(mut users, name, .None, .Some(password.clone()))?
+            put_user(mut users, name, UserSet { password: .Some(password.clone()) })?
         }
-        .Put { name, role, password } => put_user(mut users, name, role, password)?
+        .Put { name, set } => put_user(mut users, name, set)?
         .Drop { name } => drop_user(mut users, name)?
     }
     let (all, _) = load_changes(dir)?
-    let old = changes_file(all.rows)
+    let old = changes_file(all)
     all.add(user_changes(before, users), author, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)
-    write_owned(dir, changes_path(dir), changes_file(all.rows))?
+    write_owned(dir, changes_path(dir), changes_file(all))?
     save_users(dir, users) catch { e => { let _ = try write_owned(dir, changes_path(dir), old); fail e } }
     users
 }
@@ -433,7 +468,7 @@ pub fn Front.hashed(mut f: Front, errand: Errand, d: HashDone, from: str, now: u
     try {
         match errand {
             .Login { user, stamp, old } => f.finish_login(user, stamp, old, d, from, now)?
-            .Password { user, role, own, ids } => f.finish_password(user, role, own, ids, d, from, now)?
+            .Password { user, set, own, ids } => f.finish_password(user, set, own, ids, d, from, now)?
             _ => .Say { reply: sorry(500, "the console lost its place") }
         }
     } catch { r => .Say { reply: r } }
@@ -446,6 +481,7 @@ priv fn Front.finish_login(mut f: Front, user: str, stamp: str, old: Vec<str>, d
     // Somebody may have set another password meanwhile.
     if !d.good || f.users[i].password.hash != stamp { f.note("wrong password for $user from $from"); fail wrong_login() }
     f.throttle.right(user, place_of(from))
+    if f.users[i].is_over(f.wall) { f.note("$user tried to log in from $from after the end date"); fail sorry(403, "the time that this user had is over: ask an admin") }
     let id = new_session_id() catch { _ => fail sorry(500, "the system has no randomness") }
     f.sessions.end(old)
     f.sessions.start(id, user, f.users[i].password.hash, now)
@@ -455,7 +491,7 @@ priv fn Front.finish_login(mut f: Front, user: str, stamp: str, old: Vec<str>, d
 
 priv fn wrong_login() -> ConsoleReply { sorry(401, "wrong name or password") }
 
-priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, own: bool, ids: Vec<str>, d: HashDone, from: str, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
+priv fn Front.finish_password(mut f: Front, user: str, set: UserSet, own: bool, ids: Vec<str>, d: HashDone, from: str, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
     // 401 would tell the page that the login is over.
     if !d.good { fail sorry(403, "your current password is not that") }
     if own { f.throttle.right(user, place_of(from)) }
@@ -463,8 +499,8 @@ priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, o
     // The one who asked may be no admin any more, or gone.
     let who = f.known(ids, now)?
     let .Some(v) = who else { fail over() }
-    if !(v.role is .Admin) && (v.user != user || role is .Some(_)) { fail only_admin() }
-    f.change(.Put { name: user.clone(), role, password: .Some(hash.clone()) }, v.user)?
+    if !(v.role is .Admin) && (v.user != user || set.is_about_rights()) { fail only_admin() }
+    f.change(.Put { name: user.clone(), set: UserSet { password: .Some(hash.clone()), role: set.role, networks: set.networks.clone(), until: set.until } }, v.user)?
     if v.user == user { f.sessions.renew(v.session, hash.hash) }
     f.note(if own { "$user has a new password" } else { "${v.user} set the password of $user" })
     .Say { reply: f.user_reply(user) }
@@ -473,14 +509,14 @@ priv fn Front.finish_password(mut f: Front, user: str, role: Option<UserRole>, o
 /// Goes on with `errand` when what answers in the place of the node has not proved to be the node. `why` is for people.
 pub fn Front.unproven(mut f: Front, errand: Errand, why: str) -> ConsoleReply {
     if f.stranger != why { f.note(why); f.stranger = why.clone() }
-    if errand is .Whoami { user, role, more } { return who_reply(user, role, more, false) }
+    if errand is .Whoami { user, role, more } { return f.who_reply(user, role, more, false) }
     sorry(502, why)
 }
 
 /// Goes on with `errand` after the node answered with a status and a body, or did not: `.None`.
 pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> ConsoleReply {
     if answer is .Some(_) { f.stranger = "" }
-    if errand is .Whoami { user, role, more } { return who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
+    if errand is .Whoami { user, role, more } { return f.who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
     let .Some(a) = answer else { return sorry(503, "the node at ${f.conf.node.host}:${f.conf.node.port} does not answer") }
     if a.0 == 401 {
         // It would tell the page that the login is over.
@@ -488,5 +524,8 @@ pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> C
         return sorry(502, "the node does not take the token of the console: see the log of the console")
     }
     if a.0 < 200 || a.0 > 599 { return sorry(502, "the node gave an answer that makes no sense") }
+    if errand is .Part { how, networks } && a.0 == 200 {
+        return if narrowed(a.1, how, networks) is .Some(text) { json_reply(200, text) } else { sorry(502, "the node gave an answer that makes no sense") }
+    }
     json_reply(a.0, a.1)
 }

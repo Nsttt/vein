@@ -90,7 +90,7 @@ test "the log is limited, and who changes one network a lot pushes out nothing a
     assert l.rows.len() == CHANGES_ALL && l.views(.Some("b")).len() == 1
     for n in 0..4u64 { assert l.views(.Some("n$n")).len() >= 374 }
     // A long value is cut, and so are many lines.
-    let long = changes_file([ChangeRow { was: cut("é".repeat(400)), now: cut_lines(["drop tcp dport $i" for i in 1000..1256]) }])
+    let long = changes_file(ChangeLog { rows: [ChangeRow { was: cut("é".repeat(400)), now: cut_lines(["drop tcp dport $i" for i in 1000..1256]) }] })
     assert long.len() < 1200 && long.contains("...") && long.contains("and 241 more")
 }
 
@@ -98,6 +98,28 @@ test "an ID that is given out again starts with an empty log" {
     let l = ChangeLog {}
     for (what, now) in [("made", "10.1.0.0/24"), ("name", "secret"), ("deleted", ""), ("made", "10.2.0.0/24"), ("name", "new")] { l.add([ChangeRow { network: "a", what: what.clone(), now: now.clone() }], .Command, 1) }
     assert [r.now.clone() for r in l.views(.Some("a"))] == ["new", "10.2.0.0/24"] && l.views(.None).len() == 5
+}
+
+test "the ID of a deleted network is not given out again, also after a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let make = "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}"
+        // What the dice of this node say first.
+        let first = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        assert act_as(mut first, .Command, "POST /controller/network", make).status == 200
+        let id = first.n.hosted[0].id
+        assert act_as(mut first, .Command, "DELETE /controller/network/$id", "").status == 200
+        let again = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        again.d.log = load_changes(t.path())?.0
+        assert again.d.log.gone == [id.number] && act_as(mut again, .Command, "POST /controller/network", make).status == 200
+        assert again.n.hosted.len() == 1 && again.n.hosted[0].id != id
+        let l = ChangeLog {}
+        for i in 0..GONE_MOST + 5 { l.gone.push(i.to_u16()) }
+        l.retire(40_000)
+        l.retire(40_000)
+        assert l.gone.len() == GONE_MOST + 5
+    }
 }
 
 test "a log that is damaged or cannot be written stops nothing, and the owner hears of it" {

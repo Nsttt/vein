@@ -265,6 +265,7 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
     let next_renewal = std.sys.Clock.now() + RENEW_EVERY
     while true {
         let now = std.sys.Clock.now()
+        f.wall = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
         if now >= next_tick {
             next_tick = now + tick
             if std.os.target() is .Windows && (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) { log("stopping"); return }
@@ -282,6 +283,8 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
         let rest = next_tick.saturating_sub(now)
         let _ = std.sys.Poll.wait(mut poll, mut events, .Some(if hall.link.looking() { std.num.min(rest, LOOKUP_PEEK) } else { rest })) catch { std.sys.IoError { kind, .. } => fail StateError { message: "cannot wait for connections: $kind" } }
         if hall.link.hear(std.sys.Clock.now()) { go_on(mut f, mut hall, mut poll, std.sys.Clock.now()) }
+        // A wait can be long, and nobody gets a second after the end.
+        f.wall = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
         for e in events {
             let now = std.sys.Clock.now()
             let number = e.token.raw >> 2
