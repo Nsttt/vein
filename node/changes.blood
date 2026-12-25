@@ -1,0 +1,333 @@
+/// The log of changes: who let a machine in, put it out or changed what, and when. DIR/changes.json has it, `GET /controller/change` and
+/// the page show it, and `vein net log`.
+///
+/// An entry is what is different after a request, and not what the request said. Who made it comes from the header X-Vein-By. The console
+/// sends the name of whoever is signed in, and the command line says that it is that. Whoever has a token could send anything, but a
+/// browser never gets one, and the console passes on no header of it.
+///
+/// The console keeps a log of the same form about its users.
+namespace veind
+
+/// Entries of one network, and of all together. Who changes one network all day can push out only what is known of that one.
+pub const CHANGES_EACH: u64 = 500
+pub const CHANGES_ALL: u64 = 2000
+/// The longest text of what was there before, and of what is there now.
+priv const VALUE_MOST: u64 = 300
+
+/// Who asks for something.
+@derive(Eq)
+pub enum Author {
+    /// Somebody who is signed in to the console, or to another UI that says so.
+    User(str)
+    /// `vein`, on the machine of the node.
+    Command
+    /// A program with a token that does not say who uses it.
+    Program
+}
+
+/// One change. The API shows it like this.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct ChangeRow {
+    /// Unix milliseconds.
+    pub at: u64 = 0
+    /// `user`, `command` or `program`, and for the first of these the name of the user.
+    pub from: str = ""
+    pub by: str = ""
+    /// The network, with the name that it had after the change. Empty for a change to the users of the console.
+    pub network: str = ""
+    pub network_name: str = ""
+    /// Whom it is about: a member, or a user of the console. Empty for a setting.
+    pub member: str = ""
+    pub member_name: str = ""
+    pub user: str = ""
+    pub what: str = ""
+    /// What was there before and what is there now, for those that have it. Cut off when it is long.
+    pub was: str = ""
+    pub now: str = ""
+    /// All of it but the time and who did it, as a sentence for people. It is not in the file.
+    pub text: str = ""
+}
+
+@derive(std.Json)
+priv struct ChangesFile { changes: Vec<ChangeRow> }
+
+pub struct ChangeLog {
+    /// The oldest first.
+    pub rows: Vec<ChangeRow> = []
+    /// The last ones are not on the disk yet.
+    pub unsaved: bool = false
+}
+
+// ---- Who ----
+
+/// The header that says who asks, as a program of ours writes it.
+pub fn Author.header(a: Author) -> str { match a { .User(name) => "X-Vein-By: user $name\r\n", .Command => "X-Vein-By: command\r\n", .Program => "" } }
+
+/// Reads what [[Author.header]] wrote. A name that nobody could show is refused.
+pub fn author_of(said: Option<str>) -> Author fails { Refusal } {
+    let .Some(text) = said else { return .Program }
+    if text == "command" { return .Command }
+    let name: str = if text.starts_with("user ") { text[5..].clone() } else { "" }
+    check_label(name) catch { _ => fail refusal(400, "X-Vein-By is \"user\" and the name of who asks, or \"command\"") }
+    .User(name)
+}
+
+// ---- What ----
+
+/// `text`, or the start of it.
+priv fn cut(text: str) -> str {
+    if text.len() <= VALUE_MOST { return text.clone() }
+    let end = text.floor_char_boundary(VALUE_MOST)
+    "${text[..end]}..."
+}
+
+/// Whole lines of `lines` as long as there is room, and how many more there are.
+priv fn cut_lines(lines: Vec<str>) -> str {
+    let out: str = ""
+    for i in 0..lines.len() {
+        if i > 0 && out.len() + lines[i].len() > VALUE_MOST { out.push("\nand ${lines.len() - i} more"); return out }
+        if i > 0 { out.push("\n") }
+        out.push(cut(lines[i]))
+    }
+    out
+}
+
+/// The lines of `a` that are not in `b`.
+priv fn missing(a: Vec<str>, b: Vec<str>) -> Vec<str> { a.filter({ x => !b.contains(x) }) }
+
+priv fn note(mut out: Vec<ChangeRow>, what: str, was: str, now: str) { if was != now { out.push(ChangeRow { what: what.clone(), was: cut(was), now: cut(now) }) } }
+
+priv fn note_lines(mut out: Vec<ChangeRow>, what: str, was: Vec<str>, now: Vec<str>) {
+    if was != now { out.push(ChangeRow { what: what.clone(), was: cut_lines(missing(was, now)), now: cut_lines(missing(now, was)) }) }
+}
+
+priv fn route_line(r: vein.IpRoute) -> str { if r.via is .Some(ip) { "${cidr_text(r.target)} via ${ip_text(ip)}" } else { cidr_text(r.target) } }
+
+priv fn dns_line(id: vein.NetId, d: Option<vein.Dns>) -> str {
+    let v = dns_view(id, d)
+    if v.domain.is_empty() || v.built_in { v.domain.clone() } else { "${v.domain} at ${std.text.join(v.servers, ", ")}" }
+}
+
+priv fn access_word_of(open: bool) -> str { if open { "open" } else { "approval" } }
+priv fn on_word(on: bool) -> str { if on { "on" } else { "off" } }
+priv fn stay_word(hours: u64) -> str { hours_text(hours) }
+
+/// How the settings of a network differ between `a` and `b`.
+pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
+    let out: Vec<ChangeRow> = []
+    let (was, now) = ("${v4_text(a.v4_net)}/${a.v4_prefix}", "${v4_text(b.v4_net)}/${b.v4_prefix}")
+    // Members, routes and rules move along, and that says it for all of them.
+    if was != now { note(mut out, "subnet", was, now); return out }
+    note(mut out, "name", a.name, b.name)
+    note(mut out, "description", a.description, b.description)
+    note(mut out, "access", access_word_of(a.open), access_word_of(b.open))
+    note(mut out, "strangers", stay_word(a.stranger_hours), stay_word(b.stranger_hours))
+    note(mut out, "mtu", "${a.mtu}", "${b.mtu}")
+    note(mut out, "broadcast", on_word(a.broadcast), on_word(b.broadcast))
+    note(mut out, "links", on_word(a.ask_links), on_word(b.ask_links))
+    note(mut out, "dns", dns_line(a.id, a.dns), dns_line(b.id, b.dns))
+    note_lines(mut out, "routes", [route_line(r) for r in a.routes], [route_line(r) for r in b.routes])
+    note_lines(mut out, "rules", [vein.l2.rule_text(r) for r in a.rules], [vein.l2.rule_text(r) for r in b.rules])
+    out
+}
+
+/// What the log looks at of somebody on the list of a network.
+priv struct Standing {
+    /// `in`, `expected`, `out`, or empty for one that is not on the list.
+    place: str = ""
+    ignored: bool = false
+    name: str = ""
+    description: str = ""
+    bridge: bool = false
+    v4: u32 = 0
+}
+
+priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), bridge: a.bridge, v4: a.v4 } } }
+    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), bridge: e.bridge, v4: e.v4 } } }
+    Standing {}
+}
+
+/// How `who` differs between `a` and `b`.
+pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
+    let (was, now) = (standing_of(a, who), standing_of(b, who))
+    let out: Vec<ChangeRow> = []
+    let address = if now.v4 == 0 { "" } else { v4_text(now.v4) }
+    let was_in = was.place == "in" || was.place == "expected"
+    let is_in = now.place == "in" || now.place == "expected"
+    // Who comes in gets a name and an address, and that is one change.
+    if is_in && !was_in { out.push(ChangeRow { what: if now.place == "in" { "allowed" } else { "expected" }, now: address.clone() }) }
+    if was.place == "in" && now.place == "out" { out.push(ChangeRow { what: "putOut" }) }
+    if was.place == "expected" && now.place.is_empty() { out.push(ChangeRow { what: "unexpected" }) }
+    if now.ignored != was.ignored && !is_in { out.push(ChangeRow { what: if now.ignored { "ignored" } else { "heard" } }) }
+    if !now.place.is_empty() {
+        if is_in == was_in {
+            note(mut out, "name", was.name, now.name)
+            note(mut out, "address", if was.v4 == 0 { "" } else { v4_text(was.v4) }, address)
+        }
+        note(mut out, "description", was.description, now.description)
+        note(mut out, "bridge", on_word(was.bridge), on_word(now.bridge))
+    }
+    let name = if now.place.is_empty() { was.name.clone() } else { now.name.clone() }
+    for i in 0..out.len() { out[i].member = who.text(); out[i].member_name = name.clone() }
+    out
+}
+
+/// What it is to take `who` off the list `h`.
+pub fn dismissal(h: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
+    let was = standing_of(h, who)
+    [ChangeRow { what: if was.place == "expected" { "unexpected" } else { "forgotten" }, member: who.text(), member_name: was.name.clone(), was: was.place.clone() }]
+}
+
+/// How the users of the console differ between `a` and `b`.
+pub fn user_changes(a: Vec<ConsoleUser>, b: Vec<ConsoleUser>) -> Vec<ChangeRow> {
+    let out: Vec<ChangeRow> = []
+    for u in a { if user_at(b, u.name) is .None { out.push(ChangeRow { user: u.name.clone(), what: "userRemoved" }) } }
+    for u in b {
+        let .Some(i) = user_at(a, u.name) else { out.push(ChangeRow { user: u.name.clone(), what: "userAdded", now: u.role.text() }); continue }
+        if a[i].role != u.role { out.push(ChangeRow { user: u.name.clone(), what: "role", was: a[i].role.text(), now: u.role.text() }) }
+        if a[i].password != u.password { out.push(ChangeRow { user: u.name.clone(), what: "password" }) }
+    }
+    out
+}
+
+// ---- In words ----
+
+/// The name of who a change is about, or the address of one without.
+priv fn whom(r: ChangeRow) -> str { if !r.user.is_empty() { r.user.clone() } else if r.member_name.is_empty() { r.member.clone() } else { r.member_name.clone() } }
+
+/// From one value to another, where either may be nothing.
+priv fn from_to(r: ChangeRow) -> str { if r.was.is_empty() { "set to ${r.now}" } else if r.now.is_empty() { "taken away. It was ${r.was}" } else { "changed from ${r.was} to ${r.now}" } }
+
+/// What a change was, for people. The console and `vein net log` show this, so it is only in one place.
+pub fn change_text(r: ChangeRow) -> str {
+    let who = whom(r)
+    let about = if r.member.is_empty() { "of the network" } else { "of $who" }
+    match r.what {
+        "made" => "Made the network, with the range ${r.now}"
+        "deleted" => "Deleted the network"
+        "allowed" => if r.now.is_empty() { "Let $who in" } else { "Let $who in, as ${r.now}" }
+        "expected" => "Let $who in before it asked, as ${r.now}"
+        "unexpected" => "Took back that $who may come in"
+        "putOut" => "Put $who out"
+        "forgotten" => if r.was == "in" { "Put $who out and forgot it" } else { "Forgot $who" }
+        "ignored" => "Ignored $who"
+        "heard" => "Stopped ignoring $who"
+        "name" => if r.member.is_empty() { "Renamed the network from ${r.was} to ${r.now}" } else if r.was.is_empty() { "Named ${r.member} ${r.now}" } else if r.now.is_empty() { "Took the name ${r.was} from ${r.member}" } else { "Renamed ${r.was} to ${r.now}" }
+        "description" => "Note $about ${from_to(r)}"
+        "address" => "Address of $who ${from_to(r)}"
+        "bridge" => if r.now == "on" { "Made $who a bridge" } else { "$who is no bridge any more" }
+        "subnet" => "Range ${from_to(r)}"
+        "access" => if r.now == "open" { "Opened the network to anyone with its ID" } else { "New machines have to wait for approval" }
+        "strangers" => "Silent machines keep their place: ${r.now}. It was ${r.was}"
+        "mtu" => "MTU ${from_to(r)}"
+        "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
+        "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
+        "dns" => "Names ${from_to(r)}"
+        "routes" | "rules" => {
+            let thing = if r.what == "routes" { "Routes" } else { "Rules" }
+            if r.was.is_empty() && r.now.is_empty() { return "$thing put in another order" }
+            let parts: Vec<str> = []
+            if !r.now.is_empty() { parts.push("added:\n${r.now}") }
+            if !r.was.is_empty() { parts.push("taken away:\n${r.was}") }
+            "$thing ${std.text.join(parts, "\n")}"
+        }
+        "userAdded" => "Added the user $who, ${r.now}"
+        "userRemoved" => "Removed the user $who"
+        "role" => "Role of $who changed from ${r.was} to ${r.now}"
+        "password" => "New password for $who"
+        // A newer Vein wrote it.
+        _ => "${r.what} $about ${from_to(r)}"
+    }
+}
+
+// ---- The log ----
+
+/// Adds `rows`, which `author` caused at `at`, in Unix milliseconds. The oldest go when there are too many: of a network with too many
+/// its own, and otherwise those of the network that has the most.
+pub fn ChangeLog.add(mut l: ChangeLog, move rows: Vec<ChangeRow>, author: Author, at: u64) {
+    for r in mut rows {
+        r.at = at
+        r.from = match author { .User(_) => "user", .Command => "command", .Program => "program" }
+        r.by = match author { .User(name) => name.clone(), _ => "" }
+        l.unsaved = true
+    }
+    l.rows.append_move(move rows)
+    l.trim()
+}
+
+priv fn ChangeLog.trim(mut l: ChangeLog) {
+    let counts: Map<str, u64> = Map.new()
+    for r in l.rows { counts.insert(r.network.clone(), (counts.lookup(r.network) ?? 0) + 1) }
+    let i = l.rows.len()
+    while i > 0 {
+        let most: str = ""
+        let count: u64 = 0
+        for name in counts.keys_view() { let c = counts.lookup(name) ?? 0; if c > count { count = c; most = name.clone() } }
+        if count <= CHANGES_EACH && l.rows.len() <= CHANGES_ALL { return }
+        let .Some(oldest) = l.rows.find_index({ r => r.network == most }) else { return }
+        let _ = l.rows.try_remove(oldest)
+        counts.insert(most, count - 1)
+        i -= 1
+    }
+}
+
+/// Everything, the newest first, or what is known of `network`. An ID can be given out again, so only what came since that was made.
+pub fn ChangeLog.views(l: ChangeLog, network: Option<str>) -> Vec<ChangeRow> {
+    let out: Vec<ChangeRow> = []
+    let i = l.rows.len()
+    while i > 0 {
+        i -= 1
+        let r = l.rows[i]
+        if network is .Some(id) && r.network != id { continue }
+        out.push(ChangeRow { text: change_text(r), ..r.clone() })
+        if network is .Some(_) && r.what == "made" { break }
+    }
+    out
+}
+
+pub fn changes_path(dir: str) -> str { std.path.join(dir, "changes.json") }
+
+pub fn changes_file(rows: Vec<ChangeRow>) -> str { std.json.encode(ChangesFile { changes: rows.clone() }) }
+
+pub fn read_changes(text: str) -> Vec<ChangeRow> fails { std.json.Bad } { std.json.decode<ChangesFile>(text)?.changes }
+
+/// The log in `dir`, and what is wrong with it. One that makes no sense is put aside: it must not keep a node from its start, nor
+/// anybody from a change. One that cannot be read now may be good, so that fails.
+pub fn load_changes(dir: str) -> (ChangeLog, str) needs { std.sys.Fs } fails { StateError } {
+    let path = changes_path(dir)
+    let .Some(bytes) = read_bytes_if_there(path)? else { return (ChangeLog {}, "") }
+    let rows = try read_changes(std.bytes.to_str(bytes) ?? "")
+    if move rows is .Ok(r) { return (ChangeLog { rows: move r }, "") }
+    std.sys.Fs.rename(path, "$path.damaged") catch { std.sys.IoError { kind, .. } => fail io_message(kind, path) }
+    (ChangeLog {}, "$path was damaged. It is $path.damaged now, and there is a new log of changes")
+}
+
+/// Writes the log if it has something new. What it is about is on the disk already, so this only waits and tries again when it fails.
+pub fn store_changes(mut d: Desk) needs { std.sys.Fs, std.os.Libc } {
+    if d.log.unsaved && (try write_file(changes_path(d.dir), changes_file(d.log.rows))) is .Ok { d.log.unsaved = false }
+}
+
+/// Puts `rows` about hosted network `h` into the log, as changes by whoever asks now.
+pub fn log_changes(mut d: Desk, h: vein.Hosted, move rows: Vec<ChangeRow>, wall: u64) needs { std.sys.Fs, std.os.Libc } {
+    if rows.is_empty() { return }
+    for r in mut rows { r.network = h.id.text(); r.network_name = h.name.clone() }
+    d.log.add(move rows, d.author, wall / vein.MILLI)
+    store_changes(mut d)
+}
+
+/// `vein net log`: the newest last, as in any log on a terminal.
+pub fn changes_text(rows: Vec<ChangeRow>, all: bool, now: u64) -> str {
+    if rows.is_empty() { return "nothing has been changed since there is a log\n" }
+    let head: Vec<str> = if all { ["WHEN", "WHO", "NETWORK", "WHAT"] } else { ["WHEN", "WHO", "WHAT"] }
+    let lines: Vec<Vec<str>> = []
+    for k in 0..rows.len() {
+        let r = rows[rows.len() - 1 - k]
+        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", _ => "a program" }]
+        if all { line.push(or_dash(r.network_name)) }
+        line.push(shown_line(r.text.replace("\n", " ")))
+        lines.push(move line)
+    }
+    table(head, lines)
+}

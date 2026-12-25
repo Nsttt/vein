@@ -20,6 +20,8 @@ pub struct RequestHead {
     pub authorization: Option<str> = .None
     /// What a program asks us to prove that we know its token with.
     pub nonce: Option<str> = .None
+    /// X-Vein-By: see changes.blood.
+    pub by: Option<str> = .None
     /// Only the console looks at these.
     pub cookie: Option<str> = .None
     pub fetch_site: Option<str> = .None
@@ -107,6 +109,7 @@ pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
         if same_name(name, "x-vein-auth") { put_once(mut out.token, value)? }
         if same_name(name, "authorization") { put_once(mut out.authorization, value)? }
         if same_name(name, "x-vein-nonce") { put_once(mut out.nonce, value)? }
+        if same_name(name, "x-vein-by") { put_once(mut out.by, value)? }
         if same_name(name, "cookie") { put_once(mut out.cookie, value)? }
         if same_name(name, "sec-fetch-site") { put_once(mut out.fetch_site, value)? }
         if same_name(name, "if-none-match") { put_once(mut out.if_none_match, value)? }
@@ -255,9 +258,9 @@ pub fn put_answer(mut out: std.bytes.Bytes, status: u16, body: str) {
     out.push_str(body)
 }
 
-/// Writes a whole request. The caller vouches for `method`, `path` and `token`: they go in as they are.
+/// Writes a whole request of the command line. The caller vouches for `method`, `path` and `token`: they go in as they are.
 pub fn request_text(method: str, path: str, port: u16, token: str, body: str) -> str {
-    "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Auth: $token\r\nContent-Length: ${body.len()}\r\n\r\n$body"
+    "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Auth: $token\r\n${Author.Command.header()}Content-Length: ${body.len()}\r\n\r\n$body"
 }
 
 /// The status and body of a whole answer, or `.None` when some of it is missing.

@@ -255,6 +255,11 @@ console makes whoever guesses wait, by the address they come from. Behind a web 
 
 Passwords are kept as Argon2id hashes in `users.json`.
 
+**Who changed what.** Each network has a list *Changes* at its end: who let a machine in, put it out or changed something, and when. The list on the page
+*Networks* has those of all networks, also of deleted ones, and the one under *Users* says who added, removed or changed a user. It has the name that
+somebody was signed in with, and *The command line* for `vein` on the machine itself. `vein net log` prints it. The node keeps the last 500 changes of each network,
+and 2000 in all, in `changes.json`. The console does the same for its users.
+
 ## Your own page
 
 Name a directory with an `index.html` in `.env`, and start the container again with `docker compose up -d`:
@@ -291,6 +296,7 @@ for (const net of await (await fetch("/api/controller/network")).json()) {
 - `/api/PATH` is what [API.md](API.md) has at `/PATH`. The console sends the token. The page never sees it.
 - An answer of 401 means the login is over. Go to `/console/login?to=PLACE`, where `PLACE` is
   `encodeURIComponent(location.pathname + location.search + location.hash)`. After the login people are back there.
+- `GET /console/change` has what admins see under *Users*, in the form of [the log of the node](API.md#the-log-of-changes) with the name in `user`.
 - `GET /console/session` says who is here: `{"user": "admin", "role": "admin", "node": true, "version": "0.1.0"}`. `node` is
   whether the node answers, and `version` that of the console. `POST /console/logout` ends the session.
 - An answer of 502 or 503 means that the console could not ask the node, and says why.

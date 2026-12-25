@@ -581,9 +581,50 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("the name of the network", () => old.state.networks[0].name === "bureau");
     await o.sees("bureau");
     await look(o, "console-old-node");
+    await o.click("Show who changed what");
+    await o.sees("The node is too old to keep a log of changes.");
     await o.go(`${old.url}/console/#networks`);
     await o.sees("Networks the controller has joined itself.");
     await old.close();
+  });
+
+  side("console: the log of changes, of one network, of all, and of the users", async () => {
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`);
+    await signIn(v, "admin");
+    await v.sees("Who let a machine in, put it out");
+    assert(!m.state.asked.some(a => a.endsWith("/change")), "nobody asks for a log that is not open");
+    await v.click("Show who changed what");
+    for (const word of ["Made the network, with the range 10.77.0.0/22", "Let nas in, as 10.77.0.1", "The command line", "A program", "drop tcp dport 2311"]) await v.sees(word);
+    await v.lacks("Deleted the network");
+    assert.equal(await v.eval("document.querySelector('.log tbody tr').innerText.includes('Rules added')"), true, "the newest is first");
+    await look(v, "console-log");
+    await v.click("nas, change the name");
+    await v.send("Input.insertText", { text: "store" });
+    await v.key(...ENTER);
+    await v.sees("Changed name of store");
+    // Another network that nobody has changed, and one that is gone.
+    await v.go(`${m.url}/console/#hosted`);
+    await v.click("Show who changed what");
+    await v.sees("Deleted the network");
+    await v.sees("<b>gone</b>");
+    assert.equal(await v.eval("document.querySelectorAll('.log b').length"), 0);
+    assert.equal(await v.eval("document.querySelector('.log a').getAttribute('href')"), `#hosted/${n.id}`);
+    await look(v, "console-log-all");
+    for (let i = 0; i < 60; i++) m.state.changes.push({ ...m.state.changes[0], at: 1.7e12, text: `Change ${i}` });
+    await v.sees("These are the last 50 of 66 changes.");
+    await v.lacks("Change 59");
+    await v.click("Show all");
+    await v.sees("Change 59");
+    // That of the users comes from the console, so it is there without the node.
+    m.state.down = true;
+    await v.go(`${m.url}/console/#users`);
+    await v.click("Show who changed what");
+    await v.sees("Added the user viewer, viewer");
+    await v.click("Make admin of viewer");
+    await v.click("Make an admin");
+    await v.sees("Role of viewer changed from viewer to admin");
+    await look(v, "console-log-users");
+    await m.close();
   });
 
   side("console: names that programs find, and one that two machines have", async () => {

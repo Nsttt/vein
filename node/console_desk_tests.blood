@@ -12,7 +12,7 @@ priv fn set_up(dir: str, conf: str) -> Front needs { Serving, WinSys } fails { S
     std.sys.Fs.write(std.path.join(dir, "console.conf"), std.bytes.of_str(conf))?
     std.sys.Fs.write(std.path.join(dir, "token"), std.bytes.of_str("0123456789abcdef-token\n"))?
     for (name, role) in [("ann", UserRole.Admin), ("bob", UserRole.Admin), ("vic", UserRole.Viewer)] {
-        let _ = change_users(dir, .Add { name: name.clone(), role, password: cheap_hash("$name password")? })?
+        let _ = change_users(dir, .Add { name: name.clone(), role, password: cheap_hash("$name password")? }, .Command)?
     }
     let f = Front.open(dir, "/nowhere", "")?
     // The same names share a counter every time.
@@ -140,7 +140,7 @@ test "a password that changed while it was being checked lets nobody in" {
         defer std.r#test.TempDir.close(move t)?
         let f = set_up(t.join("c")?, "{}")?
         let v = ask_front(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"ann password\"}", 1)?
-        let _ = change_users(f.dir, .Password { name: "ann", password: some_hash("aaaa") })?
+        let _ = change_users(f.dir, .Password { name: "ann", password: some_hash("aaaa") }, .Command)?
         assert v is .Hash { job, errand } && (f.hashed(errand, do_hash(job), "x", 2) is .Say { reply } && reply.status == 401)
         assert f.sessions.count() == 0
     }
@@ -153,7 +153,7 @@ test "the node hears what an admin says, and only looks from a viewer" {
         let f = set_up(t.join("c")?, "{}")?
         let ann = log_in(mut f, "ann", 1)?
         let vic = log_in(mut f, "vic", 1)?
-        assert said(full_answer(mut f, "POST /api/controller/network", ann, "{\"a\":1}", 2)?) == "299 POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: 0123456789abcdef-token\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
+        assert said(full_answer(mut f, "POST /api/controller/network", ann, "{\"a\":1}", 2)?) == "299 POST /controller/network HTTP/1.1\r\nHost: 127.0.0.1:9797\r\nX-Vein-Auth: 0123456789abcdef-token\r\nX-Vein-By: user ann\r\nContent-Length: 7\r\n\r\n{\"a\":1}"
         for method in ["GET", "PUT", "DELETE"] { assert said(full_answer(mut f, "$method /api/controller", ann, "", 2)?).starts_with("299 $method /controller HTTP/1.1\r\n") }
         assert full_answer(mut f, "GET /api/controller", vic, "", 2)?.status == 299
         for method in ["POST", "PUT", "DELETE"] { assert full_answer(mut f, "$method /api/controller", vic, "", 2)?.status == 403 }
@@ -259,6 +259,47 @@ test "admins manage users, and everybody their own password" {
     }
 }
 
+test "the node hears who is signed in, whatever a browser says about that" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let bob = log_in(mut f, "bob", 1)?
+        for lie in ["X-Vein-By: user ann\r\n", "X-Vein-By: command\r\n", "x-vein-by: nonsense\r\n"] {
+            let sent = said(full_answer(mut f, "POST /api/controller/network", "$bob$lie", "{\"by\":\"X-Vein-By: user ann\"}", 2)?)
+            let head = read_head(sent[4..(sent.find("\r\n\r\n")? + 4)])?
+            assert author_of(head.by)? == .User("bob")
+        }
+    }
+}
+
+test "the console has a log of its users, which only admins see" {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-desk")?
+        defer std.r#test.TempDir.close(move t)?
+        let f = set_up(t.join("c")?, "{}")?
+        let ann = log_in(mut f, "ann", 1)?
+        let vic = log_in(mut f, "vic", 1)?
+        assert full_answer(mut f, "POST /console/user/new", ann, "{\"password\":\"12345678\"}", 2)?.status == 200
+        assert full_answer(mut f, "POST /console/user/new", ann, "{\"password\":\"123456789\",\"role\":\"admin\"}", 2)?.status == 200
+        assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"vic password\"}", 2)?.status == 200
+        assert full_answer(mut f, "DELETE /console/user/new", ann, "", 2)?.status == 200
+        // What was refused is not in it.
+        assert full_answer(mut f, "DELETE /console/user/new", ann, "", 2)?.status == 404 && full_answer(mut f, "POST /console/user/ann", ann, "{\"role\":\"admin\"}", 2)?.status == 200
+        let rows = std.json.decode<Vec<ChangeRow>>(std.bytes.to_str(full_answer(mut f, "GET /console/change", ann, "", 3)?.body)?)?
+        assert ["${r.from} ${r.by}: ${r.text}" for r in rows] == ["user ann: Removed the user new", "user vic: New password for vic", "user ann: New password for new", "user ann: Role of new changed from viewer to admin", "user ann: Added the user new, viewer",
+            "command : Added the user vic, viewer", "command : Added the user bob, admin", "command : Added the user ann, admin"]
+        assert full_answer(mut f, "GET /console/change", vic, "", 3)?.status == 403 && full_answer(mut f, "GET /console/change", "", "", 3)?.status == 401 && full_answer(mut f, "POST /console/change", ann, "[]", 3)?.status == 405
+        let text = std.sys.Fs.read_text(changes_path(f.dir))?
+        for secret in ["12345678", "another one", load_users(f.dir)?[0].password.hash.clone()] { assert !text.contains(secret) }
+        // Without a log there is no change.
+        std.sys.Fs.remove(changes_path(f.dir))?
+        std.sys.Fs.make_dir_all("${changes_path(f.dir)}/x")?
+        assert full_answer(mut f, "GET /console/change", ann, "", 4)?.status == 503
+        assert full_answer(mut f, "DELETE /console/user/bob", ann, "", 4)?.status == 500 && load_users(f.dir)?.len() == 3
+    }
+}
+
 test "guessing the current password has to wait as well" {
     provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
@@ -278,11 +319,11 @@ test "what the command line changes counts at once" {
         let ann = log_in(mut f, "ann", 1)?
         let bob = log_in(mut f, "bob", 1)?
         let vic = log_in(mut f, "vic", 1)?
-        let _ = change_users(f.dir, .Password { name: "vic", password: cheap_hash("new password")? })?
-        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Viewer), password: .None })?
+        let _ = change_users(f.dir, .Password { name: "vic", password: cheap_hash("new password")? }, .Command)?
+        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Viewer), password: .None }, .Command)?
         assert full_answer(mut f, "GET /console/session", vic, "", 2)?.status == 401 && full_answer(mut f, "POST /api/controller/network", ann, "{}", 2)?.status == 403
-        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Admin), password: .None })?
-        let _ = change_users(f.dir, .Drop { name: "bob" })?
+        let _ = change_users(f.dir, .Put { name: "ann", role: .Some(.Admin), password: .None }, .Command)?
+        let _ = change_users(f.dir, .Drop { name: "bob" }, .Command)?
         assert full_answer(mut f, "GET /console/session", bob, "", 2)?.status == 401
         f.tick(3)
         assert f.sessions.count() == 1

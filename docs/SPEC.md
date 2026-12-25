@@ -1410,6 +1410,8 @@ not due does something.
   has `vein wake`.
 - `remembered.blood` keeps where members were last reached, in `places.json`.
 - `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
+- `changes.blood` keeps the log of changes in `changes.json`: what is different in a network after a request, and who asked, which the header `X-Vein-By`
+  says. The console keeps one about its users in the same form.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.

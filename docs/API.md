@@ -132,6 +132,7 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | POST `/controller/network/ID/subnet` | what another subnet would change. It changes nothing |
 | GET `/controller/network/ID/member` | a list of its members |
 | GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
+| GET `/controller/change`, `/controller/network/ID/change` | who changed what, in all networks or in one: see [The log of changes](#the-log-of-changes) |
 
 DELETE answers `{"result": true}`.
 
@@ -276,6 +277,28 @@ be let in after all, `problems` in `/status` says so.
 
 `"authorized": false` puts a member out, and it keeps its name and address for when you let it back. DELETE forgets it. In a
 private network it can then ask again, and in one that is open it comes straight back.
+
+### The log of changes
+
+A list, the newest first. The last 500 changes of each network are kept, and 2000 in all. When there are more, the network with the most of them loses its oldest. The log
+of all networks also has those that were deleted.
+
+| field | |
+|---|---|
+| `at` | when |
+| `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, or `program` for one that did not say who uses it |
+| `network`, `networkName` | which network, and what it was called after the change |
+| `member`, `memberName` | whom it is about, and both empty for a setting |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
+| `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes` and `rules` the lines that went, and those that came |
+| `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
+
+It has what is different after a request, and not what the request said. So one that changes nothing is not in it, nor is one that was refused. What
+machines do by themselves is not in it either: that they ask, or that an open network lets them in.
+
+If your UI has users of its own, say with each request who asks, as `X-Vein-By: user NAME`. A name has 1 to 63 bytes, and a header that makes no
+sense is answered with 400. The node believes it, since whoever has the token could do all of this in any case. So take the name from your own login, and never pass on such a
+header from a browser. The console does both.
 
 ## Peers and status
 

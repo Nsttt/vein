@@ -94,6 +94,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
         "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
+        "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
@@ -162,6 +163,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     list.append_cloned(d.unforwarded)
+    if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }
@@ -492,16 +494,18 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         }
         if !post { fail move wrong }
         let h = create_network(read_host_body(body)?, d, mut n, now)?
+        log_changes(mut d, n.hosted[h], [ChangeRow { what: "made", now: "${v4_text(n.hosted[h].v4_net)}/${n.hosted[h].v4_prefix}${if n.hosted[h].open { ", open to anyone with its ID" } else { "" }}" }], now.wall)
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
     }
     let id = parse_network(parts[2])?
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { fail Refusal { status: 404, message: "this node does not host $id" } }
     if parts.len() == 3 {
         if post {
-            change_hosted(h, .Settings { body: read_host_body(body)? }, d.dir, mut n, now, mut out)?
+            change_hosted(h, .Settings { body: read_host_body(body)? }, mut d, mut n, now, mut out)?
         }
         if !get && !post {
             forget(d.dir, "hosted", id)?
+            log_changes(mut d, n.hosted[h], [ChangeRow { what: "deleted" }], now.wall)
             // Its members hear of it now, and so does this node, if it is one.
             n.unhost(h, now, mut out)
             d.unsaved.retain({ u => u != id })
@@ -516,6 +520,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         if !post { fail move wrong }
         return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
+    if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
         if !get { fail move wrong }
@@ -524,14 +529,14 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
     let who = parse_address(parts[4])?
     let before = find_member(n.hosted[h], who, d, n, now)
     if post {
-        change_hosted(h, .Member { who, body: read_body<MemberBody>(body)? }, d.dir, mut n, now, mut out)?
+        change_hosted(h, .Member { who, body: read_body<MemberBody>(body)? }, mut d, mut n, now, mut out)?
         if find_member(n.hosted[h], who, d, n, now) is .Some(v) { return std.json.encode(v) }
         // One we no longer expect is forgotten, and this is the last of it.
         if before is .Some(v) { return std.json.encode(MemberView { authorized: false, expected: false, ip_assignments: [], ..v.clone() }) }
     }
     let .Some(found) = before else { fail host_refusal(.NoMember) }
     if !get && !post {
-        change_hosted(h, .Dismiss { who }, d.dir, mut n, now, mut out)?
+        change_hosted(h, .Dismiss { who }, mut d, mut n, now, mut out)?
         // It has been told by now, so it can go from the list. HostedChanged saves that.
         if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].applicants.try_remove(a) }
         // Others ask by themselves when they hear that they are out.
@@ -604,7 +609,7 @@ priv enum Change {
 
 /// Makes a change to hosted network `h`. Members hear of it only once it is on the disk. Otherwise a crash could
 /// take back a revision they hold, and they would ignore the next one.
-priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
     let before = n.hosted[h].clone()
     // One that is ignored hears of it now, though the config is the same.
@@ -624,11 +629,17 @@ priv fn change_hosted(h: u64, change: Change, dir: str, mut n: vein.Node, now: v
         if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
         if !leaves { check_left_behind(n.hosted[h], before.signed)? }
         n.hosted[h].touch(now.wall)
-        save_hosted(dir, n.hosted[h])?
+        save_hosted(d.dir, n.hosted[h])?
     } catch {
         e => { n.hosted[h] = move before; fail e }
     }
     if news || n.hosted[h].revision != before.revision { n.announce(h, now, mut out) }
+    let rows: Vec<ChangeRow> = match change {
+        .Settings { .. } => setting_changes(before, n.hosted[h])
+        .Member { who, .. } => member_changes(before, n.hosted[h], who)
+        .Dismiss { who } => dismissal(before, who)
+    }
+    log_changes(mut d, n.hosted[h], move rows, now.wall)
 }
 
 /// The highest MTU a network may get here. A config could say 9000, but a frame has to fit one packet of

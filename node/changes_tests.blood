@@ -1,0 +1,121 @@
+/// Who changed what: the log of a node and of a console.
+namespace veind
+
+priv const NOON: vein.Now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
+
+priv struct Office { n: vein.Node, d: Desk, out: vein.Outbox }
+
+priv fn act_as(mut o: Office, author: Author, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+    let words = line.split(" ")
+    o.d.author = author.clone()
+    serve_request(words[0], words[1], body, .Controller, mut o.d, mut o.n, NOON, mut o.out)
+}
+
+/// `WHO: TEXT` for each change that `path` has, the newest first.
+priv fn told_at(mut o: Office, path: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let rows = std.json.decode<Vec<ChangeRow>>(act_as(mut o, .Program, "GET $path", "").body)?
+    ["${r.from}${if r.by.is_empty() { "" } else { " ${r.by}" }}: ${r.text}" for r in rows]
+}
+
+test "the log says who changed what, and only what is different" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let made = std.json.decode<HostedView>(act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
+        let who = identity(2).public
+        let (net, member) = ("/controller/network/$made", "/controller/network/$made/member/${who.addr()}")
+        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        assert act_as(mut o, .User("ann"), "POST $member", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
+        // Nothing of this is new.
+        assert act_as(mut o, .User("bob"), "POST $member", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":false}").status == 200
+        assert act_as(mut o, .User("bob"), "POST $net", "{\"name\":\"lab\",\"rules\":[],\"private\":true}").status == 200
+        // Nor is what was refused.
+        assert act_as(mut o, .User("bob"), "POST $net", "{\"name\":\"other\",\"rules\":[\"drop everything\"]}").status == 400
+        assert act_as(mut o, .Command, "POST $member", "{\"name\":\"box\",\"activeBridge\":true,\"ipAssignments\":[\"10.77.0.9\"],\"description\":\"cellar\"}").status == 200
+        assert act_as(mut o, .Program, "POST $net", "{\"rules\":[\"drop tcp dport 23\",\"accept\"],\"private\":false,\"mtu\":1400}").status == 200
+        assert act_as(mut o, .Command, "POST $net", "{\"rules\":[\"accept\"]}").status == 200
+        for on in [true, false] { assert act_as(mut o, .User("bob"), "POST $net", "{\"askLinks\":$on}").status == 200 }
+        assert act_as(mut o, .User("bob"), "POST $member", "{\"ignored\":true}").status == 200
+        assert act_as(mut o, .User("bob"), "DELETE $member", "").status == 200
+        assert told_at(mut o, "$net/change")? == [
+            "user bob: Forgot box", "user bob: Ignored box", "user bob: Put box out",
+            "user bob: Stopped asking members how they reach each other", "user bob: Had members say how they reach each other",
+            "command: Rules taken away:\ndrop tcp dport 23", "program: Rules added:\ndrop tcp dport 23\naccept", "program: MTU changed from 1320 to 1400", "program: Opened the network to anyone with its ID",
+            "command: Made box a bridge", "command: Note of box set to cellar", "command: Address of box changed from 10.77.0.1 to 10.77.0.9", "command: Renamed nas to box",
+            "user ann: Let nas in, as 10.77.0.1", "user ann: Made the network, with the range 10.77.0.0/24",
+        ]
+        assert act_as(mut o, .Program, "POST $net/change", "{}").status == 405 && act_as(mut o, .Program, "DELETE /controller/change", "").status == 405
+        // It is on the disk, and outlives the network.
+        assert act_as(mut o, .User("ann"), "DELETE $net", "").status == 200
+        let (again, damage) = load_changes(t.path())?
+        assert damage.is_empty() && again.rows == o.d.log.rows && again.rows.len() == 16 && again.rows.all({ r => r.at == 1_800_000_000_000 && r.network == made && r.text.is_empty() })
+        assert told_at(mut o, "/controller/change")?[0] == "user ann: Deleted the network" && act_as(mut o, .Program, "GET $net/change", "").status == 404
+    }
+}
+
+test "who is let in ahead, and a range that moves everybody, are one change each" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}").body)?.id
+        let who = identity(3).public.addr()
+        assert act_as(mut o, .Command, "POST /controller/network/$id/member/$who", "{\"authorized\":true,\"name\":\"web\"}").status == 200
+        let plan = std.json.decode<SubnetView>(act_as(mut o, .Command, "POST /controller/network/$id/subnet", "{\"subnet\":\"10.9.0.0/24\"}").body)?.plan
+        assert act_as(mut o, .Command, "POST /controller/network/$id", "{\"subnet\":\"10.9.0.0/24\",\"plan\":\"$plan\"}").status == 200
+        assert act_as(mut o, .Command, "DELETE /controller/network/$id/member/$who", "").status == 200
+        assert told_at(mut o, "/controller/network/$id/change")? == ["command: Took back that web may come in", "command: Range changed from 10.77.0.0/24 to 10.9.0.0/24", "command: Let web in before it asked, as 10.77.0.1",
+            "command: Made the network, with the range 10.77.0.0/24, open to anyone with its ID"]
+    }
+}
+
+test "the header that says who asks is one of three things, or refused" {
+    for a in [Author.User("ann"), Author.Command, Author.Program] {
+        let h = read_head("GET / HTTP/1.1\r\n${a.header()}\r\n")?
+        assert author_of(h.by)? == a
+    }
+    for bad in ["", "ann", "user", "user ", "Command", "user a\u{202e}b", "user ${"x".repeat(64)}"] { assert (try author_of(.Some(bad.clone()))) is .Err(r) && r.status == 400 }
+    assert (try read_head("GET / HTTP/1.1\r\nX-Vein-By: user ann\r\nX-Vein-By: user bob\r\n\r\n")) is .Err(_)
+}
+
+test "the log is limited, and who changes one network a lot pushes out nothing about others" {
+    let l = ChangeLog {}
+    l.add([ChangeRow { network: "b", what: "made" }], .User("ann"), 1)
+    for i in 0..CHANGES_EACH + 50 { l.add([ChangeRow { network: "a", what: "name", now: "$i" }], .User("eve"), i) }
+    assert l.rows.len() == CHANGES_EACH + 1 && l.views(.Some("b")).len() == 1
+    assert l.views(.Some("a"))[0].now == "${CHANGES_EACH + 49}" && l.views(.Some("a"))[CHANGES_EACH - 1].now == "50"
+    // With many networks the one with the most gives way.
+    for n in 0..4u64 { for i in 0..450u64 { l.add([ChangeRow { network: "n$n", what: "name", now: "$i" }], .Command, i) } }
+    assert l.rows.len() == CHANGES_ALL && l.views(.Some("b")).len() == 1
+    for n in 0..4u64 { assert l.views(.Some("n$n")).len() >= 374 }
+    // A long value is cut, and so are many lines.
+    let long = changes_file([ChangeRow { was: cut("é".repeat(400)), now: cut_lines(["drop tcp dport $i" for i in 1000..1256]) }])
+    assert long.len() < 1200 && long.contains("...") && long.contains("and 241 more")
+}
+
+test "an ID that is given out again starts with an empty log" {
+    let l = ChangeLog {}
+    for (what, now) in [("made", "10.1.0.0/24"), ("name", "secret"), ("deleted", ""), ("made", "10.2.0.0/24"), ("name", "new")] { l.add([ChangeRow { network: "a", what: what.clone(), now: now.clone() }], .Command, 1) }
+    assert [r.now.clone() for r in l.views(.Some("a"))] == ["new", "10.2.0.0/24"] && l.views(.None).len() == 5
+}
+
+test "a log that is damaged or cannot be written stops nothing, and the owner hears of it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        std.sys.write_text(t.join("changes.json")?, "{\"changes\":[{")?
+        let (l, damage) = load_changes(t.path())?
+        assert l.rows.is_empty() && damage.contains("damaged") && std.sys.Fs.exists(t.join("changes.json.damaged")?)? && !std.sys.Fs.exists(t.join("changes.json")?)?
+        // A directory where the file belongs. That is no damage of ours, so nothing is put aside.
+        std.sys.Fs.make_dir_all(t.join("changes.json/x")?)?
+        assert (try load_changes(t.path())) is .Err(_) && std.sys.Fs.read_text(t.join("changes.json.damaged")?)? == "{\"changes\":[{"
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        assert act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").status == 200
+        assert o.d.log.unsaved && act_as(mut o, .Program, "GET /status", "").body.contains("The log of changes is not on the disk yet")
+        std.os.rmdir(t.join("changes.json/x")?)?
+        std.os.rmdir(t.join("changes.json")?)?
+        store_changes(mut o.d)
+        assert !o.d.log.unsaved && load_changes(t.path())?.0.rows.len() == 1
+    }
+}

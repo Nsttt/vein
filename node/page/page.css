@@ -251,6 +251,11 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .pairs th:nth-child(3) { width: 10rem; }
 .pairs th:nth-child(4) { width: 7rem; }
 
+/* The log of changes */
+.log { table-layout: fixed; }
+.log th:nth-child(1) { width: 7.5rem; }
+.log th:nth-child(2), .log th:nth-child(3):not(:last-child) { width: 8.5rem; }
+
 /* The members: one line for each. A name or an address turns into a field in the same place. */
 .members { container-type: inline-size; }
 .tools { gap: 0.5rem 1rem; }

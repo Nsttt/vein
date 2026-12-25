@@ -426,6 +426,14 @@ async function realTests(b) {
     await until("alice is in again", () => { const now = vein("alice", "networks"); if (!/ 10\.77\.0\.\d+\//.test(now)) throw new Error(now); return true; });
   });
 
+  await test("the log on the page says who did all of that, and what came from the command line", async () => {
+    await c.click("Show who changed what");
+    for (const word of ["Made the network, with the range 10.77.0.0/24", "Let alices <i>laptop</i> in, as 10.77.0.1", "Address of alice changed from 10.77.0.1 to 10.77.0.50", "The command line", "Put alice in the attic out and forgot it"]) await c.sees(word);
+    const row = await c.eval("[...document.querySelectorAll('.log tbody tr')].map(r => [...r.cells].slice(1).map(d => d.innerText.trim()).join(': '))");
+    assert(row.includes("admin: Made alice a bridge") && row.includes("The command line: Renamed alice to alice in the attic"), row.join("\n"));
+    await look(c, "real-log");
+  });
+
   await test("a hostile name from another machine stays text", async () => {
     vein("ctl", "net", "name", net.id, alice, "<img src=x onerror=alert(1)>");
     await c.sees("<img src=x onerror=alert(1)>");

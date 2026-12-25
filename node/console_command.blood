@@ -14,16 +14,16 @@ pub fn run_console_user(dir: str, words: Vec<str>) -> str needs { Native } fails
                 if user_at(load_users(dir)?, name) is .Some(_) { fail CommandError { message: "there is a user \"$name\" already: vein console user password $name changes the password" } }
                 let role: UserRole = if words.len() > 4 { .Viewer } else { .Admin }
                 let (password, made) = ask_password(name)?
-                let _ = change_users(dir, .Add { name: name.clone(), role, password: new_hash(password)? })?
+                let _ = change_users(dir, .Add { name: name.clone(), role, password: new_hash(password)? }, .Command)?
                 "$name is ${if role is .Admin { "an admin" } else { "a viewer" }}\n${if made { "password: $password\n" } else { "" }}"
             }
             "password" => {
                 if user_at(load_users(dir)?, name) is .None { fail no_user(name) }
                 let (password, made) = ask_password(name)?
-                let _ = change_users(dir, .Password { name: name.clone(), password: new_hash(password)? })?
+                let _ = change_users(dir, .Password { name: name.clone(), password: new_hash(password)? }, .Command)?
                 "$name has a new password, and has to log in again\n${if made { "password: $password\n" } else { "" }}"
             }
-            _ => { let _ = change_users(dir, .Drop { name: name.clone() })?; "$name is gone\n" }
+            _ => { let _ = change_users(dir, .Drop { name: name.clone() }, .Command)?; "$name is gone\n" }
         }
     } catch {
         CommandError { message } => fail CommandError { message }
