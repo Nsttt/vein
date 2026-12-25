@@ -352,7 +352,19 @@ function noteChange(state, me, method, at, body, before) {
 
 // ---- The console around it ----
 
-const sessionOf = (state, q) => { const id = /(?:^|; )vein_session=([0-9a-f]{64})/.exec(q.headers.cookie || "")?.[1], name = state.sessions.get(id), user = state.users.get(name); return user && { id, name, role: user.role }; };
+/** What a user has beside the role, if there is anything. */
+const limits = u => ({ ...u.role === "networks" && { networks: u.networks || [] }, ...u.until && { until: u.until } });
+
+/** What an admin of single networks may ask, and what is left of the answer. */
+function part(state, networks, method, at, answer) {
+  if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", direct: undefined, relayed: undefined, networks: undefined };
+  if (at === "/controller/network" && method === "GET") return answer().filter(n => networks.includes(n.id));
+  const [, , id, more] = at.split("/").slice(1);
+  if (!at.startsWith("/controller/network/") || !networks.includes(id) || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
+  return answer();
+}
+
+const sessionOf = (state, q) => { const id = /(?:^|; )vein_session=([0-9a-f]{64})/.exec(q.headers.cookie || "")?.[1], name = state.sessions.get(id), user = state.users.get(name); return user && !(user.until <= Date.now()) && { id, name, role: user.role }; };
 const endSessions = (state, name, but) => { for (const [id, who] of state.sessions) if (who === name && id !== but) state.sessions.delete(id); };
 const lastAdmin = (state, name) => state.users.get(name)?.role === "admin" && [...state.users.values()].filter(u => u.role === "admin").length === 1;
 
@@ -366,6 +378,7 @@ function login(state, body) {
     refuse(401, "wrong name or password");
   }
   state.tries.delete(b.user);
+  if (state.users.get(b.user).until <= Date.now()) refuse(403, "the time that this user had is over: ask an admin");
   const id = randomBytes(32).toString("hex");
   state.sessions.set(id, b.user);
   return { body: { user: b.user, role: state.users.get(b.user).role, node: !state.down, version: "0.1.0" }, headers: { "Set-Cookie": `vein_session=${id}; Path=/; HttpOnly; SameSite=Strict` } };
@@ -375,7 +388,7 @@ function users(state, me, method, name, body) {
   if (name === undefined) {
     if (method !== "GET") refuse(405, "use GET");
     if (me.role !== "admin") refuse(403, "only an admin may do this");
-    return [...state.users].map(([name, u]) => ({ name, role: u.role }));
+    return [...state.users].map(([name, u]) => ({ name, role: u.role, ...limits(u) }));
   }
   const own = name === me.name, was = state.users.get(name);
   if (me.role !== "admin" && !own) refuse(403, "only an admin may do this");
@@ -387,18 +400,20 @@ function users(state, me, method, name, body) {
     state.users.delete(name); endSessions(state, name); note(`Removed the user ${name}`);
     return { result: true };
   }
-  const b = fields(body, { password: "text", role: "text", current: "text" });
-  if ("role" in b && (me.role !== "admin" || !["admin", "viewer"].includes(b.role))) refuse(me.role === "admin" ? 400 : 403, "a role is admin or viewer");
+  const b = fields(body, { password: "text", role: "text", current: "text", networks: "list", until: "count" });
+  if (me.role !== "admin" && ("role" in b || "networks" in b || "until" in b)) refuse(403, "only an admin may do this");
+  if ("role" in b && !["admin", "viewer", "networks"].includes(b.role)) refuse(400, "a role is admin, networks or viewer");
+  if (b.until && b.until <= Date.now()) refuse(400, "that end date is over already");
   if (!was && (!/^[a-z0-9._-]{1,32}$/.test(name) || !("password" in b))) refuse(400, "a user name has 1 to 32 characters from a-z, 0-9, dot, dash and underscore");
   if ("password" in b) {
     if (own && b.current !== was.password) refuse(403, "the current password is wrong");
     if ([...b.password].length < 8) refuse(400, "a password has at least 8 characters");
   }
   if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, "this is the last admin");
-  state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer" });
+  state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer", networks: b.networks ?? was?.networks, until: "until" in b ? b.until : was?.until });
   if ("password" in b) endSessions(state, name, me.id);
   note(!was ? `Added the user ${name}, ${b.role || "viewer"}` : "password" in b ? `New password for ${name}` : `Role of ${name} changed from ${was.role} to ${b.role}`);
-  return { name, role: state.users.get(name).role };
+  return { name, role: state.users.get(name).role, ...limits(state.users.get(name)) };
 }
 
 async function readBody(q) {
@@ -437,7 +452,7 @@ async function serve(state, { ui, quick }, q, r) {
   if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(text|code)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED, quick);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(q.url)}`);
-  if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0" });
+  if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0", ...limits(state.users.get(me.name)) });
   if (path === "/console/logout" && q.method === "POST") { state.sessions.delete(me.id); return say({ result: true }, 200, { "Set-Cookie": "vein_session=; Path=/; Max-Age=0" }); }
   if (path === "/console/user") return say(users(state, me, q.method));
   if (path === "/console/change") { if (me.role !== "admin") refuse(403, "only an admin may do this"); return say(state.userChanges); }
@@ -446,9 +461,9 @@ async function serve(state, { ui, quick }, q, r) {
     const at = path.slice(4), body = await readBody(q);
     if (state.down) refuse(503, state.down === true ? "the node does not answer" : state.down);
     state.asked.push(`${q.method} ${at}`);
-    if (q.method !== "GET" && me.role !== "admin") refuse(403, "a viewer changes nothing");
+    if (q.method !== "GET" && me.role === "viewer") refuse(403, "a viewer changes nothing");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
-    const before = state.networks, answer = node(state, q.method, at, body);
+    const before = state.networks, asks = () => node(state, q.method, at, body), answer = me.role === "networks" ? part(state, state.users.get(me.name).networks || [], q.method, at, asks) : asks();
     if (q.method !== "GET" && at.startsWith("/controller/network") && !at.endsWith("/subnet")) noteChange(state, me, q.method, at, body, before);
     return say(answer);
   }

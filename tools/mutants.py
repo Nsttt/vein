@@ -1753,3 +1753,36 @@ mutant('ED05', 'node/changes', 'show what a deleted network with the same ID had
 mutant('ED06', 'node/console_desk', 'show the log of users to viewers',
        '    if !(who.role is .Admin) { fail only_admin() }\n    if h.method != "GET" { fail sorry(405, "this only takes GET") }\n    let (all, damage)',
        '    if h.method != "GET" { fail sorry(405, "this only takes GET") }\n    let (all, damage)')
+mutant('ED07', 'node/console_rights', 'let an admin of one network ask about all',
+       ' || !networks.contains(parts[3]) { return .None }',
+       ' { return .None }')
+mutant('ED08', 'node/console_rights', 'let an admin of one network delete it',
+       'if parts.len() == 4 { get || post } else {',
+       'if parts.len() == 4 { true } else {')
+mutant('ED09', 'node/console_rights', 'open what a later node adds below a network',
+       '            _ => false\n        }\n    }\n    if good',
+       '            _ => true\n        }\n    }\n    if good')
+mutant('ED10', 'node/console_rights', 'show the names of all networks to the admin of one',
+       'n.get_view("id") is .Some(id) && id.as_str() is .Some(text) && networks.contains(text)',
+       'n.get_view("id") is .Some(id) && id.as_str() is .Some(_)')
+mutant('ED11', 'node/console_desk', 'show the whole status to an admin of single networks',
+       '    if errand is .Part { how, networks } && a.0 == 200 {',
+       '    if errand is .Part { how, networks } && how is .Own && a.0 == 200 {')
+mutant('ED12', 'node/console_desk', 'let a session go on after the end date',
+       'f.users[k].password.hash != s.stamp || f.users[k].is_over(f.wall)',
+       'f.users[k].password.hash != s.stamp')
+mutant('ED13', 'node/console_desk', 'let somebody in after the end date',
+       '    if f.users[i].is_over(f.wall) { f.note(',
+       '    if false { f.note(')
+mutant('ED14', 'node/console_desk', 'let users choose their own networks and end date',
+       '    if set.is_about_rights() && !admin { fail only_admin() }\n',
+       '    if set.role is .Some(_) && !admin { fail only_admin() }\n')
+mutant('ED15', 'node/console_users', 'let the last admin have an end date',
+       'u.role is .Admin && u.until == 0',
+       'u.role is .Admin')
+mutant('ED16', 'node/console_users', 'give the networks back with the role',
+       '    if !(u.role is .Networks) { u.networks = [] }\n',
+       '')
+mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
+       'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
+       'n.hosted.len() == last')

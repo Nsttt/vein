@@ -12,11 +12,16 @@ pub enum UserRole {
     Admin
     /// Look, and change their own password.
     Viewer
+    /// Change some networks, and see nothing of the others: console_rights.blood.
+    Networks
 }
 
-pub fn UserRole.text(r: UserRole) -> str { match r { .Admin => "admin", .Viewer => "viewer" } }
+pub fn UserRole.text(r: UserRole) -> str { match r { .Admin => "admin", .Viewer => "viewer", .Networks => "networks" } }
 
-pub fn UserRole.parse(text: str) -> Option<UserRole> { match text { "admin" => .Some(.Admin), "viewer" => .Some(.Viewer), _ => .None } }
+/// The same for people.
+pub fn UserRole.words(r: UserRole) -> str { if r is .Networks { "admin of single networks" } else { r.text() } }
+
+pub fn UserRole.parse(text: str) -> Option<UserRole> { match text { "admin" => .Some(.Admin), "viewer" => .Some(.Viewer), "networks" => .Some(.Networks), _ => .None } }
 
 /// A password as Argon2id leaves it, and how it was used.
 @derive(Eq)
@@ -34,7 +39,25 @@ pub struct ConsoleUser {
     pub name: str
     pub role: UserRole
     pub password: PasswordHash
+    /// The IDs of the networks of somebody with the role `.Networks`.
+    pub networks: Vec<str> = []
+    /// When they cannot use the console any more, in Unix milliseconds, or 0 for never.
+    pub until: u64 = 0
 }
+
+/// Whether the time of `u` is over at `wall`, in Unix milliseconds.
+pub fn ConsoleUser.is_over(u: ConsoleUser, wall: u64) -> bool { u.until != 0 && wall >= u.until }
+
+/// What to change about a user. What is `.None` stays.
+pub struct UserSet {
+    pub role: Option<UserRole> = .None
+    pub password: Option<PasswordHash> = .None
+    pub networks: Option<Vec<str>> = .None
+    pub until: Option<u64> = .None
+}
+
+/// Whether this is about more than a password, so that only an admin may do it.
+pub fn UserSet.is_about_rights(s: UserSet) -> bool { s.role is .Some(_) || s.networks is .Some(_) || s.until is .Some(_) }
 
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
@@ -46,6 +69,11 @@ priv struct ConsoleUserRow {
     lanes: u64
     salt: str
     hash: str
+    /// Only there for who has them, so that a console from before this can read all others.
+    @std.Json(omit_empty)
+    networks: Option<Vec<str>> = .None
+    @std.Json(omit_empty)
+    until: Option<u64> = .None
 }
 
 @derive(std.Json)
@@ -55,6 +83,9 @@ priv struct ConsoleUserFile {
 }
 
 pub const MAX_CONSOLE_USERS: u64 = 64
+pub const MAX_USER_NETWORKS: u64 = 64
+/// The end of the year 2200, in Unix milliseconds. A clock of nanoseconds goes on only until 2262.
+const MAX_UNTIL: u64 = 7_289_654_400_000
 /// More than 64 users take.
 priv const MAX_USERS_FILE: u64 = 262_144
 priv const PASSWORD_LEAST: u64 = 8
@@ -129,38 +160,59 @@ pub fn made_password() -> str needs { std.sys.Random } fails { std.os.Errno } {
 
 pub fn user_at(users: Vec<ConsoleUser>, name: str) -> Option<u64> { users.find_index({ u => u.name == name }) }
 
-priv fn admins(users: Vec<ConsoleUser>) -> u64 {
-    let n: u64 = 0
-    for u in users { if u.role is .Admin { n += 1 } }
-    n
+/// Whether there is somebody who can do everything, and still can next year.
+priv fn has_admin(users: Vec<ConsoleUser>) -> bool { users.any({ u => u.role is .Admin && u.until == 0 }) }
+
+/// Refuses a list of networks that makes no sense. The IDs have to be as the node writes them.
+priv fn check_networks(list: Vec<str>) fails { BadText } {
+    if list.len() > MAX_USER_NETWORKS { fail BadText { message: "at most $MAX_USER_NETWORKS networks for one user" } }
+    for i in 0..list.len() {
+        if parse_network(list[i])?.text() != list[i] || (list.find_index({ x => x == list[i] }) ?? i) != i { fail BadText { message: "\"${shown(list[i])}\" is not the ID of a network, or is there twice" } }
+    }
 }
 
 /// Adds the user `name`, or changes one. What is `.None` stays. A new user without a role is a viewer.
-pub fn put_user(mut users: Vec<ConsoleUser>, name: str, role: Option<UserRole>, password: Option<PasswordHash>) fails { BadText } {
+pub fn put_user(mut users: Vec<ConsoleUser>, name: str, set: UserSet) fails { BadText } {
     check_user_name(name)?
-    let .Some(i) = user_at(users, name) else {
-        let .Some(p) = password else { fail BadText { message: "a new user needs a password" } }
+    let at = user_at(users, name)
+    let u = if at is .Some(i) { users[i].clone() } else {
+        let .Some(p) = set.password else { fail BadText { message: "a new user needs a password" } }
         if users.len() >= MAX_CONSOLE_USERS { fail BadText { message: "at most $MAX_CONSOLE_USERS users" } }
-        users.push(ConsoleUser { name: name.clone(), role: role ?? .Viewer, password: p.clone() })
-        return
+        ConsoleUser { name: name.clone(), role: .Viewer, password: p.clone() }
     }
-    if role is .Some(r) {
-        if users[i].role is .Admin && r is .Viewer && admins(users) == 1 { fail last_admin(name) }
-        users[i].role = r
+    u.role = set.role ?? u.role
+    if set.password is .Some(p) { u.password = p.clone() }
+    if set.until is .Some(t) {
+        if t > MAX_UNTIL { fail BadText { message: "that is no time: it takes Unix milliseconds, or 0 for no end" } }
+        u.until = t
     }
-    if password is .Some(p) { users[i].password = p.clone() }
+    if set.networks is .Some(list) {
+        check_networks(list)?
+        if !(u.role is .Networks) && !list.is_empty() { fail BadText { message: "only an admin of single networks has a list of them: set the role to networks" } }
+        u.networks = list.clone()
+    }
+    // Or they would be back with the role.
+    if !(u.role is .Networks) { u.networks = [] }
+    let had = has_admin(users)
+    let next = users.clone()
+    if at is .Some(i) { next[i] = move u } else { next.push(move u) }
+    if had && !has_admin(next) { fail last_admin(name) }
+    users = move next
 }
 
 /// Takes the user `name` off the list.
 pub fn drop_user(mut users: Vec<ConsoleUser>, name: str) fails { BadText } {
     let .Some(i) = user_at(users, name) else { fail no_user(name) }
-    if users[i].role is .Admin && admins(users) == 1 { fail last_admin(name) }
-    let _ = users.try_remove(i)
+    let had = has_admin(users)
+    let next = users.clone()
+    let _ = next.try_remove(i)
+    if had && !has_admin(next) { fail last_admin(name) }
+    users = move next
 }
 
 priv fn no_user(name: str) -> BadText { BadText { message: "there is no user \"${shown(name)}\"" } }
 
-priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin: make another one first" } }
+priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin who has no end date: make another one first" } }
 
 // ---- The file ----
 
@@ -184,13 +236,17 @@ priv fn read_users(text: str) -> Vec<ConsoleUser> fails { BadText } {
     for r in file.users {
         check_user_name(r.name)?
         if user_at(out, r.name) is .Some(_) { fail BadText { message: "${r.name} is there twice" } }
-        let .Some(role) = UserRole.parse(r.role) else { fail BadText { message: "${r.name}: a role is admin or viewer" } }
+        let .Some(role) = UserRole.parse(r.role) else { fail BadText { message: "${r.name}: a role is admin, networks or viewer" } }
         let salt = std.enc.hex_decode_vec(r.salt) ?? []
         let hash = std.enc.hex_decode_vec(r.hash) ?? []
         let sizes = salt.len() >= 8 && salt.len() <= 64 && hash.len() >= 16 && hash.len() <= 64
         let costs = r.lanes >= 1 && r.lanes <= HASH_LANES_MOST && r.passes >= 1 && r.passes <= HASH_PASSES_MOST && r.memory >= 8 * r.lanes && r.memory <= HASH_MEMORY_MOST
         if !sizes || !costs { fail BadText { message: "${r.name}: this is no password hash of ours: set the password again with vein console user password ${r.name}" } }
-        out.push(ConsoleUser { name: r.name.clone(), role, password: PasswordHash {
+        let networks: Vec<str> = if r.networks is .Some(list) { list.clone() } else { [] }
+        check_networks(networks)?
+        if !(role is .Networks) && !networks.is_empty() { fail BadText { message: "${r.name}: only somebody with the role networks has any" } }
+        if (r.until ?? 0) > MAX_UNTIL { fail BadText { message: "${r.name}: until is no time that we take" } }
+        out.push(ConsoleUser { name: r.name.clone(), role, networks: move networks, until: r.until ?? 0, password: PasswordHash {
             memory: r.memory.to_u32(), passes: r.passes.to_u32(), lanes: r.lanes.to_u32(), salt: r.salt.clone(), hash: r.hash.clone(),
         } })
     }
@@ -201,6 +257,7 @@ priv fn users_text(users: Vec<ConsoleUser>) -> str {
     std.json.encode(ConsoleUserFile { users: [ConsoleUserRow {
         name: u.name.clone(), role: u.role.text(), memory: u.password.memory.to_u64(), passes: u.password.passes.to_u64(), lanes: u.password.lanes.to_u64(),
         salt: u.password.salt.clone(), hash: u.password.hash.clone(),
+        networks: if u.networks.is_empty() { .None } else { .Some(u.networks.clone()) }, until: if u.until == 0 { .None } else { .Some(u.until) },
     } for u in users] })
 }
 

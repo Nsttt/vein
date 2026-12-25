@@ -112,7 +112,10 @@ let session = null, sessionAt = -Infinity, users = null, usersAt = -Infinity, lo
 
 /** The token may do everything, and not only what the controller does. Older nodes have no other. */
 const full = () => status !== null && status.access !== "controller";
-const mayChange = () => session !== null && session.role === "admin";
+const isAdmin = () => session !== null && session.role === "admin";
+/** An admin of single networks changes those, and the console shows no others. */
+const ofSome = () => session !== null && session.role === "networks";
+const mayChange = () => isAdmin() || ofSome();
 /** The node has descriptions, last seen, ignoring and the rest. */
 const modern = () => status.apiVersion >= 1;
 const HERE = "The controller";
@@ -197,11 +200,11 @@ async function refreshConsole(fresh) {
     if (!fresh()) return;
     enter(s);
   }
-  if (viewName() === "users" && mayChange() && older(usersAt, 10000)) {
+  if (viewName() === "users" && isAdmin() && older(usersAt, 10000)) {
     const list = await askConsole("GET", "user");
     if (fresh()) { users = list; usersAt = performance.now(); }
   }
-  if (openLog() === "users" && mayChange()) {
+  if (openLog() === "users" && isAdmin()) {
     await refreshLog("users", fresh);
   }
 }
@@ -214,7 +217,7 @@ async function refresh() {
     const s = await ask("GET", "/status"), all = s.access !== "controller";
     // A long list of peers is asked for less often.
     const keepPeers = peers.length > 200 && !older(peersAt, 10000);
-    const got = await Promise.all([ask("GET", "/controller/network"), keepPeers ? peers : ask("GET", "/peer"), all ? ask("GET", "/network") : [], all ? ask("GET", "/artery") : []]);
+    const got = await Promise.all([ask("GET", "/controller/network"), keepPeers ? peers : ofSome() ? [] : ask("GET", "/peer"), all ? ask("GET", "/network") : [], all ? ask("GET", "/artery") : []]);
     const id = shownNetwork(), net = got[0].find(n => n.id === id);
     let list = null, found = null, one = null;
     if (net) {
@@ -229,7 +232,7 @@ async function refresh() {
       if (openLog() === id) await refreshLog(id, fresh);
       if (s.apiVersion >= 1 && !("invite" in net) && older(waysAt, 30000)) found = (await ask("GET", "/controller")).arteries || [];
     }
-    if (openLog() === "all") await refreshLog("all", fresh);
+    if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
     status = s; hosted = renew(hosted, got[0], "id"); [, peers, networks, arteries] = got;
@@ -323,7 +326,7 @@ const keep = (id, saved) => e => {
 };
 
 /** What nobody would miss: searches, choices, and passwords, which are not kept anywhere. */
-const LOOSE = /^(find-|login-|sure-|own-|pass-|user-password$|user-role$|new-self$)/;
+const LOOSE = /^(find-|login-|sure-|own-|pass-|rights-|user-password$|user-role$|user-nets$|new-self$)/;
 const unsaved = () => [...drafts.keys()].filter(id => !LOOSE.test(id));
 const losing = () => unsaved().length > 0 || (demoted !== null && demoted.length > 0);
 
@@ -371,7 +374,7 @@ function field(form, id, label, o = {}) {
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),
     o.lines ? h("textarea", { ...both, autocomplete: "off", rows: String(Math.min(Math.max(both.value.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 40)), 0), 2), 8)) }) : h("input", {
-      ...both, type: o.secret ? "password" : "text", class: o.mono && "mono", placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
+      ...both, type: o.secret ? "password" : o.day ? "date" : "text", class: o.mono && "mono", placeholder: o.example, list: o.list, autocomplete: o.fill || "off", inputmode: o.digits && "numeric", spellcheck: "false", autocapitalize: "off",
     }),
     o.hint && h("p", { class: "hint", id: `${id}-hint` }, o.hint));
 }
@@ -637,7 +640,7 @@ function hostedView() {
   const list = hosted.filter(n => !word || `${n.name} ${n.id} ${n.subnet} ${n.description || ""}`.toLowerCase().includes(word)).sort((a, b) => collate(a.name, b.name));
   return [
     h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Networks"),
-      h("p", { class: "soft" }, "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
+      h("p", { class: "soft" }, ofSome() ? "The networks that you manage. There may be others here, which you do not see." : "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out.")),
     hosted.length > 10 && h("div", { class: "fields" }, field("find", "find-net", "Find a network", { hint: `${list.length} of ${hosted.length} match.` })),
     list.length > 0 && h("div", { key: "nets", class: "sized" }, table("Networks", ["Name", "Network ID", "Range", "Members", "Who gets in"], list.map(n => h("tr", { key: n.id, role: "row" },
       cell("", h("div", { class: "stack" }, h("a", { href: `#hosted/${n.id}` }, labelOf(n)), n.description && h("p", { class: "note soft" }, clean(n.description, 500, true)))),
@@ -645,9 +648,9 @@ function hostedView() {
       cell("Members", h("span", { class: "row num" }, `${n.authorizedMembers} in`, n.waitingMembers > 0 && h("span", { class: "count new" }, `${n.waitingMembers} waiting`))),
       cell("Who gets in", n.private ? "By approval" : "Anyone with the ID"))), "nets")),
     !hosted.length && h("div", { class: "blank" }, h("h2", {}, "No networks yet"),
-      h("p", {}, mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
-    mayChange() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
-    logPart("all", "Changes", "Who changed what in all networks, also in those that are deleted."),
+      h("p", {}, ofSome() ? "An admin chooses the networks that you manage." : mayChange() ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here." : "An admin can make one here.")),
+    isAdmin() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
+    !ofSome() && logPart("all", "Changes", "Who changed what in all networks, also in those that are deleted."),
   ];
 }
 
@@ -1242,7 +1245,7 @@ function deletePart(n) {
 function networkView(id) {
   const n = hosted.find(x => x.id === id), m = members.get(id);
   const back = h("p", {}, h("a", { href: "#hosted" }, "All networks"));
-  if (!n) return [back, h("div", { class: "blank" }, h("h1", { id: "title", tabindex: "-1" }, "This network is not here"), h("p", {}, `${HERE} does not run a network with this ID. It may have been deleted.`))];
+  if (!n) return [back, h("div", { class: "blank" }, h("h1", { id: "title", tabindex: "-1" }, "This network is not here"), h("p", {}, ofSome() ? "It is not one that you manage, or it has been deleted." : `${HERE} does not run a network with this ID. It may have been deleted.`))];
   const list = m ? m.list : null, on = list ? list.filter(x => x.authorized && howIs(x).rank >= 2e15).length : 0, clash = sharing(n.subnet, id);
   const glance = (name, ...value) => h("div", { key: name }, h("dt", {}, name), h("dd", {}, value));
   // Before the button that says whether it is open.
@@ -1255,7 +1258,7 @@ function networkView(id) {
     adding,
     crowdPart(n),
     list ? [waitingPart(n, list), membersPart(n, list), awayPart(n, list), linksPart(n)] : h("p", { class: "soft" }, problem ? "The members appear when the node answers again." : "Asking for the members…"),
-    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), mayChange() && deletePart(n),
+    aboutPart(n), rangePart(n), routesPart(n, list || []), dnsPart(n, list || []), rulesPart(n), logPart(n.id, "Changes", "Who let a machine in, put it out or changed something here, and when."), isAdmin() && deletePart(n),
   ];
 }
 
@@ -1334,7 +1337,7 @@ const online = () => problem ? state("off", "No answer") : status.online ? state
 function enter(s) {
   // Somebody else does not get to see what the one before was typing.
   if (session && session.user !== s.user) forgetAll();
-  else if (session && session.role === "admin" && s.role !== "admin") {
+  else if (session && session.role !== "viewer" && s.role !== "admin" && s.role !== session.role) {
     const lost = unsaved();
     demoted = lost.map(id => ({ what: fullLabel(id), text: drafts.get(id) }));
     for (const id of lost) drafts.delete(id);
@@ -1453,7 +1456,7 @@ async function signOut() {
   draw();
 }
 
-const ROLE = { admin: "Admin", viewer: "Viewer" };
+const ROLE = { admin: "Admin", networks: "Admin of single networks", viewer: "Viewer" };
 const userPath = name => {
   // A browser takes a path of dots for another path.
   if (!/^[a-z0-9._-]{1,32}$/.test(name) || /^\.+$/.test(name)) throw wrong("The name of a user has up to 32 small letters, digits, dots, dashes and underscores.", "user-name");
@@ -1478,6 +1481,33 @@ function newPassword(form, id, label, hint) {
       button("Suggest one", () => { drafts.set(id, suggestion()); open.add(`${id}-seen`); draw(); }, { id: `${id}-make`, class: "small" })));
 }
 
+/** The day on which the time of somebody ends, as a date field has it. That whole day still counts, where the admin sits. */
+const dayOf = ms => { if (!ms) return ""; const d = new Date(ms - 1); return `${String(d.getFullYear()).padStart(4, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const endOf = day => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d + 1).getTime(); };
+const inWords = ms => new Date(ms - 1).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+
+/** The role of a user, the networks that go with it, and an end date. `k` begins the names of the fields, and `u` is what is saved. */
+function rightsFields(form, k, u) {
+  const role = drafts.get(`${k}-role`) || u.role, mine = drafts.get(`${k}-nets`) || u.networks || [], set = (name, value) => { drafts.set(`${k}-${name}`, value); draw(); };
+  const pick = (value, hint) => h("div", { key: value, class: "tick" }, h("input", { type: "radio", name: `${k}-role`, id: `${k}-role-${value}`, checked: role === value, "aria-describedby": `${k}-role-${value}-hint`, onchange: () => set("role", value) }),
+    h("label", { for: `${k}-role-${value}` }, ROLE[value]), h("p", { class: "hint", id: `${k}-role-${value}-hint` }, hint));
+  const all = [...hosted.map(n => ({ id: n.id, label: labelOf(n) })), ...mine.filter(x => !hosted.some(n => n.id === x)).map(id => ({ id, label: [code(id), ", which is not here now"] }))];
+  return [h("fieldset", { key: "role", class: "ticks" }, h("legend", {}, "Role"), pick("viewer", "Sees all networks and members."), pick("networks", "Changes the networks that you choose, and does not see the others."), pick("admin", "Can also change all of them, and the users.")),
+    role === "networks" && h("fieldset", { key: "nets", class: "ticks" }, h("legend", {}, "Networks"),
+      all.map(n => h("div", { key: n.id, class: "tick" }, h("input", { type: "checkbox", id: `${k}-net-${n.id}`, checked: mine.includes(n.id), onchange: e => set("nets", e.target.checked ? [...mine, n.id] : mine.filter(x => x !== n.id)) }), h("label", { for: `${k}-net-${n.id}` }, n.label))),
+      !all.length && h("p", { class: "soft" }, problem ? "The networks appear here when the node answers again." : "There is no network yet.")),
+    field(form, `${k}-until`, "Last day", { day: true, saved: dayOf(u.until), hint: "They can sign in until the end of this day. Leave it empty for no end." })];
+}
+
+/** What of it is to be sent. */
+function rightsOf(k, u) {
+  const role = drafts.get(`${k}-role`) || u.role, mine = drafts.get(`${k}-nets`) || u.networks || [], day = typed(`${k}-until`, dayOf(u.until));
+  if (role === "networks" && !mine.length) throw wrong("Choose the networks that this user may change.", "");
+  if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a day.", `${k}-until`);
+  return { role, ...role === "networks" && { networks: mine }, ...day !== dayOf(u.until) && { until: day ? endOf(day) : 0 } };
+}
+const rightsDrafts = k => [`${k}-role`, `${k}-nets`, `${k}-until`];
+
 function userRow(u, last) {
   const id = `user-${u.name}`, pass = `pass-${u.name}`, gone = `gone-${u.name}`, me = u.name === session.user, shown = clean(u.name);
   const role = u.role === "admin" ? "viewer" : "admin", set = body => askConsole("POST", userPath(u.name), body), turn = `role-${u.name}`;
@@ -1487,40 +1517,43 @@ function userRow(u, last) {
       : [button("Make viewer", change, { id: turn, about: `of ${shown}`, busy: busy.has(turn) }), errorLine(turn)];
   const [goneButton, goneAsks] = last ? [] : careful(gone, "Remove", me ? "This is you. You are signed out at once, and only another admin can let you back." : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`, "Remove the user", "Removing…",
     () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"), shown);
-  const below = belowRow(u.name, 3, turnAsks, goneAsks);
-  const row = h("tr", { key: u.name, role: "row", class: below || open.has(id) ? "shown" : undefined }, cell("", h("span", { class: "row" }, named(u.name), me && h("span", { class: "soft" }, "You"))), cell("Role", ROLE[u.role] || clean(u.role)),
+  const below = belowRow(u.name, 3, turnAsks, goneAsks), rights = `rights-${u.name}`, over = u.until && u.until <= Date.now();
+  const its = (u.networks || []).map(x => hosted.find(n => n.id === x)).filter(Boolean);
+  const edit = (key, ...kids) => h("tr", { key: `${key}-edit`, class: "edit", role: "row" }, h("td", { colspan: "3", role: "cell" }, kids));
+  const row = h("tr", { key: u.name, role: "row", class: below || open.has(id) || open.has(rights) ? "shown" : undefined }, cell("", h("span", { class: "row" }, named(u.name), me && h("span", { class: "soft" }, "You"))),
+    cell("Role", h("div", { class: "stack" }, h("span", {}, ROLE[u.role] || clean(u.role)), its.length > 0 && h("span", { class: "soft" }, its.map((n, i) => [i > 0 && ", ", labelOf(n)])), u.until && (over ? state("bad", `Ended on ${inWords(u.until)}`) : h("span", { class: "soft" }, `Until ${inWords(u.until)}`)))),
     h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
       me ? h("a", { href: "#account" }, "Change your password") : button("New password", () => { if (open.has(id)) open.delete(id); else { open.add(id); focusNext = pass; } draw(); }, { id, about: `for ${shown}`, expanded: open.has(id) }),
+      !me && !last && button("Rights", () => { if (open.has(rights)) { open.delete(rights); for (const x of rightsDrafts(rights)) drafts.delete(x); } else { open.add(rights); focusNext = `${rights}-role-${u.role}`; } errors.delete(rights); draw(); }, { id: rights, about: `of ${shown}`, expanded: open.has(rights) }),
       turnButton, goneButton),
       last && h("p", { class: "hint" }, "The only admin. Make another one before you remove this one or make it a viewer.")));
-  if (!open.has(id)) return [row, below];
-  return [row, below, h("tr", { key: `${id}-edit`, class: "edit", role: "row" }, h("td", { colspan: "3", role: "cell" }, form(id, () => run(id, async () => {
+  return [row, below, open.has(rights) && !me && edit(rights, form(rights, () => run(rights, async () => { await set(rightsOf(rights, u)); open.delete(rights); }, `The rights of ${shown} are saved.`, rightsDrafts(rights), rights),
+    rightsFields(rights, rights, u), submit(rights, "Save rights", "Saving…", rightsDrafts(rights).some(x => drafts.has(x))))),
+  open.has(id) && edit(id, form(id, () => run(id, async () => {
     if (!typed(pass)) throw wrong("Type a new password.", pass);
     await set({ password: typed(pass) });
     open.delete(id); open.delete(`${pass}-seen`);
-  }, `${shown} has a new password, and has to sign in with it.`, [pass], id), whose(u.name), newPassword(id, pass, `New password for ${shown}`, "Every session of this user ends."), submit(id, "Set the password", "Setting it…", drafts.has(pass)))))];
+  }, `${shown} has a new password, and has to sign in with it.`, [pass], id), whose(u.name), newPassword(id, pass, `New password for ${shown}`, "Every session of this user ends."), submit(id, "Set the password", "Setting it…", drafts.has(pass))))];
 }
 
 function usersView() {
-  const head = h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Users"), h("p", { class: "soft" }, "Who may sign in here. An admin can do everything. A viewer sees everything, and can change nothing but their own password."));
+  const head = h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Users"), h("p", { class: "soft" }, "Who may sign in here. An admin can do everything. A viewer sees everything, and can change nothing but their own password. An admin of single networks sees and changes only those."));
   if (!users) return [head, h("p", { class: "soft" }, "Asking for the users…")];
-  const admins = users.filter(u => u.role === "admin").length, role = drafts.has("user-role") ? drafts.get("user-role") : "viewer";
-  const pick = (value, hint) => h("div", { class: "tick" }, h("input", { type: "radio", name: "user-role", id: `user-role-${value}`, checked: role === value, "aria-describedby": `user-role-${value}-hint`, onchange: () => { drafts.set("user-role", value); draw(); } }),
-    h("label", { for: `user-role-${value}` }, ROLE[value]), h("p", { class: "hint", id: `user-role-${value}-hint` }, hint));
+  const lasting = u => u.role === "admin" && !u.until, admins = users.filter(lasting).length;
   return [head,
-    h("section", {}, h("h2", { id: "users", tabindex: "-1", class: "unseen" }, "Who there is"), table("Users", ["Name", "Role", ""], [...users].sort((a, b) => names.compare(a.name, b.name)).flatMap(u => userRow(u, u.role === "admin" && admins === 1)).filter(Boolean), "accounts")),
+    h("section", {}, h("h2", { id: "users", tabindex: "-1", class: "unseen" }, "Who there is"), table("Users", ["Name", "Role", ""], [...users].sort((a, b) => names.compare(a.name, b.name)).flatMap(u => userRow(u, lasting(u) && admins === 1)).filter(Boolean), "accounts")),
     h("section", {}, h("h2", {}, "Add a user"), form("user", () => run("user", async () => {
       const name = typed("user-name").trim(), password = typed("user-password");
       if (!name) throw wrong("Give the user a name.", "user-name");
       // The console would give that user a new password.
       if (users.some(u => u.name === name)) throw wrong("There is a user with this name already.", "user-name");
       if (!password) throw wrong("Type a password for the user.", "user-password");
-      await askConsole("POST", userPath(name), { password, role });
+      await askConsole("POST", userPath(name), { password, ...rightsOf("user", { role: "viewer" }) });
       open.delete("user-password-seen");
       return name;
-    }, name => `${clean(name)} can sign in now. Pass on the password in a safe way.`, ["user-name", "user-password", "user-role"], "user-name"),
+    }, name => `${clean(name)} can sign in now. Pass on the password in a safe way.`, ["user-name", "user-password", ...rightsDrafts("user")], "user-name"),
       h("div", { class: "fields" }, field("user", "user-name", "Name", { fill: "username" }), newPassword("user", "user-password", "Password", "They can change it when they are signed in.")),
-      h("fieldset", { class: "ticks" }, h("legend", {}, "Role"), pick("viewer", "Sees all networks and members."), pick("admin", "Can also change them, and the users.")),
+      rightsFields("user", "user", { role: "viewer" }),
       submit("user", "Add the user", "Adding…", drafts.has("user-name")))),
     logPart("users", "Changes", "Who added, removed or changed a user, and when."),
   ];
@@ -1528,7 +1561,7 @@ function usersView() {
 
 function accountView() {
   return [
-    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Your account"), h("p", { class: "soft" }, "You are signed in as ", h("strong", {}, named(session.user)), session.role === "admin" ? ", an admin." : ", a viewer. You see everything, and an admin can change it.")),
+    h("div", { class: "head" }, h("h1", { id: "title", tabindex: "-1" }, "Your account"), h("p", { class: "soft" }, "You are signed in as ", h("strong", {}, named(session.user)), isAdmin() ? ", an admin." : ofSome() ? ", an admin of single networks. Another admin chooses which ones." : ", a viewer. You see everything, and an admin can change it.", session.until && ` You can sign in until ${inWords(session.until)}.`)),
     h("section", {}, h("h2", {}, "Change your password"), form("own", () => run("own", async () => {
       const now = typed("own-now"), next = typed("own-next");
       if (!now) throw wrong("Type the password you have now.", "own-now");
@@ -1555,10 +1588,10 @@ function places() {
   const joined = full() && { id: "networks", label: "Networks it is on", count: count(networks.length), view: networksView };
   return [
     run_, joined,
-    { id: "peers", label: "Peers", count: count(peers.filter(p => p.online).length), view: peersView },
+    !ofSome() && { id: "peers", label: "Peers", count: count(peers.filter(p => p.online).length), view: peersView },
     full() && { id: "arteries", label: "Arteries", count: count(arteries.length), view: arteriesView },
-    { id: "machine", label: HERE, view: machineView },
-    mayChange() && { id: "users", label: "Users", view: usersView, alone: true },
+    !ofSome() && { id: "machine", label: HERE, view: machineView },
+    isAdmin() && { id: "users", label: "Users", view: usersView, alone: true },
     { id: "account", label: "Your account", view: accountView, alone: true },
   ].filter(Boolean);
 }
@@ -1573,9 +1606,9 @@ function troubles() {
   return status && status.problems.length > 0 && h("div", { key: "trouble", class: "notice" }, h("ul", {}, status.problems.map(t => h("li", {}, clean(t)))), full() && !status.hearts && !status.isHeart && viewName() !== "arteries" && h("a", { href: "#arteries" }, "Go to arteries"));
 }
 
-/** For somebody who is no admin any more: that it is so, and what they were typing. */
-const demotion = () => demoted && h("div", { key: "demoted", class: "notice", role: "group", "aria-label": "You are a viewer now" },
-  h("p", { role: "status" }, h("strong", {}, "You are a viewer now. "), "An admin has changed your role, so you cannot save anything here.", demoted.length > 0 && " This is what you were typing. It is not saved, so copy what you need:"),
+/** For somebody who may do less than before: that it is so, and what they were typing. */
+const demotion = () => demoted && h("div", { key: "demoted", class: "notice", role: "group", "aria-label": "Your role has changed" },
+  h("p", { role: "status" }, h("strong", {}, ofSome() ? "You manage single networks now. " : "You are a viewer now. "), ofSome() ? "An admin has changed your role, so you see only those." : "An admin has changed your role, so you cannot save anything here.", demoted.length > 0 && " This is what you were typing. It is not saved, so copy what you need:"),
   demoted.map((d, i) => h("div", { key: `${i}`, class: "stack" }, h("div", { class: "row" }, h("p", { class: "soft" }, d.what), copy(d.text, `text of ${d.what}`, `copy-demoted-${i}`)), h("pre", { tabindex: "0", "aria-label": d.what }, d.text))),
   h("div", { class: "row" }, button("Close", () => { demoted = null; focusNext = "title"; draw(); }, { id: "demoted-close", about: "this notice" })));
 
