@@ -44,9 +44,13 @@ check "alice still has the first list" fails same_list alice
 signer() { tail -c +21 "$1" | head -c 32 | sha256sum; }
 check "three lists, three keys: she cannot take the last one alone" [ "$(for f in "$STATE/alice/aorta" "$STATE/list/second" "$STATE/list/aorta"; do signer "$f"; done | sort -u | wc -l)" = 3 ]
 
+# Bob calls her before she is back, through his heart and straight to her old place. The heart is nearer than she is, and says at once that it does not know her.
+in_ns gw1 tc qdisc add dev lan root netem delay 20ms
+background calls bob ping -i0.5 10.77.0.1
+sleep 2
 START=$(seconds)
 node alice
-check "she comes back, and gets the new list from bob" wait_for 40 same_list alice
+check "she comes back, and gets the new list from bob" wait_for 5 same_list alice
 echo "      after $(since "$START") s"
 check "then the new heart answers her" wait_for 20 online alice
 check "and she reaches bob" wait_for 10 in_ns alice ping -c1 -W1 10.77.0.2

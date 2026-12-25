@@ -1492,6 +1492,12 @@ mutant('AL11', 'alone', 'ask a member that has nothing newer for ever',
        ' || p.aorta_asks >= AORTA_ASKS || ', ' || ')
 mutant('AL12', 'alone', 'go on with the old count when a heart was there meanwhile',
        '        if n.alone_since != 0 { for i in 0..n.peers.len() { n.peers[i].aorta_asks = 0 } }\n', '')
+mutant('AL13', 'alone', 'call nobody for a minute after a frame that never got through',
+       ' || (is_busy(n, i, now.mono) && (usable(n, p.current, now.mono) || !p.waiting.is_empty()))', ' || is_busy(n, i, now.mono)')
+mutant('AL14', 'engine', 'forget a handshake that went straight to the peer when a heart refuses it',
+       'if n.peers[j.to_u64()].pending_straight { n.peers', 'if false { n.peers')
+mutant('AL15', 'engine', 'wait for the answer to a handshake that a heart has refused',
+       'n.peers[j.to_u64()].pending_refused = true; return', 'return')
 mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',

@@ -353,6 +353,9 @@ priv struct Peer {
     pending_jitter: u64 = 0
     /// The heart that the last handshake went through.
     pending_via: u32 = NONE
+    /// The last handshake went straight to a place of the peer as well, and the heart has said that it does not know the peer.
+    pending_straight: bool = false
+    pending_refused: bool = false
     /// Handshakes sent since the last one that worked.
     tries: u64 = 0
     /// When `next` was made, and whether its initiation carried a new timestamp.
@@ -1196,7 +1199,7 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // 0 stands for "try again now", also on a machine whose clock has only just started.
     // Each endpoint of a heart gets a second, so a dead one costs little.
     let wait = if landings(n, at) * 2 > n.peers[at].tries { SECOND } else { patience(n.peers[at].tries) }
-    if n.peers[at].pending != NONE && n.peers[at].pending_sent != 0 && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
+    if n.peers[at].pending != NONE && !n.peers[at].pending_refused && n.peers[at].pending_sent != 0 && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
     // Trouble of a minute ago says nothing about now.
     if n.peers[at].pending_sent + 60 * SECOND < now.mono { n.peers[at].tries = 0 }
     // Nor does what was refused before our own heart came. One more try would go to the heart after it, and this is the only one for the move.
@@ -1227,10 +1230,13 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].pending_jitter = n.drbg.u64() % (333 * MILLI)
     if route is .Direct(e) { expect_answer(mut n, i, e, now.mono) }
     n.peers[at].pending_via = if route is .Relay { heart, .. } { heart } else { NONE }
+    n.peers[at].pending_straight = false
+    n.peers[at].pending_refused = false
     let _ = send_packet(mut n, route, packet, now.mono, mut out)
     // A retry also goes where the peer last was. The peer ignores whichever copy comes second.
     if n.peers[at].tries > 1 && n.peers[at].last_direct is .Some(e) && route != .Direct(e) {
         let _ = send_packet(mut n, Route.Direct(e), packet, now.mono, mut out)
+        n.peers[at].pending_straight = true
     }
     // With no heart left the peer may be at any place it has named.
     if n.peers[at].tries > 1 && punches(n, i) && is_on_its_own(n, i, now.mono) {
@@ -1712,7 +1718,9 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             // Ask the other hearts without delay, once each.
             let rest = if other != NONE && tries < n.hearts.len() { 100 * MILLI } else { patience(tries) }
             n.peers[j.to_u64()].backoff_until = now.mono + rest
-            // Nothing will come of the handshake that was refused.
+            // Nothing will come of the handshake that was refused, unless it went straight to the peer as well. That one may answer later than the heart, and
+            // waits for us once it has.
+            if n.peers[j.to_u64()].pending_straight { n.peers[j.to_u64()].pending_refused = true; return }
             free_slot(mut n, n.peers[j.to_u64()].pending)
             n.peers[j.to_u64()].pending = NONE
         }
