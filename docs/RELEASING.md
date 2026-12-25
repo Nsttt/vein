@@ -265,6 +265,13 @@ it says:
 | `.pkg` for the Mac | every file in it is the same, with its rights. The file around them is not: `pkgbuild` and `productbuild` write the time of the build into it, and nothing tells them another one. With certificates of Apple there are also signatures with a time that Apple gives |
 | the image of the container | not the same, and no part of a release. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
 
+It does not matter whether your machine has an arm64 or an x86-64 processor. By itself Blood makes a program for its own processor in another way than
+one for another, so `packaging/linux/build.sh` has it make both as if for another one. The container of the labs links them, and the program for Windows
+too. Set `BLOOD_LINUX` there as well: without it your machine links that program with what it has, and it is another one.
+
+To see whether CI made the same as you, build the commit that it built. For a pull request that is the merge commit that its log names, and not the last one
+of the branch. The sums are in the log of the jobs *Linux packages* and *Windows package*, on the lines that start with `built`.
+
 It takes the same tools, too:
 
 - **Blood** is pinned, with its checksum. So are the C# compiler, the driver and all else that `packaging/windows/build.sh` loads, but not the libraries of the

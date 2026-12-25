@@ -47,10 +47,29 @@ unit() { # FILE CONSTANT NAME LINE
 }
 unit node/system/service_linux.blood LINUX_UNIT vein.service 'ExecStart="/usr/bin/vein" --dir "/var/lib/vein" up'
 
+# Blood makes a program for its own processor in another way than one for another processor: with the libraries of the system, with its own library
+# already compiled, and with a table that only glibc 2.36 and later can read. So each is made as if for another one: with the libraries that are there
+# for that (lab/Dockerfile has them), and with BLOOD_QUERY_V2_COLD and BLOOD_NO_RELR. Then every machine makes the same program.
+compiler() { # TRIPLE: prints the compiler for it
+  local gcc lib=/usr/$1/lib
+  gcc=$(ls -d "/usr/lib/gcc-cross/$1"/* 2>/dev/null | sort -V | tail -1)
+  [ -n "$gcc" ] && [ -e "$lib/crt1.o" ] || { echo "${BLOOD_CC:-clang}"; return; }
+  # The list of what to link is in a file, which the last call names as @FILE.
+  cat >"$work/cc-$1" <<END
+#!/bin/sh
+for a; do case \$a in @*) if grep -q libblood_std- "\${a#@}"; then echo "Blood took its own library already compiled: BLOOD_QUERY_V2_COLD no longer works" >&2; exit 1; fi ;; esac; done
+exec "${BLOOD_CC:-clang}" --gcc-install-dir="$gcc" -B"$lib" -L"$lib" -fuse-ld=lld "\$@"
+END
+  chmod 755 "$work/cc-$1"
+  echo "$work/cc-$1"
+}
+
 for arch in "$@"; do
   case $arch in arm64) target=aarch64-unknown-linux-gnu ;; amd64) target=x86_64-unknown-linux-gnu ;; esac
   # The defaults want AVX2 or Armv8.2, which many a home server and Raspberry Pi do not have.
-  BLOOD_CPU=generic blood build veind.main --target $target -o "$work/vein-$arch"
+  BLOOD_CC=$(compiler "${target/-unknown/}") BLOOD_NO_RELR=1 BLOOD_QUERY_V2_COLD=1 BLOOD_CPU=generic blood build veind.main --target $target -o "$work/vein-$arch"
+  # Such a name has no number, so the package could not say which glibc it takes.
+  if llvm-readelf -V "$work/vein-$arch" | grep -o 'GLIBC_ABI_[A-Z_]*'; then echo "the program for $arch takes a newer glibc than its package would say" >&2; exit 1; fi
   # The newest glibc symbol it uses, for the dependency.
   glibc=$(llvm-objdump -T "$work/vein-$arch" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | cut -d_ -f2)
 

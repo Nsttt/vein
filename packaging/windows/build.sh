@@ -1,26 +1,37 @@
 #!/bin/bash
-# build.sh [OUT.zip]: makes the Windows package on a Mac or a Linux machine.
+# build.sh [OUT.zip]: makes the Windows package on a Mac or a Linux machine. build.sh --program OUT.exe makes only the program.
 #   WINDOWS_SDK  the directory `xwin splat` made, with crt/ and sdk/ in it
-# `blood` must be on the PATH, and lld-link too unless rustup has one.
+#   BLOOD_LINUX  as lab/docker.sh takes it: the lab container links the program, so that every machine makes the same one
+# Without BLOOD_LINUX, `blood` must be on the PATH, and lld-link too unless rustup has one.
 # With VEIN_EXE the package gets that program and does not build it. The same with VEIN_APP_EXE for the app in the tray, which
 # otherwise takes Docker and Python: see app/windows/build.sh.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# A fresh Windows has no VCRUNTIME140.dll. Under this name the linker takes the static one, and the program needs only what every Windows 10 has.
+program() { # OUT.exe
+  command -v lld-link >/dev/null || PATH=$(dirname "$(ls ~/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/lld-link 2>/dev/null | head -1)"):$PATH
+  mkdir "$work/lib"; cp "$WINDOWS_SDK/crt/lib/x86_64/libvcruntime.lib" "$work/lib/vcruntime.lib"
+  export LIB="$work/lib;$WINDOWS_SDK/crt/lib/x86_64;$WINDOWS_SDK/sdk/lib/um/x86_64;$WINDOWS_SDK/sdk/lib/ucrt/x86_64"
+  (cd "$root" && blood build veind.main --target x86_64-pc-windows-msvc -o "$1")
+}
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+if [ "$1" = --program ]; then program "${2:?say where to put it}"; exit; fi
 version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' "$root/node/package.blood")
 out=${1:-$root/out/windows/vein-$version-windows-x86_64.zip}
 case $out in /*) ;; *) out=$PWD/$out ;; esac
-work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 pack=$work/vein; mkdir -p "$pack/driver" "$(dirname "$out")"
 
 if [ -n "$VEIN_EXE" ]; then cp "$VEIN_EXE" "$pack/vein.exe"; else
   : "${WINDOWS_SDK:?set it to the directory that xwin splat made}"
-  command -v lld-link >/dev/null || PATH=$(dirname "$(ls ~/.rustup/toolchains/*/lib/rustlib/*/bin/gcc-ld/lld-link 2>/dev/null | head -1)"):$PATH
-  # A fresh Windows has no VCRUNTIME140.dll. Under this name the linker takes the static one, and the program needs
-  # only what every Windows 10 has.
-  mkdir "$work/lib"; cp "$WINDOWS_SDK/crt/lib/x86_64/libvcruntime.lib" "$work/lib/vcruntime.lib"
-  export LIB="$work/lib;$WINDOWS_SDK/crt/lib/x86_64;$WINDOWS_SDK/sdk/lib/um/x86_64;$WINDOWS_SDK/sdk/lib/ucrt/x86_64"
-  (cd "$root" && blood build veind.main --target x86_64-pc-windows-msvc -o "$pack/vein.exe")
+  if [ -z "${BLOOD_LINUX:-}" ]; then program "$pack/vein.exe"; else
+    docker build -q -t vein-lab "$root/lab" >/dev/null
+    tar -C "$root" --no-xattrs --exclude=.git --exclude=.blood --exclude=.repos --exclude=out -cf - . |
+      docker run --rm -i --init -e AT="${VEIN_INSIDE:-/root/vein}" -e WINDOWS_SDK=/sdk -v "$BLOOD_LINUX:/opt/blood:ro" -v "$WINDOWS_SDK:/sdk:ro" vein-lab bash -c '
+        mkdir -p "$AT" && tar -C "$AT" -xf - 2>/dev/null && cd "$AT" && PATH=/opt/blood:$PATH &&
+        { blood pkg fetch && packaging/windows/build.sh --program /tmp/vein.exe; } >&2 && cat /tmp/vein.exe' >"$pack/vein.exe"
+    [ -s "$pack/vein.exe" ] || { echo "the program for Windows was not made" >&2; exit 1; }
+  fi
 fi
 
 if [ -n "$VEIN_APP_EXE" ]; then cp "$VEIN_APP_EXE" "$pack/vein-app.exe"; else "$root/app/windows/build.sh" "$pack"; fi
