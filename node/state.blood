@@ -4,6 +4,7 @@
 ///     DIR/hearts            one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
+///     DIR/handed/ID.json    one that it controlled until it was handed over: see handover.blood
 ///     DIR/openings.json     what routers keep open for it forever: see openings.blood
 ///     DIR/authtoken.secret  what a program has to send to use the local API
 ///     DIR/controllertoken.secret  the same, for the networks this node controls and nothing else
@@ -33,8 +34,10 @@ priv struct JoinedFile {
     interface: str = ""
     /// The controller's public key, once known.
     controller: str
-    /// The signed config, in hex.
+    /// The signed config, in hex. `controller` is who signed it.
     signed: str
+    /// Who controls it now. Files of older versions have none.
+    reign: ReignFile = ReignFile {}
 }
 
 @derive(std.Json)
@@ -64,6 +67,7 @@ priv struct ApplicantFile {
     origin: str = ""
     /// On the clock of `awake` too: see rush.blood.
     came: Option<u64> = .None
+    behind: bool = false
 }
 
 @derive(std.Json)
@@ -94,6 +98,9 @@ priv struct HostedFile {
     /// Networks of older versions keep their strangers until somebody says otherwise.
     stranger_hours: u64 = 0
     awake: u64 = 0
+    reign: ReignFile = ReignFile {}
+    /// The key of the controller before, while it has not heard of us.
+    owed: str = ""
     approval_in_rush: bool = false
     held_since: u64 = 0
 }
@@ -390,9 +397,9 @@ pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { 
 
 /// Saves a joined network and the name of its interface.
 pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
-    let controller = if n.controller_key(id) is .Some(k) { k.text() } else { "" }
+    let controller = if n.signer(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
-    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed }))?
+    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed, reign: pack_reign(n.reign(id) ?? vein.Reign {}) }))?
 }
 
 /// Saves a network this node controls.
@@ -406,6 +413,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         known: std.enc.hex_str(a.known),
         stranger: a.stranger, heard: a.heard, origin: if a.stranger && a.origin is .Some(o) { "${std.enc.hex_str(o.near)}${std.enc.hex_str(o.wide)}" } else { "" },
         came: a.came,
+        behind: a.behind,
     } for a in h.applicants]
     let expected = [ExpectedFile {
         address: e.addr.text(), name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(),
@@ -415,6 +423,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         rules: [vein.l2.rule_text(r) for r in h.rules], applicants, revision: h.revision, signed: std.enc.hex_str(h.signed),
         description: h.description.clone(), created_at: h.created_at, changes: h.changes, expected,
         stranger_hours: h.stranger_hours, awake: h.awake, approval_in_rush: h.approval_in_rush, held_since: h.held_since,
+        reign: pack_reign(h.reign), owed: if h.owed is .Some(k) { k.text() } else { "" },
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -453,7 +462,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
     try {
         let f = std.json.decode<HostedFile>(text)?
         let id = vein.NetId.parse(f.id)?
-        if id.controller != me.addr() { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
+        let .Some(reign) = unpack_reign(f.reign, id) else { fail StateError { message: "$path: what it says about its handovers is damaged" } }
+        if (if reign.controller is .Some(k) { k != me } else { id.controller != me.addr() }) { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
         let h = vein.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
         h.revision = f.revision
@@ -462,7 +472,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         let old = false
         // A network whose settings broke a limit has no signed config until the next change mends it.
         if !h.signed.is_empty() {
-            let c = vein.open_config(h.signed, me) catch { _ => { old = true; vein.open_old_config(h.signed, me)? } }
+            let c = vein.open_config_of(h.signed, .Some(id), me) catch { _ => { old = true; vein.open_old_config(h.signed, me)? } }
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
             // The file does not list these again.
             h.routes = c.routes.clone()
@@ -481,7 +491,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
                 known: vein.read_known(std.enc.hex_decode_vec(a.known) ?? []),
-                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came,
+                stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, behind: a.behind,
             })
         }
         // It was saved after somebody came and before the revision that has them. Until there is one, they are not in.
@@ -490,6 +500,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.created_at = f.created_at
         h.changes = f.changes
         h.stranger_hours = f.stranger_hours
+        h.reign = move reign
+        if !f.owed.is_empty() { h.owed = .Some(vein.Public.parse(f.owed)?) }
         h.awake = f.awake
         h.kept = f.awake
         h.approval_in_rush = f.approval_in_rush
@@ -512,8 +524,14 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
 /// because nobody else has it.
 pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
+    load_handed(dir, mut n)?
     for path in files_in(std.path.join(dir, "hosted"), ".json")? {
         let h = read_hosted(path, n.identity.public)?
+        // It stopped between two writes. The later handover counts.
+        if n.handed.find_index({ o => o.id == h.id }) is .Some(o) {
+            if n.handed[o].reign.number() > h.reign.number() { out.events.push(vein.Event.Retired(h.id)); continue }
+            let _ = try n.handed.remove(o)
+        }
         // Saved by a Vein with config version 2: everybody gets the same settings anew, in version 3.
         if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }
         n.hosted.push(move h)
@@ -525,6 +543,7 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             let f = std.json.decode<JoinedFile>(text)?
             let id = vein.NetId.parse(f.id)?
             let _ = n.join(id)
+            if unpack_reign(f.reign, id) is .Some(r) { n.resume(id, move r) } else { std.sys.Stdio.eprintln("vein: $path: what it says about the controller is damaged") }
             links.push(Link { net: id, name: f.interface, problem: "" })
             if !f.signed.is_empty() && !f.controller.is_empty() {
                 let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)

@@ -305,6 +305,7 @@ system needs in files of its own.
   the controller hear which pairs are direct and why the others are not. `lab/bridge.sh`
   brings a whole LAN in, with DHCP, `lab/long.sh` joins two LANs with frames of full size, and
   `lab/groups.sh` has multicast that only some listen to. `lab/secrecy.sh` captures the traffic and looks for what should not be there.
+  `lab/handover.sh` has a stolen controller, and another one that takes its network over.
   `lab/hostile.sh` plays a dishonest member. `lab/cli.sh` tries every command and its errors, kills nodes in the
   middle of changes, fills the disk, deletes interfaces, and misuses the local API. `lab/tcp.sh` blocks UDP and
   allows it again, and `lab/map.sh` has routers that map ports, some that keep them open forever, one that lies, and
@@ -394,6 +395,8 @@ What ZeroTier has and this does not:
   list it has, for as long as that takes.
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
+- Whoever steals the key of a controller controls its networks. With a handover key, which you make before that and keep elsewhere, another machine takes a network over
+  and the members follow: [docs/CONSOLE.md](docs/CONSOLE.md#start). Without one, every machine has to join a new network.
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
   replaces the oldest.
 - A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or

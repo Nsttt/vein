@@ -296,6 +296,15 @@ test "a charter that needs a newer Vein counts before the certificates look wron
     }
 }
 
+test "a charter names the handover key, and refuses one that is cut or has number 0" {
+    let id = vector_identity()
+    let key = std.crypto.ed25519_public_slice([7u8; 32])
+    let c = NetConfig { heir: .Some(Heir { number: 1, key }), ..vector_config() }
+    assert c.sign(id) == unhex(VEC_KEYED) && open_config(unhex(VEC_KEYED), id.public)?.heir == c.heir
+    assert open_config(unhex(VEC_CONFIG), id.public)?.heir is .None
+    assert !judged(NetConfig { heir: .Some(Heir { number: 0, key }), ..vector_config() })
+}
+
 test "a member with a certificate that we do not understand is kept apart, with its addresses" {
     let key = vector_identity().public
     for text in [VEC_NEW_MEMBER, VEC_OTHER_KEYS] {
@@ -576,11 +585,13 @@ test "the largest config opens, and one more of anything does not" {
     }
     let server = range("10.0.0.1").ip
     c.dns = .Some(Dns { domain: longest_domain(), servers: [server, server, server, server] })
+    c.heir = .Some(Heir { number: 1, key: [1; 32] })
+    c.ask_links = true
     let id = vector_identity()
     let signed = c.sign(id)
     // The sizes in docs/SPEC.md, section 6.
-    assert signed.len() == 279_454 && signed.len() < MAX_CONFIG_LEN
-    assert std.bytes.load_u32_be(signed, HEAD_LEN) == 24_310
+    assert signed.len() == 279_498 && signed.len() < MAX_CONFIG_LEN
+    assert std.bytes.load_u32_be(signed, HEAD_LEN) == 24_354
     assert open_config(signed, id.public)?.members.len() == 1024
     c.members.push(numbered_member(5000, 0))
     assert !judged(c)

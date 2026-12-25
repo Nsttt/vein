@@ -148,6 +148,8 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever],
                                        net rush NET [on|off|over]
+    vein handover init                 makes handover.json, the key that can give a network another controller
+    vein handover sign FILE REQUEST    signs what `net take NET` prints. net handover NET [KEY] names the key, net take HANDOVER uses it
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
     vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart

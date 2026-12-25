@@ -133,6 +133,9 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | GET `/controller/network/ID/member` | a list of its members |
 | GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
 | GET `/controller/change`, `/controller/network/ID/change` | who changed what, in all networks or in one: see [The log of changes](#the-log-of-changes) |
+| GET `/controller/handover/ID` | for a network that this node is on and does not control: `request`, the line that `vein handover sign` takes, with `id` and `name` |
+| POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. The console refuses this to admins of single networks |
+| POST `/controller/handover` | `{"handover": LINE}`, the answer to that: this node controls the network from now on. It answers the network |
 
 DELETE answers `{"result": true}`.
 
@@ -145,6 +148,7 @@ DELETE answers `{"result": true}`.
 | `address` | of this node |
 | `clock` | the time here |
 | `arteries` | how a new machine finds this network: a list of `{"id": ID, "seeds": ["KEY@HOST:PORT", ...]}`, one for each artery this node holds. `vein graft ID SEED` uses it |
+| `handedOver` | networks that this node controlled until they were handed over: a list of `{"id": ID, "name": "home", "controller": ADDRESS}` |
 
 ### A network
 
@@ -169,6 +173,8 @@ DELETE answers `{"result": true}`.
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
+| `handoverKey` | text | | the key that may give the network another controller, or empty. POST `/controller/network/ID/handover` names it |
+| `handovers`, `behind` | number | | how often the network was handed over, and how many members have not followed the last time yet |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
@@ -256,6 +262,7 @@ addresses never change.
 | `creationTime` | time | | when it first asked |
 | `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute |
 | `online` | bool | | heard from in the last three minutes |
+| `behind` | bool | | the network was handed over to this node, and this member has not heard of it yet |
 | `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `tooOldFor` | list | | what the network uses now that the Vein there is too old for, in words. It goes by what the machine said when it last asked, so one that has been off since this node was updated can be better than this says |
 | `cutOff` | true, false | | with `tooOldFor`: whether the network is off for it because of that. If not, only the members who have such a thing are out of its reach |
@@ -291,7 +298,7 @@ of all networks also has those that were deleted.
 | `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, or `program` for one that did not say who uses it |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `handoverKey`, `tookOver` (this node is the controller since then), `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
 | `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes` and `rules` the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 
@@ -319,14 +326,14 @@ A controller does not have to be on its own networks. It then knows its members 
 
 `vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. A controller on no artery
 gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the common list of hearts. The other machine needs the same one, and `vein join` says so if
-it has another one, none, or `ownHeartsOnly`. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
+it has another one, none, or `ownHeartsOnly`. For a network that was handed over it is `vein2/NETWORK/.../.../CONTROLLER/`, with the key of its controller. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
 is, since later versions may look different.
 
 ## With the token of a user, or the full one
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. It also takes `controller`, a key from an invite, for a network that this machine is not on yet: 409 if it is on it with another one. `controller` in the answer is an address. `preferForGames` is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 ## With the full token: waking machines

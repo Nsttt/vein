@@ -84,7 +84,7 @@ priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut 
             if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }
         }
     }
-    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None, allow_wake: .None }, mut d, mut n, mut out)?
+    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None, allow_wake: .None, controller: if i.controller is .Some(k) { .Some(k.text()) } else { .None } }, mut d, mut n, mut out)?
 }
 
 /// What keeps this machine from being on its networks, or nothing: the answer of `vein health`. Every invite in `asked` has to have

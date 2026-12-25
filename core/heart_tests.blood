@@ -144,10 +144,10 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
     let list = kinds.items_view().to_vec()
     list.sort()
     assert list == [0x01, 0x02, 0x04, 0x06, 0x0a]
-    // CARD, BOOT, and five that say what the sender can read. None is about the person or the machine.
+    // CARD, BOOT, and six that say what the sender can read. None is about the person or the machine.
     let list = fields_seen.items_view().to_vec()
     list.sort()
-    assert list == [1, 2, 3, 9, 10, 11, 12]
+    assert list == [1, 2, 3, 9, 10, 11, 12, 17]
 }
 
 test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {

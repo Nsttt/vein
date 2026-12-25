@@ -114,6 +114,8 @@ priv fn dns_line(id: vein.NetId, d: Option<vein.Dns>) -> str {
     if v.domain.is_empty() || v.built_in { v.domain.clone() } else { "${v.domain} at ${std.text.join(v.servers, ", ")}" }
 }
 
+priv fn heir_line(h: vein.Hosted) -> str { if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" } }
+
 priv fn access_word_of(open: bool) -> str { if open { "open" } else { "approval" } }
 priv fn on_word(on: bool) -> str { if on { "on" } else { "off" } }
 priv fn stay_word(hours: u64) -> str { hours_text(hours) }
@@ -134,6 +136,7 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     note(mut out, "mtu", "${a.mtu}", "${b.mtu}")
     note(mut out, "broadcast", on_word(a.broadcast), on_word(b.broadcast))
     note(mut out, "links", on_word(a.ask_links), on_word(b.ask_links))
+    note(mut out, "handoverKey", heir_line(a), heir_line(b))
     note(mut out, "dns", dns_line(a.id, a.dns), dns_line(b.id, b.dns))
     note_lines(mut out, "routes", [route_line(r) for r in a.routes], [route_line(r) for r in b.routes])
     note_lines(mut out, "rules", [vein.l2.rule_text(r) for r in a.rules], [vein.l2.rule_text(r) for r in b.rules])
@@ -246,6 +249,8 @@ pub fn change_text(r: ChangeRow) -> str {
         "mtu" => "MTU ${from_to(r)}"
         "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
         "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
+        "handoverKey" => "Named the handover key ${r.now}"
+        "tookOver" => if r.was.is_empty() { "Took the network over" } else { "Took the network over from ${r.was}" }
         "dns" => "Names ${from_to(r)}"
         "routes" | "rules" => {
             let thing = if r.what == "routes" { "Routes" } else { "Rules" }

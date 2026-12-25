@@ -1,0 +1,403 @@
+/// Another controller for a network that keeps its ID: who may say so, who follows, and what is left for whoever has the old key.
+namespace vein
+
+priv const OWNER: [u8; 32] = [7; 32]
+priv const THIEF: [u8; 32] = [8; 32]
+
+priv fn ed_of(seed: [u8; 32]) -> [u8; 32] { std.crypto.ed25519_public_slice(seed) }
+priv fn key_of(l: vein.sim.Lab, host: u32) -> Public { l.w.hosts[host.to_u64()].node.identity.public }
+
+/// A lab whose network names the owner's key, and where all members have heard so.
+priv fn lab_with_key(seed: u64, count: u64) -> vein.sim.Lab {
+    let l = settled_lab(seed, count)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_heir(ed_of(OWNER), n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(2 * SECOND)
+    l
+}
+
+/// Handover `number` to `host`, signed with `seed`, which stays the key for the next one.
+priv fn handover_to(l: vein.sim.Lab, host: u32, number: u32, seed: [u8; 32]) -> Vec<u8> {
+    (Handover { id: l.net, number, by: ed_of(seed), to: key_of(l, host), next: ed_of(seed) }).sign(seed)
+}
+
+priv fn takes_over(mut l: vein.sim.Lab, host: u32, number: u32) needs { std.test.Asserts } {
+    let signed = handover_to(l, host, number, OWNER)
+    let good = false
+    l.w.with_node(host) { mut n, now, mut out =>
+        if (try n.take_over(signed, now)) is .Ok(h) { n.begin(h.clone(), now, mut out); good = true }
+    }
+    assert good
+}
+
+priv fn says_handover(net: NetId, number: u32, signed: [u8]) -> std.bytes.Bytes {
+    let m = std.bytes.Bytes.new()
+    put_handover(mut m, net, number, signed)
+    m
+}
+
+/// Who `host` takes for the controller of its first network.
+priv fn boss_of(l: vein.sim.Lab, host: u32) -> Addr { l.w.hosts[host.to_u64()].node.networks[0].controller }
+
+priv fn same_members(a: NetConfig, b: NetConfig) -> bool {
+    if a.members.len() != b.members.len() || a.members.is_empty() { return false }
+    for i in 0..a.members.len() {
+        let x = a.members[i]
+        let y = b.members[i]
+        if x.key != y.key || x.v4 != y.v4 || x.bridge != y.bridge || x.name != y.name { return false }
+    }
+    true
+}
+
+/// Lets the present controller `host` rename the network, and says whether each of `members` hears of it.
+priv fn renames(mut l: vein.sim.Lab, host: u32, name: str, members: Vec<u32>) -> bool needs { std.test.Asserts } {
+    l.w.with_node(host) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_name(name, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(3 * SECOND)
+    members.all({ m => config_at(l.w, m).name == name })
+}
+
+test "a network goes to another controller, and its members follow without joining again" {
+    let l = lab_with_key(601, 3)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_ask_links(true, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(3 * SECOND)
+    let was = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    let before = config_at(l.w, LAB_B)
+    takes_over(mut l, LAB_A, 1)
+    l.w.run(5 * SECOND)
+    let new = address_of(l.w, LAB_A)
+    for m in [LAB_A, LAB_B, LAB_C] {
+        assert boss_of(l, m) == new && config_at(l.w, m).id == l.net
+        assert l.w.hosts[m.to_u64()].node.controller_key(l.net) == .Some(key_of(l, LAB_A))
+        // Signed by the new one, and with the same things in it.
+        let c = config_at(l.w, m)
+        assert same_members(c, before) && c.v4_net == before.v4_net && c.mtu == before.mtu && c.dns == before.dns && c.rules == before.rules && c.ask_links && before.ask_links
+        assert c.heir == .Some(Heir { number: 2, key: ed_of(OWNER) })
+        let blob = l.w.hosts[m.to_u64()].node.config_blob(l.net) ?? []
+        assert (try open_config_of(blob, .Some(l.net), key_of(l, LAB_A))).is_ok() && (try open_config(blob, key_of(l, LAB_CONTROLLER))).is_err()
+    }
+    assert l.w.hosts[LAB_A.to_u64()].node.hosted[0].behind() == 0 && !l.w.hosts[LAB_A.to_u64()].node.hosted[0].open
+    // They still talk to each other, and changes come from the new one.
+    vein.sim.chatter(mut l, 1, 2, 5, 200)
+    assert renames(mut l, LAB_A, "moved", [LAB_A, LAB_B, LAB_C])
+    // The old one has heard of it, and has stopped.
+    let old = l.w.hosts[LAB_CONTROLLER.to_u64()].node
+    assert old.hosted.is_empty() && old.handed.len() == 1 && old.handed[0].id == was.id && l.w.hosts[LAB_A.to_u64()].node.hosted[0].owed is .None
+}
+
+test "the old key changes nothing any more, whatever it signs" {
+    let l = lab_with_key(602, 2)
+    let old = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    takes_over(mut l, LAB_A, 1)
+    l.w.run(5 * SECOND)
+    let revision = config_at(l.w, LAB_B).revision
+    // As a thief would have it: with the highest revision there is, by the old key, from the old place.
+    let evil = next_config(l, LAB_B, std.u64.MAX, "evil")
+    for from in [LAB_CONTROLLER, LAB_A] {
+        if slot_for(l.w, LAB_B, from) == NONE { continue }
+        assert hear(mut l.w, LAB_B, from, head_message(evil)).events.is_empty() && l.w.hosts[LAB_B.to_u64()].node.networks[0].fetch.is_empty()
+        assert hear(mut l.w, LAB_B, from, part_message(l.net, std.u64.MAX, evil)).events.is_empty()
+    }
+    for state in [NetState.Denied, .Unknown, .Pending] {
+        if slot_for(l.w, LAB_B, LAB_CONTROLLER) == NONE { break }
+        assert hear(mut l.w, LAB_B, LAB_CONTROLLER, say_status(l.net, state)).events.is_empty()
+    }
+    // Also when all of it is put back as it was, and runs again.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => n.handed.clear(); n.hosted.push(old.clone()); n.announce(0, now, mut out) }
+    l.w.run(5 * SECOND)
+    assert config_at(l.w, LAB_B).revision == revision && config_at(l.w, LAB_B).name != "evil" && boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+    // Nor does a restart of the member bring it back.
+    l.w.reboot(LAB_B)
+    l.w.run(5 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && config_at(l.w, LAB_B).revision == revision
+    assert renames(mut l, LAB_A, "ours", [LAB_B])
+}
+
+test "a last config with the highest revision does not keep the new controller out" {
+    let l = lab_with_key(603, 2)
+    let last = next_config(l, LAB_B, std.u64.MAX, "last")
+    let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, head_message(last))
+    let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, part_message(l.net, std.u64.MAX, last))
+    assert config_at(l.w, LAB_B).revision == std.u64.MAX
+    takes_over(mut l, LAB_A, 1)
+    l.w.run(5 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && config_at(l.w, LAB_B).name != "last"
+}
+
+test "a member that was off follows when it comes back, also after two handovers" {
+    for twice in [false, true] {
+        let l = lab_with_key(604, 3)
+        l.w.hosts[LAB_C.to_u64()].online = false
+        l.w.run(SECOND)
+        takes_over(mut l, LAB_A, 1)
+        l.w.run(10 * SECOND)
+        let last = LAB_A
+        if twice { takes_over(mut l, LAB_B, 2); last = LAB_B; l.w.run(10 * SECOND) }
+        // Nobody else can tell it.
+        l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+        assert l.w.hosts[last.to_u64()].node.hosted[0].behind() == 1 && boss_of(l, LAB_C) == address_of(l.w, LAB_CONTROLLER)
+        l.w.run(300 * SECOND)
+        l.w.hosts[LAB_C.to_u64()].online = true
+        l.w.reboot(LAB_C)
+        l.w.run(70 * SECOND)
+        assert boss_of(l, LAB_C) == address_of(l.w, last) && l.w.hosts[last.to_u64()].node.hosted[0].behind() == 0
+        assert renames(mut l, last, "back", [LAB_C])
+    }
+}
+
+test "the old controller leads on whoever still asks it, also a new machine that has only the ID" {
+    let l = lab_with_key(605, 2)
+    l.w.hosts[LAB_B.to_u64()].online = false
+    takes_over(mut l, LAB_A, 1)
+    l.w.run(5 * SECOND)
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted.is_empty()
+    // Now the new one is away, so it cannot be who tells.
+    l.w.hosts[LAB_A.to_u64()].online = false
+    l.w.hosts[LAB_B.to_u64()].online = true
+    // It asks once a minute.
+    l.w.run(65 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+    let net = l.net
+    l.w.with_node(LAB_B) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    l.w.run(15 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && l.w.hosts[LAB_B.to_u64()].node.config(0) is .None
+    l.w.hosts[LAB_A.to_u64()].online = true
+    l.w.run(60 * SECOND)
+    assert config_at(l.w, LAB_B).heir == .Some(Heir { number: 2, key: ed_of(OWNER) })
+}
+
+test "nobody takes a false handover, an old one, or one for something else" {
+    let l = lab_with_key(606, 2)
+    let good = handover_to(l, LAB_A, 1, OWNER)
+    let h = read_handover(good) ?? Handover { id: l.net, number: 9, by: [0; 32], to: key_of(l, LAB_A), next: [0; 32] }
+    let bent = good.clone()
+    bent[60] ^= 1
+    // Signed by somebody else, who says so, and who says that it was the owner.
+    let posing = handover_to(l, LAB_A, 1, THIEF)
+    let owner = ed_of(OWNER)
+    for i in 0..32u64 { posing[17 + i] = owner[i] }
+    let other = NetId { controller: l.net.controller, number: l.net.number ^ 1 }
+    for (what, signed) in [
+        ("another key", handover_to(l, LAB_A, 1, THIEF)), ("a false name", posing), ("a changed byte", bent),
+        ("a number too far", handover_to(l, LAB_A, 2, OWNER)), ("number 0", handover_to(l, LAB_A, 0, OWNER)),
+        ("the last number", handover_to(l, LAB_A, 0xffff_ffff, OWNER)), ("another network", (Handover { id: other, ..h }).sign(OWNER)),
+    ] {
+        for from in [LAB_CONTROLLER, LAB_A, LAB_HEART] { assert hear(mut l.w, LAB_B, from, says_handover(l.net, 1, signed)).events.is_empty() }
+        if boss_of(l, LAB_B) != address_of(l.w, LAB_CONTROLLER) { std.test.fail_msg(what) }
+        let taken = true
+        l.w.with_node(LAB_A) { mut n, now, mut _out => taken = (try n.take_over(signed, now)).is_ok() }
+        if taken { std.test.fail_msg("taken over with $what") }
+        // Nor does the old controller stop for it.
+        let _ = hear(mut l.w, LAB_CONTROLLER, LAB_B, says_handover(l.net, 1, signed))
+        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted.len() == 1
+    }
+    // The good one counts from anybody, once.
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, good)).events == [Event.HandedOver(l.net)]
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, good)).events.is_empty()
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+}
+
+test "a thief of the controller's key cannot name a handover key of their own" {
+    let l = lab_with_key(607, 2)
+    let mine = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let c = NetConfig { revision: FUTURE, heir: .Some(Heir { number: 1, key: ed_of(THIEF) }), ..config_at(l.w, LAB_B) }
+    let evil = c.sign(mine)
+    let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, head_message(evil))
+    let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, part_message(l.net, FUTURE, evil))
+    assert config_at(l.w, LAB_B).revision == FUTURE && l.w.hosts[LAB_B.to_u64()].node.network_infos()[0].odd_key
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_A, 1, THIEF))).events.is_empty()
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))).events == [Event.HandedOver(l.net)]
+    assert !l.w.hosts[LAB_B.to_u64()].node.network_infos()[0].odd_key
+    // And an honest controller does not do it by mistake.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out =>
+        let key = ed_of(THIEF)
+        if !((try n.hosted[0].set_heir(key, n.identity, now.wall)) is .Err(.HasKey)) { n.hosted.clear() }
+    }
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted.len() == 1
+}
+
+test "of two handovers with one number the first stays, it is reported once, and the next one mends it" {
+    let l = lab_with_key(608, 3)
+    let one = says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))
+    let two = says_handover(l.net, 1, handover_to(l, LAB_C, 1, OWNER))
+    assert hear(mut l.w, LAB_B, LAB_HEART, one).events == [Event.HandedOver(l.net)]
+    assert hear(mut l.w, LAB_B, LAB_HEART, two).events == [Event.TwoHandovers(l.net)]
+    assert hear(mut l.w, LAB_B, LAB_HEART, two).events.is_empty() && boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+    assert l.w.hosts[LAB_B.to_u64()].node.network_infos()[0].split
+    // Not when the second one is somebody else's.
+    let next = handover_to(l, LAB_C, 2, OWNER)
+    assert hear(mut l.w, LAB_C, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_B, 1, OWNER))).events == [Event.HandedOver(l.net)]
+    assert hear(mut l.w, LAB_C, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_A, 1, THIEF))).events.is_empty()
+    // Whichever way somebody went, the next number follows from there.
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 2, next)).events == [Event.HandedOver(l.net)] && boss_of(l, LAB_B) == address_of(l.w, LAB_C)
+}
+
+test "false handovers cost a node a bounded number of checks, and do not use up those for heads" {
+    let l = lab_with_key(609, 2)
+    let bad = handover_to(l, LAB_A, 1, OWNER)
+    bad[HANDOVER_LEN - 1] ^= 1
+    let slot = slot_for(l.w, LAB_B, LAB_HEART).to_u64()
+    for _k in 0..PROOF_BURST / PROOF_COST + 5 { let _ = hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, bad)) }
+    let spent = l.w.hosts[LAB_B.to_u64()].node.peers[slot].proofs
+    assert spent <= l.w.now + PROOF_BURST && spent > l.w.now + PROOF_BURST - 2 * PROOF_COST
+    // From there not even a good one is looked at for a moment. From anybody else it is.
+    assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))).events.is_empty()
+    assert hear(mut l.w, LAB_B, LAB_CONTROLLER, says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))).events.len() == 1
+}
+
+test "a member that is several handovers behind asks for what it misses, and a node keeps the last 64" {
+    let l = lab_with_key(610, 2)
+    let all = std.bytes.Bytes.new()
+    let r = Reign { heir: .Some(Heir { number: 1, key: ed_of(OWNER) }) }
+    for number in 1..81u32 { r.follow(handover_to(l, if number % 2 == 0 { LAB_CONTROLLER } else { LAB_A }, number, OWNER)) }
+    assert r.steps.len() == MAX_STEPS && r.number() == 80 && r.is_sound(l.net)
+    // Five of twelve, and the right ones.
+    let short = Reign { heir: .Some(Heir { number: 1, key: ed_of(OWNER) }) }
+    for number in 1..13u32 { short.follow(handover_to(l, LAB_A, number, OWNER)) }
+    for (after, first, count) in [(Option<u32>.None, 8u32, 5u64), (.Some(0), 1, 5), (.Some(10), 11, 2), (.Some(12), 0, 0)] {
+        all.clear()
+        put_steps(mut all, l.net, short, after)
+        assert read_message(all) is .Some(.Handover { net, number, raw }) && net == l.net && number == 12 && raw.len() == count * HANDOVER_LEN
+            && (count == 0 || (read_handover(raw[..HANDOVER_LEN]) is .Some(h) && h.number == first))
+    }
+    // It is told of the twelfth and has none: it says so, and goes on from what it gets.
+    let out = hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 12, handover_to(l, LAB_A, 12, OWNER)))
+    assert out.events.is_empty() && out.datagrams.len() == 1
+    all.clear()
+    put_steps(mut all, l.net, short, .Some(0))
+    assert hear(mut l.w, LAB_B, LAB_HEART, all).events == [Event.HandedOver(l.net)] && l.w.hosts[LAB_B.to_u64()].node.networks[0].reign.number() == 5
+}
+
+test "a member with an older Vein stays where it is, and follows once it is updated" {
+    let l = lab_with_key(611, 2)
+    takes_over(mut l, LAB_A, 1)
+    let i = slot_for(l.w, LAB_A, LAB_B).to_u64()
+    // As if it had not named the field in its HELLO.
+    for _k in 0..100u64 {
+        l.w.hosts[LAB_A.to_u64()].node.peers[i].hands_over = false
+        l.w.run(100 * MILLI)
+    }
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_CONTROLLER) && l.w.hosts[LAB_A.to_u64()].node.hosted[0].behind() == 1 && l.w.hosts[LAB_B.to_u64()].node.config(0) is .Some(_)
+    l.w.reboot(LAB_B)
+    l.w.run(70 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A)
+}
+
+test "a network that never named a key cannot be handed over" {
+    let l = settled_lab(612, 2)
+    let signed = handover_to(l, LAB_A, 1, OWNER)
+    let why: Option<HandoverError> = .None
+    l.w.with_node(LAB_A) { mut n, now, mut _out => if (try n.take_over(signed, now)) is .Err(e) { why = .Some(e) } }
+    assert why == .Some(.NoKey) && hear(mut l.w, LAB_B, LAB_CONTROLLER, says_handover(l.net, 1, signed)).events.is_empty()
+}
+
+test "the bytes of a handover, from a program that is not ours" {
+    let signed = unhex(VEC_HANDOVER)
+    assert signed.len() == HANDOVER_LEN && handover_holds(signed)
+    let .Some(h) = read_handover(signed) else { std.test.fail_msg("does not read"); return }
+    assert h.number == 3 && h.to == vector_identity().public && h.by == ed_of(OWNER) && h.next == ed_of(THIEF)
+    assert h.sign(OWNER) == signed
+    for n in 0..signed.len() { assert read_handover(signed[..n]) is .None }
+    for i in 0..signed.len() {
+        let bad = signed.clone()
+        bad[i] ^= 0x40
+        assert !handover_holds(bad)
+    }
+}
+
+test "no bent handover makes a node trap or follow" {
+    let l = lab_with_key(613, 2)
+    let good = handover_to(l, LAB_A, 1, OWNER)
+    let two = std.bytes.Bytes.new()
+    two.push_bytes(good)
+    two.push_bytes(handover_to(l, LAB_A, 2, OWNER))
+    let r = std.rand.seeded(613)
+    for k in 0..3000u64 {
+        // One bit of a good one, which may have another behind it.
+        let bent = if k % 2 == 0 { good.clone() } else { two.view_of().to_vec() }
+        bent[r.below(HANDOVER_LEN)] ^= 1u8 << r.below(8).to_u8()
+        assert !handover_holds(bent[..HANDOVER_LEN])
+        let host = if k % 3 == 0 { LAB_CONTROLLER } else { LAB_B }
+        let _ = hear(mut l.w, host, LAB_HEART, says_handover(l.net, (r.next() & 0xffff_ffff).to_u32(), bent))
+    }
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_CONTROLLER) && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted.len() == 1
+}
+
+test "a handover cannot give a peer another signing key than the one in its own card" {
+    let l = lab_with_key(614, 2)
+    // Whoever owns some network that B is on hands it over to the session key of A, with a signing key of their own.
+    let a = key_of(l, LAB_A)
+    let at = l.w.hosts[LAB_B.to_u64()].node.by_x.get_cloned(PeerKey { x: a.x }) ?? NONE
+    // As if B had not met A yet.
+    drop_peer(mut l.w.hosts[LAB_B.to_u64()].node, at)
+    let mixed = Public { x: a.x, ed: ed_of(THIEF) }
+    let signed = (Handover { id: l.net, number: 1, by: ed_of(OWNER), to: mixed, next: ed_of(OWNER) }).sign(OWNER)
+    let _ = hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, signed))
+    vein.sim.chatter(mut l, 0, 1, 3, 200)
+    l.w.run(5 * SECOND)
+    let i = l.w.hosts[LAB_B.to_u64()].node.by_x.get_cloned(PeerKey { x: a.x }) ?? NONE
+    assert l.w.hosts[LAB_B.to_u64()].node.peers[i.to_u64()].public == .Some(a)
+}
+
+test "a new controller rests between its calls to an old one that never comes back" {
+    let l = lab_with_key(615, 1)
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    takes_over(mut l, LAB_A, 1)
+    // The session that they had counts for three minutes.
+    l.w.run(240 * SECOND)
+    let idle: u64 = 0
+    for _k in 0..120u64 {
+        l.w.run(SECOND)
+        if l.w.hosts[LAB_A.to_u64()].node.notices.is_empty() { idle += 1 }
+    }
+    assert l.w.hosts[LAB_A.to_u64()].node.hosted[0].owed is .Some(_) && idle >= 90
+}
+
+test "a machine that knows nothing but the ID takes the first handover from the controller that the ID names, and from nobody else" {
+    let l = lab_with_key(616, 3)
+    let net = l.net
+    l.w.with_node(LAB_B) { mut n, now, mut out => n.leave(net, now); let _ = n.join(net); out.clear() }
+    // By somebody who made up a key, and brought by a heart and a member.
+    let made_up = says_handover(net, 1, handover_to(l, LAB_C, 1, THIEF))
+    for from in [LAB_HEART, LAB_A] {
+        if slot_for(l.w, LAB_B, from) == NONE { continue }
+        assert hear(mut l.w, LAB_B, from, made_up).events.is_empty() && boss_of(l, LAB_B) == address_of(l.w, LAB_CONTROLLER)
+    }
+    // The controller could as well sign any config, so its word is as good as that.
+    let i = peer_for(mut l.w.hosts[LAB_B.to_u64()].node, key_of(l, LAB_CONTROLLER).x) ?? NONE
+    assert i != NONE
+    name_peer(mut l.w.hosts[LAB_B.to_u64()].node, i, key_of(l, LAB_CONTROLLER), true)
+    assert hear(mut l.w, LAB_B, LAB_CONTROLLER, made_up).events == [Event.HandedOver(net)] && boss_of(l, LAB_B) == address_of(l.w, LAB_C)
+}
+
+test "what was saved of who runs a network has to fit together" {
+    let l = lab_with_key(617, 2)
+    let r = Reign { heir: .Some(Heir { number: 1, key: ed_of(OWNER) }) }
+    assert r.is_sound(l.net)
+    r.follow(handover_to(l, LAB_A, 1, OWNER))
+    r.follow(handover_to(l, LAB_B, 2, OWNER))
+    assert r.is_sound(l.net) && !r.is_sound(NetId { controller: l.net.controller, number: l.net.number ^ 1 })
+    // Another controller, key or number than the last handover says, one that is missing, and one that is bent.
+    let other = r.clone()
+    other.controller = .Some(key_of(l, LAB_A))
+    assert !other.is_sound(l.net)
+    let heir = r.clone()
+    heir.heir = .Some(Heir { number: 3, key: ed_of(THIEF) })
+    assert !heir.is_sound(l.net)
+    let late = r.clone()
+    late.heir = .Some(Heir { number: 4, key: ed_of(OWNER) })
+    assert !late.is_sound(l.net)
+    let gap = r.clone()
+    gap.follow(handover_to(l, LAB_A, 4, OWNER))
+    assert !gap.is_sound(l.net)
+    let bent = r.clone()
+    bent.steps[0][150] ^= 1
+    assert !bent.is_sound(l.net)
+}

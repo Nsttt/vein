@@ -137,6 +137,12 @@ pub enum Event {
     NetworkDown(NetId)
     /// The controller has signed two different configs under one revision. We keep the first.
     TwoHeads(NetId)
+    /// The network has another controller: save it.
+    HandedOver(NetId)
+    /// Two handovers with one number and good signatures. We keep the first.
+    TwoHandovers(NetId)
+    /// A network we hosted has another controller: keep its [[Handed]], and what we had of it only for the owner to look at.
+    Retired(NetId)
     /// A network we host changed: save it.
     HostedChanged(NetId)
     /// Someone the operator let in before they asked has come, and no config with them in it can be signed.
@@ -396,8 +402,9 @@ priv struct Peer {
     fit: Fit = .Ok
     /// Its last HELLO says that it reads fields in NET_HELLO.
     net_fields: bool = false
-    /// The same for NET_REPORT.
+    /// The same for NET_REPORT, and for HANDOVER.
     reports: bool = false
+    hands_over: bool = false
     /// Whether its last HELLO says that it reads WAKE. Nothing before the first one.
     wakes: Option<bool> = .None
     /// The last WAKE it sent us.
@@ -456,6 +463,11 @@ priv struct Network {
     signed: Vec<u8>
     /// The revision of `signed`, or 0 without one. With a config that is too new for us there is one and no `config`.
     revision: u64 = 0
+    /// Who signed `signed`.
+    signer: Option<Public> = .None
+    /// Who runs it now, and how that came. See handover.blood.
+    controller: Addr
+    reign: Reign = Reign {}
     /// The head in force, or the last one that was. After "denied" it stays, to compare others with.
     head: Option<Head> = .None
     /// The controller has turned us away, and we have not asked since.
@@ -557,6 +569,8 @@ pub struct Node {
     priv forgotten: Vec<Addr>
     priv networks: Vec<Network>
     pub hosted: Vec<Hosted>
+    /// Those that we hosted until they were handed over.
+    pub handed: Vec<Handed> = []
     priv notices: Vec<Notice>
     priv probes: Vec<Probe>
     /// Controllers and seeds we know by address only, and when we last asked for their key.
@@ -1180,7 +1194,7 @@ priv fn on_initiation(mut n: Node, route: Route, packet: [u8], now: Now, mut out
     let read = try vein.noise.read_initiation(n.identity.noise, packet)
     let .Ok(init) = move read else { n.refused += 1; return }
     let known = n.by_x.get_cloned(PeerKey { x: init.peer })
-    if known is .None && !n.is_heart && n.hosted.is_empty() {
+    if known is .None && !n.is_heart && n.hosted.is_empty() && n.handed.is_empty() {
         n.refused += 1
         init.handshake.wipe()
         // It may be a member we have not heard of yet, so ask whether our configs are current.
@@ -1459,6 +1473,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 note_takes_groups(mut n, i, field_of(fields, FIELD_GROUPS) is .Some(_))
                 note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
                 note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
+                note_hands_over(mut n, i, field_of(fields, FIELD_HANDOVER) is .Some(_), now, mut out)
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
@@ -1590,6 +1605,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .NetHead { signed } => on_net_head(mut n, i, signed, now, mut out)
         .NetFetch { net, from, to, chunk } => on_net_fetch(mut n, i, route, net, from, to, chunk, now, mut out)
         .NetPart { net, from, to, size, chunk, bytes } => on_net_part(mut n, i, net, from, to, size, chunk, bytes, now, mut out)
+        .Handover { net, number, raw } => on_handover(mut n, i, route, net, number, raw, now, mut out)
         .NetReport { net, fields } => on_net_report(mut n, i, net, fields, now)
     }
 }
@@ -1778,11 +1794,13 @@ priv fn network_at(n: Node, id: NetId) -> Option<u64> { n.networks.find_index({ 
 pub fn Node.join(mut n: Node, id: NetId) -> u32 {
     if network_at(n, id) is .Some(k) { return k.to_u32() }
     n.networks.push(Network {
-        id, tag: id.tag(), state: .Unknown, settled: false, config: [], signed: [], me: NONE,
+        id, controller: id.controller, tag: id.tag(), state: .Unknown, settled: false, config: [], signed: [], me: NONE,
         switch: vein.l2.Switch.new(id, n.addr), peers: [], seats: [], fetch: [], asked: 0, answered: 0,
     })
-    if id.controller != n.addr && !n.wanted.any({ w => w.0 == id.controller }) { n.wanted.push((id.controller, 0)) }
-    (n.networks.len() - 1).to_u32()
+    let last = n.networks.len() - 1
+    if hosted_at(n, id) is .Some(h) { set_reign(mut n, last, n.hosted[h].reign.clone()) }
+        else if id.controller != n.addr && !n.wanted.any({ w => w.0 == id.controller }) { n.wanted.push((id.controller, 0)) }
+    last.to_u32()
 }
 
 /// Leaves `id`. Its number is not reused until every later network has left too.
@@ -1793,6 +1811,8 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
     n.networks[k].revision = 0
     n.networks[k].fetch.clear()
     n.networks[k].id = NetId { controller: Addr { b: [0; 10] }, number: 0 }
+    n.networks[k].controller = Addr { b: [0; 10] }
+    n.networks[k].reign = Reign {}
     n.networks[k].tag = 0
     drop_wanted(mut n)
     while !n.networks.is_empty() && n.networks[n.networks.len() - 1].tag == 0 { n.networks.truncate(n.networks.len() - 1) }
@@ -1803,29 +1823,50 @@ pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
 /// must pass every check again. Its signature says which network it is for, so it cannot join one by itself. One of version 2 counts
 /// until the controller has something newer.
 pub fn Node.restore(mut n: Node, signed: [u8], controller: Public, now: Now, mut out: Outbox) -> bool {
-    let head = open_head(signed[..std.num.min(signed.len(), HEAD_LEN)], controller)
+    let first = signed[..std.num.min(signed.len(), HEAD_LEN)]
+    // Whoever ran the network once may have signed what we saved.
+    let ran: Option<NetId> = .None
+    if head_net(first) is .Some(net) && network_at(n, net) is .Some(k) {
+        let r = n.networks[k].reign.clone()
+        if r.controller == .Some(controller) || r.steps.any({ s => read_handover(s) is .Some(o) && o.to == controller }) { ran = .Some(net) }
+    }
+    let head = open_head_of(first, ran, controller)
     let id = if head is .Some(h) { h.id } else { NetId { controller: controller.addr(), number: 0 } }
-    let read = if head is .Some(_) { try open_config(signed, controller) } else { try open_old_config(signed, controller) }
+    let read = if head is .Some(_) { try open_config_of(signed, ran, controller) } else { try open_old_config(signed, controller) }
     if read is .Ok(c) { id = c.id }
-    // One of our own that is gone. Nobody could change it any more.
-    if id.controller == n.addr && hosted_at(n, id) is .None { return false }
     let .Some(k) = network_at(n, id) else { return false }
-    if !put_in_force(mut n, k, move read, head, signed, now, mut out) { return false }
+    // One of our own that is gone. Nobody could change it any more.
+    if n.networks[k].controller == n.addr && hosted_at(n, id) is .None { return false }
+    if !put_in_force(mut n, k, move read, head, signed, controller, now, mut out) { return false }
+    // Nothing of its controller now is as old as this.
+    if n.networks[k].controller != controller.addr() { n.networks[k].revision = 1; n.networks[k].head = .None }
     // No list of members names the controller of this one, and without a heart nobody else can.
     if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }
     true
 }
 
-/// The signed config in force, to save, and the key of the controller that signed it when known.
+/// The signed config in force, to save. [[Node.signer]] has the key that goes with it.
 pub fn Node.config_blob(n: Node, id: NetId) -> Option<Vec<u8>> {
     let .Some(k) = network_at(n, id) else { return .None }
     if n.networks[k].signed.is_empty() { return .None }
     .Some(n.networks[k].signed.clone())
 }
 
+/// Who signed the config in force, which is an earlier controller for a moment after a handover. Without one, who controls the network.
+pub fn Node.signer(n: Node, id: NetId) -> Option<Public> {
+    if network_at(n, id) is .Some(k) && n.networks[k].signer is .Some(key) && !n.networks[k].signed.is_empty() { return .Some(key) }
+    n.controller_key(id)
+}
+
+/// The key of who controls network `id` now, once known.
 pub fn Node.controller_key(n: Node, id: NetId) -> Option<Public> {
-    if id.controller == n.addr { return .Some(n.identity.public) }
-    let .Some(i) = n.by_addr.get_cloned(id.controller) else { return .None }
+    let now = id.controller
+    if network_at(n, id) is .Some(k) {
+        if n.networks[k].reign.controller is .Some(key) { return .Some(key) }
+        now = n.networks[k].controller
+    }
+    if now == n.addr { return .Some(n.identity.public) }
+    let .Some(i) = n.by_addr.get_cloned(now) else { return .None }
     n.peers[i.to_u64()].public
 }
 
@@ -1837,14 +1878,14 @@ pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> {
 
 /// Puts what `open_config` said about `signed` in force: a config, or that it is too new for us. False if it is neither, or not newer.
 priv fn put_in_force(
-    mut n: Node, k: u64, move read: Result<NetConfig, BadInput>, head: Option<Head>, signed: [u8], now: Now, mut out: Outbox,
+    mut n: Node, k: u64, move read: Result<NetConfig, BadInput>, head: Option<Head>, signed: [u8], signer: Public, now: Now, mut out: Outbox,
 ) -> bool {
     let c = match move read {
         .Ok(c) => c
         .Err(why) => {
             let .Some(h) = head else { return false }
             if why != .Unknown || h.revision <= n.networks[k].revision { return false }
-            outgrow(mut n, k, h, signed, now, mut out)
+            outgrow(mut n, k, h, signed, signer, now, mut out)
             return true
         }
     }
@@ -1853,7 +1894,7 @@ priv fn put_in_force(
     let a = n.addr
     if c.barred.any({ b => b.addr == a }) {
         let .Some(h) = head else { return false }
-        outgrow(mut n, k, h, signed, now, mut out)
+        outgrow(mut n, k, h, signed, signer, now, mut out)
         return true
     }
     let me = NONE
@@ -1863,9 +1904,11 @@ priv fn put_in_force(
     n.networks[k].state = .Ok
     n.networks[k].settled = true
     n.networks[k].signed = signed.to_vec()
+    n.networks[k].signer = .Some(signer)
     n.networks[k].revision = c.revision
     n.networks[k].head = head
     n.networks[k].reported = 0
+    n.networks[k].reign.hear(c.heir)
     n.networks[k].switch.configure(c, now.mono)
     n.networks[k].config.clear()
     n.networks[k].config.push(move c)
@@ -1876,10 +1919,11 @@ priv fn put_in_force(
 
 /// Network `k` has a config that this Vein is too old for. It is in force all the same, so that no restart brings back the older
 /// settings, and the network is down until there is a later one that we understand.
-priv fn outgrow(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
+priv fn outgrow(mut n: Node, k: u64, head: Head, signed: [u8], signer: Public, now: Now, mut out: Outbox) {
     n.networks[k].state = .Outdated
     n.networks[k].settled = true
     n.networks[k].signed = signed.to_vec()
+    n.networks[k].signer = .Some(signer)
     n.networks[k].revision = head.revision
     n.networks[k].head = .Some(head)
     n.networks[k].config.clear()
@@ -1903,7 +1947,7 @@ priv fn take_down(mut n: Node, k: u64, state: NetState, now: Now, mut out: Outbo
 
 /// Whether `p` controls a network that is off here because this Vein is too old. Only it has the config that ends that, so we keep where it
 /// was, or nobody could tell us without a heart.
-priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks.any({ w => w.tag != 0 && w.state is .Outdated && w.id.controller == a }) }
+priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks.any({ w => w.tag != 0 && w.state is .Outdated && w.controller == a }) }
 
 /// Recomputes which peers we share a network with, and forgets sessions with those we no longer do.
 priv fn settle_peers(mut n: Node, now: Now) {
@@ -1959,8 +2003,8 @@ priv fn hear_controller(mut n: Node, k: u64, now: Now) {
 }
 
 priv fn on_net_status(mut n: Node, i: u32, net: NetId, status: NetState, now: Now, mut out: Outbox) {
-    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
+    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }
     hear_controller(mut n, k, now)
     // A member gets a head. This is a controller that has not been updated: wait for that.
     if status is .Ok { return }
@@ -1975,15 +2019,15 @@ priv fn on_net_status(mut n: Node, i: u32, net: NetId, status: NetState, now: No
 /// The controller says which config counts now. See "Which head counts" in docs/SPEC.md.
 priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) {
     let .Some(net) = head_net(signed) else { return }
-    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
+    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }
     if n.networks[k].refused { return }
     let .Some(key) = n.controller_key(net) else { return }
     let same = n.networks[k].signed.len() >= HEAD_LEN && std.bytes.eq(n.networks[k].signed.view_of()[..HEAD_LEN], signed)
     if same { hear_controller(mut n, k, now); n.networks[k].settled = true; return }
     // A signature takes far longer to check than to make up.
     if !spend(mut n.networks[k].proofs, HEAD_COST, HEAD_BURST, now.mono) { n.networks[k].settled = false; return }
-    let .Some(head) = open_head(signed, key) else { return }
+    let .Some(head) = open_head_of(signed, .Some(net), key) else { return }
     hear_controller(mut n, k, now)
     if n.networks[k].head is .Some(h) {
         if h.revision == head.revision && !h.agrees(head) { report_torn(mut n, k, mut out); return }
@@ -2040,7 +2084,7 @@ priv fn start_fetch(mut n: Node, k: u64, head: Head, signed: [u8], from: u64, no
 priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].fetch.is_empty() { return }
     let id = n.networks[k].id
-    let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
+    let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
     // What has arrived is kept. The next head from the controller sets this going again.
     if n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono || !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
     let from = n.networks[k].fetch[0].from
@@ -2062,8 +2106,8 @@ priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
 priv fn on_net_part(
     mut n: Node, i: u32, net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8], now: Now, mut out: Outbox,
 ) {
-    if n.peers[i.to_u64()].addr != .Some(net.controller) { return }
     let .Some(k) = network_at(n, net) else { return }
+    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }
     if n.networks[k].fetch.is_empty() || n.networks[k].fetch[0].head.revision != to { return }
     let size = size.to_u64()
     let known = n.networks[k].fetch[0].size
@@ -2105,9 +2149,9 @@ priv fn finish_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let nothing: [u8; 0] = []
     let made = patch_config(if done.from == 0 { nothing[..] } else { n.networks[k].signed.view_of() }, done.signed_head, done.bytes)
     if made is .Some(signed) {
-        let read = try open_config(signed, key)
+        let read = try open_config_of(signed, .Some(n.networks[k].id), key)
         if (read is .Ok(_)) || read is .Err(.Unknown) {
-            let _ = put_in_force(mut n, k, move read, .Some(done.head), signed, now, mut out)
+            let _ = put_in_force(mut n, k, move read, .Some(done.head), signed, key, now, mut out)
             return
         }
     }
@@ -2129,7 +2173,7 @@ priv fn on_whois_answer(mut n: Node, key: Public) {
 priv fn found_wanted(mut n: Node, w: u64, i: u32) {
     let a = n.wanted[w].0
     let _ = try n.wanted.swap_remove(w)
-    if n.networks.any({ k => k.tag != 0 && k.id.controller == a }) { n.peers[i.to_u64()].controller = true }
+    if n.networks.any({ k => k.tag != 0 && k.controller == a }) { n.peers[i.to_u64()].controller = true }
     if n.grafts.any({ o => is_waiting_for(o, a) }) { settle_hearts(mut n) }
 }
 
@@ -2137,7 +2181,7 @@ priv fn found_wanted(mut n: Node, w: u64, i: u32) {
 priv fn drop_wanted(mut n: Node) {
     let old = std.mem.take(mut n.wanted)
     for w in old {
-        if n.networks.any({ k => k.tag != 0 && k.id.controller == w.0 }) || n.grafts.any({ o => is_waiting_for(o, w.0) }) { n.wanted.push(w) }
+        if n.networks.any({ k => k.tag != 0 && k.controller == w.0 }) || n.grafts.any({ o => is_waiting_for(o, w.0) }) { n.wanted.push(w) }
     }
 }
 
@@ -2162,7 +2206,7 @@ priv fn noticed(mut n: Node, net: NetId, key: Public) { n.notices.retain({ w => 
 
 /// After an absence: asks about every network we joined, and tells the members of every network we host.
 priv fn catch_up(mut n: Node, now: u64) {
-    for k in 0..n.networks.len() { if n.networks[k].id.controller != n.addr { n.networks[k].asked = 0 } }
+    for k in 0..n.networks.len() { if n.networks[k].controller != n.addr { n.networks[k].asked = 0 } }
     n.notices.retain({ w => !w.wake })
     for h in 0..n.hosted.len() {
         for a in 0..n.hosted[h].applicants.len() {
@@ -2183,7 +2227,10 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         let key = n.notices[at].key
         let wake = n.notices[at].wake
         let sent = n.notices[at].sent
-        if sent >= NOTICE_REPEATS { let _ = try n.notices.swap_remove(at) } else {
+        let calls = hosted_at(n, net) is .Some(h) && n.hosted[h].awaits(key)
+        let up = n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(j) && usable(n, n.peers[j.to_u64()].current, now.mono)
+        // One that is called because of a handover is called again in a minute, and until then we can sleep.
+        if sent >= NOTICE_REPEATS || (calls && !up && sent >= NOTICE_REPEATS_AWAY) { let _ = try n.notices.swap_remove(at) } else {
             n.notices[at].next = now.mono + (SECOND << std.num.min(sent, 2))
             n.notices[at].sent += 1
             at += 1
@@ -2191,8 +2238,8 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         let known = if wake { peer_for(mut n, key.x) } else { n.by_x.get_cloned(PeerKey { x: key.x }) }
         let .Some(i) = known else { continue }
         name_peer(mut n, i, key, true)
-        let up = usable(n, n.peers[i.to_u64()].current, now.mono)
         if !up && (!wake || sent >= NOTICE_REPEATS_AWAY || !n.peers[i.to_u64()].waiting.is_empty()) { continue }
+        if calls && hosted_at(n, net) is .Some(h) { call_over(mut n, i, h, now, mut out); continue }
         if hosted_at(n, net) is .Some(h) { put_standing(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
         send_message(mut n, i, .None, now, mut out)
     }
@@ -2233,14 +2280,14 @@ priv fn note_net_fields(mut n: Node, i: u32, reads: bool) {
     let news = reads && !n.peers[i.to_u64()].net_fields
     n.peers[i.to_u64()].net_fields = reads
     let .Some(a) = n.peers[i.to_u64()].addr else { return }
-    if news { for k in 0..n.networks.len() { if n.networks[k].id.controller == a { n.networks[k].asked = 0 } } }
+    if news { for k in 0..n.networks.len() { if n.networks[k].controller == a { n.networks[k].asked = 0 } } }
 }
 
 /// Sets what the controllers of our networks hear about this machine, and has them hear it soon.
 pub fn Node.set_claim(mut n: Node, move claim: Claim) {
     if n.claim == claim { return }
     n.claim = move claim
-    for k in 0..n.networks.len() { if n.networks[k].id.controller != n.addr { n.networks[k].asked = 0 } }
+    for k in 0..n.networks.len() { if n.networks[k].controller != n.addr { n.networks[k].asked = 0 } }
     for h in 0..n.hosted.len() { claim_own(mut n, h) }
 }
 
@@ -2257,10 +2304,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     if !n.peers[i.to_u64()].vouched { return }
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     let .Some(h) = hosted_at(n, net) else {
-        if net.controller != n.addr { return }
         noticed(mut n, net, who)
-        put_gone(mut n, net)
-        send_message(mut n, i, .Some(route), now, mut out)
+        answer_unhosted(mut n, i, route, net, now, mut out)
         return
     }
     let from: Option<Origin> = .None
@@ -2290,10 +2335,9 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
 
 priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
-    if net.controller != n.addr || !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+    if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
     let .Some(h) = hosted_at(n, net) else {
-        put_gone(mut n, net)
-        send_message(mut n, i, .Some(route), now, mut out)
+        answer_unhosted(mut n, i, route, net, now, mut out)
         return
     }
     if !n.hosted[h].is_member(who) {
@@ -2350,9 +2394,10 @@ priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let .Some(k) = network_at(n, n.hosted[h].id) else { return }
     if !n.hosted[h].is_member(n.identity.public) { take_down(mut n, k, n.hosted[h].standing(n.identity.public), now, mut out); return }
     let signed = n.hosted[h].signed.clone()
-    let head = open_head(n.hosted[h].head(), n.identity.public)
-    let read = try open_config(signed, n.identity.public)
-    let _ = put_in_force(mut n, k, move read, head, signed, now, mut out)
+    let me = n.identity.public
+    let head = open_head_of(n.hosted[h].head(), .Some(n.hosted[h].id), me)
+    let read = try open_config_of(signed, .Some(n.hosted[h].id), me)
+    let _ = put_in_force(mut n, k, move read, head, signed, me, now, mut out)
 }
 
 /// Asks our own network `id` for a place again on the next tick, if we joined it. For when we were taken off its list.
@@ -2975,6 +3020,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     tick_alone(mut n, now, mut out)
+    tick_handover(mut n, now)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }
@@ -3172,9 +3218,9 @@ priv fn poll_gap(n: Node, k: u64, c: u32, t: u64) -> u64 {
 
 priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
-    if id.controller == n.addr { tick_own(mut n, k, now, mut out); return }
+    if n.networks[k].controller == n.addr { tick_own(mut n, k, now, mut out); return }
     pump_fetch(mut n, k, now, mut out)
-    let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
+    let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
     // One question is already waiting for a session.
     if !usable(n, n.peers[c.to_u64()].current, now.mono) && !n.peers[c.to_u64()].waiting.is_empty() { return }
     if n.networks[k].asked != 0 && n.networks[k].asked + poll_gap(n, k, c, now.mono) > now.mono { return }
@@ -3258,6 +3304,10 @@ pub struct NetworkInfo {
     pub drops: vein.l2.Drops
     /// When a frame that this machine wanted to send was last too long, or 0.
     pub long_at: u64
+    pub controller: Addr
+    /// Somebody signed two different handovers of it, and its controller names a handover key that does not count. See handover.blood.
+    pub split: bool
+    pub odd_key: bool
 }
 
 pub fn Node.network_infos(n: Node) -> Vec<NetworkInfo> {
@@ -3267,6 +3317,7 @@ pub fn Node.network_infos(n: Node) -> Vec<NetworkInfo> {
         list.push(NetworkInfo {
             id: n.networks[k].id, number: k.to_u32(), state: n.networks[k].state,
             up: !n.networks[k].config.is_empty(), drops: n.networks[k].drops, long_at: n.networks[k].long_at,
+            controller: n.networks[k].controller, split: n.networks[k].reign.split, odd_key: n.networks[k].reign.odd,
         })
     }
     list

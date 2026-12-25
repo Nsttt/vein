@@ -76,7 +76,7 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.sees("office");
     const nav = await t.eval("[...document.querySelectorAll('nav a')].map(a => a.firstChild.textContent)");
     assert.deepEqual(nav, ["Networks", "Peers", "The controller", "Users", "Your account"]);
-    assert(state.asked.length > 0 && state.asked.every(a => /^GET \/(status|peer|controller\/network)/.test(a)), state.asked.join());
+    assert(state.asked.length > 0 && state.asked.every(a => /^GET \/(status|peer|controller(\/network.*)?)$/.test(a)), state.asked.join());
     await t.go(`${mock.url}/console/#arteries`);
     await t.sees("The networks of this controller");
     assert(state.asked.every(a => !/ \/(network|artery)/.test(a)));
@@ -663,6 +663,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.key(...ENTER);
     await until("the new name", () => office.name === "bureau");
     await w.lacks("Delete this network");
+    // Whoever names that key can take the network for good.
+    await w.sees("Only an admin of all networks can set one.");
+    await w.lacks("Set the handover key");
     await w.click("Show who changed what");
     await w.sees("Changed name of the network");
     await w.go(`${m.url}/console/#hosted/${cameras.id}`);
@@ -1059,6 +1062,51 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.sees("192.168.7.0/24");
     await w.lacks("Forwarding not known");
     await o.close();
+  });
+
+  side("console: a network says what happens when its controller is stolen, takes a handover key once, and shows who has not followed", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0], line = `vein-key1/${"k".repeat(154)}/`;
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("This network has no handover key.");
+    await v.sees("every machine has to join a new network");
+    await look(v, "console-no-handover-key");
+    await v.type("Line with the handover key", line.slice(0, -1));
+    await v.click("Set the handover key");
+    await v.sees("ends with a slash");
+    await v.type("Line with the handover key", line);
+    await v.click("Set the handover key");
+    await v.sees(`vein net take ${n.id}`);
+    assert.equal(n.handoverKey, "k".repeat(52));
+    await v.lacks("Line with the handover key");
+    await v.lacks("Handed over");
+    // This controller has taken it over, and one member is off.
+    n.handovers = 1; n.members[0].behind = true; n.revision++;
+    await v.sees("1 member has not followed yet.");
+    await v.sees("Has not followed yet");
+    await v.sees("Once");
+    await look(v, "console-behind");
+    // And another one went the other way. The page asks for that when it starts.
+    m.state.handed = [{ id: "0123456789abcdefgh00", name: "attic", controller: "zyxwvtsrqpnmkjhg" }];
+    const fresh = await visit(m, "/console/");
+    await signIn(fresh, "admin");
+    await fresh.sees("Another node controls these now.");
+    await fresh.sees("zyxwvtsrqpnmkjhg");
+    await look(fresh, "console-handed-over");
+    await m.close();
+    // A viewer reads it, and an older node does not have it.
+    const o = await startMock({}), w = await visit(o, "/console/");
+    await signIn(w, "viewer");
+    await w.click("office");
+    await w.sees("This network has no handover key.");
+    await w.lacks("Set the handover key");
+    await o.close();
+    const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
+    await signIn(u, "admin");
+    await u.click("office");
+    await u.sees("Delete the network");
+    await u.lacks("handover key");
+    await x.close();
   });
 
   side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {

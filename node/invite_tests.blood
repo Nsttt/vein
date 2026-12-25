@@ -31,6 +31,18 @@ test "an invite without an artery names the aorta" {
     for c in cases { assert (try read_invite(c.0)) is .Err(e) && e.message.contains(c.1) }
 }
 
+test "an invite to a network that was handed over names the controller, and others do not" {
+    let key = identity(4).public
+    let net = parse_network(NET)?
+    for way in [InviteWay.Aorta(parse_address(ARTERY)?), .Artery { id: parse_address(ARTERY)?, seed: seed_at("203.0.113.7:9797") }] {
+        let plain = invite_text(net, .None, .Some(way.clone()))
+        let text = invite_text(net, .Some(key), .Some(way.clone()))
+        assert plain.starts_with("vein1/") && read_invite(plain)?.controller is .None
+        assert text == "vein2${plain[5..]}${key.text()}/" && read_invite(text)?.controller == .Some(key) && read_invite(text)?.text() == text
+        assert (try read_invite(text.replace(key.text(), key.text()[1..]))) is .Err(e) && e.message.contains("key of the controller")
+    }
+}
+
 test "a machine says why an invite with the aorta does not help it" {
     let (net, id) = (parse_network(NET)?, parse_address(ARTERY)?)
     assert aorta_problem(net, id, ARTERY, false) == ""
@@ -52,7 +64,7 @@ test "an invite survives what mail programs and chats do to it" {
 test "what is no invite says why" {
     let text = "vein1/$NET/$ARTERY/${seed_at("203.0.113.7:9797")}/"
     let cases: Vec<(str, str)> = [
-        ("", "this is not an invite"), ("hello", "this is not an invite"), ("https://example.com/x/y/", "this is not an invite"), (text.replace("vein1", "vein2"), "another version"),
+        ("", "this is not an invite"), ("hello", "this is not an invite"), ("https://example.com/x/y/", "this is not an invite"), (text.replace("vein1", "vein3"), "another version"), (text.replace("vein1", "vein2"), "a part of this invite is missing"),
         // Cut off anywhere, also inside of the port.
         (text[0..text.len() - 1].clone(), "a part of this invite is missing"), (text[0..text.len() - 2].clone(), "a part of this invite is missing"), (text[0..60].clone(), "a part of this invite is missing"),
         ("${text}x", "a part of this invite is missing"), ("$text/", "a part of this invite is missing"), (text.replace(NET, ARTERY), "not a network id"), (text.replace("/$ARTERY/", "/$NET/"), "not a node address"),

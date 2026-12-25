@@ -1,7 +1,7 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
-[SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, and about two steps that
-are not built yet.
+[SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
+gets another controller, and about two steps that are not built yet.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
@@ -20,7 +20,7 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 417 bytes: the head and one certificate |
 | after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 279,458 bytes |
+| everything, with 1024 members | 153,066 bytes | 279,498 bytes |
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
@@ -54,7 +54,6 @@ What is waiting for a field, and what it should be:
 |---|---|---|---|
 | charter | the exchange against quantum computers is required | yes | #7 |
 | charter | groups: number and name | no: rules use the number | #10 |
-| charter | the key that may hand the network over | no | #14 |
 | certificate | groups the member is in | yes | #10 |
 | certificate | end date | yes | #13 |
 | rule | the group of who sends, and of who receives | all fields of a rule are | #10 |
@@ -69,6 +68,99 @@ says something wrong. The list has 38 bytes today.
 
 An end date needs some patience for wrong clocks. Proposal: a member still counts for an hour after it, and the controller puts it out on
 time.
+
+## Another controller for a network
+
+The ID of a network starts with the address of its first controller, and that address is a hash of the controller's key. So without more, a key
+that was stolen or lost means a new network, and every machine has to join again. A **handover** gives the network a new controller with a key of
+its own, under the same ID.
+
+It takes a third key, the **handover key**. The charter names it, and its owner keeps it off the controller, like `artery.json` stays off the
+hearts. It signs one thing only: who the controller is from now on. It cannot sign a config.
+
+### What is signed
+
+    handover = version u8 (1) | netid[12] | number u32be | by ed[32] | to x[32] ed[32] | next ed[32]
+             | signature[64] over ("vein handover v1" || all before it), by the key `by`
+
+`number` is 1 for the first handover of a network, and one more each time. `to` is the new controller. `next` is the key that may sign the
+handover after this one. The charter has the same in a field of its own: a number, and the key that may sign the handover with that number.
+
+### How a member checks it
+
+A member keeps three things for each network, and saves them: who the controller is, which key may sign the next handover and with which number,
+and the handovers that it has followed. It takes a handover only if all of this is so:
+
+- it is for this network, and its number is the next one;
+- `by` is the key that the member wrote down, and the signature is good.
+
+Then `to` is the controller and `next` is the key for the number after it. Several handovers are followed one after the other, so a member that was
+off during two of them needs both. Each node keeps the last 64.
+
+**Who brings it does not matter.** Everything in it is checked by itself. So #8 can let members pass it on.
+
+**The first key that a member hears of stays.** If it took each new one that the charter names, whoever steals the controller's key could name their own,
+and the owner's key would be worth nothing. So the key changes only with a handover. The controller refuses to name another one, and a member
+that sees another one in a charter goes on with the first and says so in `problems`. That means a handover key that is lost cannot be replaced. The network
+goes on without one, as every network did before.
+
+### What stops a false or an old one
+
+- **A false one** is not signed by the key that the member wrote down. The old controller cannot make one, nor can a heart or a member.
+- **An old one** has a number that has been used. One for another network has another ID in it.
+- **Two different ones with one number,** both with good signatures, mean that the owner made a mistake or that the handover key was stolen. A member stays with
+  the first that it got and says so in `problems`, as with two heads. If `next` is the same key in both, a further handover with the next number brings everybody
+  together again: it follows from either of the two. That is why `vein handover sign` names the same key again, unless it is given another one.
+
+### How revisions go on
+
+A thief could sign a last config with the highest revision there is, and nothing would come after it. So a revision counts only among those of one
+controller. A member that follows a handover keeps the config that it has in force, and takes the first head of the new controller, whatever its
+revision. From then on, a head or a word of the old one is a stranger's.
+
+### How the new controller starts
+
+It has to be on the network before. Members answer only machines that they know, and what it needs is in the config that every member has: the settings, rules, routes,
+members, their names, addresses and rights. It makes a network out of that, signs all of it with its own key, and saves it before anybody hears of it.
+
+What only the old controller knew is not in there: notes, machines that were expected or ignored, those that were put out, and
+whether the network was open. So it starts closed, and nobody who was put out gets back in by asking.
+
+Then it calls every member and sends the handover. A member that follows asks it for the config, and that is how it knows. It goes on calling the
+others, each once a minute at most and two a second in all, and after an hour every five minutes. So a member that was off hears it soon after it comes back.
+
+### While the old and the new controller are both on
+
+- **Members that have followed** take nothing from the old one.
+- **The others** go on with the old one until the new one has reached them.
+- **The old one, if it is still its owner's,** gets the handover from the new one. It checks it like a member, stops being the controller, and keeps the settings
+  in a file. To whoever still asks it, it answers with the handover. That also leads there who has only the ID of the network.
+- **The old one, if it is a thief's,** goes on. It can still tell those who have not heard of the handover whatever it wants. It can put the new controller and all others
+  out of their list, and then such a member does not answer when the new one calls. There the owner of the machine has to leave the network and join it again
+  with a new invite. The same is so for members that the thief has put out before the handover. So hand over soon.
+
+If the old controller is on the network itself, it stays a member after the handover. If its key was stolen, put it out.
+
+### A new machine
+
+It knows nothing but its invite. For a network that was never handed over the ID says it all, and the invite is what it always was. After a handover the
+invite also has the key of the present controller, and is marked `vein2`, so that an older Vein says that it has to be updated. An old invite then leads to the old
+controller, which leads on to the new one if it is on and honest. Give out no old invites after a theft.
+
+An invite never changes the controller of a network that a machine is on already. Otherwise a false invite could take over what works.
+
+### Networks from before this
+
+They have no handover key, and no new network has one by itself, since it must not be made on the controller. The page and `vein net handover` say so, and what follows from it:
+if the key of this controller is lost or stolen, every machine has to join a new network. To get one:
+
+1. `vein handover init`, on another machine. It writes `handover.json`, which has the secret, and prints a line with the public key. The line is signed with
+   the key, so a wrong letter is noticed. That matters because the key cannot be changed later.
+2. Paste the line into the page, or `vein net handover NETWORK LINE` on the controller. The next charter has the key.
+
+Members write it down when they get that charter. One that is off until after a handover never saw the key, and has to join again. So has one that
+the thief reached first. An older Vein skips the field, and stays with the old controller until it is updated. Its saved charter has the key, so it can
+follow then.
 
 ## Next: members pass it on (#8)
 
@@ -102,6 +194,6 @@ A network would say in its charter that it is of this kind, in a field that must
 
 ## What this does not change
 
-- Whoever runs the controller decides who is in. Whoever steals its key can do the same, until #14.
+- Whoever runs the controller decides who is in. Whoever steals its key can do the same, until the network is handed over.
 - Every member sees the names, keys and addresses of all others.
 - A heart learns none of this. It does not see heads, charters or certificates.

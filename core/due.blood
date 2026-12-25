@@ -24,7 +24,7 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
         due = std.num.min(due, std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i])))
         if due <= t { return t }
     }
-    for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }
+    for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), handover_due(h))) }
     for k in 0..n.networks.len() {
         if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))) }
         if n.networks[k].tag != 0 { due = std.num.min(due, links_due(n, k, t)) }
@@ -112,15 +112,18 @@ priv fn joins_due(n: Node, h: Hosted) -> u64 {
     if h.has_turn() { std.num.min(second, if h.turned == 0 { 0 } else { h.turned + JOIN_EVERY }) } else { second }
 }
 
+/// For [[tick_handover]].
+priv fn handover_due(h: Hosted) -> u64 { if h.reign.steps.is_empty() { std.u64.MAX } else { h.calls_at } }
+
 /// For [[tick_network]] and [[tick_own]].
 priv fn network_due(n: Node, k: u64, t: u64) -> u64 {
     let w = n.networks[k]
     if w.asked == 0 || !w.fetch.is_empty() { return t }
-    if w.id.controller == n.addr {
+    if w.controller == n.addr {
         let .Some(h) = hosted_at(n, w.id) else { return t }
         return if seat_of(n.hosted[h], n.identity.public) is .Some(_) { std.u64.MAX } else { w.asked + NET_POLL_IDLE }
     }
-    let .Some(c) = n.by_addr.get_cloned(w.id.controller) else { return t }
+    let .Some(c) = n.by_addr.get_cloned(w.controller) else { return t }
     w.asked + poll_gap(n, k, c, t)
 }
 

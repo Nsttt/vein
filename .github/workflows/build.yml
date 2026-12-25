@@ -40,7 +40,7 @@ jobs:
         # One after the other, not lab/all.sh: they measure time, and these machines are small. Both take about as long.
         include:
           - { part: 1, labs: basic symmetric lan rules revoke bridge loss failover secrecy hostile homes discover wake own quiet alone }
-          - { part: 2, labs: recovery cli exit tcp map conf tolls range dual lan6 both subnet crowd names uplinks fresh moved long groups mlkem }
+          - { part: 2, labs: recovery cli exit tcp map conf tolls range dual lan6 both subnet crowd names uplinks fresh moved long groups mlkem handover }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
