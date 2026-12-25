@@ -145,3 +145,24 @@ test "a member says what it knows, and one that was put back to an older Vein ta
     // It is no revision, and nothing to save.
     assert out.events.is_empty()
 }
+
+test "the controller knows what a new member knows by the time that one has the network" {
+    // Whoever sets up groups just then would hear that the new machine is too old.
+    for seed in 701..709u64 {
+        let l = vein.sim.lab(seed, [vein.sim.Nat.Open, .Open])
+        let left: Vec<u32> = l.members.clone()
+        let steps: u64 = 0
+        while !left.is_empty() && steps < 10_000 {
+            l.w.run(MILLI)
+            steps += 1
+            for m in left.clone() {
+                if l.w.hosts[m.to_u64()].node.networks[0].revision == 0 { continue }
+                let who = l.w.hosts[m.to_u64()].node.identity.public
+                let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0]
+                assert h.find(who.addr()) is .Some(i) && h.applicants[i].known == own_known()
+                left.retain({ x => x != m })
+            }
+        }
+        assert left.is_empty()
+    }
+}
