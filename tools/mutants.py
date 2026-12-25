@@ -1498,6 +1498,8 @@ mutant('AL14', 'engine', 'forget a handshake that went straight to the peer when
        'if n.peers[j.to_u64()].pending_straight { n.peers', 'if false { n.peers')
 mutant('AL15', 'engine', 'wait for the answer to a handshake that a heart has refused',
        'n.peers[j.to_u64()].pending_refused = true; return', 'return')
+mutant('AL16', 'engine', 'let a heart refuse the same handshake again and again',
+       ' && n.peers[j.to_u64()].pending_via == i && !n.peers[j.to_u64()].pending_refused', ' && n.peers[j.to_u64()].pending_via == i')
 mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',

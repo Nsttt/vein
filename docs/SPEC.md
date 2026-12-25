@@ -499,7 +499,7 @@ Limits on what others can make a node do:
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
-- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last. If that one went straight to the peer's old
+- UNREACHABLE counts only for a path that runs through the heart that sent it, or for a handshake that went there last, once for each. If that one went straight to the peer's old
   place as well, its answer still counts until the next handshake: the heart may be nearer than the peer.
 - A config may pair a session key with a false signing key. The peer's own card overrules it.
 - A frame that waited for a session is dropped if the peer has left the network meanwhile.
