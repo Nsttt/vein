@@ -41,6 +41,17 @@ priv fn bent(text: str, most: u64, mut r: std.rand.Rng) -> str {
     std.bytes.to_str(b) ?? text.clone()
 }
 
+/// `text`, which is JSON, with one of its numbers as large as its type goes, or nearly. What is added to it or multiplied would not fit.
+priv fn swollen(text: str, mut r: std.rand.Rng) -> str {
+    let starts: Vec<u64> = []
+    for i in 1..text.len() { if text.byte(i - 1) == ':' && text.byte(i) >= '0' && text.byte(i) <= '9' { starts.push(i) } }
+    if starts.is_empty() { return text.clone() }
+    let from = starts[r.below(starts.len())]
+    let to = from
+    while to < text.len() && text.byte(to) >= '0' && text.byte(to) <= '9' { to += 1 }
+    "${text[..from]}${one_of(["18446744073709551615", "9223372036854775807", "18446744073709551", "4294967295", "9223372036855", "7289654400001"], mut r)}${text[to..]}"
+}
+
 priv fn one_of(list: [str], mut r: std.rand.Rng) -> str { list[r.below(list.len)].clone() }
 
 /// A text as somebody could put it into a field, in quotes. Most are good, or hardly any request would get to where they are used.
@@ -402,7 +413,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
             } else if path == member {
                 object_of([("name", odd_text(["bob"], mut r)), ("authorized", odd_bool(mut r)), ("activeBridge", odd_bool(mut r)), ("ipAssignments", odd_list(["10.77.0.7", "10.77.0.255", "10.78.0.1"], 3, mut r)),
                     ("description", odd_text(["a note"], mut r)), ("ignored", odd_bool(mut r)), ("leaveBehind", odd_bool(mut r)),
-                    ("groups", odd_list(["laptops", "servers", "phones"], 4, mut r)), ("owner", odd_text(["ann"], mut r))], mut r)
+                    ("groups", odd_list(["laptops", "servers", "phones"], 4, mut r)), ("owner", odd_text(["ann"], mut r)), ("until", if r.below(2) == 0 { "1800100000000" } else { odd_number(mut r) })], mut r)
             } else if path.starts_with("/network") {
                 object_of([("allowManaged", odd_bool(mut r)), ("allowGlobal", odd_bool(mut r)), ("allowDNS", odd_bool(mut r)), ("allowDefault", odd_bool(mut r)), ("preferForGames", odd_bool(mut r)), ("allowWake", odd_bool(mut r)),
                     ("ticket", odd_text([ticket.clone()], mut r)), ("controller", odd_text([identity(4).public.text()], mut r))], mut r)
@@ -446,6 +457,53 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         let _ = load_vessels(t.path(), false, mut again, now)?
         assert again.hosted.len() == b.n.hosted.len() && load_permits(t.path())?.len() == b.d.permits.len()
         assert load_blocked(t.path())?.len() == b.d.blocked.len() && load_machines(t.path())?.len() == b.d.machines.len() && load_changes(t.path())?.1.is_empty()
+    }
+}
+
+@tag("random")
+test "whatever a controller signs, a member shows it, takes the network over with it, and starts again" (seed: u64) {
+    provide { std.sys.Host, std.os.Libc } {
+        let r = std.rand.seeded(seed)
+        let by = identity(1)
+        let far: [u64; 9] = [0, 1, 1_799_999_999, 1_800_000_001, 1_800_100_000, 7_289_654_400, 9_223_372_036, 1 << 62, std.u64.MAX]
+        let taken: u64 = 0
+        for _k in 0..6u64 {
+            let t = std.test.TempDir.with_prefix("vein-random")?
+            defer std.test.TempDir.close_quiet(move t)
+            let net = vein.NetId { controller: by.public.addr(), number: (r.next() & 0xffff).to_u16() }
+            let number: u32 = [1u32, 1, 1, 2, 0xffff_fffe, 0xffff_ffff][r.below(6)]
+            let c = vein.NetConfig {
+                id: net, revision: 1 + far[r.below(9)] / 2, issued_at: far[r.below(9)], mtu: [1280u16, 1320, 9000][r.below(3)], v4_net: 0x0a4d_0000, v4_prefix: 24, name: one_of(["lab", "é", "\u{202e}x"], mut r), rules: [], members: [],
+                broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, sealed: r.below(2) == 0, heir: .Some(vein.Heir { number, key: std.crypto.ed25519_public_slice(OWNER) }),
+            }
+            for m in 2..6u8 { c.members.push(vein.Member { key: identity(m).public, v4: 0x0a4d_0000 + m.to_u32(), bridge: r.below(3) == 0, name: one_of(["", "a", "\u{0}b"], mut r), until: if m == 2 && r.below(4) != 0 { 0 } else { far[r.below(9)] } }) }
+            let signed = c.sign(by)
+            let b = Bench { n: node(2), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+            let _ = b.n.join(net)
+            if signed.is_empty() || !b.n.restore(signed, by.public, NOW, mut b.out) { continue }
+            taken += 1
+            b.d.links.push(Link { net, name: "vein0", problem: "" })
+            let now = NOW
+            for step in 0..6u64 {
+                for line in ["GET /status", "GET /network", "GET /network/$net", "GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/$net", "GET /controller/network/$net/member", "GET /controller/change"] {
+                    let words = line.split(" ")
+                    let s = serve_request(words[0], words[1], "", .Full, mut b.d, mut b.n, now, mut b.out).status
+                    assert s == 200 || s == 404
+                }
+                now = vein.Now { mono: now.mono + 200 * vein.SECOND, wall: now.wall + [200u64, 4000, 1_000_000][r.below(3)] * vein.SECOND }
+                b.n.tick(now, mut b.out)
+                if step == 2 {
+                    let h = vein.Handover { id: net, number, by: [0; 32], to: identity(2).public, next: [9; 32] }
+                    let line = signed_line(h.sign(OWNER))
+                    let _ = serve_request("POST", "/controller/handover", "{\"handover\":\"$line\"}", .Full, mut b.d, mut b.n, now, mut b.out)
+                    for m in 3..6u8 { let _ = serve_request("POST", "/controller/network/$net/member/${identity(m).public.addr()}", "{\"until\":0}", .Full, mut b.d, mut b.n, now, mut b.out) }
+                }
+            }
+            let again = node(2)
+            let _ = load_networks(t.path(), mut again, now, mut b.out)?
+            assert again.hosted.len() == b.n.hosted.len()
+        }
+        assert seed > 7 || taken > 1
     }
 }
 
@@ -524,7 +582,7 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
             for i in 0..SAVED.len() {
                 let file = SAVED[i]
                 let text = std.bytes.of_str(file.1.replace("0123456789abcdefghjkmnpqrstvwxyz", key).replace("KEY", hex_key([7; 32])))
-                if round > 0 { bend(mut text, 2, mut r) }
+                if round > 0 { if r.below(3) == 0 { text = std.bytes.of_str(swollen(std.bytes.to_str(text) ?? "", mut r)) } else { bend(mut text, 2, mut r) } }
                 let path = std.path.join(dir, file.0)
                 put_file(path, text)?
                 let good = match i {
@@ -648,15 +706,19 @@ test "a saved network that is damaged is refused or read, and never traps" (seed
         let read: u64 = 0
         for _k in 0..20u64 {
             let (x, y) = (one.clone(), two.clone())
-            bend(mut x, 2, mut r)
-            bend(mut y, 2, mut r)
+            if r.below(2) == 0 { x = std.bytes.of_str(swollen(std.bytes.to_str(x) ?? "", mut r)) } else { bend(mut x, 2, mut r); bend(mut y, 2, mut r) }
             put_file(path, x)?
             put_file(joined, y)?
             let n = node(1)
             if (try load_networks(t.path(), mut n, NOW, mut b.out)) is .Ok(_) {
                 read += 1
                 for s in 1..5u64 { n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut b.out) }
-                for h in n.hosted { let _ = hosted_view(h, .None, NOW) }
+                // What people see of it, what is written into the log, and one change, which makes a new revision.
+                let d = Desk.new(t.path(), 9797, [])
+                for line in ["GET /status", "GET /controller/network", "GET /controller/network/$id/member", "POST /controller/network/$id/member/${identity(2).public.addr()}", "POST /controller/network/$id"] {
+                    let words = line.split(" ")
+                    let _ = serve_request(words[0], words[1], if words[0] == "GET" { "" } else if words[1].contains("member") { "{\"until\":0}" } else { "{\"name\":\"other\"}" }, .Full, mut d, mut n, NOW, mut b.out)
+                }
             }
             b.out.clear()
         }

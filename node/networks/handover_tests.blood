@@ -142,3 +142,36 @@ test "the API names a handover key once, and an invite moves nobody who is on th
         assert view<NetworkView>(mut b, "GET /network/$net", "")?.controller == by.addr().text()
     }
 }
+
+test "an end date that nobody could show is kept as one that people can see, also when it was saved before" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let net = vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+        let signed: Vec<u8> = []
+        let b = member_bench(t.path(), mut net, mut signed)
+        // What a thief of the controller's key could sign.
+        let c = vein.open_config(signed, identity(1).public)?
+        let who = identity(3).public.addr()
+        c.revision += 1
+        for i in 0..c.members.len() { if c.members[i].key.addr() == who { c.members[i].until = std.u64.MAX } }
+        assert b.n.restore(c.sign(identity(1)), identity(1).public, NOW, mut b.out)
+        b.d.links.push(Link { net, name: "vein0", problem: "" })
+        let ask = view<AskView>(mut b, "GET /controller/handover/$net", "")?
+        let line = signed_line(sign_ask(owner_file(), ask.request)?.sign(OWNER))
+        assert status(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}") == 200
+        let seen = "\"until\":7289654400000"
+        assert say(mut b, "GET /controller/network/$net/member", "").body.contains(seen)
+        // A node that took it over before it knew better has the number in its file.
+        let path = t.join("hosted/$net.json")?
+        let text = std.sys.Fs.read_text(path)?
+        assert text.contains("\"until\":7289654400")
+        std.sys.write_text(path, text.replace("\"until\":7289654400", "\"until\":18446744073709551615"))?
+        let again = Bench { n: node(2), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let _ = load_networks(t.path(), mut again.n, NOW, mut again.out)?
+        assert say(mut again, "GET /controller/network/$net/member", "").body.contains(seen)
+        // And a change of it goes into the log.
+        assert status(mut again, "POST /controller/network/$net/member/$who", "{\"until\":0}") == 200
+        assert again.d.log.rows.any({ x => x.what == "until" && x.was == "2201-01-01 00:00 UTC" && x.now.is_empty() })
+    }
+}

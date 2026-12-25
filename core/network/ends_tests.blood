@@ -352,3 +352,24 @@ test "an end date counts also while the new controller has not said anything yet
     l.w.run(3700 * SECOND)
     assert config_at(l.w, LAB_B).members.len() == 2 && !config_at(l.w, LAB_B).members.any({ m => m.key.addr() == who })
 }
+
+test "an end date beyond all clocks does no harm to whoever takes the network over" {
+    let l = lab_with_key(631, 2)
+    let guest = address_of(l.w, LAB_B)
+    // What a thief of the controller's key could sign.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        for i in 0..n.hosted[0].applicants.len() { if n.hosted[0].applicants[i].addr == guest { n.hosted[0].applicants[i].until = std.u64.MAX } }
+        let _ = try n.hosted[0].set_mtu(1400, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(5 * SECOND)
+    assert config_at(l.w, LAB_A).members.any({ m => m.until == std.u64.MAX })
+    takes_over(mut l, LAB_A, 1)
+    // It keeps a date that people can be shown in milliseconds, the end of the year 2200, and signs that one.
+    let h = l.w.hosts[LAB_A.to_u64()].node.hosted[0]
+    assert h.applicants.filter({ a => a.until != 0 }).len() == 1 && h.applicants.any({ a => a.addr == guest && a.until == 7_289_654_400 && a.authorized })
+    let c = open_config_of(h.signed, .Some(h.id), l.w.hosts[LAB_A.to_u64()].node.identity.public)?
+    assert c.members.any({ m => m.key.addr() == guest && m.until == 7_289_654_400 }) && c.members.all({ m => m.until <= 7_289_654_400 })
+    l.w.run(5 * SECOND)
+    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && config_at(l.w, LAB_B).members.len() == c.members.len()
+}
