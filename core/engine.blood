@@ -2210,10 +2210,14 @@ priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now, mut out: Outbox) -> NetState {
     let before = n.hosted[h].applicants.len()
     let known = seat_of(n.hosted[h], who) is .Some(_)
+    let was_open = !n.hosted[h].is_holding()
     let state = n.hosted[h].ask(who, from, n.identity, now.wall)
     // Saved with the revision that has it. Until then it knows of nothing that could get lost.
     if n.hosted[h].applicants.any({ a => a.unsigned && a.key == who }) { n.hosted[h].touch(now.wall); return state }
-    if n.hosted[h].applicants.len() != before { note_change(mut n, h, now, mut out) }
+    let holds = n.hosted[h].is_holding()
+    // In a rush very many can come at once. One that waits then asks again after a restart, so it is not worth a write.
+    if n.hosted[h].applicants.len() != before && holds && !was_open && state is .Pending { n.hosted[h].touch(now.wall) }
+        else if n.hosted[h].applicants.len() != before || (holds && was_open) { note_change(mut n, h, now, mut out) }
         // It took the place of another one on a full list. Strangers can go on with that for ever, so it is not worth a write.
         else if !known && seat_of(n.hosted[h], who) is .Some(_) { n.hosted[h].touch(now.wall) }
     if state is .Denied && n.hosted[h].expected.any({ e => e.addr == who.addr() }) { out.events.push(Event.Unwelcome(n.hosted[h].id, who.addr())) }

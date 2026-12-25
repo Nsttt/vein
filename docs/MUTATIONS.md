@@ -501,3 +501,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | LR22 | reach.blood | complain that a machine which is off does not answer | - | caught | pairs with a trouble come first, and where the two ends differ it shows what each says |
 | LR23 | engine.blood | name whoever we talk to on another network | - | caught | what two members do on another network of theirs stays there |
 | LR24 | due.blood | sleep through the time to report how others are reached | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+4) |
+| RW01 | udp.blood | send rows to a Linux that damages them | - | caught | versions of Linux that damage rows get none |
+| RW02 | udp.blood | take 7.1.4 for a good one | - | caught | versions of Linux that damage rows get none |
+| RW03 | udp.blood | send rows to a system that nobody knows | - | caught | versions of Linux that damage rows get none |
+| RW04 | conf.blood | send rows although the file says no | - | caught | the file decides about rows of datagrams, and without it the version of Linux |

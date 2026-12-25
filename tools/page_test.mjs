@@ -72,7 +72,15 @@ async function browser() {
     const v = JSON.parse(m.data);
     if (v.id) { const c = calls.get(v.id); calls.delete(v.id); if (v.error) c.no(new Error(v.error.message)); else c.yes(v.result); } else for (const l of listeners) l(v);
   };
-  const send = (method, params = {}, sessionId) => new Promise((yes, no) => { const id = ++last; calls.set(id, { yes, no }); socket.send(JSON.stringify({ id, method, params, sessionId })); });
+  // A tab that hangs never answers. Without a limit nothing would say which check that was.
+  const send = (method, params = {}, sessionId) => {
+    const id = ++last, e = new Error(`the browser did not answer ${method} for a minute: ${JSON.stringify(params).slice(0, 200)}`);
+    return new Promise((yes, no) => {
+      const limit = setTimeout(() => { calls.set(id, { yes() {}, no() {} }); no(e); }, 60000), end = f => v => { clearTimeout(limit); f(v); };
+      calls.set(id, { yes: end(yes), no: end(no) });
+      socket.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+  };
   return { send, listen: f => listeners.push(f) };
 }
 
@@ -348,6 +356,8 @@ async function realTests(b) {
     await c.sees("Keep the place of a machine that is silent");
     await c.eval(`(e => { e.value = "168"; e.dispatchEvent(new Event("change")); })(document.querySelector("select[id^=stay-]"))`);
     await until("a week", () => now().strangerHours === 168);
+    await c.click("Ask for approval when it fills up quickly");
+    await until("it is on", () => now().approvalInRush);
     await c.click("Remove the route to 192.168.50.0/24");
     await until("no routes", () => now().routes.length === 0);
     // The node was open before the page heard of it. Until then the page shows the old choice, and a click on that is none.

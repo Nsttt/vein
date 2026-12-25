@@ -91,6 +91,93 @@ test "Udp keeps order and content across batches larger than 64" {
     }
 }
 
+test "rows of datagrams to several places arrive whole and in order" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        let c = Udp.open(0)?
+        defer Udp.close(move c)
+        a.allow_rows(true)
+        let packet: [u8; 1400] = [0; 1400]
+        // Full ones, a shorter one that ends a row, a longer one after it, a change of place, and an empty one.
+        let plan: Vec<(bool, u64)> = []
+        for _i in 0..20u64 { plan.push((true, 1400)) }
+        for p in [(true, 900u64), (true, 1400), (false, 1400), (false, 1400), (true, 1400), (true, 0), (true, 60), (true, 60), (false, 61)] { plan.push(p) }
+        for _i in 0..60u64 { plan.push((true, 1000)) }
+        for i in 0..plan.len() {
+            for k in 0..plan[i].1 { packet[k] = (i * 3 + k).to_u8() }
+            a.queue(vein.Endpoint.v4(127, 0, 0, 1, if plan[i].0 { b.local_port() } else { c.local_port() }), packet[0..plan[i].1])
+        }
+        a.flush()
+        assert a.dropped() == 0
+        // The kernel of any Linux since 2018 takes rows.
+        assert a.rows.works == (std.os.target() is .Linux) && (a.rows.gone > 0) == a.rows.works
+        for first in [true, false] {
+            let want: Vec<u64> = []
+            for i in 0..plan.len() { if plan[i].0 == first { want.push(i) } }
+            let seen: u64 = 0
+            let end = std.perf.now_ns() + 1_000_000_000
+            while seen < want.len() && std.perf.now_ns() < end {
+                let count = if first { b.receive() } else { c.receive() }
+                for k in 0..count {
+                    let d = if first { b.datagram(k) } else { c.datagram(k) }
+                    assert d.len == plan[want[seen]].1
+                    for j in 0..d.len { if d[j] != (want[seen] * 3 + j).to_u8() { assert false; return } }
+                    seen += 1
+                }
+            }
+            assert seen == want.len()
+        }
+    }
+}
+
+test "where the system refuses a row its datagrams go one by one" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        a.allow_rows(true)
+        // The second row has a control message that no kernel knows.
+        if a.rows.works { a.rows.control[4] = 17 | 9999 << 32 }
+        for i in 0..20u64 { a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [i.to_u8(); 300]) }
+        a.flush()
+        assert !a.rows.works && a.dropped() == 0
+        a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [20u8; 300])
+        a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [21u8; 300])
+        a.flush()
+        let seen: Vec<u8> = []
+        let end = std.perf.now_ns() + 1_000_000_000
+        while seen.len() < 22 && std.perf.now_ns() < end { for k in 0..b.receive() { assert b.datagram(k).len == 300; seen.push(b.datagram(k)[0]) } }
+        assert seen == [i for i in 0..22u8]
+    }
+}
+
+test "no row goes while something waits in the machine, or before anybody has said that rows are fine" {
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let b = Udp.open(0)?
+        defer Udp.close(move b)
+        // Nothing ever waits on the way to ourselves, so what counts as waiting is set to nothing at all.
+        for (allowed, quiet) in [(false, QUIET), (true, 0), (true, QUIET)] {
+            a.allow_rows(allowed)
+            a.rows.quiet = quiet
+            for _i in 0..20u64 { a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [7u8; 300]) }
+            a.flush()
+            assert receive_some(mut b, 20) == 20 && a.dropped() == 0
+            assert (a.rows.gone > 0) == (allowed && quiet == QUIET && std.os.target() is .Linux)
+        }
+    }
+}
+
+test "versions of Linux that damage rows get none" {
+    for bad in ["7.0.0", "7.0.0-56-generic", "7.0.2-6-pve", "7.0.11", "7.0-rc1", "7.1", "7.1-rc3", "7.1.0-rc4", "7.1.4-arch1-1", "", "7", "x", "x.7.2", "99999999999999999999.1"] { assert !sends_rows_well(bad) }
+    for good in ["4.18.0", "5.15.0-1-amd64", "6.12.57+deb13-arm64", "6.17.0-41-generic", "7.1.5", "7.1.12-200.fc45.x86_64", "7.2", "7.10.1", "8.0.0", "8.1.2", "6.6.87.2-microsoft-standard-WSL2\n"] { assert sends_rows_well(good) }
+}
+
 test "Udp drops what it cannot send, counts it, and still sends the rest" {
     provide { std.sys.Host, std.os.Libc, UdpSys } {
         let a = Udp.open(0)?

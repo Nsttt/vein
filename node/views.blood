@@ -320,6 +320,10 @@ pub struct HostedView {
     pub last_turned_away: u64 = 0
     /// From how many places strangers hold all that one place can have. 0 while the network is private.
     pub full_shares: u64 = 0
+    /// Whether the network asks for approval by itself when strangers fill it up quickly while it is open, and since when it does so now, in
+    /// Unix milliseconds, or 0. Until the operator ends that, whoever is new waits.
+    pub approval_in_rush: bool = false
+    pub approval_since: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
 }
@@ -490,6 +494,11 @@ pub struct HostBody {
     pub plan: Option<str> = .None
     @std.Json(rename: "strangerHours")
     pub stranger_hours: Option<u64> = .None
+    @std.Json(rename: "approvalInRush")
+    pub approval_in_rush: Option<bool> = .None
+    /// 0 says that the rush is over. Nobody can set anything else.
+    @std.Json(rename: "approvalSince")
+    pub approval_since: Option<u64> = .None
     /// Makes the change also if some members are too old for it.
     @std.Json(rename: "leaveBehind")
     pub leave_behind: Option<bool> = .None

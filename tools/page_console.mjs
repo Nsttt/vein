@@ -985,6 +985,63 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await o.close();
   });
 
+  side("console: a network that asks for approval by itself says so, shows who came, and goes on when somebody has looked", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), minute = 60000;
+    const notice = () => v.eval("document.querySelector('.notice.bad')?.innerText || ''");
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("Machines you approve");
+    await v.lacks("Ask for approval when it fills up quickly");
+    await v.go(`${m.url}/console/#hosted/${n.id}`);
+    await v.sees("Honest newcomers wait then too.");
+    assert.equal(await v.eval(`${field(`rush-${n.id}`)}.checked`), false);
+    await v.click("Ask for approval when it fills up quickly");
+    await until("it is on", () => n.approvalInRush === true);
+    assert.equal(await notice(), "");
+    // They come, and then it holds.
+    const nas = m.addMember(n, { authorized: true, name: "nas", ip: n.range.at + 9, creationTime: Date.now() - 9000 * minute });
+    const crowd = Array.from({ length: 12 }, (_, i) => m.addMember(n, { authorized: true, stranger: true, on: true, ip: n.range.at + 20 + i, creationTime: Date.now() - (20 - i) * minute }));
+    const waits = m.addMember(n, { on: true, creationTime: Date.now() - minute, claimedName: "bens-laptop" });
+    n.approvalSince = Date.now() - 3 * minute - 5000; n.revision++;
+    m.state.problems = [`Network cameras (${n.id}) has asked for approval by itself since then`, "Another problem"];
+    await v.sees("This network began to ask for approval by itself 3 min ago.");
+    await v.sees("One machine waits for approval");
+    await v.sees("By approval for now");
+    await v.sees("Another problem");
+    await v.lacks("by itself since then");
+    await look(v, "console-rush");
+    const shown = () => v.eval("[...document.querySelectorAll('table.people tbody tr .m-id code')].map(e => e.textContent)");
+    await v.click("See who came");
+    await v.sees("These got in by themselves, the last one first.");
+    const rows = await shown();
+    assert.deepEqual(rows.slice(0, 12), crowd.map(x => x.address).reverse());
+    assert(rows.length === 13 && !rows.includes(nas.address));
+    await v.click("Show all members");
+    await v.lacks("the last one first");
+    assert((await shown()).includes(nas.address));
+    await v.click("Let newcomers in again");
+    await v.sees("1 machine waits now, and gets in within a minute");
+    assert(n.approvalSince > 0);
+    await look(v, "console-rush-over");
+    await v.click("Let them in");
+    await until("it is over", () => n.approvalSince === 0 && !n.members.includes(waits));
+    await until("nothing to say", async () => (await notice()) === "");
+    await v.sees("Anyone with the ID");
+    // The list says it too, and a viewer can look and not end it.
+    n.approvalSince = Date.now(); n.revision++;
+    await v.go(`${m.url}/console/#hosted`);
+    await v.sees("By approval for now");
+    await v.sees("by itself since then");
+    m.state.users.get("admin").role = "viewer";
+    const w = await visit(m, "/console/");
+    await signIn(w, "viewer");
+    await w.go(`${m.url}/console/#hosted/${n.id}`);
+    await w.sees("See who came");
+    await w.lacks("Let newcomers in again");
+    await w.sees("New machines wait for approval");
+    await m.close();
+  });
+
   side("console: a route says whether the machine it leads through forwards", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);

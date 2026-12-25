@@ -84,4 +84,53 @@ refute "not the one it had" [ "$(v4_of eve)" = "$EVE" ]
 refute "mallory was put out, and still is" in_since mallory
 check "nor is it forgotten" [ "$(members "map(select(.address == \"$(address_of mallory)\")) | length")" = 1 ]
 check "alice still reaches bob" in_ns alice ping -c2 -i0.2 -W2 "$BOB"
+
+echo "--- From five addresses"
+RUSH=$(vein_in ctl net new rush 10.81.0.0/22 open)
+rush() { vein_in ctl net list --json | jq -r ".[] | select(.id == \"$RUSH\") | $1"; }
+# Each of five machines asks often enough to fill its share. The heart says where 30 of them a second are.
+flood() { # COUNT RATE FILE
+  local p=() a
+  for a in 1 2 3 4 5; do in_ns "crowd$a" "$CROWD" "${HEART%@*}" 198.51.100.1:9797 "$RUSH" "$1" "$2" >"$STATE/$3$a" 2>&1 & p+=($!); done
+  PIDS+=("${p[@]}"); wait "${p[@]}"
+}
+for a in 1 2 3 4 5; do public crowd$a $((40 + a)); done
+public grace 50; public henry 51
+node grace --heart "$HEART"; node henry --heart "$HEART"
+wait_for 5 vein_in grace status; wait_for 5 vein_in henry status
+check "it is off unless the operator wants it" [ "$(vein_in ctl net rush "$RUSH")" = off ]
+says_price() { vein_in ctl net rush "$RUSH" on | grep -F "Honest newcomers wait too."; }
+check "and says what it costs when it is turned on" says_price
+vein_in grace join "$RUSH" >/dev/null
+rush_up() { in_ns "$1" ip -4 addr show 2>/dev/null | grep -q 'inet 10.81.'; }
+check "grace gets in by asking" wait_for 10 rush_up grace
+flood 160 16 rush
+check "five addresses have asked 800 times" [ "$(cat "$STATE"/rush? | grep -c '^160 asked')" = 5 ]
+IN=$(rush .authorizedMembers)
+check "the network has kept half of its places: $IN are taken" [ "$IN" -ge 505 -a "$IN" -le 515 ]
+check "and has begun to ask for approval within the last two minutes" [ "$(rush 'now - .approvalSince / 1000 | . >= -1 and . < 120')" = true ]
+says_rush() { vein_in ctl net members "$RUSH" | grep -F "began to ask for approval by itself"; }
+check "vein net members says it" says_rush
+says_problem() { vein_in ctl status | grep -F "($RUSH) has asked for approval by itself since"; }
+check "and vein status too" says_problem
+vein_in ctl net expect "$RUSH" "$(address_of henry)" henry >/dev/null
+vein_in henry join "$RUSH" >/dev/null
+check "a machine that the operator expects gets in" wait_for 10 rush_up henry
+RUSH_HENRY=$(vein_in ctl net members "$RUSH" --json | jq -r ".[] | select(.address == \"$(address_of henry)\") | .ipAssignments[0]")
+check "and grace, who was in before, reaches it" wait_for 10 in_ns grace ping -c1 -W1 "$RUSH_HENRY"
+vein_in frank join "$RUSH" >/dev/null
+sleep 3
+refute "an honest newcomer has to wait" rush_up frank
+SINCE=$(rush .approvalSince)
+kill "$PID_ctl"; wait "$PID_ctl"
+node ctl --heart "$HEART"
+wait_for 5 vein_in ctl status
+check "a restart of the controller ends nothing" [ "$(rush .approvalSince)" = "$SINCE" ]
+check "the operator says that it is over" vein_in ctl net rush "$RUSH" over
+check "and frank gets in" wait_for 70 rush_up frank
+check "with nothing to say any more" [ "$(rush .approvalSince)" = 0 ]
+check "with the setting off" vein_in ctl net rush "$RUSH" off
+flood 150 15 full
+check "five addresses take every place: $(rush .authorizedMembers)" [ "$(rush .authorizedMembers)" -ge 1020 ]
+check "and nobody is asked for approval" [ "$(rush .approvalSince)" = 0 ]
 complete

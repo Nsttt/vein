@@ -398,7 +398,8 @@ What ZeroTier has and this does not:
   replaces the oldest.
 - A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
   IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. The page and `vein net members` say
-  how many were turned away. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
+  how many were turned away. With `vein net rush NETWORK on` it asks for approval by itself when strangers take half of the free places within
+  a day, until you say that it is over. Honest newcomers wait then too, so it is off unless you want it. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
   name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
   does not count as a stranger.
 - A heart sees who talks to whom, when, and how much. It does not see what. [docs/HEARTS.md](docs/HEARTS.md) has all that it learns and keeps.

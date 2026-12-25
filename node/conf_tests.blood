@@ -19,6 +19,20 @@ test "the limits of a heart are in Mbit a second" {
     assert problem_of("{\"relayMbit\": 1000001}").contains("relayMbit") && problem_of("{\"relayTotalMbit\": 18446744073709551615}").contains("relayTotalMbit")
 }
 
+test "the file decides about rows of datagrams, and without it the version of Linux" {
+    for (release, well) in [("6.12.57", true), ("7.0.0-56-generic", false)] {
+        assert wants_rows(read_conf("{\"sendRows\": true}")?, release) && !wants_rows(read_conf("{\"sendRows\": false}")?, release)
+        assert wants_rows(read_conf("{}")?, release) == well
+    }
+    provide { std.sys.Host } {
+        let linux = std.os.target() is .Linux
+        assert may_send_rows(read_conf("{\"sendRows\": true}")?) == linux && !may_send_rows(read_conf("{\"sendRows\": false}")?)
+        let here = linux && sends_rows_well(std.sys.Fs.read_text("/proc/sys/kernel/osrelease")?)
+        assert may_send_rows(read_conf("{}")?) == here && may_send_rows(default_conf()) == here
+    }
+    assert problem_of("{\"sendRows\": \"no\"}").contains("sendRows")
+}
+
 test "a mistake is named" {
     assert problem_of("{\"prot\": 1}").contains("prot") && problem_of("{\"tcpFallBack\": true}").contains("tcpFallBack")
     assert problem_of("{\"port\": \"9797\"}").contains("port") && problem_of("{\"port\": 65536}").contains("65536") && !problem_of("{\"port\": -1}").is_empty()

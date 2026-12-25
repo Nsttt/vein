@@ -161,7 +161,9 @@ DELETE answers `{"result": true}`.
 | `links` | object | | what they say: see [How members reach each other](#how-members-reach-each-other). Only in the answer about one network, and only while `askLinks` is `true` |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
 | `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks, and while very many come at once it can take a while until each does |
-| `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart of an older version. 0 in a private network |
+| `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart that does not say where its clients are. 0 in a private network |
+| `approvalInRush` | bool | yes | while the network is open: ask for approval when strangers have taken half of the free places within a day, and at least 8. **Honest newcomers wait then too**, until you say that it is over. `false` unless you say otherwise. Members do not see it. [SPEC.md](SPEC.md#strangers-in-an-open-network) has the reasons |
+| `approvalSince` | time | 0 | since when the network has asked for approval by itself, or 0. `private` stays `false` meanwhile, and newcomers are on the list with `authorized` false. POST `0` when you have looked: those who wait get in within a minute. Any other value is an error. `"private": true` and `"approvalInRush": false` end it too |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
 | `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
@@ -170,7 +172,7 @@ DELETE answers `{"result": true}`.
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `links`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, `approvalInRush`, `approvalSince`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `links`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -263,7 +265,7 @@ An open network lets machines in by itself. Those who come within three seconds 
 the list with `authorized` true and hear that they wait. When the strangers from one address hold their share of the places, the next one
 from there waits and is not on the list. `turnedAway` of the network counts those. POST `{"authorized": true}` for its address lets it in all the same.
 
-A machine that asks to join a private network shows up with `authorized` false. To let it in:
+A machine that asks to join a private network, or one that asks for approval by itself, shows up with `authorized` false. To let it in:
 
 ```sh
 curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://127.0.0.1:9797/controller/network/ID/member/ADDRESS
@@ -289,7 +291,7 @@ of all networks also has those that were deleted.
 | `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, or `program` for one that did not say who uses it |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
 | `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes` and `rules` the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 

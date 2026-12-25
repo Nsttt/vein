@@ -1,0 +1,165 @@
+namespace vein
+
+priv fn rushed(prefix: u8) -> Hosted fails { HostError } {
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, prefix, true)?
+    h.set_approval_in_rush(true)
+    h
+}
+
+/// Strangers `from` to `to` ask, each from somewhere else. Answers how many are in then.
+priv fn flood(mut h: Hosted, from: u64, to: u64, by: Identity) -> u64 {
+    for n in from..=to { let _ = h.ask(key_no(n), .Some(elsewhere(n)), by, DAWN) }
+    let _ = h.turn(by, DAWN)
+    count_in(h)
+}
+
+test "a network that strangers fill up quickly keeps half of its places, if the operator wants that" {
+    let by = vector_identity()
+    let h = rushed(16)?
+    assert flood(mut h, 1, 512, by) == 512 && !h.is_holding()
+    let revision = h.revision
+    assert h.ask(key_no(513), .Some(elsewhere(513)), by, DAWN) == .Pending
+    assert h.is_holding() && h.held_since == DAWN / MILLI && h.revision == revision
+    // Whoever comes later is on the list and waits, and the time stays that of the first.
+    assert h.ask(key_no(514), .Some(elsewhere(514)), by, DAWN + 60 * SECOND) == .Pending && h.held_since == DAWN / MILLI
+    assert flood(mut h, 515, 1500, by) == 512 && h.applicants.len() == 1500 && h.revision == revision
+    // Without the setting they get everything.
+    let off = open_host()?
+    assert flood(mut off, 1, 600, by) == 600 && !off.is_holding()
+    let late = off.clone()
+    assert flood(mut off, 601, 1500, by) == MAX_MEMBERS && !off.is_holding()
+    // Turned on in the middle of it, those who came before count.
+    late.set_approval_in_rush(true)
+    assert flood(mut late, 601, 1500, by) == 600 && late.is_holding()
+}
+
+test "while a network holds, members stay, and whom the operator expects or allows gets in" {
+    let by = vector_identity()
+    let h = rushed(16)?
+    h.expect(Expected { addr: key_no(9001).addr(), name: "nas", v4: 0, bridge: false, description: "" })?
+    let _ = flood(mut h, 1, 600, by)
+    assert h.is_holding() && h.standing(key_no(1)) == .Ok && h.ask(key_no(1), .Some(elsewhere(1)), by, DAWN) == .Ok
+    assert h.ask(key_no(9001), .Some(elsewhere(9001)), by, DAWN) == .Ok && h.is_member(key_no(9001))
+    h.expect(Expected { addr: key_no(9002).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    // A full list of those who wait is not in the way either.
+    let _ = flood(mut h, 601, 2500, by)
+    assert h.applicants.len() == MAX_APPLICANTS && h.ask(key_no(9002), .Some(elsewhere(9002)), by, DAWN) == .Ok
+    h.authorize(key_no(2500).addr(), 0, by, DAWN)?
+    assert h.is_member(key_no(2500)) && h.is_member(key_no(1)) && h.is_holding()
+}
+
+test "one address alone does not make an empty network hold" {
+    let by = vector_identity()
+    for prefix in [16u8, 24, 27] {
+        let h = rushed(prefix)?
+        for n in 1..=1500u64 { let _ = h.ask(key_no(n), .Some(elsewhere(1)), by, DAWN) }
+        assert count_in(h) == share_of(h, PART_WIDE) && !h.is_holding()
+        assert h.ask(key_no(2000), .Some(elsewhere(2)), by, DAWN) == .Pending && !h.is_holding()
+    }
+}
+
+test "what counts is what is left, and fewer than eight are never a rush" {
+    let by = vector_identity()
+    // The size of the subnet, and how many strangers get in.
+    for (prefix, most) in [(24u8, 127u64), (26, 31), (28, 8), (29, 6)] {
+        let h = rushed(prefix)?
+        assert flood(mut h, 1, 300, by) == most && h.is_holding() == (prefix != 29)
+    }
+    // Members that the operator let in, one that was put out and one that is expected leave 100 of 254.
+    let h = rushed(24)?
+    for n in 1..=152u64 { let _ = h.ask(key_no(n), .None, by, DAWN); h.applicants[n - 1].stranger = false }
+    h.deauthorize(key_no(1).addr(), by, DAWN)?
+    h.expect(Expected { addr: key_no(9001).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    h.expect(Expected { addr: key_no(9002).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    let before = count_in(h)
+    assert flood(mut h, 1001, 1300, by) == before + 50 && h.is_holding()
+}
+
+test "only strangers of the last day count, and not those that the operator knows" {
+    let by = vector_identity()
+    let h = rushed(24)?
+    assert flood(mut h, 1, 100, by) == 100
+    h.awake += 86_399
+    assert flood(mut h, 101, 127, by) == 127 && is_rush(h)
+    h.awake += 1
+    // A hundred of them came a day ago.
+    assert !is_rush(h) && flood(mut h, 128, 150, by) == 150 && !h.is_holding()
+    // One that the operator knows is one less.
+    let k = rushed(24)?
+    let _ = flood(mut k, 1, 127, by)
+    assert is_rush(k)
+    k.set_member(key_no(1).addr(), false, "one", by, DAWN)?
+    assert !is_rush(k)
+}
+
+test "when the operator says that it is over, those who wait get in, and it takes half of the rest until it holds again" {
+    let by = vector_identity()
+    let h = rushed(16)?
+    let _ = flood(mut h, 1, 700, by)
+    h.set_ignored(key_no(600).addr(), true, by, DAWN)?
+    h.end_hold()
+    // Whom the operator has turned away stays so. The others are asked for anew.
+    assert !h.is_holding() && h.applicants.len() == 513 && h.is_member(key_no(512))
+    assert h.ask(key_no(700), .Some(elsewhere(700)), by, DAWN) == .Pending && flood(mut h, 1001, 1010, by) == 523
+    assert flood(mut h, 2001, 4000, by) == 512 + 256 && h.is_holding()
+    h.end_hold()
+    assert flood(mut h, 5001, 7000, by) == 512 + 256 + 128 && h.is_holding()
+}
+
+test "to open a network once more ends nothing, and to make it private or turn the setting off does" {
+    let by = vector_identity()
+    let h = rushed(24)?
+    let _ = flood(mut h, 1, 200, by)
+    let listed = h.applicants.len()
+    h.set_open(true)
+    h.set_approval_in_rush(true)
+    assert h.is_holding() && h.applicants.len() == listed
+    // Those who wait go on waiting in a private network.
+    h.set_open(false)
+    assert !h.is_holding() && h.applicants.len() == listed && h.ask(key_no(201), .None, by, DAWN) == .Pending && !h.is_holding()
+    // Open again, it starts to count anew.
+    h.set_open(true)
+    assert flood(mut h, 1001, 1010, by) == 137 && !h.is_holding()
+    let _ = flood(mut h, 2001, 2300, by)
+    assert h.is_holding()
+    h.set_approval_in_rush(false)
+    assert !h.is_holding() && flood(mut h, 3001, 3300, by) == 254 && !h.is_holding()
+    h.end_hold()
+    assert count_in(h) == 254
+}
+
+test "that a network holds is saved at once, and those who wait then cause no writes" {
+    let now = Now { mono: 50 * SECOND, wall: DAWN }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    let id = n.host("lab", 0x0a4d_0000, 24, true, now)?
+    n.hosted[0].set_approval_in_rush(true)
+    let by = vector_identity()
+    let _ = flood(mut n.hosted[0], 1, 127, by)
+    // This one waits on the list from an earlier time, so the list does not get longer.
+    n.hosted[0].applicants.push(Applicant { key: key_no(200), addr: key_no(200).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 1 })
+    assert ask_in(mut n, 0, key_no(200), .Some(elsewhere(200)), now, mut out) == .Pending
+    assert n.hosted[0].is_holding() && out.events == [Event.HostedChanged(id)]
+    out.clear()
+    let changes = n.hosted[0].changes
+    for k in 201..=230u64 { assert ask_in(mut n, 0, key_no(k), .None, now, mut out) == .Pending }
+    assert out.events.is_empty() && n.hosted[0].applicants.len() == 158 && n.hosted[0].changes >= changes + 30
+    // One who gets in is worth it.
+    n.hosted[0].expect(Expected { addr: key_no(300).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    assert ask_in(mut n, 0, key_no(300), .None, now, mut out) == .Ok && out.events == [Event.HostedChanged(id)]
+}
+
+test "a stranger that comes while a network holds waits like in a private one, and gets in when that is over" {
+    let r = rig(1)
+    pass(mut r, SECOND, [0, 1])
+    let net = host_on(mut r, 1, true)
+    let nobody = vector_identity()
+    r.nodes[1].hosted[0].set_approval_in_rush(true)
+    let _ = flood(mut r.nodes[1].hosted[0], 1, 600, nobody)
+    assert r.nodes[1].hosted[0].is_holding()
+    assert apply(mut r, stranger(1), bystander(1), net) == .Some(.Pending)
+    let h = r.nodes[1].hosted[0].clone()
+    assert h.applicants.any({ x => x.key == stranger(1).public && !x.authorized && x.origin is .None }) && h.turned_away == 0
+    r.nodes[1].hosted[0].end_hold()
+    assert apply(mut r, stranger(1), bystander(1), net) == .Some(.Ok)
+}

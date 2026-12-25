@@ -146,7 +146,8 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein net ...                       as before, and: net log [NET], net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
-                                       net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever]
+                                       net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever],
+                                       net rush NET [on|off|over]
     vein service install | uninstall | start | stop | status
     vein console [user ...]            the page with a login, which runs in a container: see CONSOLE.md
     vein block|unblock RANGE, blocked  take nothing from an IP address or a range, for whoever runs a heart
@@ -174,6 +175,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein. Which newer settings of a network it can read they hear all the same |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6. `false` also refuses what the next one does |
 | `reportLinks` | `true` | when a network asks for it, tell its controller once a minute which of its members this machine has talked to, and how it reaches them. `vein networks` says whether one asks |
+| `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. Without this key it does so unless the kernel is a 7.0 or a 7.1 before 7.1.5: those damage such rows on some network cards. Say `true` if your distribution has mended its 7.0, and `false` if sending is far slower than it should be |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
