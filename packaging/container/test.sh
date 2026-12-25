@@ -132,6 +132,11 @@ echo "== restarts"
 check "the node alone may restart" "compose restart -t 5 node && wait_for 10 'ask GET /api/status'"
 check "it may also fail, and comes back" "in_node sh -c 'kill 1'; sleep 1; wait_for 15 'ask GET /api/status' && $pings"
 check "everything restarts" 'compose restart -t 5 && wait_for 15 "login \"$secret\""'
+# As somebody does it who has loaded the next image: the containers are new ones, and only the volumes stay.
+printf 'FROM %s\nLABEL next=1\n' $name | docker build -q -t $name - >/dev/null
+was=$(compose ps -q node) node_id=$(in_node vein id)
+check "an update replaces the containers, and node, network, setting and password stay" 'in_node vein set $net allowGlobal=1 && compose up -d -t 5 && [ "$(compose ps -q node)" != "$was" ] && wait_for 20 "login \"$secret\" && ask GET /api/status" &&
+  [ "$(in_node vein id)" = "$node_id" ] && [ "$(in_node vein get $net allowGlobal | tr -d "\r")" = 1 ]'
 check "the network is still there, and its members" 'ask GET /api/controller/network && says "$net" && ask GET $members && says "$other" && '"$pings"
 check "a machine that lost its heart meanwhile says so once, and is not healthy, though its networks are still there" 'wait_for 60 "health_is self unhealthy \"no heart answers\" && logged self \"no heart answers\" 1" && [ "$(inside self vein networks | grep -c " ok$")" = 2 ]'
 check "until the heart answers again" 'docker network connect ${name}_default $name-self && wait_for 40 "health_is self healthy ok && logged self \"a heart answers\" 1"'

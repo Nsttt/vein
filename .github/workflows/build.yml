@@ -48,6 +48,19 @@ jobs:
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: SERIAL=1 BLOOD_LINUX=$RUNNER_TEMP/blood lab/docker.sh ${{ matrix.labs }}
 
+  mixed:
+    name: last release and this one
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # All of the history, since it builds the release before.
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: |
+          tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
+          code=0; BLOOD_LINUX=$RUNNER_TEMP/blood tools/mixed.sh || code=$?
+          if [ $code = 3 ]; then echo "::warning::nothing was tested here, since there is no release yet"; else exit $code; fi
+
   linux:
     name: Linux packages
     runs-on: ubuntu-24.04
@@ -98,6 +111,7 @@ jobs:
       - run: VEIN=$PWD/out/vein tools/ci/forwarding-mac.sh
       - run: VEIN=$PWD/out/vein app/macos/test.sh
       - run: mkdir out/macos && mv out/vein-*.pkg out/macos/ && tools/ci/built.sh out/macos/*
+      - run: tools/ci/update-mac.sh out/macos/vein-*.pkg
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "macos-${{ github.run_id }}-${{ github.run_attempt }}", path: out/macos, enableCrossOsArchive: true }
 

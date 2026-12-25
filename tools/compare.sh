@@ -3,6 +3,7 @@
 # Without them it compares the last tag with what is checked out and committed. It needs Docker and a few minutes, on a machine that has little
 # else to do. BLOOD_LINUX is as for lab/docker.sh. It ends with 3 if something got worse, and with 1 or 2 if it could not measure.
 #
+# tools/mixed.sh uses this to build two versions, and has them share a network instead of measuring: RUN=cases/mixed.
 # lab/speed/compare.sh says how it measures, and lab/speed/compare.py how it tells a difference from chance. ROUNDS=18 sees smaller ones and takes longer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,7 +21,7 @@ cp -R lab "$pack/lab"
 docker build -q -t vein-lab lab >/dev/null
 # Both are built in one place, one after the other, so that the same code gives the same program.
 code=0
-tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e ROUNDS -e RAW -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
+tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e ROUNDS -e RAW -e RUN="${RUN:-speed/compare}" -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
   set -e; export PATH=/opt/blood:$PATH; mkdir -p /root/compare; cd /root/compare; tar -xf -
   # Before the builds, which would count too.
   read -r load rest </proc/loadavg; echo "$(uname -m), $(nproc) processors, load $load"
@@ -32,5 +33,5 @@ tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e R
     mv /root/src $v
   done
   ! cmp -s /root/vein-old /root/vein-new || echo "The two programs are the same, byte for byte."
-  OLD_VEIN=/root/vein-old NEW_VEIN=/root/vein-new exec lab/speed/compare.sh' || code=$?
+  OLD_VEIN=/root/vein-old NEW_VEIN=/root/vein-new exec lab/$RUN.sh' || code=$?
 exit $code
