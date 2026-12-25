@@ -325,7 +325,7 @@ check "peers have the names and addresses of the network" says "'10.77.0.2'" jso
 
 expect "the log says that a change came from the command line" 0 "the command line  Let broadcasts pass" ctl net log lab
 api ctl POST "/controller/network/$NET" -H "X-Vein-By: user ada" -d '{"description":"by ada"}' >/dev/null
-expect "and names the user of a UI" 0 "ada               Note of the network set to by ada" ctl net log lab
+expect "and names the user of a UI" 0 "Note of the network changed from changed to by ada" ctl net log lab
 check "a header that makes no sense is refused" says ' 400' api ctl POST "/controller/network/$NET" -H "X-Vein-By: ada" -d '{}'
 check "the log is a private file" same "$(mode "$STATE/ctl/changes.json")" 600
 
