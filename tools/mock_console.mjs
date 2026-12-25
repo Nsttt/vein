@@ -364,7 +364,7 @@ const limits = u => ({ ...u.role === "networks" && { networks: u.networks || [] 
 
 /** What an admin of single networks may ask, and what is left of the answer. */
 function part(state, networks, method, at, answer) {
-  if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", direct: undefined, relayed: undefined, networks: undefined };
+  if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", newer: undefined, direct: undefined, relayed: undefined, networks: undefined };
   if (at === "/controller/network" && method === "GET") return answer().filter(n => networks.includes(n.id));
   const [, , id, more] = at.split("/").slice(1);
   if (!at.startsWith("/controller/network/") || !networks.includes(id) || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
