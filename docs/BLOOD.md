@@ -34,6 +34,9 @@ git -C .repos/blood log --oneline v0.0.23.. -- std pkg/tls     # what is new sin
 The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
 is noted here, and not the newest. Leave out the paths of the second for all of Blood, which gets a few hundred commits a day.
 
+Git does not remove a worktree in which this is filled, unless told to with `git worktree remove --force`. That also drops what is not committed
+there, so look at `git status` first.
+
 ## To adopt
 
 - **A compiler that runs on Windows** (0.0.21, experimental). CI builds the Windows program on Linux, and tests on Windows only that the
