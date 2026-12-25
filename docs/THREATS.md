@@ -124,7 +124,23 @@ A controller **can** ask its members whom they talk to, and how they reach them:
 members have exchanged frames, but not what was in them, nor how much it was. Only a member that talks to more than 64 others shows which of them it has more traffic with. Whoever can sign in to its page sees that too. `vein networks` says on each member that the network asks, and
 whether this machine answers. It does, unless `vein.conf` says no. A member that refuses can still be named by the ones it talks to.
 
-Whoever **steals its key** can do all of that to every member, and the only way out is a new network.
+Whoever **steals its key** can do all of that to every member. If the network has a [handover key](CERTIFICATES.md#another-controller-for-a-network), its
+owner ends that by giving it another controller:
+
+| whoever has the key of the old controller cannot | shown by |
+|---|---|
+| Change anything for a member that has followed, also with the highest revision there is, or after a restart | `core/handover_tests.blood`, `lab/handover.sh` |
+| Name a handover key of their own to members that know the owner's, or hand the network over themselves | `core/handover_tests.blood` |
+| Stop a handover by making up others: a node checks a bounded number from each peer | `core/handover_tests.blood` |
+
+They **can**, until a member has heard of the handover, tell it whatever they want. They can put out everybody else, and then it does not answer the new
+controller. Its owner has to leave the network there and join again with a new invite. A machine that joins with an old invite, or has never heard of the
+handover key, believes the old controller too. So hand over soon after a theft, put the old controller out if it was a member, and give out no old invites.
+
+**Without a handover key the only way out is a new network.** No network has one by itself, and the page says so.
+
+Whoever steals **the handover key** can take the network, and nobody can take it back. Its owner cannot name another one either. It is needed for minutes in years, so
+keep it on no machine that is on. A member that sees two handovers with one number says so in `problems`.
 
 ## Whoever signs a list of hearts
 
@@ -238,6 +254,7 @@ says what happens then.
 | handshakes and sessions | anybody | `core/session/noise_tests.blood`, `core/session/session_tests.blood`, `tools/fuzz.sh` |
 | the messages inside | whoever has a session, so anybody at a heart | `core/wire_tests.blood`, `core/sim/untrusted_tests.blood`, `tools/fuzz.sh` |
 | frames | members | `core/switch/l2_tests.blood` |
+| handovers of a network | anybody with a session | `core/wire_tests.blood`, `core/handover_tests.blood`: "no bent handover makes a node trap or follow" |
 | signed configs, the pieces they are made of, and lists of hearts | controllers, hearts | `core/network/netconf_tests.blood`, `core/network/heads_tests.blood`, `core/sim/untrusted_tests.blood`, `core/hearts/vessel_tests.blood`, `tools/fuzz.sh` |
 | questions about names | programs here | `core/switch/names_tests.blood`: "no question makes a node trap or answer with more than the longest answer" |
 | the groups that members listen to | members | `core/sim/untrusted_tests.blood`, `core/wire_tests.blood` |

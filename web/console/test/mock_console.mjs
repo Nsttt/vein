@@ -120,11 +120,12 @@ function networkView(state, n) {
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
+    handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed),
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -132,7 +133,7 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [],
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed),
     // One with `old` knows no rules.
     groups: m.groups || [],
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
@@ -141,7 +142,7 @@ function memberView(state, n, m) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "dnsName", "dnsNameShared", "usedTwice", "tooOldFor", "cutOff", "groups"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "tooOldFor", "cutOff", "groups"]) delete v[f];
   return v;
 }
 
@@ -367,9 +368,19 @@ function node(state, method, path, body) {
     return { id: parts[1], timestamp: 0, waiting: true, seed, hearts: [] };
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
-  if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
+  if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
   if (path === "/controller/change" && !state.old) { only(get); return state.changes; }
   if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4 && !state.old) { only(get); return state.changes.filter(c => c.network === parts[2]); }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4 && !state.old) {
+    only(post);
+    const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
+    const key = /^vein-key1\/([0-9a-z]{154})\/$/.exec(fields(body, { key: "text" }).key)?.[1].slice(0, 52);
+    if (!key) refuse(400, "a letter of this handover key is wrong or missing");
+    if (n.handoverKey && n.handoverKey !== key) refuse(409, "the network has a handover key already. Members go on with that one, so it cannot be changed");
+    n.handoverKey = key;
+    n.revision++;
+    return networkView(state, n);
+  }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
@@ -423,7 +434,7 @@ function part(state, networks, method, at, answer) {
   if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", newer: undefined, direct: undefined, relayed: undefined, networks: undefined };
   if (at === "/controller/network" && method === "GET") return answer().filter(n => networks.includes(n.id));
   const [, , id, more] = at.split("/").slice(1);
-  if (!at.startsWith("/controller/network/") || !networks.includes(id) || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
+  if (!at.startsWith("/controller/network/") || !networks.includes(id) || more === "handover" || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
   return answer();
 }
 

@@ -150,6 +150,9 @@ priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
         .VesselChanged(_, _) => "vessel"
         .TwoHeads(_) => "torn"
         .KeyTwice(a) => { peer = .Some(a); "twice" }
+        .HandedOver(_) => "handed"
+        .TwoHandovers(_) => "split"
+        .Retired(_) => "retired"
         .Wake(_, _, _) => "wake"
     }
     put_field(mut o, "kind", kind)

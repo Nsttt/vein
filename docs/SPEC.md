@@ -71,6 +71,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be |
 | 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be, bytes (1024, or fewer in the last chunk) |
+| 0x17 | HANDOVER | netid[12], number u32be, 0 to 5 signed handovers of 209 bytes each. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
@@ -103,6 +104,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
+| 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
@@ -353,7 +355,7 @@ Limits on what others can make a node do:
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
-- Signatures of vessels from one peer: 32 checked at once, then one a second.
+- Signatures of vessels and handovers from one peer: 32 checked at once, then one a second.
 - New heads of one network: a member checks the signatures of 80 at once, then one a second.
 - WAKE from one member: 5 at once, then one every 10 s, and from all together 20 at once, then one a second. The same `txid` again is only
   answered again.
@@ -528,6 +530,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 2 | routes | 1 to 128 routes |
 | charter | 3 | DNS | domain_len u8, domain, 1 to 4 times ip[16] |
 | charter | 9 | groups | 1 to 128 times: number u16be, name_len u8, name. The numbers rise and are not 0. A name has 1 to 32 bytes: `a` to `z`, digits, `-` and `_`, and begins with a letter or digit. Not `none` |
+| charter | 10 | handover key | number u32be, not 0, then the Ed25519 key that may sign the handover with that number. See [Handovers](#handovers) |
 | charter | 11 | ask links | empty: members are asked [how they reach each other](#how-members-reach-each-other) |
 | charter | 0x8004 | MTU | u16be. Always there |
 | charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
@@ -626,6 +629,37 @@ A controller that has not been updated yet has no heads, and a member goes on wi
 is updated, it signs the same settings anew. The other way round, a member that has not been updated does not understand heads. It hears when
 it is put out itself, since NET_STATUS is what it was. But it goes on with the settings and the members it has, and may take frames from
 somebody who was put out, until it is updated.
+
+### Handovers
+
+A network can get another controller and keep its ID. [CERTIFICATES.md](CERTIFICATES.md#another-controller-for-a-network) has the reasons. The code is in
+`core/handover.blood`.
+
+    handover = version u8 (1) | netid[12] | number u32be | by ed[32] | to x[32] ed[32] | next ed[32]
+             | signature[64] by `by` over ("vein handover v1" || all before it)
+
+A node keeps for each network who controls it, which key may sign the handover with which number (the **heir**), and the last 64 handovers that it
+has followed. At first the controller is the one that the ID names, and the heir is that of the first charter in force that names one. A later charter with another heir,
+or none, changes nothing but `problems`.
+
+1. A handover for another network, with number 0 or 2^32 - 1, or with a bad X25519 key in `to`, is refused.
+2. If its number is that of the heir, `by` has to be the heir's key, and the signature good. Then `to` is the controller, and `next` the heir with the number after it.
+3. A higher number means that some are missing. The node answers HANDOVER with the number it is at and nothing else, and gets those that come after it.
+4. A lower number changes nothing. If the node followed another one with this number and the same `by`, and the signature is good, it says so once (`Event.TwoHandovers`).
+5. A node that has never had a head of the network and knows no heir takes handover 1, whoever signed it, from the controller that the ID names, over the session with that one.
+
+Who sends one does not matter otherwise. A member drops what it was fetching and keeps the config in force. It compares no head with one from before, tells
+the new controller that it has revision 1, and so fetches everything. Heads, pieces and NET_STATUS count only from the present controller.
+
+HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how many handovers the sender knows of.
+
+- The new controller calls every member that has not sent it a NET_HELLO or NET_FETCH since, and the controller before: three handshakes within seconds, and again
+  every 60 s, or after half a second for each of them if that is longer. After an hour it is every 5 minutes. With a session, it sends the last five handovers.
+- The controller before answers HANDOVER without any in it, and stops being the controller. From then on, it answers NET_HELLO and NET_FETCH for the network with its handovers.
+- It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock.
+
+Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
+the allowance for heads of the network.
 
 ### What the pieces may say
 
@@ -1152,9 +1186,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 31,870 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 4 (ask links) + 6 (MTU) + 9 (subnet) + 4 (no
-broadcast) + 4 + 256 * 88 (rules). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
-signed config is 323,878 bytes: 162 (head) + 4 + 31,870 + 2 + 1024 * (2 + 283). When one member changes, each member that has
+The largest charter with the fields of today is 31,910 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
+signed config is 323,918 bytes: 162 (head) + 4 + 31,910 + 2 + 1024 * (2 + 283). When one member changes, each member that has
 the revision before fetches the head and at most 291 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
@@ -1265,7 +1299,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
         NetStatus { net: NetId, status: NetState }, NetHead { signed: [u8] },
         NetFetch { net: NetId, from: u64, to: u64, chunk: u16 },
         NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] },
-        NetReport { net: NetId, fields: [u8] },
+        Handover { net: NetId, number: u32, raw: [u8] }, NetReport { net: NetId, fields: [u8] },
         Frame { tag: u32, frame: [u8] }, FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] },
         Groups { tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8] },
     }
@@ -1281,6 +1315,7 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS. Adds what we know
     put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
     put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
+    put_handover(mut out, net, number, signed)                       // only after a HELLO with FIELD_HANDOVER
     put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
     pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
     put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
@@ -1313,6 +1348,9 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
         // .Unknown: all of that is so, but the charter has something that a newer Vein put there and that must be known
     pub fn open_head(signed: [u8], controller: Public) -> Option<Head>
     pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>>           // checks the layout and nothing else
+    // For a network whose controller is known not to be the one that the ID names. `.None` asks for that one.
+    pub fn open_config_of(signed: [u8], id: Option<NetId>, controller: Public) -> NetConfig fails { BadInput }
+    pub fn open_head_of(signed: [u8], id: Option<NetId>, controller: Public) -> Option<Head>
     // In config2.blood: what an older Vein saved.
     pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
 
@@ -1341,7 +1379,21 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>>        // to save
     pub fn Node.add_older(mut n: Node, kind: VesselType, id: Addr, move list: Vec<Vec<u8>>)   // after a restart, once the vessel is there
 
-### core/network/routes.blood, `namespace vein`
+### core/network/handover.blood, `namespace vein`
+
+    @derive(Copy, Eq) pub struct Heir { pub number: u32, pub key: [u8; 32] }
+    @derive(Copy, Eq) pub struct Handover { pub id: NetId, pub number: u32, pub by: [u8; 32], pub to: Public, pub next: [u8; 32] }
+    pub fn Handover.sign(h, seed: [u8; 32]) -> Vec<u8>; read_handover(signed) -> Option<Handover>; handover_holds(signed) -> bool
+    pub struct Reign { pub controller: Option<Public>, pub heir: Option<Heir>, pub steps: Vec<Vec<u8>>, pub split: bool, pub odd: bool }
+    pub fn Reign.number(r) -> u32; Reign.is_sound(r, id: NetId) -> bool                  // of one that was saved
+    pub fn Node.reign(n, id: NetId) -> Option<Reign>; Node.resume(mut n, id: NetId, move r: Reign)     // to save, and after a restart or for an invite
+    pub fn Node.signer(n, id: NetId) -> Option<Public>                                   // in engine.blood: who signed the config in force
+    pub fn Hosted.set_heir(mut h, key: [u8; 32], by: Identity, wall: u64) fails { HostError }          // in controller.blood. Once
+    pub fn Node.take_over(n, signed: [u8], now: Now) -> Hosted fails { HandoverError }   // save it, and then:
+    pub fn Node.begin(mut n, move h: Hosted, now: Now, mut out: Outbox)
+    pub fn Hosted.behind(h) -> u64                                                       // members that have not followed
+
+### core/routes.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
         pub dns: bool = false }
@@ -1531,6 +1583,8 @@ not due does something.
   asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
   `web/console/test/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
   `web/console/test/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
+- `handover.blood` makes and signs handover keys, reads the lines that people copy for it, and keeps in `handed/` which networks this node
+  controlled once.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
   keeps what each network may do to this machine, and decides from that what its interface gets. `lan.blood`
   finds the machine's own subnets, gateways and name servers, which no network gets.

@@ -233,6 +233,8 @@ pub struct NetworkView {
     pub tells_links: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
+    /// The address of the node that controls it.
+    pub controller: str = ""
 }
 
 /// One heart of an artery.
@@ -268,6 +270,8 @@ pub struct ControllerView {
     /// Unix time in milliseconds.
     pub clock: u64
     pub arteries: Vec<SeedView>
+    /// Networks that this node controlled until somebody handed them over.
+    pub handed_over: Vec<HandedView> = []
 }
 
 /// An artery that a new machine can graft to, to find this node.
@@ -335,6 +339,11 @@ pub struct HostedView {
     pub behind_members: u64 = 0
     /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
+    /// The key that may hand the network over to another controller, or empty, and how often that has happened.
+    pub handover_key: str = ""
+    pub handovers: u32 = 0
+    /// Members that have not followed the last handover yet, which made this node the controller.
+    pub not_followed: u64 = 0
 }
 
 /// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.
@@ -429,6 +438,8 @@ pub struct MemberView {
     pub behind: bool = false
     /// Two machines use its key: the IP:PORT of each, or an empty text for one that comes through a heart. Nothing while there is only one.
     pub used_twice: Vec<str> = []
+    /// It has not heard yet that the network was handed over to this node.
+    pub not_followed: bool = false
 }
 
 /// The body of POST /network/ID.
@@ -443,6 +454,8 @@ pub struct JoinBody {
     /// Turning it on turns it off for every other network.
     pub prefer_for_games: Option<bool>
     pub allow_wake: Option<bool>
+    /// The key of who controls it, from an invite, if the ID does not say.
+    pub controller: Option<str> = .None
 }
 
 /// The body of POST /machine/NAME.

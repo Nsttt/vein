@@ -494,7 +494,13 @@ priv fn act(
     mut d: Desk, mut n: vein.Node, mut udp: Udp, mut cards: Cards, mut streams: Streams, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } {
     // First, so that no member hears of a revision a crash could take back.
-    for e in out.events { if e is .HostedChanged(id) { store_hosted(mut d, n, id) } }
+    for e in out.events {
+        if e is .HostedChanged(id) { store_hosted(mut d, n, id) }
+        if e is .Retired(id) {
+            log("network $id: it was handed over to another controller, so this node does not control it any more")
+            if (try save_handed(d.dir, n, id)) is .Err(x) { log("cannot save: ${x.message}") }
+        }
+    }
     for p in out.datagrams {
         if p.to.is_stream() { streams.queue(p.to, out.datagram(p)) }
             else if p.to.lane != 0 { cards.send(p.to, p.short, out.datagram(p)) }
@@ -529,8 +535,13 @@ priv fn act(
                 store_joined(d, n, id)
             }
             .TwoHeads(id) => log("network $id: its controller has signed two different configurations as one. This machine keeps the first. Two controllers may be running with one key")
-            .HostedChanged(_) => {}
+            .HostedChanged(_) | .Retired(_) => {}
             .KeyTwice(who) => { for t in n.used_twice(read_clock()) { if t.who == who { log(twice_text(t, d, n)) } } }
+            .HandedOver(id) => {
+                store_joined(d, n, id)
+                if n.controller_key(id) is .Some(k) { log("network $id: handed over. Its controller is ${k.addr()} now") }
+            }
+            .TwoHandovers(id) => log("network $id: two different handovers were signed with one number. This machine keeps the first")
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .VesselChanged(kind, id) => {
                 log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")

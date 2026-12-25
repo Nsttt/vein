@@ -54,7 +54,7 @@ pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding) {
 priv fn note_reports(mut n: Node, i: u32, reads: bool) {
     n.peers[i.to_u64()].reports = reads
     let .Some(a) = n.peers[i.to_u64()].addr else { return }
-    for k in 0..n.networks.len() { if n.networks[k].id.controller == a { n.networks[k].reported = 0 } }
+    for k in 0..n.networks.len() { if n.networks[k].controller == a { n.networks[k].reported = 0 } }
 }
 
 /// What the controller of network `k` should hear about its routes through us, if there are any and it reads that.
@@ -67,8 +67,8 @@ priv fn to_report(n: Node, k: u64) -> Option<Forwarding> {
     if routes_through(n.networks[k].config[0], me, true) is .None { is.v6 = .None }
     if is.is_silent() { return .None }
     let id = n.networks[k].id
-    if id.controller == n.addr { return if hosted_at(n, id) is .Some(_) { .Some(is) } else { .None } }
-    let c = n.by_addr.get_cloned(id.controller)?
+    if n.networks[k].controller == n.addr { return if hosted_at(n, id) is .Some(_) { .Some(is) } else { .None } }
+    let c = n.by_addr.get_cloned(n.networks[k].controller)?
     if n.peers[c.to_u64()].reports && n.peers[c.to_u64()].current != NONE { .Some(is) } else { .None }
 }
 
@@ -77,11 +77,11 @@ priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].reported != 0 && n.networks[k].reported + REPORT_EVERY > now.mono { return }
     let .Some(is) = to_report(n, k) else { return }
     let id = n.networks[k].id
-    if id.controller == n.addr {
+    if n.networks[k].controller == n.addr {
         let .Some(h) = hosted_at(n, id) else { return }
         n.hosted[h].hear_forwarding(n.identity.public, is, now.mono)
     } else {
-        let .Some(c) = n.by_addr.get_cloned(id.controller) else { return }
+        let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
         if !usable(n, n.peers[c.to_u64()].current, now.mono) { return }
         n.message.clear()
         put_net_report(mut n.message, id, is)

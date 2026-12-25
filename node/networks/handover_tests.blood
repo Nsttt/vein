@@ -1,0 +1,144 @@
+namespace veind
+
+priv const OWNER: [u8; 32] = [7; 32]
+
+/// The key file whose secret is [[OWNER]].
+priv fn owner_file() -> KeyFile {
+    let key = std.enc.hex_str(std.crypto.ed25519_public_slice(OWNER))
+    KeyFile { handover_key: key.clone(), handover_key_secret: std.enc.hex_str(OWNER), next_must_be_signed_by: key }
+}
+
+test "no wrong letter of a handover key gets through, since it cannot be changed later" {
+    let line = key_line(OWNER)
+    assert read_key_line(line)? == std.crypto.ed25519_public_slice(OWNER) && read_key_line(" \"$line\"\r\n")? == read_key_line(std.text.upper(line))?
+    let start = "vein-key1/".len()
+    for i in start..line.len() - 1 {
+        let other: str = if line.byte(i) == '7' { "8" } else { "7" }
+        assert (try read_key_line("${line[0..i]}$other${line[i + 1..]}")).is_err() && (try read_key_line(line[0..i])).is_err()
+    }
+    for bad in ["", "vein-key1/", "vein-key1//", line.replace("key1", "key2"), "é$line", "${line}x"] { assert (try read_key_line(bad)).is_err() }
+}
+
+test "a request is signed for the network, the number and the node in it" {
+    let me = identity(5).public
+    let id = parse_network("0123456789abcdefgh00")?
+    let h = sign_ask(owner_file(), ask_line(id, 3, me))?
+    assert h.id == id && h.number == 3 && h.to == me && h.by == h.next
+    let signed = h.sign(OWNER)
+    assert read_signed_line(signed_line(signed))? == signed && vein.handover_holds(signed)
+    for bad in [ask_line(id, 0, me), ask_line(id, 0xffff_ffff, me), "vein-ask1/$id/3/", "vein-ask1/$id/x/${me.text()}/", "vein-ask1/$id/3/${me.text()[1..]}/"] {
+        assert (try sign_ask(owner_file(), bad)).is_err()
+    }
+}
+
+/// A node 2 that is on a network of node 1, which names the owner's key.
+priv fn member_bench(dir: str, mut net: vein.NetId, mut signed: Vec<u8>) -> Bench {
+    let c = node(1)
+    let me = identity(2)
+    net = c.host("lab", 0x0a4d_0000, 24, true, NOW) ?? net
+    let _ = try c.hosted[0].set_heir(std.crypto.ed25519_public_slice(OWNER), c.identity, NOW.wall)
+    let _ = c.hosted[0].admit(me.public, c.identity, NOW.wall)
+    let _ = c.hosted[0].admit(identity(3).public, c.identity, NOW.wall)
+    signed = c.hosted[0].signed.clone()
+    let b = Bench { n: node(2), d: Desk.new(dir, 9797, []), out: vein.Outbox.new() }
+    let _ = b.n.join(net)
+    let _ = b.n.restore(signed, c.identity.public, NOW, mut b.out)
+    b.out.clear()
+    b
+}
+
+test "a node takes a network over, and is its controller after a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let net = vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+        let signed: Vec<u8> = []
+        let b = member_bench(t.path(), mut net, mut signed)
+        b.d.links.push(Link { net, name: "vein0", problem: "" })
+        let ask = view<AskView>(mut b, "GET /controller/handover/$net", "")?
+        assert ask.name == "lab"
+        let line = signed_line(sign_ask(owner_file(), ask.request)?.sign(OWNER))
+        // Not what is nearly right, and with none of it anything has changed.
+        for (bad, status_wanted) in [("{}", 400u16), ("{\"handover\":\"x\"}", 400), ("{\"handover\":\"${line.replace("handover1/0", "handover1/1")}\"}", 400)] { assert status(mut b, "POST /controller/handover", bad) == status_wanted }
+        assert b.n.hosted.is_empty()
+        let v = view<HostedView>(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}")?
+        assert v.id == net.text() && v.handovers == 1 && v.not_followed == 1 && v.private && v.name == "lab" && v.authorized_members == 2
+        assert b.d.log.rows.len() == 1 && b.d.log.rows[0].network == v.id && change_text(b.d.log.rows[0]) == "Took the network over from ${identity(1).public.addr()}"
+        assert status(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}") == 409 && status(mut b, "GET /controller/handover/$net", "") == 409
+        assert view<NetworkView>(mut b, "GET /network/$net", "")?.controller == identity(2).public.addr().text()
+        // What the daemon does with the events.
+        save_joined(t.path(), b.n, net, "vein0")?
+        let n = node(2)
+        let out = vein.Outbox.new()
+        let _ = load_networks(t.path(), mut n, NOW, mut out)?
+        assert n.hosted.len() == 1 && n.hosted[0].reign.number() == 1 && n.hosted[0].behind() == 1 && n.hosted[0].owed == .Some(identity(1).public)
+        assert n.controller_key(net) == .Some(identity(2).public) && n.config(0) is .Some(c) && c.revision == n.hosted[0].revision
+        // It stopped after the first of the two files: the network it joined still names the other one.
+        let old = member_bench(t.path(), mut net, mut signed)
+        save_joined(t.path(), old.n, net, "vein0")?
+        let late = node(2)
+        let _ = load_networks(t.path(), mut late, NOW, mut out)?
+        assert late.controller_key(net) == .Some(identity(2).public) && late.hosted.len() == 1
+    }
+}
+
+test "a member remembers who the controller is, and an old controller that it is none" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let net = vein.NetId { controller: vein.Addr { b: [0; 10] }, number: 0 }
+        let signed: Vec<u8> = []
+        let b = member_bench(t.path(), mut net, mut signed)
+        let r = b.n.reign(net) ?? vein.Reign {}
+        let f = pack_reign(r)
+        assert f.number == 1 && f.controller.is_empty() && f.handovers.is_empty()
+        let h = (vein.Handover { id: net, number: 1, by: [0; 32], to: identity(3).public, next: [9; 32] }).sign(OWNER)
+        let after = ReignFile { controller: identity(3).public.text(), number: 2, heir: std.enc.hex_str([9u8; 32]), handovers: [std.enc.hex_str(h)] }
+        let .Some(good) = unpack_reign(after, net) else { std.test.fail_msg("a good one is refused"); return }
+        b.n.resume(net, good.clone())
+        save_joined(t.path(), b.n, net, "vein0")?
+        let n = node(2)
+        let out = vein.Outbox.new()
+        let _ = load_networks(t.path(), mut n, NOW, mut out)?
+        // The config of the controller before is still in force.
+        assert n.controller_key(net) == .Some(identity(3).public) && n.config(0) is .Some(_) && n.signer(net) == .Some(identity(1).public)
+        // Bent, or somebody else in the place of the one it names.
+        for bad in [ReignFile { controller: identity(4).public.text(), ..after.clone() }, ReignFile { number: 3, ..after.clone() }, ReignFile { heir: "00", ..after.clone() },
+            ReignFile { handovers: ["00"], ..after.clone() }, ReignFile { controller: "x", ..after.clone() }] { assert unpack_reign(bad, net) is .None }
+
+        // The old controller.
+        let c = node(1)
+        c.handed.push(vein.Handed { id: net, name: "lab", reign: good.clone() })
+        std.os.mkdir(t.join("hosted")?, 448)?
+        std.sys.write_text(t.join("hosted/$net.json")?, "old")?
+        save_handed(t.path(), c, net)?
+        assert !std.sys.Fs.exists(t.join("hosted/$net.json")?)? && std.sys.Fs.read_text(t.join("handed/$net.was")?)? == "old"
+        let again = node(1)
+        load_handed(t.path(), mut again)?
+        assert again.handed.len() == 1 && again.handed[0].name == "lab" && handed_views(again)[0].controller == identity(3).public.addr().text()
+    }
+}
+
+test "the API names a handover key once, and an invite moves nobody who is on the network" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let v = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
+        assert v.handover_key.is_empty() && v.handovers == 0
+        let path = "POST /controller/network/${v.id}"
+        assert status(mut b, "$path/handover", "{\"key\":\"frob\"}") == 400
+        let named = view<HostedView>(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}")?
+        assert named.handover_key == vein.base32(std.crypto.ed25519_public_slice(OWNER)) && named.revision > v.revision
+        assert status(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}") == 200 && status(mut b, "$path/handover", "{\"key\":\"${key_line([6u8; 32])}\"}") == 409
+        assert named.revision > 0 && std.text.join([r.what.clone() for r in b.d.log.rows], " ") == "made handoverKey" && change_text(b.d.log.rows[1]) == "Named the handover key ${named.handover_key}"
+        // It is no setting: the console lets admins of single networks change those.
+        assert status(mut b, path, "{\"handoverKey\":\"${key_line(OWNER)}\"}") == 400 && status(mut b, "GET /controller/network/${v.id}/handover", "") == 405
+        // Another network, by somebody else.
+        let net = vein.NetId { controller: identity(4).public.addr(), number: 7 }
+        let by = identity(5).public
+        assert view<NetworkView>(mut b, "POST /network/$net", "{\"controller\":\"${by.text()}\"}")?.controller == by.addr().text()
+        assert status(mut b, "POST /network/$net", "{\"controller\":\"${by.text()}\"}") == 200 && status(mut b, "POST /network/$net", "{\"controller\":\"${identity(6).public.text()}\"}") == 409
+        assert view<NetworkView>(mut b, "GET /network/$net", "")?.controller == by.addr().text()
+    }
+}

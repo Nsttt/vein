@@ -36,6 +36,8 @@ pub struct Applicant {
     pub origin: Option<Origin> = .None
     /// What [[Hosted.awake]] was when an open network let it in, while that counts for a rush. See rush.blood.
     pub came: Option<u64> = .None
+    /// The network was handed over to us, and this member has not asked us anything yet. See handover.blood.
+    pub behind: bool = false
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -122,6 +124,12 @@ pub struct Hosted {
     priv heard: Vec<Heard> = []
     /// And how they reach each other.
     priv told: Vec<Told> = []
+    /// Who may hand the network over, and how it came to us.
+    pub reign: Reign = Reign {}
+    /// The controller before us, until it has heard that it is none any more, and when to call it and the members again.
+    pub owed: Option<Public> = .None
+    priv calls_at: u64 = 0
+    priv calls: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -144,6 +152,8 @@ pub enum HostError {
     BadRoute
     /// A route to the subnet of the network itself, which is always there.
     OwnSubnet
+    /// The network has a handover key. Members go on with that one, so nobody can name another.
+    HasKey
     /// Not a domain name, or not 1 to 4 servers that can exist.
     BadDns
     /// Another member has this name in DNS, where nodes answer for the names.
@@ -298,7 +308,7 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(),
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(), heir: h.reign.heir,
     }
 }
 
@@ -462,6 +472,13 @@ pub fn Hosted.set_broadcast(mut h: Hosted, on: bool, by: Identity, wall: u64) fa
     h.publish(by, wall) catch { e => { h.broadcast = old; fail e } }
 }
 
+/// Names the key that may hand the network over to another controller. This can be done once.
+pub fn Hosted.set_heir(mut h: Hosted, key: [u8; 32], by: Identity, wall: u64) fails { HostError } {
+    if h.reign.heir is .Some(old) { if old.key == key { return }; fail .HasKey }
+    h.reign.heir = .Some(Heir { number: 1, key })
+    h.publish(by, wall) catch { e => { h.reign.heir = .None; fail e } }
+}
+
 /// Renames the network.
 pub fn Hosted.set_name(mut h: Hosted, name: str, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.name, name.clone())
@@ -560,6 +577,11 @@ pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: 
     let .Some(i) = seat_of(h, who) else { return }
     h.applicants[i].last_seen = wall / MILLI
     h.applicants[i].heard = h.awake
+    if h.applicants[i].behind {
+        // Members ask nobody but the controller that they follow.
+        h.applicants[i].behind = false
+        h.touch(wall)
+    }
     h.applicants[i].seen_at = at
 }
 

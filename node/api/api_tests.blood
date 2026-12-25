@@ -299,7 +299,7 @@ test "the controller says how a new machine finds it" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let me = b.n.address()
-        assert say(mut b, "GET /controller", "").body == "{\"controller\":true,\"apiVersion\":1,\"address\":\"$me\",\"clock\":1800000000000,\"arteries\":[]}"
+        assert say(mut b, "GET /controller", "").body == "{\"controller\":true,\"apiVersion\":1,\"address\":\"$me\",\"clock\":1800000000000,\"arteries\":[],\"handedOver\":[]}"
         // One that is still to come helps nobody.
         let other = identity(5).public
         assert status(mut b, "POST /artery/${other.addr()}", "{\"seed\":\"${other.addr()}\"}") == 200

@@ -26,7 +26,7 @@ priv const MANY: u64 = 64
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
         "wake" => if words.len() > 1 && (words[1] == "save" || words[1] == "list" || words[1] == "forget") { "wake ${words[1]}" } else { "wake" }
-        "net" | "artery" | "service" | "app" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "net" | "artery" | "handover" | "service" | "app" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "console" => if words.len() > 2 && words[1] == "user" { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
         "listpeers" => "peers"
@@ -68,7 +68,12 @@ priv fn form_of(name: str) -> Option<Form> {
         "artery" => (2, 2, false, "artery init|sign")
         "artery init" => (2, MANY, false, "artery init [--aorta] [HOST:PORT]...")
         "artery sign" => (3, 3, false, "artery sign artery.json|aorta.json")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|strangers|rush")
+        "handover" => (2, 2, false, "handover init|sign")
+        "handover init" => (2, 2, false, "handover init")
+        "handover sign" => (4, 4, false, "handover sign handover.json REQUEST")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|strangers|rush|handover|take")
+        "net handover" => (3, 4, false, "net handover NETWORK [KEY]")
+        "net take" => (3, 3, false, "net take NETWORK|HANDOVER")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
@@ -242,7 +247,7 @@ priv fn hosted_text(networks: Vec<HostedView>) -> str {
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     table(["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"], [
         [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { yes(m.authorized) } else { "${yes(m.authorized)}, too old for ${listed(m.too_old_for)}" },
-            yes(m.active_bridge), if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
+            yes(m.active_bridge), if m.not_followed { "has not followed" } else if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ])
 }
 
@@ -332,8 +337,13 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
             "path" => { let p = find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[1])?; if json { "${std.json.encode(p)}\n" } else { path_text(p) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
-                let id = if is_invite(words[1]) { accept_invite(dir, read_invite(words[1])?)? } else { parse_network(words[1])? }
-                let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", "")?)?
+                let by: str = ""
+                let id = if is_invite(words[1]) {
+                    let i = read_invite(words[1])?
+                    if i.controller is .Some(key) { by = "{\"controller\":\"${key.text()}\"}" }
+                    accept_invite(dir, i)?
+                } else { parse_network(words[1])? }
+                let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", by)?)?
                 "joined $id on ${v.port_device_name}\n"
             }
             "health" => run_health(dir)?
@@ -444,6 +454,7 @@ priv fn hosted_id(dir: str, text: str) -> str needs { Native } fails { CommandEr
 
 priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str needs { Native } fails { CommandError, BadText } {
     let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None, leave_behind: if leaves { .Some(true) } else { .None } }
+    if words[1] == "take" || words[1] == "handover" { return run_take(dir, words)? }
     if words[1] == "list" {
         let t = fetch(dir, "GET", "/controller/network", "")?
         return if json { "$t\n" } else { hosted_text(read_view<Vec<HostedView>>(t)?) }
