@@ -157,6 +157,8 @@ DELETE answers `{"result": true}`.
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
+| `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks |
+| `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart of an older version. 0 in a private network |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
 | `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
@@ -164,7 +166,7 @@ DELETE answers `{"result": true}`.
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
+| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, who is expected, waiting or ignored, and what a machine says about itself. While it stays the same, only `gateways`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
 | `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. Those who are ignored do not wait |
 
 DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
@@ -225,7 +227,7 @@ addresses never change.
 
 An open network lets machines in by itself. Those who come within three seconds share one `revision`, and until it is signed they are on
 the list with `authorized` true and hear that they wait. When the strangers from one address hold their share of the places, the next one
-from there waits and is not on the list. POST `{"authorized": true}` for its address lets it in all the same.
+from there waits and is not on the list. `turnedAway` of the network counts those. POST `{"authorized": true}` for its address lets it in all the same.
 
 A machine that asks to join a private network shows up with `authorized` false. To let it in:
 

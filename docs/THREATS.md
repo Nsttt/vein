@@ -30,7 +30,8 @@ They **can**:
 - with many addresses, use up what a heart passes on for strangers. Members of the heart's own networks are not touched by that;
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
   /56 gets a quarter of the places, so with five of them they can fill it, and behind a heart of an older version one gets half. The
-  places are free again when they have been silent for as long as the operator says;
+  places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were
+  turned away and that a share is full. Stopping somebody with many addresses is up to the operator, who can have newcomers wait for approval;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
   says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
 - learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the

@@ -361,9 +361,10 @@ What ZeroTier has and this does not:
 - A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
   replaces the oldest.
 - A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
-  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. A stranger that is silent for 30 days
-  loses its place: `vein net strangers` changes that. Whom you allow, name or give a note stays. Networks made before this
-  version keep everybody until you say otherwise, and whoever was in one by then does not count as a stranger.
+  IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. The page and `vein net members` say
+  how many were turned away. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
+  name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
+  does not count as a stranger.
 - A heart sees who talks to whom, when, and how much. It does not see what.
 - Two routers that pick a new port for every connection cannot be opened, unless one of them maps ports when asked. That
   traffic stays on the heart. `vein path NAME` says when this is the reason, and it takes two hearts to know.

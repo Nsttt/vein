@@ -955,6 +955,21 @@ mutant('Y09', 'node/conf', 'report though vein.conf has a mistake',
 mutant('Y10', 'node/forwarding', 'report though the owner does not want it',
        '        if may { for p in list',
        '        if true { for p in list')
+mutant('J17', 'joins', 'count a stranger each time it asks',
+       'n.peers[at].turned_away.contains(number) || ',
+       '')
+mutant('J18', 'joins', 'remember any number of networks for a peer that was turned away',
+       ' || n.peers[at].turned_away.len() >= MOST_TURNED { return }',
+       ' { return }')
+mutant('J19', 'engine', 'count those who are on the list as turned away',
+       ' && state is .Pending && seat_of(n.hosted[h], who) is .None {',
+       ' && state is .Pending {')
+mutant('J20', 'joins', 'count each /64 of a /56 that is full',
+       'full += if end - i >= wide_share(h, from[i]) { 1 } else { nears }',
+       'full += nears + if end - i >= wide_share(h, from[i]) { 1 } else { 0 }')
+mutant('J21', 'joins', 'say that shares are full in a private network',
+       '    if !h.open { return 0 }\n',
+       '')
 
 # ---- the network for games ----
 

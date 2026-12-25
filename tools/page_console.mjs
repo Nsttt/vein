@@ -765,7 +765,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert((await notice()).includes("Strangers from 1 internet address hold all that one address can have in an open network. The next one from there has to wait."));
     // Its address lets one in, also here, now that asking does not.
     await v.sees("Or let it in before it asks");
-    await v.click("Add a machine");
     await look(v, "console-crowd");
     n.turnedAway = 1; n.fullShares = 0;
     await v.sees("1 machine was turned away, the last one 3 min ago.");

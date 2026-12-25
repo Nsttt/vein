@@ -492,6 +492,12 @@ last byte). Two clients at one place have the same numbers, and they mean nothin
 A heart adds PLACE only if the client's last relayed packet went to the one who asks. Without PLACE, from an older heart, all
 that come through that heart are one origin, which gets half of the places. Those who come another way are not touched by that.
 
+**Turned away.** Whoever finds the share of its place full is not on the list, so the controller counts it: how many there were since it
+started, and when the last one asked. A machine asks again every few seconds and counts once for each network, for as long as the
+controller knows it as a peer. It remembers at most 8 networks for each peer, and does not count it in others. `Hosted.full_shares` works
+out from the list how many places have their share full: a /56 that is full counts once, whatever its /64s hold. None of this is saved, and
+none of it is a change of the network.
+
 **Leaving.** `stranger_hours` belongs to the controller and is not in the config. A stranger that has not been heard of for longer goes
 in the next revision, and gets a new place when it asks again. The time is a count of seconds in which the controller could hear
 of anybody: a heart answers, if it has hearts, and some peer was heard in the last three minutes. So time that the
