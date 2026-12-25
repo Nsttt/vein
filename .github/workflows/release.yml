@@ -40,8 +40,8 @@ jobs:
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      # Half an hour in all, and a minute for each machine to get going. Each draws its own numbers, so they try different input.
-      - run: tools/fuzz.sh 6
+      # Together they try as much as one machine does in half an hour. Each draws its own numbers, so they try different input.
+      - run: tools/fuzz.sh 7
 
   draft:
     needs: [build, random]
