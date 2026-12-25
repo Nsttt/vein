@@ -236,6 +236,14 @@ card" is a path like any other, and all of [When a path dies](#when-a-path-dies)
 - **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anybody answers on
   another. When a heart or a peer owes an answer for 2 s, and nobody has answered on the others for as long, the lane is used. The others are then asked every 5 s,
   and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
+- **A VPN that takes all traffic** may not be gone around, or hearts and members would see an address that it hides. It may use a default route, two routes
+  for a half each, or rules with a table of its own, so the node does not guess from routes. It asks the system over which interface it would reach
+  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/exits.blood`). Every answer has to be the card of the cheapest default route of that kind, and that no
+  tunnel. Otherwise, or when the system does not say, the node closes all lanes: a VPN for IPv4 alone also counts for IPv6, and the other way round. It asks once a
+  second, and again right before anything leaves on a lane. If the answer has changed, nothing leaves. What remains is the moment between that answer and
+  the call that sends, some microseconds.
+- **A network of ours with the default route** (`allowDefault`) is no VPN, since our own packets go around it. So an answer that leads into one says
+  nothing, and the hearts decide: they always have a route of their own beside it. If there is no heart on the internet to ask about, lanes stay closed.
 - **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
   chooses another card, every path of lane 0 is in doubt.
 - An idle node sends nothing on other lanes, unless it needs one to be reached. A heart uses none.
@@ -981,8 +989,9 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `fair_queue.blood` holds the frames that came from the Windows driver: FQ-CoDel, RFC 8290, 1024 frames, a target of
   5 ms. The driver has a line of 4 MB of its own that never drops. Left in there, an upload delays the
   acknowledgements of a download by 30 to 60 ms, which cuts the download to a tenth.
-- `cards.blood` finds the network cards that lead out, and has a bound socket for each but the one that the system uses (section 3). It opens
-  none if the system sends everything through a VPN, since such a socket would go around it.
+- `cards.blood` finds the network cards that lead out, and has a bound socket for each but the one that the system uses (section 3).
+  `exits.blood` asks the system where it would send things, over netlink on Linux and with a connected UDP socket elsewhere, so that no such socket goes around
+  a VPN.
 - `udp_links.blood` gives up to 8 busy peers a socket of their own on macOS, bound to our port and connected to the peer,
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.

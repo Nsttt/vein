@@ -731,6 +731,31 @@ mutant('I13', 'engine', 'wait for the next look at a heart that has gone quiet',
        'let quiet = n.peers[at].path_sent != 0',
        'let quiet = false && n.peers[at].path_sent != 0')
 
+mutant('Z01', 'node/exits', 'take a VPN with routes of its own for the ordinary way',
+       'if !ways.any({ w => w.index == i && w.cost == low && !is_inner_card(w.name) }) { return false }',
+       '{}')
+mutant('Z02', 'node/exits', 'look at IPv4 only',
+       'for six in [false, true] {',
+       'for six in [false] {')
+mutant('Z03', 'node/exits', 'go on when a network of ours hides the way out',
+       '        if hidden && !seen { return false }\n',
+       '')
+mutant('Z04', 'node/exits', 'go on when nothing goes out though there is a route',
+       'if !ways.is_empty() { return false }',
+       '{}')
+mutant('Z05', 'node/cards', 'send without asking whether a VPN has come up',
+       'if c.asker.ask(to) != c.answers[k] { c.halted = true; return false }',
+       '{}')
+mutant('Z06', 'node/cards', 'let a full batch leave unasked',
+       '        if c.list[i].udp.queued == UDP_BATCH { c.flush() }\n',
+       '')
+mutant('Z07', 'node/cards', 'send short packets unasked',
+       'if short { if c.may_send() {',
+       'if short { if true {')
+mutant('Z08', 'node/exits', 'take a heart in a LAN for one on the internet',
+       '!is_internet(e.ip) || count',
+       'false || count')
+
 # ---- who may ask what, and the queue behind the Windows driver ----
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
