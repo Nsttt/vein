@@ -14,7 +14,9 @@ priv fn mac_of_group(g: u64) -> Mac {
 /// Has the system of node `i` listen to these groups.
 priv fn listen(mut r: Rig, i: u64, groups: Option<Vec<u64>>) {
     let list: Option<Vec<Mac>> = if groups is .Some(g) { .Some([mac_of_group(x) for x in g]) } else { .None }
-    r.nodes[i].set_groups(0, list, r.now)
+    let out = Outbox.new()
+    r.nodes[i].set_groups(0, list, r.now, mut out)
+    carry(mut r, i, move out)
 }
 
 /// Node `from` sends a marked frame to a group.
@@ -53,10 +55,10 @@ test "a frame for a group goes to those who listen and to those who never said, 
     assert heard_by(r, 8) == [2, 4] && heard_by(r, 9) == [2]
 }
 
-test "whoever joins a group gets its frames a moment later, and whoever leaves it for a minute more" {
+test "whoever joins a group gets the very next frame, and whoever leaves it all of a minute more" {
     let r = listeners()
+    // No time passes: a game may be asked right after it has joined.
     listen(mut r, 3, .Some([LLDP]))
-    pass(mut r, 200 * MILLI, all_five())
     cast(mut r, 1, LLDP, 5)
     assert heard_by(r, 5) == [3, 4]
     for (seconds, still) in [(1u64, true), (58, true), (2, false)] {
@@ -119,9 +121,9 @@ test "64 groups are named, and with one more a member gets everything" {
 
 test "news that gets lost is told again, and news that was heard is not" {
     let r = listeners()
-    listen(mut r, 3, .Some([LLDP]))
     // Everything that node 3 sends in the next second is lost.
     r.hold = .Some(3)
+    listen(mut r, 3, .Some([LLDP]))
     pass(mut r, 900 * MILLI, all_five())
     r.held.clear()
     r.hold = .None
@@ -285,7 +287,7 @@ priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
         w.with_node(i.to_u32()) { mut n, now, mut out =>
             let _ = n.join(net)
             let _ = n.restore(signed, owner.public, now, mut out)
-            if say { n.set_groups(0, .Some(if i > 1 && i <= 6 { [mac_of_group(MDNS)] } else { [] }), now) }
+            if say { n.set_groups(0, .Some(if i > 1 && i <= 6 { [mac_of_group(MDNS)] } else { [] }), now, mut out) }
         }
     }
     w.run(2 * SECOND)

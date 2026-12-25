@@ -57,6 +57,9 @@ priv linear struct Ports {
     answered: u64
     /// The addresses in `fits` may not be the ones that the node knows of.
     regrouped: bool
+    /// The system has reported that it joined or left a multicast group, and when we last looked at its list.
+    joined: bool
+    listened: u64
 }
 
 /// What the running node keeps beside [[vein.Node]].
@@ -281,7 +284,7 @@ priv fn serve(o: Options) needs { Native }
     let done = std.sync.Channel.unbounded<Done>()
     let ended = scope {
         let fitter = fork { fit_loop(jobs, done, bell) }
-        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true }
+        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true, joined: false, listened: 0 }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut cards, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // When strangers were last heard, or the time until now would not count for them.
         for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
@@ -330,13 +333,12 @@ priv fn attend(
                 next_six = now.mono + vein.SECOND
                 let six = lasting_six(o.conf.ignored)
                 if six.len() != d.six.len() || six.any({ a => !d.six.contains(a) }) { d.look = true }
-                // A program can join a group at any time, and wants its frames soon.
-                for i in 0..ports.open.len_linear() { n.set_groups(ports.open[i].net, ports.open[i].tap.groups(), now) }
             }
             cards.tick(o.conf, heart_addresses(d, n), [l.device.clone() for l in d.links if !l.device.is_empty()], mut n, now, mut poll, mut out)
             d.cards = cards.views()
             d.lane_names = cards.names()
             if cards.has_news() { d.look = true }
+            if ports.joined || now.mono >= ports.listened + vein.SECOND { look_at_groups(mut ports, mut n, now, mut out) }
             if now.mono >= next_local || d.look {
                 d.look = false
                 next_local = now.mono + 30 * vein.SECOND
@@ -416,12 +418,21 @@ priv fn attend(
             } else if e.token.raw >= TOKEN_TAP && e.token.raw < TOKEN_CLIENT {
                 let net = (e.token.raw - TOKEN_TAP).to_u32()
                 if pump_tap(net, udp.local_port(), mut ports, mut buffer, mut n, mut out) { udp.renew_links() }
+                // At once, but not for each of many reports: the next tick sees to those.
+                if ports.joined && now.mono >= ports.listened + 50 * vein.MILLI { look_at_groups(mut ports, mut n, read_clock(), mut out) }
                 // Windows wakes us without these flags when an adapter goes away.
                 if e.error || e.hangup || std.os.target() is .Windows { check_tap(net, mut d, mut ports, mut poll) }
             }
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
         }
     }
+}
+
+/// Tells the node which multicast groups the system listens to on each interface.
+priv fn look_at_groups(mut ports: Ports, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { Native } {
+    ports.joined = false
+    ports.listened = now.mono
+    for i in 0..ports.open.len_linear() { n.set_groups(ports.open[i].net, ports.open[i].tap.groups(), now, mut out) }
 }
 
 /// Takes frames from the TAP of network `net`. True when it also had news of the machine's own network.
@@ -439,6 +450,7 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
                 return true
             }
             if own_datagram(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac, own_port) { continue }
+            if is_report(buffer.view_of()[vein.HEADROOM..vein.HEADROOM + len], mac) { ports.joined = true }
             let whole = buffer.slice_mut(0, buffer.len())
             n.on_frame(net, mut whole, len, now, mut out)
         }

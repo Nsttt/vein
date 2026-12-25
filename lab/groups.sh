@@ -40,8 +40,8 @@ sleep 0.5
 START=$(seconds)
 joins carol join4 239.1.2.3
 check "carol joins the stream while it runs" wait_for 3 grep -q ' late$' "$STATE/carol.got"
-WAIT=$(awk -v s="$START" '/ late$/ { printf "%.1f", $1 - s; exit }' "$STATE/carol.got")
-check "and has it $WAIT s later" awk -v w="$WAIT" 'BEGIN { exit !(w > 0 && w < 2) }'
+WAIT=$(awk -v s="$START" '/ late$/ { printf "%.2f", $1 - s; exit }' "$STATE/carol.got")
+check "and has it $WAIT s later" awk -v w="$WAIT" 'BEGIN { exit !(w != "" && w < 1) }'
 
 # Whoever looks at an interface sees what passes on the network, as on a LAN.
 in_ns bob ip link set vein0 promisc on

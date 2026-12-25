@@ -2279,12 +2279,15 @@ priv fn may_want(n: Node, k: u64, m: u64, g: u64, now: u64) -> bool {
     n.networks[k].ears[m].wants(g) || !usable(n, n.peers[n.networks[k].peers[m].to_u64()].current, now)
 }
 
-/// Sets which groups the system listens to on the interface of network `net`, or `.None` for everything. Call it about once a
-/// second. As long as nobody has called it, the other members hear nothing and send everything.
-pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now) {
+/// Sets which groups the system listens to on the interface of network `net`, or `.None` for everything, and tells the others if that is
+/// news. Call it about once a second, and at once when the system reports that it has joined one. As long as nobody has called it,
+/// the other members hear nothing and send everything.
+pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now, mut out: Outbox) {
     let k = net.to_u64()
     if k >= n.networks.len() || !n.networks[k].wanted.set(list, now.mono) { return }
     for m in 0..n.networks[k].ears.len() { n.networks[k].ears[m].tell_anew() }
+    // A program that has just joined may be asked something right away.
+    tick_groups(mut n, k, now, mut out)
 }
 
 /// Has peer `i` told anew what we listen to. It may have restarted.

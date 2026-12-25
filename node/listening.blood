@@ -7,6 +7,17 @@ namespace veind
 /// IFF_PROMISC and IFF_ALLMULTI, on Linux and on macOS.
 priv const TAKES_ALL: u32 = 0x100 | 0x200
 
+/// Whether `frame`, from an interface with address `mac`, is a report of this system about its groups: IGMP, or MLD, which always
+/// comes behind a hop-by-hop header. It sends one as soon as a program joins a group. What the report says does not matter, only that the
+/// list is worth another look.
+pub fn is_report(frame: [u8], mac: vein.Mac) -> bool {
+    if frame.len < 34 || frame[0] & 1 == 0 || !std.slice.eq(frame[6..12], mac.b) { return false }
+    let kind = std.bytes.load_u16_be(frame, 12)
+    if kind == 0x0800 { return frame[23] == 2 }
+    // Version 1, leaving, and version 2.
+    kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58 && (frame[62] == 131 || frame[62] == 132 || frame[62] == 143)
+}
+
 /// The groups of `name` on Linux.
 pub fn linux_groups(name: str) -> Option<Vec<vein.Mac>> needs { std.os.Libc } {
     let text = table_text("/sys/class/net/$name/flags")

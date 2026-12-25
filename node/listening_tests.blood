@@ -84,3 +84,28 @@ test "the groups of an adapter on Windows are six bytes each, unless it takes ev
     for count in [0u64, 7, 30] { assert texts(read_card_groups([0x0b, 0, 0, 0], answer, count)) == "everything" }
     assert oid_bytes(OID_GROUPS) == [3, 1, 1, 1] && oid_bytes(OID_FILTER) == [0x0e, 1, 1, 0]
 }
+
+/// A frame of this system with `kind` as its type and these bytes behind that.
+priv fn frame_of(to: u8, from: vein.Mac, kind: u16, rest: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([to, 0, 0x5e, 0, 0, 22])
+    b.push_bytes(from.b)
+    b.push_u16_be(kind)
+    b.push_bytes(std.enc.hex_decode_vec(rest) ?? [])
+    b.resize(90, 0)
+    b.into_vec()
+}
+
+test "a report of our own system that it joined a group is known by its kind alone" {
+    let me = vein.Mac { b: [2, 1, 2, 3, 4, 5] }
+    let igmp = "46c0002800004000010200000a4d0001e0000016"
+    let mld = "600000000024000100000000000000000000000000000000ff0200000000000000000000000000163a000502000001008f00"
+    assert is_report(frame_of(1, me, 0x0800, igmp), me) && is_report(frame_of(1, me, 0x86dd, mld), me)
+    assert is_report(frame_of(1, me, 0x86dd, mld.replace("01008f00", "01008300")), me) && is_report(frame_of(1, me, 0x86dd, mld.replace("01008f00", "01008400")), me)
+    // UDP, a question of a router and a neighbour's, one from a machine behind the bridge, and one that is for a single machine.
+    assert !is_report(frame_of(1, me, 0x0800, igmp.replace("4000010200", "4000011100")), me) && !is_report(frame_of(1, me, 0x86dd, mld.replace("01008f00", "01008200")), me)
+    assert !is_report(frame_of(1, me, 0x86dd, mld.replace("0024000100", "00243a0100")), me) && !is_report(frame_of(1, vein.Mac { b: [2, 9, 9, 9, 9, 9] }, 0x0800, igmp), me)
+    assert !is_report(frame_of(0, me, 0x0800, igmp), me)
+    // Cut anywhere, it does not trap.
+    for f in [frame_of(1, me, 0x0800, igmp), frame_of(1, me, 0x86dd, mld)] { for i in 0..f.len() { let _ = is_report(f[..i], me) } }
+}

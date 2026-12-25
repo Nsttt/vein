@@ -356,3 +356,5 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | GR16 | listening.blood | say the groups of all interfaces of macOS | - | caught | the groups of an interface on macOS are read from the table of the kernel (+1) |
 | GR17 | listening.blood | leave out frames for who watches an adapter of Windows | - | caught | the groups of an adapter on Windows are six bytes each, unless it takes everything |
 | GR18 | engine.blood | keep what a member said when it says nothing any more | - | caught | a member with an older Vein gets everything, and nobody tells it anything |
+| GR19 | engine.blood | tell others of a group only at the next tick | - | caught | whoever joins a group gets the very next frame, and whoever leaves it all of a minute more |
+| GR20 | listening.blood | take every frame of IPv6 for a report | - | caught | a report of our own system that it joined a group is known by its kind alone |

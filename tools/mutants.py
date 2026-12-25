@@ -1283,3 +1283,9 @@ mutant('GR17', 'node/listening', 'leave out frames for who watches an adapter of
 mutant('GR18', 'engine', 'keep what a member said when it says nothing any more',
        '{ n.networks[k].ears[m.to_u64()].forget() }',
        '{}')
+mutant('GR19', 'engine', 'tell others of a group only at the next tick',
+       '    // A program that has just joined may be asked something right away.\n    tick_groups(mut n, k, now, mut out)\n',
+       '')
+mutant('GR20', 'node/listening', 'take every frame of IPv6 for a report',
+       '    kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58',
+       '    kind == 0x86dd && frame.len > 62 || frame.len > 62 && frame[20] == 0 && frame[54] == 58')
