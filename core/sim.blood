@@ -63,6 +63,8 @@ pub struct Host {
     pub v4_in: bool
     /// What its IPv4 adds to the delay of what it sends.
     pub four_detour: u64
+    /// Its other network cards, with lanes from 1. All above is about the main one. See [[World.add_uplink]].
+    pub uplinks: Vec<Uplink>
     /// Index of its gateway. Hosts behind the same one share a LAN.
     pub gateway: Option<u32>
     pub online: bool
@@ -85,6 +87,22 @@ pub struct Host {
     priv inside: Vec<vein.Cidr>
     priv secret: [u8; 64]
     priv out: vein.Outbox
+}
+
+/// Another way of a host to the internet, for IPv4.
+@derive(Copy)
+pub struct Uplink {
+    pub endpoint: vein.Endpoint
+    pub gateway: Option<u32>
+    /// Whether it carries packets out, and in.
+    pub sends: bool
+    pub hears: bool
+    pub delay: u64
+    pub reserve: bool
+    /// The system has a route over it, so its node has a lane for it.
+    pub there: bool
+    /// Datagrams that left over it.
+    pub sent: u64
 }
 
 priv struct Flight {
@@ -249,7 +267,7 @@ pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay:
     let identity = vein.Identity.from_secret(mut secret)
     let node = vein.Node.new(move identity, vein.Drbg.new(mut seed), is_heart, w.clock())
     node.set_local([endpoint])
-    w.hosts.push(Host { node: move node, endpoint, six: .None, v4_works: true, v6_works: true, v4_out: true, v4_in: true, four_detour: 0, gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
+    w.hosts.push(Host { node: move node, endpoint, six: .None, v4_works: true, v6_works: true, v4_out: true, v4_in: true, four_detour: 0, uplinks: [], gateway, online: true, udp: true, tcp: false, delay, wall_error: 0, sent: 0, is_heart, hearts: [], seeds: [], inside: [], secret: kept, out: vein.Outbox.new() })
     i.to_u32()
 }
 
@@ -327,6 +345,33 @@ pub fn World.move_host(mut w: World, host: u32, gateway: Option<u32>) {
     w.hosts[i].gateway = gateway
     w.hosts[i].endpoint = e
     w.hosts[i].node.set_local([e])
+}
+
+/// Gives `host` another network card, behind `gateway`, and tells its node. Returns its lane.
+pub fn World.add_uplink(mut w: World, host: u32, gateway: u32, reserve: bool) -> u8 {
+    let i = host.to_u64()
+    let k = w.hosts[i].uplinks.len()
+    let endpoint = vein.Endpoint.v4(192, 168, w.gateways[gateway.to_u64()].range, (i + 100).to_u8(), PORT + 1 + k.to_u16())
+    let delay = w.hosts[i].delay
+    w.hosts[i].uplinks.push(Uplink { endpoint, gateway: .Some(gateway), sends: true, hears: true, delay, reserve, there: true, sent: 0 })
+    w.tell_lanes(host, 0)
+    (k + 1).to_u8()
+}
+
+/// Tells the node of `host` which cards there are. `main` is the lane of the card that the system uses, whose number is its card too.
+pub fn World.tell_lanes(mut w: World, host: u32, main: u8) {
+    let i = host.to_u64()
+    let lanes: Vec<vein.Lane> = []
+    let places: Vec<vein.Endpoint> = [w.hosts[i].endpoint]
+    for k in 0..w.hosts[i].uplinks.len() {
+        if !w.hosts[i].uplinks[k].there { continue }
+        lanes.push(vein.Lane { number: (k + 1).to_u8(), card: k.to_u32() + 1, reserve: w.hosts[i].uplinks[k].reserve })
+        places.push(w.hosts[i].uplinks[k].endpoint)
+    }
+    w.with_node(host) { mut n, now, mut out =>
+        n.set_local(places.clone())
+        n.set_lanes(vein.Lane { number: 0, card: main.to_u32() }, lanes.clone(), now, mut out)
+    }
 }
 
 /// Gives a host behind a gateway the address `last` on its LAN.
@@ -447,6 +492,7 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
     if w.log_wire { w.wire.push(bytes.to_vec()) }
     if to.is_stream() { transmit_in_pipe(mut w, host, to, bytes); return }
     if w.hosts[i].inside.any({ c => c.contains(to.ip) }) { w.looped += 1; return }
+    if to.lane != 0 { transmit_over(mut w, host, to, short, bytes); return }
     if !w.hosts[i].udp || !carries(w.hosts[i], to) || (to.is_v4() && !w.hosts[i].v4_out) { w.lost += 1; return }
     let from = if to.is_v4() { w.hosts[i].endpoint } else { w.hosts[i].six ?? to }
     let lan: Option<u32> = .None
@@ -476,6 +522,24 @@ priv fn transmit(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes:
         let extra = if w.jitter > 0 { w.random.below(w.jitter) } else { 0 }
         launch(mut w, Flight { at: w.now + delay + extra, from, to, lan, source: host, pipe: .None, hop, bytes: bytes.to_vec() })
     }
+}
+
+/// The same over another card. There is no loss or jitter of its own there, only that of the world.
+priv fn transmit_over(mut w: World, host: u32, to: vein.Endpoint, short: bool, bytes: [u8]) {
+    let i = host.to_u64()
+    let k = to.lane.to_u64() - 1
+    if k >= w.hosts[i].uplinks.len() || !to.is_v4() { w.lost += 1; return }
+    w.hosts[i].uplinks[k].sent += 1
+    let u = w.hosts[i].uplinks[k]
+    let .Some(g) = u.gateway else { return }
+    if !w.hosts[i].udp || !u.sends || !u.there || (to.ip[12] == 192 && to.ip[13] == 168) { w.lost += 1; return }
+    let there = vein.Endpoint { lane: 0, ..to }
+    let from = map_out(mut w, g.to_u64(), u.endpoint, there)
+    if short { return }
+    let delay = u.delay + if nearest(w, there) is .Some(t) { w.hosts[t.to_u64()].delay } else { 0 }
+    if chance(mut w, w.loss) { w.lost += 1; return }
+    let extra = if w.jitter > 0 { w.random.below(w.jitter) } else { 0 }
+    launch(mut w, Flight { at: w.now + delay + extra, from, to: there, lan: .None, source: host, pipe: .None, hop: 0, bytes: bytes.to_vec() })
 }
 
 priv fn transmit_in_pipe(mut w: World, host: u32, to: vein.Endpoint, bytes: [u8]) {
@@ -602,6 +666,7 @@ priv fn claim_port(mut w: World, from: vein.Endpoint, to: vein.Endpoint) {
 priv fn host_at(w: World, e: vein.Endpoint, gateway: Option<u32>) -> Option<u32> {
     for i in 0..w.hosts.len() {
         if (w.hosts[i].endpoint == e && w.hosts[i].gateway == gateway) || w.hosts[i].six == .Some(e) { return .Some(i.to_u32()) }
+        if w.hosts[i].uplinks.any({ u => u.endpoint == e && u.gateway == gateway }) { return .Some(i.to_u32()) }
     }
     .None
 }
@@ -616,6 +681,17 @@ priv fn resolve(w: World, from: vein.Endpoint, to: vein.Endpoint, lan: Option<u3
         }
     }
     host_at(w, to, .None)
+}
+
+/// The lane on which `host` gets what comes through the gateway with the address of `to`.
+priv fn lane_at(w: World, host: u32, from: vein.Endpoint, to: vein.Endpoint) -> u8 {
+    if w.hosts[host.to_u64()].uplinks.is_empty() { return 0 }
+    for g in 0..w.gateways.len() {
+        if w.gateways[g].outside.ip != to.ip { continue }
+        let inside = map_in(w, g, to.port, from)
+        for k in 0..w.hosts[host.to_u64()].uplinks.len() { if inside == .Some(w.hosts[host.to_u64()].uplinks[k].endpoint) { return (k + 1).to_u8() } }
+    }
+    0
 }
 
 /// Logs a packet for drawing and returns its number, or 0.
@@ -686,14 +762,17 @@ priv fn land(mut w: World) {
         if target is .None { claim_port(mut w, f.from, f.to) }
         let .Some(host) = target else { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if !w.hosts[host.to_u64()].online { w.lost += 1; note_fate(mut w, f.hop, .Offline); return }
-        if !w.hosts[host.to_u64()].udp || !carries(w.hosts[host.to_u64()], f.to) || (f.to.is_v4() && !w.hosts[host.to_u64()].v4_in) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
+        let lane = lane_at(w, host, f.from, f.to)
+        let deaf = lane != 0 && !(w.hosts[host.to_u64()].uplinks[lane.to_u64() - 1].hears && w.hosts[host.to_u64()].uplinks[lane.to_u64() - 1].there)
+        if deaf { w.lost += 1; return }
+        if !w.hosts[host.to_u64()].udp || (lane == 0 && !carries(w.hosts[host.to_u64()], f.to)) || (lane == 0 && f.to.is_v4() && !w.hosts[host.to_u64()].v4_in) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         if w.cuts.find_index({ c => c.from == f.source && c.to == host }) is .Some(k) {
             let loss = w.cuts[k].loss
             if chance(mut w, loss) { w.lost += 1; note_fate(mut w, f.hop, .Blocked); return }
         }
         w.delivered += 1
         note_fate(mut w, f.hop, .Delivered)
-        let from = f.from
+        let from = vein.Endpoint { lane, ..f.from }
         w.with_node(host) { mut n, now, mut out => n.on_datagram(from, f.bytes, now, mut out) }
     }
 }

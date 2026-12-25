@@ -181,8 +181,8 @@ mutant('E28', 'engine', 'send on a direct path that has expired',
        'let direct = p.direct is .Some(_) && direct_alive(n, i, now)',
        'let direct = p.direct is .Some(_)')
 mutant('E29', 'paths', 'leave a path for one that is no faster',
-       'let quicker = rtt + rtt / 4 < n.peers[at].rtt',
-       'let quicker = true')
+       'if own == its { rtt + rtt / 4 < n.peers[at].rtt }',
+       'if own == its { true }')
 mutant('E30', 'engine', 'a heart keeps the first address of a client',
        '            if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
        '            if n.is_heart && !n.peers[at].heart {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
@@ -644,8 +644,8 @@ mutant('D05', 'paths', 'take the second path without having asked it',
        'n.peers[at].spare.ack >= n.peers[at].doubt { take_spare',
        'n.peers[at].spare.at is .Some(_) { take_spare')
 mutant('D06', 'paths', 'take another port of the same machine for a second path',
-       'a is .Some(e) && e.ip != b.ip',
-       'a is .Some(e) && e != b')
+       '(e.ip != b.ip || card_of(n, e) != card_of(n, b))',
+       '(e != b || card_of(n, e) != card_of(n, b))')
 mutant('D08', 'paths', 'ask one that only listens as often as one that talks',
        'if spoke { PATH_QUIET } else { PATH_QUIET_LISTENER }',
        'PATH_QUIET')
@@ -671,7 +671,7 @@ mutant('D18', 'paths', 'let both sides follow at the same moment',
        'is .Less { JOIN_FIRST } else { JOIN_LAST }',
        'is .Less { JOIN_FIRST } else { JOIN_FIRST }')
 mutant('D16', 'paths', 'count each of many answers at one moment as a win',
-       ' else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {',
+       ' else if n.peers[at].spare.won + spare_gap(n, at) - SECOND <= t {',
        ' else {')
 mutant('D15', 'paths', 'go back at once to a path that has died',
        ' && !n.peers[at].spare.died)) { return true }',

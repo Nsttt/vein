@@ -272,7 +272,7 @@ priv struct Peer {
     controller: bool = false
     /// Endpoints set by hand, for a heart.
     hand: Vec<Endpoint>
-    /// Every endpoint a heart may be at, and the one in use. A seed can have a home too.
+    /// Every endpoint a heart may be at, and the one in use, with its lane. A seed can have a home too.
     homes: Vec<Endpoint>
     home: Option<Endpoint> = .None
     /// Where the last handshake to a heart with several endpoints went.
@@ -337,6 +337,8 @@ priv struct Peer {
     /// Since when we doubt that path, or 0, and when we last changed it.
     doubt: u64 = 0
     moved_at: u64 = 0
+    /// Where its frames came from when it left that path.
+    led: Option<Endpoint> = .None
     rtt: u64 = 0
     via: u32 = NONE
     candidates: Vec<Endpoint>
@@ -352,6 +354,8 @@ priv struct Peer {
     relayed: u64 = 0
     /// Our public endpoint, as this heart sees it: over IPv6, and over IPv4. See [[family]].
     seen: [Option<Endpoint>; 2] = [.None, .None]
+    /// The same heart over other lanes. See lanes.blood.
+    ways: Vec<Way> = []
     /// When we last probed a heart with both at the place we do not use, and the probes since its last answer there.
     other_probed: u64 = 0
     other_late: u64 = 0
@@ -498,6 +502,16 @@ pub struct Node {
     priv inside: Option<Vec<Cidr>>
     /// Our local addresses changed since the last tick.
     priv moved: bool
+    /// Our ways out. See lanes.blood.
+    priv main: Lane
+    priv lanes: Vec<Lane>
+    /// Cards for emergencies may be used, and until when after another one works again.
+    priv reserve_on: bool
+    priv reserve_until: u64
+    /// When anybody last answered on a card that is not for emergencies.
+    priv answered_well: u64
+    /// Frames have gone to or from some peer in the last minute.
+    priv talks: bool
     /// How others see us, as of the last tick.
     priv outside: Outside
     priv plain: std.bytes.Bytes
@@ -543,6 +557,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         slots: [], free_slots: [], peers: [], free_peers: [],
         by_x: std.SecureMap.with_key(k1), by_addr: std.SecureMap.with_key(k2),
         hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], inside: .None, moved: false, outside: .Unknown,
+        main: Lane { number: 0, card: 0 }, lanes: [], reserve_on: false, reserve_until: 0, answered_well: 0, talks: false,
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
         envelope: std.bytes.Bytes.with_capacity(2048), reply: std.bytes.Bytes.with_capacity(256),
@@ -769,14 +784,15 @@ priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
 /// Picks where the next handshake to a heart goes: to the endpoint in use first, then to each of the others.
 priv fn next_home(mut n: Node, i: u32) {
     let at = i.to_u64()
-    let count = n.peers[at].homes.len()
+    let count = landings(n, at)
     if !n.peers[at].heart || count < 2 { return }
-    let last = n.peers[at].homes.find_index({ e => n.peers[at].trying == .Some(e) })
+    let last: Option<u64> = .None
+    for k in 0..count { if n.peers[at].trying == .Some(landing(n, at, k)) { last = .Some(k) } }
     if n.peers[at].tries == 0 || last is .None { n.peers[at].trying = n.peers[at].home; return }
     let k = last ?? 0
     for step in 1..=count {
-        let e = n.peers[at].homes[(k + step) % count]
-        if step == count || !is_overlay(n, e) { n.peers[at].trying = .Some(e); return }
+        let e = landing(n, at, (k + step) % count)
+        if step == count || !(is_overlay(n, e) || is_shut(n, e.lane)) { n.peers[at].trying = .Some(e); return }
     }
 }
 
@@ -784,7 +800,7 @@ priv fn next_home(mut n: Node, i: u32) {
 priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: Outbox) -> bool {
     match route {
         .Direct(to) => {
-            if leads_inside(n, to) { return false }
+            if leads_inside(n, to) || is_shut(n, to.lane) { return false }
             let start = out.data.len()
             out.data.push_bytes(packet)
             push_datagram(mut out, to, start)
@@ -797,6 +813,7 @@ priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: 
             n.envelope.clear()
             put_relay(mut n.envelope, addr, packet)
             n.peers[r].relayed = now
+            if n.peers[r].path_sent == 0 { n.peers[r].path_sent = now }
             seal_to(mut n, heart, to, now, mut out)
         }
     }
@@ -819,7 +836,7 @@ priv fn known_endpoint(n: Node, i: u32) -> Option<Endpoint> {
 
 /// Seals `n.envelope` to peer `i` and queues it for `to`.
 priv fn seal_to(mut n: Node, i: u32, to: Endpoint, now: u64, mut out: Outbox) -> bool {
-    if leads_inside(n, to) { return false }
+    if leads_inside(n, to) || is_shut(n, to.lane) { return false }
     let slot = n.peers[i.to_u64()].current.to_u64()
     let start = out.data.len()
     let sent = (try n.slots[slot].session[0].seal(n.envelope, now, mut out.data)) is .Ok
@@ -849,7 +866,7 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
     let slot = n.peers[at].current.to_u64()
     match route {
         .Direct(to) => {
-            if leads_inside(n, to) { return false }
+            if leads_inside(n, to) || is_shut(n, to.lane) { return false }
             let start = out.data.len()
             let sent = (try n.slots[slot].session[0].seal(plain, now, mut out.data)) is .Ok
             if !sent { return false }
@@ -916,7 +933,7 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     if n.peers[at].backoff_until > now.mono || n.peers[at].yield_until > now.mono { return }
     // 0 stands for "try again now", also on a machine whose clock has only just started.
     // Each endpoint of a heart gets a second, so a dead one costs little.
-    let wait = if n.peers[at].homes.len() * 2 > n.peers[at].tries { SECOND } else { patience(n.peers[at].tries) }
+    let wait = if landings(n, at) * 2 > n.peers[at].tries { SECOND } else { patience(n.peers[at].tries) }
     if n.peers[at].pending != NONE && n.peers[at].pending_sent != 0 && n.peers[at].pending_sent + wait + n.peers[at].pending_jitter > now.mono { return }
     // Trouble of a minute ago says nothing about now.
     if n.peers[at].pending_sent + 60 * SECOND < now.mono { n.peers[at].tries = 0 }
@@ -1140,6 +1157,7 @@ priv fn heard_from(mut n: Node, i: u32, now: u64) {
     let at = i.to_u64()
     n.peers[at].last_rx = now
     n.peers[at].unanswered = 0
+    if n.peers[at].heart { n.peers[at].path_sent = 0 }
     // Relayed packets can arrive from a heart that no longer hears us. Its answer to a probe is the proof.
     if !n.peers[at].heart { n.peers[at].asked = 0 }
 }
@@ -1287,7 +1305,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             // A probe from an address nobody told us about is a NAT mapping made for us. Answer in kind.
             // The same if it could be our second path.
             let useful = !direct_alive(n, i, now.mono)
-                || (is_busy(n, i, now.mono) && is_elsewhere(n.peers[at].direct, from) && !is_fresh(n.peers[at].spare, now.mono) && n.peers[at].spare.at != .Some(from))
+                || (is_busy(n, i, now.mono) && is_elsewhere(n, n.peers[at].direct, from) && !is_fresh(n.peers[at].spare, now.mono) && n.peers[at].spare.at != .Some(from))
             if useful && punches(n, i) && !from.is_stream() && !is_overlay(n, from) {
                 add_candidate(mut n, i, from)
                 probe(mut n, i, from, now, mut out)
@@ -1308,7 +1326,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if direct_alive(n, i, now.mono) && n.peers[at].direct_late == 0 { n.peers[at].direct_late = now.mono }
             n.peers[at].punch_until = now.mono + PUNCH_WAIT + PUNCH_FOR
             n.peers[at].next_probe = now.mono + PUNCH_WAIT
-            for c in 0..n.peers[at].candidates.len() { open_nat(mut n, i, n.peers[at].candidates[c], now, mut out) }
+            for c in 0..n.peers[at].candidates.len() {
+                open_nat(mut n, i, n.peers[at].candidates[c], now, mut out)
+                for l in 0..n.lanes.len() { if may_use(n, n.lanes[l]) { open_nat(mut n, i, Endpoint { lane: n.lanes[l].number, ..n.peers[at].candidates[c] }, now, mut out) } }
+            }
             if n.peers[at].endpoints_sent + 2 * SECOND < now.mono { offer_endpoints(mut n, i, now, mut out) }
         }
         .Whois { addr } => {
@@ -1357,6 +1378,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .Relayed { src, packet } => {
             // Only one level, and only from a heart we chose.
             if !n.peers[at].heart || !(route is .Direct(_)) { return }
+            n.peers[at].path_talk = 2
             dispatch(mut n, Route.Relay { heart: i, addr: src }, packet, now, mut out)
         }
         .Unreachable { addr } => {
@@ -1447,8 +1469,9 @@ priv fn is_overlay(n: Node, e: Endpoint) -> bool {
     false
 }
 
-priv fn add_candidate(mut n: Node, i: u32, e: Endpoint) {
+priv fn add_candidate(mut n: Node, i: u32, from: Endpoint) {
     let at = i.to_u64()
+    let e = on_main(from)
     if leads_inside(n, e) && n.peers[at].passed_over.len() < MAX_CANDIDATES { n.peers[at].passed_over.push(e) }
     if !may_probe(e) || is_overlay(n, e) || n.peers[at].candidates.len() >= MAX_CANDIDATES || n.peers[at].candidates.contains(e) { return }
     n.peers[at].candidates.push(e)
@@ -1464,7 +1487,7 @@ priv fn open_nat(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
 
 priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if n.peers[at].home != .Some(to) && n.peers[at].direct != .Some(to) && !n.peers[at].homes.contains(to) && n.peers[at].spare.at != .Some(to)
+    if n.peers[at].home != .Some(to) && n.peers[at].direct != .Some(to) && !n.peers[at].homes.contains(on_main(to)) && n.peers[at].spare.at != .Some(to)
         && (n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)) { return }
     let txid = n.drbg.u64()
     n.probes.push(Probe { txid, to, sent: now.mono })
@@ -1491,6 +1514,11 @@ fn our_places(n: Node) -> Vec<Endpoint> {
     for r in n.hearts {
         if n.peers[r.to_u64()].seen[0] is .Some(e) && !six.contains(e) { six.push(e) }
         if n.peers[r.to_u64()].seen[1] is .Some(e) && !four.contains(e) { four.push(e) }
+        for w in n.peers[r.to_u64()].ways {
+            if w.missed >= SPARE_TRIES { continue }
+            if w.seen[0] is .Some(e) && !six.contains(e) { six.push(e) }
+            if w.seen[1] is .Some(e) && !four.contains(e) { four.push(e) }
+        }
     }
     for e in n.local { if e.is_v4() { if !four.contains(e) { four.push(e) } } else if !six.contains(e) { six.push(e) } }
     six.retain({ e => !is_inner(n, e) })
@@ -1521,21 +1549,27 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     let p = n.probes[k]
     let _ = try n.probes.swap_remove(k)
     note_answer(mut n, i, p.to, now.mono)
+    if rank_of(n, p.to) > 0 { n.answered_well = now.mono }
     let rtt = now.mono - p.sent
     if n.peers[at].heart {
         let udp = !p.to.is_stream()
+        if udp && n.peers[at].home is .Some(e) && e.lane != p.to.lane {
+            if note_way(mut n, i, p.to, seen, rtt, now.mono) { offer_again(mut n, now, mut out) }
+            return
+        }
         let f = family(p.to)
         // An answer over IPv4 does not say that IPv6 works, nor the other way round.
         if udp && n.peers[at].home is .Some(e) && family(e) != f { n.peers[at].other_late = 0 } else {
             n.peers[at].rtt = rtt
             n.peers[at].asked = 0
+            if n.peers[at].path_talk > 0 { n.peers[at].path_talk -= 1 }
         }
         // Through a stream it sees no address that others could use.
         let old = n.peers[at].seen[f]
         let moved = udp && (if old is .Some(e) { e != seen } else { n.peers[at].seen[1 - f] is .Some(_) })
         if udp && !seen.is_stream() {
             n.peers[at].seen[f] = .Some(seen)
-            if f == 1 { note_sight(mut n, i, old, seen, now.mono) }
+            if f == 1 && p.to.lane == 0 { note_sight(mut n, i, old, seen, now.mono) }
         }
         // Peers that are looking for us at the old address need to know.
         if n.peers[at].reoffer && udp {
@@ -2330,7 +2364,7 @@ priv fn settle_hearts(mut n: Node) {
             n.peers[i].aorta = list[k].aorta
             n.peers[i].artery = list[k].artery
             n.peers[i].homes = std.mem.take(mut list[k].homes)
-            let stays = n.peers[i].home is .Some(e) && n.peers[i].homes.contains(e)
+            let stays = n.peers[i].home is .Some(e) && n.peers[i].homes.contains(on_main(e))
             if !stays { n.peers[i].home = .Some(first_home(n, i)) }
             n.peers[i].trying = .None
         } else {
@@ -2362,6 +2396,7 @@ priv fn change_role(mut n: Node, i: u64) {
     n.peers[i].candidates.clear()
     n.peers[i].passed_over.clear()
     n.peers[i].seen = [.None, .None]
+    n.peers[i].ways.clear()
     n.peers[i].other_probed = 0
     n.peers[i].other_late = 0
     n.peers[i].rtt = 0
@@ -2458,6 +2493,11 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         n.moved = false
         on_moved(mut n, now, mut out)
     }
+    if !n.lanes.is_empty() {
+        n.talks = false
+        for i in 0..n.peers.len() { if n.peers[i].live && is_busy(n, i.to_u32(), now.mono) { n.talks = true } }
+        tick_reserve(mut n, now, mut out)
+    }
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
         if is_lifeline(n.peers[i]) { tick_stream(mut n, i.to_u32(), now, mut out) }
@@ -2528,7 +2568,7 @@ priv fn other_home(n: Node, i: u32) -> Option<Endpoint> {
     let p = n.peers[i.to_u64()]
     let home = p.home?
     let list = homes_of(n, i.to_u64()).filter({ e => e.is_v4() != home.is_v4() })
-    if list.is_empty() { .None } else { .Some(list[p.other_late % list.len()]) }
+    if list.is_empty() { .None } else { .Some(Endpoint { lane: home.lane, ..list[p.other_late % list.len()] }) }
 }
 
 /// Asks a heart that has both IPv4 and IPv6 how it sees us over the one we do not use to it. Peers may have only that one.
@@ -2557,6 +2597,7 @@ priv fn tick_heart(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
     tick_other_home(mut n, i, now, mut out)
+    tick_ways(mut n, i, now, mut out)
     // Until the heart has said how it sees us, ask often: peers need the answer to reach us directly.
     let fallen = n.peers[at].fallen
     // Back on UDP, but for how long?
@@ -2564,7 +2605,9 @@ priv fn tick_heart(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let unseen = n.peers[at].home is .Some(e) && n.peers[at].seen[family(e)] is .None
     let gap = if ((unseen || wants_second_look(n, i)) && !fallen) || settling || n.peers[at].asked != 0 { SECOND }
         else if n.peers[at].relayed != 0 && n.peers[at].relayed + HEART_PROBE_BUSY > t { HEART_PROBE_BUSY } else { HEART_PROBE }
-    if n.peers[at].probed != 0 && n.peers[at].probed + gap > t { return }
+    // Something went through it, and nothing has come from it since.
+    let quiet = n.peers[at].path_sent != 0 && n.peers[at].path_sent + PATH_QUIET + 2 * n.peers[at].rtt <= t
+    if n.peers[at].probed != 0 && n.peers[at].probed + (if quiet { if n.peers[at].path_talk > 0 { DOUBT_EVERY } else { SECOND } } else { gap }) > t { return }
     n.peers[at].probed = t
     if outlet(n.peers[at]) is .Some(e) { probe(mut n, i, e, now, mut out) }
 }

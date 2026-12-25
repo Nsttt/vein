@@ -225,15 +225,16 @@ card" is a path like any other, and all of [When a path dies](#when-a-path-dies)
 - **Two on one card are one.** Paths over different cards are preferred as first and second, and only then different addresses of the peer. The daemon
   says which card lane 0 uses now.
 - **The system's choice counts.** A path over another card is never taken because it is faster: that card may cost money or battery. It is
-  taken when the path over the system's card dies. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
+  taken when the path over the system's card dies, or when there is none. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
   that costs no frame. A card that comes and goes sooner than that is left alone.
-- **Hearts.** While a pair talks, the node asks each heart over each lane every 15 s. That tells it its address there, which goes
+- **Hearts.** When something went through a heart and nothing came from it for 250 ms and two round trips, it gets a PROBE. If it passes on nothing
+  anyway, that is at most one a second. This holds for every node. While a pair talks, the node asks each heart over each lane every 15 s. That tells it its address there, which goes
   into ENDPOINTS, so peers can open their routers for it. When the heart says nothing on the lane in use, although it was asked, the node asks on
   all lanes every 200 ms, and goes on where the heart answers. The peers hear of that at once.
 - **A heart follows its client.** It answers where the last packet came from, also after a PROBE. So after each PROBE to a heart on another lane, and
   once more after its answer, the node sends one on the lane in use. Between the two the heart may use the other lane, which has just worked.
-- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anything was heard on
-  another. When a heart or a peer owes an answer for 2 s, and nobody has been heard on the others for as long, the lane is opened to use. The others are then asked every 5 s,
+- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anybody answers on
+  another. When a heart or a peer owes an answer for 2 s, and nobody has answered on the others for as long, the lane is used. The others are then asked every 5 s,
   and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
 - **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
   chooses another card, every path of lane 0 is in doubt.

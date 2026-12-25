@@ -53,8 +53,15 @@ struct Spare {
 /// Whether the second path can be used without asking.
 priv fn is_fresh(s: Spare, t: u64) -> bool { s.at is .Some(_) && s.ack != 0 && s.ack + SPARE_TTL > t && s.missed < SPARE_TRIES }
 
-/// Whether a path to `b` can live when the one to `a` is dead. Another port on the same machine is no other path.
-priv fn is_elsewhere(a: Option<Endpoint>, b: Endpoint) -> bool { a is .Some(e) && e.ip != b.ip }
+/// Whether a path to `b` can live when the one to `a` is dead. Another port on the same machine is no other path, and neither is another
+/// lane on the same card.
+priv fn is_elsewhere(n: Node, a: Option<Endpoint>, b: Endpoint) -> bool { a is .Some(e) && (e.ip != b.ip || card_of(n, e) != card_of(n, b)) }
+
+/// Whether `b` is a better second path to have than the one of peer `at`, because it is on another card than the path in use.
+priv fn is_further(n: Node, at: u64, b: Endpoint) -> bool {
+    let (.Some(use), .Some(s)) = (n.peers[at].direct, n.peers[at].spare.at) else { return false }
+    card_of(n, use) == card_of(n, s) && card_of(n, use) != card_of(n, b)
+}
 
 /// Whether the path in use has been in doubt for so long that anything that answers is better.
 priv fn is_doubted(p: Peer, t: u64) -> bool { p.doubt != 0 && p.doubt + PATH_QUIET + p.rtt <= t }
@@ -94,6 +101,7 @@ priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Ou
     if route is .Direct(e) {
         if n.peers[at].spare.at == .Some(e) && is_fresh(n.peers[at].spare, t) { take_spare(mut n, i, t, mut out); return }
         begin_doubt(mut n, i, t)
+        n.peers[at].led = .Some(e)
         if !is_overlay(n, e) && !e.is_stream() { add_candidate(mut n, i, e); probe(mut n, i, e, now, mut out) }
     } else {
         begin_doubt(mut n, i, t)
@@ -107,6 +115,8 @@ priv fn note_frame_from(mut n: Node, i: u32, route: Route, now: Now, mut out: Ou
 priv fn join_peer(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].apart == 0 { n.peers[at].apart = t }
+    // Not onto a card that the system does not use. Then the peer comes to us.
+    if rank_of(n, n.peers[at].spare.at ?? Endpoint { ip: [0; 16], port: 0 }) < rank_of(n, n.peers[at].direct ?? Endpoint { ip: [0; 16], port: 0 }) { return }
     let wait = if std.bytes.cmp(n.identity.public.x, n.peers[at].x) is .Less { JOIN_FIRST } else { JOIN_LAST }
     if n.peers[at].apart + wait > t || !is_fresh(n.peers[at].spare, t) || !direct_alive(n, i, t) || n.peers[at].doubt != 0 { return }
     take_spare(mut n, i, t, mut out)
@@ -138,15 +148,21 @@ priv fn tick_doubt(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     if is_doubted(n.peers[at], t) && n.peers[at].spare.ack >= n.peers[at].doubt { take_spare(mut n, i, t, mut out) }
 }
 
+/// How often to ask the second path of the peer in slot `at`: more often while the one in use costs money.
+priv fn spare_gap(n: Node, at: u64) -> u64 { if n.peers[at].direct is .Some(e) && e.lane != 0 && rank_of(n, e) == 0 { RESERVE_PROBE } else { SPARE_PROBE } }
+
 /// Asks the second path to peer `i` now and then, or looks for one among the places the peer has named.
 priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
     let s = n.peers[at].spare
-    if !is_busy(n, i, t) || !direct_alive(n, i, t) { return }
+    if !is_busy(n, i, t) { return }
+    let alive = direct_alive(n, i, t)
     let doubt = n.peers[at].doubt
-    if s.at is .Some(e) {
-        let gap = if doubt != 0 { DOUBT_EVERY } else if s.missed > 0 && s.missed < SPARE_TRIES { SECOND } else { SPARE_PROBE }
+    let far = n.lanes.any({ l => may_use(n, l) })
+    if alive && s.at is .Some(e) {
+        let gap = if doubt != 0 { DOUBT_EVERY } else if s.missed > 0 && s.missed < SPARE_TRIES { SECOND }
+            else { spare_gap(n, at) }
         let due = (s.probed == 0 || s.probed + gap <= t) && !(doubt != 0 && s.ack >= doubt)
         if due {
             n.peers[at].spare.probed = t
@@ -154,33 +170,42 @@ priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
             n.peers[at].spare.missed += 1
             probe(mut n, i, e, now, mut out)
         }
-        if s.missed < SPARE_TRIES { return }
+        // One over another card is worth looking for all the same.
+        if s.missed < SPARE_TRIES && !(far && card_of(n, e) == card_of(n, n.peers[at].direct ?? e)) { return }
     }
+    if !alive && !far { return }
     // The peer opens its NAT for us in this time, and only in this time.
     if t >= n.peers[at].punch_until || t + PUNCH_FOR < n.peers[at].punch_until || n.peers[at].spare_sought + SECOND > t { return }
     n.peers[at].spare_sought = t
     for c in 0..n.peers[at].candidates.len() {
         let e = n.peers[at].candidates[c]
-        if is_elsewhere(n.peers[at].direct, e) && s.at != .Some(e) { probe(mut n, i, e, now, mut out) }
+        if alive && is_elsewhere(n, n.peers[at].direct, e) && s.at != .Some(e) { probe(mut n, i, e, now, mut out) }
+        for l in 0..n.lanes.len() { if may_use(n, n.lanes[l]) { probe(mut n, i, Endpoint { lane: n.lanes[l].number, ..e }, now, mut out) } }
     }
 }
 
 /// A PROBE to `to`, which is not the path in use, was answered. True when frames should go there from now on.
 priv fn is_better(mut n: Node, i: u32, to: Endpoint, rtt: u64, t: u64) -> bool {
     let at = i.to_u64()
-    let quicker = rtt + rtt / 4 < n.peers[at].rtt
+    // The peer has gone there itself, and it works in both directions.
+    if n.peers[at].led == .Some(to) && n.peers[at].doubt != 0 { return true }
+    let (own, its) = (rank_of(n, n.peers[at].direct ?? to), rank_of(n, to))
+    // The system's choice of a card counts for more than speed.
+    let quicker = if own == its { rtt + rtt / 4 < n.peers[at].rtt } else { its > own }
     let known = n.peers[at].spare.at == .Some(to)
     // While we look around, because something has changed, one answer is enough.
-    if quicker && (!known || (t < n.peers[at].punch_until && !n.peers[at].spare.died)) { return true }
+    let looking = t < n.peers[at].punch_until
+    if quicker && (if known { looking && !n.peers[at].spare.died } else { looking || own == its }) { return true }
     if !known {
-        if !is_elsewhere(n.peers[at].direct, to) || is_fresh(n.peers[at].spare, t) { return is_doubted(n.peers[at], t) }
+        let stale = !is_fresh(n.peers[at].spare, t) || (n.peers[at].doubt != 0 && n.peers[at].spare.ack < n.peers[at].doubt)
+        if !is_elsewhere(n, n.peers[at].direct, to) || !(stale || is_further(n, at, to)) { return is_doubted(n.peers[at], t) }
         n.peers[at].spare = Spare { at: .Some(to), probed: t }
     }
     n.peers[at].spare.ack = t
     n.peers[at].spare.rtt = rtt
     n.peers[at].spare.missed = 0
     // Two equal paths must not take turns, nor may one that comes and goes be used each time it is back.
-    if !quicker || n.peers[at].spare.shunned { n.peers[at].spare.wins = 0 } else if n.peers[at].spare.won + SPARE_PROBE - SECOND <= t {
+    if !quicker || n.peers[at].spare.shunned { n.peers[at].spare.wins = 0 } else if n.peers[at].spare.won + spare_gap(n, at) - SECOND <= t {
         n.peers[at].spare.wins += 1
         n.peers[at].spare.won = t
     }
@@ -224,5 +249,6 @@ priv fn settle_path(mut n: Node, i: u32) {
     let at = i.to_u64()
     n.peers[at].direct_late = 0
     n.peers[at].doubt = 0
+    n.peers[at].led = .None
     n.peers[at].path_sent = 0
 }

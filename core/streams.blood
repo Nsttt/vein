@@ -57,7 +57,7 @@ priv fn note_answer(mut n: Node, i: u32, from: Endpoint, t: u64) {
     n.peers[at].back_at = t
     n.peers[at].reoffer = true
     n.peers[at].trying = .None
-    if n.peers[at].homes.contains(from) { n.peers[at].home = .Some(from) }
+    if n.peers[at].homes.contains(on_main(from)) { n.peers[at].home = .Some(from) }
     n.peers[at].asked = 0
     n.peers[at].probed = 0
 }
@@ -108,7 +108,10 @@ priv fn tick_stream(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let homes = homes_of(n, at)
     // These may well stay without an answer, which says nothing about the connection.
     let asked = n.peers[at].asked
-    for e in homes { probe(mut n, i, e, now, mut out) }
+    for e in homes {
+        probe(mut n, i, e, now, mut out)
+        for l in 0..n.lanes.len() { if may_use(n, n.lanes[l]) { probe(mut n, i, Endpoint { lane: n.lanes[l].number, ..e }, now, mut out) } }
+    }
     n.peers[at].asked = asked
 }
 
@@ -116,7 +119,7 @@ priv fn tick_stream(mut n: Node, i: u32, now: Now, mut out: Outbox) {
 priv fn homes_of(n: Node, at: u64) -> Vec<Endpoint> {
     let list: Vec<Endpoint> = []
     for e in n.peers[at].homes { if !is_overlay(n, e) { list.push(e) } }
-    if n.peers[at].homes.is_empty() && n.peers[at].home is .Some(e) && !is_overlay(n, e) { list.push(e) }
+    if n.peers[at].homes.is_empty() && n.peers[at].home is .Some(e) && !is_overlay(n, e) { list.push(on_main(e)) }
     list
 }
 
