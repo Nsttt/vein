@@ -726,7 +726,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), all = n.members.filter(x => x.authorized).length;
     await signIn(v, "admin");
     await v.sees("Members");
-    await v.lacks("older");
+    // How to close a network has a word on older ones too.
+    await v.lacks("older Vein");
+    await v.lacks("older than others");
     Object.assign(nas, { claimedVersion: "0.1.0", behind: true });
     n.newestVersion = "0.2.0"; n.changes = (n.changes || 0) + 1; n.revision++;
     await v.sees("1 member has an older Vein than 0.2.0, by what they say.");
@@ -772,14 +774,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("All that come. 0 machines so far");
     assert(!(await v.eval("document.body.innerHTML")).includes("vein1-secret"));
     // After a handover it says who the controller is.
-    n.handovers = 1; n.revision++;
-    await v.sees("Once");
-    await v.click("Add a machine");
+    n.handoverKey = "k".repeat(52); n.handovers = 1; n.revision++;
+    await v.sees("Handed over");
     await v.click("Make a secret invite");
     await v.sees("Keep this secret.");
     assert.match(await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`), /^vein2-secret\/.*\/c{103}\/$/);
     await v.click("I have it , hide the invite");
-    n.tickets.pop(); n.handovers = 0; n.revision++;
+    n.tickets.pop(); n.handoverKey = ""; n.handovers = 0; n.revision++;
     await v.click("Take back the invite for web 1");
     await until("one is left", () => n.tickets.length === 1 && !n.tickets[0].once);
     n.members[0].invitedBy = "ada"; n.revision++;
