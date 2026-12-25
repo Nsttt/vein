@@ -276,6 +276,8 @@ priv struct Peer {
     tickets: u64 = 0
     /// The same for what we pass on for it as a heart, and how many bytes that were. See tolls.blood.
     toll: u64 = 0
+    /// And for the key exchanges among it that need the room for short packets.
+    exchanges: u64 = 0
     carried: u64 = 0
     /// The last one it sent something through us. Only that one hears from us where it is, as [[place_tags]].
     spoke_to: Option<Addr> = .None

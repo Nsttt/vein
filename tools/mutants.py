@@ -1108,14 +1108,14 @@ mutant('V10', 'node/conf', 'say who we are though vein.conf has a mistake',
 # ---- what a heart passes on ----
 
 mutant('X01', 'tolls', 'count each key and not each address',
-       ' || here > most {',
-       ' {')
+       'std.num.max(all, here)',
+       'all')
 mutant('X02', 'tolls', 'no limit for all strangers together',
-       ' || all > most',
-       '')
+       'std.num.max(all, here)',
+       'here')
 mutant('X03', 'tolls', 'no limit for one key',
-       'mine > most || ',
-       '')
+       'std.num.max(mine, std.num.max(all, here))',
+       'std.num.max(all, here)')
 mutant('X04', 'tolls', 'let long packets use all of an allowance',
        'if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK }',
        'TOLL_BURST')
@@ -2144,6 +2144,10 @@ mutant('PQ24', 'exchange', 'go past the end of a second in the time of a handsha
        '    if base + ID_SPACE > 1_000_000_000 { base -= ID_SPACE }\n', '')
 mutant('PQ25', 'noise', 'try only the first of several preshared keys',
        'mut empty)) is .Err(_) { continue }', 'mut empty)) is .Err(_) { break }')
+mutant('PQ34', 'tolls', 'drop key exchanges like everything long when others have filled the heart',
+       '\n        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
+mutant('PQ35', 'tolls', 'keep room for any number of packets as long as a key exchange',
+       ' && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
 mutant('DU53', 'due', 'forget an offer that is out',
        'p.exchange.number != 0 || ', '')
 mutant('DU54', 'due', 'forget to wipe a key whose time is up',

@@ -27,8 +27,8 @@ RATE=$(awk -v b=$(($(heart .relayedBytes) - FROM)) -v t=$(($(date +%s%N) - START
 check "the heart passes on $RATE Mbit/s, and not 200" awk -v r="$RATE" 'BEGIN {exit !(r >= 9 && r <= 17)}'
 check "it says what it dropped" [ "$(heart .relayRefusedBytes)" -gt 10000000 ]
 START=$(date +%s)
-member carol 5; member dave 6
-check "two new machines find each other" wait_for 10 pings_to carol 10.77.0.6 relayed dave
+member carol 5; member dave 6; GOT_IN=$(($(date +%s) - START))
+check "two new machines find each other, $GOT_IN s after they came" wait_for 10 pings_to carol 10.77.0.6 relayed dave
 check "in $(($(date +%s) - START)) s" [ $(($(date +%s) - START)) -le 20 ]
 check "the flood goes on all the while" bash -c "kill -0 ${PIDS[-1]} && ! grep -q error '$STATE/flood' '$STATE/flood2'"
 

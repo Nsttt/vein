@@ -4,8 +4,8 @@
 /// controls or is on are its own, and pay nothing. Everybody else is a stranger, with three allowances: one for each key, one
 /// for each address, since keys cost nothing, and one for all strangers together.
 ///
-/// The last quarter of every allowance is for short packets. Two nodes that look for each other send only such, and so they still
-/// find each other through a heart that others have filled.
+/// The last quarter of every allowance is for short packets, and for a few key exchanges of each key. Two nodes that look for each other
+/// send only such, and so they still find each other through a heart that others have filled.
 namespace vein
 
 /// What to pass on for strangers, in bytes a second. 0 is no limit.
@@ -31,6 +31,12 @@ priv const TOLL_BURST: u64 = SECOND
 priv const TOLL_BULK: u64 = TOLL_BURST / 4 * 3
 /// Handshakes, HELLO and ENDPOINTS are shorter, sealed as they are.
 priv const SHORT_PACKET: u64 = 400
+/// OFFER and ANSWER of the second key exchange as session packets. All that a pair says waits for these, and without them a pair that talks
+/// falls silent when its key is too old. A heart cannot read them, but they always have these lengths. A frame can have one too, so of each
+/// key only a few may use all of an allowance: 16 at once, then four a second.
+priv const EXCHANGE_PACKETS: [u64; 2] = [1232, 1136]
+priv const EXCHANGE_COST: u64 = SECOND / 4
+priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
 /// Addresses to remember. With more than these at once the limit for all of them has to do.
 priv const MAX_PLACES: u64 = 4096
 
@@ -104,12 +110,14 @@ priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * S
 /// How far ahead of `now` an allowance may be used for a packet of `bytes`.
 priv fn toll_room(bytes: u64) -> u64 { if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK } }
 
+/// Whether a session packet of `bytes` is as long as a message of the second key exchange.
+priv fn is_exchange(bytes: u64) -> bool { bytes == EXCHANGE_PACKETS[0] || bytes == EXCHANGE_PACKETS[1] }
+
 /// Takes `bytes` that came from peer `i` over `route` from all three allowances, or from none and says no.
 priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
     let at = i.to_u64()
     if is_ours(n.peers[at]) { return true }
     let limits = n.tolls.limits
-    let most = now + toll_room(bytes)
     let mine = std.num.max(n.peers[at].toll, now) + toll(bytes, limits.client)
     let all = std.num.max(n.tolls.all, now) + toll(bytes, limits.total)
     let place = toll_place(route)
@@ -119,7 +127,10 @@ priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
     }
     let known = n.tolls.places.get_cloned(place)
     let here = std.num.max(known ?? n.tolls.places_before.get_cloned(place) ?? 0, now) + toll(bytes, limits.client * KEYS_PER_PLACE)
-    if mine > most || all > most || here > most {
+    let owed = std.num.max(mine, std.num.max(all, here))
+    let fits = owed <= now + toll_room(bytes)
+        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)
+    if !fits {
         n.tolls.refused += bytes
         return false
     }
