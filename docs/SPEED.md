@@ -3,9 +3,9 @@
 Measured on 25 December 2026 with Vein 0.1.0 at commit `fa2e22c`, built with Blood 0.0.22. Every number here comes from a command that is
 written beside it. They are for comparing: your machines and your line will give others.
 
-In short: a direct connection carries about 1.1 Gbit/s on an old server and 3.5 on an Apple M1 Max, and through a heart 0.9 and 2.2. A
+In short: a direct connection carries about 1.1 Gbit/s on an old server and 3.5 on a fast laptop, and through a heart 0.9 and 2.2. A
 Windows PC that sends fills its card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The
-WireGuard of the Linux kernel is up to two and a half times as fast on the server, and slower on the M1.
+WireGuard of the Linux kernel is up to two and a half times as fast on the server, and slower on the laptop.
 
 A heart limits what it passes on for machines that are on none of its networks, to 10 Mbit/s for each unless its owner says otherwise. The
 hearts here have the network themselves, so nothing of that is in the numbers.
@@ -15,8 +15,8 @@ hearts here have the network themselves, so nothing of that is in the numbers.
 | | what it is |
 |---|---|
 | **Server** | A virtual machine with 4 processors on an old x86-64 server, Linux 7.0 |
-| **ARM container** | Linux 7.0 on arm64, in Docker on a Mac with an M1 Max, 10 processors |
-| **Windows PC** | Windows 11 on a Ryzen 7 9800X3D, with a network card of 1 Gbit/s |
+| **ARM container** | Linux 7.0 on arm64, in Docker on a Mac laptop of 2021 with 10 processors |
+| **Windows PC** | Windows 11 on a fast desktop of 2024 with 8 cores, with a network card of 1 Gbit/s |
 | **Mac** | Not measured. Making an interface takes an administrator, and we had none there. The ARM container runs on the same processor, but it is Linux |
 | **Small ARM board** | Not measured. We have none |
 
