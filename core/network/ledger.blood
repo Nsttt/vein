@@ -1,0 +1,131 @@
+/// What led from one revision of a config to the next, and the pieces that somebody needs who has an older one. A controller has one of these for
+/// each network that it runs, and a member for each that it is on, since members pass the config on.
+namespace vein
+
+/// The pieces that lead from one revision to another, cut into chunks as members ask. It stays for a while after `to` was replaced, for
+/// those who are halfway.
+pub struct Transfer {
+    /// It is for whoever has a revision from `from` to `last`: nothing changed between those. Both are 0 for everything.
+    priv from: u64
+    priv last: u64
+    priv to: u64
+    priv bytes: Vec<u8>
+    /// Who asked first, whether others did too, and when somebody last did.
+    priv owner: Addr
+    priv shared: bool = false
+    priv asked: u64
+}
+
+/// Revision `revision` changed `addr`, or the charter if that is `.None`.
+@derive(Copy)
+pub struct Change {
+    priv revision: u64
+    priv addr: Option<Addr>
+}
+
+pub struct Ledger {
+    priv transfers: Vec<Transfer> = []
+    /// Every change since revision `known_from`, in order. 0: we do not know what led to the revision we have.
+    priv changed: Vec<Change> = []
+    priv known_from: u64 = 0
+    /// How many transfers it keeps.
+    priv room: u64 = MAX_TRANSFERS
+    /// It is that of a member, which has not seen every revision. Then it builds only on those that it had: something may have changed and
+    /// changed back in one that it missed.
+    priv gaps: bool = false
+}
+
+/// What somebody asks for in a NET_FETCH.
+@derive(Copy)
+struct Wish {
+    who: Addr
+    from: u64
+    to: u64
+    chunk: u16
+}
+
+/// Transfers a controller keeps for each network.
+priv const MAX_TRANSFERS: u64 = 16
+/// Whoever has not asked for this long is not halfway through a transfer any more.
+priv const TRANSFER_IDLE: u64 = 60 * SECOND
+/// Changes remembered per network. Whoever was away for more than these fetches everything.
+priv const MAX_CHANGES: u64 = 1024
+
+/// Remembers what is new in `signed`, which is revision `next`, after `before`, which is revision `had`.
+fn Ledger.note(mut g: Ledger, before: [u8], had: u64, signed: [u8], next: u64) {
+    let .Some((charter, members)) = config_changes(before, signed) else {
+        g.changed.clear()
+        g.known_from = next
+        return
+    }
+    if g.known_from == 0 { g.known_from = had }
+    if charter { g.changed.push(Change { revision: next, addr: .None }) }
+    for a in members { g.changed.push(Change { revision: next, addr: .Some(a) }) }
+    if g.changed.len() <= MAX_CHANGES { return }
+    // Whole revisions only. Whoever has the last of those still misses nothing.
+    g.known_from = g.changed[g.changed.len() - MAX_CHANGES - 1].revision
+    let from = g.known_from
+    g.changed.retain({ x => x.revision > from })
+}
+
+/// Whether what changed since revision `from` can be told, when `revision` is the present one.
+priv fn Ledger.knows(g: Ledger, from: u64, revision: u64) -> bool {
+    if g.known_from == 0 || from < g.known_from || from > revision { return false }
+    !g.gaps || from == g.known_from || from == revision || g.changed.any({ x => x.revision == from })
+}
+
+/// Appends the NET_PART that `w` asks for, from the config `signed`, which is revision `revision`. If we do not know any more what it has, it gets
+/// everything, and the message says so. False when revision `w.to` is gone or there is no such chunk.
+fn Ledger.put_part(mut g: Ledger, id: NetId, signed: [u8], revision: u64, w: Wish, now: u64, mut out: std.bytes.Bytes) -> bool {
+    let .Some(t) = g.transfer(signed, revision, w.who, w.from, w.to, now) else { return false }
+    let size = g.transfers[t].bytes.len()
+    // It wanted what is new and gets everything, which can be shorter. Without the first chunk it would go on asking for one that is not
+    // there.
+    let chunk = if w.from != 0 && g.transfers[t].from == 0 && w.chunk.to_u64() * CHUNK >= size { 0 } else { w.chunk }
+    let start = chunk.to_u64() * CHUNK
+    if start >= size { return false }
+    g.transfers[t].asked = now
+    if g.transfers[t].owner != w.who { g.transfers[t].shared = true }
+    put_net_part(mut out, id, if g.transfers[t].from == 0 { 0 } else { w.from }, w.to, size.to_u32(), chunk, g.transfers[t].bytes.view_of()[start..std.num.min(start + CHUNK, size)])
+    true
+}
+
+/// Where in `g.transfers` the way from `from` to `to` is. Only one to the present revision can still be made.
+priv fn Ledger.transfer(mut g: Ledger, signed: [u8], revision: u64, who: Addr, from: u64, to: u64, now: u64) -> Option<u64> {
+    if g.transfers.find_index({ t => t.to == to && t.from <= from && from <= t.last }) is .Some(t) && (!g.gaps || from == 0 || to != revision || g.knows(from, revision)) { return .Some(t) }
+    if from != 0 && (to != revision || !g.knows(from, revision)) { return g.transfer(signed, revision, who, 0, to, now) }
+    if to != revision || signed.len() <= HEAD_LEN { return .None }
+    let made = Transfer { from: 0, last: 0, to, bytes: [], owner: who, asked: now }
+    if from == 0 { made.bytes = signed[HEAD_LEN..].to_vec() } else {
+        made.from = g.known_from
+        made.last = revision
+        let touched: Vec<Addr> = []
+        let charter = false
+        for x in g.changed {
+            if x.revision <= from { made.from = x.revision; continue }
+            made.last = std.num.min(made.last, x.revision - 1)
+            if x.addr is .Some(a) { touched.push(a) } else { charter = true }
+        }
+        made.bytes = pieces_of(signed, charter, move touched)
+    }
+    if g.transfers.len() >= g.room { g.drop_transfer(who, now, revision) }
+    g.transfers.push(move made)
+    .Some(g.transfers.len() - 1)
+}
+
+/// Makes room for a transfer of `who`. First goes one that nobody needs any more. Then one of whoever has the most, so a member that asks for many
+/// pushes out its own and not what others are halfway through. Among those, one to the present revision, which can be made again.
+priv fn Ledger.drop_transfer(mut g: Ledger, who: Addr, now: u64, revision: u64) {
+    let worst: u64 = 0
+    let most: (bool, u64, bool) = (false, 0, false)
+    for i in 0..g.transfers.len() {
+        let t = g.transfers[i]
+        // The new one counts too, or whoever fetches as much could push out another one. One that several use is nobody's own.
+        let count: u64 = if t.owner == who && !t.shared { 1 } else { 0 }
+        for o in g.transfers { if o.owner == t.owner && !o.shared && !t.shared { count += 1 } }
+        let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == revision)
+        let worse = if rank.0 != most.0 { rank.0 } else if rank.1 != most.1 { rank.1 > most.1 } else if rank.2 != most.2 { rank.2 } else { t.asked < g.transfers[worst].asked }
+        if i == 0 || worse { worst = i; most = rank }
+    }
+    let _ = try g.transfers.swap_remove(worst)
+}
