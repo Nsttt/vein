@@ -522,6 +522,7 @@ function networkState(n) {
     case "AUTHORIZATION_PENDING": return live("wait", "Waiting for approval");
     case "ACCESS_DENIED": return live("bad", "Refused");
     case "REQUESTING_CONFIGURATION": return live("wait", "Looking for the network");
+    case "ENDED": return live("bad", "The time here is over");
     case "VEIN_TOO_OLD": return live("bad", "Needs a newer Vein");
     case "PORT_STARTING": return live("wait", "Setting up the interface");
     case "PORT_ERROR": return live("bad", "No interface");
@@ -540,6 +541,7 @@ function networkHelp(n) {
   if (n.status === "REQUESTING_CONFIGURATION") return h("p", { class: "notice" }, status.online
     ? "The machine that runs this network has not answered yet. Check the ID, and that this machine is on and connected. The page changes by itself when it answers."
     : "This machine has no connection to a heart, so it cannot find the network. See the problem at the top.");
+  if (n.status === "ENDED") return h("p", { class: "notice bad" }, "This machine had an end date in this network, and that has come. Ask whoever runs the network for a later one.");
   if (n.status === "VEIN_TOO_OLD") return h("p", { class: "notice bad" }, "This network has a setting that the Vein on this machine is too old for, so it is off here. Update Vein, and it comes back by itself.");
   if (n.portError) return h("p", { class: n.status === "PORT_ERROR" ? "notice bad" : "notice" }, clean(sentence(n.portError)));
   return null;
@@ -689,6 +691,10 @@ function says(m) {
   return ["Says it is ", named(name), runs && [" (", h("bdi", {}, runs), ")"]];
 }
 
+const isOver = m => m.until > 0 && m.until <= status.clock;
+/** An end date in words, with the time if it is not the end of a day. */
+const untilWords = ms => endOf(dayOf(ms)) === ms ? inWords(ms) : new Date(ms).toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
 /** What the network uses that the Vein of a machine is too old for, or nothing. */
 const oldFor = m => m.tooOldFor?.length > 0 && `Its Vein is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off there until somebody updates it" : "It cannot reach the members who have that until somebody updates it"}.`;
 /** For one that says it has an older version than others. The words are also what finds it. */
@@ -824,7 +830,7 @@ function replacePart(n, m) {
   return [button("Replace the key", () => { if (on) stop(); else { open.add(id); focusNext = to; draw(); } }, { id, about: `of ${who}`, expanded: on }),
     on && h("div", { key: `${id}-ask`, class: "ask stack", role: "group", "aria-label": `Replace the key of ${who}`, onkeydown: e => { if (e.key === "Escape") stop(); } },
       form(id, swap,
-        h("p", {}, `For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights, the groups, the owner and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`),
+        h("p", {}, `For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights, the groups, the owner, the last day and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`),
         h("div", { class: "fields" }, field(id, to, "Address of the new machine", { mono: true, list: `${id}-list`, hint: waits.length ? "Pick one that waits for approval, or type what the Vein app or “vein id” shows there." : "The Vein app or “vein id” shows it there. If it has not asked to join yet, it gets in as soon as it does." })),
         h("datalist", { id: `${id}-list` }, waits.map(x => h("option", { value: x.address }, clean(seen(x.claimedName) ? x.claimedName : x.name)))),
         h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Replacing it…" : "Replace it"), button("Cancel", stop, { id: `${id}-no` }))))];
@@ -839,6 +845,12 @@ function moreRow(n, m, how) {
   const owner = `owner-${m.address}`, ownerForm = `owners-${m.address}`, owners = [{ id: owner, label: "Owner", of: x => x.owner || "" }];
   const saveOwner = () => run(ownerForm, () => sendOver(ownerForm, () => ask("GET", path), learnMember(n.id), owners, () => ask("POST", path, { owner: typed(owner, m.owner).trim() })), x => seen(x.owner) ? `${clean(x.owner)} answers for ${who} now.` : `Nobody answers for ${who} now.`, [owner]);
   const known = [...new Set((members.get(n.id)?.list || []).map(x => x.owner).filter(seen))].slice(0, 100);
+  const last = `until-${m.address}`, lastForm = `untils-${m.address}`, days = [{ id: last, label: "Last day", of: x => dayOf(x.until) }];
+  const saveLast = () => run(lastForm, () => sendOver(lastForm, () => ask("GET", path), learnMember(n.id), days, () => {
+    const day = typed(last, dayOf(m.until));
+    if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a day.", last);
+    return ask("POST", path, { until: day ? endOf(day) : 0 });
+  }), x => x.until ? `${who} is a member until ${untilWords(x.until)}.` : `${who} has no end date.`, [last]);
   const saveNote = () => run(noteForm, () => sendOver(noteForm, () => ask("GET", path), learnMember(n.id), fields, () => ask("POST", path, { description: typed(note, m.description).trim() })), "The note is saved.", [note]);
   const [outButton, outAsks] = m.expected ? [] : careful(out, "Put out", `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`, "Put it out", "Putting it out…",
     () => run(out, async () => { await ask("POST", path, { authorized: false }); open.delete(id); }, `${who} is off the network. You find it under “Put out and ignored”.`, [], "members"), who);
@@ -864,12 +876,16 @@ function moreRow(n, m, how) {
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.groups?.length > 0 && fact("Groups", m.groups.map(g => `@${g}`).join(" ")),
       !mayChange() && seen(m.owner) && fact("Owner", named(m.owner)),
+      m.until > 0 && fact("Member until", untilWords(m.until)),
       !mayChange() && m.activeBridge && fact("Bridge", "It may bring in machines behind it"),
       !mayChange() && m.description && fact("Note", h("p", { class: "lines" }, clean(m.description, 500, true)))),
     mayChange() && [
       "owner" in m && form(ownerForm, saveOwner,
         h("div", { class: "fields" }, field(ownerForm, owner, "Owner", { saved: m.owner, list: `${owner}-known`, hint: "Who answers for this machine. Only people who control the network see it." })),
         h("datalist", { id: `${owner}-known` }, known.map(x => h("option", { key: x, value: x }))), meanwhile(ownerForm, m, owners, saveOwner), submit(ownerForm, "Save owner", "Saving…", drafts.has(owner))),
+      "until" in m && form(lastForm, saveLast,
+        h("div", { class: "fields" }, field(lastForm, last, "Last day", { day: true, saved: dayOf(m.until), hint: "It loses the network at the end of this day by itself. Leave it empty for no end." })),
+        meanwhile(lastForm, m, days, saveLast), submit(lastForm, "Save last day", "Saving…", drafts.has(last))),
       "description" in m && form(noteForm, saveNote,
         h("div", { class: "fields" }, field(noteForm, note, "Private note", { saved: m.description, lines: true, wide: true, hint: "Only people who control the network see it." })), meanwhile(noteForm, m, fields, saveNote), submit(noteForm, "Save note", "Saving…", drafts.has(note))),
       tick(`bridge-${m.address}`, "Bridge", "It may bring in machines behind it that do not run Vein, such as a whole LAN.", m.activeBridge, on => ask("POST", path, { activeBridge: on }), on => on ? `${who} is a bridge now.` : `${who} is no bridge any more.`),
@@ -891,7 +907,7 @@ function memberRows(n, m) {
         m.description && h("p", { class: "note soft" }, clean(m.description, 500, true))),
       h("td", { role: "cell", class: "m-id" }, h("code", {}, m.address), seen(m.claimedName) && m.claimedName !== m.name && h("p", { class: "note soft" }, "Says it is ", named(m.claimedName)), m.behind && !m.cutOff && h("p", { class: "note soft" }, clean(agedText(m)))),
       h("td", { role: "cell", class: "m-ip" }, edits ? inPlace(ip, `the IPv4 address of ${who}`, v4, v4, { mono: true, none: "–" }, now(x => x.ipAssignments[0] || ""), x => { if (!x) throw wrong(`Type an address in ${n.subnet}.`, ip); return save({ ipAssignments: [x] }); }) : h("code", {}, v4 || "–")),
-      h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge")),
+      h("td", { role: "cell", class: "m-how" }, state(how.kind, how.word), how.more && h("span", { class: "soft" }, ", ", how.more), m.activeBridge && h("p", { class: "soft" }, "Bridge"), m.until > 0 && h("p", { class: "soft m-until" }, `Until ${untilWords(m.until)}`)),
       h("td", { role: "cell", class: "m-at" }, how.at ? h("code", { class: "soft" }, clean(how.at)) : h("span", { class: "soft" }, "–")),
       h("td", { role: "cell", class: "act" }, h("button", { key: "more", id: more, type: "button", class: "small", "aria-expanded": shown ? "true" : "false", "aria-label": `More about ${who}`, onclick: toggle }, shown ? "Less" : "More")));
   };
@@ -1037,9 +1053,9 @@ function awayPart(n, list) {
     const [press, asks] = careful(forget, "Forget", `${who} loses its name and address here. ${asksFirst(n) ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`, "Forget it", "Forgetting it…",
       () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"), who), below = mayChange() && belowRow(m.address, 4, asks, errorLine(back));
     return [h("tr", { key: m.address, role: "row", class: below ? "shown" : undefined }, cell("", h("div", { class: "stack" }, seen(m.name) && named(m.name), h("code", { class: seen(m.name) ? "soft" : undefined }, m.address), says(m) && h("span", { class: "soft" }, says(m)), m.description && h("p", { class: "note soft" }, clean(m.description, 500, true)))),
-      cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
+      cell("State", m.ignored ? state("off", "Ignored") : isOver(m) ? h("div", { class: "stack" }, state("bad", "Ended"), h("span", { class: "soft" }, untilWords(m.until))) : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
-        button(m.ignored ? "Let in" : "Let back in", () => run(back, () => letIn(path, m, m.ignored && { ignored: false }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
+        button(m.ignored ? "Let in" : "Let back in", () => run(back, () => letIn(path, m, { ...m.ignored && { ignored: false }, ...isOver(m) && { until: 0 } }), `${who} is on the network${isOver(m) ? ", without an end date" : ""}.`, [], "members"), { about: who, busy: busy.has(back) }),
         m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who, busy: busy.has(back) }), press))), below];
   };
   return h("section", { key: "away" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },
@@ -1449,7 +1465,7 @@ function rulesPart(n, list) {
 /** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
 function logPart(id, title, about) {
   const key = `log-${id}`, whole = `${key}-all`, log = logs.get(id), list = log && log.list, shown = open.has(whole) ? list : list && list.slice(0, 50);
-  const who = r => r.from === "user" ? named(r.by) : r.from === "invite" ? h("span", { class: "soft" }, "An invite of ", named(r.by)) : h("span", { class: "soft" }, r.from === "command" ? "The command line" : "A program");
+  const who = r => r.from === "user" ? named(r.by) : r.from === "invite" ? h("span", { class: "soft" }, "An invite of ", named(r.by)) : h("span", { class: "soft" }, { command: "The command line", date: "Its end date" }[r.from] || "A program");
   const where = r => hosted.some(n => n.id === r.network) ? h("a", { href: `#hosted/${r.network}` }, seen(r.networkName) ? named(r.networkName) : r.network) : seen(r.networkName) ? named(r.networkName) : code(r.network);
   return h("section", { key: "log", class: "rail" }, h("div", { class: "head" }, h("h2", {}, title), h("p", { class: "soft" }, about)),
     h("details", { id: key, open: open.has(key), ontoggle: e => { if (e.target.open === open.has(key)) return; if (e.target.open) { open.add(key); draw(); refresh(); } else { open.delete(key); draw(); } } },

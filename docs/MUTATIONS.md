@@ -79,6 +79,10 @@ now there is one. CV43 to CV49 came with the merge, for a network that is off wi
 still has version 2. Only these, and E06, AL04, CV01, CV24, CV34, CV36 and CV37 beside them, were run then.
 All are caught. CV48 survived at first, and the test goes on until the controller refuses us now.
 
+ED01 to ED50 are for who may do what in a network, and until when: the log of changes, admins of single networks, secret invites, owners and end dates. Only these, and A08, DU10
+and CV49, whose text had changed, were run then. ED29 and ED41 survived at first and have tests now. ED39 survives, since another line covers the same moment. ED44 to ED50
+came with handovers and new keys, which have to keep an end date. ED45 survived at first and has a test now.
+
 C09 had survived since open networks let people in by a way of their own: its test went only there. It tries the operator's way too now, and J22 is
 the same fault in the other way. Only these two were run then, and both are caught.
 
@@ -509,3 +513,53 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | RW02 | udp.blood | take 7.1.4 for a good one | - | caught | versions of Linux that damage rows get none |
 | RW03 | udp.blood | send rows to a system that nobody knows | - | caught | versions of Linux that damage rows get none |
 | RW04 | conf.blood | send rows although the file says no | - | caught | the file decides about rows of datagrams, and without it the version of Linux |
+| ED01 | console_desk.blood | do not tell the node who is signed in | - | caught | an admin of single networks changes those, and hears nothing of others (+2) |
+| ED02 | changes.blood | take a header for a name, whatever is in it | - | caught | the header that says who asks is one of three things, or refused |
+| ED03 | changes.blood | let who changes one network a lot push out the changes of others | - | caught | the log is limited, and who changes one network a lot pushes out nothing about others |
+| ED04 | changes.blood | show the changes of other networks | - | caught | the log is limited, and who changes one network a lot pushes out nothing about others |
+| ED05 | changes.blood | show what a deleted network with the same ID had | - | caught | an ID that is given out again starts with an empty log |
+| ED06 | console_desk.blood | show the log of users to viewers | - | caught | an admin of single networks changes those, and hears nothing of others (+1) |
+| ED07 | console_rights.blood | let an admin of one network ask about all | - | caught | an admin of one network asks about that one, and everything else is refused (+1) |
+| ED08 | console_rights.blood | let an admin of one network delete it | - | caught | an admin of one network asks about that one, and everything else is refused (+1) |
+| ED09 | console_rights.blood | open what a later node adds below a network | - | caught | an admin of one network asks about that one, and everything else is refused |
+| ED10 | console_rights.blood | show the names of all networks to the admin of one | - | caught | an admin of single networks changes those, and hears nothing of others (+1) |
+| ED11 | console_desk.blood | show the whole status to an admin of single networks | - | caught | an admin of single networks changes those, and hears nothing of others |
+| ED12 | console_desk.blood | let a session go on after the end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
+| ED13 | console_desk.blood | let somebody in after the end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
+| ED14 | console_desk.blood | let users choose their own networks and end date | - | caught | an admin of single networks changes those, and hears nothing of others |
+| ED15 | console_users.blood | let the last admin have an end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
+| ED16 | console_users.blood | give the networks back with the role | - | caught | an admin of single networks changes those, and hears nothing of others |
+| ED17 | api.blood | give out the ID of a deleted network again | - | caught | the ID of a deleted network is not given out again, also after a restart |
+| ED18 | tickets.blood | let a ticket for one machine work twice | - | caught | a machine with a ticket is in by itself, and of two that come at the same moment only one (+2) |
+| ED19 | tickets.blood | let a ticket undo that the operator put a machine out | - | caught | a ticket undoes no decision of the operator, and none is lost on who does not need it (+1) |
+| ED20 | tickets.blood | take a ticket after its end | - | caught | a ticket for an hour lets in all who come until then, and nobody after |
+| ED21 | tickets.blood | take a ticket of another network | - | caught | a ticket for an hour lets in all who come until then, and nobody after (+1) |
+| ED22 | tickets.blood | show the ticket to whoever is asked | - | caught | a ticket is for the controller of its network, and nobody else is shown it |
+| ED23 | tickets.blood | let one peer guess without end | - | caught | who guesses gets five tries, and then one in ten seconds, and keeps nobody else out |
+| ED24 | tickets.blood | spend the ticket of a machine that finds no address | - | caught | a ticket undoes no decision of the operator, and none is lost on who does not need it |
+| ED25 | tickets.blood | burn the ticket of a machine that is in already | - | caught | a ticket undoes no decision of the operator, and none is lost on who does not need it |
+| ED26 | invite.blood | write the secret of a used invite down | - | caught | an invite with a ticket says that it is a secret, and is read back |
+| ED27 | tickets.blood | keep a ticket that is of no use any more | - | caught | a machine with a ticket is in by itself, and of two that come at the same moment only one (+3) |
+| ED28 | tickets.blood | believe anybody who says that the ticket is gone | - | caught | a ticket is for the controller of its network, and nobody else is shown it |
+| ED29 | controller.blood | forget the owner of a machine that was let in ahead | - | caught | someone who was let in before asking is a member at once |
+| ED30 | controller.blood | let a newcomer push out one that has only an owner | - | caught | one that is ignored is turned away, keeps its place and does not wait |
+| ED31 | ends.blood | put a member out a second after its end | - | caught | a date has to be ahead, and one that cannot be signed changes nothing (+2) |
+| ED32 | ends.blood | go by the own clock while the controller answers | - | caught | a wrong clock puts nobody out while the controller answers |
+| ED33 | ends.blood | stop with a member at its end, whatever the clock is worth | - | caught | without the controller all stop with a member an hour after its end, and it stops with them |
+| ED34 | ends.blood | give away the addresses of a member whose time is over | - | caught | without the controller all stop with a member an hour after its end, and it stops with them |
+| ED35 | controller.blood | let somebody in again whose end has come | - | caught | nobody comes back by itself after its end, by an open network or with an invite (+1) |
+| ED36 | controller.blood | let in one that is expected after its end | - | caught | a machine that is only expected can have an end too, and never comes in after it |
+| ED37 | controller.blood | forget the end of a machine that was let in ahead | - | caught | a machine that is only expected can have an end too, and never comes in after it |
+| ED38 | controller.blood | let an open network take in one that waited with an end | - | caught | nobody comes back by itself after its end, by an open network or with an invite |
+| ED39 | due.blood | sleep past the end of a member | - | survived | a member whose controller does not answer never rests: a question or a handshake is under way |
+| ED40 | netconf.blood | take an end date of nothing | - | caught | an end date is written as another program writes it, and one of another form or of nothing is refused |
+| ED41 | engine.blood | stay off when the controller answers again | - | caught | a member whose time was over finds its controller again without a heart, also after a restart |
+| ED42 | state.blood | forget end dates over a restart | - | caught | a member gets an end date, which the log names, and is out when it comes |
+| ED43 | known.blood | tell nobody that older members lose sight of one with an end date | - | caught | members with a Vein from before end dates lose the one who has it, and that is said before (+2) |
+| ED44 | handover.blood | lose the end dates with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say (+1) |
+| ED45 | handover.blood | let in again whose time is over with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say |
+| ED46 | handover.blood | refuse to take over once the time of a member has come | - | caught | whoever takes over a network has its end dates, and those whose time came meanwhile are out with their address |
+| ED47 | ends.blood | take what the old controller signed for a config of the new one | - | caught | an end date counts also while the new controller has not said anything yet |
+| ED48 | replace.blood | give a new key more time than the old one had | - | caught | a new key gives nobody more time than the old one had |
+| ED49 | replace.blood | forget the end date with a new key | - | caught | a machine that asks gets all that the old key had, and the old one is out, in one revision |
+| ED50 | replace.blood | forget the end date with a new key that has not asked yet | - | caught | a machine that has not asked yet is in as soon as it does, and the old one is out before that (+1) |

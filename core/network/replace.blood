@@ -13,6 +13,7 @@ priv struct Given {
     description: str
     owner: str
     groups: Vec<u16>
+    until: u64
 }
 
 /// Takes the place of `old`, a member or one that was put out or is expected, and gives it to `new`. That one is a member at once if it has
@@ -25,17 +26,17 @@ pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u
 }
 
 fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
-    let place = Given { name: "", v4: 0, bridge: false, description: "", owner: "", groups: [] }
+    let place = Given { name: "", v4: 0, bridge: false, description: "", owner: "", groups: [], until: 0 }
     if h.expected.find_index({ e => e.addr == old }) is .Some(i) {
         let e = h.expected[i].clone()
-        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description, owner: e.owner, groups: e.groups }
+        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description, owner: e.owner, groups: e.groups, until: e.until }
         let _ = h.unexpect(old)
     } else {
         let .Some(i) = h.find(old) else { fail .NoMember }
         let a = h.applicants[i].clone()
         // Whoever only asked has nothing to give.
         if !a.authorized && a.v4 == 0 { fail .NoMember }
-        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description, owner: a.owner, groups: a.groups }
+        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description, owner: a.owner, groups: a.groups, until: a.until }
         h.applicants[i].authorized = false
         h.applicants[i].unsigned = false
         h.applicants[i].stranger = false
@@ -43,10 +44,13 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         h.applicants[i].v4 = 0
         h.applicants[i].groups = []
         h.applicants[i].owner = ""
+        h.applicants[i].until = 0
         // An open network would let it straight back in.
         h.applicants[i].ignored = true
         h.applicants[i].description = "Replaced by ${new.text()}"
     }
+    // A new key gives nobody more time.
+    if has_ended(place.until, wall) { fail .Over }
     h.move_v6(h.id.v6(old), h.id.v6(new))
     if h.find(new) is .Some(i) {
         // Its own place would be gone, and nobody asked for that.
@@ -57,6 +61,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         h.applicants[i].description = place.description.clone()
         h.applicants[i].groups = place.groups.clone()
         h.applicants[i].owner = place.owner.clone()
+        h.applicants[i].until = place.until
         h.applicants[i].unsigned = false
         // Not one that is in already for the count of those who are.
         h.applicants[i].authorized = false
@@ -64,7 +69,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         return
     }
     if h.expected.any({ e => e.addr == new }) { let _ = h.unexpect(new) }
-    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone(), owner: place.owner.clone(), groups: place.groups.clone() })?
+    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone(), owner: place.owner.clone(), groups: place.groups.clone(), until: place.until })?
     // It gets no config yet, and the others have to hear that the old one is out.
     h.publish(by, wall)?
 }

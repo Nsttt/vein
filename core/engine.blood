@@ -155,6 +155,8 @@ pub enum Event {
     Invited(NetId, Addr)
     /// The controller of a network has said what came of our ticket. Save [[Node.ticket_of]].
     TicketHeard(NetId, TicketSays)
+    /// The end date of this machine has come, and it is off the network that we host. It is saved with the network.
+    Ended(NetId, Addr)
     /// A member may have us wake a machine: send the magic packet on the LANs of this one, and call `Node.wake_done` with the number.
     Wake(Addr, u64, Mac)
     /// It had done the second key exchange with us, and says now that it cannot. See exchange.blood.
@@ -524,6 +526,9 @@ priv struct Network {
     ears: Vec<Ear> = []
     /// What lets this machine in by itself. See tickets.blood.
     pass: Pass = Pass {}
+    /// The members in `signed` that have an end, the first one first, and how many of them are left out of `config`. See ends.blood.
+    ends: Vec<(u64, Addr)> = []
+    over: u64 = 0
 }
 
 /// A vessel we hold, or an artery we want.
@@ -1856,6 +1861,7 @@ pub fn Node.join(mut n: Node, id: NetId) -> u32 {
 /// Leaves `id`. Its number is not reused until every later network has left too.
 pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
     let .Some(k) = network_at(n, id) else { return }
+    n.networks[k].ends.clear()
     n.networks[k].config.clear()
     n.networks[k].signed.clear()
     n.networks[k].revision = 0
@@ -1892,7 +1898,7 @@ pub fn Node.restore(mut n: Node, signed: [u8], controller: Public, now: Now, mut
     // Nothing of its controller now is as old as this.
     if n.networks[k].controller != controller.addr() { n.networks[k].revision = 1; n.networks[k].head = .None }
     // No list of members names the controller of this one, and without a heart nobody else can.
-    if n.networks[k].state is .Outdated { on_whois_answer(mut n, controller) }
+    if n.networks[k].state is .Outdated | .Over { on_whois_answer(mut n, controller) }
     true
 }
 
@@ -1948,23 +1954,13 @@ priv fn put_in_force(
         outgrow(mut n, k, h, signed, signer, now, mut out)
         return true
     }
-    let me = NONE
-    for m in 0..c.members.len() { if c.members[m].key == n.identity.public { me = m.to_u32() } }
-    if me == NONE { return false }
-    n.networks[k].me = me
-    n.networks[k].state = .Ok
-    n.networks[k].settled = true
+    if !c.members.any({ m => m.key == n.identity.public }) { return false }
     n.networks[k].signed = signed.to_vec()
     n.networks[k].signer = .Some(signer)
     n.networks[k].revision = c.revision
     n.networks[k].head = head
     n.networks[k].reported = 0
-    n.networks[k].reign.hear(c.heir)
-    n.networks[k].switch.configure(c, now.mono)
-    n.networks[k].config.clear()
-    n.networks[k].config.push(move c)
-    settle_peers(mut n, now)
-    out.events.push(Event.NetworkUp(n.networks[k].id))
+    bring_up(mut n, k, move c, now, mut out)
     true
 }
 
@@ -1977,6 +1973,7 @@ priv fn outgrow(mut n: Node, k: u64, head: Head, signed: [u8], signer: Public, n
     n.networks[k].signer = .Some(signer)
     n.networks[k].revision = head.revision
     n.networks[k].head = .Some(head)
+    n.networks[k].ends.clear()
     n.networks[k].config.clear()
     out.events.push(Event.NetworkDown(n.networks[k].id))
     settle_peers(mut n, now)
@@ -1990,6 +1987,7 @@ priv fn take_down(mut n: Node, k: u64, state: NetState, now: Now, mut out: Outbo
     n.networks[k].fetch.clear()
     if n.networks[k].revision == 0 { return }
     n.networks[k].revision = 0
+    n.networks[k].ends.clear()
     n.networks[k].config.clear()
     n.networks[k].signed.clear()
     out.events.push(Event.NetworkDown(n.networks[k].id))
@@ -1998,7 +1996,7 @@ priv fn take_down(mut n: Node, k: u64, state: NetState, now: Now, mut out: Outbo
 
 /// Whether `p` controls a network that is off here because this Vein is too old. Only it has the config that ends that, so we keep where it
 /// was, or nobody could tell us without a heart.
-priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks.any({ w => w.tag != 0 && w.state is .Outdated && w.controller == a }) }
+priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks.any({ w => w.tag != 0 && w.state is .Outdated | .Over && w.controller == a }) }
 
 /// Recomputes which peers we share a network with, and forgets sessions with those we no longer do.
 priv fn settle_peers(mut n: Node, now: Now) {
@@ -2088,7 +2086,7 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
     if head.revision <= n.networks[k].revision { n.networks[k].settled = true; return }
     // There is something to fetch, so this was no idle talk.
     n.networks[k].asked = now.mono
-    if !(n.networks[k].state is .Outdated) { n.networks[k].state = .Ok }
+    if !(n.networks[k].state is .Outdated | .Over) { n.networks[k].state = .Ok }
     if !n.networks[k].fetch.is_empty() {
         let on = n.networks[k].fetch[0].head
         let quiet = n.networks[k].fetch[0].heard + FETCH_SILENCE <= now.mono
@@ -3100,6 +3098,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     for k in 0..n.networks.len() {
         if n.networks[k].tag == 0 { continue }
         tick_network(mut n, k, now, mut out)
+        tick_over(mut n, k, now, mut out)
         tick_report(mut n, k, now, mut out)
         tick_links(mut n, k, now, mut out)
         tick_groups(mut n, k, now, mut out)

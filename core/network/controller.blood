@@ -16,6 +16,8 @@ pub struct Applicant {
     pub description: str = ""
     /// Who answers for this machine, in the words of the operator. Nobody else gets this either.
     pub owner: str = ""
+    /// When it is put out, in Unix seconds, or 0. See ends.blood.
+    pub until: u64 = 0
     /// The operator does not want to hear of it. It is told that it may not join.
     pub ignored: bool = false
     /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
@@ -54,6 +56,8 @@ pub struct Expected {
     pub description: str
     pub groups: Vec<u16> = []
     pub owner: str = ""
+    /// As for a member.
+    pub until: u64 = 0
 }
 
 /// The pieces that lead from one revision to another, cut into chunks as members ask. It stays for a while after `to` was replaced, for
@@ -175,6 +179,8 @@ pub enum HostError {
     GroupInUse
     /// More groups than one member can be in.
     ManyGroups
+    /// The end date has come already.
+    Over
 }
 
 /// Transfers kept per network.
@@ -312,7 +318,7 @@ pub fn Hosted.touch(mut h: Hosted, wall: u64) { h.changes = std.num.max(h.change
 fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     let members: Vec<Member> = []
     for a in h.applicants {
-        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone(), groups: a.groups.clone() }) }
+        if a.authorized { members.push(Member { key: a.key, v4: a.v4, bridge: a.bridge, name: a.name.clone(), groups: a.groups.clone(), until: a.until }) }
     }
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
@@ -360,6 +366,7 @@ pub fn Hosted.head(h: Hosted) -> [u8] from { h } { h.signed.view_of()[..std.num.
 /// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
 pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
+    if has_ended(h.applicants[i].until, wall) { fail .Over }
     if !h.applicants[i].authorized && seats_taken(h) >= MAX_MEMBERS { fail .Full }
     // It would keep out the one we expect. The check of a config does not see those.
     if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }
@@ -518,7 +525,7 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
 priv fn untouched(a: Applicant) -> bool {
-    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty()
+    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty() && a.until == 0
 }
 
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
@@ -568,10 +575,11 @@ fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wa
 
 /// Makes `who` a member as it was written down in `h.expected[e]`.
 priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u64) -> NetState {
+    if has_ended(h.expected[e].until, wall) { return .Pending }
     let .Some(x) = h.expected.try_remove(e) else { return .Denied }
     h.applicants.push(Applicant {
         key: who, addr: x.addr, name: x.name.clone(), v4: x.v4, bridge: x.bridge, authorized: true, asked_at: wall / SECOND,
-        description: x.description.clone(), groups: x.groups.clone(), owner: x.owner.clone(),
+        description: x.description.clone(), groups: x.groups.clone(), owner: x.owner.clone(), until: x.until,
     })
     try { h.publish(by, wall)?; NetState.Ok } catch { _ => {
         let _ = try h.applicants.pop()

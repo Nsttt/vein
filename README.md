@@ -91,6 +91,7 @@ the address with the one that the machine shows. Click *Allow*, and they can pin
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
 makes a network, and `vein net invite` prints its invite. `vein net invite NETWORK once` prints one that lets a machine in by itself.
+`vein net until NETWORK MEMBER 7d` makes a member a guest, who is off the network after a week.
 
 ### A heart on a server of its own
 

@@ -170,7 +170,7 @@ you make the image, or in each copy before its first start. The state directory 
 copy without that file makes a key of its own and asks to join.
 
 **If its key was stolen or lost,** or the volume is gone: give the machine a new one, by starting it with an empty volume or without the file `identity`. On the page, open the
-old member with *More* and choose *Replace the key*. The new machine gets its name, IPv4 address, rights, groups, owner and note, and the old key is out. The IPv6 address is a new one. A machine that
+old member with *More* and choose *Replace the key*. The new machine gets its name, IPv4 address, rights, groups, owner, last day and note, and the old key is out. The IPv6 address is a new one. A machine that
 talked to the old one just before may take up to a minute to find the new one at the same IPv4 address, since its system remembers the MAC.
 
 **A secret invite** in `VEIN_JOIN` lets it in by itself, so there is nothing more to do. Put it into `.env` and not into a file that others see.
@@ -290,6 +290,10 @@ console makes whoever guesses wait, by the address they come from. Behind a web 
 `X-Forwarded-For`, so the server has to set it. Caddy and Cloudflare do. A restart of the console ends all sessions.
 
 Passwords are kept as Argon2id hashes in `users.json`.
+
+**A guest.** Under *More* each member has a field *Last day*. At the end of that day it loses the network by itself, also when nobody looks at the page. If the controller is off then, it is seen to as soon as
+that runs again, and the other machines stop with it by themselves an hour after its time. It keeps its name and address, and *Let back in* lets it in again without an end date. On the command line that is
+`vein net until NETWORK MEMBER 7d`. Machines whose Vein is older than this cannot talk to a member with a last day. The page says which ones those are before it saves.
 
 **Whose machine it is.** Under *More* each member has a field for its owner: the person who answers for it. It is for you, and members do not see it. Below the members the page
 lists those that nobody has seen for 90 days, with their owners, to ask whether they are still needed. Nothing happens to them by itself.

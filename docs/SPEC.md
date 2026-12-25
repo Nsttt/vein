@@ -672,6 +672,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | certificate | 0x8004 | IPv4 address | u32be |
 | certificate | 0x8005 | bridge | empty |
 | certificate | 0x8006 | groups | 1 to 16 numbers of groups, u16be, rising and not 0 |
+| certificate | 0x8007 | end | when it is no member any more: Unix seconds u64be, not 0. See [End dates](#end-dates) |
 
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
@@ -787,6 +788,7 @@ HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how man
   every 60 s, or after half a second for each of them if that is longer. After an hour it is every 5 minutes. With a session, it sends the last five handovers.
 - The controller before answers HANDOVER without any in it, and stops being the controller. From then on, it answers NET_HELLO and NET_FETCH for the network with its handovers.
 - It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock.
+  End dates are in there. Whoever has gone past theirs is out in that revision, and keeps name and address.
 
 Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
 the allowance for heads of the network.
@@ -806,11 +808,12 @@ opposite: that applicant is told ACCESS_DENIED, also by an open network, and no 
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
-A member with a new key is a new member. `Hosted.replace` (`core/network/replace.blood`) gives it the name, IPv4 address, rights, groups, owner and note of the old one, which is
+A member with a new key is a new member. `Hosted.replace` (`core/network/replace.blood`) gives it the name, IPv4 address, rights, groups, owner, end date and note of the old one, which is
 put out and ignored, so that an open network does not let it back in. Rules, routes and name servers that name exactly the old IPv6 address name the new one
 then. It is one revision. If the new machine has not asked yet, it is expected with all that. Nobody who is a member already can take the place, except one that
 an open network let in by itself. The MAC is new as well, so a system that has the old one in its ARP table reaches the new machine once that entry is old,
-within about a minute on Linux. **Whatever a member gets from the operator belongs into `Given` there,** or it is lost with the key.
+within about a minute on Linux. A key whose end date has come has no place to give, or a new key would give more time.
+**Whatever a member gets from the operator belongs into `Given` there,** or it is lost with the key.
 
 A network can move to another IPv4 subnet (`core/network/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
 those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
@@ -968,6 +971,28 @@ one too, three times at most if it hears nothing.
 
 **With an older Vein.** A controller from before this skips the field: the machine waits for approval like any other. A machine from before this cannot read such an invite and says that it
 needs an update.
+
+### End dates
+
+A member may have an end: a guest for a week. It is a time in Unix seconds in its certificate, so every member knows it (`core/network/ends.blood`).
+
+**The controller puts it out.** It looks once a second whether the end of a member has come by its own clock. All whose end has come go in one revision, which says it to
+everybody like any other that puts somebody out. One that came while the controller was off is seen to in the first second that it runs. Whoever is only expected is not
+expected any more. Nobody comes back with a date that is over: approval is refused until there is a later date or none, a [ticket](#tickets) does not undo it, and nor does an open network. The
+member keeps its name and address for that day.
+
+**Members go by the date themselves** only when they cannot ask. A member that has heard nothing from the controller for 180 seconds, or not at all since it started, looks at its own clock. An hour
+after the end of a member it stops with that one: no session, no frames, and nobody else gets its addresses. The one whose end it was takes its own network down and says `ENDED` in the API. Both keep the
+signed config, and go on asking the controller. As soon as it answers, its word counts again and not the clock. After a [handover](#handovers) that is the new controller, and until it has
+said something the clock counts.
+
+- **Why an hour.** Clocks of machines are off by minutes, some by an hour. Without the hour two members would disagree about a third.
+- **Why not while the controller answers.** It has put out everybody whose time was over. So a clock that is wrong by a year takes nobody off a network that works.
+- **What a wrong clock can still do.** A machine whose clock is far ahead, and that cannot reach the controller, loses the members with an end too early, and with an end of its own the network. One whose clock is behind keeps them
+  for longer. Members without an end are never touched.
+
+**With an older Vein.** The kind has to be known. So a member with a Vein from before this has nothing to do with one that has an end, and is off the network itself when it gets one. The
+operator hears who that would be before it is signed: see [What a member knows](#what-a-member-knows).
 
 ### Strangers in an open network
 
@@ -1350,9 +1375,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
 The largest charter with the fields of today is 31,914 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
-9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
-signed config is 323,922 bytes: 162 (head) + 4 + 31,914 + 2 + 1024 * (2 + 283). When one member changes, each member that has
-the revision before fetches the head and at most 291 bytes of pieces, for as long as the controller remembers what changed.
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only). The largest certificate is 295: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
+signed config is 336,210 bytes: 162 (head) + 4 + 31,914 + 2 + 1024 * (2 + 295). When one member changes, each member that has
+the revision before fetches the head and at most 303 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
 

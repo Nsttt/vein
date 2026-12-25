@@ -1,0 +1,74 @@
+/// End dates of members at the API and on the disk.
+namespace veind
+
+priv const MS_AT_NOON: u64 = 1_800_000_000_000
+
+priv fn member_of_reply(r: Reply) -> MemberView fails { std.json.Bad } { std.json.decode<MemberView>(r.body)? }
+
+test "a member gets an end date, which the log names, and is out when it comes" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
+        let (who, later) = (identity(2).public, identity(3).public)
+        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        let (path, ahead) = ("/controller/network/$id/member/${who.addr()}", "/controller/network/$id/member/${later.addr()}")
+        // Let in, named and with an end, in one request and one revision.
+        let revision = o.n.hosted[0].revision
+        let a = act_as(mut o, .User("ann"), "POST $path", "{\"authorized\":true,\"name\":\"guest\",\"until\":${MS_AT_NOON + 604_800_000}}")
+        assert a.status == 200 && member_of_reply(a)?.until == MS_AT_NOON + 604_800_000 && o.n.hosted[0].revision > revision
+        for (bad, says) in [("${MS_AT_NOON}", "has come already"), ("1", "has come already"), ("7289654400001", "too far away"), ("18446744073709551615", "too far away"), ("\"tomorrow\"", ""), ("-1", "")] {
+            let r = act_as(mut o, .User("ann"), "POST $path", "{\"until\":$bad}")
+            assert r.status == 400 && r.body.contains(says)
+        }
+        // A second that has begun counts as a whole one.
+        assert member_of_reply(act_as(mut o, .User("bob"), "POST $path", "{\"until\":${MS_AT_NOON + 86_400_001}}"))?.until == MS_AT_NOON + 86_401_000
+        assert member_of_reply(act_as(mut o, .Command, "POST $ahead", "{\"authorized\":true,\"until\":${MS_AT_NOON + 60_000}}"))?.until == MS_AT_NOON + 60_000
+        // All of it outlives a restart.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        assert again.hosted[0].applicants[0].until == MS_AT_NOON / 1000 + 86_401 && again.hosted[0].expected[0].until == MS_AT_NOON / 1000 + 60
+        let shown = std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?
+        let list = members_text(shown, MS_AT_NOON)
+        assert list.contains("yes, 24 hours more") && list.contains("expected, less than an hour more")
+        // The day comes.
+        let end = NOON.wall + 86_401 * vein.SECOND
+        let gone = o.n.hosted[0].end(o.n.identity, end)
+        assert gone == [later.addr(), who.addr()]
+        o.d.author = .Command
+        for x in gone { log_end(mut o.d, o.n, o.n.hosted[0].id, x, end) }
+        assert o.d.author == .Command
+        let asks = act_as(mut o, .User("ann"), "GET $path", "")
+        assert !member_of_reply(asks)?.authorized && member_of_reply(asks)?.until == MS_AT_NOON + 86_401_000
+        let told = told_at(mut o, "/controller/network/$id/change")?
+        assert told[..2].to_vec() == ["date: Put guest out", "date: Put ${later.addr()} out"]
+        assert told.contains("user bob: guest is a member until 2027-01-16 08:00 UTC") && told.contains("user ann: guest is a member until 2027-01-22 08:00 UTC")
+        assert changes_text(std.json.decode<Vec<ChangeRow>>(act_as(mut o, .Program, "GET /controller/change", "").body)?, true, MS_AT_NOON + 90_000_000).contains("its end date")
+    }
+}
+
+test "somebody whose end has come is let in only with a later one, or none" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
+        let who = identity(2).public
+        let path = "/controller/network/$id/member/${who.addr()}"
+        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        assert act_as(mut o, .Command, "POST $path", "{\"authorized\":true}").status == 200
+        // As after the end, whatever the clock says now.
+        o.n.hosted[0].applicants[0].authorized = false
+        o.n.hosted[0].applicants[0].until = MS_AT_NOON / 1000
+        let refused = act_as(mut o, .Command, "POST $path", "{\"authorized\":true}")
+        assert refused.status == 409 && refused.body.contains("give it a later one") && !o.n.hosted[0].applicants[0].authorized
+        assert member_of_reply(act_as(mut o, .Command, "POST $path", "{\"authorized\":true,\"until\":0}"))?.authorized && o.n.hosted[0].applicants[0].until == 0
+        assert told_at(mut o, "/controller/network/$id/change")?[..2].to_vec().contains("command: ${who.addr()} has no end date any more. It was 2027-01-15 08:00 UTC")
+    }
+}
+
+test "a machine whose own time is over says so everywhere" {
+    let v = a_network("ENDED", "home", "")
+    assert status_words(v).contains("end date") && watch_network(v, a_status(true, 1)).line == "The time here is over"
+}

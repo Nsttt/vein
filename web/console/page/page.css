@@ -286,6 +286,7 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .people .m-name { font-weight: 600; }
 .people .m-name .soft { font-weight: 400; }
 .people .m-how .soft { white-space: nowrap; }
+.people .m-how .m-until { white-space: normal; }
 .people .m-how p { padding-bottom: 0.25rem; }
 button.place {
   font: inherit; display: block; width: calc(100% + 0.5rem); min-height: 1.875rem; margin: 0 0 0 -0.5rem; padding: 0 calc(0.5rem - 1px); border-color: transparent; background: none; text-align: left; line-height: 1.5; overflow-wrap: anywhere;

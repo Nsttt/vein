@@ -73,6 +73,8 @@ priv const MEMBER_ED: u16 = 0x8003
 priv const MEMBER_V4: u16 = 0x8004
 priv const MEMBER_BRIDGE: u16 = 0x8005
 priv const MEMBER_GROUPS: u16 = 0x8006
+// 0x8006 is for groups, #10.
+priv const MEMBER_UNTIL: u16 = 0x8007
 // All fields of a rule have to be known, so these need no bit.
 priv const RULE_SYN: u16 = 1
 priv const RULE_ETHERTYPE: u16 = 2
@@ -118,6 +120,8 @@ pub struct Member {
     pub name: str
     /// The numbers of the groups it is in, rising.
     pub groups: Vec<u16> = []
+    /// When it is no member any more, in Unix seconds, or 0. See ends.blood.
+    pub until: u64 = 0
 }
 
 /// A member whose certificate has a field that this Vein does not know and must. We have nothing to do with it, and nobody else may
@@ -668,6 +672,10 @@ priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: 
         push_field_head(mut out, MEMBER_GROUPS, 2 * m.groups.len())
         for g in m.groups { out.push_u16_be(g) }
     }
+    if m.until != 0 {
+        push_field_head(mut out, MEMBER_UNTIL, 8)
+        out.push_u64_be(m.until)
+    }
 }
 
 /// An action, and a field for each condition.
@@ -863,6 +871,11 @@ priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
             MEMBER_GROUPS => {
                 let .Some(list) = read_groups_of(v) else { return false }
                 m.groups = move list
+            }
+            MEMBER_UNTIL => {
+                if v.len() != 8 { return false }
+                m.until = std.bytes.load_u64_be(v, 0)
+                if m.until == 0 { return false }
             }
             _ => if f.kind & MUST_KNOW != 0 { known = false }
         }
