@@ -231,6 +231,16 @@ this until it stops.
 **What it costs in time.** Two round trips more, before the first frame of a pair that has no key: the exchange and the second handshake. In a lab where a round trip
 through the heart takes 80 ms, the first ping took 190 ms before this and takes 339 ms with it (medians of 12). While a pair talks, it costs nothing: the next key is made while the session
 before goes on. The first frames to a peer with an older Vein wait one round trip for its HELLO, once.
+**A network can require it,** with the charter field 0x8008. Each member then keeps to this by itself:
+
+- No frame, no piece of one and no GROUPS of this network goes to a peer that cannot do the exchange, nor in a session without a key. They are
+  counted as dropped (`unsealed` in the API, and in words in `vein networks`).
+- What comes in such a session for this network is dropped and counted too.
+- The field must be known, so a member that does not know it turns the network off. The page names those before the operator turns it on, and
+  says of each why it is off. What this rule here still meets is a node that has not even read the charter: one from before config version 3, which goes on with the settings it had.
+- Other networks of the same pair are not touched.
+
+It has the bit because a node that skipped it would go on sending frames that the operator believes are safe.
 
 **Sizes.** Of the UDP datagrams, and with the headers of IPv6 and UDP:
 
@@ -655,6 +665,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
 | charter | 0x8006 | no broadcast | empty |
 | charter | 0x8007 | rules | 1 to 256 times: len u16be, rule[len] |
+| charter | 0x8008 | sealed only | empty. Frames of this network go only through sessions with a key of the [second key exchange](#the-second-key-exchange) |
 | certificate | 1 | name | UTF-8, 1 to 63 bytes |
 | certificate | 0x8002 | X25519 key | 32 bytes. Always there |
 | certificate | 0x8003 | Ed25519 key | 32 bytes. Always there, and `addr` follows from the two |
@@ -1338,9 +1349,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 31,910 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
-9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
-signed config is 323,918 bytes: 162 (head) + 4 + 31,910 + 2 + 1024 * (2 + 283). When one member changes, each member that has
+The largest charter with the fields of today is 31,914 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only). The largest certificate is 283: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups). So the largest
+signed config is 323,922 bytes: 162 (head) + 4 + 31,914 + 2 + 1024 * (2 + 283). When one member changes, each member that has
 the revision before fetches the head and at most 291 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract

@@ -94,6 +94,8 @@ pub struct Hosted {
     /// Whether members are asked how they reach each other. See links.blood.
     pub ask_links: bool = false
     pub groups: Vec<NamedGroup> = []
+    /// Whether frames need a session with a key of the second exchange. See exchange.blood.
+    pub sealed: bool = false
     pub applicants: Vec<Applicant>
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
@@ -315,7 +317,7 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     NetConfig {
         id: h.id, revision, issued_at: wall / SECOND, mtu: h.mtu, v4_net: h.v4_net,
         v4_prefix: h.v4_prefix, name: h.name.clone(), rules: h.rules.clone(), members,
-        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(), heir: h.reign.heir,
+        routes: h.routes.clone(), dns: h.dns.clone(), broadcast: h.broadcast, ask_links: h.ask_links, groups: h.groups.clone(), heir: h.reign.heir, sealed: h.sealed,
     }
 }
 
@@ -484,6 +486,12 @@ pub fn Hosted.set_heir(mut h: Hosted, key: [u8; 32], by: Identity, wall: u64) fa
     if h.reign.heir is .Some(old) { if old.key == key { return }; fail .HasKey }
     h.reign.heir = .Some(Heir { number: 1, key })
     h.publish(by, wall) catch { e => { h.reign.heir = .None; fail e } }
+}
+
+/// Requires the second key exchange of every pair, or leaves it to them.
+pub fn Hosted.set_sealed(mut h: Hosted, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let old = std.mem.replace(mut h.sealed, on)
+    h.publish(by, wall) catch { e => { h.sealed = old; fail e } }
 }
 
 /// Renames the network.

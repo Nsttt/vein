@@ -108,6 +108,22 @@ priv fn carries(n: Node, i: u32, now: u64) -> bool {
     usable(n, p.current, now) && (n.slots[p.current.to_u64()].sealed != 0 || p.exchange.can == .Some(false) || !n.exchanges)
 }
 
+/// Whether network `k` keeps its frames from peer `i`, whose Vein cannot do what the network requires. Before we know that, and with one that can,
+/// they wait: see [[carries]].
+priv fn shuts_out(n: Node, k: u64, i: u32) -> bool {
+    let p = n.peers[i.to_u64()]
+    n.networks[k].config[0].sealed && p.exchange.can == .Some(false) && (p.current == NONE || n.slots[p.current.to_u64()].sealed == 0)
+}
+
+/// Whether something for the network with this tag came from peer `i` in a session without the key that this network requires. Counts it.
+priv fn came_bare(mut n: Node, i: u32, slot: u32, tag: u32) -> bool {
+    if n.slots[slot.to_u64()].sealed != 0 { return false }
+    let .Some((k, _)) = seat_by_tag(n, i, tag) else { return false }
+    if !n.networks[k].config[0].sealed { return false }
+    n.networks[k].drops.note(.Unsealed)
+    true
+}
+
 /// Sends what has waited for peer `i`, if it may go now.
 priv fn flush_waiting(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()

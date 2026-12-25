@@ -155,7 +155,7 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
         // Without a session there is nothing to tell, and a new one has it told anew.
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) { continue }
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) || shuts_out(n, k, i) { continue }
         due = std.num.min(due, n.networks[k].ears[m].due(n.networks[k].wanted.number))
     }
     due

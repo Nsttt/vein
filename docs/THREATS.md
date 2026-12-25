@@ -61,7 +61,8 @@ quantum computer that breaks X25519.** Then they learn, also with the second exc
 
 - which nodes talked to each other: the keys in a handshake are hidden by X25519 alone;
 - what opens a path: the addresses that a machine has on the internet and on its LAN, and which hearts it uses;
-- everything that was said to a machine with an older Vein. `vein peers` and the page say to whom that applies.
+- everything that was said to a machine with an older Vein. `vein peers` and the page say to whom that applies, and `vein net quantum NETWORK on`
+  stops it: then no frame goes to such a machine (`core/session/exchange_tests.blood`, `lab/cases/quantum.sh`).
 
 **The second exchange is for traffic that is recorded today, and not for who is there.** Nodes, controllers and lists of hearts still sign with
 Ed25519. On the day that somebody has such a computer they can pose as any node whose keys they have seen, or as a controller.

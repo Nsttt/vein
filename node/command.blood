@@ -71,7 +71,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "handover" => (2, 2, false, "handover init|sign")
         "handover init" => (2, 2, false, "handover init")
         "handover sign" => (4, 4, false, "handover sign handover.json REQUEST")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|strangers|rush|handover|take")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|quantum|strangers|rush|handover|take")
         "net handover" => (3, 4, false, "net handover NETWORK [KEY]")
         "net take" => (3, 3, false, "net take NETWORK|HANDOVER")
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
@@ -97,6 +97,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN [IP]... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "net links" => (3, 4, true, "net links NETWORK [on|off]")
+        "net quantum" => (4, 4, false, "net quantum NETWORK on|off")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "net rush" => (3, 4, false, "net rush NETWORK [on|off|over]")
         "console" => (1, 1, false, "console [--console-dir DIR]")
@@ -123,7 +124,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
         "console user add" => words.len() == 5 && words[4] != "viewer"
-        "net broadcast" | "net links" => words.len() == 4 && words[3] != "on" && words[3] != "off"
+        "net broadcast" | "net links" | "net quantum" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
@@ -573,6 +574,9 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 return if json { "${std.json.encode(v.links)}\n" } else { links_text(v) }
             }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { ask_links: .Some(words[3] == "on"), ..empty }))?
+        }
+        "quantum" => {
+            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { require_quantum_safe: .Some(words[3] == "on"), ..empty }))?
         }
         "route" => {
             let target = parse_cidr(words[4])?

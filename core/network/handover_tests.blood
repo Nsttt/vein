@@ -110,7 +110,7 @@ priv fn contents(c: NetConfig) -> Vec<Vec<u8>> {
 
 test "a new controller signs all that the config said, whatever a charter or a certificate can say" {
     // Whoever adds a field sets it here, and then hosted_from has to know it.
-    let c = NetConfig { ask_links: true, groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 4, name: "servers" }], ..vector_config() }
+    let c = NetConfig { ask_links: true, sealed: true, groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 4, name: "servers" }], ..vector_config() }
     c.members[1].groups = [1, 4]
     c.rules[2].to_group = .Some(4)
     let me = vector_peer()

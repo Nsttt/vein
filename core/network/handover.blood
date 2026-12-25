@@ -354,6 +354,7 @@ priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostE
     h.dns = c.dns.clone()
     h.broadcast = c.broadcast
     h.ask_links = c.ask_links
+    h.sealed = c.sealed
     h.groups = c.groups.clone()
     h.created_at = wall / SECOND
     for m in c.members {

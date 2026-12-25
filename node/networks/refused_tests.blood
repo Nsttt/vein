@@ -10,10 +10,10 @@ test "routes that are not used and frames that were dropped are listed with the 
 
 test "each reason of the switch has a place of its own in the API" {
     let d = vein.l2.Drops.new()
-    let all: [vein.l2.DropReason; 10] = [.Runt, .Oversize, .SpoofedSource, .SpoofedAddress, .Rule, .Storm, .Loop, .NoRoute, .NotMember, .Broadcast]
+    let all: [vein.l2.DropReason; 11] = [.Runt, .Oversize, .SpoofedSource, .SpoofedAddress, .Rule, .Storm, .Loop, .NoRoute, .NotMember, .Broadcast, .Unsealed]
     for i in 0..all.len() { for _k in 0..=i { d.note(all[i]) } }
-    assert std.json.encode(drops_view(d)) == "{\"runt\":1,\"oversize\":2,\"spoofedSource\":3,\"spoofedAddress\":4,\"rule\":5,\"storm\":6,\"looped\":7,\"noRoute\":8,\"notMember\":9,\"broadcast\":10}"
-    assert drops_text(drops_view(d), 1500).split(", ").len() == 11
+    assert std.json.encode(drops_view(d)) == "{\"runt\":1,\"oversize\":2,\"spoofedSource\":3,\"spoofedAddress\":4,\"rule\":5,\"storm\":6,\"looped\":7,\"noRoute\":8,\"notMember\":9,\"broadcast\":10,\"unsealed\":11}"
+    assert drops_text(drops_view(d), 1500).split(", ").len() == 12
 }
 
 test "the API lists a route that this machine does not use, and why" {

@@ -18,7 +18,7 @@
 - **Quantum computers.** Somebody can record traffic today and open it once a quantum computer breaks elliptic curves. So inside their first session two
   nodes make a second key exchange, with ML-KEM-768, and its result goes into the next one. Frames wait for that. This protects what is said today. It
   does not hide who talks to whom, and it does not prove who is there: keys of nodes and signatures of controllers are still elliptic curves. A machine with an older
-  Vein goes on working without it, and `vein peers` and the page say so. [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.
+  Vein goes on working without it, and `vein peers` and the page say so. A network can require it: `vein net quantum NETWORK on`, or the page. [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If

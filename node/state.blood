@@ -509,6 +509,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             h.dns = c.dns.clone()
             h.broadcast = c.broadcast
             h.ask_links = c.ask_links
+            h.sealed = c.sealed
             for m in c.members { signed.push(m.key) }
             if old { h.signed.clear() }
         } else { for a in f.applicants { signed.push(vein.Public.parse(a.key)?) } }

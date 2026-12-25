@@ -28,7 +28,7 @@ pub fn refused_views(list: Vec<vein.RefusedRoute>) -> Vec<RefusedRouteView> {
 pub fn drops_view(d: vein.l2.Drops) -> DropsView {
     DropsView {
         runt: d.of(.Runt), oversize: d.of(.Oversize), spoofed_source: d.of(.SpoofedSource), spoofed_address: d.of(.SpoofedAddress), rule: d.of(.Rule),
-        storm: d.of(.Storm), looped: d.of(.Loop), no_route: d.of(.NoRoute), not_member: d.of(.NotMember), broadcast: d.of(.Broadcast),
+        storm: d.of(.Storm), looped: d.of(.Loop), no_route: d.of(.NoRoute), not_member: d.of(.NotMember), broadcast: d.of(.Broadcast), unsealed: d.of(.Unsealed),
     }
 }
 
@@ -39,6 +39,7 @@ priv fn drops_text(d: DropsView, mtu: u16) -> str {
         (d.oversize, "longer than ${longest_text(mtu)}"), (d.rule, "stopped by a rule"), (d.storm, "over the limit for broadcast and multicast"),
         (d.broadcast, "broadcasts, which are off"), (d.no_route, "to nobody on the network"), (d.spoofed_source, "from a MAC address that is not the sender's"),
         (d.spoofed_address, "from the IP address of another member"), (d.looped, "back from a bridge"), (d.not_member, "of a machine that is not a member"), (d.runt, "too short"),
+        (d.unsealed, "to or from a machine whose Vein is too old for the quantum-safe keys that the network requires"),
     ] { if count > 0 { list.push("$count $what") } }
     std.text.join(list, ", ")
 }

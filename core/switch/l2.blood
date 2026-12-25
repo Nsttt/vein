@@ -25,19 +25,21 @@ pub enum DropReason {
     NotMember
     /// The network does not carry broadcasts.
     Broadcast
+    /// The network requires the second key exchange, and the other side cannot do it. See core/session/exchange.blood.
+    Unsealed
 }
 
 /// Frames dropped for each [[DropReason]]. Only a frame that is dropped costs anything here.
 @derive(Copy)
 pub struct Drops {
-    priv counts: [u64; 10] = [0; 10]
+    priv counts: [u64; 11] = [0; 11]
 }
 
 pub fn Drops.new() -> Drops { Drops {} }
 
 /// The place of `why` in [[Drops]].
 priv fn DropReason.place(why: DropReason) -> u64 {
-    match why { .Runt => 0, .Oversize => 1, .SpoofedSource => 2, .SpoofedAddress => 3, .Rule => 4, .Storm => 5, .Loop => 6, .NoRoute => 7, .NotMember => 8, .Broadcast => 9 }
+    match why { .Runt => 0, .Oversize => 1, .SpoofedSource => 2, .SpoofedAddress => 3, .Rule => 4, .Storm => 5, .Loop => 6, .NoRoute => 7, .NotMember => 8, .Broadcast => 9, .Unsealed => 10 }
 }
 
 pub fn Drops.note(mut d: Drops, why: DropReason) { d.counts[why.place()] += 1 }

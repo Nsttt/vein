@@ -2154,3 +2154,15 @@ mutant('DU53', 'due', 'forget an offer that is out',
        'p.exchange.number != 0 || ', '')
 mutant('DU54', 'due', 'forget to wipe a key whose time is up',
        'std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))', 'std.u64.MAX')
+mutant('PQ27', 'exchange', 'send frames to an older peer although the network requires the exchange',
+       'n.networks[k].config[0].sealed && p.exchange.can == .Some(false) &&', 'false && p.exchange.can == .Some(false) &&')
+mutant('PQ28', 'exchange', 'take frames without a key although the network requires one',
+       '    n.networks[k].drops.note(.Unsealed)\n    true\n', '    n.networks[k].drops.note(.Unsealed)\n    false\n')
+mutant('PQ29', 'engine', 'give a peer that turns out to be older what has waited for it',
+       'n.networks[k].seats.contains(i) && !shuts_out(n, k, i) { return true }', 'n.networks[k].seats.contains(i) { return true }')
+mutant('PQ33', 'node/changes', 'leave out of the log that quantum-safe keys are not required any more',
+       '    note(mut out, "quantum", on_word(a.sealed), on_word(b.sealed))\n', '')
+mutant('PQ36', 'handover', 'lose it with a handover that quantum-safe keys are required',
+       '    h.sealed = c.sealed\n', '')
+mutant('PQ30', 'netconf', 'leave it out of the charter that the exchange is required',
+       '    if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }\n', '')

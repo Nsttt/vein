@@ -20,7 +20,7 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 417 bytes: the head and one certificate |
 | after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 323,918 bytes |
+| everything, with 1024 members | 153,066 bytes | 323,922 bytes |
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
@@ -52,7 +52,6 @@ What is waiting for a field, and what it should be:
 
 | in | field | must know | issue |
 |---|---|---|---|
-| charter | the exchange against quantum computers is required | yes | #7 |
 | certificate | end date | yes | #13 |
 
 **Groups** were the first with the bit. Their numbers are in the certificate, with the bit: whoever skips them would let a member do what a rule for its group forbids. The names are in
@@ -65,7 +64,7 @@ that, and refuses it with a sentence such as "nas is too old for rules with grou
 goes into two more places: the lists in `core/network/known.blood`, and its word for people in `node/networks/known.blood`. [SPEC.md](SPEC.md#what-a-member-knows) has the rest.
 
 Why the member lists every kind, and not only a number for its version: a feature can be taken back or come to one branch first, and then a number
-says something wrong. The list has 38 bytes today.
+says something wrong. The list has 46 bytes today.
 
 An end date needs some patience for wrong clocks. Proposal: a member still counts for an hour after it, and the controller puts it out on
 time.

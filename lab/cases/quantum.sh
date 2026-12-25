@@ -41,4 +41,12 @@ check "between carol and dave it reads the exchange itself" has carol dave insid
 check "and nothing that matters, though all of it went through the heart" clean carol dave 160
 check "nor between alice and bob" clean alice bob 40
 for n in alice bob carol dave; do check "nor what the controller tells $n" clean $n ctl 1; done
+
+# The network requires it from now on.
+check "the network can require such keys" vein_in ctl net quantum lab on
+stopped() { ! in_ns carol ping -c1 -W0.5 10.77.0.5; }
+check "then erin gets nothing from carol" wait_for 10 stopped
+check "and vein networks says why" eval 'vein_in carol networks | grep -q "too old for the quantum-safe keys"'
+check "the others go on" eval 'in_ns carol ping -c3 -i0.2 -W1 10.77.0.4 && in_ns alice ping -c3 -i0.2 -W1 10.77.0.2'
+check "and when it does not any more, erin is back" eval 'vein_in ctl net quantum lab off && wait_for 10 in_ns carol ping -c1 -W0.5 10.77.0.5'
 complete
