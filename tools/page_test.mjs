@@ -62,7 +62,8 @@ async function browser() {
   children.push(child);
   let said = "";
   child.stderr.on("data", d => { said += d; });
-  const url = await until("the browser starts", () => /ws:\/\/\S+/.exec(said)?.[0]);
+  // The first start on a new machine reads all of it from the disk.
+  const url = await until("the browser starts", () => /ws:\/\/\S+/.exec(said)?.[0], 60000).catch(e => { throw new Error(`${e.message}. It says:\n${said}`); });
   const socket = new WebSocket(url);
   await new Promise((yes, no) => { socket.onopen = yes; socket.onerror = no; });
   let last = 0;
