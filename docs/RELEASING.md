@@ -237,7 +237,7 @@ the new program, so the network is away for a second or two. Identity, networks 
 | Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
 | The container | build or load the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
 
-Not all machines have to be updated at once. `lab/mixed.sh` has the last release and the new one on one network, first with a new member among old ones, and then
+Not all machines have to be updated at once. `lab/cases/mixed.sh` has the last release and the new one on one network, first with a new member among old ones, and then
 with the heart, the controller and the other member updated one after the other. At each step they reach each other, directly and through the
 heart, and hear of a change that the controller makes.
 

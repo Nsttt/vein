@@ -16,7 +16,7 @@ thing. GitHub runs nearly all of this for every pull request, and `.github/workf
 
 ## The program in small internets
 
-The labs in `lab/cases/` build small internets from Linux network namespaces and run the real program in them. `lab/all.sh` runs thirty-six of them
+The labs in `lab/cases/` build small internets from Linux network namespaces and run the real program in them. `lab/all.sh` runs forty of them
 side by side.
 
 | what | labs |
@@ -27,6 +27,7 @@ side by side.
 | Captured traffic, searched for what should not be there, and what a heart logs and keeps | `secrecy.sh`, `quiet.sh` |
 | A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
+| A machine and a copy of it, a controller that is stolen, and invites that let in by themselves | `twins.sh`, `handover.sh`, `tickets.sh` |
 | UDP blocked and allowed again | `tcp.sh` |
 | Routers that map ports, keep them open forever, or lie | `map.sh` |
 | IPv4, IPv6 or both, a LAN without IPv4, and one of the two dying | `dual.sh`, `lan6.sh`, `both.sh` |
@@ -53,6 +54,13 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
 - **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
   looks for what is left behind. `packaging/linux/app/test.sh` does so for the app, and `packaging/windows/test.ps1` for Windows, on a machine that
   you can throw away.
+- **The apt repository.** `packaging/linux/apt_test.sh` makes one, installs Vein from it, updates it, and has apt refuse repositories and packages that
+  somebody changed.
+- **Releases.** `tools/release_test.sh` signs one that is made up and tries to have it sign what it should not. `tools/newer_test.mjs` has a node hear of a
+  newer version from a server of its own, which looks at every byte of the question and gives old, false and endless answers. `tools/repeat.sh` builds
+  the packages twice, in two places and at two times, and says whether they are the same.
+- **Updates.** `tools/mixed.sh` runs the last release and the new version on one network, and updates one machine after the other. Until there is a
+  release it needs two commits: `tools/mixed.sh OLD NEW`.
 
 ## Speed
 

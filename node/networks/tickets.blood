@@ -1,5 +1,5 @@
 /// Invites that let a machine in by themselves: `/controller/network/ID/ticket`, `vein net invite NETWORK once|hour`, and what `vein join` says about one.
-/// core/tickets.blood has what a ticket is.
+/// core/network/tickets.blood has what a ticket is.
 namespace veind
 
 /// How long one for a single machine is good unless somebody says otherwise, and one for many.

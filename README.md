@@ -42,6 +42,9 @@ On a Mac, a Windows PC and a Linux desktop this brings [an app in the tray](docs
 Linux it is a package of its own, so that servers do without it. Not every Linux desktop shows such icons:
 [docs/APP.md](docs/APP.md#linux-desktops-with-and-without-a-tray) says which, and what to do there.
 
+To update, install the new package over the old one with the same command. The machine keeps its identity, its networks and its settings.
+[docs/GUIDE.md](docs/GUIDE.md#update) says how to check a package and how to hear of a new one.
+
 There is a package for Linux on arm64 too. On Windows the processor needs AVX2, which most have had since 2013.
 
 ## Set up your first network
@@ -85,7 +88,7 @@ the address with the one that the machine shows. Click *Allow*, and they can pin
 
 [docs/CONSOLE.md](docs/CONSOLE.md) has everything about the container: HTTPS, more users, a copy of its keys, and a page of your own.
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
-makes a network, and `vein net invite` prints its invite.
+makes a network, and `vein net invite` prints its invite. `vein net invite NETWORK once` prints one that lets a machine in by itself.
 
 ### A heart on a server of its own
 
@@ -117,8 +120,9 @@ next version of it.
 | [Bring a home LAN in](docs/BRIDGE.md) | a bridge, so that printers, media servers and games find your machines and are found |
 | [Send all traffic through a member](docs/GUIDE.md#send-all-traffic-through-a-member) | use the internet from there |
 | [Wake a machine that sleeps](docs/GUIDE.md#wake-a-machine-that-sleeps) | through a member that is awake on its LAN |
-| [Names](docs/GUIDE.md#names) and [rules](docs/GUIDE.md#rules) | for everybody in a network |
+| [Names](docs/GUIDE.md#names), and [rules and groups](docs/GUIDE.md#rules) | for everybody in a network |
 | [Move a network to another range](docs/GUIDE.md#move-a-network-to-another-range) | with a preview of what changes |
+| [Survive the loss of a controller](docs/CONSOLE.md#start) | with a handover key, which you make before that |
 | [Find out why a connection is slow](docs/GUIDE.md#when-a-connection-is-slow-or-missing) | `vein path NAME` says it in one sentence |
 | [Write your own page or program](docs/API.md) | with the local API |
 
