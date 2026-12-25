@@ -953,9 +953,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const at = await v.spot(`Allow ${second.address}`);
     await sleep(600);
     second.authorized = true; second.ip = n.range.at + 700; n.revision++;
-    await v.eval(`new Promise(r => { const look = () => ${field(`allow-${second.address}`)} ? requestAnimationFrame(look) : r(); look(); })`);
-    await v.press(at);
-    await v.eval("1");
+    // The click comes from the page itself, in the frame in which the row is gone: from here, it can come half a second later on a busy machine,
+    // and then it counts.
+    await v.eval(`new Promise(r => {
+      const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: ${at.x}, clientY: ${at.y} });
+      const look = () => ${field(`allow-${second.address}`)} ? requestAnimationFrame(look) : r(document.elementFromPoint(${at.x}, ${at.y}).dispatchEvent(click()));
+      look();
+    })`);
     assert.match(await v.eval("document.getElementById('note').innerText"), /The page changed there just before your click/);
     assert.equal(third.authorized, false);
     // A key means what has the focus, and has to wait for nothing.
