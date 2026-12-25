@@ -82,8 +82,6 @@ priv fn tcp(sport: u16, dport: u16, flags: u8) -> std.bytes.Bytes {
     h
 }
 
-priv const SYN: u8 = 0x02
-priv const ACK: u8 = 0x10
 
 test "each term parses to its field" {
     let rules = parse_rules("
