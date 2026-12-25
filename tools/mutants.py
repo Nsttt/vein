@@ -952,6 +952,7 @@ mutant('RW04', 'node/conf', 'send rows although the file says no',
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
        '    if parts.len() != end + 1 || !parts[end].is_empty() {',
+       '    if parts.len() != (if secret { 6 } else { 5 }) || !parts[parts.len() - 1].is_empty() {',
        '    if parts.len() < 4 {')
 mutant('A09', 'node/http', 'let any host name ask',
        '    admit_local(h)?\n    access_of(h, tokens)?',
@@ -2049,3 +2050,36 @@ mutant('HO17', 'handover', 'believe a handover about the keys of a peer',
        '            name_peer(mut n, i, c, false)', '            name_peer(mut n, i, c, true)')
 mutant('HO18', 'engine', 'call an old controller without a pause',
        ' || (calls && !up && sent >= NOTICE_REPEATS_AWAY) {', ' {')
+# Issue 13: tickets.
+mutant('ED18', 'tickets', 'let a ticket for one machine work twice',
+       '    if h.tickets[t].once { let _ = h.tickets.try_remove(t) } else { h.tickets[t].used += 1 }',
+       '    h.tickets[t].used += 1')
+mutant('ED19', 'tickets', 'let a ticket undo that the operator put a machine out',
+       '        if a.ignored || was_put_out(a) { return .NotYou }',
+       '        if a.ignored { return .NotYou }')
+mutant('ED20', 'tickets', 'take a ticket after its end',
+       'std.crypto.ct_eq(t.mark, mark) && !t.is_over(wall)',
+       'std.crypto.ct_eq(t.mark, mark)')
+mutant('ED21', 'tickets', 'take a ticket of another network',
+       'labelled_hash(b"vein ticket v1", net.octets(), secret)',
+       'labelled_hash(b"vein ticket v1", [], secret)')
+mutant('ED22', 'tickets', 'show the ticket to whoever is asked',
+       ' || p.addr != .Some(w.controller) { return [] }',
+       ' { return [] }')
+mutant('ED23', 'tickets', 'let one peer guess without end',
+       'if spend(mut n.peers[i.to_u64()].tickets, TICKET_COST, TICKET_BURST, now.mono) { take_ticket',
+       'if true { take_ticket')
+mutant('ED24', 'tickets', 'spend the ticket of a machine that finds no address',
+       '        if named { h.applicants[i].name = "" }\n        return .Full',
+       '        if named { h.applicants[i].name = "" }\n        let _ = h.tickets.try_remove(t)\n        return .Full')
+mutant('ED25', 'tickets', 'burn the ticket of a machine that is in already',
+       '        if a.authorized && !a.stranger { return .Taken }',
+       '        if a.authorized && !a.stranger { let _ = h.tickets.try_remove(t); return .Taken }')
+mutant('ED26', 'node/invite', 'write the secret of a used invite down',
+       '    if i.ticket.is_empty() { return i.text() }\n    let secret',
+       '    if true { return i.text() }\n    let secret')
+mutant('ED27', 'tickets', 'keep a ticket that is of no use any more',
+       '    if says is .Taken | .Gone | .NotYou { n.networks[k].pass.drop() }\n',
+       '')
+mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
+       '    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n', '')

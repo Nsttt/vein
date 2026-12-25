@@ -1,0 +1,206 @@
+/// Tickets: what an invite has in it that lets a machine in by itself, once or for a while.
+///
+/// A ticket is 128 random bits. The controller keeps only a hash of it, so whoever reads its disk cannot use one. A machine shows it to
+/// the controller and to nobody else: inside a session with the node whose card gives the address that is in the ID of the network, or in
+/// the last handover of it. No heart on the way can read that.
+///
+/// The controller takes a ticket, lets the machine in and signs that in one step, and the ticket is gone from the same file in which the
+/// member is new. So of two machines with one ticket the first one gets in, however close they are.
+namespace vein
+
+pub const TICKET_LEN: u64 = 16
+/// How a ticket is written: 26 digits.
+pub const TICKET_DIGITS: u64 = 26
+/// Tickets of one network at one time.
+pub const MAX_TICKETS: u64 = 64
+/// How long a ticket may be good, in hours: 90 days.
+pub const MAX_TICKET_HOURS: u64 = 2160
+/// What one peer may try: 5 at once, and then one every 10 seconds. Nobody guesses 128 bits, and this keeps the log and our time free.
+priv const TICKET_COST: u64 = 10 * SECOND
+priv const TICKET_BURST: u64 = 50 * SECOND
+
+/// A ticket as its controller keeps it.
+pub struct Ticket {
+    /// See [[ticket_mark]].
+    pub mark: [u8; 32]
+    /// It is gone after the first machine.
+    pub once: bool
+    /// When it is over and when it was made, in Unix seconds.
+    pub until: u64
+    pub made: u64
+    /// Who made it, for people.
+    pub by: str
+    /// What to call the machine that comes with it, or empty. Only for one that is good once.
+    pub name: str
+    /// How many machines have come with it.
+    pub used: u64 = 0
+}
+
+/// What a controller says about a ticket.
+@derive(Copy, Eq, Show)
+pub enum TicketSays {
+    /// The machine is a member, by the ticket or already.
+    Taken
+    /// There is no such ticket: it was used, is over or was taken back, or never was.
+    Gone
+    /// The operator put this machine out or ignores it. A ticket does not undo that.
+    NotYou
+    /// The network has no place or no address for it now.
+    Full
+    /// Too many tries.
+    Later
+}
+
+/// A ticket that this machine has for one of its networks, and what the controller said to it last.
+pub struct Pass {
+    priv secret: Vec<u8> = []
+    /// How often it was shown since this machine is a member. An older controller never says anything about it.
+    priv shown: u8 = 0
+    pub says: Option<TicketSays> = .None
+}
+
+fn Pass.drop(mut p: Pass) {
+    std.mem.volatile_zero_slice(mut p.secret)
+    p.secret = []
+}
+
+/// What a controller keeps of a ticket for network `net`. In another network it is no ticket.
+pub fn ticket_mark(net: NetId, secret: [u8]) -> [u8; 32] { labelled_hash(b"vein ticket v1", net.octets(), secret) }
+
+/// The digits of a ticket.
+pub fn ticket_text(secret: [u8]) -> str { base32(secret) }
+
+pub fn read_ticket(text: str) -> [u8; 16] fails { BadInput } {
+    let b: [u8; 16] = [0; 16]
+    read_base32(text, mut b)?
+    b
+}
+
+pub fn Ticket.is_over(t: Ticket, wall: u64) -> bool { t.until <= wall / SECOND }
+
+// ---- The controller ----
+
+/// Writes a ticket with this secret down. Fails with `.Full` when there are too many, and with `.NameTaken` when somebody has the name.
+/// Members do not see tickets, so there is no new revision.
+pub fn Hosted.add_ticket(mut h: Hosted, secret: [u8], once: bool, hours: u64, by: str, name: str, wall: u64) fails { HostError } {
+    if hours == 0 || hours > MAX_TICKET_HOURS || name.len() > MAX_NAME || (!once && !name.is_empty()) { fail .BadSettings }
+    h.tickets.retain({ t => !t.is_over(wall) })
+    if h.tickets.len() >= MAX_TICKETS { fail .Full }
+    if !name.is_empty() && name_taken(h, Addr { b: [0; 10] }, name) { fail .NameTaken }
+    h.tickets.push(Ticket { mark: ticket_mark(h.id, secret), once, until: wall / SECOND + hours * 3600, made: wall / SECOND, by: by.clone(), name: name.clone() })
+}
+
+/// Lets `who` in if `secret` is a ticket of this network, and signs that.
+fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u64) -> TicketSays {
+    let mark = ticket_mark(h.id, secret)
+    let .Some(t) = h.tickets.find_index({ t => std.crypto.ct_eq(t.mark, mark) && !t.is_over(wall) }) else { return .Gone }
+    // Let in ahead of time, so it gets in without this.
+    if h.expected.any({ e => e.addr == who.addr() }) { return .Taken }
+    if seat_of(h, who) is .Some(i) {
+        let a = h.applicants[i]
+        if a.authorized && !a.stranger { return .Taken }
+        if a.ignored || was_put_out(a) { return .NotYou }
+    } else {
+        // The same checks as for anybody who asks: see [[Hosted.ask]].
+        if h.applicants.any({ a => a.addr == who.addr() || a.key.x == who.x || a.key.ed == who.ed }) { return .NotYou }
+        if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Full }
+        h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
+    }
+    let .Some(i) = seat_of(h, who) else { return .Full }
+    let named = h.applicants[i].name.is_empty() && !h.tickets[t].name.is_empty() && !name_taken(h, who.addr(), h.tickets[t].name)
+    if named { h.applicants[i].name = h.tickets[t].name.clone() }
+    // It waits like anybody else then, and tries again.
+    h.authorize(who.addr(), 0, by, wall) catch { _ => {
+        if named { h.applicants[i].name = "" }
+        return .Full
+    } }
+    h.applicants[i].invited = h.tickets[t].by.clone()
+    if h.tickets[t].once { let _ = h.tickets.try_remove(t) } else { h.tickets[t].used += 1 }
+    .Taken
+}
+
+/// Whether the operator put `a` out. It keeps its address then.
+priv fn was_put_out(a: Applicant) -> bool { !a.authorized && a.v4 != 0 }
+
+/// Peer `i`, which is `who`, shows a ticket for hosted network `h`. Everybody hears of a new member, and the peer what came of it.
+priv fn hear_ticket(mut n: Node, i: u32, route: Route, h: u64, who: Public, secret: [u8], now: Now, mut out: Outbox) {
+    let net = n.hosted[h].id
+    let says = if spend(mut n.peers[i.to_u64()].tickets, TICKET_COST, TICKET_BURST, now.mono) { take_ticket(mut n, h, who, secret, now, mut out) } else { TicketSays.Later }
+    n.message.clear()
+    put_net_ticket(mut n.message, net, ticket_mark(net, secret), says)
+    send_message(mut n, i, .Some(route), now, mut out)
+}
+
+priv fn take_ticket(mut n: Node, h: u64, who: Public, secret: [u8], now: Now, mut out: Outbox) -> TicketSays {
+    let revision = n.hosted[h].revision
+    let says = n.hosted[h].redeem(who, secret, n.identity, now.wall)
+    if n.hosted[h].revision != revision {
+        n.announce(h, now, mut out)
+        out.events.push(Event.Invited(n.hosted[h].id, who.addr()))
+    }
+    says
+}
+
+/// Makes a ticket for hosted network `h`: see [[Hosted.add_ticket]]. The answer is the only time that anybody sees it.
+pub fn Node.make_ticket(mut n: Node, h: u64, once: bool, hours: u64, by: str, name: str, now: Now) -> [u8; 16] fails { HostError } {
+    let secret: [u8; 16] = [0; 16]
+    n.drbg.fill(mut secret)
+    n.hosted[h].add_ticket(secret, once, hours, by, name, now.wall)?
+    secret
+}
+
+// ---- The machine that has one ----
+
+/// Has this machine show `secret` to the controller of network `id`, which it has joined, until it is in or hears that this is no use.
+pub fn Node.present(mut n: Node, id: NetId, secret: [u8]) {
+    let .Some(k) = network_at(n, id) else { return }
+    if n.networks[k].state is .Ok || secret.len() != TICKET_LEN { return }
+    n.networks[k].pass.drop()
+    n.networks[k].pass = Pass { secret: secret.to_vec() }
+    n.networks[k].asked = 0
+}
+
+/// The ticket that this machine still has for network `id`, to save, or nothing.
+pub fn Node.ticket_of(n: Node, id: NetId) -> str {
+    if network_at(n, id) is .Some(k) && !n.networks[k].pass.secret.is_empty() { ticket_text(n.networks[k].pass.secret) } else { "" }
+}
+
+/// What the controller of network `id` has said to the last ticket of this machine.
+pub fn Node.pass_says(n: Node, id: NetId) -> Option<TicketSays> { if network_at(n, id) is .Some(k) { n.networks[k].pass.says } else { .None } }
+
+/// The field for peer `c`, the controller of network `k`, in a NET_HELLO, or nothing if there is no ticket to show. A config could name
+/// somebody else's keys with the address of the controller. Only a card or a WHOIS for that address counts.
+priv fn ticket_field(n: Node, k: u64, c: u32) -> Vec<u8> {
+    let w = n.networks[k]
+    let p = n.peers[c.to_u64()]
+    if w.pass.secret.is_empty() || !p.vouched || p.addr != .Some(w.controller) { return [] }
+    let out = std.bytes.Bytes.with_capacity(FIELD_HEAD + TICKET_LEN)
+    push_field_head(mut out, FIELD_TICKET, w.pass.secret.len())
+    out.push_bytes(w.pass.secret)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Our ticket for network `k` goes out now. An open network lets us in before it has seen one, as a stranger that may lose its place
+/// again, so a member shows it too. After a few times without an answer it does not matter any more.
+priv fn note_shown(mut n: Node, k: u64, mut out: Outbox) {
+    if !(n.networks[k].state is .Ok) { return }
+    n.networks[k].pass.shown += 1
+    if n.networks[k].pass.shown >= 3 { settle_ticket(mut n, k, .Taken, mut out) }
+}
+
+/// The controller says what came of our ticket for network `net`.
+priv fn on_net_ticket(mut n: Node, i: u32, net: NetId, mark: [u8; 32], says: TicketSays, mut out: Outbox) {
+    let .Some(k) = network_at(n, net) else { return }
+    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }
+    // It may be about one that we had before.
+    if n.networks[k].pass.secret.is_empty() || !std.crypto.ct_eq(ticket_mark(net, n.networks[k].pass.secret), mark) { return }
+    settle_ticket(mut n, k, says, mut out)
+}
+
+/// Notes what came of the ticket of network `k`. One that is of no use any more goes, also from the disk.
+priv fn settle_ticket(mut n: Node, k: u64, says: TicketSays, mut out: Outbox) {
+    let news = n.networks[k].pass.says != .Some(says)
+    n.networks[k].pass.says = .Some(says)
+    if says is .Taken | .Gone | .NotYou { n.networks[k].pass.drop() }
+    if news { out.events.push(Event.TicketHeard(n.networks[k].id, says)) }
+}

@@ -273,6 +273,9 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .pairs th:nth-child(3) { width: 10rem; }
 .pairs th:nth-child(4) { width: 7rem; }
 
+.secret-invites { gap: 1rem; }
+.secret-invites .command code { word-break: break-all; }
+
 /* The log of changes */
 .log { table-layout: fixed; }
 .log th:nth-child(1) { width: 7.5rem; }
@@ -505,6 +508,7 @@ const leaving = new Map();            // the same -> how to save it when somebod
 let asking = "";                      // the button that waits for a yes
 const opened = new Map();             // network id -> who was in it when this page opened it to everybody
 const cameIn = new Map();             // network id -> who had come in when it was closed again
+const secrets = new Map();            // network id -> an invite that lets in by itself, for as long as somebody looks at it
 const logs = new Map();               // a network id, "all" or "users" -> { at, list }: what was changed there
 let demoted = null;                   // what an admin was typing when they became a viewer: [{ what, text }]
 
@@ -735,7 +739,7 @@ const keep = (id, saved) => e => {
 };
 
 /** What nobody would miss: searches, choices, and passwords, which are not kept anywhere. */
-const LOOSE = /^(find-|login-|sure-|own-|pass-|rights-|user-password$|user-role$|user-nets$|new-self$|new-start$)/;
+const LOOSE = /^(ticket-many-|find-|login-|sure-|own-|pass-|rights-|user-password$|user-role$|user-nets$|new-self$|new-start$)/;
 const unsaved = () => [...drafts.keys()].filter(id => !LOOSE.test(id));
 const losing = () => unsaved().length > 0 || (demoted !== null && demoted.length > 0);
 
@@ -1204,7 +1208,6 @@ function waitingPart(n, list) {
     wait.length > shown.length && h("div", { class: "row" }, h("p", { class: "soft" }, `These are the first 100 of ${wait.length} to ask.`), button("Show all", () => { open.add(whole); draw(); }, { id: whole })));
 }
 
-/** What is known of a member and what can be done with it, in a row of its own below it. */
 /** Another key for a member: a stolen or lost one, or a new computer. The new machine gets all that the old one has here. */
 function replacePart(n, m) {
   const id = `replace-${m.address}`, to = `replace-by-${m.address}`, who = whoIs(m), on = open.has(id), waits = (members.get(n.id)?.list || []).filter(isWaiting).slice(0, 100);
@@ -1219,12 +1222,13 @@ function replacePart(n, m) {
   return [button("Replace the key", () => { if (on) stop(); else { open.add(id); focusNext = to; draw(); } }, { id, about: `of ${who}`, expanded: on }),
     on && h("div", { key: `${id}-ask`, class: "ask stack", role: "group", "aria-label": `Replace the key of ${who}`, onkeydown: e => { if (e.key === "Escape") stop(); } },
       form(id, swap,
-        h("p", {}, `For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`),
+        h("p", {}, `For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights, the groups and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`),
         h("div", { class: "fields" }, field(id, to, "Address of the new machine", { mono: true, list: `${id}-list`, hint: waits.length ? "Pick one that waits for approval, or type what the Vein app or “vein id” shows there." : "The Vein app or “vein id” shows it there. If it has not asked to join yet, it gets in as soon as it does." })),
         h("datalist", { id: `${id}-list` }, waits.map(x => h("option", { value: x.address }, clean(seen(x.claimedName) ? x.claimedName : x.name)))),
         h("div", { class: "row" }, h("button", { key: "submit", type: "submit", class: "danger", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Replacing it…" : "Replace it"), button("Cancel", stop, { id: `${id}-no` }))))];
 }
 
+/** What is known of a member and what can be done with it, in a row of its own below it. */
 function moreRow(n, m, how) {
   const id = `more-${m.address}`, note = `note-${m.address}`, noteForm = `notes-${m.address}`, out = `out-${m.address}`, forget = `forget-${m.address}`, who = whoIs(m), path = memberPath(n.id, m.address);
   // Older nodes do not know it. They have no reason to know who has not asked, so that tells them apart.
@@ -1250,6 +1254,7 @@ function moreRow(n, m, how) {
       m.creationTime > 0 && fact("First asked", when(m.creationTime)),
       says(m) && fact("Itself", says(m)),
       oldFor(m) && fact("Needs an update", oldFor(m)),
+      m.invitedBy && fact("Let in by", "An invite, made by ", named(m.invitedBy)),
       m.stranger && fact("Let in by", "Nobody. The network was open when it came"),
       m.identity && fact("Key", code(m.identity)),
       !mayChange() && m.groups?.length > 0 && fact("Groups", m.groups.map(g => `@${g}`).join(" ")),
@@ -1424,6 +1429,7 @@ if (!Object.hasOwn(SYSTEMS, system)) system = "linux";
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
 const isSeed = t => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
 const isInvite = t => /^(?:vein1|vein2(?=.*\/[0-9a-z]{103}\/$))\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/([0-9a-z]{103}\/)?$/.test(t);
+const isSecret = t => /^vein[12]-secret\/[0-9a-z]{20}\/[0-9a-z]{26}\//.test(t) && isInvite(t.replace(/^(vein[12])-secret(\/[0-9a-z]{20})\/[0-9a-z]{26}\//, "$1$2/"));
 const command = (id, text, what = "command") => h("div", { class: "command" }, h("code", {}, text), copy(text, what, id));
 
 /** Why there is no invite, and how to change that. */
@@ -1455,6 +1461,33 @@ function arterySteps() {
       step("Tell this controller, with the command that signing printed.", "docker compose exec node vein graft ID KEY@PUBLIC-ADDRESS:9797", "This page goes on by itself after that.")));
 }
 
+/** Invites that let a machine in without anybody's click. What makes one good is said only once. */
+function secretPart(n, sudo) {
+  if (!mayChange() || !("tickets" in n)) return null;
+  const id = `ticket-${n.id}`, path = `/controller/network/${n.id}/ticket`, name = `ticket-name-${n.id}`, many = `ticket-many-${n.id}`, once = !drafts.get(many), made = secrets.get(n.id);
+  const pick = (value, label, hint) => h("div", { key: label, class: "tick" }, h("input", { type: "radio", name: many, id: `${many}-${value}`, checked: once !== value, "aria-describedby": `${many}-${value}-hint`, onchange: () => { drafts.set(many, value); draw(); } }),
+    h("label", { for: `${many}-${value}` }, label), h("p", { class: "hint", id: `${many}-${value}-hint` }, hint));
+  const make = () => run(id, async () => {
+    const called = typed(name).trim(), t = await ask("POST", path, once ? { once, ...called && { name: called } } : { once });
+    if (!isSecret(t.invite)) throw wrong("The node gave an invite that makes no sense.", "");
+    secrets.set(n.id, t);
+  }, "The invite is there. Copy it now.", [name, many], `copy-secret-${n.id}`);
+  const gone = `ticket-gone-${n.id}`, back = t => run(gone, () => ask("DELETE", `${path}/${t.id}`), "Taken back. Nobody gets in with it any more.", [], `${id}-title`);
+  return h("div", { key: "secret", class: "stack secret-invites" }, h("h3", { id: `${id}-title`, tabindex: "-1" }, "Or give it an invite that lets it in by itself"),
+    h("p", { class: "soft" }, "For a machine that nobody sits at. This one is a secret: whoever has it gets into the network, without asking anybody."),
+    made ? h("div", { class: "notice", role: "group", "aria-label": "The secret invite" },
+      h("p", { role: "status" }, h("strong", {}, "Keep this secret. "), `${made.once ? "The first machine that uses it" : "Every machine that uses it"} is in, until ${new Date(made.until).toLocaleString()}. It is not shown again.`),
+      command(`copy-secret-${n.id}`, made.invite, "secret invite"), h("p", {}, "Paste it into the app, or run this on a server:"), command(`copy-secret-join-${n.id}`, `${sudo}vein join ${made.invite}`),
+      h("div", { class: "row" }, button("I have it", () => { secrets.delete(n.id); focusNext = `${id}-title`; draw(); }, { id: `${id}-close`, about: ", hide the invite" })))
+      : form(id, make, h("fieldset", { class: "ticks" }, h("legend", { class: "unseen" }, "Who it is for"), pick(false, "One machine", "It works once, within 7 days."), pick(true, "All that come within an hour", "For setting up many at once.")),
+        once && h("div", { class: "fields" }, field(id, name, "Name for the machine", { hint: "All members see it. You can leave it empty." })),
+        h("div", { class: "row" }, h("button", { key: "submit", type: "submit", "aria-disabled": busy.has(id) ? "true" : undefined }, busy.has(id) ? "Making it…" : "Make a secret invite"))),
+    n.tickets.length > 0 && table("Secret invites that still work", ["For", "Works until", "Made by", ""], n.tickets.map(t => h("tr", { key: t.id, role: "row" },
+      cell("For", t.once ? seen(t.name) ? named(t.name) : "One machine" : `All that come. ${plural(t.used, "machine", "machines")} so far`), cell("Works until", new Date(t.until).toLocaleString()), cell("Made by", named(t.by)),
+      h("td", { class: "act", role: "cell" }, button("Take back", () => back(t), { class: "small", busy: busy.has(gone), about: `the invite for ${t.once ? seen(t.name) ? clean(t.name) : "one machine" : "all that come"}` }))))),
+    errorLine(gone));
+}
+
 const greeted = new Set();
 const addId = n => `add-${n.id}`;
 function addPart(n, list) {
@@ -1472,6 +1505,7 @@ function addPart(n, list) {
           h("summary", {}, "Without the icon, on a server"), command("copy-join", `${s.sudo}vein join ${n.invite}`))] : noInvite())
         : [h("li", { key: "graft" }, h("p", {}, "Tell it how to find this controller. Once for each machine."), graftStep(s.sudo)), h("li", { key: "join" }, h("p", {}, "Join the network."), command("copy-join", `${s.sudo}vein join ${n.id}`))],
       h("li", {}, h("p", {}, !asksFirst(n) ? "It gets in at once, and appears below." : mayChange() ? "It appears on this page within a minute. Let it in." : "It waits on this page until an admin lets it in."))),
+    secretPart(n, s.sudo),
     mayChange() && modern() && (asksFirst(n) || isCrowded(n)) && form(early, () => run(early, async () => {
       const at = tidy(typed(who)), called = typed(name).trim();
       if (!ADDRESS.test(at)) throw wrong(!at ? "Type the address of the machine." : at.length === 20 ? "This is the ID of a network. The address of a machine has 16 characters." : at.length === 16 ? "This is not an address. They have digits and small letters, but no i, l, o or u." : `An address has 16 characters. This has ${at.length}.`, who);
@@ -1780,7 +1814,7 @@ function rulesPart(n, list) {
 /** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
 function logPart(id, title, about) {
   const key = `log-${id}`, whole = `${key}-all`, log = logs.get(id), list = log && log.list, shown = open.has(whole) ? list : list && list.slice(0, 50);
-  const who = r => r.from === "user" ? named(r.by) : h("span", { class: "soft" }, r.from === "command" ? "The command line" : "A program");
+  const who = r => r.from === "user" ? named(r.by) : r.from === "invite" ? h("span", { class: "soft" }, "An invite of ", named(r.by)) : h("span", { class: "soft" }, r.from === "command" ? "The command line" : "A program");
   const where = r => hosted.some(n => n.id === r.network) ? h("a", { href: `#hosted/${r.network}` }, seen(r.networkName) ? named(r.networkName) : r.network) : seen(r.networkName) ? named(r.networkName) : code(r.network);
   return h("section", { key: "log", class: "rail" }, h("div", { class: "head" }, h("h2", {}, title), h("p", { class: "soft" }, about)),
     h("details", { id: key, open: open.has(key), ontoggle: e => { if (e.target.open === open.has(key)) return; if (e.target.open) { open.add(key); draw(); refresh(); } else { open.delete(key); draw(); } } },
@@ -1960,7 +1994,7 @@ function fullLabel(id) {
 
 function forgetAll() {
   status = null; users = null; networks = []; peers = []; arteries = []; hosted = []; peerAt = new Map(); ways = null; asking = ""; demoted = null;
-  for (const x of [members, drafts, began, labels, turned, leaving, opened, cameIn, errors, open, cells, made, greeted, logs]) x.clear();
+  for (const x of [members, drafts, began, labels, turned, leaving, opened, cameIn, errors, open, cells, made, greeted, logs, secrets]) x.clear();
   peersAt = waysAt = usersAt = -Infinity;
 }
 
@@ -2310,7 +2344,7 @@ addEventListener("click", e => {
 }, true);
 
 addEventListener("hashchange", () => {
-  asking = ""; made.clear(); focusNext = "title"; note.textContent = "";
+  asking = ""; made.clear(); secrets.clear(); focusNext = "title"; note.textContent = "";
   // Who goes by a link leaves the field first, which saves it. The Back button does not.
   const left = [...cells].filter(id => drafts.has(id) && document.getElementById(id));
   for (const id of [...cells]) if (!drafts.has(id)) cells.delete(id);

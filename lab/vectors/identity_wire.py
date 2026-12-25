@@ -204,6 +204,7 @@ def main():
     grouped = three.config(9, date, three.charter(date, *settings[:3], groups, *settings[3:-1], field(0x8007, rule3(1, tcp, field(8, b"\x01\x2c"), field(9, b"\x00\x00")))),
                            [boss, three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8006, struct.pack(">HH", 1, 300))))])
 
+    knows = known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006], range(1, 10), [0, 1])
     vectors = [
         ("X", heart.x), ("ED", heart.ed), ("ADDR", heart.addr), ("CARD", heart.card),
         ("PEER_KEYS", peer.keys), ("PEER_ADDR", peer.addr), ("PEER_CARD", peer.card),
@@ -223,7 +224,7 @@ def main():
         ("UNREACHABLE", message(0x09, peer.addr)),
         ("NET_HELLO", message(0x10, net, rev)),
         ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"),
-                                   field(13, known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006], range(1, 10), [0, 1])))),
+                                   field(13, knows))),
         ("NET_STATUS", message(0x11, net, b"\x01", bytes(44))),
         ("NET_HEAD", message(0x14, config[:162])),
         ("NET_FETCH", message(0x15, net, rev, txid, b"\x00\x02")),
@@ -231,6 +232,9 @@ def main():
         ("MSG_HANDOVER", message(0x17, net, struct.pack(">I", 3), handover)),
         ("NET_REPORT", message(0x18, net, field(1, b"\x01\x02"))),
         ("LINKS_REPORT", message(0x18, net, field(2, links))),
+        ("NET_HELLO_TICKET", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"), field(13, knows),
+                                     field(16, bytes(range(16))))),
+        ("NET_TICKET", message(0x19, net, blake(b"vein ticket v1", net, bytes(range(16))), b"\x01")),
         ("FRAME", message(0x20, blake(b"vein tag v1", net)[:4], bytes(range(60)))),
         ("WAKE", message(0x23, net, txid, bytes.fromhex("021122334455"))),
         ("WAKE_OK", message(0x24, txid, b"\x00\x02")),

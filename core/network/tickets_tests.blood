@@ -1,0 +1,260 @@
+/// Tickets that let a machine in by itself: once, for a while, and for nobody else.
+namespace vein
+
+priv fn makes(mut r: Rig, once: bool, hours: u64, name: str) -> [u8; 16] fails { HostError } { r.nodes[1].make_ticket(0, once, hours, "ann", name, r.now)? }
+
+/// Whether node `i` is a member of the network that node 1 hosts, in the eyes of both.
+priv fn is_in(r: Rig, i: u64) -> bool {
+    let h = r.nodes[1].hosted[0]
+    let on = network_at(r.nodes[i], h.id) is .Some(k) && r.nodes[i].networks[k].state is .Ok
+    assert on == h.is_member(r.nodes[i].identity.public)
+    on
+}
+
+priv fn comes(mut r: Rig, i: u64, net: NetId, ticket: [u8]) {
+    let _ = r.nodes[i].join(net)
+    r.nodes[i].present(net, ticket)
+}
+
+test "a machine with a ticket is in by itself, and of two that come at the same moment only one" {
+    let r = rig(4)
+    let net = host_on(mut r, 1, false)
+    let ticket = makes(mut r, true, 24, "web")?
+    r.log = true
+    for i in [2u64, 3] { comes(mut r, i, net, ticket) }
+    // Without one, as ever.
+    let _ = r.nodes[4].join(net)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
+    assert is_in(r, 2) != is_in(r, 3) && !is_in(r, 4)
+    let (first, second) = if is_in(r, 2) { (2u64, 3u64) } else { (3u64, 2u64) }
+    let h = r.nodes[1].hosted[0]
+    assert h.tickets.is_empty() && h.applicants.len() == 3
+    let .Some(i) = h.find(r.nodes[first].address()) else { return }
+    assert h.applicants[i].name == "web" && h.applicants[i].invited == "ann" && h.applicants[i].v4 != 0 && !h.applicants[i].stranger
+    assert open_config(h.signed, r.nodes[1].identity.public)?.members.len() == 1
+    // The other one knows why, waits like anybody, and neither has the ticket any more.
+    assert r.nodes[second].pass_says(net) == .Some(.Gone) && r.nodes[second].networks[network_at(r.nodes[second], net) ?? 9].state == .Pending
+    assert r.nodes[first].ticket_of(net) == "" && r.nodes[second].ticket_of(net) == ""
+    // Nothing on the wire had it, through the heart or not.
+    assert r.sent.len() > 20
+    for p in r.sent { for at in 0..p.bytes.len().saturating_sub(15) { assert !std.bytes.eq(p.bytes.view_of()[at..at + 16], ticket) } }
+}
+
+test "a ticket for an hour lets in all who come until then, and nobody after" {
+    let r = rig(4)
+    let net = host_on(mut r, 1, false)
+    let ticket = makes(mut r, false, 1, "")?
+    for i in [2u64, 3] { comes(mut r, i, net, ticket); pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4]) }
+    assert is_in(r, 2) && is_in(r, 3) && r.nodes[1].hosted[0].tickets[0].used == 2
+    // Only the clock on the wall counts for the end.
+    r.now.wall += 3589 * SECOND
+    assert !r.nodes[1].hosted[0].tickets[0].is_over(r.now.wall)
+    r.now.wall += SECOND
+    comes(mut r, 4, net, ticket)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
+    assert !is_in(r, 4) && r.nodes[4].pass_says(net) == .Some(.Gone)
+    // One for the next network of this controller is none here, though the bits are the same.
+    let other = r.nodes[1].host("other", 0x0a02_0000, 16, false, r.now)?
+    r.nodes[1].hosted[1].add_ticket(ticket, false, 1, "ann", "", r.now.wall)?
+    let who = r.nodes[4].identity.public
+    let wall = r.now.wall
+    let by = identity_of(2)
+    assert r.nodes[1].hosted[0].redeem(who, ticket, by, wall) == .Gone
+    assert ticket_mark(net, ticket) != ticket_mark(other, ticket) && r.nodes[1].hosted[1].redeem(who, ticket, by, wall) == .Taken
+}
+
+test "a ticket undoes no decision of the operator, and none is lost on who does not need it" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 29, false)?
+    let wall = DAWN
+    let ticket: [u8; 16] = [7; 16]
+    let many: [u8; 16] = [8; 16]
+    h.add_ticket(ticket, true, 1, "ann", "nas", wall)?
+    h.add_ticket(many, false, 1, "ann", "", wall)?
+    // In already, or let in ahead.
+    assert h.admit(key_no(1), by, wall) == .Pending
+    h.authorize(key_no(1).addr(), 0, by, wall)?
+    h.expect(Expected { addr: key_no(2).addr(), name: "", v4: 0, bridge: false, description: "" })?
+    let revision = h.revision
+    for n in [1u64, 2] { assert h.redeem(key_no(n), ticket, by, wall) == .Taken }
+    assert h.tickets.len() == 2 && h.revision == revision
+    // Put out, and ignored.
+    h.deauthorize(key_no(1).addr(), by, wall)?
+    assert h.admit(key_no(3), by, wall) == .Pending
+    h.set_ignored(key_no(3).addr(), true, by, wall)?
+    for n in [1u64, 3] { assert h.redeem(key_no(n), ticket, by, wall) == .NotYou && h.redeem(key_no(n), many, by, wall) == .NotYou }
+    // One who waits gets in. Its name is what the operator called it, and not what the ticket says.
+    assert h.admit(key_no(4), by, wall) == .Pending
+    h.set_member(key_no(4).addr(), false, "box", by, wall)?
+    assert h.redeem(key_no(4), ticket, by, wall) == .Taken && h.applicants.any({ a => a.addr == key_no(4).addr() && a.name == "box" && a.authorized }) && h.tickets.len() == 1
+    // No address is left after six. Who finds none waits, and the ticket stays.
+    for n in 5..=7u64 { assert h.redeem(key_no(n), many, by, wall) == .Taken }
+    assert h.redeem(key_no(8), many, by, wall) == .Full && h.standing(key_no(8)) == .Pending && h.tickets[0].used == 3
+    h.remove_applicant(key_no(7).addr(), by, wall)?
+    assert h.redeem(key_no(8), many, by, wall) == .Taken && h.is_member(key_no(8))
+}
+
+test "a ticket lets in also while an open network holds back whoever is new" {
+    let by = vector_identity()
+    let h = open_host()?
+    let ticket: [u8; 16] = [7; 16]
+    h.add_ticket(ticket, true, 1, "ann", "", DAWN)?
+    h.set_approval_in_rush(true)
+    h.held_since = DAWN / MILLI
+    assert h.admit(key_no(1), by, DAWN) == .Pending && h.admit(key_no(2), by, DAWN) == .Pending
+    assert h.redeem(key_no(1), ticket, by, DAWN) == .Taken && h.is_member(key_no(1)) && !h.is_member(key_no(2)) && h.is_holding()
+}
+
+test "tickets have limits, and a name that somebody has is none for another" {
+    let by = vector_identity()
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
+    let id = h.id
+    h.set_dns(.Some(Dns { domain: "lab.internal", servers: [id.name_server()] }), by, DAWN)?
+    for (once, hours, name) in [(true, 0u64, ""), (true, MAX_TICKET_HOURS + 1, ""), (false, 1, "nas"), (true, 1, "x".repeat(64))] { assert (try h.add_ticket([1u8; 16], once, hours, "", name, DAWN)) == .Err(.BadSettings) }
+    for n in 0..MAX_TICKETS { h.add_ticket([n.to_u8(); 16], true, 1, "", if n == 0 { "nas" } else { "" }, DAWN)? }
+    assert (try h.add_ticket([99u8; 16], true, 1, "", "", DAWN)) == .Err(.Full)
+    // Somebody was called that meanwhile, so the machine comes in without a name.
+    assert h.admit(key_no(1), by, DAWN) == .Pending
+    h.set_member(key_no(1).addr(), false, "nas", by, DAWN)?
+    h.authorize(key_no(1).addr(), 0, by, DAWN)?
+    assert h.redeem(key_no(2), [0u8; 16], by, DAWN) == .Taken && h.applicants[1].name == ""
+    // Those that are over make room.
+    h.add_ticket([99u8; 16], true, 1, "", "", DAWN + 3601 * SECOND)?
+    assert h.tickets.len() == 1 && (try h.add_ticket([98u8; 16], true, 1, "", "NAS", DAWN)) == .Err(.NameTaken)
+}
+
+test "who guesses gets five tries, and then one in ten seconds, and keeps nobody else out" {
+    let r = rig(3)
+    let net = host_on(mut r, 1, false)
+    let ticket = makes(mut r, true, 24, "")?
+    for i in [2u64, 3] { let _ = r.nodes[i].join(net) }
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    let says: Vec<TicketSays> = []
+    for k in 0..8u64 {
+        comes(mut r, 2, net, if k == 7 { ticket } else { [k.to_u8() + 1; 16] })
+        pass(mut r, 200 * MILLI, [0, 1, 2, 3])
+        says.push(r.nodes[2].pass_says(net) ?? .Taken)
+    }
+    // Also with the right one.
+    assert says == [.Gone, .Gone, .Gone, .Gone, .Gone, .Later, .Later, .Later] && !is_in(r, 2)
+    assert r.nodes[2].ticket_of(net) == ticket_text(ticket)
+    comes(mut r, 3, net, ticket)
+    pass(mut r, SECOND, [0, 1, 2, 3])
+    assert is_in(r, 3)
+    // It goes on trying by itself.
+    pass(mut r, 25 * SECOND, [0, 1, 2, 3])
+    assert r.nodes[2].pass_says(net) == .Some(.Gone) && r.nodes[2].ticket_of(net) == ""
+}
+
+test "a ticket is for the controller of its network, and nobody else is shown it" {
+    let r = rig(3)
+    let net = host_on(mut r, 1, false)
+    let _ = r.nodes[2].join(net)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    let mine: [u8; 16] = [5; 16]
+    r.nodes[2].present(net, mine)
+    let k = network_at(r.nodes[2], net) ?? 9
+    // Every peer that it has: the heart, another member, and the controller.
+    let shown: Vec<u64> = []
+    for j in [0u64, 1, 3] { if peer_no(r, 2, j) != NONE && !ticket_field(r.nodes[2], k, peer_no(r, 2, j)).is_empty() { shown.push(j) } }
+    assert shown == [1]
+    // Nor the controller itself, for another network or before it has proved who it is.
+    let c = peer_no(r, 2, 1).to_u64()
+    assert ticket_field(r.nodes[2], network_at(r.nodes[2], r.net) ?? 9, c.to_u32()).is_empty()
+    r.nodes[2].peers[c].vouched = false
+    assert ticket_field(r.nodes[2], k, c.to_u32()).is_empty()
+    r.nodes[2].peers[c].vouched = true
+    // What another peer says about it changes nothing, nor what the controller says about another one.
+    let out = Outbox.new()
+    on_net_ticket(mut r.nodes[2], peer_no(r, 2, 0), net, ticket_mark(net, mine), .Gone, mut out)
+    on_net_ticket(mut r.nodes[2], c.to_u32(), net, ticket_mark(net, [6u8; 16]), .Gone, mut out)
+    assert r.nodes[2].ticket_of(net) == ticket_text(mine) && r.nodes[2].pass_says(net) is .None && out.events.is_empty()
+    on_net_ticket(mut r.nodes[2], c.to_u32(), net, ticket_mark(net, mine), .Gone, mut out)
+    assert r.nodes[2].ticket_of(net) == "" && out.events == [Event.TicketHeard(net, .Gone)]
+}
+
+test "after a handover a ticket is for the new controller, and one of the old controller is good for nothing" {
+    let r = rig(4)
+    let net = host_on(mut r, 1, false)
+    let old = makes(mut r, false, 24, "")?
+    r.nodes[1].hosted[0].set_heir(ed_of(OWNER), identity_of(2), r.now.wall)?
+    comes(mut r, 2, net, old)
+    pass(mut r, 5 * SECOND, [0, 1, 2])
+    let to = r.nodes[2].identity.public
+    let out = Outbox.new()
+    let h = r.nodes[2].take_over((Handover { id: net, number: 1, by: ed_of(OWNER), to, next: ed_of(OWNER) }).sign(OWNER), r.now)?
+    r.nodes[2].begin(move h, r.now, mut out)
+    carry(mut r, 2, move out)
+    pass(mut r, 5 * SECOND, [0, 1, 2])
+    assert r.nodes[1].hosted.is_empty() && r.nodes[2].hosted[0].tickets.is_empty()
+    let new = r.nodes[2].make_ticket(0, true, 24, "bob", "web", r.now)?
+    // With an invite of the new controller, which says who that is.
+    let _ = r.nodes[3].join(net)
+    r.nodes[3].resume(net, Reign { controller: .Some(to) })
+    r.nodes[3].present(net, new)
+    let k = network_at(r.nodes[3], net) ?? 9
+    let shown: Vec<u64> = []
+    // And with one from before that.
+    comes(mut r, 4, net, old)
+    for _ in 0..50u64 {
+        pass(mut r, 100 * MILLI, [0, 1, 2, 3, 4])
+        for j in [0u64, 1, 2, 4] { if peer_no(r, 3, j) != NONE && !shown.contains(j) && !ticket_field(r.nodes[3], k, peer_no(r, 3, j)).is_empty() { shown.push(j) } }
+    }
+    assert shown == [2] && r.nodes[3].networks[k].state is .Ok && r.nodes[3].pass_says(net) == .Some(.Taken)
+    assert r.nodes[2].hosted[0].is_member(r.nodes[3].identity.public) && r.nodes[2].hosted[0].tickets.is_empty()
+    assert r.nodes[4].pass_says(net) == .Some(.Gone) && !r.nodes[2].hosted[0].is_member(r.nodes[4].identity.public)
+}
+
+test "with a controller that knows no tickets a machine waits like any other, and shows it to nobody" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    let ticket = makes(mut r, true, 24, "")?
+    let _ = r.nodes[2].join(net)
+    pass(mut r, 3 * SECOND, [0, 1, 2])
+    // One that reads no fields. A NET_HELLO with any would be lost on it.
+    let c = peer_no(r, 2, 1).to_u64()
+    r.nodes[2].peers[c].net_fields = false
+    r.nodes[2].present(net, ticket)
+    pass(mut r, 25 * SECOND, [0, 1, 2])
+    assert !is_in(r, 2) && r.nodes[2].ticket_of(net) == ticket_text(ticket) && r.nodes[2].pass_says(net) is .None && r.nodes[1].hosted[0].tickets.len() == 1
+    // One that reads them and skips this one lets the machine in some day. Then the ticket is shown a few times more, and forgotten.
+    let out = Outbox.new()
+    for k in 0..3u64 {
+        r.nodes[2].networks[network_at(r.nodes[2], net) ?? 9].state = .Ok
+        assert !r.nodes[2].ticket_of(net).is_empty()
+        note_shown(mut r.nodes[2], network_at(r.nodes[2], net) ?? 9, mut out)
+    }
+    assert r.nodes[2].ticket_of(net) == "" && out.events == [Event.TicketHeard(net, .Taken)]
+}
+
+test "in an open network whoever comes with a ticket is no stranger, and the one who runs it can use one too" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, true)
+    let ticket = makes(mut r, false, 24, "")?
+    for i in [1u64, 2] { comes(mut r, i, net, ticket) }
+    pass(mut r, 5 * SECOND, [0, 1, 2])
+    let h = r.nodes[1].hosted[0]
+    assert is_in(r, 1) && is_in(r, 2) && h.applicants.len() == 2 && !h.applicants.any({ a => a.stranger || a.invited != "ann" }) && h.tickets[0].used == 2
+}
+
+test "the bytes of a ticket and of the answer are what another program writes" {
+    let secret: [u8; 16] = [0; 16]
+    for i in 0..16u64 { secret[i] = i.to_u8() }
+    let more = std.bytes.Bytes.new()
+    push_field_head(mut more, FIELD_TICKET, 16)
+    more.push_bytes(secret)
+    let out = std.bytes.Bytes.new()
+    put_net_hello_with(mut out, vector_net(), 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }, more)
+    put_net_ticket(mut out, vector_net(), ticket_mark(vector_net(), secret), .Gone)
+    assert std.enc.hex_str(out) == "$VEC_NET_HELLO_TICKET$VEC_NET_TICKET"
+    assert read_message(unhex(VEC_NET_HELLO_TICKET)) is .Some(.NetHello { fields, .. }) && field_of(fields, FIELD_TICKET) is .Some(t) && std.bytes.eq(t, secret)
+    assert read_message(unhex(VEC_NET_TICKET)) is .Some(.NetTicket { net, mark, says }) && net == vector_net() && mark == ticket_mark(net, secret) && says == .Gone
+    for says in [TicketSays.Taken, .Gone, .NotYou, .Full, .Later] {
+        out.clear()
+        put_net_ticket(mut out, vector_net(), [3; 32], says)
+        assert read_message(out) is .Some(.NetTicket { says: s, .. }) && s == says
+        for cut in 0..60u64 { assert read_message(out.view_of()[..cut]) is .None || cut >= 49 }
+    }
+    assert read_ticket(ticket_text(secret))? == secret && ticket_text(secret).len() == TICKET_DIGITS
+    for bad in ["", "0", ticket_text(secret)[1..].clone(), "${ticket_text(secret)}0", "u".repeat(26), "z".repeat(26)] { assert (try read_ticket(bad)) is .Err(_) }
+}

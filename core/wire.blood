@@ -44,6 +44,8 @@ pub const FIELD_REPORTS: u16 = 12
 pub const FIELD_KNOWS: u16 = 13
 /// The field of HELLO whose sender reads HANDOVER. What it holds does not matter.
 pub const FIELD_HANDOVER: u16 = 17
+/// The field of NET_HELLO with a ticket: see tickets.blood.
+pub const FIELD_TICKET: u16 = 16
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
@@ -70,6 +72,7 @@ priv const MSG_NET_FETCH: u8 = 0x15
 priv const MSG_NET_PART: u8 = 0x16
 priv const MSG_HANDOVER: u8 = 0x17
 priv const MSG_NET_REPORT: u8 = 0x18
+priv const MSG_NET_TICKET: u8 = 0x19
 priv const MSG_FRAME: u8 = 0x20
 priv const MSG_FRAME_PART: u8 = 0x21
 priv const MSG_GROUPS: u8 = 0x22
@@ -155,6 +158,8 @@ pub enum Message {
     Handover { net: NetId, number: u32, raw: [u8] }
     /// What a member tells the controller. `fields` have numbers of their own: see [[forwarding_in]] and [[links_in]].
     NetReport { net: NetId, fields: [u8] }
+    /// What came of the ticket with this mark.
+    NetTicket { net: NetId, mark: [u8; 32], says: TicketSays }
     Frame { tag: u32, frame: [u8] }
     /// Please wake the machine with this MAC on your LAN. See wake.blood.
     Wake { net: NetId, txid: u64, mac: Mac }
@@ -242,6 +247,8 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
             .Handover { net, number, raw: take_rest(mut r, body) }
         }
         MSG_NET_REPORT => .NetReport { net: take_net_id(mut r)?, fields: take_own_fields(mut r, body)? }
+        // A word that we do not know leaves the ticket as it is.
+        MSG_NET_TICKET => .NetTicket { net: take_net_id(mut r)?, mark: take_32(mut r)?, says: match r.u8()? { 0 => .Taken, 1 => .Gone, 2 => .NotYou, 3 => .Full, _ => .Later } }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
         MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
         MSG_WAKE_OK => .WakeOk { txid: r.u64_be()?, code: r.u8()?, lans: r.u8()? }
@@ -409,13 +416,13 @@ pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {
 }
 
 /// Appends a NET_HELLO with what this machine says about itself and what it knows, for a node whose HELLO has FIELD_NET_FIELDS. Texts
-/// that are too long are cut.
-pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim) {
+/// that are too long are cut. `more` has whole fields with higher numbers, in rising order.
+pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim, more: [u8]) {
     let name = cut(claim.name, MAX_NAME)
     let system = cut(claim.system, MAX_ABOUT)
     let version = cut(claim.version, MAX_ABOUT)
     let known = own_known()
-    let len = 20 + 4 * FIELD_HEAD + name.len() + system.len() + version.len() + known.len()
+    let len = 20 + 4 * FIELD_HEAD + name.len() + system.len() + version.len() + known.len() + more.len()
     if !open_message(mut out, MSG_NET_HELLO, len) { return }
     out.push_bytes(net.octets())
     out.push_u64_be(have)
@@ -424,6 +431,7 @@ pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim
         out.push_str(text)
     }
     push_field(mut out, FIELD_KNOWS, known)
+    out.push_bytes(more)
     close_message(mut out, len)
 }
 
@@ -489,6 +497,15 @@ pub fn put_net_report(mut out: std.bytes.Bytes, net: NetId, is: Forwarding) {
     push_field_head(mut out, REPORT_FORWARDING, 2)
     for said in [is.v4, is.v6] { out.push_byte(match said { .None => 0, .Some(true) => 1, .Some(false) => 2 }) }
     close_message(mut out, len)
+}
+
+/// Appends a NET_TICKET: what came of the ticket with this mark.
+pub fn put_net_ticket(mut out: std.bytes.Bytes, net: NetId, mark: [u8; 32], says: TicketSays) {
+    if !open_message(mut out, MSG_NET_TICKET, 45) { return }
+    out.push_bytes(net.octets())
+    out.push_bytes(mark)
+    out.push_byte(match says { .Taken => 0, .Gone => 1, .NotYou => 2, .Full => 3, .Later => 4 })
+    close_message(mut out, 45)
 }
 
 /// What the fields of a NET_REPORT say about forwarding, or `.None` if they do not mention it.

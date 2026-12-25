@@ -3,7 +3,7 @@
 // Everything listens on free ports of 127.0.0.1 and keeps its files in a directory that is gone afterwards. The node
 // runs without rights, so it has no interface. It takes about half a minute.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync, statSync, existsSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync, statSync, existsSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { X509Certificate, createHmac, randomBytes } from "node:crypto";
@@ -141,6 +141,9 @@ async function main() {
     return c;
   };
   const dir = consoleDir("console", { listen: [`127.0.0.1:${port}`], hosts: ["vein.example.com"] });
+  // Without a list of hearts there are no invites. In this one the node is the only heart, so it looks for nobody.
+  for (const args of [["init", "--aorta", "198.51.100.1:9797"], ["sign", "aorta.json"]]) execFileSync(VEIN, ["--dir", nodeDir, "artery", ...args], { cwd: work, timeout: 20000 });
+  copyFileSync(join(work, "aorta"), join(nodeDir, "aorta"));
   let node = await startNode();
   let made;
 
@@ -251,12 +254,23 @@ async function main() {
     assert.equal((await net.post(`${at}/subnet`, { subnet: "10.83.0.0/24" })).status, 200);
     const status = (await net.get("/api/status")).json;
     assert.deepEqual([status.address, status.problems, status.access], [mine.slice(0, 16), [], "controller"]);
+    // They may let machines in, so they may also make an invite that does it, and take it back.
+    const made = await net.post(`${at}/ticket`, { once: true });
+    assert(made.status === 200 && made.json.invite.startsWith(`vein1-secret/${mine}/`), made.text);
+    assert.deepEqual((await net.get(`${at}/ticket`)).json.map(t => [t.id, t.by]), [[made.json.id, "net"]]);
+    const theirs = (await admin.post(`${there}/ticket`, { once: true })).json.id;
+    for (const [method, path] of [["GET", ""], ["POST", ""], ["DELETE", `/${theirs}`]]) assert.equal((await net.ask(method, `${there}/ticket${path}`, method === "POST" ? { once: true } : undefined)).status, 403, `${method} ${path}`);
+    // The number of a ticket somewhere else is no way around that.
+    assert.equal((await net.ask("DELETE", `${at}/ticket/${theirs}`)).status, 404);
+    assert.equal((await admin.get(`${there}/ticket`)).json.length, 1);
+    assert.equal((await net.ask("DELETE", `${at}/ticket/${made.json.id}`)).status, 200);
+    assert.deepEqual((await net.get(`${at}/ticket`)).json, []);
     // Who talks to whom (askLinks) is only in the answer about one network, and so for whoever may ask about that.
     for (const id of [mine, other]) assert.equal((await admin.post(`/api/controller/network/${id}`, { askLinks: true })).status, 200);
     assert.deepEqual((await net.get(at)).json.links.pairs, []);
     assert(!(await net.get("/api/controller/network")).text.includes('"links"') && (await admin.get(there)).json.links);
     // Every way that leads anywhere else, and every way to write the other ID that the node might understand.
-    const before = (await admin.get(there)).text, ways = [there, `${there}/member`, `${there}/member/${who}`, `${there}/change`, `${there}/subnet`, "/api/controller/change", "/api/controller", "/api/peer", `/api/peer/${who}`, "/api/network", "/api/artery", "/api/machine", "/api/blocked",
+    const before = (await admin.get(there)).text, ways = [there, `${there}/member`, `${there}/member/${who}`, `${there}/change`, `${there}/ticket`, `${there}/subnet`, "/api/controller/change", "/api/controller", "/api/peer", `/api/peer/${who}`, "/api/network", "/api/artery", "/api/machine", "/api/blocked",
       `/api/controller/network/${other.toUpperCase()}`, `/api/controller/network/${other.replaceAll("0", "o")}`, `/api/controller/network/${other.replaceAll("1", "l")}/member`, "/console/user", "/console/change"];
     for (const path of ways) for (const method of ["GET", "POST", "PUT", "DELETE"]) {
       const r = await net.ask(method, path, method === "GET" ? undefined : { name: "taken" });

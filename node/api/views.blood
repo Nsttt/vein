@@ -235,6 +235,9 @@ pub struct NetworkView {
     pub refused_routes: Vec<RefusedRouteView> = []
     /// The address of the node that controls it.
     pub controller: str = ""
+    /// What came of an invite that lets in by itself: ASKING, GONE, NOT_FOR_THIS_MACHINE, NO_ROOM, or empty without one and once this
+    /// machine is in.
+    pub invite: str = ""
 }
 
 /// One heart of an artery.
@@ -344,6 +347,8 @@ pub struct HostedView {
     pub handovers: u32 = 0
     /// Members that have not followed the last handover yet, which made this node the controller.
     pub not_followed: u64 = 0
+    /// Invites that let machines in by themselves and are still good. See tickets.blood.
+    pub tickets: Vec<TicketView> = []
 }
 
 /// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.
@@ -440,6 +445,8 @@ pub struct MemberView {
     pub used_twice: Vec<str> = []
     /// It has not heard yet that the network was handed over to this node.
     pub not_followed: bool = false
+    /// Who made the invite that let it in, or empty.
+    pub invited_by: str = ""
 }
 
 /// The body of POST /network/ID.
@@ -456,6 +463,8 @@ pub struct JoinBody {
     pub allow_wake: Option<bool>
     /// The key of who controls it, from an invite, if the ID does not say.
     pub controller: Option<str> = .None
+    /// Out of an invite that lets in by itself. It is no setting: it goes to the controller, and is forgotten.
+    pub ticket: Option<str> = .None
 }
 
 /// The body of POST /machine/NAME.

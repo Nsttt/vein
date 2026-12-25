@@ -681,6 +681,14 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // Whoever names that key can take the network for good.
     await w.sees("Only an admin of all networks can set one.");
     await w.lacks("Set the handover key");
+    // They may let machines in, so they may also make an invite that does it.
+    await w.click("Add a machine");
+    await w.click("Make a secret invite");
+    await w.sees("Keep this secret.");
+    assert.deepEqual(office.tickets.map(t => t.once), [true]);
+    await w.click("I have it");
+    await w.click("Take back the invite for one machine");
+    await until("it is taken back", () => office.tickets.length === 0);
     await w.click("Show who changed what");
     await w.sees("Changed name of the network");
     await w.go(`${m.url}/console/#hosted/${cameras.id}`);
@@ -731,6 +739,58 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees(`1 of ${all}`);
     nas.behind = false; n.revision++;
     await v.lacks("older Vein");
+    await m.close();
+  });
+
+  side("console: an invite that lets in by itself is a secret, shown once, and can be taken back", async () => {
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`);
+    await signIn(v, "admin");
+    await v.click("Add a machine");
+    await v.sees("It is the same for every machine, and no secret.");
+    await v.sees("Or give it an invite that lets it in by itself");
+    await v.type("Name for the machine", "web 1");
+    await v.click("Make a secret invite");
+    await v.sees("Keep this secret.");
+    const text = await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`);
+    assert.match(text, /^vein1-secret\/[0-9a-z]{20}\/[0-9a-z]{26}\//);
+    assert.equal(await v.eval("document.activeElement.id"), `copy-secret-${n.id}`);
+    await v.sees(`sudo vein join ${text}`);
+    await v.sees("web 1");
+    await look(v, "console-secret-invite");
+    await v.click("I have it, hide the invite".replace(",", " ,"));
+    await v.lacks(text);
+    assert.deepEqual(n.tickets.map(t => [t.once, t.name]), [[true, "web 1"]]);
+    await v.click("All that come within an hour");
+    await v.lacks("Name for the machine");
+    await v.click("Make a secret invite");
+    await v.sees("Every machine that uses it is in");
+    // Who goes to another place and comes back does not see it again.
+    await v.click("Peers");
+    await v.sees("Machines the controller talks to.");
+    await v.click("Networks");
+    await v.click("office");
+    await v.sees("All that come. 0 machines so far");
+    assert(!(await v.eval("document.body.innerHTML")).includes("vein1-secret"));
+    // After a handover it says who the controller is.
+    n.handovers = 1; n.revision++;
+    await v.sees("Once");
+    await v.click("Add a machine");
+    await v.click("Make a secret invite");
+    await v.sees("Keep this secret.");
+    assert.match(await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`), /^vein2-secret\/.*\/c{103}\/$/);
+    await v.click("I have it , hide the invite");
+    n.tickets.pop(); n.handovers = 0; n.revision++;
+    await v.click("Take back the invite for web 1");
+    await until("one is left", () => n.tickets.length === 1 && !n.tickets[0].once);
+    n.members[0].invitedBy = "ada"; n.revision++;
+    await v.click("More about nas");
+    await v.sees("An invite, made by ada");
+    // A viewer sees which ones there are, and gets none.
+    const w = await visit(m, `/console/#hosted/${n.id}`);
+    await signIn(w, "viewer");
+    await w.click("Add a machine");
+    await w.sees("It waits on this page until an admin lets it in.");
+    await w.lacks("lets it in by itself");
     await m.close();
   });
 

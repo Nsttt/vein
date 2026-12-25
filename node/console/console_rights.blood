@@ -33,6 +33,8 @@ pub fn rights_at(networks: Vec<str>, method: str, path: str) -> Option<Shown> {
             "subnet" => parts.len() == 5 && post
             // It changes nothing, and knows only who is on that network.
             "test" => parts.len() == 5 && post
+            // They could let the machine in as well.
+            "ticket" => if parts.len() == 5 { get || post } else { parts.len() == 6 && method == "DELETE" }
             _ => false
         }
     }

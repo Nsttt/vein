@@ -50,7 +50,7 @@ pub fn use_asked(text: str, mut d: Desk, mut n: vein.Node, now: vein.Now, mut ou
     let (invites, problems) = read_invites(text)
     let used: Vec<str> = if invites.is_empty() { [] } else { load_used(d.dir)? }
     for i in invites {
-        let word = i.text()
+        let word = i.mark()
         let here = link_at(d.links, i.net) is .Some(_)
         if used.contains(word) {
             if !here { log("network ${i.net} was left here, so $ASKED does not join it again. vein join does") }
@@ -84,7 +84,7 @@ priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut 
             if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }
         }
     }
-    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None, allow_wake: .None, controller: if i.controller is .Some(k) { .Some(k.text()) } else { .None } }, mut d, mut n, mut out)?
+    join_network(i.net, JoinBody { allow_managed: .None, allow_global: .None, allow_default: .None, allow_dns: .None, prefer_for_games: .None, allow_wake: .None, controller: if i.controller is .Some(k) { .Some(k.text()) } else { .None }, ticket: if i.ticket.is_empty() { .None } else { .Some(i.ticket.clone()) } }, mut d, mut n, mut out)?
 }
 
 /// What keeps this machine from being on its networks, or nothing: the answer of `vein health`. Every invite in `asked` has to have

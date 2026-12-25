@@ -53,7 +53,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "block" => (2, 2, false, "block ADDRESS|RANGE")
         "unblock" => (2, 2, false, "unblock ADDRESS|RANGE")
         "blocked" => (1, 1, true, "blocked")
-        "join" => (2, 2, false, "join INVITE|NETWORK")
+        "join" => (2, 2, false, "join INVITE|NETWORK|-")
         "leave" => (2, 2, false, "leave NETWORK")
         "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
         "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
@@ -77,7 +77,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "net new" => (4, 5, false, "net new NAME SUBNET [open]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
-        "net invite" => (3, 3, false, "net invite NETWORK")
+        "net invite" => (3, 5, false, "net invite NETWORK [once [NAME] | hour | list | take-back ID]")
         "net members" => (3, 3, true, "net members NETWORK")
         "net allow" => (4, 5, false, "net allow NETWORK MEMBER [IP]")
         "net deny" => (4, 4, false, "net deny NETWORK MEMBER")
@@ -126,6 +126,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
+        "net invite" => words.len() > 3 && !((words[3] == "once") || (words.len() == 4 && (words[3] == "hour" || words[3] == "list")) || (words.len() == 5 && words[3] == "take-back"))
         "net bridge" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "net groups" => words.len() > 3 && !((words.len() == 5 && (words[3] == "add" || words[3] == "del")) || (words.len() == 6 && words[3] == "rename"))
@@ -213,7 +214,7 @@ priv fn peers_text(peers: Vec<PeerView>) -> str {
 priv fn status_words(n: NetworkView) -> str {
     match n.status {
         "OK" => if n.port_error.is_empty() { "ok" } else { "ok, but ${shown_line(n.port_error)}" }
-        "AUTHORIZATION_PENDING" => "waiting for authorization"
+        "AUTHORIZATION_PENDING" => if pass_text(n.invite).is_empty() { "waiting for authorization" } else { "waiting for authorization: ${pass_text(n.invite)}" }
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
         "VEIN_TOO_OLD" => "off: this Vein is too old for it"
@@ -337,13 +338,19 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
             "path" => { let p = find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[1])?; if json { "${std.json.encode(p)}\n" } else { path_text(p) } }
             "arteries" => { let t = fetch(dir, "GET", "/artery", "")?; if json { "$t\n" } else { arteries_text(read_view<Vec<ArteryView>>(t)?) } }
             "join" => {
-                let by: str = ""
-                let id = if is_invite(words[1]) {
-                    let i = read_invite(words[1])?
-                    if i.controller is .Some(key) { by = "{\"controller\":\"${key.text()}\"}" }
+                // From a pipe or a file, so that a secret is in no list of processes and in no history.
+                let text = if words[1] == "-" { read_line()? } else { words[1].clone() }
+                let by: Vec<str> = []
+                let secret = false
+                let id = if is_invite(text) {
+                    let i = read_invite(text)?
+                    if i.controller is .Some(key) { by.push("\"controller\":\"${key.text()}\"") }
+                    if !i.ticket.is_empty() { by.push("\"ticket\":\"${i.ticket}\""); secret = true }
                     accept_invite(dir, i)?
-                } else { parse_network(words[1])? }
-                let v = read_view<NetworkView>(fetch(dir, "POST", "/network/$id", by)?)?
+                } else { parse_network(text)? }
+                let answer = fetch(dir, "POST", "/network/$id", if by.is_empty() { "" } else { "{${std.text.join(by, ",")}}" })?
+                if secret { return await_ticket(dir, id)? }
+                let v = read_view<NetworkView>(answer)?
                 "joined $id on ${v.port_device_name}\n"
             }
             "health" => run_health(dir)?
@@ -478,6 +485,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${older_text(h)}${rush_note(h, now)}${turned_away_text(h, now)}"
         }
         "invite" => {
+            if words.len() > 3 { return run_tickets(dir, path, words)? }
             let invite = read_view<HostedView>(fetch(dir, "GET", path, "")?)?.invite.clone()
             if invite.is_empty() { fail CommandError { message: "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it. See vein artery init" } }
             return "$invite\n"
