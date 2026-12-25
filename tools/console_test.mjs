@@ -580,6 +580,8 @@ async function main() {
 }
 
 let failed = false;
+// Whoever stops this must not leave nodes that run on behind.
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => { for (const c of children) c.kill("SIGKILL"); process.exit(1); });
 try { await main(); } catch (e) { failed = true; console.error(e); for (const c of children) if (c.log) console.error("----\n" + c.log.slice(-2000)); }
 for (const c of children) { c.kill("SIGKILL"); await ended(c); }
 rmSync(work, { recursive: true, force: true });
