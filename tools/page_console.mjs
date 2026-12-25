@@ -588,6 +588,19 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await old.close();
   });
 
+  side("console: what somebody folds out stays open when the page draws again at that moment", async () => {
+    const m = await startMock({ quick: true }), v = await visit(m, "/console/#users");
+    await signIn(v, "admin");
+    await v.sees("Who added, removed or changed a user");
+    // The browser opens it at once and says so a moment later. The page draws in between, as it does when an answer comes.
+    await v.eval(`${field("log-users")}.querySelector("summary").click(); dispatchEvent(new Event("hashchange"))`);
+    await v.sees("Added the user viewer, viewer");
+    await v.eval(`${field("log-users")}.querySelector("summary").click(); dispatchEvent(new Event("hashchange"))`);
+    await v.lacks("Added the user viewer, viewer");
+    assert.equal(await v.eval(`${field("log-users")}.open`), false);
+    await m.close();
+  });
+
   side("console: the log of changes, of one network, of all, and of the users", async () => {
     const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`);
     await signIn(v, "admin");
@@ -618,6 +631,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // That of the users comes from the console, so it is there without the node.
     m.state.down = true;
     await v.go(`${m.url}/console/#users`);
+    // The view before this one has a button of the same name.
+    await v.sees("Who added, removed or changed a user");
     await v.click("Show who changed what");
     await v.sees("Added the user viewer, viewer");
     await v.click("Make admin of viewer");
