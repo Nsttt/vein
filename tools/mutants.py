@@ -153,7 +153,7 @@ mutant('E19', 'engine', 'probe addresses inside our own network',
        '|| is_overlay(n, e) ||',
        '||')
 mutant('E20', 'engine', 'never rekey with a member',
-       'if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {',
+       'if n.slots[n.peers[i.to_u64()].current.to_u64()].session[0].wants_rekey(now.mono) {',
        'if false {',
        equivalent='The timer renews the same session within a tenth of a second.')
 mutant('E21', 'engine', 'never rekey with a heart',

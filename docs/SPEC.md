@@ -755,7 +755,8 @@ its MTU is higher. A packet longer than the MTU goes in two pieces (`core/parts.
 
 - Piece 0 has the first half of the frame, rounded up, and piece 1 the rest. With an Ethernet header and two VLAN tags a frame has at most
   1522 bytes, so a piece has at most 761 and is shorter than the longest frame that goes whole.
-- `number` counts the long frames to one peer. Both pieces go through the same session, one right after the other, so each is encrypted
+- `number` counts the long frames to one peer. Both pieces go through the same session and the same way, over one card and through one
+  heart if there is any, one right after the other. Each is encrypted
   and checked by itself, and nobody without the keys gets anything into the memory for pieces.
 - The receiver has 16 places for each peer. A frame uses place `number` mod 16. A piece fits the one that waits there if session, tag,
   number and size are the same. If not, the later number stays. A piece waits for one second.

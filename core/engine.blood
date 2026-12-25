@@ -994,6 +994,11 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
     true
 }
 
+/// Opens a new session with peer `i` if the one in use is old.
+priv fn renew_if_due(mut n: Node, i: u32, now: Now, mut out: Outbox) {
+    if n.slots[n.peers[i.to_u64()].current.to_u64()].session[0].wants_rekey(now.mono) { start_handshake(mut n, i, now, mut out) }
+}
+
 /// Sends `plain` to peer `i`. Without a session it waits in a short queue while a handshake runs.
 priv fn send_plain(mut n: Node, i: u32, plain: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
@@ -1001,9 +1006,7 @@ priv fn send_plain(mut n: Node, i: u32, plain: [u8], now: Now, mut out: Outbox) 
         if route_to(n, i, now.mono) is .Some(route) {
             let _ = send_on(mut n, i, route, plain, now.mono, mut out)
         }
-        if n.slots[n.peers[at].current.to_u64()].session[0].wants_rekey(now.mono) {
-            start_handshake(mut n, i, now, mut out)
-        }
+        renew_if_due(mut n, i, now, mut out)
         return
     }
     if n.peers[at].waiting.is_empty() { n.peers[at].waiting_since = now.mono }
@@ -2280,20 +2283,25 @@ priv fn split_frame(mut n: Node, k: u64, plan: vein.l2.Plan, frame: [u8], now: N
     if missed { too_long(mut n, k, now) }
 }
 
-/// Sends both of `n.halves` to a member. False if it cannot put them together.
+/// Sends both of `n.halves` to a member. False if it cannot put them together. Both go the same way, over the same card and through the same
+/// heart: on two ways one could wait too long for the other, or die alone.
 priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox) -> bool {
     let i = n.networks[k].peers[member.to_u64()]
     if i == NONE { return true }
     if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }
     let number = n.peers[i.to_u64()].split
     n.peers[i.to_u64()].split = number.wrapping_add(1)
+    n.peers[i.to_u64()].last_traffic = now.mono
+    let up = usable(n, n.peers[i.to_u64()].current, now.mono)
+    let way: Option<Route> = if up { route_to(n, i, now.mono) } else { .None }
     for h in 0..2u64 {
         let piece = std.mem.take(mut n.halves[h])
         // Behind the header and the tag.
         piece.put_u32_be(8, number)
-        send_frame(mut n, k, member, piece, now, mut out)
+        if way is .Some(route) { let _ = send_on(mut n, i, route, piece, now.mono, mut out) } else if !up { send_plain(mut n, i, piece, now, mut out) }
         n.halves[h] = move piece
     }
+    if up { renew_if_due(mut n, i, now, mut out) }
     true
 }
 

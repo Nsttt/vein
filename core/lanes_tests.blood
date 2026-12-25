@@ -276,6 +276,58 @@ test "a lane is never on the wire" {
     assert vein.read_message(m) is .Some(.Endpoints { raw }) && vein.endpoint_at(raw, 0) == .Some(vein.Endpoint.v4(192, 0, 2, 1, 5))
 }
 
+/// What leaves member 0 at this moment for one long frame to member 1. It goes nowhere.
+fn long_leaves(mut l: Lab) -> Vec<(vein.Endpoint, u64)> {
+    let f = frame_to(l, 0, mac_of(l, 1), 1)
+    while f.len() < 1514 { f.push(0) }
+    let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + f.len() + vein.TAILROOM, 0u8)
+    for k in 0..f.len() { buffer[vein.HEADROOM + k] = f[k] }
+    let out = vein.Outbox.new()
+    let now = l.w.clock_of(l.members[0])
+    l.w.hosts[l.members[0].to_u64()].node.on_frame(0, mut buffer, f.len(), now, mut out)
+    [(d.to, out.datagram(d).len()) for d in out.datagrams]
+}
+
+test "both pieces of a long frame leave over the same card and the same way, also while that one is changing" {
+    for relayed in [false, true] {
+        for seed in 0..6u64 {
+            let l = if relayed { lab(seed, [.Symmetric, .Symmetric]) } else { two_uplinks(seed, false) }
+            if relayed {
+                let g = l.w.add_gateway(.Symmetric)
+                let _ = l.w.add_uplink(l.members[0], g, false)
+                l.w.run(5 * vein.SECOND)
+                let _ = talk_for(mut l, 0, 1, 20)
+            }
+            assert path_is_direct(l, 0, 1) != relayed
+            main_uplink(mut l, false, false)
+            let lanes: Vec<u8> = []
+            for step in 0..300u64 {
+                // Frames flow, or nobody would miss the answers.
+                if step % 10 == 0 { say_sized(mut l, 0, 1, 1514); say_sized(mut l, 1, 0, 1514) }
+                let sent = long_leaves(mut l)
+                assert sent.len() == 2 && sent[0].0 == sent[1].0
+                // With 48 bytes of IPv6 and UDP it fits a path of 1500 bytes.
+                assert sent[0].1 + 48 <= 1500 && sent[1].1 + 48 <= 1500
+                if !lanes.contains(sent[0].0.lane) { lanes.push(sent[0].0.lane) }
+                l.w.run(10 * vein.MILLI)
+            }
+            // It has seen both cards in use.
+            assert lanes.contains(0) && lanes.contains(1)
+        }
+    }
+}
+
+test "long frames go on over the other uplink as soon as short ones do" {
+    for seed in 0..12u64 {
+        let l = two_uplinks(seed, false)
+        l.w.run(seed * 37 * vein.MILLI)
+        main_uplink(mut l, seed % 3 == 2, seed % 3 == 1)
+        let gap = ping_sized(mut l, 0, 1, 100, 1514)
+        if gap >= 1000 { std.test.fail_msg("seed $seed: $gap ms") }
+        assert lane_used(l, 0, 1) == .Some(1)
+    }
+}
+
 namespace vein
 
 test "no lane on the card of the system is another way, nor one for emergencies in quiet times" {
