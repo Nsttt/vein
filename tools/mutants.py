@@ -178,11 +178,11 @@ mutant('E27', 'engine', 'never expire a direct path',
        'p.direct_ack + ttl > now && (p.direct_late == 0',
        'ttl > 0 && (p.direct_late == 0')
 mutant('E28', 'engine', 'send on a direct path that has expired',
-       'if p.direct is .Some(e) && direct_alive(n, i, now) {',
-       'if p.direct is .Some(e) {')
-mutant('E29', 'engine', 'leave a path for one that is no faster',
-       'if rtt + rtt / 4 >= n.peers[at].rtt { return }',
-       '{}')
+       'let direct = p.direct is .Some(_) && direct_alive(n, i, now)',
+       'let direct = p.direct is .Some(_)')
+mutant('E29', 'paths', 'leave a path for one that is no faster',
+       'let quicker = rtt + rtt / 4 < n.peers[at].rtt',
+       'let quicker = true')
 mutant('E30', 'engine', 'a heart keeps the first address of a client',
        '            if n.is_heart && !n.peers[at].heart && !is_only_trying(n.peers[at], from, plain, now.mono) {\n                n.peers[at].direct = .Some(from)',
        '            if n.is_heart && !n.peers[at].heart {\n                if n.peers[at].direct is .None { n.peers[at].direct = .Some(from) }')
@@ -628,43 +628,43 @@ mutant('K16', 'node/tcp', 'wait a second before the next place of a heart',
 
 # ---- when a path dies ----
 
-mutant('P01', 'paths', 'leave a path after one lost packet',
+mutant('D01', 'paths', 'leave a path after one lost packet',
        'p.doubt != 0 && p.doubt + PATH_QUIET + p.rtt <= t',
        'p.doubt != 0')
-mutant('P02', 'paths', 'do not wonder when nothing comes back',
+mutant('D02', 'paths', 'do not wonder when nothing comes back',
        '(quiet && spoke) || (late',
        '(late')
-mutant('P03', 'paths', 'do not follow a peer that has left the path',
+mutant('D03', 'paths', 'do not follow a peer that has left the path',
        '    if !n.peers[at].on_path { return }\n',
        '    if t > 0 { return }\n')
-mutant('P04', 'paths', 'use the second path as soon as it is faster once',
+mutant('D04', 'paths', 'use the second path as soon as it is faster once',
        'n.peers[at].spare.wins >= SPARE_WINS',
        'n.peers[at].spare.wins >= 1')
-mutant('P05', 'paths', 'take the second path without having asked it',
+mutant('D05', 'paths', 'take the second path without having asked it',
        'n.peers[at].spare.ack >= n.peers[at].doubt { take_spare',
        'n.peers[at].spare.at is .Some(_) { take_spare')
-mutant('P06', 'paths', 'take another port of the same machine for a second path',
+mutant('D06', 'paths', 'take another port of the same machine for a second path',
        'a is .Some(e) && e.ip != b.ip',
        'a is .Some(e) && e != b')
-mutant('P07', 'paths', 'keep the second path of an idle pair alive',
+mutant('D07', 'paths', 'keep the second path of an idle pair alive',
        'if !is_busy(n, i, t) || !direct_alive(n, i, t) { return }',
        'if !direct_alive(n, i, t) { return }')
-mutant('P08', 'paths', 'ask one that only listens as often as one that talks',
+mutant('D08', 'paths', 'ask one that only listens as often as one that talks',
        'if spoke { PATH_QUIET } else { PATH_QUIET_LISTENER }',
        'PATH_QUIET')
-mutant('P09', 'paths', 'wait until the path is given up before a heart is used',
+mutant('D09', 'paths', 'wait until the path is given up before a heart is used',
        'is_doubted(p, t) && heart != NONE',
        'false && heart != NONE')
-mutant('P10', 'paths', 'forget the path that was left',
+mutant('D10', 'paths', 'forget the path that was left',
        'missed: if works { 0 } else { SPARE_TRIES },',
        'missed: 0, wins: SPARE_WINS,')
-mutant('P11', 'engine', 'keep a second path that leads into a network of ours',
+mutant('D11', 'engine', 'keep a second path that leads into a network of ours',
        '        if n.peers[i].spare.at is .Some(e) && is_overlay(n, e) { n.peers[i].spare = Spare {} }\n',
        '')
-mutant('P12', 'engine', 'let a frame keep a path alive',
+mutant('D12', 'engine', 'let a frame keep a path alive',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.direct_late == 0',
        'p.direct is .Some(_) && p.direct_ack + ttl > now && (p.on_path || p.direct_late == 0')
-mutant('P13', 'paths', 'follow a peer again and again',
+mutant('D13', 'paths', 'follow a peer again and again',
        ' || n.peers[at].moved_at + MOVE_REST > t { return }',
        ' { return }')
 
