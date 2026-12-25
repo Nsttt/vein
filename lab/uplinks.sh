@@ -19,9 +19,10 @@ over() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg c 
 second() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg c "$3" 'any(.[]; .address == $a and any(.paths[]; .preferred == false and .card == $c))'; }
 pinger() { background "$1-$2" "$1" ping -D -i0.1 "$3"; } # FROM TO ADDRESS
 # The longest silence since FROM, with the one that is not over yet. Without that, pings that never come back would look well.
+# In hundredths: 0.95 s is less than a second, and in tenths it would be one.
 gap() { # FILE FROM
   tr -d '[]' <"$STATE/$1" | awk -v from="$2" -v now="$(seconds)" '/ time=/ { if (last && $1 > from && $1 - last > gap) gap = $1 - last; last = $1 }
-    END { if (now - last > gap) gap = now - last; printf "%.1f", gap }'
+    END { if (now - last > gap) gap = now - last; printf "%.2f", gap }'
 }
 below() { awk -v g="$1" -v m="$2" 'BEGIN { exit !(g > 0 && g < m) }'; }
 sent_over() { in_ns "$1" cat "/sys/class/net/$2/statistics/tx_packets"; }
