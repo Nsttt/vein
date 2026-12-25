@@ -44,7 +44,9 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`.
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`, so ours is in `core/mlkem.blood`. Blood has an open
+  pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
+  `std.crypto` for `vein.mlkem`, and let `core/mlkem_tests.blood` and `lab/mlkem.sh` go on checking it.
 
 ## What we took
 

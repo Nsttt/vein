@@ -1,0 +1,541 @@
+/// ML-KEM-768 (FIPS 203): a key exchange that a quantum computer is not known to break. Algorithm numbers refer to FIPS 203.
+///
+/// This is ours, written from the standard, until Blood has its own. The names are those of its pull request (anomalyco/blood #2605),
+/// so the change is to remove this file and write `std.crypto` for `vein.mlkem`.
+///
+/// Nobody outside has reviewed it. What it keeps to, and how that is checked:
+///
+/// - No branch, no index and no division depends on a secret. A trap on overflow would be such a branch, so everything here wraps.
+///   `lab/mlkem.sh` runs the compiled program under valgrind with the secrets marked, on each processor that the labs run on.
+/// - Secrets are wiped when a function ends. Copies that the compiler makes in registers or on the stack are out of reach.
+/// - Nothing here allocates.
+namespace vein.mlkem
+
+/// `d || z` of FIPS 203: 64 random bytes, from which a key pair follows.
+pub const MLKEM768_SEED_LEN: u64 = 64
+/// Bytes in the public key.
+pub const MLKEM768_EK_LEN: u64 = 1184
+/// Bytes in the secret key when it is written out.
+pub const MLKEM768_DK_LEN: u64 = 2400
+/// Bytes in a ciphertext.
+pub const MLKEM768_CT_LEN: u64 = 1088
+/// Bytes in the secret that both sides end up with.
+pub const MLKEM768_SHARED_LEN: u64 = 32
+
+/// Why a key or a ciphertext was refused.
+@derive(Copy, Eq, Show)
+pub enum Mlkem768Error {
+    InvalidKeyLength
+    /// It has a number that is not below 3329.
+    InvalidEncapsKey
+    /// The hash of the public key in it is wrong.
+    InvalidDecapsKey
+    InvalidCiphertextLength
+    WipedKey
+}
+
+/// A public key that has passed the check of section 7.2.
+pub struct Mlkem768EncapsKey {
+    priv bytes: [u8; 1184]
+}
+
+/// A secret key. Not `Copy`: wipe it when it retires.
+pub struct Mlkem768DecapsKey {
+    /// `dk_pke || ek || H(ek) || z`.
+    priv bytes: [u8; 2400]
+    priv wiped: bool
+}
+
+// ---- numbers modulo 3329 ----
+
+priv const N: u64 = 256
+priv const Q: i32 = 3329
+// Where the parts of a written secret key begin.
+priv const EK_AT: u64 = 1152
+priv const HASH_AT: u64 = 2336
+priv const REJECT_AT: u64 = 2368
+/// Bytes of three polynomials with 12 bits for each number. In a public key, rho comes after them.
+priv const VECTOR_LEN: u64 = 1152
+
+/// 256 numbers modulo q. Any of the same rest may stand for a number, so signs and small multiples of q are fine until it is written.
+priv struct Poly {
+    c: [i16; 256]
+}
+
+priv fn zero_poly() -> Poly { Poly { c: [0; 256] } }
+priv fn zero_vector() -> [Poly; 3] { [zero_poly(), zero_poly(), zero_poly()] }
+
+priv fn wipe_poly(mut p: Poly) { std.mem.volatile_zero_slice(mut p.c) }
+
+priv fn wipe_vector(mut v: [Poly; 3]) { for i in 0..3u64 { wipe_poly(mut v[i]) } }
+
+/// `x / 2^16` modulo q, between -q and q, for |x| < 2^15 q (Montgomery). -3327 is 1/q modulo 2^16.
+@inline(always)
+@overflow(wrap)
+priv fn shrink(x: i32) -> i16 {
+    let t = x.to_i16() * -3327
+    ((x - t.to_i32() * Q) >> 16).to_i16()
+}
+
+@inline(always)
+@overflow(wrap)
+priv fn times(a: i16, b: i16) -> i16 { shrink(a.to_i32() * b.to_i32()) }
+
+/// The rest of `a` nearest to 0, between -1664 and 1664 (Barrett). 20159 is 2^26 / q.
+@inline(always)
+@overflow(wrap)
+priv fn center(a: i16) -> i16 { (a.to_i32() - ((a.to_i32() * 20159 + (1i32 << 25)) >> 26) * Q).to_i16() }
+
+/// The rest of `a` from 0 to 3328, which is how it is written.
+@inline(always)
+@overflow(wrap)
+priv fn whole(a: i16) -> u32 {
+    let c = center(a).to_i32()
+    (c + ((c >> 31) & Q)).to_u32()
+}
+
+/// `Compress_d` for `x` below q: `round(2^d x / q)` modulo 2^d. A division would take longer for some secrets than for others, and has
+/// leaked keys elsewhere (KyberSlash). 10321340 is 2^35 / q rounded up, which is exact for all numbers that come here.
+@inline(always)
+@overflow(wrap)
+priv fn compress(x: u32, d: u32) -> u32 {
+    ((((x << d) + 1664).to_u64() * 10_321_340) >> 35).to_u32() & ((1u32 << d) - 1)
+}
+
+/// `Decompress_d`: `round(q y / 2^d)`.
+@inline(always)
+@overflow(wrap)
+priv fn decompress(y: u32, d: u32) -> i16 { ((y * 3329 + (1u32 << (d - 1))) >> d).to_i16() }
+
+// ---- the transform ----
+
+/// `17^bitrev7(i) * 2^16`, for [[times]].
+priv const ZETAS: [i16; 128] = [
+    -1044, -758, -359, -1517, 1493, 1422, 287, 202, -171, 622, 1577, 182, 962, -1202, -1474, 1468,
+    573, -1325, 264, 383, -829, 1458, -1602, -130, -681, 1017, 732, 608, -1542, 411, -205, -1571,
+    1223, 652, -552, 1015, -1293, 1491, -282, -1544, 516, -8, -320, -666, -1618, -1162, 126, 1469,
+    -853, -90, -271, 830, 107, -1421, -247, -951, -398, 961, -1508, -725, 448, -1065, 677, -1275,
+    -1103, 430, 555, 843, -1251, 871, 1550, 105, 422, 587, 177, -235, -291, -460, 1574, 1653,
+    -246, 778, 1159, -147, -777, 1483, -602, 1119, -1590, 644, -872, 349, 418, 329, -156, -75,
+    817, 1097, 603, 610, 1322, -1285, -1465, 384, -1215, -136, 1218, -1335, -874, 220, -1187, -1659,
+    -1185, -1530, -1278, 794, -1510, -854, -870, 478, -108, -308, 996, 991, 958, -1460, 1522, 1628,
+]
+
+/// Algorithm 9, for numbers between -q and q. Each of the seven rounds adds less than q, so 16 bits are enough until the end.
+@overflow(wrap)
+priv fn transform(mut p: Poly) {
+    let k: u64 = 1
+    let len: u64 = 128
+    while len >= 2 {
+        let start: u64 = 0
+        while start < N {
+            let zeta = ZETAS[k]
+            k += 1
+            for j in start..start + len {
+                let t = times(zeta, p.c[j + len])
+                p.c[j + len] = p.c[j] - t
+                p.c[j] = p.c[j] + t
+            }
+            start += 2 * len
+        }
+        len >>= 1
+    }
+    for i in 0..N { p.c[i] = center(p.c[i]) }
+}
+
+/// Algorithm 10, which also takes away the factor that [[products]] leaves: 1441 is 2^32 / 128.
+@overflow(wrap)
+priv fn transform_back(mut p: Poly) {
+    let k: u64 = 127
+    let len: u64 = 2
+    while len <= 128 {
+        let start: u64 = 0
+        while start < N {
+            let zeta = ZETAS[k]
+            k -= 1
+            for j in start..start + len {
+                let t = p.c[j]
+                p.c[j] = center(t + p.c[j + len])
+                p.c[j + len] = times(zeta, p.c[j + len] - t)
+            }
+            start += 2 * len
+        }
+        len <<= 1
+    }
+    for i in 0..N { p.c[i] = times(p.c[i], 1441) }
+}
+
+/// Adds the product of `a` and `b` to `sum` (algorithms 11 and 12). With both between -q and q, three products fit.
+@overflow(wrap)
+priv fn add_product(mut sum: [i32; 256], a: Poly, b: Poly) {
+    for i in 0..N / 4 {
+        let at = 4 * i
+        let zeta = ZETAS[64 + i].to_i32()
+        let a0 = a.c[at].to_i32()
+        let a1 = a.c[at + 1].to_i32()
+        let a2 = a.c[at + 2].to_i32()
+        let a3 = a.c[at + 3].to_i32()
+        let b0 = b.c[at].to_i32()
+        let b1 = b.c[at + 1].to_i32()
+        let b2 = b.c[at + 2].to_i32()
+        let b3 = b.c[at + 3].to_i32()
+        sum[at] = sum[at] + a0 * b0 + shrink(a1 * b1).to_i32() * zeta
+        sum[at + 1] = sum[at + 1] + a0 * b1 + a1 * b0
+        sum[at + 2] = sum[at + 2] + a2 * b2 - shrink(a3 * b3).to_i32() * zeta
+        sum[at + 3] = sum[at + 3] + a2 * b3 + a3 * b2
+    }
+}
+
+/// The sum as a polynomial, divided by 2^16. Wipes `sum`.
+priv fn products(mut sum: [i32; 256], mut out: Poly) {
+    for i in 0..N { out.c[i] = shrink(sum[i]) }
+    std.mem.volatile_zero_slice(mut sum)
+}
+
+@overflow(wrap)
+priv fn add(mut p: Poly, q: Poly) { for i in 0..N { p.c[i] = center(p.c[i] + q.c[i]) } }
+
+// ---- bytes ----
+
+/// Writes 256 numbers of 12 bits (algorithm 5).
+@overflow(wrap)
+priv fn write_poly(p: Poly, mut out: [u8]) requires out.len == 384 {
+    for i in 0..N / 2 {
+        let a = whole(p.c[2 * i])
+        let b = whole(p.c[2 * i + 1])
+        out[3 * i] = a.to_u8()
+        out[3 * i + 1] = ((a >> 8) | (b << 4)).to_u8()
+        out[3 * i + 2] = (b >> 4).to_u8()
+    }
+}
+
+/// Reads them (algorithm 6). Whether each is below q is for the caller to check.
+@overflow(wrap)
+priv fn read_poly(bytes: [u8], mut p: Poly) requires bytes.len == 384 {
+    for i in 0..N / 2 {
+        let middle = bytes[3 * i + 1].to_u32()
+        p.c[2 * i] = (bytes[3 * i].to_u32() | ((middle & 15) << 8)).to_i16()
+        p.c[2 * i + 1] = ((middle >> 4) | (bytes[3 * i + 2].to_u32() << 4)).to_i16()
+    }
+}
+
+priv fn read_vector(bytes: [u8], mut v: [Poly; 3]) requires bytes.len == VECTOR_LEN {
+    for i in 0..3u64 { read_poly(bytes[384 * i..384 * i + 384], mut v[i]) }
+}
+
+/// Four numbers of 10 bits in 5 bytes.
+@overflow(wrap)
+priv fn write_10(p: Poly, mut out: [u8]) requires out.len == 320 {
+    for i in 0..N / 4 {
+        let word: u64 = 0
+        for j in 0..4u64 { word |= compress(whole(p.c[4 * i + j]), 10).to_u64() << (10 * j) }
+        for j in 0..5u64 { out[5 * i + j] = (word >> (8 * j)).to_u8() }
+    }
+}
+
+@overflow(wrap)
+priv fn read_10(bytes: [u8], mut p: Poly) requires bytes.len == 320 {
+    for i in 0..N / 4 {
+        let word: u64 = 0
+        for j in 0..5u64 { word |= bytes[5 * i + j].to_u64() << (8 * j) }
+        for j in 0..4u64 { p.c[4 * i + j] = decompress((word >> (10 * j)).to_u32() & 1023, 10) }
+    }
+}
+
+/// Two numbers of 4 bits in a byte.
+@overflow(wrap)
+priv fn write_4(p: Poly, mut out: [u8]) requires out.len == 128 {
+    for i in 0..N / 2 {
+        out[i] = (compress(whole(p.c[2 * i]), 4) | (compress(whole(p.c[2 * i + 1]), 4) << 4)).to_u8()
+    }
+}
+
+@overflow(wrap)
+priv fn read_4(bytes: [u8], mut p: Poly) requires bytes.len == 128 {
+    for i in 0..N / 2 {
+        p.c[2 * i] = decompress(bytes[i].to_u32() & 15, 4)
+        p.c[2 * i + 1] = decompress(bytes[i].to_u32() >> 4, 4)
+    }
+}
+
+/// Adds the message to `p`: 1665 for each bit that is set. The compiler must not learn that the factor is 0 or 1, or it may write a branch.
+@overflow(wrap)
+priv fn add_message(mut p: Poly, m: [u8; 32]) {
+    for i in 0..32u64 {
+        for j in 0..8u64 {
+            let bit = ((m[i].to_u32() >> j.to_u32()) & 1).black_box()
+            p.c[8 * i + j] = p.c[8 * i + j] + (bit * 1665).to_i16()
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn read_message(p: Poly, mut m: [u8; 32]) {
+    for i in 0..32u64 {
+        let byte: u32 = 0
+        for j in 0..8u64 { byte |= compress(whole(p.c[8 * i + j]), 1).black_box() << j.to_u32() }
+        m[i] = byte.to_u8()
+    }
+}
+
+// ---- random numbers ----
+
+/// Algorithm 7: the entry of the matrix that `rho`, `a` and `b` name. All of it is public, so this may branch. A round uses 168 bytes and
+/// fills about 91 of the 256, so nobody finds a `rho` that takes many. Not inlined, so that `lab/mlkem.sh` can tell it from the rest.
+@inline(never)
+@overflow(wrap)
+priv fn draw_entry(rho: [u8], a: u8, b: u8, mut p: Poly) {
+    let x = std.crypto.Shake128.new()
+    x.update(rho)
+    let place: [u8; 2] = [a, b]
+    x.update(place)
+    let block: [u8; 168] = [0; 168]
+    let have: u64 = 0
+    while have < N {
+        x.squeeze(mut block)
+        for i in 0..56u64 {
+            let middle = block[3 * i + 1].to_u32()
+            let first = block[3 * i].to_u32() | ((middle & 15) << 8)
+            let second = (middle >> 4) | (block[3 * i + 2].to_u32() << 4)
+            if first < 3329 && have < N {
+                p.c[have] = first.to_i16()
+                have += 1
+            }
+            if second < 3329 && have < N {
+                p.c[have] = second.to_i16()
+                have += 1
+            }
+        }
+    }
+}
+
+/// Algorithm 8 with eta = 2, from `SHAKE256(seed || number)`: small numbers from -2 to 2.
+@overflow(wrap)
+priv fn draw_small(seed: [u8; 32], number: u8, mut p: Poly) {
+    let x = std.crypto.Shake256.new()
+    x.update(seed)
+    let which: [u8; 1] = [number]
+    x.update(which)
+    let bytes: [u8; 128] = [0; 128]
+    x.finish_into_wipe(mut bytes)
+    for i in 0..N / 2 {
+        let b = bytes[i].to_u32()
+        // Four sums of two bits each.
+        let sums = (b & 0x55) + ((b >> 1) & 0x55)
+        p.c[2 * i] = (sums & 3).to_i16() - ((sums >> 2) & 3).to_i16()
+        p.c[2 * i + 1] = ((sums >> 4) & 3).to_i16() - ((sums >> 6) & 3).to_i16()
+    }
+    std.mem.volatile_zero(mut bytes)
+}
+
+/// SHA3-512 of `a || b`, cut in two.
+priv fn hash_in_two(a: [u8], b: [u8], mut first: [u8; 32], mut second: [u8; 32]) {
+    let h = std.crypto.Sha3_512.new()
+    h.update(a)
+    h.update(b)
+    let both: [u8; 64] = [0; 64]
+    h.finish_into_wipe(mut both)
+    let _ = std.slice.copy_bytes(mut first, both[0..32])
+    let _ = std.slice.copy_bytes(mut second, both[32..64])
+    std.mem.volatile_zero(mut both)
+}
+
+priv fn sha3(data: [u8]) -> [u8; 32] {
+    let h = std.crypto.Sha3_256.new()
+    h.update(data)
+    h.finish()
+}
+
+// ---- encryption with these keys: section 5 ----
+
+/// Algorithm 13. Writes the secret vector and the public key.
+priv fn make_pair(d: [u8], mut secret: [u8], mut ek: [u8]) requires secret.len == VECTOR_LEN && ek.len == MLKEM768_EK_LEN {
+    let rho: [u8; 32] = [0; 32]
+    let sigma: [u8; 32] = [0; 32]
+    hash_in_two(d, b"\x03", mut rho, mut sigma)
+    let s = zero_vector()
+    let e = zero_poly()
+    let t = zero_poly()
+    let entry = zero_poly()
+    let sum: [i32; 256] = [0; 256]
+    for i in 0..3u64 {
+        draw_small(sigma, i.to_u8(), mut s[i])
+        transform(mut s[i])
+        write_poly(s[i], mut secret[384 * i..384 * i + 384])
+    }
+    for i in 0..3u64 {
+        for j in 0..3u64 {
+            draw_entry(rho, j.to_u8(), i.to_u8(), mut entry)
+            add_product(mut sum, entry, s[j])
+        }
+        products(mut sum, mut t)
+        // 1353 is 2^32: here nothing else takes the factor of `products` away.
+        for n in 0..N { t.c[n] = times(t.c[n], 1353) }
+        draw_small(sigma, (3 + i).to_u8(), mut e)
+        transform(mut e)
+        add(mut t, e)
+        write_poly(t, mut ek[384 * i..384 * i + 384])
+    }
+    let _ = std.slice.copy_bytes(mut ek[VECTOR_LEN..MLKEM768_EK_LEN], rho)
+    std.mem.volatile_zero(mut sigma)
+    wipe_vector(mut s)
+    wipe_poly(mut e)
+    wipe_poly(mut t)
+}
+
+/// Algorithm 14, for a key whose numbers are below q.
+priv fn encrypt(ek: [u8], m: [u8; 32], random: [u8; 32], mut out: [u8]) requires ek.len == MLKEM768_EK_LEN && out.len == MLKEM768_CT_LEN {
+    let rho = ek[VECTOR_LEN..MLKEM768_EK_LEN]
+    let y = zero_vector()
+    let e = zero_poly()
+    let u = zero_poly()
+    let entry = zero_poly()
+    let sum: [i32; 256] = [0; 256]
+    for i in 0..3u64 {
+        draw_small(random, i.to_u8(), mut y[i])
+        transform(mut y[i])
+    }
+    for i in 0..3u64 {
+        for j in 0..3u64 {
+            draw_entry(rho, i.to_u8(), j.to_u8(), mut entry)
+            add_product(mut sum, entry, y[j])
+        }
+        products(mut sum, mut u)
+        transform_back(mut u)
+        draw_small(random, (3 + i).to_u8(), mut e)
+        add(mut u, e)
+        write_10(u, mut out[320 * i..320 * i + 320])
+    }
+    for j in 0..3u64 {
+        read_poly(ek[384 * j..384 * j + 384], mut entry)
+        add_product(mut sum, entry, y[j])
+    }
+    products(mut sum, mut u)
+    transform_back(mut u)
+    draw_small(random, 6, mut e)
+    add(mut u, e)
+    add_message(mut u, m)
+    write_4(u, mut out[960..1088])
+    wipe_vector(mut y)
+    wipe_poly(mut e)
+    wipe_poly(mut u)
+}
+
+/// Algorithm 15.
+@overflow(wrap)
+priv fn decrypt(secret: [u8], ct: [u8], mut m: [u8; 32]) requires secret.len == VECTOR_LEN && ct.len == MLKEM768_CT_LEN {
+    let s = zero_poly()
+    let u = zero_poly()
+    let w = zero_poly()
+    let sum: [i32; 256] = [0; 256]
+    for i in 0..3u64 {
+        read_10(ct[320 * i..320 * i + 320], mut u)
+        transform(mut u)
+        read_poly(secret[384 * i..384 * i + 384], mut s)
+        add_product(mut sum, s, u)
+    }
+    products(mut sum, mut w)
+    transform_back(mut w)
+    read_4(ct[960..1088], mut u)
+    for i in 0..N { w.c[i] = u.c[i] - w.c[i] }
+    read_message(w, mut m)
+    wipe_poly(mut s)
+    wipe_poly(mut w)
+}
+
+// ---- keys and secrets: sections 6 and 7 ----
+
+/// Takes a public key that somebody sent. Checks its length and that every number in it is below q.
+pub fn Mlkem768EncapsKey.from_bytes(ek: [u8]) -> Mlkem768EncapsKey fails { Mlkem768Error } {
+    if ek.len != MLKEM768_EK_LEN { fail .InvalidKeyLength }
+    let p = zero_poly()
+    for i in 0..3u64 {
+        read_poly(ek[384 * i..384 * i + 384], mut p)
+        for n in 0..N { if p.c[n].to_i32() >= Q { fail .InvalidEncapsKey } }
+    }
+    let k = Mlkem768EncapsKey { bytes: [0; 1184] }
+    let _ = std.slice.copy_bytes(mut k.bytes, ek)
+    k
+}
+
+pub fn Mlkem768EncapsKey.to_bytes(ek: Mlkem768EncapsKey) -> [u8; 1184] { ek.bytes }
+
+/// The key pair that follows from `seed` (algorithm 16). The caller wipes the seed.
+pub fn Mlkem768DecapsKey.from_seed(seed: [u8; 64]) -> Mlkem768DecapsKey {
+    let k = Mlkem768DecapsKey { bytes: [0; 2400], wiped: false }
+    let ek: [u8; 1184] = [0; 1184]
+    make_pair(seed[0..32], mut k.bytes[0..EK_AT], mut ek)
+    let _ = std.slice.copy_bytes(mut k.bytes[EK_AT..HASH_AT], ek)
+    let _ = std.slice.copy_bytes(mut k.bytes[HASH_AT..REJECT_AT], sha3(ek))
+    let _ = std.slice.copy_bytes(mut k.bytes[REJECT_AT..MLKEM768_DK_LEN], seed[32..64])
+    k
+}
+
+/// Reads a secret key that was written out. Checks its length and the hash in it.
+pub fn Mlkem768DecapsKey.from_bytes(dk: [u8]) -> Mlkem768DecapsKey fails { Mlkem768Error } {
+    if dk.len != MLKEM768_DK_LEN { fail .InvalidKeyLength }
+    if !std.crypto.ct_eq_fixed(sha3(dk[EK_AT..HASH_AT]), dk[HASH_AT..REJECT_AT]) { fail .InvalidDecapsKey }
+    let k = Mlkem768DecapsKey { bytes: [0; 2400], wiped: false }
+    let _ = std.slice.copy_bytes(mut k.bytes, dk)
+    k
+}
+
+pub fn Mlkem768DecapsKey.to_bytes(dk: Mlkem768DecapsKey) -> [u8; 2400] requires !dk.wiped { dk.bytes }
+
+/// The public half.
+pub fn Mlkem768DecapsKey.encaps_key(dk: Mlkem768DecapsKey) -> Mlkem768EncapsKey requires !dk.wiped {
+    let k = Mlkem768EncapsKey { bytes: [0; 1184] }
+    let _ = std.slice.copy_bytes(mut k.bytes, dk.bytes[EK_AT..HASH_AT])
+    k
+}
+
+/// Erases the key. It then opens nothing.
+pub fn Mlkem768DecapsKey.wipe(mut dk: Mlkem768DecapsKey) {
+    dk.wiped = true
+    std.mem.volatile_zero(mut dk.bytes)
+}
+
+pub fn Mlkem768DecapsKey.is_wiped(dk: Mlkem768DecapsKey) -> bool { dk.wiped }
+
+/// Algorithm 17: a shared secret, and the ciphertext that gives it to whoever has the secret key. `m` is 32 fresh random bytes, which the
+/// caller wipes.
+pub fn mlkem768_encaps_deterministic_into(ek: Mlkem768EncapsKey, m: [u8; 32], mut ct_out: [u8], mut ss_out: [u8])
+    requires ct_out.len == MLKEM768_CT_LEN && ss_out.len == MLKEM768_SHARED_LEN {
+    let shared: [u8; 32] = [0; 32]
+    let random: [u8; 32] = [0; 32]
+    hash_in_two(m, sha3(ek.bytes), mut shared, mut random)
+    encrypt(ek.bytes, m, random, mut ct_out)
+    let _ = std.slice.copy_bytes(mut ss_out, shared)
+    std.mem.volatile_zero(mut shared)
+    std.mem.volatile_zero(mut random)
+}
+
+/// Algorithm 18. A ciphertext that was not made for this key gives a secret that nobody else can know, and nothing says so: telling
+/// the two apart is what an attacker would need.
+pub fn mlkem768_decaps_into(dk: Mlkem768DecapsKey, ct: [u8], mut ss_out: [u8]) fails { Mlkem768Error }
+    requires ss_out.len == MLKEM768_SHARED_LEN {
+    if dk.wiped { fail .WipedKey }
+    if ct.len != MLKEM768_CT_LEN { fail .InvalidCiphertextLength }
+    let m: [u8; 32] = [0; 32]
+    let shared: [u8; 32] = [0; 32]
+    let random: [u8; 32] = [0; 32]
+    let refused: [u8; 32] = [0; 32]
+    let again: [u8; 1088] = [0; 1088]
+    decrypt(dk.bytes[0..EK_AT], ct, mut m)
+    hash_in_two(m, dk.bytes[HASH_AT..REJECT_AT], mut shared, mut random)
+    let x = std.crypto.Shake256.new()
+    x.update(dk.bytes[REJECT_AT..MLKEM768_DK_LEN])
+    x.update(ct)
+    x.finish_into_wipe(mut refused)
+    encrypt(dk.bytes[EK_AT..HASH_AT], m, random, mut again)
+    let differs: u64 = 0
+    for i in 0..MLKEM768_CT_LEN / 8 { differs |= std.bytes.load_u64_le(ct, 8 * i) ^ std.bytes.load_u64_le(again, 8 * i) }
+    let is_other = (std.crypto.ct_is_zero_u64(differs) ^ 1).to_u8()
+    std.crypto.ct_copy_if(is_other, mut shared, refused)
+    let _ = std.slice.copy_bytes(mut ss_out, shared)
+    std.mem.volatile_zero(mut m)
+    std.mem.volatile_zero(mut shared)
+    std.mem.volatile_zero(mut random)
+    std.mem.volatile_zero(mut refused)
+    std.mem.volatile_zero(mut again)
+}

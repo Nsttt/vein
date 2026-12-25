@@ -1,0 +1,54 @@
+namespace vein.mlkem
+
+/// Makes one key pair per step.
+pub fn bench_mlkem_keygen(mut b: std.perf.Bencher) -> u64 {
+    let seed: [u8; 64] = [7; 64]
+    let sum: u64 = 0
+    while b.step() {
+        seed[0] ^= Mlkem768DecapsKey.from_seed(seed).to_bytes()[0]
+        sum += seed[0].to_u64()
+    }
+    sum
+}
+
+/// Checks a public key that came from outside, and makes a secret for it.
+pub fn bench_mlkem_encaps(mut b: std.perf.Bencher) -> u64 {
+    let ek = Mlkem768DecapsKey.from_seed([7; 64]).encaps_key().to_bytes()
+    let ct: [u8; 1088] = [0; 1088]
+    let shared: [u8; 32] = [0; 32]
+    let m: [u8; 32] = [0; 32]
+    let sum: u64 = 0
+    while b.step() {
+        let .Ok(k) = try Mlkem768EncapsKey.from_bytes(ek) else { return 0 }
+        mlkem768_encaps_deterministic_into(k, m, mut ct, mut shared)
+        m = shared
+        sum = sum.wrapping_add(shared[0].to_u64())
+    }
+    sum
+}
+
+/// Opens one ciphertext per step.
+pub fn bench_mlkem_decaps(mut b: std.perf.Bencher) -> u64 {
+    let dk = Mlkem768DecapsKey.from_seed([7; 64])
+    let ct: [u8; 1088] = [0; 1088]
+    let shared: [u8; 32] = [0; 32]
+    mlkem768_encaps_deterministic_into(dk.encaps_key(), [9; 32], mut ct, mut shared)
+    let sum: u64 = 0
+    while b.step() {
+        ct[0] ^= shared[0]
+        if (try mlkem768_decaps_into(dk, ct, mut shared)) is .Err(_) { return 0 }
+        sum = sum.wrapping_add(shared[1].to_u64())
+    }
+    sum
+}
+
+/// The other key exchange of a handshake, to compare with.
+pub fn bench_mlkem_x25519(mut b: std.perf.Bencher) -> u64 {
+    let secret: [u8; 32] = [7; 32]
+    let sum: u64 = 0
+    while b.step() {
+        secret = std.crypto.x25519_public(secret)
+        sum = sum.wrapping_add(secret[0].to_u64())
+    }
+    sum
+}

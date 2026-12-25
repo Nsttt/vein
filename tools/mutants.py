@@ -1637,3 +1637,19 @@ mutant('KN08', 'node/api', 'sign what some members are too old for without a wor
        '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
 mutant('KN09', 'node/state', 'forget over a restart what machines know',
        'known: std.enc.hex_str(a.known),', 'known: "",')
+
+# ---- ML-KEM ----
+
+mutant('PQ01', 'mlkem', 'give the secret away for a ciphertext that was changed',
+       '    std.crypto.ct_copy_if(is_other, mut shared, refused)\n', '')
+mutant('PQ02', 'mlkem', 'take a public key with numbers that are too large',
+       'if p.c[n].to_i32() >= Q { fail .InvalidEncapsKey }', 'if p.c[n].to_i32() > Q { fail .InvalidEncapsKey }')
+mutant('PQ03', 'mlkem', 'take a secret key with a wrong hash in it',
+       '    if !std.crypto.ct_eq_fixed(sha3(dk[EK_AT..HASH_AT]), dk[HASH_AT..REJECT_AT]) { fail .InvalidDecapsKey }\n', '')
+mutant('PQ04', 'mlkem', 'round down when a number is compressed',
+       '((((x << d) + 1664).to_u64()', '((((x << d) + 1663).to_u64()')
+mutant('PQ05', 'mlkem', 'leave the secret in a key that was wiped',
+       '    dk.wiped = true\n    std.mem.volatile_zero(mut dk.bytes)\n', '    dk.wiped = true\n')
+mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
+       'draw_entry(rho, i.to_u8(), j.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])',
+       'draw_entry(rho, j.to_u8(), i.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])')
