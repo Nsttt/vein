@@ -17,6 +17,7 @@ on:
       - docs/BLOOD.md
       - docs/FROM_ZEROTIER.md
       - docs/MUTATIONS.md
+      - docs/NETMAKER.md
       - docs/PARITY.md
       - docs/RELEASING.md
       - docs/THREATS.md
