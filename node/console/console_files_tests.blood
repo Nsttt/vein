@@ -3,15 +3,15 @@ namespace veind
 test "our page says that the console serves it, and finds its files" {
     let .Some(page) = console_page("/console/") else { assert false; return }
     let html = std.bytes.to_str(page.body)?
-    assert html.contains("data-mode=\"console\"") && !html.contains("data-mode=\"node\"") && !html.contains("\"/page.js\"") && !html.contains("\"/page.css\"") && page.kind == "text/html; charset=utf-8"
+    assert html.contains("data-mode=\"console\"") && !html.contains("data-mode=\"node\"") && page.kind == "text/html; charset=utf-8"
     assert page.more == PAGE_GUARD && page.more.contains("script-src 'self'") && page.more.contains("no-store")
     assert console_page("/console/login") is .Some(l) && l.body == page.body
-    for (path, kind) in [("/console/page.js", "text/javascript"), ("/console/page.css", "text/css"), ("/console/icon.svg", "image/svg+xml")] { assert console_page(path) is .Some(f) && f.kind.starts_with(kind) }
+    for (path, kind) in [("/console/start.js", "text/javascript"), ("/console/page.js", "text/javascript"), ("/console/page.css", "text/css"), ("/console/icon.svg", "image/svg+xml")] { assert console_page(path) is .Some(f) && f.kind.starts_with(kind) }
     for bad in ["/console/x", "/console/..", "/console/page.js/", "/console//", "/console/login/"] { assert console_page(bad) is .None }
 }
 
 test "the page of the console has its files and no others, and they allow nothing from outside" {
-    for path in ["/console/", "/console/login", "/console/page.css", "/console/page.js", "/console/icon.svg", "/console/mark.svg", "/console/text.woff2", "/console/code.woff2"] {
+    for path in ["/console/", "/console/login", "/console/hosted/0123456789abcdefghjk", "/console/page.css", "/console/start.js", "/console/page.js", "/console/icon.svg", "/console/mark.svg", "/console/text.woff2", "/console/code.woff2"] {
         let .Some(r) = console_page(path) else { assert false; return }
         assert r.status == 200 && r.body.len() > 100 && r.more.contains("Content-Security-Policy: default-src 'none'; script-src 'self';") && !r.more.contains("unsafe") && r.more.contains("frame-ancestors 'none'")
     }

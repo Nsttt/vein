@@ -10,7 +10,11 @@ import { basename, join, resolve, extname } from "node:path";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 
-const PAGE = join(import.meta.dirname, "../page");
+/** The page as it is in the program, which tools/page.sh puts there. So this needs no build of its own. */
+const PAGE = new Map([...readFileSync(join(import.meta.dirname, "../../../node/console/page_files.blood"), "utf8").matchAll(/^priv const PAGE_(\w+): str = (?:r###"([\s\S]*?)"###|"([^"]*)")$/gm)].map(([, name, text, font]) => [name, text === undefined ? Buffer.from(font, "base64") : text]));
+const PAGE_FILES = { "start.js": "START", "page.js": "JS", "page.css": "CSS", "icon.svg": "ICON", "mark.svg": "MARK", "text.woff2": "TEXT", "code.woff2": "CODE" };
+/** The addresses of the page, as node/console/page.blood has them. */
+const VIEW = /^\/console\/((login|hosted|networks|peers|arteries|machine|users|account)?|hosted\/[0-9a-z]{20})$/;
 const LETTERS = "0123456789abcdefghjkmnpqrstvwxyz";
 const KINDS = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -535,21 +539,22 @@ async function readBody(q) {
 }
 
 // How often a page asks. A test of what it does with the answer need not wait that long.
-const QUICK = { "page.js": ["const EVERY = 2000;", "const EVERY = 250;"], "app.js": ["show(); }, 5000);", "show(); }, 250);"] };
+const QUICK = { "page.js": [/(?<=[\w$]=)2e3(?=,[\w$]+=class extends Error)/, "250"], "app.js": [/(?<=show\(\); \}, )5000(?=\);)/, "250"] };
 
 function quicker(name, text) {
   const [often, quick] = QUICK[name];
-  if (!text.includes(often)) throw new Error(`${name} no longer says how often it asks as QUICK has it`);
+  if (text.split(often).length !== 2) throw new Error(`${name} no longer says how often it asks as QUICK has it`);
   return text.replace(often, quick);
 }
 
 function file(r, dir, path, csp, quick = false) {
   const at = resolve(dir, `.${path}`);
   if (!at.startsWith(resolve(dir)) || !existsSync(at) || !statSync(at).isFile()) refuse(404, "no such file");
-  const kind = KINDS[extname(at)] || "application/octet-stream", read = readFileSync(at);
-  const data = quick && basename(at) in QUICK ? quicker(basename(at), read.toString()) : read;
-  r.writeHead(200, { "Content-Type": kind, "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-  r.end(data);
+  send(r, basename(at), readFileSync(at), csp, quick);
+}
+function send(r, name, data, csp, quick = false) {
+  r.writeHead(200, { "Content-Type": KINDS[extname(name)] || "application/octet-stream", "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
+  r.end(quick && name in QUICK ? quicker(name, data.toString()) : data);
 }
 
 async function serve(state, { ui, quick }, q, r) {
@@ -559,8 +564,8 @@ async function serve(state, { ui, quick }, q, r) {
   if (q.method !== "GET" && q.headers.origin && new URL(q.headers.origin).host !== q.headers.host) refuse(403, "this came from another site");
   if (path === "/console") return away("/console/");
   if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
-  if (path === "/console/" || path === "/console/login") return file(r, PAGE, "/index.html", CSP + TRUSTED);
-  if (/^\/console\/(page\.css|page\.js|(icon|mark)\.svg|(text|code)\.woff2)$/.test(path)) return file(r, PAGE, path.slice(8), CSP + TRUSTED, quick);
+  if (q.method === "GET" && VIEW.test(path)) return send(r, "index.html", PAGE.get("HTML"), CSP + TRUSTED);
+  if (path.startsWith("/console/") && Object.hasOwn(PAGE_FILES, path.slice(9))) return send(r, path.slice(9), PAGE.get(PAGE_FILES[path.slice(9)]), CSP + TRUSTED, quick);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(q.url)}`);
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0", ...limits(state.users.get(me.name)) });

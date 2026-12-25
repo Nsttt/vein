@@ -102,13 +102,24 @@ async function tab(b, url) {
     if (v.method === "Log.entryAdded" && v.params.entry.source !== "network") t.complaints.push(v.params.entry.text);
   });
   for (const d of ["Page", "Runtime", "Network", "Log"]) await send(`${d}.enable`);
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: "addEventListener('click', e => { window.lastClick ??= e; }, true)" });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    // The page refuses a click before the document hears of it.
+    addEventListener("click", e => { window.lastClick ??= e; }, true);
+    document.addEventListener("click", e => { window.takenClick ??= e; }, true);
+    // Types as a person does. Setting \`value\` alone would go past the page, which keeps an eye on that.
+    window.typeInto = (e, text, kind = "input") => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, text); e.dispatchEvent(new Event(kind, { bubbles: true })); };` });
   t.eval = async js => {
     const r = await send("Runtime.evaluate", { expression: js, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   };
-  t.go = url => send("Page.navigate", { url });
+  t.go = async url => {
+    await send("Page.navigate", { url });
+    // The answer comes before the browser is there, and a blank page that comes later ends the next navigation without a word.
+    if (url === "about:blank") await until("the page is blank", () => t.eval("location.href === 'about:blank'"));
+  };
+  /** To another view, as by a link: the page stays, and all that somebody has typed. */
+  t.to = path => t.eval(`history.pushState({}, "", ${JSON.stringify(path)})`);
   /** A page nobody looks at any more still asks the console every two seconds, in a process of its own. */
   t.close = () => b.send("Target.disposeBrowserContext", { browserContextId });
   t.path = () => t.eval("location.pathname + location.search + location.hash");
@@ -132,9 +143,9 @@ async function tab(b, url) {
    * this tries again, as a person would. After a click that leads to another page there is nothing to ask any more. */
   t.click = name => until(`the page takes a click on "${name}"`, async () => {
     const at = await t.spot(name);
-    await t.eval("window.lastClick = null");
+    await t.eval("window.lastClick = window.takenClick = null");
     await t.press(at);
-    return !(await t.eval("window.aimed !== undefined && (!window.lastClick || lastClick.defaultPrevented || !aimed.contains(lastClick.target))").catch(() => false));
+    return !(await t.eval("window.aimed !== undefined && (!window.lastClick || lastClick !== window.takenClick || !aimed.contains(lastClick.target))").catch(() => false));
   });
   /** A double click, with the time between the two that a person needs. */
   t.twice = async name => { const at = await t.spot(name); await sleep(600); await t.press(at); await sleep(180); await t.press(at, 2); await sleep(300); };
@@ -179,8 +190,9 @@ async function look(t, name) {
   for (const theme of ["light", "dark"]) for (const [size, width, height] of [["wide", 1200, 900], ["phone", 375, 800]]) {
     await t.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
     await t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: SHOTS ? 1.5 : 1, mobile: size === "phone" });
-    // Two frames for the new theme and size, and then until no colour is on its way to another.
-    await t.eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => Promise.allSettled(document.getAnimations().map(a => a.finished))).then(() => true)");
+    // Two frames for the new theme and size, and then more until no colour is on its way to another. A page where nothing happens gets no
+    // frames unless it asks, and then nothing would say that a colour has arrived.
+    await t.eval("new Promise(r => { const wait = () => document.getAnimations().some(a => a.playState === 'running') ? requestAnimationFrame(wait) : r(true); requestAnimationFrame(() => requestAnimationFrame(wait)); })");
     assert.deepEqual(await t.eval(AUDIT), [], `${name}, ${theme}, ${size}`);
     if (!SHOTS) continue;
     mkdirSync(SHOTS, { recursive: true });
@@ -355,7 +367,7 @@ async function realTests(b) {
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });
     await until("and the member has it", () => { const n = JSON.parse(vein("alice", "networks", "--json"))[0]; return n.dns.domain === "lab.example" && !n.broadcastEnabled; });
     await c.sees("Keep the place of a machine that is silent");
-    await c.eval(`(e => { e.value = "168"; e.dispatchEvent(new Event("change")); })(document.querySelector("select[id^=stay-]"))`);
+    await c.eval(`(e => { typeInto(e, "168", "change"); })(document.querySelector("select[id^=stay-]"))`);
     await until("a week", () => now().strangerHours === 168);
     await c.click("Ask for approval when it fills up quickly");
     await until("it is on", () => now().approvalInRush);
@@ -392,8 +404,7 @@ async function realTests(b) {
   });
 
   await test("the keyboard is enough, and shows where it is", async () => {
-    await c.go(`${url}/console/#hosted`);
-    await c.go(`${url}/console/`);
+    await c.to("/console/hosted");
     await c.sees("Make a network");
     await c.eval("document.activeElement.blur()");
     await c.go("about:blank");
