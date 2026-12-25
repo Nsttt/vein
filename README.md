@@ -293,7 +293,8 @@ python3 as well. On a Mac, `lab/docker.sh` does all of that in a container.
   throw away.
 
 GitHub runs nearly all of this for every pull request: `.github/workflows/build.yml` has the list. The labs with the kernel's WireGuard
-are not among them, nor is the app in the tray on a real Windows.
+are not among them, nor is the app in the tray on a real Windows. It leaves out changes to nothing but the site and documents that no
+package has, and does not test files on `main` again that have just passed in a pull request.
 
 All of this is testing by its authors. It is not an audit. [docs/THREATS.md](docs/THREATS.md) says what Vein is meant to withstand, and
 [SECURITY.md](SECURITY.md) where to report a hole.

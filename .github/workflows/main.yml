@@ -1,0 +1,54 @@
+# Tests what is new on main. When a pull request was tested with the very same files, there is nothing left to find out after its merge.
+# Pull requests that were merged one after the other are tested together here for the first time.
+# This is no job of ci.yml, since a job that is left out for a pull request may take those after it along.
+name: main
+on:
+  push:
+    branches: [main]
+    # The same list as in ci.yml, which says why.
+    paths-ignore:
+      - .impeccable/**
+      - site/**
+      - AGENTS.md
+      - DESIGN.md
+      - PRODUCT.md
+      - SECURITY.md
+      - docs/ARTERIES.md
+      - docs/BLOOD.md
+      - docs/FROM_ZEROTIER.md
+      - docs/MUTATIONS.md
+      - docs/PARITY.md
+      - docs/RELEASING.md
+      - docs/THREATS.md
+      - docs/TRY.md
+permissions:
+  contents: read
+jobs:
+  passed:
+    name: has this passed already
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # If this cannot tell, everything is tested.
+        run: |
+          if run=$(tools/ci/already-passed.sh "$GITHUB_SHA"); then
+            echo "run=$run" >>"$GITHUB_OUTPUT"
+            echo "These files passed in $run, so they are not tested again." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build:
+    needs: passed
+    # Also when that job broke.
+    if: ${{ !cancelled() && needs.passed.outputs.run == '' }}
+    uses: ./.github/workflows/build.yml
