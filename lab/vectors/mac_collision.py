@@ -2,7 +2,7 @@
 """Finds two members whose derived MACs collide in the network of identity_wire.py.
 
 A member MAC keeps 46 bits of its hash, so about 2^23 tries find a pair. Key number i is i as 32
-little-endian bytes, used for both x and ed. core/netconf_tests.blood pins the two numbers.
+little-endian bytes, used for both x and ed. core/network/netconf_tests.blood pins the two numbers.
 """
 
 import array

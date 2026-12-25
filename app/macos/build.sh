@@ -19,10 +19,10 @@ mkdir -p "$out/Contents/MacOS" "$out/Contents/Resources" "$work/Vein.iconset"
 swiftc "${flags[@]}" "${sources[@]}" -o "$out/Contents/MacOS/Vein" &
 app=$!
 swiftc -target arm64-apple-macosx15.0 -swift-version 6 -default-isolation MainActor "$here/Icon.swift" "$here/icon/main.swift" -o "$work/icon"
-"$work/icon" "$repo/node/page/icon.svg" "$work/Vein.iconset"
+"$work/icon" "$repo/web/console/page/icon.svg" "$work/Vein.iconset"
 iconutil -c icns "$work/Vein.iconset" -o "$out/Contents/Resources/Vein.icns"
 wait $app
-install -m 644 "$repo/node/page/icon.svg" "$out/Contents/Resources/icon.svg"
+install -m 644 "$repo/web/console/page/icon.svg" "$out/Contents/Resources/icon.svg"
 cat >"$out/Contents/Info.plist" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -1,0 +1,131 @@
+/// `vein-mlkem`: our ML-KEM by itself, for `lab/cases/mlkem.sh` and for nothing outside a lab.
+///
+///     vein-mlkem answer
+///
+/// reads one question a line, in hex, and answers each with one line, so that another implementation can be compared with it:
+/// `pair SEED` gives the public and the secret key, `wrap EK RANDOM` the ciphertext and the secret, `open SEED CT` the secret.
+///
+///     vein-mlkem pair|wrap|open|leak
+///
+/// runs one step with its secrets marked for valgrind (`mark.c`). `leak` does with one what the others must not, to show that this is seen.
+namespace mlkem_check
+
+extern service Marks {
+    fn secret(mut bytes: [u8]) = "mark_secret";
+    fn open(mut bytes: [u8]) = "mark_public";
+}
+
+priv fn unhex(text: str) -> Vec<u8> { std.text.from_hex(text) ?? [] }
+
+priv fn copy_64(b: [u8]) -> [u8; 64] {
+    let out: [u8; 64] = [0; 64]
+    let _ = std.slice.copy_bytes(mut out, b)
+    out
+}
+
+priv fn copy_32(b: [u8]) -> [u8; 32] {
+    let out: [u8; 32] = [0; 32]
+    let _ = std.slice.copy_bytes(mut out, b)
+    out
+}
+
+priv fn answer(line: str) -> str {
+    let words = line.split(" ")
+    let ct: [u8; 1088] = [0; 1088]
+    let shared: [u8; 32] = [0; 32]
+    if words.len() == 2 && words[0] == "pair" {
+        let dk = vein.mlkem.Mlkem768DecapsKey.from_seed(copy_64(unhex(words[1])))
+        return "${std.enc.hex_str(dk.encaps_key().to_bytes())} ${std.enc.hex_str(dk.to_bytes())}"
+    }
+    if words.len() == 3 && words[0] == "wrap" {
+        let .Ok(ek) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(unhex(words[1])) else { return "refused" }
+        vein.mlkem.mlkem768_encaps_deterministic_into(ek, copy_32(unhex(words[2])), mut ct, mut shared)
+        return "${std.enc.hex_str(ct)} ${std.enc.hex_str(shared)}"
+    }
+    if words.len() == 3 && words[0] == "open" {
+        let dk = vein.mlkem.Mlkem768DecapsKey.from_seed(copy_64(unhex(words[1])))
+        if (try vein.mlkem.mlkem768_decaps_into(dk, unhex(words[2]), mut shared)) is .Err(_) { return "refused" }
+        return std.enc.hex_str(shared)
+    }
+    "what?"
+}
+
+priv fn answer_all() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let at: u64 = 0
+    while at < input.len() {
+        let start = at
+        let end = std.bytes.next_line(input, mut at)
+        let line = answer(std.text.from_utf8_lossy(input.view_range(start, end)))
+        std.sys.Stdio.write_out("$line\n")?
+    }
+}
+
+/// Runs `step` with its secrets marked. Everything it writes is marked too then, so nothing is looked at before it is public again.
+priv fn run_marked(step: str) -> u8 needs { Marks } {
+    let seed: [u8; 64] = [0; 64]
+    for i in 0..64u64 { seed[i] = (i * 7 + 1).to_u8() }
+    let m: [u8; 32] = [0x5a; 32]
+    let ct: [u8; 1088] = [0; 1088]
+    let theirs: [u8; 32] = [0; 32]
+    let ours: [u8; 32] = [0; 32]
+    let dk = vein.mlkem.Mlkem768DecapsKey.from_seed(seed)
+    let ek = dk.encaps_key()
+    let written = dk.to_bytes()
+    match step {
+        "pair" => {
+            Marks.secret(mut seed)
+            written = vein.mlkem.Mlkem768DecapsKey.from_seed(seed).to_bytes()
+            Marks.open(mut written)
+            if written == dk.to_bytes() { 0 } else { 1 }
+        }
+        "wrap" => {
+            Marks.secret(mut m)
+            vein.mlkem.mlkem768_encaps_deterministic_into(ek, m, mut ct, mut theirs)
+            Marks.open(mut ct)
+            Marks.open(mut theirs)
+            if (try vein.mlkem.mlkem768_decaps_into(dk, ct, mut ours)) is .Err(_) { return 1 }
+            if ours == theirs { 0 } else { 1 }
+        }
+        "open" => {
+            vein.mlkem.mlkem768_encaps_deterministic_into(ek, m, mut ct, mut theirs)
+            // What a secret key has beside the public one: its vector, and the bytes for refusing.
+            Marks.secret(mut written[0..1152])
+            Marks.secret(mut written[2368..2400])
+            let .Ok(marked) = try vein.mlkem.Mlkem768DecapsKey.from_bytes(written) else { return 1 }
+            // One that opens, and one that was changed: which it was is a secret as well.
+            for round in 0..2u64 {
+                if (try vein.mlkem.mlkem768_decaps_into(marked, ct, mut ours)) is .Err(_) { return 1 }
+                Marks.open(mut ours)
+                if (ours == theirs) != (round == 0) { return 1 }
+                ct[round] ^= 1
+            }
+            0
+        }
+        "leak" => {
+            Marks.secret(mut m)
+            // A loop that a secret ends, and a place in a table that it picks. The compiler cannot write either in another way.
+            let sum: u8 = 0
+            let i: u8 = 0
+            while i < m[0] {
+                sum = sum.wrapping_add(seed[i.to_u64() % 64]).black_box()
+                i += 1
+            }
+            sum ^= seed[m[1].to_u64() % 64].black_box()
+            let seen: [u8; 1] = [sum]
+            Marks.open(mut seen)
+            if seen[0] == 0 { 3 } else { 0 }
+        }
+        _ => 2
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, Marks } {
+        let args = std.os.args()
+        let what = if args.len() == 1 { args[0].clone() } else { "" }
+        if what == "answer" { return if (try answer_all()) is .Ok(_) { 0 } else { 1 } }
+        run_marked(what)
+    }
+}

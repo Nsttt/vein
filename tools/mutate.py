@@ -66,7 +66,7 @@ def copy_workspace(to):
 
 
 # Each of these simulates hours of traffic. A mutant the other tests catch never gets here.
-SLOW = {"core/liveness_tests.blood", "core/soak_tests.blood"}
+SLOW = {"core/sim/liveness_tests.blood", "core/sim/soak_tests.blood"}
 
 
 # The groups of tests that a mutant of each directory has to pass, in order.
@@ -76,7 +76,7 @@ GROUPS = {"core": ("core", "slow"), "node": ("node",)}
 def run_tests(tree, group):
     """Runs one group of tests. Returns (picked, failed test names), or (None, reason) when the run itself broke."""
     top = "node" if group == "node" else "core"
-    files = sorted(str(p.relative_to(tree)) for p in (tree / top).glob("*_tests.blood"))
+    files = sorted(str(p.relative_to(tree)) for p in (tree / top).rglob("*_tests.blood"))
     chosen = [f for f in files if (f in SLOW) == (group == "slow")]
     status, out, err = run(["blood", "--json", "test", *chosen, "--release", "--timeout", str(ONE_TEST_LIMIT)],
                            tree, TEST_LIMIT)

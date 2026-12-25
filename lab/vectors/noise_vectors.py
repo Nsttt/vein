@@ -1,7 +1,7 @@
-"""Prints core/noise_vectors_tests.blood: expected bytes for the drbg and noise tests.
+"""Prints core/session/noise_vectors_tests.blood: expected bytes for the drbg and noise tests.
 
     python3 -m venv v && v/bin/pip install cryptography pynacl
-    v/bin/python lab/vectors/noise_vectors.py > core/noise_vectors_tests.blood
+    v/bin/python lab/vectors/noise_vectors.py > core/session/noise_vectors_tests.blood
 """
 
 import hashlib

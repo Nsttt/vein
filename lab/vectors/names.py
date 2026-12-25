@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Questions to a node about names, and its answers, for core/names_tests.blood.
+"""Questions to a node about names, and its answers, for core/switch/names_tests.blood.
 
-Written from docs/SPEC.md, RFC 1035, RFC 6891 and RFC 4861, with nothing but hashlib. Member n is as in core/l2_tests.blood: X25519 key
+Written from docs/SPEC.md, RFC 1035, RFC 6891 and RFC 4861, with nothing but hashlib. Member n is as in core/switch/l2_tests.blood: X25519 key
 [n; 32], Ed25519 key [128 + n; 32], IPv4 address 10.0.0.n, on network 1 of controller [7; 10], and it is called "m<n>".
 
     python3 lab/vectors/names.py

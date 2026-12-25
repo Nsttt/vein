@@ -2,7 +2,7 @@
 
     python3 lab/vectors/mlkem_openssl.py PROGRAM [ROUNDS]
 
-PROGRAM is `checks/mlkem`, built. For each round both make a key pair from the same seed and encapsulate with the same random bytes, and
+PROGRAM is `lab/checks/mlkem`, built. For each round both make a key pair from the same seed and encapsulate with the same random bytes, and
 all that comes out has to be the same. Then each opens what the other one made, and one that was changed.
 """
 

@@ -8,18 +8,19 @@ on:
     # The same list as in ci.yml, which says why.
     paths-ignore:
       - .impeccable/**
-      - site/**
+      - web/site/**
       - AGENTS.md
-      - DESIGN.md
-      - PRODUCT.md
+      - web/console/.impeccable/**
+      - web/console/DESIGN.md
+      - web/console/PRODUCT.md
       - SECURITY.md
-      - docs/ARTERIES.md
       - docs/BLOOD.md
       - docs/FROM_ZEROTIER.md
+      - docs/HOW_IT_WORKS.md
       - docs/MUTATIONS.md
       - docs/NETMAKER.md
-      - docs/PARITY.md
       - docs/RELEASING.md
+      - docs/TESTING.md
       - docs/THREATS.md
       - docs/TRY.md
 permissions:

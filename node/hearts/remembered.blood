@@ -1,0 +1,64 @@
+/// DIR/places.json: where this machine last reached each member of its networks directly, so that it finds them again when no heart answers, also after
+/// a restart. core/paths/alone.blood says what it does with that.
+///
+/// These are IP addresses of other people's machines. So a member that is put out, or a network that is left, goes from the file within seconds.
+namespace veind
+
+/// How often the file is written because somebody was reached at another place, and because the times in it are old.
+priv const REMEMBER_EVERY: u64 = 60 * vein.SECOND
+priv const REFRESH_EVERY: u64 = 3600
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct PlaceRow {
+    address: str
+    /// IP:PORT.
+    at: str
+    /// Unix seconds.
+    reached: u64
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+priv struct PlacesFile { places: Vec<PlaceRow> }
+
+priv fn remembered_path(dir: str) -> str { std.path.join(dir, "places.json") }
+
+priv fn read_remembered(text: str) -> Vec<vein.Remembered> fails { std.json.Bad, BadText } {
+    let list: Vec<vein.Remembered> = []
+    for r in std.json.decode<PlacesFile>(text)?.places {
+        let .Some(at) = parse_endpoint(r.at) else { fail BadText { message: "\"${shown(r.at)}\" is not IP:PORT" } }
+        if list.len() < vein.MAX_REMEMBERED { list.push(vein.Remembered { who: parse_address(r.address)?, at, reached: r.reached }) }
+    }
+    list
+}
+
+/// What was saved. A file that cannot be read is no reason to stop: a heart knows better anyway.
+pub fn load_remembered(dir: str) -> Vec<vein.Remembered> needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let problem = try {
+        let .Some(text) = read_if_there(remembered_path(dir))? else { return [] }
+        return read_remembered(text)?
+    } catch {
+        StateError { message } => message
+        BadText { message } => message
+        std.json.Bad { .. } => "it is damaged"
+    }
+    log("${remembered_path(dir)}: $problem: starting without it")
+    []
+}
+
+/// Saves where members are if that is worth it now, or in any case when the node stops.
+pub fn keep_remembered(mut d: Desk, n: vein.Node, stops: bool, now: u64) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+    let list = n.remembered()
+    if list == d.remembered { return }
+    let gone = d.remembered.any({ r => !n.knows(r.who) })
+    let moved = list.len() != d.remembered.len() || list.any({ r => !d.remembered.any({ o => o.who == r.who && o.at == r.at && o.reached + REFRESH_EVERY > r.reached }) })
+    if !gone && !stops && !(moved && d.next_remember <= now) { return }
+    d.next_remember = now + REMEMBER_EVERY
+    let rows = [PlaceRow { address: r.who.text(), at: endpoint_text(r.at), reached: r.reached } for r in list]
+    let saved = if rows.is_empty() { try remove_file(remembered_path(d.dir)) } else { try write_file(remembered_path(d.dir), std.json.encode(PlacesFile { places: rows })) }
+    // If it fails, it is tried again in a moment, and the log says so once.
+    if saved is .Err(e) { if !d.remember_told { log("cannot save: ${e.message}: still trying"); d.remember_told = true }; return }
+    d.remember_told = false
+    d.remembered = move list
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the icons of the Windows app from node/page/icon.svg, so there is one shape and no picture in the repository.
+"""Draws the icons of the Windows app from web/console/page/icon.svg, so there is one shape and no picture in the repository.
 
   icon.py DIR            writes app.ico, on.ico, wait.ico and off.ico
   icon.py --sheet FILE   writes a PNG with all of them on a light and a dark ground, to look at
@@ -9,7 +9,7 @@ Windows wants a picture for each size, and a scaled one is blurred. The sizes ar
 """
 import pathlib, re, struct, sys, zlib
 
-SVG = pathlib.Path(__file__).resolve().parents[2] / "node/page/icon.svg"
+SVG = pathlib.Path(__file__).resolve().parents[2] / "web/console/page/icon.svg"
 TRAY = [16, 20, 24, 28, 32, 36, 40, 48]
 DESKTOP = [16, 20, 24, 32, 40, 48, 64, 256]
 # Legible on a light and on a dark taskbar.

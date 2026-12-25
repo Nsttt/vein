@@ -1,0 +1,187 @@
+/// What routers may say, and what they had better not. Good messages are written out from RFC 6886, RFC 6887 and the UPnP
+/// documents. lab/cases/map.sh has the sockets.
+namespace veind
+
+priv const NONCE: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+/// The answer of RFC 6887, figure 10: 9797 is reached at 203.0.113.7:40000 for 3600 s.
+priv fn pcp_answer() -> Vec<u8> {
+    [2, 0x81, 0, 0, 0, 0, 0x0e, 0x10, 0, 0, 0, 99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 0, 0, 0, 0x26, 0x45, 0x9c, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 203, 0, 113, 7]
+}
+
+test "a PCP request has the bytes of the RFC" {
+    let out = std.bytes.Bytes.new()
+    put_pcp_map(mut out, NONCE, vein.Endpoint.v4(192, 168, 1, 2, 0).ip, 9797, vein.Endpoint.v4(0, 0, 0, 0, 9797), 7200)
+    let want: Vec<u8> = [2, 1, 0, 0, 0, 0, 0x1c, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 168, 1, 2,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 0, 0, 0, 0x26, 0x45, 0x26, 0x45, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 0]
+    assert out.view_of() == want.view_of()
+}
+
+test "a PCP answer counts only when it is for our request" {
+    let good = pcp_answer()
+    assert read_pcp_map(good, NONCE, 9797) == .Some(.Mapped { at: vein.Endpoint.v4(203, 0, 113, 7, 40000), seconds: 3600 })
+    // Another nonce, port or protocol, or a request.
+    for i in [24u64, 35, 36, 40, 41, 1] {
+        let bad = good.clone()
+        bad[i] ^= 1
+        assert read_pcp_map(bad, NONCE, 9797) is .None
+    }
+    for len in 4..good.len() { assert read_pcp_map(good.view_of()[..len], NONCE, 9797) is .None }
+    let refused = good.clone()
+    refused[3] = 8
+    assert read_pcp_map(refused, NONCE, 9797) == .Some(.Refused { code: 8 })
+    // What a NAT-PMP router says to version 2, and a PCP router of another version.
+    assert read_pcp_map([0, 129, 0, 1, 0, 0, 0, 9], NONCE, 9797) == .Some(.OtherVersion)
+    assert read_pcp_map([0, 129, 0, 0, 0, 0, 0, 9], NONCE, 9797) is .None
+    let later = good.clone()
+    later[0] = 3
+    later[3] = 1
+    assert read_pcp_map(later, NONCE, 9797) == .Some(.OtherVersion)
+}
+
+test "NAT-PMP messages are those of the RFC" {
+    let out = std.bytes.Bytes.new()
+    put_pmp_address(mut out)
+    put_pmp_map(mut out, 9797, 40000, 7200)
+    assert out.view_of() == [0u8, 0, 0, 1, 0, 0, 0x26, 0x45, 0x9c, 0x40, 0, 0, 0x1c, 0x20]
+    assert read_pmp([0, 128, 0, 0, 0, 0, 0, 1, 203, 0, 113, 7]) == .Some(.Address(vein.Endpoint.v4(203, 0, 113, 7, 0).ip))
+    let mapped: [u8; 16] = [0, 129, 0, 0, 0, 0, 0, 1, 0x26, 0x45, 0x9c, 0x40, 0, 0, 0x0e, 0x10]
+    assert read_pmp(mapped) == .Some(.Mapped { inside: 9797, outside: 40000, seconds: 3600 })
+    assert read_pmp([0, 128, 0, 3, 0, 0, 0, 1]) == .Some(.Refused { code: 3 })
+    for len in 0..16u64 { assert read_pmp(mapped[..len]) is .None }
+    assert read_pmp([0, 130, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]) is .None && read_pmp([2, 128, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]) is .None
+}
+
+test "read_url takes http on an IPv4 address and nothing else" {
+    let p = read_url("http://192.168.1.1:49152/rootDesc.xml?a=b")
+    assert p is .Some(u) && u.at == vein.Endpoint.v4(192, 168, 1, 1, 49152) && u.path == "/rootDesc.xml?a=b"
+    assert read_url("http://192.168.1.1") is .Some(u) && u.at.port == 80 && u.path == "/"
+    for bad in ["", "http://", "http:///x", "https://192.168.1.1/", "http://router/x", "http://192.168.1.1:0/", "http://192.168.1.1:65536/", "http://192.168.1.1:/", "http://[::1]:80/",
+        "http://192.168.1.1/a b", "http://192.168.1.1/a\r\nX: y", "http://user@192.168.1.1/", "http://192.168.1.1:80:80/", "http://192.168.1/", "ftp://192.168.1.1/", "http://192.168.1.1/é"] {
+        assert read_url(bad) is .None
+    }
+    let base = WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/igd/desc.xml" }
+    assert resolve_url(base, "/ctl/IPConn") is .Some(u) && u.path == "/ctl/IPConn" && u.at == base.at
+    assert resolve_url(base, "ctl") is .Some(u) && u.path == "/igd/ctl"
+    assert resolve_url(base, "http://192.168.1.1:80/x") is .Some(u) && u.at.port == 80
+    for bad in ["", "//evil.example/x", "ftp://192.168.1.1/x", "a b"] { assert resolve_url(base, bad) is .None }
+}
+
+priv const SSDP: str = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\nEXT:\r\nLocation: http://192.168.1.1:5000/desc.xml\r\nSERVER: x\r\n\r\n"
+
+test "read_ssdp finds the place in an answer" {
+    assert read_ssdp(SSDP) is .Some(p) && p.at == vein.Endpoint.v4(192, 168, 1, 1, 5000) && p.path == "/desc.xml"
+    assert read_ssdp(SSDP.replace("200 OK", "404 No")) is .None && read_ssdp(SSDP.replace("Location", "Place")) is .None
+    assert read_ssdp("NOTIFY * HTTP/1.1\r\nLOCATION: http://192.168.1.1:5000/desc.xml\r\n\r\n") is .None
+}
+
+/// Cut down from what miniupnpd sends.
+priv const DESCRIPTION: str = """
+<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major><minor>1</minor></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:2</deviceType><serviceList>
+<service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType><controlURL>/ctl/L3F</controlURL></service>
+</serviceList><deviceList><device><serviceList>
+<service><serviceType>urn:schemas-upnp-org:service:WANPPPConnection:1</serviceType><controlURL>/ctl/PPP</controlURL></service>
+<service><serviceType> urn:schemas-upnp-org:service:WANIPConnection:1 </serviceType><serviceId>x</serviceId><controlURL>/ctl/IP?a=1&amp;b=2</controlURL><eventSubURL/></service>
+</serviceList></device></deviceList></device></root>
+"""
+
+test "read_description picks the services that map ports, on the router itself" {
+    let from = WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/desc.xml" }
+    let list = read_description(DESCRIPTION, from)
+    assert list.len() == 2 && list[0].kind == 1 && list[0].place.path == "/ctl/IP?a=1&b=2" && list[1].kind == 2 && list[1].place.path == "/ctl/PPP"
+    // Somebody else's address, in the service or as the base of all.
+    let away = DESCRIPTION.replace("<controlURL>/ctl/IP?a=1&amp;b=2", "<controlURL>http://192.168.1.66:80/x")
+    assert read_description(away, from).len() == 1
+    let base = DESCRIPTION.replace("<device><deviceType>", "<URLBase>http://192.168.1.66:80/</URLBase><device><deviceType>")
+    assert read_description(base, from)[0].place.at == from.at
+    let moved = DESCRIPTION.replace("<device><deviceType>", "<URLBase>http://192.168.1.1:80/</URLBase><device><deviceType>")
+    assert read_description(moved, from)[0].place.at.port == 80
+    for cut in 0..DESCRIPTION.len() { let _ = read_description(DESCRIPTION[..cut], from) }
+}
+
+test "element_text reads one plain element" {
+    assert element_text("<a><u:b x='1'> 7 </u:b></a>", "b") == .Some("7")
+    assert element_text("<ab>1</ab><b>2</b>", "b") == .Some("2") && element_text("<b/><b>3</b>", "b") == .Some("3")
+    assert element_text("<b></b>", "b") == .Some("")
+    for bad in ["", "<", "<b", "<b>", "<b>1", "<b>1</a>", "<b><c>1</c></b>", "<b>1<", "b", "</b>1<b>"] { assert element_text(bad, "b") is .None }
+    assert soap_error("<s:Fault><detail><UPnPError><errorCode>725</errorCode></UPnPError></detail></s:Fault>") == 725
+    assert soap_error("") == 0 && soap_error("<errorCode>x</errorCode>") == 0
+}
+
+priv fn heard_web(bytes: str, ended: bool) -> str {
+    match read_web(bytes, ended) { .More => "more", .Bad => "bad", .Done { status, body } => "$status $body" }
+}
+
+test "read_web knows when an answer is whole, three ways" {
+    let sized = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+    let chunks = "HTTP/1.1 500 No\r\ntransfer-encoding: chunked\r\n\r\n3\r\nhel\r\n2;x=y\r\nlo\r\n0\r\n\r\n"
+    assert heard_web(sized, false) == "200 hello" && heard_web(chunks, false) == "500 hello"
+    for cut in 0..sized.len() { assert heard_web(sized[..cut], false) == "more" && heard_web(sized[..cut], true) == "bad" }
+    // The size of the last chunk says enough.
+    for cut in 0..chunks.len() - 2 { assert heard_web(chunks[..cut], false) == "more" && heard_web(chunks[..cut], true) == "bad" }
+    let open = "HTTP/1.0 200 OK\r\n\r\nhello"
+    assert heard_web(open, false) == "more" && heard_web(open, true) == "200 hello"
+    for bad in ["HTTP/1.1 2x0 OK\r\n\r\n", "HTTP/2 200\r\n\r\n", "\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na",
+        "HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999\r\n\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nfffffffffffffffff\r\n", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nabc\r\n"] { assert heard_web(bad, true) == "bad" }
+}
+
+test "a call is what the router expects" {
+    let s = WanService { kind: 1, place: WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/ctl" } }
+    let text = soap_call(s, "GetExternalIPAddress", [("A", "1")])
+    let end = head_end(text, 0) ?? 0
+    let h = read_head(text[..end])?
+    assert h.method == "POST" && h.path == "/ctl" && h.host == .Some("192.168.1.1:5000") && h.body_len == text.len() - end
+    assert text.contains("SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#GetExternalIPAddress\"\r\n") && text.contains("<A>1</A></u:GetExternalIPAddress>")
+}
+
+test "no answer of a router makes a reader trap, however it is bent" {
+    let seeds: Vec<Vec<u8>> = [pcp_answer(), [0, 129, 0, 0, 0, 0, 0, 1, 0x26, 0x45, 0x9c, 0x40, 0, 0, 0x0e, 0x10], std.bytes.of_str(SSDP), std.bytes.of_str(DESCRIPTION),
+        std.bytes.of_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n"), std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"), []]
+    let from = WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/desc.xml" }
+    verify.property(seed: 83, trials: 20000) { mut t =>
+        let b = seeds[t.pick(seeds.len())].clone()
+        for _k in 0..t.pick(8) {
+            let at = t.pick(b.len() + 1)
+            match t.pick(4) {
+                0 => b.truncate(at)
+                1 => b.push([0u8, 255, 60, 62, 47, 58, 13, 10][t.pick(8)])
+                2 => if at < b.len() { b[at] = (t.pick(256)).to_u8() }
+                _ => if at < b.len() { b[at] = [60u8, 62, 47, 58, 13, 10, 32, 48][t.pick(8)] }
+            }
+        }
+        let _ = read_pcp_map(b, NONCE, 9797)
+        let _ = read_pmp(b)
+        let _ = read_ssdp(b)
+        let _ = read_web(b, t.pick(2) == 1)
+        let text: str = std.bytes.to_str(b) ?? ""
+        let _ = read_url(text)
+        let _ = resolve_url(from, text)
+        for s in read_description(text, from) { if s.place.at.ip != from.at.ip { return false } }
+        let _ = element_text(text, "serviceType")
+        true
+    }
+}
+
+test "a long and hostile description takes no time" {
+    let s: str = ""
+    for _k in 0..12_000u64 { s.push("<service>") }
+    let from = WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/" }
+    let start = std.perf.now_ns()
+    assert read_description(s, from).is_empty()
+    let pairs: str = ""
+    for _k in 0..6000u64 { pairs.push("<service></service>") }
+    assert read_description(pairs, from).is_empty()
+    assert std.perf.now_ns() - start < vein.SECOND
+}
+
+test "an address outside is one that others can send to" {
+    for good in [vein.Endpoint.v4(198, 51, 100, 7, 1), vein.Endpoint.v4(172, 32, 0, 1, 1), vein.Endpoint.v4(100, 128, 0, 1, 1)] { assert is_outer(good) }
+    for bad in [vein.Endpoint.v4(198, 51, 100, 7, 0), vein.Endpoint.v4(0, 0, 0, 0, 1), vein.Endpoint.v4(10, 0, 0, 1, 1), vein.Endpoint.v4(172, 16, 0, 1, 1), vein.Endpoint.v4(192, 168, 0, 1, 1),
+        vein.Endpoint.v4(100, 64, 0, 1, 1), vein.Endpoint.v4(169, 254, 0, 1, 1), vein.Endpoint.v4(127, 0, 0, 1, 1), vein.Endpoint.v4(239, 1, 1, 1, 1), vein.Endpoint.v4(255, 255, 255, 255, 1),
+        vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 1 }] { assert !is_outer(bad) }
+}

@@ -7,7 +7,7 @@
         "rule": "low-contrast",
         "value": "*",
         "files": [
-          "web/page.html"
+          "web/demo/page.html"
         ],
         "createdAt": "2026-12-22T23:21:46.267Z",
         "reason": "agent decided, measured: the detector mixes light and dark theme tokens; real pairs are at least 4.9:1 in both themes"
@@ -16,13 +16,13 @@
         "rule": "design-system-font",
         "value": "vein narrow",
         "createdAt": "2026-12-23T15:17:56.815Z",
-        "reason": "DESIGN.md: the web demo (web/page.html) has a look of its own and is not covered"
+        "reason": "DESIGN.md: the web demo (web/demo/page.html) has a look of its own and is not covered"
       },
       {
         "rule": "design-system-font",
         "value": "vein mono",
         "createdAt": "2026-12-23T15:17:56.833Z",
-        "reason": "DESIGN.md: the web demo (web/page.html) has a look of its own and is not covered"
+        "reason": "DESIGN.md: the web demo (web/demo/page.html) has a look of its own and is not covered"
       }
     ]
   }

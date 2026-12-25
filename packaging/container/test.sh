@@ -150,7 +150,7 @@ check "then a member can open it" 'in_console cat /var/lib/vein-console/console.
   compose run --rm -T --no-deps --entrypoint sh console -c "cat >/var/lib/vein-console/console.conf" <"$work/conf" && compose restart -t 5 console && wait_for 15 "from_member | grep -q 200"'
 
 echo "== a page of your own"
-mkdir -p "$work/ui"; cp "$here"/../../examples/ui/* "$work/ui/"; chmod -R go+rX "$work" "$work/ui"
+mkdir -p "$work/ui"; cp "$here"/../../web/example/* "$work/ui/"; chmod -R go+rX "$work" "$work/ui"
 check "VEIN_UI is all it takes, and the settings stay" 'VEIN_UI=$work/ui compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 200 ] && says app.js && [ "$(get "http://localhost:$at/app.js")" = 200 ] && ask GET /api/controller/network && says "$net"'
 check "ours is still at /console/, and nobody writes into yours" 'ask GET /console/ && says "data-mode=\"console\"" && ! in_console touch /ui/x'
 check "a directory without a page is said, and changes nothing" 'mkdir -p $work/empty && touch $work/empty/x && VEIN_UI=$work/empty compose up -d && wait_for 15 "login \"$secret\"" && [ "$(get "http://localhost:$at/")" = 302 ] && compose logs --no-color console | grep -q "no index.html"'

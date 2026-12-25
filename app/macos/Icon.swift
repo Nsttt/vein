@@ -1,4 +1,4 @@
-// The branching vein of node/page/icon.svg, for the menu bar and for the icon of the app.
+// The branching vein of web/console/page/icon.svg, for the menu bar and for the icon of the app.
 import AppKit
 
 /// How the icon in the menu bar looks. The words beside it say the same, since a look alone tells nothing to somebody who cannot see it.
