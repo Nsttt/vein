@@ -583,4 +583,6 @@ test "an offer goes in one packet of at most 1280 bytes, through a heart too" {
     let a = std.bytes.Bytes.new()
     put_answer(mut a, 1, std.bytes.Bytes.zeroed(1088))
     assert a.len() + vein.session.OVERHEAD == 1136
+    // A full heart knows them by this.
+    assert EXCHANGE_PACKETS == [m.len() + vein.session.OVERHEAD, a.len() + vein.session.OVERHEAD]
 }

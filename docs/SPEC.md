@@ -449,6 +449,11 @@ otherwise. Every allowance holds one second. Packets of up to 400 bytes may use 
 packets of a pair still pass when others have filled the heart. What is over is dropped, as on a full link. Answers to WHOIS, vessels
 and UNREACHABLE count for the last of the three, and each client gets 30 of them a second.
 
+OFFER and ANSWER are long, and nothing between two nodes goes on without them. A heart cannot read them, but knows them by their length:
+1232 and 1136 bytes. Of packets with one of these, each key may have 16 at once and then 4 a second use all of an allowance too. They count
+like any other, so strangers get no more of a heart than before. An older heart does not do this. When strangers have filled such a one, it may take
+minutes until two new nodes can talk, and a pair that talks can fall silent.
+
 This keeps one stranger, or one address with a thousand keys, from using up a heart. It does not stop somebody with many addresses: with
 the limits above three can fill the last allowance with short packets, and then strangers have to share what is left. Whoever has many
 could as well fill the line of the heart. With more than 4096 addresses in a second only the limit for all counts for the rest.

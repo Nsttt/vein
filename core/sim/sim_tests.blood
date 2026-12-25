@@ -86,6 +86,56 @@ fn chatter(mut l: Lab, a: u64, b: u64, rounds: u64, mark: u8) {
     }
 }
 
+// ---- A heart that strangers have filled ----
+
+/// Lets `span` pass while others take what the heart has for long packets. Of those only one in `passes` gets through, or none with 0.
+fn run_full(mut l: Lab, span: u64, passes: u64) {
+    let end = l.w.now + span
+    while l.w.now < end {
+        // No pattern that a retry could fall in step with.
+        let free = passes != 0 && ((l.w.now / (5 * vein.MILLI)).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 32) % passes == 0
+        if !free { l.w.with_node(HEART) { mut n, now, mut _out => vein.use_up_bulk(mut n, now.mono, 5 * vein.MILLI) } }
+        l.w.run(5 * vein.MILLI)
+    }
+}
+
+test "two new machines find each other in seconds through a heart that drops most of what is long" {
+    let (joined, talked): (u64, u64) = (0, 0)
+    for seed in 1..=20u64 {
+        let l = lab(700 + seed, [.Symmetric, .Symmetric])
+        l.w.skip(seed * vein.SECOND)
+        let start = l.w.now
+        while members_up(l) < 2 && l.w.now < start + 60 * vein.SECOND { run_full(mut l, 100 * vein.MILLI, 13) }
+        let up = l.w.now
+        while got(l, 1, 7) == 0 && l.w.now < up + 60 * vein.SECOND {
+            let f = frame_to(l, 0, mac_of(l, 1), 7)
+            l.w.send_frame(l.members[0], 0, f)
+            run_full(mut l, 100 * vein.MILLI, 13)
+        }
+        assert !path_is_direct(l, 0, 1)
+        joined = std.num.max(joined, up - start)
+        talked = std.num.max(talked, l.w.now - up)
+    }
+    // Most of the first is for the pieces of the config, which are long too. Without the key exchange it takes as long.
+    assert joined <= 20 * vein.SECOND && talked <= vein.SECOND
+}
+
+test "a pair that talks goes on through a full heart, with a new key every two minutes" {
+    let l = lab(721, [.Symmetric, .Symmetric])
+    l.w.run(5 * vein.SECOND)
+    let hello = frame_to(l, 0, mac_of(l, 1), 9)
+    l.w.send_frame(l.members[0], 0, hello)
+    l.w.run(2 * vein.SECOND)
+    assert got(l, 1, 9) == 1
+    // Longer than two sessions and the time that a key opens them.
+    for _t in 0..600u64 {
+        let f = frame_to(l, 0, mac_of(l, 1), 8)
+        l.w.send_frame(l.members[0], 0, f)
+        run_full(mut l, vein.SECOND, 0)
+    }
+    assert !path_is_direct(l, 0, 1) && got(l, 1, 8) >= 598
+}
+
 /// Every NAT pair that can be punched becomes direct, and the rest keep working through the heart.
 fn check_nat_row(a: Nat) needs { std.test.Asserts } {
     let kinds: [Nat; 5] = [.Open, .FullCone, .AddressRestricted, .PortRestricted, .Symmetric]

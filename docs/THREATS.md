@@ -21,7 +21,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/network/known_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `web/console/test/page_test.mjs` |
 | Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/network/tickets_tests.blood`, `lab/cases/tickets.sh` |
-| Use up a heart from one address, whatever the number of keys | `core/hearts/tolls_tests.blood`, `lab/cases/tolls.sh` |
+| Use up a heart from one address, whatever the number of keys, or keep others from their key exchanges by filling it with long packets | `core/hearts/tolls_tests.blood`, `core/sim/sim_tests.blood`, `lab/cases/tolls.sh` |
 | Go on once the owner of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
 | Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
