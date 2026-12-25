@@ -215,6 +215,36 @@ test "a pair that starts through the aorta, which answers first, moves to its ow
     assert s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].pending_sent == sent
 }
 
+/// The heart of the artery starts again, and only `who` can reach it from then on. Ten seconds pass.
+priv fn comes_back_for(mut s: Sky, who: u32) {
+    s.l.w.hosts[s.artery.to_u64()].online = false
+    let _ = talk(mut s, 5, 0)
+    s.l.w.reboot(s.artery)
+    s.l.w.hosts[s.artery.to_u64()].online = true
+    s.l.w.heal()
+    for m in s.l.members.clone() { if m != who { s.l.w.cut(m, s.artery, 1000); s.l.w.cut(s.artery, m, 1000) } }
+    let _ = talk(mut s, 5, 0)
+}
+
+test "a pair goes to its own heart also when the last one to find it was there in vain a moment ago" {
+    for seed in 20..26u64 {
+        let s = sky(seed, 2)
+        turn_sky(mut s)
+        for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
+        s.l.w.run(5 * vein.SECOND)
+        assert talk(mut s, 1, 45) && relay_between(s, 0, 1) == s.artery
+        // Each finds it once while the other one cannot, and is told so.
+        comes_back_for(mut s, s.l.members[1])
+        assert relay_between(s, 0, 1) == HEART
+        comes_back_for(mut s, s.l.members[0])
+        assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
+        // Now the first one can again. The other one has had its turn, so nobody comes after it.
+        s.l.w.heal()
+        for _k in 0..2u64 { assert talk(mut s, 6, 45) }
+        assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
+    }
+}
+
 test "a heart set by hand is our own as well" {
     let s = sky(13, 2)
     turn_sky(mut s)

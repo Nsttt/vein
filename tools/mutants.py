@@ -1349,9 +1349,12 @@ mutant('OH07', 'node/vessels', 'load the aorta all the same',
 mutant('OH08', 'node/conf', 'use the aorta when the file has a mistake',
        'Conf { own_hearts_only: own, problem', 'Conf { own_hearts_only: false, problem')
 mutant('OH09', 'engine', 'wait for the renewal when our own heart comes',
-       ' || (in_use && goes_home(n, i, t)) {', ' {')
+       ' || home {', ' {')
 mutant('OH10', 'engine', 'open one session after the other when our own heart has come',
        'if since != 0 && p.pending_sent < turn { turn }', 'if since != 0 { turn }')
+mutant('OH11', 'engine', 'take the move to our own heart for one more try of what was refused before',
+       '    if home { n.peers[at].tries = 0 }\n',
+       '')
 
 # ---- invites without an artery ----
 
