@@ -751,8 +751,8 @@ function waitingPart(n, list) {
         button(busy.has(id) ? "Letting it in…" : "Allow", () => run(id, () => letIn(path, m),
           x => `Let ${m.address} in as ${x.ipAssignments[0]}. ${seen(x.name) ? `It is called ${clean(x.name)} now. You can change that below.` : "You can name it below."}`, [], "members"), { id, class: "main", about: m.address, busy: busy.has(id) }),
         // Older nodes can only forget that it asked.
-        "ignored" in m ? button("Ignore", () => run(id, () => ask("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting"), { about: m.address })
-          : button("Dismiss", () => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address })), errorLine(id)));
+        "ignored" in m ? button("Ignore", () => run(id, () => ask("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting"), { about: m.address, busy: busy.has(id) })
+          : button("Dismiss", () => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting"), { about: m.address, busy: busy.has(id) })), errorLine(id)));
   };
   return h("section", { key: "wait", class: "waiting" },
     h("div", { class: "head" }, h("h2", { id: "waiting", tabindex: "-1" }, wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`),
@@ -925,7 +925,7 @@ function awayPart(n, list) {
       cell("State", m.ignored ? state("off", "Ignored") : state("bad", "Put out")), cell("Last seen", "lastSeen" in m ? when(m.lastSeen) : "–"),
       mayChange() && h("td", { class: "act", role: "cell" }, h("div", { class: "row" },
         button(m.ignored ? "Let in" : "Let back in", () => run(back, () => letIn(path, m, m.ignored && { ignored: false }), `${who} is on the network.`, [], "members"), { about: who, busy: busy.has(back) }),
-        m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who }), press))), below];
+        m.ignored && button("Stop ignoring", () => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting"), { about: who, busy: busy.has(back) }), press))), below];
   };
   return h("section", { key: "away" }, h("details", { open: open.has(id), ontoggle: e => { if (e.target.open === open.has(id)) return; if (e.target.open) open.add(id); else open.delete(id); draw(); } },
     h("summary", {}, `Put out and ignored (${away.length})`),
@@ -1131,7 +1131,7 @@ function routesPart(n, list) {
   return h("section", { key: "routes", class: "rail" }, h("div", { class: "head" }, h("h2", { id: "routes", tabindex: "-1" }, "Routes"),
       h("p", { class: "soft" }, "A route tells members which one of them leads to other addresses, such as the LAN of an office. Each member decides what it takes: public ranges and 0.0.0.0/0 only where its user allows them.")),
     n.routes.length > 0 && table("Routes", ["To", "Through", ...mayChange() ? [""] : []], n.routes.map(r => h("tr", { key: r.target, role: "row" }, cell("To", code(r.target)), cell("Through", r.via ? h("div", { class: "stack" }, h("span", {}, code(r.via), memberAt(list, r.via)), tells && does(r.via)) : "The network itself"),
-      mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => change(list => list.filter(x => x.target !== r.target)), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}` }))))),
+      mayChange() && h("td", { class: "act", role: "cell" }, button("Remove", () => run(id, () => change(list => list.filter(x => x.target !== r.target)), `The route to ${r.target} is gone.`, [], "routes"), { about: `the route to ${r.target}`, busy: busy.has(id) }))))),
     all.includes(false) && h("p", { key: "stuck" }, "A machine that does not forward drops all that comes for these addresses. ", h("code", {}, "vein status"), " on that machine says how to turn it on."),
     all.includes(null) && h("p", { key: "unknown", class: "soft" }, "Where it is not known, no member with that address has said it in the last three minutes. The machine may be off, have an older Vein, or not want to say. One behind a bridge never says it."),
     mayChange() && form(id, () => run(id, async () => {
