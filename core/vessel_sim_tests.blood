@@ -243,7 +243,7 @@ test "a pair whose artery only one side has loses no time on it, and moves there
     // Its own heart says at once that the other one is not there.
     assert time_to_reach(mut s.l, 0, 1, 10 * vein.SECOND) <= 800 * vein.MILLI
     let (a, b) = (slot_at(s.l, s.l.members[0], s.l.members[1]), slot_at(s.l, s.l.members[1], s.l.members[0]))
-    let (waits, longest): (u64, u64) = (0, 0)
+    let (waits, longest, opened, last): (u64, u64, u64, u64) = (0, 0, 0, 0)
     for _k in 0..6000u64 {
         say(mut s.l, 0, 1)
         say(mut s.l, 1, 0)
@@ -251,9 +251,11 @@ test "a pair whose artery only one side has loses no time on it, and moves there
         let waiting = opening(s, 0, a) || opening(s, 1, b)
         waits = if waiting { waits + 1 } else { 0 }
         longest = std.num.max(longest, waits)
+        let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[a].pending_sent
+        if sent != last { opened += 1; last = sent }
     }
-    // In ten minutes there were at least four renewals.
-    assert longest > 0 && longest <= 6
+    // In ten minutes there were at least four renewals. Each asks two hearts, and once more it asked because its own had just come.
+    assert longest > 0 && longest <= 6 && opened >= 4 && opened <= 14
     assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
     s.l.w.graft(s.l.members[1], s.artery, s.artery, false)
     for _k in 0..2u64 { assert talk(mut s, 4, 45) }
