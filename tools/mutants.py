@@ -1473,8 +1473,8 @@ mutant('CV01', 'netconf', 'skip the hash of the charter',
        ' || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }',
        ' { fail .Value }')
 mutant('CV02', 'netconf', 'ignore a field of the charter that must be known',
-       'f.kind != CHARTER_NO_BROADCAST { return true }',
-       'f.kind != CHARTER_NO_BROADCAST { return false }')
+       '!has_kind(CHARTER_KINDS, f.kind) { return true }',
+       '!has_kind(CHARTER_KINDS, f.kind) { return false }')
 mutant('CV03', 'netconf', 'take a member whose certificate has a field that must be known',
        '            _ => if f.kind & MUST_KNOW != 0 { known = false }\n        }\n    }\n    if !known { c.barred',
        '            _ => {}\n        }\n    }\n    if !known { c.barred')
@@ -1619,21 +1619,21 @@ mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has
 
 # ---- what members know ----
 
-mutant('GR01', 'known', 'take one that says nothing for one that knows all of today',
+mutant('KN01', 'known', 'take one that says nothing for one that knows all of today',
        'if known.is_empty() { return knows(FIRST_KNOWN, k) }', 'if known.is_empty() { return true }')
-mutant('GR02', 'known', 'keep all that somebody says',
+mutant('KN02', 'known', 'keep all that somebody says',
        'if i < MAX_KNOWN { out.push_u16_be(kind) }', 'out.push_u16_be(kind)')
-mutant('GR03', 'known', 'leave out what a rule needs',
+mutant('KN03', 'known', 'leave out what a rule needs',
        'for x in read_fields(b[at + 3..end])? { n.all.push(Kind { part: .Rule, number: x.kind }) }', '')
-mutant('GR04', 'known', 'say nothing of members that cannot be reached any more',
+mutant('KN04', 'known', 'say nothing of members that cannot be reached any more',
        'if s.2 || s.1 != who { l.members.push(k) }', '')
-mutant('GR05', 'known', 'say again what a member has lost already',
+mutant('KN05', 'known', 'say again what a member has lost already',
        '        if !had.network.is_empty() { continue }\n', '')
-mutant('GR06', 'controller', 'go on believing a machine that was put back to an older Vein',
+mutant('KN06', 'controller', 'go on believing a machine that was put back to an older Vein',
        'is .Some(v) { read_known(v) } else { [] }', 'is .Some(v) { read_known(v) } else { return news }')
-mutant('GR07', 'controller', 'forget what a machine knows with each new session',
+mutant('KN07', 'controller', 'forget what a machine knows with each new session',
        '    if fields.is_empty() { return news }\n', '')
-mutant('GR08', 'node/api', 'sign what some members are too old for without a word',
+mutant('KN08', 'node/api', 'sign what some members are too old for without a word',
        '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
-mutant('GR09', 'node/state', 'forget over a restart what machines know',
+mutant('KN09', 'node/state', 'forget over a restart what machines know',
        'known: std.enc.hex_str(a.known),', 'known: "",')
