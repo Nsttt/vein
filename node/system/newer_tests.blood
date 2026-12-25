@@ -125,6 +125,7 @@ test "versions are compared by their numbers" {
     for (a, b) in [("0.1.0", "0.1.0"), ("0.1", "0.1.0"), ("x", "0.1.0"), ("9", ""), ("", ""), ("9.x", "0.1"), ("99999999999999999999", "1")] { assert !is_newer(a, b) && !is_newer(b, a) }
 }
 
+/// The newer versions in here are far ahead, so that this holds in each release.
 test "a node says what it heard, takes nothing older, and remembers it" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
@@ -137,17 +138,17 @@ test "a node says what it heard, takes nothing older, and remembers it" {
         assert v.state == "current" && v.newest == VERSION && v.asked == BENCH_NOW * 1000 && v.signed == (TEST_SIGNED - 2 * DAY) * 1000
         assert newer_problems(b.d.newer, BENCH_NOW).is_empty()
         // The other key is as good.
-        let next = list_of("0.2.0", "2027-01-10T08:00:00Z")
+        let next = list_of("90.2.0", "2027-01-10T08:00:00Z")
         v = view<NewerView>(mut b, "POST /newer", body_of(next, sign_as(8, next)))?
-        assert v.state == "newer" && v.newest == "0.2.0" && v.released == "2027-01-02" && v.line == "Vein 0.2.0 is out since 2027-01-02, and this machine has $VERSION. Its README says how to update"
+        assert v.state == "newer" && v.newest == "90.2.0" && v.released == "2027-01-02" && v.line == "Vein 90.2.0 is out since 2027-01-02, and this machine has $VERSION. Its README says how to update"
         let s = view<StatusView>(mut b, "GET /status", "")?
         assert s.newer.state == "newer" && s.problems.contains("${v.line}.")
         // What was signed before that, and something else with the same date.
-        for older in [same.clone(), list_of("0.3.0", "2027-01-10T07:59:59Z"), list_of("0.3.0", "2027-01-10T08:00:00Z")] {
+        for older in [same.clone(), list_of("90.3.0", "2027-01-10T07:59:59Z"), list_of("90.3.0", "2027-01-10T08:00:00Z")] {
             let r = say(mut b, "POST /newer", body_of(older, sign_as(7, older)))
             assert r.status == 409 && r.body.contains("older than one that this machine has seen")
         }
-        assert view<NewerView>(mut b, "GET /newer", "")?.newest == "0.2.0"
+        assert view<NewerView>(mut b, "GET /newer", "")?.newest == "90.2.0"
         // The same again is a good answer.
         assert status(mut b, "POST /newer", body_of(next, sign_as(7, next))) == 200
         for (list, signature) in [(next.clone(), sign_as(9, next)), (next.clone(), ""), ("", sign_as(7, "")), ("vein-release 1\n", sign_as(7, "vein-release 1\n"))] { assert status(mut b, "POST /newer", body_of(list, signature)) == 400 }
@@ -155,7 +156,7 @@ test "a node says what it heard, takes nothing older, and remembers it" {
         // After a restart, and with a newer program.
         std.sys.write_text(t.join("release-signers")?, "releases@vein namespaces=\"vein-release\" ssh-ed25519 ${std.enc.base64_str(signature_start(signer(7)).view_of()[14..65], .Standard)}\n")?
         let again = load_newer(t.path(), "")
-        assert again.trouble == "" && newer_view(again, BENCH_NOW).newest == "0.2.0"
+        assert again.trouble == "" && newer_view(again, BENCH_NOW).newest == "90.2.0"
         // Who signed it does not count any more.
         std.sys.write_text(t.join("release-signers")?, TEST_SIGNERS)?
         assert newer_view(load_newer(t.path(), ""), BENCH_NOW).state == "unknown"
@@ -186,7 +187,7 @@ test "a list from the future is refused, and one that has grown old says nothing
         b.d.newer.file.on = true
         assert newer_problems(b.d.newer, signed + 91 * DAY)[0].contains("Ask again")
         // A version that is newer stays newer.
-        let l = list_of("0.2.0", "2027-01-16T08:00:00Z")
+        let l = list_of("90.2.0", "2027-01-16T08:00:00Z")
         b.d.newer.held = .Some(read_release_list(l)?)
         assert newer_view(b.d.newer, signed + 900 * DAY).state == "newer"
     }
