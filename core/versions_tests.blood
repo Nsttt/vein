@@ -1,0 +1,71 @@
+/// Nodes that were away while the key of a vessel changed.
+namespace vein.sim
+
+/// Version `v` of the artery of `s`, signed by key `v` and naming key `v + 1`.
+priv fn turned(s: Sky, v: u8) -> Vec<u8> { s.l.w.sign_change(.Artery, s.artery, v.to_u64(), [s.artery], v, v + 1) }
+
+/// A sky whose artery starts at version 1 with a key for that and one for the next, and which both members have.
+priv fn turning_sky(seed: u64) -> Sky needs { std.test.Asserts } {
+    let s = sky(seed, 2)
+    let id = s.l.w.hosts[s.artery.to_u64()].node.address()
+    s.l.w.with_node(s.artery) { mut n, now, mut _out => let _ = n.sever(id, now) }
+    let first = turned(s, 1)
+    for h in [s.artery, s.l.members[0], s.l.members[1]] { assert s.l.w.give_vessel(h, first) }
+    s.l.w.run(30 * vein.SECOND)
+    s
+}
+
+test "a node that was off while the key changed twice, or many times, follows step by step" {
+    for last in [3u8, 9] {
+        let s = turning_sky(801)
+        let off = s.l.members[1]
+        s.l.w.hosts[off.to_u64()].online = false
+        for v in 2..=last { assert s.l.w.give_vessel(s.artery, turned(s, v)); s.l.w.run(vein.SECOND) }
+        // The heart has started again since, too.
+        s.l.w.reboot(s.artery)
+        s.l.w.run(60 * vein.SECOND)
+        assert artery_version(s, off) == 1
+        s.l.w.hosts[off.to_u64()].online = true
+        s.l.w.reboot(off)
+        s.l.w.run(30 * vein.SECOND)
+        assert artery_version(s, off) == last.to_u64()
+        // Whoever was on has them all as well, and can be a heart later.
+        s.l.w.run(660 * vein.SECOND)
+        let id = s.l.w.hosts[s.artery.to_u64()].node.address()
+        assert artery_version(s, s.l.members[0]) == last.to_u64() && s.l.w.hosts[s.l.members[0].to_u64()].node.vessel_older(.Artery, id).len() == last.to_u64() - 1
+    }
+}
+
+test "what a node keeps are the steps that lead to the present version, one for each key, and no more than 16" {
+    let s = sky(802, 0)
+    let id = s.l.w.hosts[s.artery.to_u64()].node.address()
+    let sign = s.l.w.clone()
+    let step = [sign.sign_change(.Artery, s.artery, v.to_u64(), [s.artery], v, v + 1) for v in 1..31u8]
+    // Two more by the first key, which then changes. Only the last one of those counts.
+    let early = sign.sign_change(.Artery, s.artery, 1, [s.artery], 1, 1)
+    let late = sign.sign_change(.Artery, s.artery, 2, [s.artery], 1, 2)
+    let other = sign.sign_change(.Artery, s.artery, 2, [s.artery], 9, 9)
+    let third = sign.sign_change(.Artery, s.artery, 3, [s.artery], 2, 3)
+    assert vein.leading_to(third, [early.clone(), other.clone(), late.clone(), third.clone(), step[4].clone()]) == [late.clone()]
+    // Signed anew before anybody had it: both lead on, and the later one is what others were given.
+    let first = sign.sign_change(.Artery, s.artery, 1, [s.artery], 1, 2)
+    assert vein.leading_to(third, [first.clone(), late.clone()]) == [late.clone()] && vein.leading_to(third, [late.clone(), first.clone()]) == [late.clone()]
+    assert vein.leading_to(step[29], step) == [step[k].clone() for k in 13..29u64]
+    assert vein.leading_to(step[29], []).is_empty() && vein.leading_to([], step).is_empty()
+    // Nor does one get in with a false signature.
+    let n = vein.Node.new(vein.Identity.from_secret(mut [1; 64]), vein.Drbg.new(mut [2; 32]), false, s.l.w.clock())
+    assert n.add_vessel(third, s.l.w.clock())
+    let bad = late.clone()
+    bad[bad.len() - 1] ^= 1
+    n.add_older(.Artery, id, [bad])
+    assert n.vessel_older(.Artery, id).is_empty()
+    n.add_older(.Artery, id, [late.clone()])
+    assert n.vessel_older(.Artery, id) == [late.clone()]
+}
+
+test "a stolen key that has signed its version signs nothing that counts" {
+    let s = turning_sky(803)
+    let evil = s.l.w.sign_change(.Artery, s.artery, 50, [s.spare], 1, 1)
+    for h in [s.artery, s.l.members[0]] { assert !s.l.w.give_vessel(h, evil) }
+    assert s.l.w.give_vessel(s.artery, turned(s, 2)) && !s.l.w.give_vessel(s.artery, evil)
+}

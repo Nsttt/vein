@@ -21,21 +21,54 @@ priv struct Draft {
     signing_key_secret: str
     /// The signing key of the next version. Another one here hands the artery over.
     updates_must_be_signed_by: str
+    /// The key above has signed a version that names another one, so nobody takes a later one from it.
+    @std.Json(omit_empty)
+    signed: Option<bool> = .None
 }
 
 priv fn vessel_word(kind: vein.VesselType) -> str { if kind is .Aorta { "aorta" } else { "artery" } }
 
-/// The text of an artery.json or aorta.json with node `me` as its first heart, reached at `places`, and signing key `seed`.
-priv fn draft_vessel(kind: vein.VesselType, me: vein.Public, places: Vec<str>, mut seed: [u8; 32]) -> str fails { BadText } {
-    for p in places { if split_host_port(p) is .None { fail BadText { message: "\"${shown(p)}\" is not HOST:PORT" } } }
-    let key = std.enc.hex_str(std.crypto.ed25519_public_slice(seed))
-    let d = Draft {
-        id: me.addr().text(), vessel_type: vessel_word(kind), hearts: [DraftHeart { identity: me.text(), stable_endpoints: places.clone() }],
-        signing_key: key.clone(), signing_key_secret: std.enc.hex_str(seed), updates_must_be_signed_by: key,
-    }
+/// artery-next.json or aorta-next.json: the key of the next version. Whoever has it can change the hearts, and the key in the other file cannot any more.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase", deny_unknown_fields)
+priv struct NextKey {
+    signing_key: str
+    signing_key_secret: str
+}
+
+priv fn next_key(mut seed: [u8; 32]) -> NextKey {
+    let k = NextKey { signing_key: std.enc.hex_str(std.crypto.ed25519_public_slice(seed)), signing_key_secret: std.enc.hex_str(seed) }
     std.mem.volatile_zero(mut seed)
+    k
+}
+
+/// Where the next key is: beside the other file, or it was put there to sign.
+priv fn next_path(path: str) -> str { "${if path.ends_with(".json") { path[0..path.len() - 5] } else { path }}-next.json" }
+
+/// The text of an artery.json or aorta.json with node `me` as its first heart, reached at `places`, and signing key `seed`. `next` may sign the version after it.
+priv fn draft_vessel(kind: vein.VesselType, me: vein.Public, places: Vec<str>, mut seed: [u8; 32], next: str) -> str fails { BadText } {
+    for p in places { if split_host_port(p) is .None { fail BadText { message: "\"${shown(p)}\" is not HOST:PORT" } } }
+    let k = next_key(mut seed)
+    pretty(Draft {
+        id: me.addr().text(), vessel_type: vessel_word(kind), hearts: [DraftHeart { identity: me.text(), stable_endpoints: places.clone() }],
+        signing_key: k.signing_key.clone(), signing_key_secret: k.signing_key_secret.clone(), updates_must_be_signed_by: next.clone(),
+    })
+}
+
+priv fn pretty<T: std.Json>(d: T) -> str {
     let text = std.json.encode(d)
     "${std.json.format_pretty(text) ?? text}\n"
+}
+
+/// What to sign with. `spent` says that the key in `d` has signed a version already which names another one, so only that other one counts, and `spare` has to have it.
+/// The new draft then has that key, and names `fresh` for the version after it.
+priv fn turn_key(d: Draft, spent: bool, spare: Option<NextKey>, fresh: str, file: str) -> Draft fails { BadText } {
+    if !spent || d.updates_must_be_signed_by == d.signing_key { return d.clone() }
+    let .Some(k) = spare else {
+        fail BadText { message: "the next version has to be signed with the key in $file, which vein artery init made and you keep in another place: put it here, sign, and take it away again" }
+    }
+    if k.signing_key != d.updates_must_be_signed_by { fail BadText { message: "$file has another key than the one that has to sign the next version, ${d.updates_must_be_signed_by}" } }
+    Draft { signing_key: k.signing_key.clone(), signing_key_secret: k.signing_key_secret.clone(), updates_must_be_signed_by: fresh.clone(), signed: .None, ..d.clone() }
 }
 
 /// Signs what an artery.json or aorta.json says, as the version of `wall` in Unix milliseconds. `places` has the endpoints
@@ -82,13 +115,39 @@ pub fn init_vessel(dir: str, kind: vein.VesselType, places: Vec<str>) -> str nee
     let what = vessel_word(kind)
     let path = "$what.json"
     if read_bytes_if_there(path)? is .Some(_) { fail StateError { message: "$path is here already: it may hold the only key of a $what" } }
+    let spare = next_path(path)
+    if read_bytes_if_there(spare)? is .Some(_) { fail StateError { message: "$spare is here already: it may hold the only key for the next version of a $what" } }
+    let later = random_key()?
+    let seed = random_key()?
+    let next = next_key(mut later)
+    let text = draft_vessel(kind, me.public, places, mut seed, next.signing_key)?
+    write_file(spare, pretty(next))?
+    write_file(path, text)?
+    let more = if places.is_empty() { "Add the public HOST:PORT of this node to stableEndpoints" } else { "Add more hearts if you like" }
+    "wrote $path for $what ${me.public.addr()}, and $spare\n$more, then run vein artery sign $path\nKeep both secret, and apart. The key in $path signs this version, and the one in $spare the next. After that only $spare can change the $what: do not lose it, and take it off this machine\n"
+}
+
+priv fn random_key() -> [u8; 32] needs { std.sys.Random } fails { StateError } {
     let fresh = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = fresh[i] }
     std.mem.volatile_zero_slice(mut fresh)
-    write_file(path, draft_vessel(kind, me.public, places, mut seed)?)?
-    let more = if places.is_empty() { "Add the public HOST:PORT of this node to stableEndpoints" } else { "Add more hearts if you like" }
-    "wrote $path for $what ${me.public.addr()}\n$more, then run vein artery sign $path\nKeep $path secret, and keep it: only its key can change the $what\n"
+    seed
+}
+
+priv fn read_next(path: str) -> Option<NextKey> needs { std.sys.Fs } fails { StateError } {
+    let .Some(text) = read_if_there(path)? else { return .None }
+    .Some(std.json.decode<NextKey>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } })
+}
+
+/// Whether the key of `d` has signed its version, so that the next one is due. The version in `file`, if it is there, knows best: `d` may be from a copy, or the program may
+/// have stopped before it wrote that version.
+priv fn is_spent(d: Draft, file: str) -> bool needs { std.sys.Fs } fails { StateError } {
+    let told = d.signed == .Some(true)
+    let .Some(old) = read_bytes_if_there(file)? else { return told }
+    let read = try vein.open_vessel(old)
+    let due = if read is .Ok(w) { std.enc.hex_str(w.next) } else { "" }
+    if due == d.signing_key { false } else { told || due == d.updates_must_be_signed_by }
 }
 
 /// Refuses to sign a version that no node with the one in `file` would take: one that another key has to sign.
@@ -110,16 +169,33 @@ pub fn sign_vessel(path: str) -> str needs { Native } fails { StateError, BadTex
         for p in r.stable_endpoints { list.push(find_place(p)?) }
         places.push(move list)
     }
-    let signed = sign_draft(d, places, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)?
     let aorta = d.vessel_type == "aorta"
     let file: str = if aorta { "aorta" } else { "${d.id}.artery" }
+    let spare = next_path(path)
+    let coming = "$spare.new"
+    // It stopped after it had written the other file, and before the last step.
+    if read_next(coming)? is .Some(k) && k.signing_key == d.updates_must_be_signed_by { write_file(spare, pretty(k))?; remove_file(coming)? }
+    let later = random_key()?
+    let fresh = next_key(mut later)
+    let now = turn_key(d, is_spent(d, file)?, read_next(spare)?, fresh.signing_key, spare)?
+    let turned = now.signing_key != d.signing_key
+    let signed = sign_draft(now, places, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)?
     check_successor(file, signed)?
+    // At no moment is a key only in memory that some version names.
+    if turned { write_file(coming, pretty(fresh))? }
+    if now.updates_must_be_signed_by != now.signing_key { write_file(path, pretty(Draft { signed: .Some(true), ..now.clone() }))? }
     write_file(file, signed)?
+    if turned { write_file(spare, pretty(fresh))?; remove_file(coming)? }
     if aorta {
-        return "wrote aorta\nThe first time, copy it to the state directory of every machine and restart the node there.\nLater, copy it to one of its hearts and restart that: the others get it from there\n"
+        return "wrote aorta\n${spare_text(turned, path, spare)}The first time, copy it to the state directory of every machine and restart the node there.\nLater, copy it to one of its hearts and restart that: the others get it from there\n"
     }
     let place = "${d.hearts[0].identity}@${endpoint_text(places[0][0])}"
-    "wrote $file\nCopy it to arteries.d in the state directory of each of its hearts, and run there: vein graft ${d.id}\nOther nodes get it from a heart: vein graft ${d.id} $place\n"
+    "wrote $file\n${spare_text(turned, path, spare)}Copy it to arteries.d in the state directory of each of its hearts, and run there: vein graft ${d.id}\nOther nodes get it from a heart: vein graft ${d.id} $place\n"
+}
+
+/// What became of the key that was beside the draft.
+priv fn spare_text(turned: bool, path: str, spare: str) -> str {
+    if turned { "$path has the key that signed this, and $spare a new one for the next version: keep that in another place again\n" } else { "" }
 }
 
 /// The endpoint HOST:PORT means now.

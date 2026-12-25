@@ -2,6 +2,7 @@
 ///
 ///     DIR/aorta                 the signed list of the hearts everybody uses, if there is one. With `ownHeartsOnly` in vein.conf nobody reads it
 ///     DIR/arteries.d/ID.artery  an artery, as its owner signed it. Put one here, then `vein graft ID` or restart
+///     DIR/arteries.d/ID.older   versions of it from before, for nodes that have missed some, and DIR/aorta.older the same of the aorta
 ///     DIR/grafts.json           the arteries somebody asked for, and where to get each
 namespace veind
 
@@ -62,17 +63,63 @@ pub fn read_artery(dir: str, id: vein.Addr) -> Option<Vec<u8>> needs { std.sys.F
     .Some(move signed)
 }
 
+priv fn vessel_path(dir: str, kind: vein.VesselType, id: vein.Addr) -> str { if kind is .Aorta { std.path.join(dir, "aorta") } else { artery_path(dir, id) } }
+
+/// Where the versions before the one in force are: each with its length before it, u16be. Among them is the one in force too, since somebody may put a new file in
+/// the place of that while the node is off.
+priv fn older_path(dir: str, kind: vein.VesselType, id: vein.Addr) -> str {
+    if kind is .Aorta { std.path.join(dir, "aorta.older") } else { std.path.join(std.path.join(dir, "arteries.d"), "${id.text()}.older") }
+}
+
+priv fn save_older(dir: str, n: vein.Node, kind: vein.VesselType, id: vein.Addr) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let path = older_path(dir, kind, id)
+    let .Some(signed) = n.vessel_blob(kind, id) else { remove_file(path)?; return }
+    let all = n.vessel_older(kind, id)
+    all.push(move signed)
+    let b = std.bytes.Bytes.new()
+    for v in all { b.push_u16_be((v.len() & 0xffff).to_u16()); b.push_bytes(v) }
+    if read_bytes_if_there(path)? is .Some(old) && std.slice.eq(old, b) { return }
+    write_file(path, b)?
+}
+
+/// Reads them back, as far as the file makes sense. Whether they are good is for the node to say.
+priv fn read_older(b: [u8]) -> Vec<Vec<u8>> {
+    let list: Vec<Vec<u8>> = []
+    let r = std.bytes.Reader.new(b)
+    while list.len() <= vein.MAX_OLDER {
+        let .Some(len) = r.u16_be() else { break }
+        let .Some(v) = r.take(len.to_u64()) else { break }
+        list.push(v.to_vec())
+    }
+    list
+}
+
+/// Gives the node what is saved of older versions, and saves what is left of that. Losing them stops nobody but those who were away for long.
+priv fn load_older(dir: str, mut n: vein.Node) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    for w in n.vessel_infos() {
+        if w.waiting { continue }
+        try {
+            if read_bytes_if_there(older_path(dir, w.kind, w.id))? is .Some(b) { n.add_older(w.kind, w.id, read_older(b)) }
+            save_older(dir, n, w.kind, w.id)?
+        } catch { StateError { message } => std.sys.Stdio.eprintln("vein: $message") }
+    }
+}
+
 /// Saves the vessel that is in force, or removes the file of one that is gone.
 pub fn store_vessel(dir: str, n: vein.Node, kind: vein.VesselType, id: vein.Addr) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
-    let path = if kind is .Aorta { std.path.join(dir, "aorta") } else { artery_path(dir, id) }
+    let path = vessel_path(dir, kind, id)
     if n.vessel_blob(kind, id) is .Some(signed) {
         if kind is .Artery { make_private(std.path.join(dir, "arteries.d"))? }
         write_file(path, signed)?
     } else { remove_file(path)? }
+    save_older(dir, n, kind, id)?
 }
 
 /// Removes the file of artery `id`.
-pub fn forget_artery(dir: str, id: vein.Addr) needs { std.sys.Fs } fails { StateError } { remove_file(artery_path(dir, id))? }
+pub fn forget_artery(dir: str, id: vein.Addr) needs { std.sys.Fs } fails { StateError } {
+    remove_file(artery_path(dir, id))?
+    remove_file(older_path(dir, .Artery, id))?
+}
 
 pub fn save_grafts(dir: str, grafts: Vec<Graft>) needs { std.os.Libc } fails { StateError } {
     write_file(std.path.join(dir, "grafts.json"), std.json.encode(GraftsFile { grafts: grafts.clone() }))?
@@ -94,6 +141,7 @@ pub fn load_vessels(dir: str, own_only: bool, mut n: vein.Node, now: vein.Now) -
         let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Artery } else { false }
         if !good || !n.add_vessel(signed, now) { std.sys.Stdio.eprintln("vein: $path: not an artery this node can use: skipped") }
     }
+    load_older(dir, mut n)
     let path = std.path.join(dir, "grafts.json")
     let .Some(text) = read_if_there(path)? else { return [] }
     let file = std.json.decode<GraftsFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }

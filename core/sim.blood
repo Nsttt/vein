@@ -322,6 +322,12 @@ pub fn World.sign_vessel(w: World, kind: vein.VesselType, id: u32, version: u64,
     sign_list(kind, w.hosts[id.to_u64()].node.address(), version, move list, key)
 }
 
+/// The same with another key for the version after it.
+pub fn World.sign_change(w: World, kind: vein.VesselType, id: u32, version: u64, hearts: Vec<u32>, key: u8, next: u8) -> Vec<u8> {
+    let vessel = vein.Vessel { kind, id: w.hosts[id.to_u64()].node.address(), timestamp: version, next: std.crypto.ed25519_public([next; 32]), hearts: [w.heart_of(r) for r in hearts] }
+    vessel.sign([key; 32]) ?? []
+}
+
 /// The same from ready entries, which may hold other endpoints.
 pub fn sign_list(kind: vein.VesselType, id: vein.Addr, version: u64, move hearts: Vec<vein.VesselHeart>, key: u8) -> Vec<u8> {
     let seed: [u8; 32] = [key; 32]
@@ -430,12 +436,17 @@ pub fn World.reboot(mut w: World, host: u32) {
     let places = w.hosts[i].node.remembered()
     let vessels = w.hosts[i].node.vessel_infos()
     let blobs = [w.hosts[i].node.vessel_blob(o.kind, o.id) ?? [] for o in vessels]
+    let older = [w.hosts[i].node.vessel_older(o.kind, o.id) for o in vessels]
     let seeds = w.hosts[i].seeds.clone()
     w.restart(host)
     w.hosts[i].node.hosted = move hosted
     let now = w.clock_of(host)
     for k in 0..vessels.len() {
-        if !vessels[k].waiting { let _ = w.give_vessel(host, blobs[k]); continue }
+        if !vessels[k].waiting {
+            let _ = w.give_vessel(host, blobs[k])
+            w.hosts[i].node.add_older(vessels[k].kind, vessels[k].id, older[k].clone())
+            continue
+        }
         if seeds.find_index({ s => s.0 == vessels[k].id }) is .Some(s) {
             w.hosts[i].node.graft_at(vessels[k].id, seeds[s].1, seeds[s].2, now)
         } else { w.hosts[i].node.graft(vessels[k].id, vessels[k].seed, now) }

@@ -98,7 +98,8 @@ vein graft $(vein id | awk '/^address/ {print $2}')
 docker compose exec node vein graft ID KEY@203.0.113.7:9797
 ```
 
-Copy `artery.json` to a safe place and delete it on the server: it holds the key that can change the artery.
+Copy `artery.json` and `artery-next.json` to safe places, not the same one, and delete both on the server. The first has your list of hearts, and the second the key that signs the
+next version of it.
 
 ## More you can do
 
@@ -218,7 +219,8 @@ no others at all:
 **Run a heart for many.** `vein status` there says how full it is and what it passed on, `{ "maxClients": 10000 }` makes room for more than 4096 machines, and
 `vein block 203.0.113.0/24` turns somebody away at once: [docs/ARTERIES.md](docs/ARTERIES.md#a-heart-for-many).
 
-**Replace or add a heart.** Edit `artery.json`, sign it again and give the new file to one heart. The other machines get it by
+**Replace or add a heart.** Put `artery.json` and `artery-next.json` side by side, edit the first, and sign it again. That makes a new `artery-next.json` for the time after, to keep apart again. Give the
+signed file to one heart. The other machines get it by
 themselves. [docs/ARTERIES.md](docs/ARTERIES.md) explains hearts, arteries and aortas.
 
 `vein help` lists every command. `--json` gives output for scripts. The state directory is `/var/lib/vein` on Linux,

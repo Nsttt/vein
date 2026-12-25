@@ -97,3 +97,43 @@ test "store_vessel saves what is in force and removes what is gone" {
         assert read_artery(t.path(), id)? is .None
     }
 }
+
+/// Version `at` of an artery of node 4, signed with the key of `by` and naming that of `next`.
+priv fn version_by(at: u64, by: u8, next: u8) -> Vec<u8> fails { vein.BadInput } {
+    let heart = identity(4).public
+    vein.Vessel {
+        kind: .Artery, id: heart.addr(), timestamp: at, next: std.crypto.ed25519_public_slice([next; 32]),
+        hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
+    }.sign([by; 32])?
+}
+
+test "versions from before survive a restart, and a new file in the place of the one in force" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let id = identity(4).public.addr()
+        let (one, two, three) = (version_by(1, 1, 2)?, version_by(2, 2, 3)?, version_by(3, 3, 4)?)
+        std.os.mkdir(t.join("arteries.d")?, 448)?
+        std.os.save_atomic(t.join("arteries.d/$id.artery")?, one)?
+        let n = node(1)
+        let _ = load_vessels(t.path(), false, mut n, NOW)?
+        // Its owner puts the next one there while the node is off, and later another one, which is how a heart gets them.
+        for v in [two.clone(), three.clone()] {
+            std.os.save_atomic(t.join("arteries.d/$id.artery")?, v)?
+            let m = node(1)
+            let _ = load_vessels(t.path(), false, mut m, NOW)?
+        }
+        let last = node(1)
+        let _ = load_vessels(t.path(), false, mut last, NOW)?
+        assert last.vessel_blob(.Artery, id) == .Some(three.clone()) && last.vessel_older(.Artery, id) == [one.clone(), two.clone()]
+        // A damaged file costs the older versions and nothing else.
+        for bad in ["", "x", "\u{0}\u{5}abc"] {
+            std.sys.write_text(t.join("arteries.d/$id.older")?, bad)?
+            let m = node(1)
+            let _ = load_vessels(t.path(), false, mut m, NOW)?
+            assert m.vessel_blob(.Artery, id) == .Some(three.clone()) && m.vessel_older(.Artery, id).is_empty()
+        }
+        forget_artery(t.path(), id)?
+        assert !std.sys.Fs.exists(t.join("arteries.d/$id.older")?)?
+    }
+}

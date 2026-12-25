@@ -27,7 +27,7 @@ first_conf() {
 }
 
 # Makes this node the first heart of a new artery, reached from outside at $1. Then invites work. The address may change later, as long
-# as artery.json is there, which has the key for it.
+# as artery.json is there, and artery-next.json, which has the key for it.
 be_heart() {
   at=$1 used=$(cat $state/heart-address 2>/dev/null || true) here=
   # Without a port it is the usual one. An IPv6 address needs its brackets.
@@ -46,19 +46,26 @@ be_heart() {
       echo "vein: VEIN_HEART says $at, but the artery says $used, and only its key can change that. Put artery.json back and start again: docs/CONSOLE.md says how" >&2
       return 0
     fi
+    # The key in artery.json has signed what is in use, and the other one has to sign what comes after it.
+    if grep -q '"signed": *true' $state/artery.json && [ ! -e $state/artery-next.json ] && [ ! -e $state/artery-next.json.new ]; then
+      echo "vein: VEIN_HEART says $at, but the artery says $used, and only the key in artery-next.json can change that. Put that file back too and start again: docs/CONSOLE.md says how" >&2
+      return 0
+    fi
   fi
   work=$(mktemp -d)
   # Its key is there before anybody hears of the artery. If that is from an earlier try or address, only the address changes.
   (umask 077 && cd "$work" && if [ -e $state/artery.json ]; then
-      old=$(printf %s "$used" | sed 's/[].[*^$/\\]/\\&/g') && sed "s/\"$old\"/\"$at\"/" $state/artery.json >artery.json && grep -qF "\"$at\"" artery.json
+      old=$(printf %s "$used" | sed 's/[].[*^$/\\]/\\&/g') && sed "s/\"$old\"/\"$at\"/" $state/artery.json >artery.json && grep -qF "\"$at\"" artery.json &&
+        for f in artery-next.json artery-next.json.new; do if [ -e $state/$f ]; then cp $state/$f $f || exit 1; fi; done
     else vein artery init "$at" >/dev/null; fi &&
     vein artery sign artery.json >/dev/null && mkdir -p $state/arteries.d && printf %s "$at" >$state/heart-address.new && cp artery.json $state/artery.json.new &&
-    mv $state/artery.json.new $state/artery.json && mv $state/heart-address.new $state/heart-address &&
+    { [ ! -e artery-next.json ] || cp artery-next.json $state/artery-next.json.new; } && mv $state/artery.json.new $state/artery.json &&
+    { [ ! -e $state/artery-next.json.new ] || mv $state/artery-next.json.new $state/artery-next.json; } && mv $state/heart-address.new $state/heart-address &&
     cp ./*.artery $state/arteries.d/new && mv $state/arteries.d/new "$state/arteries.d/$(echo *.artery)") ||
     { rm -rf "$work"; echo "vein: that did not work. VEIN_HEART takes the public address of this machine and its port, such as 203.0.113.7:9797" >&2; exit 1; }
   rm -rf "$work"
   echo "vein: this node is a heart now, at $at. A machine that knows another address of it may need a new invite" >&2
-  echo "vein: only artery.json in the volume of the node can change the artery. Copy it to a safe place and remove it here, as docs/CONSOLE.md says" >&2
+  echo "vein: only artery.json and artery-next.json in the volume of the node can change the artery. Copy each to a safe place, not the same one, and remove both here, as docs/CONSOLE.md says" >&2
 }
 
 case "${1:-node}" in

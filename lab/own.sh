@@ -8,7 +8,7 @@ in_ns far tc qdisc add dev eth0 root netem delay 40ms
 # Each list is made on its first heart.
 list_of() { # NAME LAST [--aorta]
   mkdir -p "$STATE/$1.list"
-  (cd "$STATE/$1.list" && "$VEIN" --dir "$STATE/$1" artery init ${3:-} "198.51.100.$2:9797" && "$VEIN" --dir "$STATE/$1" artery sign ./*.json) >/dev/null
+  (cd "$STATE/$1.list" && "$VEIN" --dir "$STATE/$1" artery init ${3:-} "198.51.100.$2:9797" && "$VEIN" --dir "$STATE/$1" artery sign "$([ -e aorta.json ] && echo aorta.json || echo artery.json)") >/dev/null
 }
 list_of near 1 --aorta; list_of far 3
 ARTERY=$(address_of far); SEED="$(key_of far)@198.51.100.3:9797"
