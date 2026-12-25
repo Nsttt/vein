@@ -1147,9 +1147,9 @@ mutant('HM09', 'node/blocked', 'say that a range is blocked although it could no
 mutant('HL01', 'node/daemon', 'write a diary of the clients of a heart',
        '.PeerUp(a) if n.knows(a) => "$a is up"', '.PeerUp(a) => "$a is up"')
 mutant('HL02', 'engine', 'tell every heart about all arteries',
-       ' for o in n.grafts if may_give(o, x, a)]', ' for o in n.grafts]\n    let _ = may_give(n.grafts[0], x, a)')
-mutant('HL03', 'engine', 'keep the card of a client that is gone',
-       'waiting: [] }\n    n.free_peers.push(i)\n', 'waiting: [], card: move old }\n    n.free_peers.push(i)\n')
+       ' for o in n.grafts if may_give(o, x, a)]', ' for o in n.grafts if may_give(o, x, a) || true]')
+mutant('HL03', 'engine', 'keep where a client was after it is gone',
+       'live: false, x: nobody, jar', 'live: false, x: nobody, direct: n.peers[at].direct, jar')
 mutant('HL04', 'tolls', 'remember the addresses of the last second until the next packet',
        '        n.tolls.places.clear()\n        n.tolls.places_before.clear()\n', '        let _ = now\n')
 mutant('HL05', 'engine', 'take whoever asks to join for somebody we know',
