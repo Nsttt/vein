@@ -13,8 +13,7 @@ priv const OWN_GUARD: str = "Content-Security-Policy: default-src 'self'; img-sr
 
 /// A file of our own page, where `path` starts with `/console/`.
 pub fn console_page(path: str) -> Option<ConsoleReply> {
-    let name: str = if path == "/console/login" { "/" } else { path[8..].clone() }
-    let f = page_file(name)?
+    let f = page_file(path[8..].clone())?
     .Some(ConsoleReply { status: 200, kind: f.kind.clone(), more: PAGE_GUARD, body: f.bytes() })
 }
 

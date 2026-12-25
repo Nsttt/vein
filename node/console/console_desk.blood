@@ -203,7 +203,7 @@ priv fn Front.fresh_users(mut f: Front) needs { std.sys.Fs } fails { ConsoleRepl
 /// Looks at the head of a request before anything reads its body. Answers a refusal, or `.None` to go on.
 pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleReply> needs { std.sys.Fs } {
     let (path, _) = split_query(h.path)
-    let for_page = path.starts_with("/api/") || path == "/console/session" || path.starts_with("/console/user") || path == "/console/change" || h.method != "GET"
+    let for_page = path.starts_with("/api/") || path == "/console/session" || path == "/console/user" || path.starts_with("/console/user/") || path == "/console/change" || h.method != "GET"
     try { admit_site(h, f.names)? } catch { Refusal { status, message, .. } => return .Some(if for_page { sorry(status, message) } else { sorry_text(status, message) }) }
     if h.method == "GET" { return if h.body_len > 0 { .Some(sorry(400, "a GET takes no body")) } else { .None } }
     if h.method != "POST" && h.method != "PUT" && h.method != "DELETE" { return .Some(sorry(405, "the console takes GET, POST, PUT and DELETE")) }

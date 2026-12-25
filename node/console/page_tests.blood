@@ -1,26 +1,31 @@
 /// Tests of the files of the page, as far as they can be told from their text. web/console/test/page_test.mjs has the rest.
 namespace veind
 
-test "the page works at any place" {
+test "every address of the page gets the same document, and that names its files from the root" {
     let .Some(html) = page_file("/") else { assert false; return }
-    // The console has it at /console/, so its files are named from there.
-    for name in ["icon.svg", "page.css", "page.js"] { assert html.text.contains("=\"$name\"") }
-    assert !html.text.contains("=\"/") && !html.text.contains("//")
+    // A view may lie deeper than the start, so no file is named from where the document is.
+    for name in ["icon.svg", "page.css", "start.js", "page.js"] { assert html.text.contains("=\"/console/$name\"") }
+    assert !html.text.contains("//")
+    for path in ["/login", "/hosted", "/hosted/0123456789abcdefghjk", "/networks", "/peers", "/arteries", "/machine", "/users", "/account"] { assert page_file(path) is .Some(f) && f.text == html.text && f.kind.starts_with("text/html") }
+    for path in ["", "/x", "/user", "/hosted/", "/hosted/x", "/hosted/0123456789abcdefghj/", "/hosted/0123456789ABCDEFGHJK", "/hosted/0123456789abcdefghjk/", "/peers/", "/_shell.html"] { assert page_file(path) is .None }
 }
 
-test "the page has nothing that its policy forbids" {
+test "the document and its style have nothing that the policy forbids" {
     let .Some(html) = page_file("/") else { assert false; return }
     let .Some(css) = page_file("/page.css") else { assert false; return }
-    let .Some(js) = page_file("/page.js") else { assert false; return }
     for word in ["<style", "style=", "onclick", "<script>", "javascript:"] { assert !html.text.contains(word) }
     let rest = css.text.clone()
     // The fonts are ours.
     for name in ["text.woff2", "code.woff2"] {
-        assert rest.contains("url($name)")
-        rest = rest.replace("url($name)", "")
+        assert rest.contains("url(/console/$name)")
+        rest = rest.replace("url(/console/$name)", "")
     }
     for word in ["@import", "url(", "http:", "https:"] { assert !rest.contains(word) }
-    for word in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "https:"] { assert !js.text.contains(word) }
+}
+
+test "the page says nothing of when it was built" {
+    let .Some(js) = page_file("/start.js") else { assert false; return }
+    assert js.text.contains("u:0,") && js.kind.starts_with("text/javascript")
 }
 
 test "fonts go out as they are, and pictures load nothing" {

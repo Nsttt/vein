@@ -1,7 +1,7 @@
 /// The page of the console: a few files that anybody who gets there may fetch. They hold no secrets. The page asks the console for
 /// everything it shows, and that asks who is there.
 ///
-/// The files are written in web/console/page/. tools/page.sh puts them into page_files.blood, so the program stays one file.
+/// The page is an app in web/console. tools/page.sh builds it and puts its files into page_files.blood, so the program stays one file.
 namespace veind
 
 /// One file of the page.
@@ -19,10 +19,20 @@ pub fn PageFile.bytes(f: PageFile) -> Vec<u8> {
 
 priv const FONT: str = "font/woff2"
 
+/// Whether `path` is an address of the page. All of them get the same document, and the page then shows the view that the address names.
+/// These are the routes in web/console/page/routes.
+priv fn is_view(path: str) -> bool {
+    if ["/", "/login", "/hosted", "/networks", "/peers", "/arteries", "/machine", "/users", "/account"].any({ p => p == path }) { return true }
+    if !path.starts_with("/hosted/") || path.len() != 28 { return false }
+    for i in 8..28 { let c = path.byte(i); if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { return false } }
+    true
+}
+
 /// The file at `path`, seen from the place of the page.
 pub fn page_file(path: str) -> Option<PageFile> {
+    if is_view(path) { return .Some(PageFile { kind: "text/html; charset=utf-8", text: PAGE_HTML }) }
     match path {
-        "/" => .Some(PageFile { kind: "text/html; charset=utf-8", text: PAGE_HTML })
+        "/start.js" => .Some(PageFile { kind: "text/javascript; charset=utf-8", text: PAGE_START })
         "/page.css" => .Some(PageFile { kind: "text/css; charset=utf-8", text: PAGE_CSS })
         "/page.js" => .Some(PageFile { kind: "text/javascript; charset=utf-8", text: PAGE_JS })
         "/icon.svg" => .Some(PageFile { kind: "image/svg+xml", text: PAGE_ICON })
