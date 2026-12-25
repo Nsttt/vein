@@ -302,3 +302,62 @@ test "of two controllers with one key the older one says what differs, and goes 
         }
     }
 }
+
+test "whatever another controller has signed as a date, this one shows it, goes on with it, and starts again" {
+    provide { std.sys.Host, std.os.Libc } {
+        for odd in [7_289_654_401u64, 9_223_372_036_854_776, 18_446_744_073_709_552, std.u64.MAX] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let b = controller_in(t.path())?
+            let c = vein.open_config(b.n.hosted[0].signed, b.n.identity.public)?
+            c.revision += 1000
+            c.issued_at = odd
+            for i in 0..c.members.len() { c.members[i].until = odd }
+            // One that this controller does not have, too.
+            c.members.push(vein.Member { key: identity(5).public, v4: 0x0a4d_0009, bridge: false, name: "far", until: odd })
+            let signed = c.sign(b.n.identity)
+            let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
+            rival.config = [vein.open_config(signed, b.n.identity.public)?]
+            b.n.hosted[0].rival = [move rival]
+            let path = "/controller/network/${c.id}"
+            let v = view<HostedView>(mut b, "GET $path", "")?
+            assert v.rival is .Some(x) && x.signed == vein.END_LATEST * 1000 && x.changes.any({ s => s.contains(date_text(vein.END_LATEST * 1000)) }) && !date_text(x.signed).is_empty()
+            assert view<HostedView>(mut b, "POST $path/rival", "{\"with\":\"theirs\"}")?.rival is .None
+            for line in ["GET $path/member", "GET $path/change", "GET /controller/change", "GET /status"] { assert status(mut b, line, "") == 200 }
+            let n = node(1)
+            let out = vein.Outbox.new()
+            let _ = load_networks(t.path(), mut n, NOW, mut out)?
+            assert n.hosted[0].applicants.filter({ a => a.until == vein.END_LATEST }).len() == 2
+            // What an older Vein saved may say it as well, and so may a copy that somebody else made.
+            for i in 0..n.hosted[0].applicants.len() { n.hosted[0].applicants[i].until = odd }
+            for i in 0..n.hosted[0].expected.len() { n.hosted[0].expected[i].until = odd }
+            save_hosted(t.path(), n.hosted[0])?
+            let again = node(1)
+            let _ = load_networks(t.path(), mut again, NOW, mut out)?
+            assert !again.hosted[0].applicants.any({ a => a.until > vein.END_LATEST }) && !again.hosted[0].expected.any({ e => e.until > vein.END_LATEST })
+            let note = CopiedFile { name: "copy.json", bytes: std.bytes.of_str(std.json.encode(CopyNote { address: identity(1).public.addr().text(), made: odd.saturating_mul(1000) })) }
+            let files: Vec<CopiedFile> = [note, CopiedFile { name: "identity", bytes: std.bytes.of_str(std.enc.hex_str(secret_of(1))) }]
+            let sealed = age_seal(std.crypto.x25519_public(COPY_SECRET), [5u8; 64], tar_of(files, 5)) ?? []
+            assert (try open_copy(sealed, age_secret_text(COPY_SECRET))).is_err()
+        }
+    }
+}
+
+test "after going on above a revision that is far ahead, a restart does not make a controller take itself for another one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let c = vein.open_config(b.n.hosted[0].signed, b.n.identity.public)?
+        c.revision = 1 << 60
+        let signed = c.sign(b.n.identity)
+        let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
+        rival.config = [move c]
+        b.n.hosted[0].rival = [move rival]
+        assert view<HostedView>(mut b, "POST /controller/network/${b.n.hosted[0].id}/rival", "{\"with\":\"ours\"}")?.revision == (1 << 60) + 1
+        let n = node(1)
+        let out = vein.Outbox.new()
+        let _ = load_networks(t.path(), mut n, NOW, mut out)?
+        assert n.hosted[0].revision == (1 << 60) + 1 && !n.hosted[0].has_rival()
+    }
+}

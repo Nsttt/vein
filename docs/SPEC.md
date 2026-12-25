@@ -840,6 +840,7 @@ then on:
 - NET_HELLO and NET_FETCH for the network get no answer, but for a NET_ASK while the pieces of the rival are missing. Announcements that are under way end.
 - It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked.
 - The rival is saved, without its pieces.
+- What it says is kept within what a controller can show: an end date is the end of the year 2200 at the latest. When its revision is the highest that there is, 2^64-1, nothing can be signed above it, and the network needs another controller.
 
 `Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own.
 

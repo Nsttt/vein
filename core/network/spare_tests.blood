@@ -135,6 +135,52 @@ test "a controller that has the members already takes all that the config says, 
     assert !h.applicants[i].authorized && h.applicants[i].v4 == c.members[1].v4 && h.applicants.filter({ a => a.authorized }).len() == count - 1
 }
 
+/// What a config can say as a date, and nobody means.
+priv const ODD_DATES: [u64; 7] = [1, 7_289_654_401, 9_223_372_036, 9_223_372_036_854_776, 18_446_744_073_709_552, 1 << 63, std.u64.MAX]
+
+test "whatever number a config says as the end of a member, the controller that takes it keeps one that it can show" {
+    let me = vector_identity()
+    for odd in ODD_DATES {
+        let c = full_config()
+        for i in 0..c.members.len() { c.members[i].until = odd }
+        // One that has the members already, one that has none of them, and one that was handed the network.
+        let had = Hosted.new(c.id, "mine", 0x0a01_0000, 24, false)?
+        for m in c.members { had.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: "", v4: 0, bridge: false, authorized: true, asked_at: 0 }) }
+        let none = Hosted.new(c.id, "mine", 0x0a01_0000, 24, false)?
+        had.take_config(c, WALL)
+        none.take_config(c, WALL)
+        had.publish(me, WALL)?
+        assert open_config(had.signed, me.public)?.members.len() == (if odd == 1 { 0u64 } else { c.members.len() })
+        for h in [had, none, hosted_from(c, vector_peer().public, WALL)?] {
+            assert h.applicants.len() == c.members.len()
+            for a in h.applicants { assert a.until == std.num.min(odd, END_LATEST) && a.authorized == (odd != 1) }
+        }
+    }
+}
+
+test "above the highest revision there is a controller signs nothing, and says why" {
+    for highest in [std.u64.MAX, std.u64.MAX - 1] {
+        let l = settled_lab(911, 2)
+        let next = next_config(l, LAB_A, highest, "stolen")
+        let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next))
+        let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, highest, next))
+        assert boss_node(l).hosted[0].has_rival()
+        // Either way goes above the other one, if there is anything above.
+        for theirs in [true, false] {
+            if highest == std.u64.MAX {
+                l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => assert (try n.go_on(0, theirs, now, mut out)) is .Err(.Last) }
+                assert boss_node(l).hosted[0].has_rival()
+            }
+        }
+        if highest == std.u64.MAX { continue }
+        assert goes_on(mut l, true) && boss_node(l).hosted[0].revision == std.u64.MAX
+        change(mut l) { mut h, by, wall =>
+            assert (try h.set_name("later", by, wall)) is .Err(.Last) && (try h.set_routes([], by, wall)) is .Err(.Last) && h.name == "stolen"
+        }
+        l.w.run(70 * SECOND)
+    }
+}
+
 test "a guest whose time came while there were two controllers stays out, whichever goes on" {
     for theirs in [true, false] {
         let l = settled_lab(910, 3)
