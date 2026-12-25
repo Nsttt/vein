@@ -196,8 +196,8 @@ mutant('DU47', 'due', 'forget that a heart had to pass something on',
        ' || p.path_sent != 0 { return t }',
        ' { return t }')
 mutant('DU48', 'due', 'forget to call the members when no heart answers',
-       'if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }',
-       'std.u64.MAX')
+       'let due = if n.calls.is_empty() { n.next_round } else { n.next_call }',
+       'let due = std.u64.MAX')
 mutant('DU49', 'due', 'forget to forget places',
        'std.num.min(alone_due(n, t), places_due(n))',
        'alone_due(n, t)')
