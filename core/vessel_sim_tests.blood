@@ -364,3 +364,27 @@ test "a member that becomes the heart of an artery stays direct for members that
     let _ = talk(mut s, 2, 0)
     assert talk(mut s, 3, 45) && path_is_direct(s.l, 0, 1)
 }
+
+test "a node that was off while the only heart was replaced gets the new list from a member" {
+    for early in [true, false] {
+        let s = sky(18, 2)
+        for m in s.l.members.clone() { s.l.w.move_host(m, .None) }
+        s.l.w.run(5 * vein.SECOND)
+        assert talk(mut s, 1, 45) && path_is_direct(s.l, 0, 1)
+        s.l.w.hosts[s.l.members[1].to_u64()].online = false
+        // The list gets a new heart, and loses the old one when everybody who is there has heard.
+        assert s.l.w.give_vessel(HEART, s.l.w.sign_vessel(.Aorta, HEART, 2, [HEART, s.spare], AORTA_KEY))
+        s.l.w.run(610 * vein.SECOND)
+        assert s.l.w.hosts[s.spare.to_u64()].node.is_heart() && s.l.w.give_vessel(s.spare, s.l.w.sign_vessel(.Aorta, HEART, 3, [s.spare], AORTA_KEY))
+        s.l.w.run(610 * vein.SECOND)
+        s.l.w.hosts[HEART.to_u64()].online = false
+        s.l.w.run(60 * vein.SECOND)
+        assert role_at(s, s.l.members[0], s.spare) == .Some(.Aorta)
+        // It comes back with a list on which nobody answers any more, with and without a restart.
+        if early { s.l.w.reboot(s.l.members[1]) }
+        s.l.w.hosts[s.l.members[1].to_u64()].online = true
+        s.l.w.run(90 * vein.SECOND)
+        assert role_at(s, s.l.members[1], s.spare) == .Some(.Aorta) && role_at(s, s.l.members[1], HEART) is .None
+        assert talk(mut s, 2, 45)
+    }
+}

@@ -73,6 +73,10 @@ pub struct Desk {
     pub machines: Vec<Machine>
     /// Whom this node takes nothing from.
     pub blocked: Vec<vein.Cidr>
+    /// Where members were last reached, as it is on the disk, when it may be written again, and whether the log says that it cannot be.
+    pub remembered: Vec<vein.Remembered>
+    pub next_remember: u64
+    pub remember_told: bool
     /// Configured hearts whose address is not known yet, and where the others are.
     pub hearts_unfound: u64
     pub heart_places: Vec<vein.Endpoint>
@@ -122,7 +126,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], blocked: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], blocked: [], remembered: [], next_remember: 0, remember_told: false, hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -214,6 +218,8 @@ priv fn serve(o: Options) needs { Native }
     n.set_blocked(blocked, mut out)
     let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
+    let remembered = load_remembered(o.dir)
+    n.remember(remembered)
 
     let Doors { udp, api } = open_doors(o.port)?
     defer Udp.close(move udp)
@@ -250,6 +256,7 @@ priv fn serve(o: Options) needs { Native }
     d.permits = move permits
     d.machines = move machines
     d.blocked = move blocked
+    d.remembered = move remembered
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
@@ -278,6 +285,7 @@ priv fn serve(o: Options) needs { Native }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut cards, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // When strangers were last heard, or the time until now would not count for them.
         for h in n.hosted { if h.is_counting() { store_hosted(mut d, n, h.id) } }
+        keep_remembered(mut d, n, true, read_clock().mono)
         // The last way to the fitter: it takes every interface away, and ends.
         close_ports(move ports)
         jobs.close()
@@ -595,6 +603,7 @@ priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.
 priv fn mend(mut d: Desk, mut n: vein.Node, mut ports: Ports, may: bool, now: u64) needs { Native } {
     d.next_mend = now + MEND_EVERY
     for id in d.unsaved.clone() { store_hosted(mut d, n, id) }
+    keep_remembered(mut d, n, false, now)
     raise_all(mut d, n, mut ports, true)
     let through = passages(n, d.links)
     d.unforwarded = not_forwarding(through)

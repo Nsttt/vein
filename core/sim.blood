@@ -413,6 +413,7 @@ pub fn World.reboot(mut w: World, host: u32) {
         joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.controller_key(n.id)))
     }
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
+    let places = w.hosts[i].node.remembered()
     let vessels = w.hosts[i].node.vessel_infos()
     let blobs = [w.hosts[i].node.vessel_blob(o.kind, o.id) ?? [] for o in vessels]
     let seeds = w.hosts[i].seeds.clone()
@@ -432,6 +433,7 @@ pub fn World.reboot(mut w: World, host: u32) {
             let _ = n.join(j.0)
             if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
         }
+        n.remember(places)
     }
 }
 

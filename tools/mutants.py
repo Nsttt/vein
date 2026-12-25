@@ -235,8 +235,8 @@ mutant('E46', 'engine', 'answer VESSELS without limit',
        '            if !may_answer(mut n, i, n.grafts[k].signed.len(), now.mono) { return }\n            n.message.clear()\n            put_vessel(',
        '            n.message.clear()\n            put_vessel(')
 mutant('E47', 'engine', 'tell anyone about our arteries, without being a heart',
-       '    if !n.is_heart { return }\n    for k in 0..n.grafts.len() {',
-       '    for k in 0..n.grafts.len() {')
+       '        if !n.is_heart && !may_share(n, i, n.grafts[k]) { continue }\n',
+       '')
 mutant('E48', 'engine', 'serve as a heart when a vessel pairs our session key with another signing key',
        'if key == n.identity.public { serve = true }',
        'if key.x == n.identity.public.x { serve = true }')

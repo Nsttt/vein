@@ -191,3 +191,49 @@ test "a log may name whom a node has dealings with, and no stranger" {
     r.nodes[0].hosted[h].expect(Expected { addr: early, name: "", v4: 0, bridge: false, description: "" })?
     assert r.nodes[0].knows(early)
 }
+
+/// For the tests in the simulator: as if nothing had been saved about where members were.
+fn forget_places_of_members(mut n: Node) { for i in 0..n.peers.len() { n.peers[i].last_direct = .None } }
+
+/// Version `t` of a list with the heart as its only one, signed with a key made of `seed`.
+priv fn signed_list(key: Public, t: u64, seed: u8, kind: VesselType) -> Vec<u8> {
+    let next = std.crypto.ed25519_public([6; 32])
+    (Vessel { kind, id: key.addr(), timestamp: t, next, hearts: [VesselHeart { key, endpoints: [rig_endpoint(0)] }] }).sign([seed; 32]) ?? []
+}
+
+/// The version that node 2 has.
+priv fn held_version(r: Rig, kind: VesselType) -> u64 { version_of(r.nodes[2].grafts[graft_of(r.nodes[2], kind, r.nodes[0].address()) ?? 9]) }
+
+/// Node `from` sends a vessel to node 2.
+priv fn pass_on_list(mut r: Rig, from: u64, signed: [u8]) {
+    let m = std.bytes.Bytes.new()
+    put_vessel(mut m, signed)
+    tell(mut r, from, 2, m)
+}
+
+test "members hand each other the aorta, only with the signature that has to be on it, and nothing about arteries" {
+    let r = rig(3)
+    let key = r.nodes[0].identity.public
+    for i in 1..3u64 { assert r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Aorta), r.now) && r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Artery), r.now) }
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    say(mut r, 1, 2, 1)
+    say(mut r, 1, 3, 1)
+    pass(mut r, 3 * SECOND, [0, 1, 2, 3])
+    assert held_version(r, .Aorta) == 1
+    // Signed by somebody else, an older one, and an artery, which only its hearts may hand over.
+    pass_on_list(mut r, 1, signed_list(key, 9, 7, .Aorta))
+    pass_on_list(mut r, 1, signed_list(key, 9, 6, .Artery))
+    assert held_version(r, .Aorta) == 1 && held_version(r, .Artery) == 1
+    // The true one counts, from any member.
+    let m = std.bytes.Bytes.new()
+    put_vessels(mut m, [VesselRef { kind: .Aorta, id: key.addr(), timestamp: 1 }, VesselRef { kind: .Artery, id: key.addr(), timestamp: 1 }])
+    tell(mut r, 2, 1, m)
+    assert held_version(r, .Aorta) == 5 && held_version(r, .Artery) == 1
+    // One that has none is not told, and tells nothing.
+    assert r.nodes[3].grafts.is_empty()
+    // Who shares no network gets no answer.
+    admit_only(mut r, 2, [1, 3])
+    let before = r.nodes[1].peers.len()
+    tell(mut r, 2, 1, m)
+    assert r.nodes[1].peers.len() == before && !r.nodes[1].by_addr.contains(r.nodes[2].address())
+}

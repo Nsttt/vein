@@ -332,8 +332,9 @@ priv struct Peer {
     direct_ack: u64 = 0
     /// When the direct path's first unanswered probe left, or 0.
     direct_late: u64 = 0
-    /// The last direct path that worked, for when no heart is left.
+    /// The last direct path that worked, for when no heart is left, and when it did, in Unix seconds, or 0. See alone.blood.
     last_direct: Option<Endpoint> = .None
+    reached: u64 = 0
     // When a path dies. See paths.blood.
     spare: Spare = Spare {}
     spare_sought: u64 = 0
@@ -497,6 +498,11 @@ pub struct Node {
     /// Most nodes in `peers`, and which bits of an index say where in `slots` it is.
     priv room: u64 = DEFAULT_ROOM
     priv slot_mask: u32 = 0x3fff
+    /// Since when no heart answers, or 0, whom we still call in this round, and when the next one and the next round are due.
+    priv alone_since: u64 = 0
+    priv calls: Vec<u32> = []
+    priv next_call: u64 = 0
+    priv next_round: u64 = 0
     priv victims: Vec<Victim> = []
     priv victims_second: u64 = 0
     /// Strangers that had to make room for others.
@@ -1211,6 +1217,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     // HELLO doubles as the key confirmation the responder waits for.
     say_hello(mut n, i, now, mut out)
     session_ready(mut n, i, returned, now, mut out)
+    if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
 }
 
 /// Whether peer `i` was out of reach until now.
@@ -1348,6 +1355,7 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
             free_slot(mut n, n.peers[at].pending)
             n.peers[at].pending = NONE
             session_ready(mut n, i, returned, now, mut out)
+            if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
         }
     }
     if plain.len == 0 { return }
@@ -1681,6 +1689,7 @@ priv fn on_probe_ack(mut n: Node, i: u32, txid: u64, seen: Endpoint, now: Now, m
     if direct_alive(n, i, now.mono) && !here && !is_better(mut n, i, p.to, rtt, now.mono) { return }
     if here && n.peers[at].path_talk > 0 { n.peers[at].path_talk -= 1 }
     move_to(mut n, i, p.to, now.mono, rtt, now.mono, mut out)
+    n.peers[at].reached = std.num.max(now.wall / SECOND, 1)
 }
 
 priv fn is_busy(n: Node, i: u32, now: u64) -> bool {
@@ -2368,10 +2377,10 @@ priv fn tell_vessels(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     send_message(mut n, i, .None, now, mut out)
 }
 
-/// As a heart, answers with every vessel we hold in a newer version than the peer named.
+/// As a heart, answers with every vessel we hold in a newer version than the peer named. Members ask each other for the aorta: see alone.blood.
 priv fn on_vessels(mut n: Node, i: u32, route: Route, raw: [u8], now: Now, mut out: Outbox) {
-    if !n.is_heart { return }
     for k in 0..n.grafts.len() {
+        if !n.is_heart && !may_share(n, i, n.grafts[k]) { continue }
         let ours = version_of(n.grafts[k])
         for r in 0..MAX_VESSELS {
             let .Some(w) = vessel_ref_at(raw, r) else { break }
@@ -2386,7 +2395,7 @@ priv fn on_vessels(mut n: Node, i: u32, route: Route, raw: [u8], now: Now, mut o
     }
 }
 
-/// Peer `i` sent a vessel. A later version of one we hold counts from any of its hearts, and the first copy of an artery
+/// Peer `i` sent a vessel. A later version of one we hold counts from any of its hearts, one of the aorta from a member too, and the first copy of an artery
 /// from the seed the user named. Either way the signature decides, so a heart cannot change what it is a heart of.
 priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) {
     let .Some(r) = read_vessel(signed) else { return }
@@ -2397,7 +2406,7 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
         // The session proves `x`, and the seed's address both of its keys.
         if !r.vessel.hearts.any({ w => w.key.x == x && w.key.addr() == seed }) { return }
     } else {
-        if !n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || !follows(n.grafts[k].vessel[0], r) { return }
+        if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(n.grafts[k].vessel[0], r) { return }
     }
     if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) || !signature_holds(signed, r.signer) { return }
     out.events.push(Event.VesselChanged(r.vessel.kind, r.vessel.id))
@@ -2611,6 +2620,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     ask_hearts(mut n, now.mono)
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
+    tick_alone(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }

@@ -11,6 +11,7 @@
 ///     DIR/port              the port of the running node, locked while it listens
 ///     DIR/lock              locked while a node runs
 ///     DIR/blocked.json      addresses that it takes nothing from: see blocked.blood
+///     DIR/places.json       where members of our networks were last reached: see remembered.blood
 ///     DIR/invites.json      the invites of VEIN_JOIN that were used: see asked.blood
 ///
 /// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
