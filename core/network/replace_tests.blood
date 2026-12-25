@@ -1,0 +1,112 @@
+/// Another key for a member, in one step.
+namespace vein
+
+/// A network with members 1 to 3, where 1 is a bridge called nas with a note, and routes, rules and names count on it.
+priv fn with_nas(open: bool) -> Hosted fails { HostError } {
+    let by = vector_identity()
+    let h = hosted(open)?
+    for n in 1..=3u64 { let _ = h.admit(applicant(n), by, WALL); h.authorize(applicant(n).addr(), 0, by, WALL)? }
+    let nas = applicant(1).addr()
+    h.set_member(nas, true, "nas", by, WALL)?
+    let at = h.find(nas) ?? 0
+    h.applicants[at].description = "in the cellar"
+    let six = h.id.v6(nas)
+    h.set_routes([
+        IpRoute { target: range("192.168.7.0/24"), via: .Some(mapped_v4(h.applicants[at].v4)) }, IpRoute { target: range("fd77::/32"), via: .Some(six) },
+        IpRoute { target: range("fd78::/32"), via: .Some(h.id.v6(applicant(2).addr())) },
+    ], by, WALL)?
+    h.set_dns(.Some(Dns { domain: "home.internal", servers: [six, range("10.77.0.9").ip] }), by, WALL)?
+    let any = vector_config().rules[3]
+    h.set_rules([Rule { to: .Some(Cidr { ip: six, prefix: 128 }), ..any }, Rule { from: .Some(v6_subnet(h.id)), ..any }], by, WALL)?
+    h
+}
+
+test "a machine that asks gets all that the old key had, and the old one is out, in one revision" {
+    let by = vector_identity()
+    let h = with_nas(false)?
+    let old = applicant(1).addr()
+    let new = applicant(9)
+    let v4 = h.applicants[0].v4
+    assert h.admit(new, by, WALL) == .Pending
+    let others = h.applicants[1].clone()
+    let next = WALL + SECOND
+    h.replace(old, new.addr(), by, next)?
+    assert h.revision == next / MILLI
+    let c = open_config(h.signed, by.public)?
+    let m = c.members[c.members.find_index({ x => x.key == new }) ?? 99]
+    assert m.name == "nas" && m.v4 == v4 && m.bridge && c.members.len() == 3 && !c.members.any({ x => x.key == applicant(1) })
+    assert h.standing(new) == .Ok && h.applicants[3].description == "in the cellar" && !h.applicants[3].stranger
+    // What named its IPv6 address names the new one, and nothing else has changed.
+    let six = h.id.v6(new.addr())
+    assert c.routes[0].via == .Some(mapped_v4(v4)) && c.routes[1].via == .Some(six) && c.routes[2].via == .Some(h.id.v6(applicant(2).addr()))
+    assert c.dns is .Some(d) && d.servers == [six, range("10.77.0.9").ip]
+    assert c.rules[0].to == .Some(Cidr { ip: six, prefix: 128 }) && c.rules[1].from == .Some(v6_subnet(h.id))
+    assert h.applicants[1].v4 == others.v4 && h.applicants[1].name == others.name
+    // The old one is told no.
+    assert h.standing(applicant(1)) == .Denied && h.applicants[0].v4 == 0 && !h.applicants[0].bridge && h.applicants[0].description.contains(new.addr().text())
+}
+
+test "a machine that has not asked yet is in as soon as it does, and the old one is out before that" {
+    let by = vector_identity()
+    let h = with_nas(true)?
+    let old = applicant(1)
+    let new = applicant(9)
+    let v4 = h.applicants[0].v4
+    let revision = h.revision
+    h.replace(old.addr(), new.addr(), by, WALL)?
+    assert h.revision > revision && !open_config(h.signed, by.public)?.members.any({ m => m.key == old })
+    // An open network lets in anybody but that one.
+    assert h.admit(old, by, WALL) == .Denied && h.admit(applicant(5), by, WALL) == .Ok && !h.applicants.any({ a => a.key == applicant(5) && a.v4 == v4 })
+    assert h.admit(new, by, WALL) == .Ok
+    let c = open_config(h.signed, by.public)?
+    let m = c.members[c.members.find_index({ x => x.key == new }) ?? 99]
+    assert m.name == "nas" && m.v4 == v4 && m.bridge
+    // Once more, before the next one came: what was written down moves on.
+    h.replace(new.addr(), applicant(10).addr(), by, WALL)?
+    h.replace(applicant(10).addr(), applicant(11).addr(), by, WALL)?
+    assert h.expected.len() == 1 && h.expected[0].addr == applicant(11).addr() && h.expected[0].v4 == v4 && h.expected[0].description == "in the cellar"
+}
+
+test "one that was put out first gives its place all the same, and so does one that an open network let the new key in beside" {
+    let by = vector_identity()
+    let h = with_nas(true)?
+    let v4 = h.applicants[0].v4
+    h.deauthorize(applicant(1).addr(), by, WALL)?
+    // The new machine has joined by itself meanwhile, and has an address that nobody gave it.
+    assert h.admit(applicant(9), by, WALL) == .Ok && h.applicants[3].stranger && h.applicants[3].v4 != v4
+    h.replace(applicant(1).addr(), applicant(9).addr(), by, WALL)?
+    assert h.applicants[3].v4 == v4 && h.applicants[3].name == "nas" && h.applicants[3].authorized && !h.applicants[3].stranger
+}
+
+test "what cannot be done changes nothing" {
+    let by = vector_identity()
+    let h = with_nas(false)?
+    let _ = h.admit(applicant(9), by, WALL)
+    let before = h.clone()
+    let nas = applicant(1).addr()
+    for (old, new, why) in [
+        (nas, nas, HostError.BadSettings), (nas, applicant(2).addr(), .IsMember), (applicant(7).addr(), applicant(9).addr(), .NoMember),
+        // It only asked.
+        (applicant(9).addr(), applicant(8).addr(), .NoMember),
+    ] {
+        assert (try h.replace(old, new, by, WALL + SECOND)) is .Err(e) && e == why
+        assert h.revision == before.revision && h.signed == before.signed && h.applicants.len() == before.applicants.len() && h.expected.is_empty()
+        assert h.applicants[0].authorized && h.applicants[0].v4 == before.applicants[0].v4 && h.applicants[0].name == "nas" && h.routes == before.routes
+    }
+}
+
+test "the members hear of it at once: the old key is out, and the new one is in" {
+    let l = settled_lab(651, 3)
+    let old = address_of(l.w, LAB_A)
+    let new = address_of(l.w, LAB_C)
+    let was = config_at(l.w, LAB_B)
+    let v4 = was.members[was.members.find_index({ m => m.key.addr() == old }) ?? 99].v4
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].replace(old, new, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(2 * SECOND)
+    assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .None && l.w.hosts[LAB_A.to_u64()].node.networks[0].state == .Denied
+    let c = config_at(l.w, LAB_B)
+    assert c.members.len() == 2 && c.members[c.members.find_index({ m => m.key.addr() == new }) ?? 99].v4 == v4
+}
