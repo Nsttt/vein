@@ -18,7 +18,7 @@ test "an admin of one network asks about that one, and everything else is refuse
     // Every method with every path that a node has, and some that it could get. What is not in the list above is refused.
     let open: u64 = 0
     for method in ["GET", "POST", "PUT", "DELETE", "PATCH"] {
-        for path in ["/", "/status", "/peer", "/peer/$who", "/network", "/network/$MINE", "/artery", "/artery/$who", "/machine", "/machine/nas", "/wake", "/wake/1", "/blocked", "/blocked/10.0.0.1", "/proof",
+        for path in ["/", "/status", "/peer", "/peer/$who", "/network", "/network/$MINE", "/artery", "/artery/$who", "/machine", "/machine/nas", "/wake", "/wake/1", "/blocked", "/blocked/10.0.0.1", "/newer", "/proof",
             "/controller", "/controller/change", "/controller/network", "/controller/network/$MINE", "/controller/network/$OTHER", "/controller/network/$MINE/member", "/controller/network/$MINE/member/$who", "/controller/network/$MINE/member/$who/x",
             "/controller/network/$MINE/change", "/controller/network/$MINE/change/x", "/controller/network/$MINE/subnet", "/controller/network/$MINE/subnet/x", "/controller/network/$MINE/test", "/controller/network/$MINE/test/x", "/controller/network/$MINE/later", "/controller/network/$MINE/", "/controller/network//$MINE",
             "/controller/network/${MINE.replace("k", "K")}", "/controller/network/${MINE.replace("0", "o")}", "/controller/network/$MINE$OTHER", "/controller/later/$MINE", "/later/network/$MINE", "/status/$MINE", "controller/network/$MINE"] {
