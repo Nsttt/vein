@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p /root/vein-src
 tar -C "$here" --exclude=.git --exclude=.blood --exclude=out -cf - . | tar -C /root/vein-src -xf -
 cd /root/vein-src
-[ -d .blood ] || blood pkg fetch
+blood pkg fetch
 blood build veind.main -o /root/vein-bin
 blood build crowd_check.main -o /root/vein-crowd
 blood build many_check.main -o /root/vein-many

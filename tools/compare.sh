@@ -21,15 +21,15 @@ docker build -q -t vein-lab lab >/dev/null
 # Both are built in one place, one after the other, so that the same code gives the same program.
 code=0
 tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e ROUNDS -e RAW -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
-  set -e; export PATH=/opt/blood:$PATH; mkdir -p /root/compare /root/cache; cd /root/compare; tar -xf -
+  set -e; export PATH=/opt/blood:$PATH; mkdir -p /root/compare; cd /root/compare; tar -xf -
   # Before the builds, which would count too.
   read -r load rest </proc/loadavg; echo "$(uname -m), $(nproc) processors, load $load"
   [ "${load%.*}" -lt $((($(nproc) + 3) / 4)) ] || echo "This machine is busy, so only large differences will show."
   for v in old new; do
-    mv $v /root/src; mv /root/cache /root/src/.blood
+    mv $v /root/src
     # The lock of an older version may name an older Blood. A version that says in workspace.blood which one it wants gets that.
     (cd /root/src && { blood pkg fetch || blood pkg update; } && blood build veind.main -o /root/vein-$v) >build.log 2>&1 || { tail -20 build.log; echo "$v does not build"; exit 2; }
-    mv /root/src/.blood /root/cache; mv /root/src $v
+    mv /root/src $v
   done
   ! cmp -s /root/vein-old /root/vein-new || echo "The two programs are the same, byte for byte."
   OLD_VEIN=/root/vein-old NEW_VEIN=/root/vein-new exec lab/compare.sh' || code=$?

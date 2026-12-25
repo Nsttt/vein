@@ -194,7 +194,8 @@ test "a finished handshake cannot be used again" {
     let h = start(mut init)?
     let got = read_initiation(bob(), init)?
     // The wrong half of the handshake is refused too.
-    assert (try respond(mut start(mut init)?, [0; 32], bob_ephemeral(), 1, mut resp)).err() == .Some(.Decrypt)
+    let other = start(mut init)?
+    assert (try respond(mut other, [0; 32], bob_ephemeral(), 1, mut resp)).err() == .Some(.Decrypt)
     let _ = respond(mut got.handshake, [0; 32], bob_ephemeral(), INDEX_R, mut resp)?
     assert got.handshake.chain == [0; 32] && got.handshake.hash == [0; 32]
     let again: [u8; 92] = [0; 92]
