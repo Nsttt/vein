@@ -218,12 +218,15 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
 }
 
 /** Saves a form, unless that would replace what somebody else has saved meanwhile. `get` asks the node for what it has at this moment,
- * `learn` takes that into the page, and `work` sends the change. */
-export async function sendOver<T, R>(form: string, get: () => Promise<T>, learn: (x: T) => void, fields: Watched<T>[], work: (now: T) => R | Promise<R>) {
+ * `learn` takes that into the page, and `work` sends the change and returns what the node has then. The page takes that in too, or a field would show what
+ * was there before until the page has asked again. */
+export async function sendOver<T>(form: string, get: () => Promise<T>, learn: (x: T) => void, fields: Watched<T>[], work: (now: T) => Promise<T>) {
   const now = await get();
   learn(now);
   if (overtaken(now, fields).length) throw wrong("This is not saved yet. Choose which of the two stays.", `${form}-take`);
-  return work(now);
+  const said = await work(now);
+  learn(said);
+  return said;
 }
 
 export const learnNetwork = (n: Network) => { state.hosted = state.hosted.map(o => o.id === n.id ? n : o); };

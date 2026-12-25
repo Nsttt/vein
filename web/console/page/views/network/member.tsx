@@ -214,7 +214,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
           () => ask<Member>("GET", path),
           learnMember(n.id),
           days,
-          () => {
+          async () => {
             const day = typed(last, dayOf(m.until));
             if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a day.", last);
             return ask<Member>("POST", path, { until: day ? endOf(day) : 0 });
