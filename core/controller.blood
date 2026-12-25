@@ -23,6 +23,8 @@ pub struct Applicant {
     pub claim: Claim = Claim {}
     /// What it knows of a config, or nothing if it has not said: see [[read_known]].
     pub known: Vec<u8> = []
+    /// Who made the ticket that it came with, or empty.
+    pub invited: str = ""
     // See joins.blood.
     /// An open network let it in by itself, and the operator has done nothing about it since.
     pub stranger: bool = false
@@ -118,6 +120,8 @@ pub struct Hosted {
     priv heard: Vec<Heard> = []
     /// And how they reach each other.
     priv told: Vec<Told> = []
+    /// What lets machines in by themselves. See tickets.blood.
+    pub tickets: Vec<Ticket> = []
 }
 
 @derive(Copy, Eq, Show)

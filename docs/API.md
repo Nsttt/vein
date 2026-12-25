@@ -132,6 +132,7 @@ from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the c
 | POST `/controller/network/ID/subnet` | what another subnet would change. It changes nothing |
 | GET `/controller/network/ID/member` | a list of its members |
 | GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
+| GET, POST `/controller/network/ID/ticket`, DELETE `/controller/network/ID/ticket/TICKET` | invites that let a machine in by themselves: see [A secret invite](#a-secret-invite) |
 | GET `/controller/change`, `/controller/network/ID/change` | who changed what, in all networks or in one: see [The log of changes](#the-log-of-changes) |
 
 DELETE answers `{"result": true}`.
@@ -169,6 +170,7 @@ DELETE answers `{"result": true}`.
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
+| `tickets` | list | | the [secret invites](#a-secret-invite) that still work |
 | `creationTime` | time | | |
 | `revision` | number | | rises with every change that members see |
 | `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
@@ -259,6 +261,7 @@ addresses never change.
 | `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that waits too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
 | `tooOldFor` | list | | what the network uses now that the Vein there is too old for, in words. It goes by what the machine said when it last asked, so one that has been off since this node was updated can be better than this says |
 | `cutOff` | true, false | | with `tooOldFor`: whether the network is off for it because of that. If not, only the members who have such a thing are out of its reach |
+| `invitedBy` | text | | who made the [secret invite](#a-secret-invite) that let it in, or empty |
 | `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
 
 An open network lets machines in by itself. Those who come within three seconds share one `revision`, and until it is signed they are on
@@ -288,10 +291,10 @@ of all networks also has those that were deleted.
 | field | |
 |---|---|
 | `at` | when |
-| `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, or `program` for one that did not say who uses it |
+| `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, `program` for one that did not say who uses it, or `invite` for a machine that let itself in with a secret invite, with who made that in `by` |
 | `network`, `networkName` | which network, and what it was called after the change |
 | `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`. There may be more later |
+| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `dns`, `routes`, `rules`, and for members `allowed`, `putOut`, `expected`, `unexpected`, `forgotten`, `ignored`, `heard` (not ignored any more), `name`, `description`, `address`, `bridge`, and `ticketMade` and `ticketGone` for secret invites. There may be more later |
 | `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes` and `rules` the lines that went, and those that came |
 | `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
 
@@ -322,11 +325,27 @@ gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the common li
 it has another one, none, or `ownHeartsOnly`. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
 is, since later versions may look different.
 
+### A secret invite
+
+`vein1-secret/NETWORK/TICKET/ARTERY/KEY@HOST:PORT/`, or the same with `aorta/ID`, also lets the machine in, without anybody's click. **Whoever has it gets in**, so hand it over like a password. POST to `/controller/network/ID/ticket`:
+
+| field | |
+|---|---|
+| `once` | `true`, for one machine, unless you say `false`, for all that come |
+| `hours` | how long it is good, up to 2160. 168 for one machine, and 1 for all, unless you say otherwise |
+| `name` | what the machine will be called, for one machine only |
+
+The answer is `{"id", "invite", "once", "until"}`. It is the only time that anybody sees the invite: the controller keeps a hash. GET has those that still work, each with `id`,
+`once`, `until`, `made`, `by`, `name` and `used`, which is how many have come with it. DELETE takes one back. That puts out nobody who has come already.
+
+409 says that there is no invite yet, that somebody has the name, or that 64 of them are there. A machine that you put out or ignore does not come back with one. One that you *forget* does, so take the invite back
+too.
+
 ## With the token of a user, or the full one
 
 | | |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`. The last one is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
+| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`, and takes the TICKET of a [secret invite](#a-secret-invite) as `ticket`. What came of that is in `invite`: `ASKING`, `GONE` (used, over or taken back), `NOT_FOR_THIS_MACHINE` (put out), `NO_ROOM`, or empty. `preferForGames` is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, with a `reason` each. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [SPEC.md](SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt` |
 | GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
 
 ## With the full token: waking machines

@@ -127,7 +127,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein status | info            200-style one-line summary for humans, --json for the API's answer
     vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
     vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
-    vein join INVITE | NETWORK         an invite also grafts to the artery it names, or checks the aorta
+    vein join INVITE | NETWORK | -     an invite also grafts to the artery it names, or checks the aorta. With a secret one it waits until the machine is in. - reads it from standard input
     vein leave NETWORK
     vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
     vein watch                         a line of JSON with how the machine is, and one whenever that changes
@@ -143,7 +143,7 @@ roles of a peer are `AORTA`, `ARTERY`, `HEART` and `NODE`.
     vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart and a new signing key, and artery-next.json with the one for the next version
     vein artery sign artery.json       writes ID.artery
     vein artery init --aorta ...       makes aorta.json and aorta-next.json, and vein artery sign aorta.json writes aorta
-    vein net ...                       as before, and: net log [NET], net invite NET, net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
+    vein net ...                       as before, and: net log [NET], net invite NET [once [NAME] | hour | list | take-back ID], net expect NET ADDRESS [NAME], net ignore NET ADDRESS, net about NET TEXT,
                                        net subnet NET SUBNET [PLAN],
                                        net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                        net broadcast NET on|off, net links NET [on|off], net strangers NET [30d|12h|forever],

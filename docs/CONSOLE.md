@@ -59,6 +59,9 @@ node has an `aorta`, a [common list of hearts](ARTERIES.md#invites). There are t
 **A network.** Make one on the page. *Add a machine* then has the invite, one line that you paste into the app on each machine. Whoever
 asks to join shows up on the page, and you let them in.
 
+**A machine that nobody sits at** gets a secret invite, on the page below the other one, or with `docker compose exec node vein net invite NETWORK once`. It lets in the first machine that uses it, or all that come within an
+hour, without a click. It starts with `vein1-secret/`. Hand it over like a password: whoever has it gets in. The page shows it once, and lists the ones that still work, to take them back.
+
 ## Settings of the container
 
 These may be in `.env`, or in the environment:
@@ -151,7 +154,9 @@ volumes:
 **Keep the volume.** It holds the identity of the machine. A container without one is a new machine each time it is made: it has another
 address, and somebody has to let it in again. The old one stays in the list of members until you remove it.
 
-**Let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its
+**A secret invite** in `VEIN_JOIN` lets it in by itself, so there is nothing more to do. Put it into `.env` and not into a file that others see.
+
+**Or let it in ahead,** or `docker compose up` gives up on `web` while the node waits for approval. This makes the identity and prints its
 address:
 
 ```sh
@@ -166,7 +171,7 @@ vein net expect NETWORK ADDRESS web
 
 **Each invite is used once.** After a restart the node is on the networks that it was on before. If somebody took it off one with
 `vein leave`, it stays off. With another value it joins the new networks too, and leaves none: `docker compose exec vein vein leave NETWORK`
-does that. The file `invites.json` on the volume remembers what was used.
+does that. The file `invites.json` on the volume remembers what was used, and of a secret invite only a hash.
 
 **The log** has one line for each change, and `docker compose logs vein` shows them:
 
@@ -176,6 +181,7 @@ does that. The file `invites.json` on the volume remembers what was used.
 | `network ID: waiting for approval. Whoever runs it has to let ADDRESS in` | let it in on the page, or with `vein net allow`. In a container the machine says it is called what `hostname:` in `compose.yaml` says, or a random number |
 | `network ID: refused. Whoever runs it does not take ADDRESS` | somebody ignores it on the page. `vein net allow` takes that back |
 | `network NAME (ID) is up on vein0 as 10.77.0.2/24` | it works |
+| `network ID: the invite does not work any more` | the secret invite was used, is over, or was taken back. Make another one, or let it in |
 | `no heart answers: still trying` | the line of this machine or of the heart is down |
 | `VEIN_JOIN: a part of this invite is missing` | or whatever else is wrong with an invite. The others are used all the same |
 

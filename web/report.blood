@@ -150,6 +150,8 @@ priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
         .VesselChanged(_, _) => "vessel"
         .TwoHeads(_) => "torn"
         .Wake(_, _, _) => "wake"
+        .Invited(_, a) => { peer = .Some(a); "invited" }
+        .TicketHeard(_, _) => "ticket"
     }
     put_field(mut o, "kind", kind)
     if peer is .Some(a) && host_of(d, a) is .Some(h) { put_number(mut o, "peer", h.to_u64()) }

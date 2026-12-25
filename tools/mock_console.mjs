@@ -116,11 +116,11 @@ function linksView(n) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
-  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -128,7 +128,7 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, dnsName: "", dnsNameShared: false,
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, invitedBy: m.invitedBy || "", dnsName: "", dnsNameShared: false,
     // One with `old` knows no rules.
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
@@ -136,7 +136,7 @@ function memberView(state, n, m) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "invitedBy", "dnsName", "dnsNameShared", "tooOldFor", "cutOff"]) delete v[f];
   return v;
 }
 
@@ -318,6 +318,19 @@ function node(state, method, path, body) {
   if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries }; }
   if (path === "/controller/change" && !state.old) { only(get); return state.changes; }
   if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4 && !state.old) { only(get); return state.changes.filter(c => c.network === parts[2]); }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "ticket" && !state.old) {
+    const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
+    n.tickets ||= [];
+    if (parts.length === 5 && method === "DELETE") { if (!n.tickets.some(t => t.id === parts[4])) refuse(404, "there is no such invite: it was used, is over or was taken back"); n.tickets = n.tickets.filter(t => t.id !== parts[4]); return done; }
+    if (get) return n.tickets;
+    only(post && parts.length === 4);
+    const { once = true, hours = once ? 168 : 1, name = "" } = fields(body, { once: "flag", hours: "number", name: "text" });
+    if (name) label(name);
+    if (!state.arteries.length && !state.aorta) refuse(409, "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it");
+    const t = { id: state.word(10), once, until: Date.now() + hours * 3600000, made: Date.now(), by: state.me || "admin", name, used: 0 };
+    n.tickets.push(t);
+    return { id: t.id, once, until: t.until, invite: networkView(state, n).invite.replace(/^vein1\/(\w+)\//, `vein1-secret/$1/${state.word(26)}/`) };
+  }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "subnet" && parts.length === 4) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
@@ -471,7 +484,7 @@ async function serve(state, { ui, quick }, q, r) {
     if (q.method !== "GET" && me.role === "viewer") refuse(403, "a viewer changes nothing");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
     const before = state.networks, asks = () => node(state, q.method, at, body), answer = me.role === "networks" ? part(state, state.users.get(me.name).networks || [], q.method, at, asks) : asks();
-    if (q.method !== "GET" && at.startsWith("/controller/network") && !at.endsWith("/subnet")) noteChange(state, me, q.method, at, body, before);
+    if (q.method !== "GET" && at.startsWith("/controller/network") && !at.endsWith("/subnet") && !at.includes("/ticket")) noteChange(state, me, q.method, at, body, before);
     return say(answer);
   }
   if (outside) refuse(404, "no such path");

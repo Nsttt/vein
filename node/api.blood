@@ -281,7 +281,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
-            prefer_for_games: is_for_games(d.permits, w.id), allow_wake: may_wake(d.permits, w.id),
+            prefer_for_games: is_for_games(d.permits, w.id), allow_wake: may_wake(d.permits, w.id), invite: pass_word(n, w.id),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -330,6 +330,8 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     let had_wake = may_wake(d.permits, id)
     let wake = b.allow_wake ?? had_wake
     if games && !had_games && std.os.target() is .MacOs { fail Refusal { status: 501, message: "macOS sends such broadcasts to its first network service whatever we say, so preferForGames does not work on a Mac" } }
+    let ticket: Option<[u8; 16]> = .None
+    if b.ticket is .Some(text) { ticket = .Some(vein.read_ticket(text) catch { _ => fail Refusal { status: 400, message: "the secret of the invite is damaged" } }) }
     let joins = link_at(d.links, id) is .None
     if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
     let name = free_name(d.links)
@@ -345,8 +347,12 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     }
     if joins { let _ = n.join(id) }
     n.let_wake(id, wake)
-    if !joins { return }
-    d.links.push(Link { net: id, name, problem: "" })
+    if joins { d.links.push(Link { net: id, name, problem: "" }) }
+    if ticket is .Some(secret) {
+        n.present(id, secret)
+        // It outlives a restart, for a controller that is off just now.
+        if link_at(d.links, id) is .Some(l) { save_joined(d.dir, n, id, d.links[l].name)? }
+    }
 }
 
 priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
@@ -445,7 +451,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
         stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
-        approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, way),
+        approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, way), tickets: ticket_views(h, now),
     }
 }
 
@@ -464,7 +470,7 @@ priv fn member_view(id: vein.NetId, a: vein.Applicant, d: Desk, n: vein.Node, no
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
-        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
+        claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version), invited_by: a.invited.clone(),
     }
 }
 
@@ -529,6 +535,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         if !post { fail move wrong }
         return std.json.encode(subnet_view(n.hosted[h], read_body<SubnetBody>(body)?.subnet)?)
     }
+    if parts[3] == "ticket" && parts.len() <= 5 { return route_ticket(method, parts[4..].to_vec(), body, h, mut d, mut n, now)? }
     if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {

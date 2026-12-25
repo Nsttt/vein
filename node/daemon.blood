@@ -528,6 +528,15 @@ priv fn act(
             .TwoHeads(id) => log("network $id: its controller has signed two different configurations as one. This machine keeps the first. Two controllers may be running with one key")
             .HostedChanged(_) => {}
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
+            .Invited(id, a) => {
+                log_arrival(mut d, n, id, a, read_clock().wall)
+                if may_log(mut d, std.sys.Clock.now()) { log("$a has come into network $id with an invite") }
+            }
+            .TicketHeard(id, _) => {
+                store_joined(d, n, id)
+                let why = pass_text(pass_word(n, id))
+                if !why.is_empty() && may_log(mut d, std.sys.Clock.now()) { log("network $id: $why") }
+            }
             .VesselChanged(kind, id) => {
                 log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
                 if (try store_vessel(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }

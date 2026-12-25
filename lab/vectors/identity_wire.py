@@ -195,6 +195,7 @@ def main():
     links = (b"\x00\x05" + peer.addr + b"\x00" + struct.pack(">HBB", 234, 64, 2) + heart.addr + b"\x0b" + struct.pack(">HBB", 871, 0, 0)
              + bytes(range(10)) + b"\x80" + bytes(4))
 
+    knows = known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005], range(1, 8), [0, 1])
     vectors = [
         ("X", heart.x), ("ED", heart.ed), ("ADDR", heart.addr), ("CARD", heart.card),
         ("PEER_KEYS", peer.keys), ("PEER_ADDR", peer.addr), ("PEER_CARD", peer.card),
@@ -213,13 +214,16 @@ def main():
         ("UNREACHABLE", message(0x09, peer.addr)),
         ("NET_HELLO", message(0x10, net, rev)),
         ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"),
-                                   field(13, known([0x8004, 0x8005, 0x8006, 0x8007], [0x8002, 0x8003, 0x8004, 0x8005], range(1, 8), [0, 1])))),
+                                   field(13, knows))),
         ("NET_STATUS", message(0x11, net, b"\x01", bytes(44))),
         ("NET_HEAD", message(0x14, config[:162])),
         ("NET_FETCH", message(0x15, net, rev, txid, b"\x00\x02")),
         ("NET_PART", message(0x16, net, rev, txid, struct.pack(">I", 2053), b"\x00\x02", b"chunk")),
         ("NET_REPORT", message(0x18, net, field(1, b"\x01\x02"))),
         ("LINKS_REPORT", message(0x18, net, field(2, links))),
+        ("NET_HELLO_TICKET", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"), field(13, knows),
+                                     field(16, bytes(range(16))))),
+        ("NET_TICKET", message(0x19, net, blake(b"vein ticket v1", net, bytes(range(16))), b"\x01")),
         ("FRAME", message(0x20, blake(b"vein tag v1", net)[:4], bytes(range(60)))),
         ("WAKE", message(0x23, net, txid, bytes.fromhex("021122334455"))),
         ("WAKE_OK", message(0x24, txid, b"\x00\x02")),
