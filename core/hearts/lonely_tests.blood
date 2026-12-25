@@ -87,3 +87,37 @@ test "a member that has nothing newer is asked five times within seconds, and th
     s.l.w.hosts[HEART.to_u64()].online = false
     assert asks_in(mut s, 1, 0, 400 * vein.SECOND) >= 5
 }
+
+test "whoever is called through a heart that does not know them, and at their old place too, is reached there" {
+    for seed in 903..905u64 {
+        let s = replaced_sky(seed)
+        let (a, b) = (s.l.members[1], s.l.members[0])
+        // The heart says that it does not know member 1 long before that one can answer the call.
+        s.l.w.hosts[s.spare.to_u64()].delay = vein.MILLI
+        s.l.w.hosts[b.to_u64()].delay = vein.MILLI
+        s.l.w.reboot(b)
+        s.l.w.run(vein.SECOND)
+        for wait in [500u64, 1700, 3100] {
+            for speaks in [false, true] {
+                let t = s.clone()
+                say(mut t.l, 0, 1)
+                t.l.w.run(wait * vein.MILLI)
+                t.l.w.hosts[a.to_u64()].online = true
+                if speaks { say(mut t.l, 1, 0) }
+                assert time_to_list(mut t) <= 3 * vein.SECOND
+            }
+        }
+    }
+}
+
+test "a member that could not be reached a moment ago is called all the same" {
+    let s = replaced_sky(905)
+    let (a, b) = (s.l.members[1], s.l.members[0])
+    s.l.w.hosts[b.to_u64()].online = false
+    s.l.w.hosts[a.to_u64()].online = true
+    // It waits ten seconds for a session, and then nobody has anything to say any more.
+    say(mut s.l, 1, 0)
+    s.l.w.run(12 * vein.SECOND)
+    s.l.w.hosts[b.to_u64()].online = true
+    assert time_to_list(mut s) <= 21 * vein.SECOND
+}
