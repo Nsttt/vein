@@ -209,7 +209,7 @@ says what happens then.
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
 - Somebody who has the key of a machine. They are that machine, and nobody notices two with one key.
 - A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
-  build it yourself.
+  build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest: [RELEASING.md](RELEASING.md#building-a-release-again).
 - Programs on a member that trust everybody who reaches them.
 
 ## Everything that reads bytes from others

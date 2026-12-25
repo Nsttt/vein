@@ -89,7 +89,7 @@ if [ -n "${DIR:-}" ]; then dir=$DIR; else
     same_files "$dir" "$(grep -v "  $mac\$" <<<"$built")" || exit 1
     source=$(mktemp -d); trap 'rm -rf "$dir" "$source"' EXIT
     git archive "$commit" | tar -xf - -C "$source"
-    if ! (cd "$source" && unset VEIN TESTING && blood pkg fetch && packaging/macos/build.sh); then echo "the package for the Mac was not made: nothing is signed" >&2; exit 1; fi
+    if ! (cd "$source" && unset VEIN TESTING && export SOURCE_DATE_EPOCH="$(git -C "$OLDPWD" log -1 --format=%ct "$commit")" && blood pkg fetch && packaging/macos/build.sh); then echo "the package for the Mac was not made: nothing is signed" >&2; exit 1; fi
     cp "$source/out/$mac" "$dir/"
     new+=("$mac")
   else same_files "$dir" "$built" || exit 1; fi

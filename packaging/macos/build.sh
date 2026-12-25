@@ -16,6 +16,8 @@ given=$(printf '%s\n' "${SIGN_APP:-}" "${SIGN_PKG:-}" "${NOTARY:-}" | grep -c . 
 [ "$given" = 0 ] || [ "$given" = 3 ] || { echo "SIGN_APP, SIGN_PKG and NOTARY go together" >&2; exit 2; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Whatever whoever builds this has set, people have to be able to open the app.
+umask 022
 
 # Not in /usr/local/bin, which often belongs to a user who has Homebrew: whoever may write there could replace a program
 # that runs as root. The postinstall script puts links there.
@@ -35,6 +37,8 @@ chmod 755 "$work/root" "$work/root/Library" "$work/root/Library/LaunchAgents"
 # The app is a package of its own, whose root is the app itself. So nothing in it says who owns Applications, where administrators
 # may write, and Installer sees no bundle that it would put where it finds another copy, or skip since that is newer.
 "$repo/app/macos/build.sh" "$work/Vein.app" "$version"
+# One time for all files, so that the same commit gives the same ones. What Apple's tools put around them has the time of the build all the same.
+"$repo/packaging/when.sh" "$work/Vein.app"; "$repo/packaging/when.sh" "$work/root"
 pkgbuild --quiet --root "$work/Vein.app" --scripts "$here/app-scripts" --identifier vein.app.pkg --version "$version" \
   --ownership recommended --install-location /Applications/Vein.app "$work/vein.app.pkg"
 pkgbuild --quiet --root "$work/root" --scripts "$here/scripts" --identifier vein.pkg --version "$version" \

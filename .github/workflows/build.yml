@@ -71,6 +71,8 @@ jobs:
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: BLOOD_LINUX=$RUNNER_TEMP/blood packaging/linux/build.sh
       - run: tools/ci/built.sh out/linux/*
+      # Somebody else has to get the same bytes. One processor is enough to see that.
+      - run: FIRST=out/linux BLOOD_LINUX=$RUNNER_TEMP/blood PATH=$RUNNER_TEMP/blood:$PATH tools/repeat.sh linux amd64
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", path: out/linux, enableCrossOsArchive: true }
 
