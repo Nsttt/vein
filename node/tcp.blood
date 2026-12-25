@@ -501,6 +501,9 @@ priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint
     if used is .Some(list) { p.since + PROOF_TIME <= t && !list.contains(p.id) } else { false }
 }
 
+/// Whether there is no connection, and none is wanted.
+pub fn Streams.is_idle(s: Streams) -> bool { s.pipes.len_linear() == 0 && s.dialers.is_empty() }
+
 /// Runs every timer: call it about ten times a second.
 pub fn Streams.tick(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
     s.now = now.mono

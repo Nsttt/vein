@@ -152,6 +152,12 @@ pub fn Session.wants_rekey(s: Session, now: u64) -> bool {
     s.sent >= REKEY_PACKETS || (s.initiator && age(s, now) >= REKEY_AFTER)
 }
 
+/// When it is time for a new handshake, going by age alone.
+pub fn Session.rekey_at(s: Session) -> u64 { if s.initiator { s.born + REKEY_AFTER } else { std.u64.MAX } }
+
+/// When the session is too old.
+pub fn Session.ends_at(s: Session) -> u64 { s.born + REJECT_AFTER }
+
 /// Whether the session is too old or has no counters left. It then refuses to seal and to open.
 pub fn Session.expired(s: Session, now: u64) -> bool {
     s.sent >= COUNTER_LIMIT || age(s, now) >= REJECT_AFTER

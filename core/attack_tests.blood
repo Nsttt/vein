@@ -4,6 +4,8 @@ namespace vein
 
 /// A few nodes on public addresses, joined by a wire that delivers at once. Node 0 is a heart.
 struct Rig {
+    /// When each node has to tick next, as it said last.
+    promises: Vec<Promise> = []
     nodes: Vec<Node>
     controller: Identity
     net: NetId
@@ -102,6 +104,8 @@ priv fn carry(mut r: Rig, i: u64, move out: Outbox) {
 }
 
 priv fn collect(mut r: Rig, i: u64, out: Outbox, mut queue: Vec<Parcel>) {
+    while r.promises.len() <= i { r.promises.push(Promise {}) }
+    r.promises[i] = r.nodes[i].promise(r.now, true)
     for d in out.datagrams {
         let p = Parcel { from: rig_endpoint(i), to: d.to, bytes: out.datagram(d).to_vec() }
         if r.log { r.sent.push(p.clone()) }
@@ -131,8 +135,9 @@ priv fn pass(mut r: Rig, span: u64, who: Vec<u64>) {
         r.now.mono += step
         r.now.wall += step
         for i in who {
+            while r.promises.len() <= i { r.promises.push(Promise {}) }
             let out = Outbox.new()
-            r.nodes[i].tick(r.now, mut out)
+            r.nodes[i].tick_checked(r.promises[i], r.now, mut out)
             carry(mut r, i, move out)
         }
     }

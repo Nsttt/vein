@@ -1022,6 +1022,14 @@ module, with tests beside it in `*_tests.blood`.
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
+### core/due.blood, `namespace vein`
+
+    pub fn Node.next_due(n: Node, now: Now) -> u64                          // when tick has to run next
+
+A tick that comes before that does nothing, so a caller may leave it out. It should tick once a second all the same, and within 100 ms
+of any packet, frame or change. Whoever adds a timer to a tick adds it here too: the tests run every tick, and stop when one that was
+not due does something.
+
 ### core/alone.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Remembered { pub who: Addr, pub at: Endpoint, pub reached: u64 }   // Unix seconds

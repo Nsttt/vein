@@ -151,6 +151,12 @@ priv fn tick_doubt(mut n: Node, i: u32, t: u64, mut out: Outbox) {
 /// How often to ask the second path of the peer in slot `at`: more often while the one in use costs money.
 priv fn spare_gap(n: Node, at: u64) -> u64 { if n.peers[at].direct is .Some(e) && e.lane != 0 && rank_of(n, e) == 0 { RESERVE_PROBE } else { SPARE_PROBE } }
 
+/// How long to wait after a PROBE to that path before the next one.
+priv fn spare_wait(n: Node, at: u64) -> u64 {
+    let p = n.peers[at]
+    if p.doubt != 0 { DOUBT_EVERY } else if p.spare.missed > 0 && p.spare.missed < SPARE_TRIES { SECOND } else { spare_gap(n, at) }
+}
+
 /// Asks the second path to peer `i` now and then, or looks for one among the places the peer has named.
 priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
@@ -161,9 +167,7 @@ priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let doubt = n.peers[at].doubt
     let far = n.lanes.any({ l => may_use(n, l) })
     if alive && s.at is .Some(e) {
-        let gap = if doubt != 0 { DOUBT_EVERY } else if s.missed > 0 && s.missed < SPARE_TRIES { SECOND }
-            else { spare_gap(n, at) }
-        let due = (s.probed == 0 || s.probed + gap <= t) && !(doubt != 0 && s.ack >= doubt)
+        let due = (s.probed == 0 || s.probed + spare_wait(n, at) <= t) && !(doubt != 0 && s.ack >= doubt)
         if due {
             n.peers[at].spare.probed = t
             if s.missed > 0 { n.peers[at].spare.wins = 0 }

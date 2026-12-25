@@ -1,0 +1,196 @@
+/// When a node has something to do next, so that a node with nothing to do can let its processor sleep.
+///
+/// [[Node.tick]] runs every timer, and most of the time none has run out. [[Node.next_due]] says when the first one will. Each function
+/// here goes with one that ticks and has the same conditions, and what is under way counts as due at once. A timer that is missing here
+/// would be up to a second late, so whoever adds one to a tick adds it here too. The tests stop when one was forgotten: there every tick
+/// runs through [[Node.tick_checked]], also those that were not due.
+namespace vein
+
+/// When [[Node.tick]] has to run next if no packet, frame or change comes before that. At or before `now` means at once. The caller
+/// ticks once a second all the same, and soon after anything that comes.
+pub fn Node.next_due(n: Node, now: Now) -> u64 {
+    let t = now.mono
+    // Asked for again every second or two, or forgotten after five.
+    if n.moved || !n.forgotten.is_empty() || !n.probes.is_empty() || !n.wanted.is_empty() || !n.notices.is_empty() { return t }
+    // A machine that is to be woken: asked for every second, and forgotten after a minute.
+    if !n.asks.is_empty() { return t }
+    // With more than one way out it looks after all of them, and does not rest.
+    if !n.lanes.is_empty() { return t }
+    if our_outside(n, t) != n.outside { return t }
+    let due = std.num.min(std.num.min(alone_due(n, t), places_due(n)), n.shelves.due())
+    if due <= t { return t }
+    for i in 0..n.peers.len() {
+        if !n.peers[i].live { continue }
+        due = std.num.min(due, std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i])))
+        if due <= t { return t }
+    }
+    for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }
+    for k in 0..n.networks.len() {
+        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))) }
+    }
+    due
+}
+
+/// For [[tick_alone]].
+priv fn alone_due(n: Node, t: u64) -> u64 {
+    if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) { return if n.alone_since != 0 || !n.calls.is_empty() { t } else { std.u64.MAX } }
+    if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }
+}
+
+/// For [[forget_places]].
+priv fn places_due(n: Node) -> u64 {
+    let due = if n.tolls.places.is_empty() && n.tolls.places_before.is_empty() { std.u64.MAX } else { n.tolls.places_since + 2 * TOLL_BURST }
+    if n.sources.is_empty() && n.victims.is_empty() { due } else { std.num.min(due, (n.second + 2) * SECOND) }
+}
+
+/// For [[tick_stream]] and [[tick_peer]].
+priv fn peer_due(n: Node, i: u32, t: u64) -> u64 {
+    let p = n.peers[i.to_u64()]
+    // A handshake, a message that waits for one, a connection or a heart that owes an answer.
+    if p.pending != NONE || !p.waiting.is_empty() || p.stream is .Some(_) || p.fallen || p.seed || p.mute != 0 { return t }
+    let due = std.u64.MAX
+    for s in [p.current, p.previous, p.next] {
+        if s == NONE { continue }
+        if !usable(n, s, t) { return t }
+        // Its keys are erased then.
+        due = std.num.min(due, n.slots[s.to_u64()].session[0].ends_at())
+    }
+    if p.current == NONE {
+        if p.heart || p.previous != NONE { return t }
+        return if is_needed(p) { due } else { std.num.min(due, std.num.max(p.last_rx, p.last_initiation) + 300 * SECOND) }
+    }
+    let session = n.slots[p.current.to_u64()].session[0]
+    if session.initiator && !p.helloed { return t }
+    let busy = is_busy(n, i, t)
+    if p.heart || busy { due = std.num.min(due, std.num.min(session.rekey_at(), session.born + RENEW_ANYWAY)) }
+    if busy { due = std.num.min(due, home_turn(n, i, t)) }
+    if p.unanswered != 0 { due = std.num.min(due, p.unanswered + DEAD_AFTER) }
+    if p.asked != 0 { due = std.num.min(due, p.asked + ASK_TIMEOUT) }
+    if p.owed != 0 { due = std.num.min(due, p.owed + KEEPALIVE) }
+    std.num.min(due, if p.heart { heart_due(n, i, t) } else if punches(n, i) { path_due(n, i, busy, t) } else { std.u64.MAX })
+}
+
+/// For [[tick_heart]] and [[tick_other_home]].
+priv fn heart_due(n: Node, i: u32, t: u64) -> u64 {
+    let p = n.peers[i.to_u64()]
+    // Something went through it, and nothing has come back yet.
+    if p.vessels_sent == 0 || p.probed == 0 || p.path_sent != 0 { return t }
+    let due = std.num.min(p.vessels_sent + VESSEL_POLL, p.probed + heart_gap(n, i, t))
+    // Then it counts for dead, which also changes how others see us.
+    if p.last_rx + HEART_TTL > t { due = std.num.min(due, p.last_rx + HEART_TTL) }
+    if n.is_heart { return due }
+    if p.other_probed == 0 { return t }
+    std.num.min(due, p.other_probed + other_gap(p))
+}
+
+/// For [[tick_path]], [[tick_doubt]] and [[tick_spare]].
+priv fn path_due(n: Node, i: u32, busy: bool, t: u64) -> u64 {
+    let p = n.peers[i.to_u64()]
+    if p.punch_until > t || p.direct_late != 0 { return t }
+    // Frames went out and none came back yet. In doubt, `direct_late` is set too.
+    if p.path_sent != 0 { return t }
+    let due = std.u64.MAX
+    if p.direct is .Some(_) {
+        if !direct_alive(n, i, t) { return t }
+        due = p.direct_ack + DIRECT_TTL
+    }
+    // A pair that says nothing sends no probes and names no endpoints.
+    if !busy { return due }
+    if p.direct is .Some(_) && p.spare.at is .Some(_) { due = std.num.min(due, if p.spare.probed == 0 { t } else { p.spare.probed + spare_wait(n, i.to_u64()) }) }
+    std.num.min(due, p.next_probe)
+}
+
+/// For [[tick_origin]].
+priv fn origin_due(p: Peer) -> u64 { if p.seeks is .Some(_) && p.seek_tries < ORIGIN_TRIES { p.sought + SECOND } else { std.u64.MAX } }
+
+/// For [[tick_joins]].
+priv fn joins_due(n: Node, h: Hosted) -> u64 {
+    // It counts the seconds in which it hears of members.
+    let second = (n.joins_second + 1) * SECOND
+    if h.has_news() { return 0 }
+    if h.has_turn() { std.num.min(second, if h.turned == 0 { 0 } else { h.turned + JOIN_EVERY }) } else { second }
+}
+
+/// For [[tick_network]] and [[tick_own]].
+priv fn network_due(n: Node, k: u64, t: u64) -> u64 {
+    let w = n.networks[k]
+    if w.asked == 0 || !w.fetch.is_empty() { return t }
+    if w.id.controller == n.addr {
+        let .Some(h) = hosted_at(n, w.id) else { return t }
+        return if seat_of(n.hosted[h], n.identity.public) is .Some(_) { std.u64.MAX } else { w.asked + NET_POLL_IDLE }
+    }
+    let .Some(c) = n.by_addr.get_cloned(w.id.controller) else { return t }
+    w.asked + poll_gap(n, k, c, t)
+}
+
+/// For [[tick_report]].
+priv fn report_due(n: Node, k: u64) -> u64 {
+    if to_report(n, k) is .None { return std.u64.MAX }
+    if n.networks[k].reported == 0 { 0 } else { n.networks[k].reported + REPORT_EVERY }
+}
+
+/// For [[tick_groups]].
+priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
+    let due = std.u64.MAX
+    if n.networks[k].wanted.silent { return due }
+    for m in 0..n.networks[k].ears.len() {
+        let i = n.networks[k].peers[m]
+        // Without a session there is nothing to tell, and a new one has it told anew.
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !usable(n, n.peers[i.to_u64()].current, t) { continue }
+        due = std.num.min(due, n.networks[k].ears[m].due(n.networks[k].wanted.number))
+    }
+    due
+}
+
+// ---- For tests ----
+
+/// What a node said last about its next tick, and how things stood then.
+pub struct Promise {
+    priv due: u64 = 0
+    priv marks: Vec<u64> = []
+}
+
+/// From a node that was not asked yet: it has to tick at once.
+pub fn Promise.none() -> Promise { Promise {} }
+
+/// Asks node `n` when it has to tick next. Call it after everything that it does. Only a promise with `marks` can be checked.
+pub fn Node.promise(n: Node, now: Now, marks: bool) -> Promise {
+    let due = n.next_due(now)
+    // A tick that is due may do anything, so there is nothing to compare. That is most of the time while packets come.
+    Promise { due, marks: if marks && due > now.mono { timer_marks(n) } else { [] } }
+}
+
+pub fn Promise.is_due(p: Promise, now: Now) -> bool { p.due <= now.mono }
+
+/// The same as [[Node.tick]], and stops when the node broke its promise `p`: when it had not to tick before a later moment, and this
+/// tick does something all the same, or it says now that it has to.
+pub fn Node.tick_checked(mut n: Node, p: Promise, now: Now, mut out: Outbox) {
+    if p.is_due(now) || p.marks.is_empty() { n.tick(now, mut out); return }
+    let marks = timer_marks(n)
+    // A test may have changed something by hand since.
+    let rests = marks == p.marks
+    let sent = (out.datagrams.len(), out.events.len())
+    if rests { assert n.next_due(now) > now.mono }
+    n.tick(now, mut out)
+    if rests { assert (out.datagrams.len(), out.events.len()) == sent && timer_marks(n) == marks && n.streams_wanted(now).is_empty() }
+}
+
+/// Everything that a tick can change, in numbers.
+priv fn timer_marks(n: Node) -> Vec<u64> {
+    let m: Vec<u64> = [
+        n.probes.len(), n.wanted.len(), n.notices.len(), n.free_slots.len(), n.slots.len(),
+        n.asks.len(), n.free_peers.len(), n.peers.len(), n.hearts.len(), n.grafts.len(), n.networks.len(), n.outside.code().to_u64(), n.joins_second, if n.moved { 1 } else { 0 },
+        n.alone_since, n.next_call, n.next_round, n.calls.len(), n.sources.len(), n.victims.len(), n.tolls.places.len(), n.tolls.places_before.len(), n.shelves.held(),
+    ]
+    for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.stranger_hours, if h.open { 1 } else { 0 }] { m.push(x) } }
+    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.fetch.len(), w.config.len(), if w.settled { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
+    for p in n.peers {
+        for x in [
+            p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.via.to_u64(), p.waiting.len(), p.probed, p.other_probed,
+            p.other_late, p.vessels_sent, p.owed, p.asked, p.unanswered, p.mute, p.udp_tried, p.offers, p.endpoints_sent, p.direct_ack, p.direct_late, p.next_probe, p.sought,
+            p.seek_tries.to_u64(), p.homes.len(), if p.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.direct is .Some(_) { 1 } else { 0 }, if p.fallen { 1 } else { 0 }, if p.reoffer { 1 } else { 0 },
+            p.doubt, p.path_sent, p.path_talk.to_u64(), p.apart, p.moved_at, p.spare_sought, p.spare.ack, p.spare.probed, p.spare.missed, p.spare.wins, if p.spare.at is .Some(_) { 1 } else { 0 },
+        ] { m.push(x) }
+    }
+    m
+}

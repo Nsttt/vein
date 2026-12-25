@@ -326,17 +326,18 @@ priv fn apply(mut r: Rig, move who: Identity, at: Endpoint, net: NetId) -> Optio
     n.add_heart(r.nodes[0].identity.public, rig_endpoint(0))
     let _ = n.join(net)
     let out = Outbox.new()
+    let promise = Promise {}
     for _t in 0..60u64 {
         r.now.mono += 100 * MILLI
         r.now.wall += 100 * MILLI
         // Its own packets come from `at`, and the answers go back to it.
-        n.tick(r.now, mut out)
+        n.tick_checked(promise, r.now, mut out)
         let queue: Vec<Parcel> = []
         for d in out.datagrams { queue.push(Parcel { from: at, to: d.to, bytes: out.datagram(d).to_vec() }) }
         out.clear()
         for i in 0..r.nodes.len() {
             let own = Outbox.new()
-            r.nodes[i].tick(r.now, mut own)
+            r.nodes[i].tick_checked(r.promises[i], r.now, mut own)
             collect(mut r, i, own, mut queue)
         }
         let k: u64 = 0
@@ -355,6 +356,7 @@ priv fn apply(mut r: Rig, move who: Identity, at: Endpoint, net: NetId) -> Optio
                 collect(mut r, i, next, mut queue)
             }
         }
+        promise = n.promise(r.now, true)
         if n.network_infos()[0].state is .Ok { return .Some(.Ok) }
     }
     let state = n.network_infos()[0].state

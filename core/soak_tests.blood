@@ -54,6 +54,8 @@ fn add_person(mut s: Soak) {
 fn build_soak(seed: u64) -> Soak {
     let s = Soak { w: World.new(seed * 104_729 + 17), nets: [], hearts: [], controller: 0, people: [], gateways: 0, aorta: seed % 2, story: [] }
     s.w.skip(BEGIN)
+    // Half of the runs leave out ticks as the daemon does, and the others check that those have nothing to do.
+    s.w.rests = seed % 4 > 1
     for _r in 0..1 + pick(mut s, 3) {
         let delay = (1 + pick(mut s, 60)) * vein.MILLI
         s.hearts.push(s.w.add_host(.None, s.aorta == 0, delay))

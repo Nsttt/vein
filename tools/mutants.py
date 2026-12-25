@@ -39,6 +39,174 @@ mutant('DN10', 'controller', 'give a member the name of another one',
 mutant('DN11', 'controller', 'expect somebody with the name of a member',
        '    if renamed && name_taken(h, e.addr, e.name) { fail .NameTaken }\n', '')
 
+# ---- due ----
+
+mutant('DU01', 'due', 'forget that our addresses changed',
+       'if n.moved || !n.forgotten',
+       'if !n.forgotten')
+mutant('DU02', 'due', 'forget an artery that is gone',
+       ' || !n.forgotten.is_empty()',
+       '')
+mutant('DU03', 'due', 'forget probes that are out',
+       ' || !n.probes.is_empty()',
+       '')
+mutant('DU04', 'due', 'forget whom we look for',
+       ' || !n.wanted.is_empty()',
+       '')
+mutant('DU05', 'due', 'forget announcements',
+       ' || !n.notices.is_empty()',
+       '')
+mutant('DU06', 'due', 'forget to say how others see us',
+       '    if our_outside(n, t) != n.outside { return t }\n',
+       '')
+mutant('DU07', 'due', 'forget to ask a heart again where a stranger is',
+       'std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i]))',
+       'peer_due(n, i.to_u32(), t)')
+mutant('DU08', 'due', 'forget the strangers of our networks',
+       '    for h in n.hosted { due = std.num.min(due, joins_due(n, h)) }\n',
+       '')
+mutant('DU09', 'due', 'forget reports',
+       'std.num.min(report_due(n, k), groups_due(n, k, t))',
+       'groups_due(n, k, t)')
+mutant('DU10', 'due', 'forget to ask controllers',
+       'std.num.min(network_due(n, k, t), std.num.min(report_due(n, k), groups_due(n, k, t)))',
+       'std.num.min(report_due(n, k), groups_due(n, k, t))')
+mutant('DU11', 'due', 'forget a handshake under way',
+       'if p.pending != NONE || !p.waiting',
+       'if !p.waiting')
+mutant('DU12', 'due', 'forget messages that wait',
+       ' || !p.waiting.is_empty()',
+       '')
+mutant('DU13', 'due', 'forget a connection',
+       ' || p.stream is .Some(_)',
+       '',
+       equivalent='the caller runs every tick while it has a connection, and a heart with one is probed every second')
+mutant('DU14', 'due', 'forget that UDP is blocked',
+       ' || p.fallen || p.seed',
+       ' || p.seed',
+       equivalent='a peer has fallen back only while it has a connection')
+mutant('DU15', 'due', 'forget a seed',
+       ' || p.seed || p.mute',
+       ' || p.mute')
+mutant('DU16', 'due', 'forget a heart that owes an answer',
+       ' || p.mute != 0 { return t }',
+       ' { return t }',
+       equivalent='a heart that owes an answer has a handshake or a probe under way')
+mutant('DU17', 'due', 'keep a session that is over',
+       '        due = std.num.min(due, n.slots[s.to_u64()].session[0].ends_at())\n',
+       '')
+mutant('DU18', 'due', 'forget a heart without a session',
+       'if p.heart || p.previous != NONE { return t }',
+       'if p.previous != NONE { return t }')
+mutant('DU19', 'due', 'keep a stranger for ever',
+       'return if is_needed(p) { due } else { std.num.min(due, std.num.max(p.last_rx, p.last_initiation) + 300 * SECOND) }',
+       'return due')
+mutant('DU20', 'due', 'forget a peer that never answered our HELLO',
+       '    if session.initiator && !p.helloed { return t }\n',
+       '')
+mutant('DU21', 'due', 'forget to renew a session',
+       '    if p.heart || busy { due = std.num.min(due, std.num.min(session.rekey_at(), session.born + RENEW_ANYWAY)) }\n',
+       '')
+mutant('DU22', 'due', 'renew only the sessions we began',
+       'std.num.min(session.rekey_at(), session.born + RENEW_ANYWAY)',
+       'session.rekey_at()')
+mutant('DU23', 'due', 'forget frames without an answer',
+       '    if p.unanswered != 0 { due = std.num.min(due, p.unanswered + DEAD_AFTER) }\n',
+       '')
+mutant('DU24', 'due', 'forget requests without an answer',
+       '    if p.asked != 0 { due = std.num.min(due, p.asked + ASK_TIMEOUT) }\n',
+       '')
+mutant('DU25', 'due', 'forget keepalives',
+       '    if p.owed != 0 { due = std.num.min(due, p.owed + KEEPALIVE) }\n',
+       '')
+mutant('DU26', 'due', 'forget to tell a heart our vessels at once',
+       'if p.vessels_sent == 0 || p.probed == 0',
+       'if p.probed == 0',
+       equivalent='whatever has a heart hear our vessels again has it probed again too')
+mutant('DU27', 'due', 'forget to probe a heart at once',
+       'if p.vessels_sent == 0 || p.probed == 0',
+       'if p.vessels_sent == 0',
+       equivalent='what sets this back sets back the others too, and otherwise 0 is long ago, except in the first 20 seconds of a machine')
+mutant('DU28', 'due', 'forget to ask for newer vessels',
+       'std.num.min(p.vessels_sent + VESSEL_POLL, p.probed + heart_gap(n, i, t))',
+       'p.probed + heart_gap(n, i, t)')
+mutant('DU29', 'due', 'forget to probe a heart',
+       'std.num.min(p.vessels_sent + VESSEL_POLL, p.probed + heart_gap(n, i, t))',
+       'p.vessels_sent + VESSEL_POLL')
+mutant('DU30', 'due', 'forget that a silent heart is dead',
+       '    if p.last_rx + HEART_TTL > t { due = std.num.min(due, p.last_rx + HEART_TTL) }\n',
+       '',
+       equivalent='a silent heart is probed every second long before that, and a probe that is out is due')
+mutant('DU31', 'due', 'forget the other place of a heart at first',
+       '    if p.other_probed == 0 { return t }\n',
+       '',
+       equivalent='what sets this back has the heart probed again too')
+mutant('DU32', 'due', 'forget the other place of a heart',
+       'std.num.min(due, p.other_probed + other_gap(p))',
+       'due')
+mutant('DU33', 'due', 'forget to punch',
+       'if p.punch_until > t || p.direct_late',
+       'if p.direct_late')
+mutant('DU34', 'due', 'forget a path in doubt',
+       'if p.punch_until > t || p.direct_late != 0 { return t }',
+       'if p.punch_until > t { return t }',
+       equivalent='a path in doubt has a probe out')
+mutant('DU35', 'due', 'forget a path that is dead',
+       '        if !direct_alive(n, i, t) { return t }\n',
+       '',
+       equivalent='the time at which it ended has passed, so it is due all the same')
+mutant('DU36', 'due', 'forget that a path ends',
+       '        due = p.direct_ack + DIRECT_TTL\n',
+       '')
+mutant('DU37', 'due', 'forget to probe a path',
+       '    std.num.min(due, p.next_probe)\n',
+       '    due\n')
+mutant('DU38', 'due', 'forget the hourly save',
+       '    if h.has_news() { return 0 }\n',
+       '')
+mutant('DU39', 'due', 'forget strangers that wait for a revision',
+       'if h.has_turn() { std.num.min(second, if h.turned == 0 { 0 } else { h.turned + JOIN_EVERY }) } else { second }',
+       'second')
+mutant('DU40', 'due', 'forget a network that wants to be asked for',
+       'if w.asked == 0 || !w.fetch.is_empty()',
+       'if !w.fetch.is_empty()')
+mutant('DU41', 'due', 'forget a config that is arriving',
+       ' || !w.fetch.is_empty()',
+       '')
+mutant('DU42', 'due', 'forget to ask ourselves',
+       'else { w.asked + NET_POLL_IDLE }',
+       'else { std.u64.MAX }')
+mutant('DU43', 'due', 'forget that frames had no answer yet',
+       '    if p.path_sent != 0 { return t }\n',
+       '')
+mutant('DU44', 'due', 'forget the second path',
+       'if p.spare.probed == 0 { t } else { p.spare.probed + spare_wait(n, i.to_u64()) }',
+       'std.u64.MAX')
+mutant('DU45', 'due', 'forget a machine that is to be woken',
+       '    if !n.asks.is_empty() { return t }\n',
+       '')
+mutant('DU46', 'due', 'forget the other ways out',
+       '    if !n.lanes.is_empty() { return t }\n',
+       '')
+mutant('DU47', 'due', 'forget that a heart had to pass something on',
+       ' || p.path_sent != 0 { return t }',
+       ' { return t }')
+mutant('DU48', 'due', 'forget to call the members when no heart answers',
+       'if n.alone_since == 0 { t } else if n.calls.is_empty() { n.next_round } else { n.next_call }',
+       'std.u64.MAX')
+mutant('DU49', 'due', 'forget to forget places',
+       'std.num.min(alone_due(n, t), places_due(n))',
+       'alone_due(n, t)')
+mutant('DU50', 'due', 'forget to move to our own heart',
+       '    if busy { due = std.num.min(due, home_turn(n, i, t)) }\n',
+       '')
+mutant('DU51', 'due', 'forget to tell again which groups we listen to',
+       'std.num.min(report_due(n, k), groups_due(n, k, t))',
+       'report_due(n, k)')
+mutant('DU52', 'due', 'forget the memory for pieces',
+       'std.num.min(std.num.min(alone_due(n, t), places_due(n)), n.shelves.due())',
+       'std.num.min(alone_due(n, t), places_due(n))')
+
 # ---- controller ----
 
 mutant('C01', 'controller', 'admit everyone to a closed network',
@@ -1017,8 +1185,8 @@ mutant('Y05', 'controller', 'keep an answer when the route or the member is gone
        '    h.drop_heard()\n',
        '')
 mutant('Y06', 'reports', 'report to a controller that does not read it',
-       '!n.peers[c.to_u64()].reports || ',
-       '')
+       'n.peers[c.to_u64()].reports && n.peers',
+       'n.peers')
 mutant('Y07', 'reports', 'keep one more answer with each report',
        '        h.heard.retain({ a => a.via != via })\n',
        '')
@@ -1110,7 +1278,7 @@ mutant('OH08', 'node/conf', 'use the aorta when the file has a mistake',
 mutant('OH09', 'engine', 'wait for the renewal when our own heart comes',
        ' || (in_use && goes_home(n, i, t)) {', ' {')
 mutant('OH10', 'engine', 'open one session after the other when our own heart has come',
-       'since != 0 && turn <= now && p.pending_sent < turn', 'since != 0 && turn <= now')
+       'if since != 0 && p.pending_sent < turn { turn }', 'if since != 0 { turn }')
 
 # ---- invites without an artery ----
 

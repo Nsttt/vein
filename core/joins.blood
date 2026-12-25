@@ -169,6 +169,12 @@ priv fn is_gone(h: Hosted, a: Applicant) -> bool {
 /// Whether time counts for somebody here, so that it has to be saved now and then.
 pub fn Hosted.is_counting(h: Hosted) -> bool { h.open && h.stranger_hours != 0 && h.applicants.any({ a => a.stranger && a.authorized }) }
 
+/// Whether somebody has come or gone since the last revision.
+fn Hosted.has_turn(h: Hosted) -> bool { h.applicants.any({ a => a.unsigned || is_gone(h, a) }) }
+
+/// Whether the time that counts for strangers was saved too long ago.
+fn Hosted.has_news(h: Hosted) -> bool { h.awake >= h.kept + KEEP_EVERY && h.is_counting() }
+
 /// Signs one revision with all who have come and without the strangers that are gone, and answers who those are. `.None` if there is
 /// neither, or if nothing can be signed. Then the ones who came wait like anybody else, and try again when they next ask.
 fn Hosted.turn(mut h: Hosted, by: Identity, wall: u64) -> Option<Vec<Public>> {
@@ -279,7 +285,7 @@ priv fn tick_joins(mut n: Node, now: Now, mut out: Outbox) {
     for h in 0..n.hosted.len() {
         if counts { n.hosted[h].awake += 1 }
         if turn_joins(mut n, h, now) { n.announce(h, now, mut out) }
-            else if n.hosted[h].awake >= n.hosted[h].kept + KEEP_EVERY && n.hosted[h].is_counting() {
+            else if n.hosted[h].has_news() {
             n.hosted[h].kept = n.hosted[h].awake
             let e = Event.HostedChanged(n.hosted[h].id)
             if !out.events.contains(e) { out.events.push(e) }

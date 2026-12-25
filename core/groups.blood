@@ -131,5 +131,11 @@ fn Ear.is_due(mut e: Ear, number: u32, now: u64) -> bool {
     true
 }
 
+/// When [[Ear.is_due]] says yes next, if nothing changes.
+fn Ear.due(e: Ear, number: u32) -> u64 { if e.heard == .Some(number) || e.tries >= TELL_TRIES { std.u64.MAX } else { e.next } }
+
+/// How often the member was told, for tests.
+fn Ear.told(e: Ear) -> u64 { e.next + e.tries.to_u64() }
+
 /// A MAC address as a number, in the order of its bytes.
 fn mac_number(b: [u8]) -> u64 { (std.bytes.load_u16_be(b, 0).to_u64() << 32) | std.bytes.load_u32_be(b, 2).to_u64() }
