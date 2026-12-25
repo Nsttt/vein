@@ -122,6 +122,52 @@ sleep 0.5
 refute "and it stops, though it was open" grows
 check "no rules" rules "" alice bob
 
+# Groups: laptops reach the servers on one port, and that is all. Carol is a laptop that comes later.
+behind carol gw1 3; member carol 3
+wait_for 5 has_revision carol "$(network_says alice netconfRevision)"
+in_group() { vein_in ctl net group "$NET" "$@" >/dev/null || return 1; follow alice bob carol; } # MEMBER [GROUP]...
+follow() { WANT=$(vein_in ctl net list --json | jq -r ".[] | select(.id == \"$NET\") | .revision"); for m in "$@"; do wait_for 5 has_revision "$m" "$WANT" || return 1; done; }
+may() { vein_in ctl net test "$NET" "$1" "$2" tcp "$3" | grep -c ': yes' | grep -qx 2; } # FROM TO PORT, over IPv4 and IPv6
+check "two groups" eval 'vein_in ctl net groups "$NET" add laptops && vein_in ctl net groups "$NET" add servers'
+check "alice is a laptop" in_group alice laptops
+check "bob is a server" in_group bob servers
+check "rules: laptops reach port 443 of servers" rules "accept tcp from @laptops to @servers dport 443
+drop" alice bob carol
+check "alice reaches it" says_hello alice 10.77.0.2:443
+check "over IPv6 too" says_hello alice "[$V6]:443"
+refute "no other port" says_hello alice 10.77.0.2:80
+refute "bob does not reach alice" says_hello bob 10.77.0.1:443
+refute "nor does carol reach bob, who is in no group" says_hello carol 10.77.0.2:443
+check "the controller says the same of each" eval 'may alice bob 443 && ! may alice bob 80 && ! may bob alice 443 && ! may carol bob 443'
+# With alice's address on her interface, carol sends what alice would.
+in_ns carol ip addr add 10.77.0.1/32 dev vein0
+stolen() { [ "$(in_ns carol timeout 3 socat -u TCP:10.77.0.2:443,bind=10.77.0.1,connect-timeout=1.2 - 2>/dev/null)" = hello ]; }
+refute "carol gets no rights with the address of alice" stolen
+in_ns carol ip addr del 10.77.0.1/32 dev vein0
+RULES=$(vein_in ctl net rules "$NET")
+check "carol becomes a laptop" in_group carol laptops
+check "and reaches bob without a new rule" says_hello carol 10.77.0.2:443
+check "the rules are the same" [ "$(vein_in ctl net rules "$NET")" = "$RULES" ]
+check "alice leaves her group" in_group alice
+refute "and does not reach bob any more" says_hello alice 10.77.0.2:443
+refute "a group that a rule names cannot go" vein_in ctl net groups "$NET" del servers
+check "another name for it" vein_in ctl net groups "$NET" rename servers machines
+check "the rule follows" eval 'vein_in ctl net rules "$NET" | grep -q "to @machines"'
+check "and carol still reaches bob" says_hello carol 10.77.0.2:443
+# Each end decides for itself. Bob does not hear of the next rules, so he lets everything in and out.
+check "no rules" rules "" alice bob carol
+strand gw2
+check "rules that only alice and carol hear of" rules "accept tcp from @laptops to @machines dport 443
+drop" alice carol
+check "carol reaches port 443" says_hello carol 10.77.0.2:443
+B=$(network_says bob dropped) A=$(network_says alice dropped)
+refute "she sends nothing to port 80, which bob would take" says_hello carol 10.77.0.2:80
+refute "alice, who is no laptop, sends nothing at all" says_hello alice 10.77.0.2:443
+refute "and takes nothing from bob, who does send" says_hello bob 10.77.0.1:443
+check "alice dropped that, and bob dropped nothing" eval '[ "$(network_says alice dropped)" -ge $((A + 2)) ] && [ "$(network_says bob dropped)" = "$B" ]'
+unstrand gw2
+check "no rules" rules "" alice bob carol
+
 # Bob stops hearing from the controller, so only alice knows the next rule. She must enforce it both ways.
 strand gw2
 check "rule: drop tcp dport 22, and only alice hears of it" rules "drop tcp dport 22" alice

@@ -291,6 +291,10 @@ pub struct HostedView {
     /// One rule per line, as `vein net rules` writes them.
     pub rules: Vec<str>
     pub routes: Vec<RouteView>
+    /// The groups that rules can name, as `@NAME`.
+    pub groups: Vec<GroupView> = []
+    /// A rule is a bare `drop`, which ends them, so only what a rule allows passes, with the answers to it.
+    pub closed: bool = false
     /// Each address that `routes` lead through, once.
     pub gateways: Vec<GatewayView> = []
     pub dns: DnsView
@@ -414,6 +418,8 @@ pub struct MemberView {
     /// otherwise it only cannot reach the members who have that.
     pub too_old_for: Vec<str> = []
     pub cut_off: bool = false
+    /// The groups that it is in.
+    pub groups: Vec<str> = []
 }
 
 /// The body of POST /network/ID.
@@ -499,6 +505,10 @@ pub struct HostBody {
     /// 0 says that the rush is over. Nobody can set anything else.
     @std.Json(rename: "approvalSince")
     pub approval_since: Option<u64> = .None
+    /// The names of all groups. One that is missing here goes, unless a rule names it.
+    pub groups: Option<Vec<str>> = .None
+    @std.Json(rename: "renameGroup")
+    pub rename_group: Option<RenameBody> = .None
     /// Makes the change also if some members are too old for it.
     @std.Json(rename: "leaveBehind")
     pub leave_behind: Option<bool> = .None
@@ -517,6 +527,8 @@ pub struct MemberBody {
     pub ip_assignments: Option<Vec<str>>
     pub description: Option<str> = .None
     pub ignored: Option<bool> = .None
+    /// All groups that it should be in.
+    pub groups: Option<Vec<str>> = .None
     /// As in [[HostBody]].
     pub leave_behind: Option<bool> = .None
 }

@@ -167,6 +167,8 @@ pub struct Switch {
     /// Whether the rules have a bare `drop`, which ends them. Then there is a [[Shelf]] for each member, and one more for machines behind some bridge.
     /// What we opened to them is in the first, and what they opened to us in the second.
     priv closes: bool = false
+    /// Whether a rule names a group of those who get a frame.
+    priv picks: bool = false
     priv ours: Vec<Shelf> = []
     priv theirs: Vec<Shelf> = []
     /// Whether this machine is in the IPv4 range of the network.
@@ -279,9 +281,12 @@ pub fn Switch.outbound(
     }
     if answer(s, me, frame, mut reply) { return .Answer }
     if is_for_server(s, frame) { return if answer_name(s, c, me, frame, mut reply) { .Answer } else { .Drop(.NoRoute) } }
-    if s.closes {
-        if !s.lets_through(c.rules, examine(frame), s.place_of(to, now), true, is_group(to), now) { return .Drop(.Rule) }
-    } else if !allowed(c.rules, frame) { return .Drop(.Rule) }
+    if !c.rules.is_empty() {
+        let who = if s.closes || s.picks { s.place_of(to, now) } else { s.peers.len() }
+        let p = examine(frame)
+        let passes = if s.closes { s.lets_through(c, p, who, true, is_group(to), now) } else { judge(c.rules, c.members, p, s.ends(who, true)) == .Accept }
+        if !passes { return .Drop(.Rule) }
+    }
     if unwanted_broadcast(c, to, frame) { return .Drop(.Broadcast) }
     if is_group(to) {
         if !take(mut s.tap, now) { return .Drop(.Storm) }
@@ -316,9 +321,11 @@ pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], 
         if !s.peers[me.to_u64()].bridge || find(s.macs, 0, to).is_some() { return .Some(.NoRoute) }
     }
     if (!bridge && speaks_for_other(s, from, frame)) || speaks_for_server(s, frame) { return .Some(.SpoofedAddress) }
-    if s.closes {
-        if !s.lets_through(c.rules, examine(frame), from.to_u64(), false, is_group(to), now) { return .Some(.Rule) }
-    } else if !allowed(c.rules, frame) { return .Some(.Rule) }
+    if !c.rules.is_empty() {
+        let p = examine(frame)
+        let passes = if s.closes { s.lets_through(c, p, from.to_u64(), false, is_group(to), now) } else { judge(c.rules, c.members, p, s.ends(from.to_u64(), false)) == .Accept }
+        if !passes { return .Some(.Rule) }
+    }
     if unwanted_broadcast(c, to, frame) { return .Some(.Broadcast) }
     if is_group(to) && !take(mut s.peers[from.to_u64()].storm, now) { return .Some(.Storm) }
     if owner.is_none() { learn(mut s, source, from, now) }

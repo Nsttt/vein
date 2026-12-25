@@ -111,7 +111,7 @@ priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) 
     c.issued_at = std.bytes.load_u64_be(charter, 14)
     scratch.clear()
     write_charter(mut scratch, c)
-    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 11, 0x8004, 0x8005, 0x8006, 0x8007]) { return false }
+    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 9, 11, 0x8004, 0x8005, 0x8006, 0x8007]) { return false }
     if c.members.len() + c.barred.len() != p.entries.len() { return false }
     for m in c.members {
         let .Some(e) = find_entry(p, m.key.addr()) else { return false }
@@ -119,7 +119,7 @@ priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) 
         c.issued_at = std.bytes.load_u64_be(piece, 24)
         scratch.clear()
         write_certificate(mut scratch, c, m, e.addr)
-        if !std.bytes.eq(scratch, piece[..piece.len() - 64]) && !has_strange(piece, CERTIFICATE_FIELDS, [1, 0x8002, 0x8003, 0x8004, 0x8005]) { return false }
+        if !std.bytes.eq(scratch, piece[..piece.len() - 64]) && !has_strange(piece, CERTIFICATE_FIELDS, [1, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006]) { return false }
     }
     true
 }
@@ -266,6 +266,16 @@ test "whoever lacks something cannot make a config out of the news" {
     assert patch_config(first, first[..HEAD_LEN], news) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
 }
 
+test "a config with groups matches the vector" {
+    let c = vector_config()
+    c.groups = [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 300, name: "nas" }]
+    for i in 0..c.members.len() { if c.members[i].bridge { c.members[i].groups = [1, 300] } }
+    c.rules = vein.l2.parse_rules("accept tcp from @nas to @none", c.groups)?
+    assert std.enc.hex_str(c.sign(vector_identity())) == VEC_GROUPED
+    let got = open_config(unhex(VEC_GROUPED), vector_identity().public)?
+    assert same_config(got, c)
+}
+
 // ---- Fields from the future ----
 
 test "a field that may be skipped changes nothing" {
@@ -358,6 +368,7 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         let member = numbered_member(t.pick(1000) * 6 + i, v4)
         member.bridge = t.bool()
         member.name = draw_name(mut t)
+        for g in 1..5u16 { if t.pick(4) == 0 { member.groups.push(g * 1000) } }
         c.members.push(move member)
     }
     for i in 0..t.pick(6) {
@@ -371,6 +382,7 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         for _ in 0..1 + t.pick(4) { servers.push(mapped_v4(0x0a00_0000 + t.pick(65536).to_u32())) }
         c.dns = .Some(Dns { domain: "a${t.pick(1000)}.example", servers })
     }
+    for i in 0..t.pick(4) { c.groups.push(NamedGroup { number: (1 + i * 500).to_u16(), name: "g${3 - i}" }) }
     // As it comes back.
     c.members.sort_by { a, b => std.bytes.cmp(a.key.addr().b, b.key.addr().b) }
     c
@@ -390,6 +402,7 @@ priv fn draw_rule(mut t: std.Tape) -> Rule {
         ethertype: if t.bool() { .Some(t.draw<u16>()) } else { .None }
         from: draw_cidr(mut t), to: draw_cidr(mut t),
         sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535,
+        from_group: if t.pick(4) == 0 { .Some(t.draw<u16>()) } else { .None }, to_group: if t.pick(4) == 0 { .Some(t.draw<u16>()) } else { .None }
     }
     if ports {
         r.sport_lo = t.draw<u16>()
@@ -409,10 +422,10 @@ priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
     if a.id != b.id || a.revision != b.revision || a.issued_at != b.issued_at || a.mtu != b.mtu { return false }
     if a.v4_net != b.v4_net || a.v4_prefix != b.v4_prefix || a.name != b.name || a.rules != b.rules { return false }
     if a.members.len() != b.members.len() { return false }
-    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast || a.ask_links != b.ask_links { return false }
+    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast || a.ask_links != b.ask_links || a.groups != b.groups { return false }
     for i in 0..a.members.len() {
         let m = a.members[i].key == b.members[i].key && a.members[i].v4 == b.members[i].v4
-        if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name { return false }
+        if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name || a.members[i].groups != b.members[i].groups { return false }
     }
     true
 }
