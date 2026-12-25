@@ -126,10 +126,15 @@ Check 'the node comes back when it is killed' {
     Stop-Process -Id $old -Force
     Wait-For 90 'another process' { $now = (Get-CimInstance Win32_Service -Filter "Name='vein'").ProcessId; $now -and $now -ne $old -and (Vein status) }
 }
-Check 'an upgrade keeps the identity and the network' {
+Check 'an upgrade keeps the identity, the network and the settings' {
+    Vein set $script:net allowGlobal=1
+    # Without a mark at the start, which PowerShell 5 would put there.
+    [IO.File]::WriteAllText("$state\vein.conf", '{"machineName": "box"}')
     Run-Script "$Package\install.ps1"
     Wait-For 60 'the address' { (Vein status) -and (Has-Address) }
     Need ($script:id -and (Address) -eq $script:id) 'another identity'
+    Need ((Vein get $script:net allowGlobal).Trim() -eq '1') 'the setting of the network is gone'
+    Wait-For 20 'the name from vein.conf' { (Vein net members home) -match 'box \(Windows' }
 }
 Check 'removes the program, and keeps the identity' {
     Run-Script "$env:ProgramFiles\Vein\uninstall.ps1"
