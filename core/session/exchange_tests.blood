@@ -315,6 +315,25 @@ test "a pair that never stops gets a new key for each session, and none is older
     assert heard(l.r, 2, 3) == 600 && heard(l.r, 1, 4) == 600
 }
 
+test "a renewal waits for its new key also when a packet of the exchange is lost, and opens no session with the old one" {
+    // The renewal is somewhere in these. When nothing is lost, the new key comes before the old one could be used again.
+    for k in 0..40u64 {
+        let l = stage(.Renewal)
+        l.victims = [l.count + k]
+        let seen: Vec<(u32, u16)> = []
+        for _s in 0..8u64 {
+            speak(mut l, 1, 2, 3)
+            speak(mut l, 2, 1, 4)
+            for _t in 0..100u64 {
+                run(mut l, TRAVEL)
+                let slot = l.r.nodes[2].slots[l.r.nodes[2].peers[peer_no(l.r, 2, 1).to_u64()].current.to_u64()]
+                if seen.is_empty() || seen[seen.len() - 1].0 != slot.index { seen.push((slot.index, slot.sealed)) }
+            }
+        }
+        assert seen.len() == 2 && seen[1].1 != seen[0].1 && seen[1].1 != 0
+    }
+}
+
 test "the key of a pair that has stopped talking is gone after three minutes, on both sides" {
     let l = stage(.First)
     let _ = time_to_meet(mut l, 5000)
