@@ -1,0 +1,266 @@
+namespace veind
+
+/// Two keys, a list and a signature that OpenSSH 10.3 made for this test: `ssh-keygen -Y sign -f KEY -n vein-release`.
+priv const TEST_SIGNERS: str = """
+releases@vein namespaces="vein-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBUB89G4FTOqEC4eKNO3aGilmd3fsMr2J73zYOiz1rU
+releases@vein namespaces="vein-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMbRbJJzZWhGvYvILbvBbXu2ot25RAO0zws9YRZiFA/h
+"""
+priv const TEST_LIST: str = "vein-release 1\nversion 0.2.0\nreleased 2027-01-02\nsigned 2027-01-10T08:00:00Z\ndebian-amd64 ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb  vein_0.2.0_amd64.deb\nmacos-arm64 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  vein-0.2.0.pkg\n"
+priv const TEST_SIGNATURE: str = """
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgxtFsknNlaEa9i8gtu8Fte7ai3b
+lEA7TPCz1hFmIUD+EAAAAMdmVpbi1yZWxlYXNlAAAAAAAAAAZzaGE1MTIAAABTAAAAC3Nz
+aC1lZDI1NTE5AAAAQIeVIbN/Esk/XMbHVqMyUB9sFWxvmrYRDy6cFkjOqC6UPT1ndrbWBQ
+t4an8kT4dThdpVbe3BRssQtKJfFtsmjA4=
+-----END SSH SIGNATURE-----
+"""
+/// The same list, signed by the same key for something else than a release: `-n other`.
+priv const OTHER_SIGNATURE: str = """
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgxtFsknNlaEa9i8gtu8Fte7ai3b
+lEA7TPCz1hFmIUD+EAAAAFb3RoZXIAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVkMjU1
+MTkAAABAd8BxvaExbfD0JRzMe8KUo+cR5O9M27QGmPi964vxhvIC3gfgMHToIxpJttxs9U
+mb20Wp6UWBPFPogBD+V4mbBA==
+-----END SSH SIGNATURE-----
+"""
+/// 2027-01-10T08:00:00Z.
+priv const TEST_SIGNED: u64 = 1_799_568_000
+
+/// Signs as `ssh-keygen` does. The test above it shows that the reader takes what the real one makes.
+priv fn sign_as(seed: u8, list: str) -> str {
+    let secret: [u8; 32] = [seed; 32]
+    let blob = signature_start(signer(seed))
+    blob.push_bytes(std.crypto.ed25519_sign_slice(secret, signed_text(list)))
+    "-----BEGIN SSH SIGNATURE-----\n${std.enc.base64_str(blob, .Standard)}\n-----END SSH SIGNATURE-----\n"
+}
+priv fn signer(seed: u8) -> SignerKey { let secret: [u8; 32] = [seed; 32]; SignerKey { key: std.crypto.ed25519_public_slice(secret) } }
+
+priv fn list_of(version: str, signed: str) -> str { "vein-release 1\nversion $version\nreleased 2027-01-02\nsigned $signed\nmacos-arm64 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  vein-$version.pkg\n" }
+
+priv fn body_of(list: str, signature: str) -> str { std.json.encode(NewerBody { list: .Some(list.clone()), signature: .Some(signature.clone()) }) }
+
+/// The time that [[bench]] says it is: 2027-01-15T08:00:00Z.
+priv const BENCH_NOW: u64 = 1_800_000_000
+
+/// A node that knows the keys 7 and 8.
+priv fn newer_bench(dir: str) -> Bench { let b = bench(dir); b.d.newer = Newer { keys: [signer(7), signer(8)] }; b }
+
+test "a signature of ssh-keygen by either key counts, and for nothing but this list" {
+    let keys = read_signers(TEST_SIGNERS)?
+    assert keys.len() == 2
+    let l = open_release_list(TEST_LIST, TEST_SIGNATURE, keys)?
+    assert l.version == "0.2.0" && l.released == "2027-01-02" && l.signed == TEST_SIGNED && l.files.len() == 2
+    assert l.files[1].system == "macos-arm64" && l.files[1].name == "vein-0.2.0.pkg" && l.files[1].hash == std.enc.hex_str(std.crypto.sha256("b"))
+    // As Windows may have saved it.
+    assert is_signed(TEST_LIST, TEST_SIGNATURE.replace("\n", "\r\n"), keys)
+    assert !is_signed(TEST_LIST, OTHER_SIGNATURE, keys)
+    assert !is_signed(TEST_LIST, TEST_SIGNATURE, [SignerKey { key: keys[0].key }]) && !is_signed(TEST_LIST, TEST_SIGNATURE, [])
+    assert !is_signed("$TEST_LIST ", TEST_SIGNATURE, keys) && !is_signed("", TEST_SIGNATURE, keys)
+    for i in 0..TEST_LIST.len() {
+        let bent = std.bytes.of_str(TEST_LIST)
+        bent[i] = bent[i] ^ 1
+        assert !is_signed(bent, TEST_SIGNATURE, keys)
+    }
+}
+
+test "no cut or changed byte of a signature traps or counts" {
+    let keys = read_signers(TEST_SIGNERS)?
+    let good = std.bytes.of_str(TEST_SIGNATURE.trim())
+    for cut in 0..good.len() { assert !is_signed(TEST_LIST, std.bytes.to_str(good.view_of()[..cut])?, keys) }
+    for i in 0..good.len() {
+        for c in b"Az=- \x00\x7f" {
+            if good[i] == c || (good[i] == '\n' && c == ' ') { continue }
+            let bent = good.clone()
+            bent[i] = c
+            assert !is_signed(TEST_LIST, std.bytes.to_str(bent)?, keys)
+        }
+    }
+}
+
+test "random bytes are no list, no signature and no key, and trap nothing" {
+    let d = vein.Drbg.new(mut [9; 32])
+    let keys: Vec<SignerKey> = [signer(7)]
+    let good = std.bytes.of_str(list_of("0.2.0", "2027-01-10T08:00:00Z"))
+    let (good_ones, refused_ones): (u64, u64) = (0, 0)
+    for round in 0..4000u64 {
+        // Rubbish, and good ones with some bytes replaced, taken out or put in. Signed all the same, so that the reader gets to see them.
+        let bytes: Vec<u8> = if round % 4 == 0 { [d.u32().to_u8() for _i in 0..d.u32().to_u64() % 300] } else { good.clone() }
+        for _i in 0..d.u32() % 4 + 1 {
+            if bytes.is_empty() { break }
+            let at = d.u32().to_u64() % bytes.len()
+            let c: u8 = if d.u32() % 8 == 0 { d.u32().to_u8() } else { b" \n.-0Z\xff"[d.u32().to_u64() % 7] }
+            match d.u32() % 3 { 0 => bytes[at] = c, 1 => { let _ = try bytes.remove(at) }, _ => bytes.insert(at, c)? }
+        }
+        let .Some(text) = (try std.bytes.to_str(bytes)).ok() else { continue }
+        let read = try open_release_list(text, sign_as(7, text), keys)
+        if read is .Ok(_) { good_ones += 1 } else { refused_ones += 1 }
+        if read is .Ok(l) { assert version_numbers(l.version) is .Some(_) && !l.files.is_empty() && l.files.all({ f => f.hash.len() == 64 && !f.name.contains("/") }) }
+        let _ = try read_signers(text)
+        assert !is_signed(good, text, keys)
+    }
+    assert good_ones > 50 && refused_ones > 1000
+}
+
+test "a list in another form than that of the script is refused, also when it is signed" {
+    let keys: Vec<SignerKey> = [signer(7)]
+    let good = list_of("0.2.0", "2027-01-10T08:00:00Z")
+    assert open_release_list(good, sign_as(7, good), keys)?.version == "0.2.0"
+    let file = "macos-arm64 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  vein-0.2.0.pkg\n"
+    for (was, now) in [("vein-release 1", "vein-release 2"), ("version 0.2.0", "version 0.2"), ("version 0.2.0\n", ""), ("version 0.2.0", "version 0.2.0 "), ("version 0.2.0", "version v0.2.0"), ("version 0.2.0", "version 1.2.3.4.5"),
+        ("version 0.2.0", "version 0..2"), ("version 0.2.0", "version 12345678901"), ("released 2027-01-02", "released 2027-13-02"), ("released 2027-01-02", "released soon"), ("signed 2027-01-10T08:00:00Z", "signed 2027-01-10T08:00:00+01:00"),
+        ("signed 2027-01-10T08:00:00Z", "signed 2027-01-10T08:00:61Z"), ("signed 2027-01-10T08:00:00Z", "signed 1969-01-10T08:00:00Z"), (file.clone(), ""), (file.clone(), "$file$file"), (file.clone(), file.replace("  ", " ")), (file.clone(), file.replace("3e23", "3e2")),
+        (file.clone(), file.replace("vein-0.2.0.pkg", "../vein.pkg")), (file.clone(), file.replace("vein-0.2.0.pkg", "-rf")), (file.clone(), file.replace("vein-0.2.0.pkg", ".x")), (file.clone(), "${file}more\n"), (file.clone(), file.replace("\n", ""))] {
+        let bent = good.replace(was, now)
+        let taken = (try open_release_list(bent, sign_as(7, bent), keys)).is_ok()
+        // Two numbers are a version, too.
+        assert taken == (now == "version 0.2")
+    }
+    let long = good.clone()
+    for i in 0..MOST_FILES { long.push(file.replace("vein-0.2.0", "vein-$i")) }
+    assert (try open_release_list(long, sign_as(7, long), keys)).is_err()
+}
+
+test "versions are compared by their numbers" {
+    for (a, b) in [("0.2.0", "0.1.0"), ("0.10.0", "0.9.9"), ("1.0", "0.99.99"), ("0.1.0.1", "0.1.0"), ("0.1.1", "0.1")] { assert is_newer(a, b) && !is_newer(b, a) }
+    for (a, b) in [("0.1.0", "0.1.0"), ("0.1", "0.1.0"), ("x", "0.1.0"), ("9", ""), ("", ""), ("9.x", "0.1"), ("99999999999999999999", "1")] { assert !is_newer(a, b) && !is_newer(b, a) }
+}
+
+test "a node says what it heard, takes nothing older, and remembers it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = newer_bench(t.path())
+        let v = view<NewerView>(mut b, "GET /newer", "")?
+        assert !v.on && v.state == "unknown" && v.newest == "" && v.asked == 0 && v.from == RELEASES
+        let same = list_of(VERSION, "2027-01-08T08:00:00Z")
+        v = view<NewerView>(mut b, "POST /newer", body_of(same, sign_as(7, same)))?
+        assert v.state == "current" && v.newest == VERSION && v.asked == BENCH_NOW * 1000 && v.signed == (TEST_SIGNED - 2 * DAY) * 1000
+        assert newer_problems(b.d.newer, BENCH_NOW).is_empty()
+        // The other key is as good.
+        let next = list_of("0.2.0", "2027-01-10T08:00:00Z")
+        v = view<NewerView>(mut b, "POST /newer", body_of(next, sign_as(8, next)))?
+        assert v.state == "newer" && v.newest == "0.2.0" && v.released == "2027-01-02" && v.line == "Vein 0.2.0 is out since 2027-01-02, and this machine has $VERSION. Its README says how to update"
+        let s = view<StatusView>(mut b, "GET /status", "")?
+        assert s.newer.state == "newer" && s.problems.contains("${v.line}.")
+        // What was signed before that, and something else with the same date.
+        for older in [same.clone(), list_of("0.3.0", "2027-01-10T07:59:59Z"), list_of("0.3.0", "2027-01-10T08:00:00Z")] {
+            let r = say(mut b, "POST /newer", body_of(older, sign_as(7, older)))
+            assert r.status == 409 && r.body.contains("older than one that this machine has seen")
+        }
+        assert view<NewerView>(mut b, "GET /newer", "")?.newest == "0.2.0"
+        // The same again is a good answer.
+        assert status(mut b, "POST /newer", body_of(next, sign_as(7, next))) == 200
+        for (list, signature) in [(next.clone(), sign_as(9, next)), (next.clone(), ""), ("", sign_as(7, "")), ("vein-release 1\n", sign_as(7, "vein-release 1\n"))] { assert status(mut b, "POST /newer", body_of(list, signature)) == 400 }
+        assert status(mut b, "POST /newer", std.json.encode(NewerBody { list: .Some(next.clone()) })) == 400 && status(mut b, "DELETE /newer", "") == 405 && status(mut b, "GET /newer/x", "") == 404
+        // After a restart, and with a newer program.
+        std.sys.write_text(t.join("release-signers")?, "releases@vein namespaces=\"vein-release\" ssh-ed25519 ${std.enc.base64_str(signature_start(signer(7)).view_of()[14..65], .Standard)}\n")?
+        let again = load_newer(t.path(), "")
+        assert again.trouble == "" && newer_view(again, BENCH_NOW).newest == "0.2.0"
+        // Who signed it does not count any more.
+        std.sys.write_text(t.join("release-signers")?, TEST_SIGNERS)?
+        assert newer_view(load_newer(t.path(), ""), BENCH_NOW).state == "unknown"
+    }
+}
+
+test "a list that cannot be saved does not count" {
+    provide { std.sys.Host, std.os.Libc } {
+        let b = newer_bench("/nowhere/at/all")
+        let next = list_of("0.2.0", "2027-01-10T08:00:00Z")
+        assert status(mut b, "POST /newer", body_of(next, sign_as(7, next))) == 500 && status(mut b, "POST /newer", "{\"on\":true}") == 500
+        assert view<NewerView>(mut b, "GET /newer", "")?.state == "unknown" && !b.d.newer.file.on
+    }
+}
+
+test "a list from the future is refused, and one that has grown old says nothing about today" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = newer_bench(t.path())
+        // The clock of whoever signs may be a day ahead, and no more.
+        for (at, want) in [("2027-01-16T08:00:01Z", 409u16), ("2027-01-16T08:00:00Z", 200)] { let l = list_of(VERSION, at); assert status(mut b, "POST /newer", body_of(l, sign_as(7, l))) == want }
+        let signed = BENCH_NOW + DAY
+        assert newer_view(b.d.newer, signed + 90 * DAY).state == "current" && newer_view(b.d.newer, signed + 90 * DAY + 1).state == "old"
+        assert newer_view(b.d.newer, signed + 91 * DAY).line.contains("is from 2027-01-16, so it does not say")
+        // Nobody is told of it who has not asked to be.
+        assert newer_problems(b.d.newer, signed + 91 * DAY).is_empty()
+        b.d.newer.file.on = true
+        assert newer_problems(b.d.newer, signed + 91 * DAY)[0].contains("Ask again")
+        // A version that is newer stays newer.
+        let l = list_of("0.2.0", "2027-01-16T08:00:00Z")
+        b.d.newer.held = .Some(read_release_list(l)?)
+        assert newer_view(b.d.newer, signed + 900 * DAY).state == "newer"
+    }
+}
+
+priv fn posted(mut b: Bench, access: Access, body: str) -> u16 needs { std.sys.Fs, std.os.Libc } { serve_request("POST", "/newer", std.bytes.of_str(body), access, mut b.d, mut b.n, NOW, mut b.out).status }
+
+test "it is off until an administrator turns it on, and then says when nobody asks" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = newer_bench(t.path())
+        assert !view<StatusView>(mut b, "GET /status", "")?.newer.on && !newer_due(newer_view(b.d.newer, BENCH_NOW), BENCH_NOW)
+        assert posted(mut b, .User, "{\"on\":true}") == 403 && posted(mut b, .Controller, "{\"on\":true}") == 403 && !b.d.newer.file.on
+        assert posted(mut b, .Full, "{\"on\":true}") == 200 && b.d.newer.file.on && load_newer(t.path(), "").file.on
+        // A user may bring a list, since it counts by its signature.
+        let same = list_of(VERSION, "2027-01-10T08:00:00Z")
+        assert newer_due(newer_view(b.d.newer, BENCH_NOW), BENCH_NOW)
+        assert posted(mut b, .User, body_of(same, sign_as(7, same))) == 200
+        let v = newer_view(b.d.newer, BENCH_NOW)
+        assert !newer_due(v, BENCH_NOW + DAY - 1) && newer_due(v, BENCH_NOW + DAY) && newer_due(v, BENCH_NOW - 2 * DAY)
+        assert newer_problems(b.d.newer, BENCH_NOW + 7 * DAY).is_empty() && newer_problems(b.d.newer, BENCH_NOW + 7 * DAY + 1)[0].contains("Nobody has asked for a week")
+        // Somebody who shows us older ones is worth a word, until a good one comes.
+        let older = list_of(VERSION, "2027-01-09T08:00:00Z")
+        assert posted(mut b, .User, body_of(older, sign_as(7, older))) == 409 && newer_problems(b.d.newer, BENCH_NOW)[0].contains("older than one")
+        assert posted(mut b, .User, body_of(same, sign_as(7, same))) == 200 && newer_problems(b.d.newer, BENCH_NOW).is_empty()
+        assert posted(mut b, .Full, "{\"on\":false}") == 200 && !newer_due(newer_view(b.d.newer, BENCH_NOW), BENCH_NOW + 9 * DAY)
+    }
+}
+
+test "without keys nothing can be turned on or taken, and damaged files do not stop a node" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        assert status(mut b, "POST /newer", "{\"on\":true}") == 409 && status(mut b, "POST /newer", body_of(TEST_LIST, TEST_SIGNATURE)) == 400
+        assert view<NewerView>(mut b, "GET /newer", "")?.line.contains("built without the keys")
+        for (file, bad) in [("newer.json", "x"), ("newer.json", "{\"on\":1}"), ("release-signers", "x"), ("release-signers", TEST_SIGNERS.replace("AAAAC3", "BBBBC3")), ("release-signers", TEST_SIGNERS.replace("vein-release", "other"))] {
+            std.sys.write_text(t.join(file)?, bad)?
+            let n = load_newer(t.path(), "https://example.com/list")
+            assert n.trouble.starts_with(t.join(file)?) && newer_problems(n, BENCH_NOW).len() == 1 && n.from == "https://example.com/list"
+            std.sys.Fs.remove(t.join(file)?)?
+        }
+        // Times that nobody can add to.
+        std.sys.write_text(t.join("newer.json")?, "{\"on\":true,\"since\":18446744073709551615,\"asked\":18446744073709551615}")?
+        let odd = load_newer(t.path(), "")
+        assert newer_due(newer_view(odd, BENCH_NOW), BENCH_NOW) && newer_problems(odd, BENCH_NOW).is_empty()
+    }
+}
+
+/// Why `vein check` does not like the file `name` in `at`, with the keys that a node in `dir` has.
+priv fn refused(at: str, name: str, dir: str) -> str needs { std.sys.Fs } { let r = try run_check(dir, std.path.join(at, name), TEST_SIGNED); if move r is .Err(e) { e.message } else { "" } }
+
+test "vein check tells a good package from any other" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let file = t.join("vein-0.2.0.pkg")?
+        for (name, text) in [("release-signers", TEST_SIGNERS), ("vein-release.txt", TEST_LIST), ("vein-release.txt.sig", TEST_SIGNATURE), ("vein-0.2.0.pkg", "b"), ("vein_0.2.0_amd64.deb", "b"), ("other.pkg", "b")] { std.sys.write_text(t.join(name)?, text)? }
+        assert run_check(t.path(), file, TEST_SIGNED)? == "vein-0.2.0.pkg is good: Vein 0.2.0 for macos-arm64, released 2027-01-02\n"
+        assert run_check(t.path(), file, TEST_SIGNED + 91 * DAY)?.contains("The list is from 2027-01-10. There may be a newer Vein")
+        let at = t.path().clone()
+        assert refused(at, "vein_0.2.0_amd64.deb", t.path()).ends_with("is not the file that was signed. Do not install it")
+        assert refused(at, "other.pkg", t.path()) == "the list of Vein 0.2.0 has no file other.pkg. Do not install it"
+        assert refused(at, "none.pkg", t.path()).contains("has no file")
+        // The keys that this program was built with, of which there are none yet.
+        assert refused(at, "vein-0.2.0.pkg", "/nowhere").contains("built without the keys")
+        // A slip in the file with keys of one's own is no reason to go back to ours without a word.
+        std.sys.write_text(t.join("release-signers")?, "x")?
+        assert refused(at, "vein-0.2.0.pkg", t.path()).contains("release-signers: not a line")
+        std.sys.write_text(t.join("release-signers")?, TEST_SIGNERS)?
+        std.sys.write_text(t.join("vein-release.txt")?, TEST_LIST.replace("0.2.0", "0.3.0"))?
+        assert refused(at, "vein-0.2.0.pkg", t.path()).contains("nobody whom this Vein knows")
+        std.sys.Fs.remove(t.join("vein-release.txt.sig")?)?
+        assert refused(at, "vein-0.2.0.pkg", t.path()).contains("vein-release.txt.sig")
+    }
+}

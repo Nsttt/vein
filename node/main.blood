@@ -47,6 +47,13 @@ Use the running node
                                    each invite in $$VEIN_JOIN is up
   vein watch                       for programs: a line of JSON with how it is now, and one whenever that changes
 
+Know when there is a newer version. Nothing here installs one, and nothing asks by itself until you turn it on
+  vein newer                       asks for the signed list of the newest release, and says what it says
+  vein newer on|off                has the app in the tray ask once a day (off)
+  vein newer read FILE             the same from a file and its signature FILE.sig, for a machine without internet
+  vein check FILE                  whether a package that you loaded is ours: vein-release.txt and vein-release.txt.sig
+                                   have to be beside it
+
 The app in the tray, and these commands without administrator rights
   vein app allow [USER]            lets a user join and leave networks. What a network may do counts for the whole machine
   vein app forbid USER
@@ -126,7 +133,7 @@ Options
   --leave-behind
                with vein net: makes a change also if some members have a Vein that is too old for it. Without this it is
                refused, and says who they are
-  --json       for scripts: id, status, peers, path, networks, arteries, blocked, net list, net log, net members and net test
+  --json       for scripts: id, status, peers, path, networks, arteries, blocked, newer, net list, net log, net members and net test
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """

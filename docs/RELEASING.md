@@ -18,6 +18,8 @@ change what is offered, and cannot sign it.
   Commit `docs/release-signers`. Whoever releases holds `vein-release`, off every server. The other one is for the day when the first is
   lost or stolen: lock it away in another place, and sign nothing with it before that. A copy of the first belongs there, too. With fewer
   than two keys the workflow and `tools/release.sh` refuse to go on, since a key that nobody has heard of before helps nobody.
+
+  Then run `tools/release_keys.sh` and commit what it writes. It builds the public keys into the program, which `vein newer` and `vein check` need.
 - **Publish both fingerprints** in a second place: [what a signature is worth](#what-a-signature-is-worth) says why.
 - **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
   them the package works only from a terminal. They show your name to everybody who installs it.
@@ -85,7 +87,48 @@ macos-arm64 4567...  vein-0.1.0.pkg
   forge it. A hash-based signature beside it, such as SLH-DSA, would stand against that, and its size would not matter here. It
   waits until Blood has one, since a node could not check it before.
 
+## How a node hears of it
+
+`vein newer` loads the list from the newest release on GitHub, and the node says whether it names a newer version. `vein newer on` has the app in the
+tray do that once a day. Until somebody turns it on, nothing asks.
+
+- **Who asks.** Not the node. It runs with all rights, and the only HTTPS in Blood is young: whoever found a hole in that would have the machine.
+  Its service may not start anything with fewer rights either, and should not get leave to. So the command asks, with the `curl` of the
+  system, and as `nobody` when an administrator types it. Windows has no such user, so there use an ordinary prompt.
+- **What it tells.** The request has no version, no address of the node, no name, and not even the version of `curl`. Whoever is asked sees that
+  a machine asked, and its IP address. `tools/newer_test.mjs` looks at every header.
+- **What counts.** The signature by one of the two keys that the program was built with. Then the date: a list that was signed before the one that the node has seen
+  is refused, also after a restart, and so is one from the future. One that is older than 90 days says nothing about today, and the node says that.
+- **What the node does.** It says so in `vein status`, on the page and in the app. It loads and installs nothing.
+
+A server has no tray. There a timer does it, such as `/etc/cron.daily/vein-newer` with these two lines, and `chmod 755`:
+
+```sh
+#!/bin/sh
+vein newer >/dev/null 2>&1
+```
+
+The container has no `curl`. Load the two files on its host, and hand them over:
+
+```sh
+curl -sSfLO https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt -O https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt.sig
+docker compose cp vein-release.txt node:/tmp/ && docker compose cp vein-release.txt.sig node:/tmp/ && docker compose exec node vein newer read /tmp/vein-release.txt
+```
+
+The same works for a machine without internet: `vein newer read FILE`, with `FILE.sig` beside it.
+
 ## How people check it
+
+**Whoever has Vein already** needs no more than that. With `vein-release.txt` and `vein-release.txt.sig` beside the package, on every system:
+
+```sh
+vein check FILE
+```
+
+It has to say `FILE is good`. The keys come from the Vein that is there, so nobody can give you false ones with the new package.
+
+**For the first time** it takes a few more words.
+
 
 They need three files beside the one that they want: `vein-release.txt` and `vein-release.txt.sig` from the release, and `release-signers`, which is
 in `docs/`. And `ssh-keygen`, which macOS, Linux and Windows have. On macOS and Linux, with the name of the file in place of `FILE`:

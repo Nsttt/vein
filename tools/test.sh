@@ -2,6 +2,7 @@
 # Runs every test, in groups side by side, and prints failures and one total per group.
 cd "$(dirname "$0")/.." || exit 1
 tools/page.sh --check || exit 1
+tools/release_keys.sh --check || exit 1
 blood check || exit 1
 # The first test in a new checkout makes a lock file. When several start at once, one may look for it too early and give up.
 blood test core/types_tests.blood --release >/dev/null 2>&1

@@ -1543,6 +1543,8 @@ not due does something.
   path of the API is closed to them until somebody opens it there.
 - `changes.blood` keeps the log of changes in `changes.json`, and the numbers of deleted networks, which are not given out again: what is different in a network after a request, and who asked, which the header `X-Vein-By`
   says. The console keeps one about its users in the same form.
+- `newer.blood` remembers the signed list of the newest release, and has `vein newer` and `vein check`. The node loads nothing: the command does, with the `curl` of the system
+  and without rights. [RELEASING.md](RELEASING.md#how-a-node-hears-of-it) says why, and has the list. `release_keys.blood` has the public keys, as `tools/release_keys.sh` put them there.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.

@@ -52,7 +52,7 @@ test "watch says it when there is no node" {
     provide { Native } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let v = look_at(std.path.join(t.path(), "nothing"))
-        assert v.state == "off" && v.line == "Vein is not running"
+        let (v, due) = look_at(std.path.join(t.path(), "nothing"))
+        assert !due && v.state == "off" && v.line == "Vein is not running"
     }
 }
