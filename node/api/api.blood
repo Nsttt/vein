@@ -97,6 +97,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
         "controller" if parts.len() >= 2 && parts[1] == "handover" => route_handover(method, parts, body, mut d, mut n, now, mut out)?
+        "controller" if parts.len() >= 2 && (parts[1] == "copy" || parts[1] == "restore") => route_copies(method, parts, body, mut d, mut n, now)?
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
@@ -178,6 +179,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
         if !text.is_empty() { list.push(text) }
     }
     for h in n.hosted { if h.reign.split && !n.network_infos().any({ w => w.id == h.id }) { list.push("Two different handovers of network ${h.id} were signed with one number. If you did not sign both, somebody else has the handover key.") } }
+    list.append_move(copy_problems(d, n))
     for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
     list
 }
@@ -488,7 +490,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
         stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
         approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, h.reign.controller, way), tickets: ticket_views(h, now),
-        handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(),
+        handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(), rival: rival_view(h, now.wall), copied_at: h.copied_at,
     }
 }
 
@@ -583,6 +585,11 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], mut d: Desk, 
         return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
     }
     if parts[3] == "ticket" && parts.len() <= 5 { return route_ticket(method, parts[4..].to_vec(), body, h, mut d, mut n, now)? }
+    if parts[3] == "rival" && parts.len() == 4 {
+        if !post { fail move wrong }
+        end_rivalry(h, read_body<RivalBody>(body)?, mut d, mut n, now, mut out)?
+        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+    }
     if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
     if parts[3] == "test" && parts.len() == 4 {
         if !post { fail move wrong }
@@ -633,6 +640,8 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
         .HasKey => (409, "the network has a handover key already. Members go on with that one, so it cannot be changed")
         .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
+        .Behind => (409, "another controller with the same key has signed something newer, so this one changes nothing. The page and vein net rival show what differs, and let you go on with one of the two")
+        .NotYet => (409, "no member has said yet what the other controller signed. Try again in a minute, or go on with what this one has")
         .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
         .NoGroup => (404, "there is no such group: make it first")
         .BadGroup => (400, "a group has a name of its own, of up to ${vein.MAX_GROUP_NAME} small letters, digits, - and _, and is not called none. A network has at most ${vein.MAX_NAMED_GROUPS}")

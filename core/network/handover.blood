@@ -354,21 +354,12 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     made
 }
 
-/// The network that config `c` describes, for its new controller `me`. Whatever a config says has to be here, or it is lost with a handover.
+/// The network that config `c` describes, for its new controller `me`.
 priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostError } {
     let h = Hosted.new(c.id, c.name, c.v4_net, c.v4_prefix, false)?
-    h.mtu = c.mtu
-    h.rules = c.rules.clone()
-    h.routes = c.routes.clone()
-    h.dns = c.dns.clone()
-    h.broadcast = c.broadcast
-    h.ask_links = c.ask_links
-    h.sealed = c.sealed
-    h.groups = c.groups.clone()
+    h.take_config(c, wall)
     h.created_at = wall / SECOND
-    for m in c.members {
-        h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: kept_end(m.until), authorized: !has_ended(m.until, wall), asked_at: wall / SECOND, behind: m.key != me })
-    }
+    for i in 0..h.applicants.len() { h.applicants[i].behind = h.applicants[i].key != me }
     h
 }
 

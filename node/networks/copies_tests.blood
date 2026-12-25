@@ -1,0 +1,240 @@
+/// Copies of a controller: what is in one, who can read it, and that a new machine goes on from it.
+namespace veind
+
+priv const COPY_SECRET: [u8; 32] = [9; 32]
+/// What makes [[identity]].
+priv fn secret_of(b: u8) -> [u8; 64] { [b; 64] }
+priv fn copy_key() -> str { age_public_text(std.crypto.x25519_public(COPY_SECRET)) }
+
+/// Node 1 as it is on a disk, with a network that has one member and one who is expected.
+priv fn controller_in(dir: str) -> Bench needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let b = bench(dir)
+    write_file(std.path.join(dir, "identity"), std.enc.hex_str(secret_of(1)))?
+    let id = b.n.host("home", 0x0a4d_0000, 24, false, NOW) ?? vein.NetId { controller: b.n.address(), number: 0 }
+    let _ = b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall)
+    let _ = try b.n.hosted[0].authorize(identity(2).public.addr(), 0, b.n.identity, NOW.wall)
+    b.n.hosted[0].description = "a note"
+    let _ = try b.n.hosted[0].add_ticket([5u8; 16], true, 24, "", "", NOW.wall)
+    let _ = try b.n.hosted[0].expect(vein.Expected { addr: identity(3).public.addr(), name: "later", v4: 0, bridge: false, description: "" })
+    save_hosted(dir, b.n.hosted[0])?
+    let _ = id
+    for (name, text) in [("authtoken.secret", "token"), ("controllertoken.secret", "token"), ("port", "9797"), ("vein.conf", "{}"), ("openings.json", "{}"), ("places.json", "{}"), ("hearts", "# none\n")] { write_file(std.path.join(dir, name), text)? }
+    b.d.copies = load_copies(dir, "", b.n.address())?
+    b
+}
+
+@tag("random")
+test "a tar archive holds what went in, and nothing that is bent gets out of one" (seed: u64) {
+    let files = [CopiedFile { name: "identity", bytes: [1, 2, 3] }, CopiedFile { name: "hosted/x.json", bytes: Vec.filled(512, 7u8) }, CopiedFile { name: "hearts", bytes: [] }]
+    let good = tar_of(files.to_vec(), 1_800_000_000_000)
+    let .Some(back) = untar(good) else { std.test.fail_msg("it does not read its own"); return }
+    assert back.len() == 3 && back[0].name == "identity" && back[1].bytes.len() == 512 && back[2].bytes.is_empty()
+    // A folder, a link, and a name that leads elsewhere are not for us.
+    for bad in ["../identity", "/etc/passwd", "hosted/../x.json", "hosted/.x.json", "hosted/a/b.json", "authtoken.secret", "vein.conf", "networks/x.sh", "hosted", ""] { assert !is_copied(bad) }
+    let t = std.rand.seeded(seed)
+    for _k in 0..300u64 {
+        let b = good.clone()
+        match t.below(3) { 0 => { let at = t.below(b.len()); b[at] ^= 1 << t.below(8).to_u8() }, 1 => b.truncate(t.below(b.len())), _ => { let at = t.below(1536); b[at] = (t.next() & 255).to_u8() } }
+        // It may read as something else, and does not trap.
+        if untar(b) is .Some(list) { for f in list { assert f.bytes.len() <= b.len() } }
+    }
+}
+
+test "a copy has what makes the controller, and neither tokens nor what belongs to the machine" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        // Nothing is made before there is a key.
+        tick_copies(mut b.d, b.n, NOW)
+        assert b.d.copies.last == 0 && status(mut b, "POST /controller/copy/now", "") == 409
+        let v = view<CopiesView>(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\",\"hours\":12}")?
+        assert v.key == copy_key() && v.hours == 12 && v.last == 0 && !v.may_restore
+        tick_copies(mut b.d, b.n, NOW)
+        assert b.d.copies.last == NOW.wall / vein.MILLI && b.d.copies.problem.is_empty()
+        let list = copies_in(b.d.copies.folder, b.n.address())?
+        assert list.len() == 1 && made_at(file_name(list[0])) == b.d.copies.last / 1000 * 1000
+        assert std.sys.Fs.stat(list[0])?.mode & 0o777 == 0o600 && std.sys.Fs.stat(b.d.copies.folder)?.mode & 0o777 == 0o700
+        let sealed = std.sys.Fs.read(list[0])?
+        // Without the key there is nothing to see: neither the network, nor the member, nor the identity.
+        for word in ["home", "a note", identity(2).public.text(), std.enc.hex_str(secret_of(1)), "hosted/"] { assert !std.enc.hex_str(sealed).contains(std.enc.hex_str(std.bytes.of_str(word))) }
+        let (note, files) = open_copy(sealed, age_secret_text(COPY_SECRET))?
+        let names = [f.name.clone() for f in files]
+        names.sort()
+        assert note.address == b.n.address().text() && names == ["changes.json", "copies.json", "copy.json", "hearts", "hosted/${b.n.hosted[0].id}.json", "identity"]
+    }
+}
+
+test "copies come on time, the last seven stay, and one that fails is tried again and said" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let _ = view<CopiesView>(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\"}")?
+        let now = NOW
+        for _k in 0..10u64 {
+            tick_copies(mut b.d, b.n, now)
+            let last = b.d.copies.last
+            assert last == now.wall / vein.MILLI
+            now = vein.Now { mono: now.mono + 23 * 3600 * vein.SECOND, wall: now.wall + 23 * 3600 * vein.SECOND }
+            tick_copies(mut b.d, b.n, now)
+            assert b.d.copies.last == last
+            now = vein.Now { mono: now.mono + 3600 * vein.SECOND, wall: now.wall + 3600 * vein.SECOND }
+        }
+        assert copies_in(b.d.copies.folder, b.n.address())?.len() == 7
+        // After a restart it knows when the last one was.
+        assert load_copies(t.path(), "", b.n.address())?.last == b.d.copies.last / 1000 * 1000
+        // A place that is none.
+        b.d.copies.folder = std.path.join(t.path(), "identity")
+        tick_copies(mut b.d, b.n, now)
+        assert !b.d.copies.problem.is_empty() && copy_problems(b.d, b.n).len() == 1
+        b.d.copies.folder = std.path.join(t.path(), "copies")
+        now.mono += 599 * vein.SECOND
+        tick_copies(mut b.d, b.n, now)
+        assert !b.d.copies.problem.is_empty()
+        now.mono += 2 * vein.SECOND
+        tick_copies(mut b.d, b.n, now)
+        assert b.d.copies.problem.is_empty()
+    }
+}
+
+test "the secret key and a wrong one are refused, and nobody writes anywhere with an API request" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        for bad in ["{\"key\":\"${age_secret_text(COPY_SECRET)}\"}", "{\"key\":\"age1x\"}", "{\"key\":\"${copy_key().replace("age1", "age2")}\"}", "{\"hours\":0}", "{\"hours\":9000}", "{\"folder\":\"/tmp\"}", "[]"] {
+            assert status(mut b, "POST /controller/copy", bad) == 400
+        }
+        // Whoever mixed up the two keys has to hear that, and not that a letter is wrong.
+        assert say(mut b, "POST /controller/copy", "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}").body.contains("Keep it off the controller")
+        assert b.d.copies.key.is_empty() && read_bytes_if_there(std.path.join(t.path(), "copies.json"))? is .None
+        for line in ["GET /controller/copy/piece/0", "GET /controller/copy/x", "GET /controller/copy/piece"] { assert status(mut b, line, "") == 404 }
+        // It controls a network, so nothing may be put in its place.
+        assert status(mut b, "POST /controller/restore/piece", "{\"at\":0,\"data\":\"\"}") == 409 && status(mut b, "POST /controller/restore", "{\"key\":\"\"}") == 409
+        for line in ["GET /controller/restore", "DELETE /controller/copy", "GET /controller/copy/now", "POST /controller/copy/piece/0"] { assert status(mut b, line, "{}") == 405 }
+    }
+}
+
+/// Sends bytes `from` to `to` of a copy that is to be put back.
+priv fn send_piece(mut b: Bench, sealed: Vec<u8>, from: u64, to: u64) -> u16 needs { std.sys.Fs, std.os.Libc } {
+    status(mut b, "POST /controller/restore/piece", std.json.encode(PieceBody { at: from, data: std.enc.base64_str(sealed[from..to], .Standard) }))
+}
+
+/// The newest copy of `b`, fetched over the API in pieces.
+priv fn fetched(mut b: Bench) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad, std.Malformed } {
+    let out: Vec<u8> = []
+    while true {
+        let p = view<PieceView>(mut b, "GET /controller/copy/piece/${out.len()}", "")?
+        out.append_cloned(std.enc.base64_decode_vec(std.bytes.of_str(p.data), .Standard)?)
+        if out.len() >= p.size { break }
+    }
+    out
+}
+
+test "a new machine is the controller again, says how old the copy is, and what was there is kept" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let _ = view<CopiesView>(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\"}")?
+        tick_copies(mut b.d, b.n, NOW)
+        let sealed = fetched(mut b)?
+        let id = b.n.hosted[0].id
+        // Another machine, with an identity of its own.
+        let there = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move there)
+        let c = Bench { n: node(4), d: Desk.new(there.path(), 9797, []), out: vein.Outbox.new() }
+        write_file(std.path.join(there.path(), "identity"), std.enc.hex_str(secret_of(4)))?
+        assert view<CopiesView>(mut c, "GET /controller/copy", "")?.may_restore
+        assert status(mut c, "POST /controller/restore", "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}") == 409
+        assert send_piece(mut c, sealed, 0, 1000) == 200 && send_piece(mut c, sealed, 1001, 1002) == 409 && send_piece(mut c, sealed, 1000, sealed.len()) == 200
+        // The wrong key. The copy has to be sent anew then.
+        assert say(mut c, "POST /controller/restore", "{\"key\":\"${age_secret_text([1; 32])}\"}").body.contains("another key") && c.d.copies.restart_at == 0
+        assert !finish_restore(there.path())?
+        assert send_piece(mut c, sealed, 0, sealed.len()) == 200
+        let v = view<RestoredView>(mut c, "POST /controller/restore", "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}")?
+        assert v.address == b.n.address().text() && v.networks == 1 && v.made == NOW.wall / vein.MILLI && c.d.copies.restart_at != 0
+        // What the next start does.
+        assert finish_restore(there.path())? && !finish_restore(there.path())?
+        assert std.sys.Fs.read_text(std.path.join(there.path(), "before-restore/identity"))? == std.enc.hex_str(secret_of(4)) && !std.sys.Fs.exists(std.path.join(there.path(), "restore"))?
+        let n = vein.Node.new(load_identity(there.path())?, vein.Drbg.new(mut [3u8; 32]), false, NOW)
+        let out = vein.Outbox.new()
+        let _ = load_networks(there.path(), mut n, NOW, mut out)?
+        assert n.address() == b.n.address() && n.hosted.len() == 1 && n.hosted[0].id == id && n.hosted[0].signed == b.n.hosted[0].signed
+        assert b.n.hosted[0].tickets.len() == 1 && n.hosted[0].tickets.is_empty() && n.hosted[0].description == "a note" && n.hosted[0].expected.len() == 1 && n.hosted[0].copied_at == NOW.wall / vein.MILLI
+        let d = Desk.new(there.path(), 9797, [])
+        let said = copy_problems(d, n)
+        assert said.len() == 1 && said[0].contains("comes from a copy of ${date_text(NOW.wall / vein.MILLI)}")
+    }
+}
+
+test "a restore that stops halfway goes on at the next start" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let sealed = sealed_copy(t.path(), std.crypto.x25519_public(COPY_SECRET), b.n.address(), 5_000)?
+        let there = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move there)
+        let _ = stage_restore(there.path(), sealed, age_secret_text(COPY_SECRET))?
+        // As if it had moved the identity and then lost its power.
+        std.sys.Fs.rename(std.path.join(there.path(), "restore/identity"), std.path.join(there.path(), "identity"))?
+        assert finish_restore(there.path())?
+        assert std.sys.Fs.read_text(std.path.join(there.path(), "identity"))? == std.enc.hex_str(secret_of(1)) && files_in(std.path.join(there.path(), "hosted"), ".json")?.len() == 1
+        // One that never became ready changes nothing.
+        make_private(std.path.join(there.path(), "restore"))?
+        write_file(std.path.join(there.path(), "restore/identity"), "x")?
+        assert !finish_restore(there.path())? && std.sys.Fs.read_text(std.path.join(there.path(), "identity"))? == std.enc.hex_str(secret_of(1))
+    }
+}
+
+test "somebody else's archive is not put back, whatever is in it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let key = std.crypto.x25519_public(COPY_SECRET)
+        let note = CopiedFile { name: "copy.json", bytes: std.bytes.of_str(std.json.encode(CopyNote { address: identity(1).public.addr().text(), made: 5 })) }
+        let me = CopiedFile { name: "identity", bytes: std.bytes.of_str(std.enc.hex_str(secret_of(2))) }
+        let away = CopiedFile { name: "../x", bytes: [1] }
+        let right = CopiedFile { name: "identity", bytes: std.bytes.of_str(std.enc.hex_str(secret_of(1))) }
+        // The first is a good one, but for what it would write beside it.
+        let bad: Vec<Vec<CopiedFile>> = [[note.clone(), right.clone(), away.clone()], [note.clone()], [me.clone()], [note.clone(), me.clone()], [note.clone(), away.clone()], []]
+        for files in bad {
+            let sealed = age_seal(key, [5u8; 64], tar_of(files, 5)) ?? []
+            let done: Option<RestoredView> = try stage_restore(t.path(), sealed, age_secret_text(COPY_SECRET))
+            assert done is .None && !finish_restore(t.path())?
+        }
+        assert read_bytes_if_there(std.path.join(t.path(), "identity"))? is .None && !std.sys.Fs.exists(std.path.join(t.path(), "x"))?
+    }
+}
+
+test "of two controllers with one key the older one says what differs, and goes on with either, also after a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        for with in ["theirs", "ours"] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let b = controller_in(t.path())?
+            let other = b.n.hosted[0].clone()
+            let _ = try other.set_name("elsewhere", b.n.identity, NOW.wall + 9 * vein.SECOND)
+            let r = vein.Rival.read(other.signed[..vein.HEAD_LEN], other.id, b.n.identity.public)
+            let .Some(rival) = move r else { std.test.fail_msg("no rival"); return }
+            rival.config = [vein.open_config(other.signed, b.n.identity.public)?]
+            b.n.hosted[0].rival = [move rival]
+            let path = "/controller/network/${b.n.hosted[0].id}"
+            let v = view<HostedView>(mut b, "GET $path", "")?
+            assert v.rival is .Some(x) && x.known && x.revision == other.revision && x.changes.len() == 1 && x.changes[0].contains("elsewhere")
+            assert copy_problems(b.d, b.n).len() == 1 && status(mut b, "POST $path", "{\"mtu\":1400}") == 409
+            save_hosted(t.path(), b.n.hosted[0])?
+            let n = node(1)
+            let out = vein.Outbox.new()
+            let _ = load_networks(t.path(), mut n, NOW, mut out)?
+            assert n.hosted[0].has_rival() && n.hosted[0].rival[0].head.revision == other.revision && n.hosted[0].rival[0].config.is_empty()
+            assert status(mut b, "POST $path/rival", "{\"with\":\"both\"}") == 400 && status(mut b, "GET $path/rival", "") == 405
+            // What the other one signed is known here without its bytes, which a member would have given us.
+            let after = view<HostedView>(mut b, "POST $path/rival", "{\"with\":\"$with\"}")?
+            assert after.rival is .None && after.revision > other.revision && after.name == (if with == "ours" { "home" } else { "elsewhere" })
+            assert b.d.log.rows.any({ x => x.what == "wentOn" && x.now == with }) && status(mut b, "POST $path/rival", "{\"with\":\"$with\"}") == 409
+        }
+    }
+}

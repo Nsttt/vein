@@ -1,7 +1,7 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
 [SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
-gets another controller, about how members pass its config on, and about a step that is not built yet.
+gets another controller, how members pass its config on, what a spare for the controller is, and about a step that is not built yet.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
@@ -250,6 +250,51 @@ seconds, was 13 KB with 5 members and 909 KB with 100. When the controller is ou
 one packet of 336 bytes for one certificate, and 279 KB for everything in a network of 1024.
 
 An older member neither says nor hears any of this. It goes on with the controller alone.
+
+## A spare for the controller
+
+There are two ways to replace a controller, for two different accidents:
+
+| | a copy | a [handover](#another-controller-for-a-network) |
+|---|---|---|
+| for | a controller that broke, or a machine that is to be replaced | a key that was stolen, or a controller without a copy |
+| the new one has | the same key, so it *is* the old one | a key of its own |
+| it needs | an encrypted copy, and the secret key for it | to be on the network already, and the handover key |
+| what comes along | everything: all networks, notes, whom you expected and turned away, the log | what members know: settings, members, their names and addresses |
+| members | do nothing, and notice nothing | follow by themselves, with a Vein that knows handovers |
+| the old key | still counts, so this helps nothing against a thief | counts no more |
+
+### A copy
+
+It is a **tar archive in an [age](https://age-encryption.org/v1) file**, version 1 with an X25519 key. Both formats are common, so other programs open it: `age -d -i copy.key FILE | tar -xf -`.
+We invented nothing here, and `std.crypto` has all that it takes: X25519, HKDF and HMAC with SHA-256, and ChaCha20-Poly1305. The code is in `node/networks/age.blood` and `node/networks/copies.blood`.
+
+**The key.** `vein copy init` makes it on another machine and writes `copy.key`. The controller gets the public half only. So it can make copies on a schedule while nobody is there, and yet neither
+the controller nor whoever breaks into it can read an old copy. A password would have to lie on the controller for that.
+
+**What is in it:** the identity, the networks that it controls or handed over, those that it is on, hearts and arteries, the log of changes, blocked addresses and the names of machines to wake. Not in it are
+`vein.conf`, which describes the machine and not the controller, tokens, and what belongs to the router of the old machine.
+
+**Whoever has a copy and not the key** sees the address of the controller in the name of the file, when it was made and how long it is, which says roughly how many members there are. Nothing else. They cannot
+change it without it being noticed. They could make a new one from things of their own, since the key is public. So a copy proves nothing about who made it: put back only copies from a place that
+you trust. **Whoever has both** is the controller.
+
+### Two controllers with one key
+
+After a copy was put back, somebody may switch the old one on again. Members take whatever has the higher revision, so each of the two could undo what the other one did, and nobody would know. Therefore:
+
+- A member says with each question which revision it has. If that is higher than the controller's own, the controller asks for proof with NET_ASK, and gets the head. Only its own key can have signed that.
+- Then it **stops**: it changes nothing, not even for strangers in an open network, and answers members nothing about the network. That matters, since "you are not on it" would take somebody down whom only the other one
+  let in. Members go on with what they have.
+- It fetches from that member what the other one signed, and shows its operator what is different.
+- The operator says how to go on: **with what the other one signed**, which keeps every change, or **with what this one has**. Either way the next revision is above that of the other one. Notes and expected machines
+  that only this one knows stay. **Secret invites end** either way: one that is good once may have let somebody in at the other one already.
+
+If the old one changes something before any member has asked it, its revision is the higher one for a moment. Then the new one stops and says so. So a change can lose, but not without a word.
+
+**A spare from an old copy that hears of nobody** cannot know what is missing. Its status and its page say from when the copy is, until the first member has said that it knows nothing newer.
+
+A member with a Vein from before this cannot show the head. The controller asks five times in each session, and then answers as it always did. So update the members before you count on this.
 
 ## Later: networks where members do not hold everything
 

@@ -116,6 +116,10 @@ pub struct Hosted {
     pub reign: Reign = Reign {}
     /// The controller before us, until it has heard that it is none any more, and when to call it and the members again.
     pub owed: Option<Public> = .None
+    /// What another controller with our key has signed, if that is newer than `revision`: one or none. Nothing changes then. See spare.blood.
+    pub rival: Vec<Rival> = []
+    /// When the copy was made that this was started from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
+    pub copied_at: u64 = 0
     priv calls_at: u64 = 0
     priv calls: u64 = 0
     /// What lets machines in by themselves. See tickets.blood.
@@ -158,6 +162,10 @@ pub enum HostError {
     ManyGroups
     /// The end date has come already.
     Over
+    /// Another controller with our key is ahead of us. See spare.blood.
+    Behind
+    /// And no member has given us what it signed.
+    NotYet
 }
 
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
@@ -300,6 +308,7 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
+    if h.has_rival() { fail .Behind }
     // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
     // ignore a revision below the one they have.
     let next = std.num.max(h.revision + 1, wall / MILLI)
@@ -337,11 +346,11 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     h.applicants[i].ignored = false
     h.applicants[i].stranger = false
     // Its keys are the only thing here that nobody has checked against the others.
-    h.publish(by, wall) catch { _ => {
+    h.publish(by, wall) catch { e => {
         h.applicants[i].v4 = old_v4
         h.applicants[i].authorized = was
         h.applicants[i].ignored = was_ignored
-        fail if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
+        fail if e == .Behind { e } else if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
     } }
 }
 
@@ -426,13 +435,13 @@ pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity,
     // Nor may one take the addresses we keep for somebody.
     if h.expected.any({ e => routes.any({ r => diverts(subnet, r, mapped_v4(e.v4)) }) || v6_routed_away(h.id, routes, e.addr) }) { fail .BadRoute }
     let old = std.mem.replace(mut h.routes, move routes)
-    h.publish(by, wall) catch { _ => { h.routes = move old; fail .BadRoute } }
+    h.publish(by, wall) catch { e => { h.routes = move old; fail if e == .Behind { e } else { HostError.BadRoute } } }
 }
 
 /// Sets the name servers for one domain, or none.
 pub fn Hosted.set_dns(mut h: Hosted, move dns: Option<Dns>, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.dns, move dns)
-    h.publish(by, wall) catch { _ => { h.dns = move old; fail .BadDns } }
+    h.publish(by, wall) catch { e => { h.dns = move old; fail if e == .Behind { e } else { HostError.BadDns } } }
 }
 
 /// Lets Ethernet broadcasts pass, or stops all but ARP.

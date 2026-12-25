@@ -1,0 +1,231 @@
+/// A controller and a spare with the same key: which one members follow, and that neither loses a change without a word.
+namespace vein
+
+priv fn boss_node(l: vein.sim.Lab) -> view Node { l.w.hosts[LAB_CONTROLLER.to_u64()].node }
+
+/// The network as the controller has it now, to put back later like an old copy.
+priv fn copy_of(l: vein.sim.Lab) -> Hosted { boss_node(l).hosted[0].clone() }
+
+/// Starts the controller again from `old`, as somebody would who has nothing but a copy from that time.
+priv fn start_from(mut l: vein.sim.Lab, old: Hosted, made: u64) {
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0] = old.clone()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].copied_at = made
+    l.w.reboot(LAB_CONTROLLER)
+    l.w.events.clear()
+}
+
+priv fn change(mut l: vein.sim.Lab, f: (mut Hosted, Identity, u64) -> ()) {
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => f(mut n.hosted[0], n.identity, now.wall); n.announce(0, now, mut out) }
+}
+
+priv fn goes_on(mut l: vein.sim.Lab, theirs: bool) -> bool {
+    let good = false
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => good = (try n.go_on(0, theirs, now, mut out)).is_ok() }
+    good
+}
+
+test "a spare from a copy goes on, and members do nothing for it" {
+    let l = settled_lab(901, 2)
+    let old = copy_of(l)
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    l.w.run(100 * SECOND)
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
+    start_from(mut l, old, 5)
+    // Until a member has said what it has, nobody knows whether something is missing.
+    assert boss_node(l).hosted[0].copied_at == 5
+    l.w.run(70 * SECOND)
+    assert boss_node(l).hosted[0].copied_at == 0 && !boss_node(l).hosted[0].has_rival()
+    change(mut l) { mut h, by, wall => let _ = try h.set_name("spare", by, wall) }
+    l.w.run(5 * SECOND)
+    for m in [LAB_A, LAB_B] { assert config_at(l.w, m).name == "spare" }
+}
+
+test "one that is behind stops, turns nobody away, and says what the other one signed" {
+    let l = settled_lab(902, 3)
+    let c = address_of(l.w, LAB_C)
+    // The old one knows nothing of C. The spare let it in later.
+    change(mut l) { mut h, by, wall => h.open = false; let _ = try h.remove_applicant(c, by, wall) }
+    l.w.run(5 * SECOND)
+    let old = copy_of(l)
+    l.w.run(70 * SECOND)
+    change(mut l) { mut h, by, wall => let _ = try h.authorize(c, 0, by, wall); let _ = try h.set_name("newer", by, wall) }
+    l.w.run(5 * SECOND)
+    let newest = boss_node(l).hosted[0].revision
+    assert config_at(l.w, LAB_C).name == "newer"
+    start_from(mut l, old, 0)
+    l.w.run(70 * SECOND)
+    let h = boss_node(l).hosted[0].clone()
+    assert h.has_rival() && h.rival[0].head.revision == newest && h.rival[0].config.len() == 1 && h.rival[0].config[0].name == "newer"
+    assert l.w.events.filter({ e => e.2 == Event.Superseded(l.net) }).len() == 1
+    // Everybody is still on the network as the spare left it, also C, which this controller does not know.
+    for m in [LAB_A, LAB_B, LAB_C] { assert config_at(l.w, m).revision == newest }
+    // It signs nothing, whatever is asked of it, and nothing of that stays.
+    let me = boss_node(l).identity.clone()
+    let wall = l.w.clock().wall
+    let g = h.clone()
+    assert (try g.set_name("x", me, wall)) is .Err(.Behind) && (try g.set_routes([], me, wall)) is .Err(.Behind) && (try g.set_dns(.None, me, wall)) is .Err(.Behind)
+    assert (try g.deauthorize(address_of(l.w, LAB_A), me, wall)) is .Err(.Behind) && g.name == h.name && g.revision == h.revision && g.signed == h.signed
+}
+
+test "it goes on with what the other one signed, and keeps what only it knows" {
+    let l = settled_lab(903, 3)
+    let (a, b, c) = (address_of(l.w, LAB_A), address_of(l.w, LAB_B), address_of(l.w, LAB_C))
+    change(mut l) { mut h, by, wall =>
+        h.open = false
+        let _ = try h.remove_applicant(c, by, wall)
+        for i in 0..h.applicants.len() { if h.applicants[i].addr == a { h.applicants[i].description = "mine" } }
+        let _ = try h.set_groups(["work", "old"], by, wall)
+        let _ = try h.expect(Expected { addr: Addr { b: [9; 10] }, name: "later", v4: 0, bridge: false, description: "", groups: [1, 2] })
+        let _ = try h.add_ticket([5u8; 16], true, 24, "", "", wall)
+    }
+    l.w.run(5 * SECOND)
+    let old = copy_of(l)
+    l.w.run(70 * SECOND)
+    // Later C came and B was put out.
+    change(mut l) { mut h, by, wall => let _ = try h.authorize(c, 0, by, wall); let _ = try h.deauthorize(b, by, wall); let _ = try h.set_mtu(1400, by, wall); let _ = try h.rename_group("old", "new", by, wall); let _ = try h.set_groups_of(a, ["new"], by, wall); h.reign.heir = .None }
+    l.w.run(5 * SECOND)
+    let newest = boss_node(l).hosted[0].revision
+    start_from(mut l, old, 0)
+    l.w.run(70 * SECOND)
+    assert boss_node(l).hosted[0].has_rival() && goes_on(mut l, true)
+    l.w.run(5 * SECOND)
+    let h = boss_node(l).hosted[0].clone()
+    assert !h.has_rival() && h.revision > newest && h.mtu == 1400
+    assert h.applicants.any({ x => x.addr == a && x.authorized && x.description == "mine" }) && h.applicants.any({ x => x.addr == c && x.authorized })
+    assert !h.applicants.any({ x => x.addr == b && x.authorized }) && h.expected.any({ e => e.name == "later" })
+    // Groups come along, and a number that means another group now is not kept for those whom the other one does not know.
+    assert h.groups.len() == 2 && h.groups[1].name == "new" && h.applicants.any({ x => x.addr == a && x.groups == [2] }) && h.expected.any({ e => e.groups == [1] })
+    // The other one may have let somebody in with it.
+    assert h.tickets.is_empty()
+    assert config_at(l.w, LAB_A).revision == h.revision && has_member(l, LAB_A, LAB_C) && !has_member(l, LAB_A, LAB_B)
+}
+
+test "or with what it has, above the revision of the other one" {
+    let l = settled_lab(904, 2)
+    let old = copy_of(l)
+    l.w.run(70 * SECOND)
+    change(mut l) { mut h, by, wall => let _ = try h.set_name("other", by, wall) }
+    l.w.run(5 * SECOND)
+    let newest = boss_node(l).hosted[0].revision
+    start_from(mut l, old, 0)
+    l.w.run(70 * SECOND)
+    assert boss_node(l).hosted[0].has_rival() && goes_on(mut l, false)
+    l.w.run(5 * SECOND)
+    for m in [LAB_A, LAB_B] { assert config_at(l.w, m).name == "lab" && config_at(l.w, m).revision > newest }
+}
+
+test "a controller that has the members already takes all that the config says, whatever a charter or a certificate can say" {
+    let c = full_config()
+    let me = vector_identity()
+    // The same machines, and nothing else is the same.
+    let h = Hosted.new(c.id, "mine", 0x0a01_0000, 24, false)?
+    h.groups = [NamedGroup { number: 1, name: "printers" }]
+    for m in c.members { h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: "x", v4: 0x0a01_0001 + h.applicants.len().to_u32(), bridge: !m.bridge, groups: [1], until: 7, authorized: false, ignored: true, asked_at: 0 }) }
+    let count = h.applicants.len()
+    h.take_config(c, WALL)
+    h.publish(me, WALL)?
+    assert h.applicants.len() == count
+    let new = contents(open_config_of(h.signed, .Some(c.id), me.public)?)
+    let old = contents(open_config(c.sign(vector_identity()), vector_identity().public)?)
+    assert old.len() > 1 && new == old
+    // Whose time is over keeps their place, and does not come back in.
+    let wall = (c.members[1].until + 1) * SECOND
+    h.take_config(c, wall)
+    let i = seat_of(h, c.members[1].key) ?? 99
+    assert !h.applicants[i].authorized && h.applicants[i].v4 == c.members[1].v4 && h.applicants.filter({ a => a.authorized }).len() == count - 1
+}
+
+test "a guest whose time came while there were two controllers stays out, whichever goes on" {
+    for theirs in [true, false] {
+        let l = settled_lab(910, 3)
+        let c = address_of(l.w, LAB_C)
+        change(mut l) { mut h, by, wall => h.open = false; let _ = try h.set_until(c, wall / SECOND + 300, by, wall) }
+        l.w.run(5 * SECOND)
+        let old = copy_of(l)
+        l.w.run(70 * SECOND)
+        change(mut l) { mut h, by, wall => let _ = try h.set_name("newer", by, wall) }
+        l.w.run(5 * SECOND)
+        start_from(mut l, old, 0)
+        l.w.run(70 * SECOND)
+        assert boss_node(l).hosted[0].has_rival()
+        // Nobody can be put out by a controller that has stopped.
+        l.w.run(200 * SECOND)
+        assert boss_node(l).hosted[0].applicants.any({ a => a.addr == c && a.authorized })
+        assert !boss_node(l).hosted[0].with_theirs(l.w.clock().wall).applicants.any({ a => a.addr == c && a.authorized })
+        // Not even for a moment.
+        assert goes_on(mut l, theirs) && !open_config(boss_node(l).hosted[0].signed, boss_node(l).identity.public)?.members.any({ m => m.key.addr() == c })
+        l.w.run(5 * SECOND)
+        assert boss_node(l).hosted[0].name == (if theirs { "newer" } else { "lab" }) && !has_member(l, LAB_A, LAB_C)
+        assert boss_node(l).hosted[0].applicants.any({ a => a.addr == c && !a.authorized && a.v4 != 0 })
+    }
+}
+
+test "the one that others have overtaken hears of it as well, so no change goes without a word" {
+    let l = settled_lab(905, 2)
+    // The old one was switched on, and changed something before anybody told it anything.
+    let mine = copy_of(l)
+    l.w.run(70 * SECOND)
+    change(mut l) { mut h, by, wall => let _ = try h.set_name("old one", by, wall) }
+    l.w.run(5 * SECOND)
+    // Now the spare again, with its own state.
+    start_from(mut l, mine, 0)
+    l.w.run(70 * SECOND)
+    assert boss_node(l).hosted[0].has_rival() && boss_node(l).hosted[0].rival[0].config[0].name == "old one" && boss_node(l).hosted[0].name == "lab"
+}
+
+test "nobody can stop a controller by saying that they have something newer" {
+    let l = settled_lab(906, 2)
+    let revision = boss_node(l).hosted[0].revision
+    let hello = std.bytes.Bytes.new()
+    put_net_hello(mut hello, l.net, FUTURE)
+    // It asks for proof a few times, and then answers as always.
+    for _k in 0..5u64 {
+        let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
+        assert read_message(last_said(l, LAB_CONTROLLER)) is .Some(.NetAsk { have, .. }) && have == revision
+    }
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
+    assert read_message(last_said(l, LAB_CONTROLLER)) is .Some(.NetHead { .. })
+    // A head that it has not signed, one that is older, and one of another network of its own.
+    let liar = l.w.hosts[LAB_A.to_u64()].node.identity.clone()
+    let forged = sign_unchecked(NetConfig { revision: FUTURE, ..config_at(l.w, LAB_A) }, [], liar)
+    let elsewhere = NetConfig { revision: FUTURE, id: NetId { controller: l.net.controller, number: l.net.number + 1 }, ..config_at(l.w, LAB_A) }.sign(boss_node(l).identity)
+    let past = next_config(l, LAB_A, revision - 1, "past")
+    for signed in [forged, elsewhere, past] { let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, signed)); assert !boss_node(l).hosted[0].has_rival() }
+}
+
+test "a true head with rubbish behind it stops the controller, and another member still says what it stands for" {
+    let l = settled_lab(907, 2)
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).events.contains(Event.Superseded(l.net))
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_B, part_message(l.net, FUTURE, next)).events.is_empty() && boss_node(l).hosted[0].rival[0].config.is_empty()
+    let bad = std.bytes.Bytes.new()
+    put_net_part(mut bad, l.net, 0, FUTURE, 100, 0, [7u8; 100])
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, bad)
+    assert boss_node(l).hosted[0].rival[0].config.is_empty() && !goes_on(mut l, true)
+    // It may go on with its own all the same. Here B has the rest.
+    let again = hear(mut l.w, LAB_CONTROLLER, LAB_B, news_message(0, next))
+    assert !again.events.contains(Event.Superseded(l.net)) && again.datagrams.len() == 1
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_B, part_message(l.net, FUTURE, next))
+    assert boss_node(l).hosted[0].rival[0].config.len() == 1
+}
+
+test "it gives up when the pieces do not come, and goes on above a revision that is ahead of its clock" {
+    let l = settled_lab(909, 2)
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).datagrams.len() == 1 && boss_node(l).hosted[0].rival[0].fetch.len() == 1
+    // A does not have them.
+    l.w.run(3 * SECOND)
+    assert boss_node(l).hosted[0].rival[0].fetch.len() == 1
+    l.w.run(3 * SECOND)
+    assert boss_node(l).hosted[0].rival[0].fetch.is_empty() && boss_node(l).hosted[0].has_rival()
+    assert goes_on(mut l, false) && boss_node(l).hosted[0].revision > FUTURE
+}
+
+test "what is saved of a newer revision counts only if we signed it for this network" {
+    let l = settled_lab(908, 1)
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    let me = boss_node(l).identity.public
+    assert Rival.read(next[..HEAD_LEN], l.net, me) is .Some(r) && r.head.revision == FUTURE && r.config.is_empty()
+    assert Rival.read(next[..HEAD_LEN], NetId { number: l.net.number + 1, ..l.net }, me) is .None && Rival.read(next[..100], l.net, me) is .None
+    assert Rival.read(next[..HEAD_LEN], l.net, key_of(l, LAB_A)) is .None
+}

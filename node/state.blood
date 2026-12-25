@@ -14,6 +14,7 @@
 ///     DIR/blocked.json      addresses that it takes nothing from: see blocked.blood
 ///     DIR/places.json       where members of our networks were last reached: see remembered.blood
 ///     DIR/invites.json      the invites of VEIN_JOIN that were used: see asked.blood
+///     DIR/copies.json       who can read copies of this controller, and how often one is made: see copies.blood
 ///     DIR/changes.json      who changed what in the networks this node controls: see changes.blood
 ///
 /// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
@@ -134,6 +135,9 @@ priv struct HostedFile {
     held_since: u64 = 0
     groups: Vec<GroupFile> = []
     tickets: Vec<InviteFile> = []
+    /// The head that another controller with our key has signed, in hex, or empty, and when the copy was made that this came from.
+    rival: str = ""
+    copied_at: u64 = 0
 }
 
 /// A heart to use.
@@ -457,6 +461,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         stranger_hours: h.stranger_hours, awake: h.awake, approval_in_rush: h.approval_in_rush, held_since: h.held_since, groups: [GroupFile { number: g.number, name: g.name.clone() } for g in h.groups],
         reign: pack_reign(h.reign), owed: if h.owed is .Some(k) { k.text() } else { "" },
         tickets: [InviteFile { mark: std.enc.hex_str(t.mark), once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets],
+        rival: if h.has_rival() { std.enc.hex_str(h.rival[0].signed_head) } else { "" }, copied_at: h.copied_at,
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -503,7 +508,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         if (if reign.controller is .Some(k) { k != me } else { id.controller != me.addr() }) { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
         let h = vein.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
-        h.revision = sane(f.revision)
+        // One that goes with something signed is checked below. It can be far ahead: see core/network/spare.blood.
+        h.revision = if f.signed.is_empty() { sane(f.revision) } else { f.revision }
         h.signed = std.enc.hex_decode_vec(f.signed)?
         let signed: Vec<vein.Public> = []
         let old = false
@@ -552,6 +558,8 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.kept = h.awake
         h.approval_in_rush = f.approval_in_rush
         h.held_since = sane(f.held_since)
+        h.copied_at = f.copied_at
+        if !f.rival.is_empty() && vein.Rival.read(std.enc.hex_decode_vec(f.rival) ?? [], id, me) is .Some(r) && r.head.revision > h.revision { h.rival.push(r.clone()) }
         for e in f.expected {
             let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(), groups: e.groups.clone(), owner: e.owner.clone(), until: vein.kept_end(e.until) }
             let taken = try h.expect(x.clone())

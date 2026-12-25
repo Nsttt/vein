@@ -790,6 +790,8 @@ pieces. It builds only on revisions that it had itself, and sends everything oth
 
 A head of the controller with the same or a higher revision ends a fetch from a member, and starts one from the controller.
 
+**The controller may ask too.** To a NET_ASK from the controller, a member with a higher revision answers NET_NEWS, and it gives it pieces. See [Two controllers with one key](#two-controllers-with-one-key).
+
 **Out of reach.** The controller counts as silent when the oldest question without an answer is 3 s old. The key that heads are checked with is then the one of the last handover, or that which signed the
 saved config.
 
@@ -827,6 +829,19 @@ HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how man
 
 Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
 the allowance for heads of the network.
+
+### Two controllers with one key
+
+[CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own, from a peer whose HELLO has PASSES, answers with
+NET_ASK, five times in each session at most, and then as always. NET_NEWS with a head above its own revision, of the same number of handovers and with its own signature, makes that head the **rival** of the network. From
+then on:
+
+- `publish` fails, so nothing changes, and strangers are not let in.
+- NET_HELLO and NET_FETCH for the network get no answer, but for a NET_ASK while the pieces of the rival are missing. Announcements that are under way end.
+- It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked.
+- The rival is saved, without its pieces.
+
+`Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own.
 
 ### What the pieces may say
 
@@ -1626,6 +1641,14 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
 `passing` is what members say to each other about the config of their network, and has no function for others. `ledger` remembers what changed from one revision to the next, and cuts the pieces that lead
 from one to another: a controller has one for each network, and so has a member.
 
+### core/network/spare.blood, `namespace vein`
+
+    pub struct Rival { pub head: Head, pub signed_head: Vec<u8>, pub config: Vec<NetConfig> }   // `config` is empty until a member has given it
+    pub fn Rival.read(signed_head: [u8], id: NetId, me: Public) -> Option<Rival>                 // from a file
+    pub fn Hosted.has_rival(h: Hosted) -> bool
+    pub fn Hosted.with_theirs(h: Hosted) -> Hosted                                              // to show what would be different
+    pub fn Node.go_on(mut n, h: u64, theirs: bool, now, mut out) fails { HostError }
+
 ### core/network/routes.blood, `namespace vein`
 
     @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
@@ -1832,6 +1855,7 @@ not due does something.
   asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
   `web/console/test/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
   `web/console/test/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
+- `copies.blood` makes copies of a controller and puts them back, and says what another controller with the same key has signed. `age.blood` reads and writes files in the format of age.
 - `handover.blood` makes and signs handover keys, reads the lines that people copy for it, and keeps in `handed/` which networks this node
   controlled once.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`

@@ -392,13 +392,24 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         let ticket = std.text.join(["0" for _k in 0..vein.TICKET_DIGITS], "")
         let heir = key_line([7; 32])
         let list = list_of("9.0.0", "2027-01-10T08:00:00Z")
-        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "/newer", "/controller/network", member.clone(), member.clone(), "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
+        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/copy", "/controller/copy/now", "/controller/copy/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
             "/artery", "/machine/pc", "/wake", "/blocked", "/blocked/192.0.2.0%2F24", "/blocked/192.0.2.7", "/controller", "/controller/change", "/network/$id", "/peer/${who[1]}"]
         let took: u64 = 0
         let now = NOW
         for k in 0..350u64 {
             // Whoever was taken off the list asks again.
             if k % 20 == 0 && !b.n.hosted.is_empty() { for m in 2..4u8 { let _ = b.n.hosted[0].admit(identity(m).public, b.n.identity, now.wall) } }
+            // Another controller with the same key was there, and signed what it wanted.
+            if k % 25 == 12 && !b.n.hosted.is_empty() && !b.n.hosted[0].has_rival() && (try vein.open_config(b.n.hosted[0].signed, b.n.identity.public)) is .Ok(c) {
+                c.revision = [c.revision + 1, c.revision + 1_000_000][r.below(2)]
+                c.issued_at = [now.wall / vein.SECOND, 0, 1 << 62, std.u64.MAX][r.below(4)]
+                for i in 0..c.members.len() { c.members[i].until = [0u64, 1, 1_800_100_000, std.u64.MAX][r.below(4)] }
+                let signed = c.sign(b.n.identity)
+                if !signed.is_empty() && vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) is .Some(other) {
+                    if r.below(4) != 0 { other.config = [move c] }
+                    b.n.hosted[0].rival = [move other]
+                }
+            }
             let path: str = one_of(paths, mut r)
             let body = if path == net || path == "/controller/network" {
                 object_of([
@@ -428,6 +439,14 @@ test "no request makes a node trap, and whatever it took, it starts again with t
             } else if path == "/controller/handover" {
                 let signed = (vein.Handover { id: vein.NetId.parse(id)?, number: 1, by: [0; 32], to: b.n.identity.public, next: [9; 32] }).sign([7; 32])
                 "{\"handover\":${odd_text([signed_line(signed)], mut r)}}"
+            } else if path == "$net/rival" {
+                "{\"with\":${odd_text(["theirs", "ours"], mut r)}}"
+            } else if path == "/controller/copy" {
+                object_of([("key", odd_text([age_public_text(std.crypto.x25519_public([9; 32])), age_secret_text([9; 32]), ""], mut r)), ("hours", odd_number(mut r))], mut r)
+            } else if path == "/controller/restore/piece" {
+                object_of([("at", odd_number(mut r)), ("data", odd_text(["AAAA", "A===", "YWdl"], mut r))], mut r)
+            } else if path == "/controller/restore" {
+                "{\"key\":${odd_text([age_secret_text([9; 32])], mut r)}}"
             } else if path == "/newer" {
                 let said = if r.below(2) == 0 { list.clone() } else { bent(list, 2, mut r) }
                 "{\"on\":${odd_bool(mut r)},\"list\":${std.json.encode(said)},\"signature\":${std.json.encode(if r.below(4) == 0 { "x" } else { sign_as(7, said) })}}"
@@ -449,6 +468,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
             if reply.status == 200 && method != "GET" { took += 1 }
             now = vein.Now { mono: now.mono + r.below(5) * vein.SECOND, wall: now.wall + r.below(5) * vein.SECOND }
             b.n.tick(now, mut b.out)
+            tick_copies(mut b.d, b.n, now)
             b.out.clear()
         }
         assert seed > 7 || took > 5
@@ -504,6 +524,64 @@ test "whatever a controller signs, a member shows it, takes the network over wit
             assert again.hosted.len() == b.n.hosted.len()
         }
         assert seed > 7 || taken > 1
+    }
+}
+
+// ---- Copies of a controller ----
+
+@tag("random")
+test "whatever is in a copy, a node refuses it or starts with it" (seed: u64) {
+    provide { std.sys.Host, std.os.Libc } {
+        let r = std.rand.seeded(seed)
+        let t = std.test.TempDir.with_prefix("vein-random")?
+        defer std.test.TempDir.close_quiet(move t)
+        // A controller that is on its own network, with somebody who is a member and an invite.
+        let b = controller_in(t.path())?
+        let id = b.n.hosted[0].id
+        assert status(mut b, "POST /network/$id", "") == 200 && status(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\"}") == 200
+        let good = files_to_copy(t.path())?
+        good.push(CopiedFile { name: "copy.json", bytes: std.bytes.of_str(std.json.encode(CopyNote { address: b.n.address().text(), made: NOW.wall / vein.MILLI })) })
+        let (taken, refused): (u64, u64) = (0, 0)
+        for k in 0..16u64 {
+            let files = good.clone()
+            // The first is as it was. Whoever knows the public key can seal anything.
+            if k > 0 {
+                let at = r.below(files.len())
+                match r.below(6) {
+                    0 | 1 => files[at].bytes = std.bytes.of_str(swollen(std.bytes.to_str(files[at].bytes) ?? "", mut r))
+                    2 | 3 => bend(mut files[at].bytes, 2, mut r)
+                    4 => { let _ = try files.remove(at) }
+                    _ => { let name = bent(files[at].name, 2, mut r); if name.len() <= 100 { files[at].name = name } }
+                }
+            }
+            let there = std.test.TempDir.with_prefix("vein-random")?
+            defer std.test.TempDir.close_quiet(move there)
+            let sealed = age_seal(std.crypto.x25519_public(COPY_SECRET), [k.to_u8(); 64], tar_of(files, NOW.wall / vein.MILLI)) ?? []
+            // Over the API, as the page sends it. A program with the token of the controller does the same.
+            let c = Bench { n: node(4), d: Desk.new(there.path(), 9797, []), out: vein.Outbox.new() }
+            assert send_piece(mut c, sealed, 0, sealed.len()) == 200
+            let s = serve_request("POST", "/controller/restore", "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}", [Access.Full, .Controller][r.below(2)], mut c.d, mut c.n, NOW, mut c.out)
+            if s.status != 200 {
+                assert k > 0 && (s.status == 400 || s.status == 500) && !finish_restore(there.path())?
+                refused += 1
+                continue
+            }
+            taken += 1
+            assert finish_restore(there.path())?
+            // It starts, or says which file is damaged.
+            let me = load_identity(there.path())?
+            assert me.public == b.n.identity.public
+            let n = node(1)
+            if (try load_networks(there.path(), mut n, NOW, mut c.out)) is .Ok(_) {
+                let d = Desk.new(there.path(), 9797, [])
+                let read = try load_copies(there.path(), "", n.address())
+                if move read is .Ok(kept) { d.copies = move kept }
+                for s in 1..4u64 { n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut c.out) }
+                tick_copies(mut d, n, NOW)
+                for path in ["/status", "/controller/network", "/controller/network/$id/member", "/controller/copy"] { let _ = serve_request("GET", path, "", .Full, mut d, mut n, NOW, mut c.out) }
+            } else { assert k > 0 }
+        }
+        assert seed > 7 || (taken > 1 && refused > 1)
     }
 }
 

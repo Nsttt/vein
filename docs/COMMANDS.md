@@ -33,7 +33,9 @@ vein net ...                       net new, net allow, net members, net log [NET
                                    net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                    net broadcast NET on|off, net links NET [on|off], net quantum NET on|off,
                                    net strangers NET [30d|12h|forever],
-                                   net rush NET [on|off|over], net replace NET MEMBER NEW
+                                   net rush NET [on|off|over], net replace NET MEMBER NEW, net rival NET [theirs|ours]
+vein copy                          how the encrypted copies of a controller go. copy init makes the key for them, copy key KEY names it, then
+                                   copy every HOURS, copy now, and copy restore FILE KEYFILE on a new machine: see CONSOLE.md
 vein handover init                 makes handover.json, the key that can give a network another controller
 vein handover sign FILE REQUEST    signs what `net take NET` prints. net handover NET [KEY] names the key, net take HANDOVER uses it
 vein service install | uninstall | start | stop | status
@@ -69,7 +71,9 @@ The state directory is `/var/lib/vein` on Linux, `/Library/Application Support/V
 | `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](API.md#reaching-it) |
 | `aorta`, `arteries.d/ID.artery`, `ID.older` beside it, `grafts.json`, `hearts` | the [hearts](ARTERIES.md) that it uses |
 | `networks/`, `local.json` | networks that it is on, and what they may do |
-| `hosted/` | networks that it controls. Keep a copy: without it nobody can change them any more |
+| `hosted/` | networks that it controls. Without it nobody can change them any more, so have [copies](CONSOLE.md#start) made |
+| `copies.json`, `copies/` | who can read the encrypted copies of a controller, and the last seven of them |
+| `before-restore/` | what was here before a copy was put back |
 | `changes.json` | who changed what in the networks that it controls, for `vein net log` |
 | `handed/` | networks that it controlled until they were handed over |
 | `newer.json`, `release-signers` | what it heard of the newest release, and the keys to trust for that in place of ours |
@@ -97,6 +101,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `newerFrom` | | `"https://..."`: where to ask for the list of the newest release, for whoever makes packages of their own. The public keys for that go into the file `release-signers` in the state directory, in the form of `docs/release-signers`, and then count in place of ours |
 | `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. Without this key it does so unless the kernel is a 7.0 or a 7.1 before 7.1.5: those damage such rows on some network cards. Say `true` if your distribution has mended its 7.0, and `false` if sending is far slower than it should be |
 | `interfacePrefixBlacklist` | `[]` | never reach peers through interfaces whose names start so |
+| `copyDirectory` | | the whole path of a directory for the encrypted copies of a controller, in place of `copies` in the state directory |
 | `interfacePrefixEmergency` | `[]` | use interfaces whose names start so only when nothing answers on any other. For mobile data that costs money |
 | `apiListen` | | `"IP:PORT"`: the local API also listens here, for other machines. One address of this machine, and a port of its own |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. Nobody else does, and these need a token too |

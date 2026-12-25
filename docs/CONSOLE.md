@@ -75,25 +75,46 @@ These may be in `.env`, or in the environment:
 | `VEIN_UI` | a directory with [a page of your own](#your-own-page) |
 | `VEIN_IMAGE` | the image, if it is not called `vein`. From the first release on, `ghcr.io/nsttt/vein` is the one of the newest release: with it there is nothing to build |
 
-**A copy.** The volume `node` holds the identity of the controller and all networks. Without it nobody can change the networks any more.
-This writes a copy, which is as secret as the volume:
+**When the controller breaks.** The volume `node` holds the identity of the controller and all networks. Without it nobody can change the networks any more. Prepare two things, since each helps in another case:
+
+| what happened | what you do | what you need |
+|---|---|---|
+| the disk or the machine broke, or you move to another one | put back a copy. It is the same controller, with everything that it knew | a copy, and `copy.key` |
+| somebody stole the key of the controller, or there is no copy | [another member takes over](#another-controller), with a key of its own | `handover.json` |
+
+**Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Paste the public key that it prints into the page, under *Networks*, *Copies of this controller*,
+or run `vein copy key age1...`. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.
+
+- **Take them elsewhere.** They are in `/var/lib/vein/copies`, on the same disk as the controller. Download them on the page, copy the directory, or put `"copyDirectory": "/mnt/nas/vein"` into `vein.conf`, which has to be a place that the container sees.
+- `vein copy` says when the last one was made, `vein copy now` makes one, and `vein copy every 6` changes how often. If one fails, the page and `vein status` say so.
+- A copy opens without Vein too: `age -d -i copy.key FILE | tar -xf -`.
+- The users of the page are on the volume `console`, and not in it. Neither is `vein.conf`.
+
+**Put a copy back.** Start a new controller that has no networks yet. On its page, open *Copies of this controller*, *Put a copy back*, and give it the file and the last line of `copy.key`. Or, where the node runs:
+
+```sh
+vein copy restore vein-ADDRESS-DATE.age copy.key
+```
+
+It starts again as the old controller. Members find it by themselves, and nobody joins again. If it has a public address of its own, change that where you gave it out. What the new machine had before is in `before-restore`, in its state directory.
+
+- If something was changed after the copy, the controller hears that from the first member that asks. It then says what is different, and changes nothing until you tell it to go on, on the page of the network or with `vein net rival NETWORK theirs`.
+- As long as no member has asked, it says how old the copy is.
+- Secret invites are gone, since one may have been used after the copy was made. Make new ones.
+- **Never run both.** If the old one comes on again, it notices that there is another one, says so and stops changing things. Switch it off, or put `vein net rival NETWORK theirs` on the one that is to stay.
+
+A `tar` of the whole volume still works, and is as secret as the volume:
 
 ```sh
 (umask 077; docker compose exec -T node tar -C /var/lib/vein -cf - . >vein-node.new) && mv vein-node.new vein-node.tar
-```
-
-To start from a copy, on another machine or with new volumes, put it back **before** the first `docker compose up -d`. The users of the page
-are on the volume `console`, and not in it:
-
-```sh
-docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-node.tar
+docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-node.tar    # before the first docker compose up -d
 ```
 
 **A key for when it is lost or stolen.** Without one, that is the end of its networks. On another machine, not on the controller, run `vein handover init`. It writes
 `handover.json`. Keep that secret, and where you find it in some years, such as with your passwords. Then paste the line that it prints into the page, under
 *If this controller is lost or stolen*. Do this for each network. One key can serve several.
 
-**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
+<a id="another-controller"></a>**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
 ID, and nobody joins again. Members that are off follow when they are back. The page of the new controller says who has not. It does not know your notes, whom you
 expected and whom you turned away, and it starts with approval for each new machine. If the key of the old one was stolen, put it out of the network too, and give out new
 invites.

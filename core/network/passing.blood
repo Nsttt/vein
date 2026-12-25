@@ -182,7 +182,13 @@ priv fn note_question(mut n: Node, k: u64, now: Now, mut out: Outbox) {
 /// Another member asks whether we have something newer than revision `have` of handover `number`.
 priv fn on_net_ask(mut n: Node, i: u32, route: Route, net: NetId, number: u32, have: u64, now: Now, mut out: Outbox) {
     let .Some(k) = network_at(n, net) else { return }
-    if n.networks[k].controller == n.addr || !is_mate(n, k, i) { return }
+    if n.networks[k].controller == n.addr { return }
+    // The controller was started from an old copy, and we have something that it has signed and does not know.
+    if n.peers[i.to_u64()].addr == .Some(n.networks[k].controller) {
+        if number == n.networks[k].reign.number() && has_news(n.networks[k]) && have < n.networks[k].revision && may_answer(mut n, i, HEAD_LEN, now.mono) { send_news(mut n, k, i, .Some(route), now, mut out) }
+        return
+    }
+    if !is_mate(n, k, i) { return }
     keep_last(mut n.networks[k].gossip.askers, i, MAX_ASKERS)
     if !may_answer(mut n, i, HEAD_LEN, now.mono) { return }
     let ours = n.networks[k].reign.number()
@@ -197,6 +203,7 @@ priv fn contradicts(a: Head, b: Head) -> bool { a.revision == b.revision && !a.a
 /// Another member says which head it has.
 priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8], now: Now, mut out: Outbox) {
     let .Some(net) = head_net(signed) else { return }
+    if hosted_at(n, net) is .Some(h) { on_rival_head(mut n, i, h, number, signed, now, mut out); return }
     let .Some(k) = network_at(n, net) else { return }
     if n.networks[k].controller == n.addr || !is_mate(n, k, i) { return }
     let ours = n.networks[k].reign.number()
@@ -308,7 +315,7 @@ priv fn fail_giver(mut n: Node, k: u64, i: u32, now: Now, mut out: Outbox) {
 /// Answers a NET_FETCH for a network that we are on and do not control. False if peer `i` has no business asking.
 priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) -> bool {
     let .Some(k) = network_at(n, net) else { return false }
-    if n.networks[k].controller == n.addr || !is_mate(n, k, i) { return false }
+    if n.networks[k].controller == n.addr || !(is_mate(n, k, i) || n.peers[i.to_u64()].addr == .Some(n.networks[k].controller)) { return false }
     let .Some(who) = n.peers[i.to_u64()].addr else { return true }
     if !has_news(n.networks[k]) || !spend(mut n.networks[k].gossip.gifts, GIFT_COST, GIFT_BURST, now.mono) { return true }
     let revision = n.networks[k].revision

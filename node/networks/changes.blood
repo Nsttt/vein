@@ -256,6 +256,9 @@ pub fn change_text(r: ChangeRow) -> str {
     match r.what {
         "made" => "Made the network, with the range ${r.now}"
         "deleted" => "Deleted the network"
+        "wentOn" => if r.now == "theirs" { "Went on with what another controller with the same key had signed" } else { "Went on with what this controller had, in place of what another one with the same key had signed" }
+        "copyKey" => if r.now.is_empty() { "Stopped the copies of this controller" } else { "Has copies of this controller made for the key ${r.now}" }
+        "copyHours" => "Has a copy of this controller made every ${r.now} hours, and not every ${r.was}"
         "allowed" => if r.now.is_empty() { "Let $who in" } else { "Let $who in, as ${r.now}" }
         "expected" => "Let $who in before it asked, as ${r.now}"
         "unexpected" => "Took back that $who may come in"

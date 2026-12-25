@@ -152,6 +152,7 @@ priv fn put_event(d: Demo, e: vein.Event, mut o: std.bytes.Bytes) {
         .KeyTwice(a) => { peer = .Some(a); "twice" }
         .HandedOver(_) => "handed"
         .TwoHandovers(_) => "split"
+        .Superseded(_) => "superseded"
         .Retired(_) => "retired"
         .Wake(_, _, _) => "wake"
         .Invited(_, a) => { peer = .Some(a); "invited" }

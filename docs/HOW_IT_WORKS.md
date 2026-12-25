@@ -58,8 +58,8 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 ### Networks and their controller
 
 - 1024 members and 256 rules in a network.
-- One controller per network, with no spare. While it is off the network keeps working, but nobody can be added or
-  removed.
+- One controller per network. While it is off the network keeps working, but nobody can be added or removed. If it breaks, another
+  machine goes on from a [copy](CONSOLE.md#start).
 - Whoever steals the key of a controller controls its networks. With a handover key, which you make before that and keep elsewhere, another machine takes a
   network over and the members follow: [CONSOLE.md](CONSOLE.md#start). Without one, every machine has to join a new network.
 - When a network uses something that the Vein on a machine is too old for, that machine turns the network off and says so, or leaves

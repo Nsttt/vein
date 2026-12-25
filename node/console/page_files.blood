@@ -496,6 +496,7 @@ let status = null, networks = [], peers = [], arteries = [], hosted = [];
 let peersAt = -Infinity, peerAt = new Map(); // address -> peer
 let ways = null, waysAt = -Infinity;  // how a new machine finds this controller: [{ id, seeds }], or null if unknown
 let handed = [], handedAt = -Infinity; // networks that this node controlled until they were handed over
+let copies = null, copiesAt = -Infinity; // who gets copies of this controller, or null from an older node
 const members = new Map();            // network id -> { mark, at, list }
 const links = new Map();              // network id -> { at, says }: how its members reach each other, where the network asks
 const drafts = new Map();             // field id -> what was typed
@@ -646,6 +647,11 @@ async function refresh() {
     }
     if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
     const gone = s.apiVersion >= 1 && !id && !ofSome() && older(handedAt, 30000) ? (await ask("GET", "/controller")).handedOver || [] : null;
+    let kept = null;
+    if (s.apiVersion >= 1 && !id && isAdmin() && !ofSome() && older(copiesAt, 10000)) {
+      try { kept = await ask("GET", "/controller/copy"); } catch (e) { if (e.status !== 404) throw e; }
+      if (fresh()) { copies = kept; copiesAt = performance.now(); }
+    }
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
     if (gone) { handed = gone; handedAt = performance.now(); }
@@ -698,7 +704,7 @@ async function run(form, work, done, fields = [], focus = "") {
     if (asking === form) asking = "";
     for (const m of members.values()) m.mark = "";
     for (const l of logs.values()) l.at = -Infinity;
-    usersAt = -Infinity;
+    usersAt = copiesAt = -Infinity;
     for (const f of fields) unsettled.add(f);
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
@@ -1088,6 +1094,7 @@ function hostedView() {
         cell("", labelOf(n)), cell("Network ID", copied(n.id, "network ID")), cell("Controller", copied(n.controller, "address of the controller"))))),
     ),
     isAdmin() && h("section", {}, h("h2", {}, "Make a network"), createForm()),
+    copiesPart(),
     !ofSome() && logPart("all", "Changes", "Who changed what in all networks, also in those that are deleted."),
   ];
 }
@@ -1917,6 +1924,85 @@ function reignPart(n) {
         submit(id, "Set the handover key", "Setting it…", drafts.has(line)))));
 }
 
+/** Two controllers with one key: this one has heard that the other is ahead, and waits to be told how to go on. */
+function rivalPart(n) {
+  if (!n.rival) return null;
+  const go = (with_, label, why, done) => careful(`rival-${with_}`, label, why, "Yes, go on", "Going on…", () => run(`rival-${with_}`, () => ask("POST", `/controller/network/${n.id}/rival`, { with: with_ }), done, [], "title"));
+  return h("div", { key: "rival", class: "notice stack" },
+    h("p", {}, h("strong", {}, "Another controller has the same key as this one, and has signed something newer."), " That was ", when(n.rival.signed), ". Nothing can be changed here until you say how to go on. Members stay on the network meanwhile, with what the other one signed."),
+    n.rival.known && n.rival.changes.length > 0 && [h("p", {}, "With that, this would be different here:"), h("ul", {}, n.rival.changes.map((c, i) => h("li", { key: String(i) }, clean(c, 1000, true))))],
+    n.rival.known && !n.rival.changes.length && h("p", {}, "It says the same as this one has."),
+    !n.rival.known && h("p", {}, "No member has said yet what is in it. That takes a minute after one of them is on."),
+    !isAdmin() ? h("p", {}, "Only an admin of all networks can go on here.") : [
+      h("p", {}, "Stop the other controller first. Only one of the two may run."),
+      n.rival.known && h("div", { key: "theirs" }, go("theirs", "Go on with what the other one has", "This controller takes over all of it. Notes and expected machines that only this one knows stay.", "This controller goes on, with all that the other one had.")),
+      h("div", { key: "ours" }, go("ours", "Go on with what this one has", "Members go back to what this controller has. Whoever the other one let in has to be let in again, and whom it put out comes back.", "This controller goes on with what it had."))]);
+}
+
+/** A copy says when it was made, as long as nobody knows whether something is missing. */
+const copiedPart = n => n.copiedAt > 0 && !n.rival && h("div", { key: "copied", class: "notice" }, h("p", {},
+  h("strong", {}, "This network comes from a copy that was made ", when(n.copiedAt), ". "), "No member has said yet that it knows nothing newer. What was changed after the copy may be missing here."));
+
+/** Sends the file and the key for it. The node checks both, and starts again as the controller in the copy. */
+async function putBack() {
+  const file = document.getElementById("restore-file")?.files[0], key = typed("restore-key").trim(), piece = 131072;
+  if (!file) throw wrong("Choose the file with the copy.", "restore-file");
+  if (!/^AGE-SECRET-KEY-1[0-9A-Z]{58}$/i.test(key)) throw wrong("Paste the last line of copy.key. It starts with AGE-SECRET-KEY-1.", "restore-key");
+  const all = new Uint8Array(await file.arrayBuffer());
+  for (let at = 0; at < all.length; at += piece) await ask("POST", "/controller/restore/piece", { at, data: btoa(all.subarray(at, at + piece).reduce((s, b) => s + String.fromCharCode(b), "")) });
+  const v = await ask("POST", "/controller/restore", { key });
+  return `This is controller ${v.address} in a moment, with ${plural(v.networks, "network", "networks")}, as it was on ${new Date(v.made).toLocaleString()}. Never run the old one beside it.`;
+}
+
+/** Fetches the newest copy in pieces, and gives it to the browser as a file. */
+async function takeCopy() {
+  const parts = [];
+  let name = "", at = 0, size = 1;
+  while (at < size) {
+    const p = await ask("GET", `/controller/copy/piece/${at}`), text = atob(p.data);
+    if (!text.length || name && p.name !== name) throw wrong("The copy changed while it came. Try again.", "");
+    name = p.name; size = p.size; at += text.length;
+    parts.push(Uint8Array.from(text, c => c.charCodeAt(0)));
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+function copiesPart() {
+  if (!copies || !isAdmin() || ofSome()) return null;
+  const c = copies, id = "copies", save = () => run(id, async () => {
+    const key = typed("copy-key", c.key).trim(), hours = Number(typed("copy-hours", String(c.hours)));
+    if (/^AGE-SECRET/i.test(key)) throw wrong("This is the secret key. Keep it off the controller, and paste the public one: it starts with age1.", "copy-key");
+    if (key && !/^age1[0-9a-z]{58}$/.test(key)) throw wrong("Paste the whole key. It starts with age1 and has 62 letters.", "copy-key");
+    if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw wrong("Say how many hours, from 1 to 8760.", "copy-hours");
+    await ask("POST", "/controller/copy", { key, hours });
+  }, r => typed("copy-key", c.key) ? "Copies are made from now on." : "No more copies are made.", ["copy-key", "copy-hours"]);
+  return h("section", { key: "copies", class: "rail" }, h("div", { class: "head" }, h("h2", {}, "Copies of this controller"),
+      h("p", { class: "soft" }, "If this controller breaks, another machine goes on from a copy, and members do nothing for it.")),
+    h("div", { class: "stack" },
+      c.key ? h("dl", { class: "facts" }, fact("Last copy", c.last ? when(c.last) : "None yet"), fact("Kept in", code(c.folder)))
+        : h("p", {}, h("strong", {}, "No copies are made."), " When the disk of this controller breaks, its networks cannot be changed any more."),
+      c.problem && h("p", { class: "notice" }, `The last try failed: ${clean(c.problem)}`),
+      !c.key && h("p", {}, "Make a key on another machine, never on this controller. This writes the file copy.key, which you keep secret and safe, and prints a public key to paste here:"),
+      !c.key && command("copy-init", "vein copy init"),
+      form(id, save, h("div", { class: "fields" }, field(id, "copy-key", "Public key for the copies", { mono: true, wide: true, saved: c.key, hint: "Copies are encrypted for it. The controller cannot read them itself. Leave it empty to make none." }),
+          field(id, "copy-hours", "Hours between two copies", { digits: true, narrow: true, saved: String(c.hours) })),
+        submit(id, "Save", "Saving…", drafts.has("copy-key") || drafts.has("copy-hours"))),
+      c.key && h("div", { class: "row" }, button("Make a copy now", () => run("copy-now", () => ask("POST", "/controller/copy/now"), "A copy is being made."), { id: "copy-now", busy: busy.has("copy-now") }),
+        c.last > 0 && button("Download the last copy", () => run("copy-get", takeCopy, "The copy is in your downloads."), { id: "copy-get", busy: busy.has("copy-get") })),
+      errorLine("copy-now"), errorLine("copy-get"),
+      c.key && h("p", { class: "soft" }, "They are on the disk of the controller until you take them elsewhere, or name another directory in vein.conf."),
+      c.mayRestore && h("details", { open: open.has("restore"), ontoggle: e => { if (e.target.open === open.has("restore")) return; if (e.target.open) open.add("restore"); else open.delete("restore"); draw(); } }, h("summary", {}, "Put a copy back"),
+        open.has("restore") && form("restore", () => run("restore", putBack, said => said, ["restore-key"]),
+          h("p", {}, "This node becomes the controller that is in the copy. The key that you paste goes to the console and the node, so do this on the machine itself or over HTTPS, and take it out of your clipboard."),
+          h("div", { class: "fields" }, h("div", { key: "restore-file", class: "field" }, h("label", { for: "restore-file" }, "File with the copy"), h("input", { type: "file", id: "restore-file", accept: ".age" })),
+            field("restore", "restore-key", "Secret key", { mono: true, wide: true, secret: true, hint: "The last line of copy.key." })),
+          submit("restore", "Put it back", "Putting it back…", drafts.has("restore-key"))))));
+}
+
 /** After a handover: who still goes by the controller before. */
 const followPart = n => n.notFollowed > 0 && h("div", { key: "follow", class: "notice" }, h("p", {},
   h("strong", {}, `${plural(n.notFollowed, "member has", "members have")} not followed yet. `),
@@ -1952,6 +2038,7 @@ function networkView(id) {
     h("dl", { class: "glance" }, glance("Network ID", copied(n.id, "network ID")), glance("Range", code(n.subnet)), glance("Who gets in", getsIn(n)),
       glance("Members", h("span", { class: "num" }, `${n.authorizedMembers} in${list && !problem ? `, ${on} online` : ""}`)), linksGlance(n)),
     clash.length > 0 && h("p", { class: "notice" }, "The range overlaps with that of ", listed(clash), ". A machine that is on both can reach only one of them there.", mayChange() && modern() && " You can change it below."),
+    rivalPart(n), copiedPart(n),
     followPart(n),
     adding,
     rushPart(n, list),

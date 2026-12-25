@@ -250,6 +250,8 @@ priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> V
     if h.method != "GET" && who.role is .Viewer { fail sorry(403, "you may look here, but not change anything: ask an admin") }
     let path: str = h.path[4..].clone()
     if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
+    // To look at a network is one thing, and to carry the controller away another, though it is encrypted.
+    if who.role is .Viewer && (path == "/controller/copy" || path.starts_with("/controller/copy/")) { fail sorry(403, "copies of the controller are for admins") }
     let errand = Errand.Api
     if who.role is .Networks {
         // The same words whether there is such a network or not.

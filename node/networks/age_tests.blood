@@ -1,0 +1,66 @@
+/// Files in the format of age, against a program that shares no code with ours.
+namespace veind
+
+priv fn unhex_age(t: str) -> Vec<u8> { std.enc.hex_decode_vec(t) ?? [] }
+/// What lab/vectors/age.py draws at random, in the order of [[age_seal]].
+priv fn age_fresh() -> [u8; 64] {
+    let f: [u8; 64] = [0; 64]
+    for i in 0..32u64 { f[i] = (100 + i).to_u8() }
+    for i in 0..16u64 { f[32 + i] = (200 + i).to_u8(); f[48 + i] = (50 + i).to_u8() }
+    f
+}
+priv fn age_secret() -> [u8; 32] { let s: [u8; 32] = [0; 32]; for i in 0..32u64 { s[i] = i.to_u8() }; s }
+
+test "our files are byte for byte those of another program, and we read its files" {
+    let secret = age_secret()
+    let reader = std.crypto.x25519_public(secret)
+    assert age_public_text(reader) == VEC_AGE_PUBLIC && age_secret_text(secret) == VEC_AGE_SECRET
+    assert read_age_public(" ${VEC_AGE_PUBLIC}\n") == .Some(reader) && read_age_secret("# created: today\n\n${VEC_AGE_SECRET}\n") == .Some(secret)
+    let hello = std.bytes.of_str("hello, copy")
+    assert (age_seal(reader, age_fresh(), hello) ?? []) == unhex_age(VEC_AGE_SHORT) && (age_seal(reader, age_fresh(), []) ?? []) == unhex_age(VEC_AGE_EMPTY)
+    assert age_open(secret, unhex_age(VEC_AGE_SHORT))? == hello && age_open(secret, unhex_age(VEC_AGE_EMPTY))?.is_empty()
+    // One that somebody else may read as well.
+    assert age_open(secret, unhex_age(VEC_AGE_OTHERS))? == hello
+    let long: Vec<u8> = []
+    for _ in 0..2049u64 { long.append_cloned(std.crypto.sha256(std.bytes.of_str("long"))[..].to_vec()) }
+    let sealed = age_seal(reader, age_fresh(), long) ?? []
+    assert std.enc.hex_str(std.crypto.sha256(sealed)) == VEC_AGE_LONG && age_open(secret, sealed)? == long
+}
+
+test "a key with a wrong letter is none, and a file for somebody else is not opened" {
+    for i in 0..VEC_AGE_PUBLIC.len() {
+        let b = std.bytes.of_str(VEC_AGE_PUBLIC)
+        b[i] = if b[i] == 'q' { 'p' } else { 'q' }
+        assert read_age_public(std.bytes.to_str(b)?) is .None
+    }
+    assert read_age_public("") is .None && read_age_public(VEC_AGE_SECRET) is .None && read_age_secret(VEC_AGE_PUBLIC) is .None && read_age_secret("# nothing") is .None
+    let other = age_secret()
+    other[5] ^= 1
+    assert (try age_open(other, unhex_age(VEC_AGE_SHORT))) is .Err(.OtherKey)
+    assert (try age_open(other, std.bytes.of_str("something else"))) is .Err(.NotAge)
+    // A public key that gives everybody the same secret.
+    assert age_seal([0u8; 32], age_fresh(), []) is .None
+}
+
+@tag("random")
+test "no changed, cut or longer copy opens, or stops a node" (seed: u64) {
+    let secret = age_secret()
+    let t = std.rand.seeded(seed)
+    let sizes: [u64; 5] = [0, 1, 100, 65_536, 65_537]
+    for size in sizes {
+        let good = age_seal(std.crypto.x25519_public(secret), age_fresh(), Vec.filled(size, 7u8)) ?? []
+        assert age_open(secret, good)?.len() == size
+        for _k in 0..60u64 {
+            let bad = good.clone()
+            match t.below(4) {
+                0 => { let at = t.below(bad.len()); bad[at] ^= 1 << t.below(8).to_u8() }
+                1 => bad.truncate(t.below(bad.len()))
+                2 => bad.push((t.next() & 255).to_u8())
+                // In the header, where the text is.
+                _ => { let at = t.below(200); bad[at] = [10u8, 32, 45, 62, 0, 255][t.below(6)] }
+            }
+            if bad == good { continue }
+            assert (try age_open(secret, bad)) is .Err(_)
+        }
+    }
+}

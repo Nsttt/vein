@@ -76,7 +76,7 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.sees("office");
     const nav = await t.eval("[...document.querySelectorAll('nav a')].map(a => a.firstChild.textContent)");
     assert.deepEqual(nav, ["Networks", "Peers", "The controller", "Users", "Your account"]);
-    assert(state.asked.length > 0 && state.asked.every(a => /^GET \/(status|peer|controller(\/network.*)?)$/.test(a)), state.asked.join());
+    assert(state.asked.length > 0 && state.asked.every(a => /^GET \/(status|peer|controller(\/network.*|\/copy)?)$/.test(a)), state.asked.join());
     await t.go(`${mock.url}/console/#arteries`);
     await t.sees("The networks of this controller");
     assert(state.asked.every(a => !/ \/(network|artery)/.test(a)));
@@ -717,7 +717,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     m.state.problems = [`${said}.`];
     // Once at the top of each page, and once at the version.
     await until("both lines", async () => (await v.text()).split("Vein 0.2.0 is out since 2027-01-02").length === 3);
-    await look(v, "console-newer");
+    await look(v, "console-rival");
     m.state.problems = [];
     m.state.newer = { ...m.state.newer, state: "current", line: "Vein 0.1.0 is the newest one that this machine knows of, by a list from 2027-01-02", newest: "0.1.0" };
     await v.sees("is the newest one that this machine knows of, by a list from 2027-01-02.");
@@ -1370,6 +1370,70 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await u.sees("Put out");
     await u.lacks("Replace the key");
     await x.close();
+  });
+
+  /** What the page says for a moment, below everything else. */
+  const notes = (v, what) => until(`the page says "${what}"`, async () => (await v.eval("document.getElementById('note').innerText")).includes(what)).catch(async e => { throw new Error(`${e.message}. It shows:\n${await v.text()}`); });
+  side("console: copies are made for a public key, downloaded, and put back on a node without networks", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/");
+    await signIn(v, "admin");
+    await v.sees("No copies are made.");
+    await v.type("Public key for the copies", `AGE-SECRET-KEY-1${"Q".repeat(58)}`);
+    await v.click("Save");
+    await v.sees("This is the secret key.");
+    assert.equal(m.state.copies.key, "");
+    await v.type("Public key for the copies", `age1${"q".repeat(58)}`);
+    await v.type("Hours between two copies", "12");
+    await v.click("Save");
+    await v.sees("None yet");
+    assert.deepEqual([m.state.copies.key, m.state.copies.hours], [`age1${"q".repeat(58)}`, 12]);
+    await v.click("Make a copy now");
+    await v.click("Download the last copy");
+    await notes(v, "The copy is in your downloads.");
+    await v.lacks("Put a copy back");
+    await look(v, "console-copies");
+    await m.close();
+    // A node that controls nothing, such as a new one.
+    const o = await startMock({}), w = await visit(o, "/console/"), key = `AGE-SECRET-KEY-1${"Q".repeat(58)}`;
+    o.state.networks.length = 0; o.state.secret = key;
+    await signIn(w, "admin");
+    await w.click("Put a copy back");
+    await w.type("Secret key", key);
+    await w.click("Put it back");
+    await w.sees("Choose the file with the copy.");
+    await w.eval(`(() => { const t = new DataTransfer(); t.items.add(new File(["x".repeat(300000)], "vein.age")); document.getElementById("restore-file").files = t.files; })()`);
+    await w.click("Put it back");
+    await notes(w, "This is controller 0123456789abcdef in a moment, with 2 networks");
+    assert.equal(o.state.sent, "x".repeat(300000));
+    await look(w, "console-restore");
+    await o.close();
+    // Neither a viewer nor an older node has any of this.
+    const p = await startMock({}), x = await visit(p, "/console/");
+    await signIn(x, "viewer");
+    await x.sees("office");
+    await x.lacks("Copies of this controller");
+    await p.close();
+  });
+
+  side("console: a controller that another one has overtaken says what differs, and goes on with either", async () => {
+    const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
+    n.rival = { revision: 9e12, signed: Date.now() - 3600000, known: true, changes: ["Let <b>carol</b> in, as 10.77.0.3"] }; n.copiedAt = Date.now() - 86400000;
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("has signed something newer.");
+    await v.sees("Let <b>carol</b> in, as 10.77.0.3");
+    await v.sees("That was 1 h ago");
+    await v.lacks("comes from a copy");
+    await v.lacks("[object");
+    await look(v, "console-rival");
+    await v.click("Go on with what the other one has");
+    await v.sees("This controller takes over all of it.");
+    await v.click("Yes, go on");
+    await notes(v, "This controller goes on, with all that the other one had.");
+    assert.equal(n.wentOn, "theirs");
+    await v.sees("comes from a copy that was made");
+    await v.lacks("[object");
+    await m.close();
   });
 
   side("console: a network says what happens when its controller is stolen, takes a handover key once, and shows who has not followed", async () => {
