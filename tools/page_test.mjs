@@ -275,7 +275,8 @@ async function realTests(b) {
     const invite = await c.eval("document.querySelector('.add .steps .command code + button[id=copy-invite]').previousSibling.textContent");
     vein("alice", "join", invite);
     await c.sees("One machine waits for approval");
-    assert.equal(await c.eval("document.title"), "(1) Vein");
+    // The page asks for the networks and then for the members. Who comes in between is in the title with the next look.
+    await until("the title counts it", async () => (await c.eval("document.title")) === "(1) Vein");
     await c.sees("Says it is alices <i>laptop</i> (");
     assert.match(vein("ctl", "net", "members", net.id), new RegExp(`${alice} .*alices <i>laptop</i> \\(.*, vein \\d`));
     await look(c, "real-waiting");
