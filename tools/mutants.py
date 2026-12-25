@@ -1972,7 +1972,7 @@ mutant('RL01', 'node/newer', 'take a list that nobody has signed',
 mutant('RL02', 'node/newer', 'take a signature that was made for something else',
        'if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { continue }', 'if blob.len() < 64 { continue }')
 mutant('RL03', 'node/newer', 'believe the first key only',
-       ' is .Valid { return true }\n    }', ' is .Valid { return true }\n        break\n    }')
+       'for k in keys {\n        let start = signature_start(k)\n', 'for k in keys {\n        if k.key != keys[0].key { continue }\n        let start = signature_start(k)\n')
 mutant('RL04', 'node/newer', 'go back to an older list',
        'if d.newer.held is .Some(h) && (new.signed < h.signed || ', 'if d.newer.held is .Some(h) && (')
 mutant('RL05', 'node/newer', 'take another list with the same date',
