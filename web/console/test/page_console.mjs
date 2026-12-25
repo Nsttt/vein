@@ -833,6 +833,31 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: what is typed while a save is still on its way back is kept, also when it is what was there before", async () => {
+    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), id = `owner-${nas.address}`;
+    nas.owner = "ada"; n.revision++;
+    await signIn(v, "admin");
+    await v.click("More about nas");
+    await v.type("Owner", "bob");
+    await v.click("Save owner");
+    await until("bob is saved", () => nas.owner === "bob");
+    // The page says that it is done before it has asked for how things are now.
+    m.state.slow = 700;
+    await v.type("Owner", "eve");
+    await v.click("Save owner");
+    await until("eve is saved", () => nas.owner === "eve");
+    await until("it says so", () => v.eval('document.getElementById("note").innerText !== ""'));
+    await v.eval(`(() => { const e = document.getElementById("${id}"); e.value = "bob"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await until("it is no longer busy", () => v.eval(`!document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
+    m.state.slow = 0;
+    assert.equal(await v.eval(`document.getElementById("${id}").value`), "bob");
+    await v.click("Save owner");
+    await until("bob is back", () => nas.owner === "bob");
+    // What is the same as the saved one is no draft.
+    await until("nothing is unsaved", async () => !(await v.eval('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()')));
+    await m.close();
+  });
+
   side("console: a member with an end date, and what comes after it", async () => {
     const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/#hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), day = 86400000;
     await signIn(v, "admin");
