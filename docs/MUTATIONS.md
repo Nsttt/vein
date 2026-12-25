@@ -472,3 +472,27 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV47 | engine.blood | take the answer of a controller of version 2 for none | - | caught | a controller that still has version 2 is asked once a minute, and not all the time |
 | CV48 | engine.blood | remember a controller that has put us out | survived | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV49 | engine.blood | wait for a heart to say who the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| LR01 | links.blood | report although the network does not ask | - | caught | nobody says anything unless the config asks, and one that refuses says nothing then either |
+| LR02 | links.blood | report although the owner refuses | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+2) |
+| LR03 | links.blood | name those we talked to long ago | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+1) |
+| LR04 | links.blood | send all reports at the same moment | survived | caught | a member of a large network waits for its turn, also when the controller was away |
+| LR05 | links.blood | report to a controller that does not read it | - | caught | versions without it: a member that says nothing is not known and works, and a controller that reads no reports gets none |
+| LR06 | links.blood | hear one that is not a member, or a network that does not ask | - | caught | a member speaks only for itself, about members, once about each, and only so often |
+| LR07 | links.blood | take a report as often as one comes | - | caught | a member speaks only for itself, about members, once about each, and only so often |
+| LR08 | links.blood | keep each report beside the one before | - | caught | a member speaks only for itself, about members, once about each, and only so often (+6) |
+| LR09 | links.blood | keep what is said about somebody who is no member | - | caught | a member speaks only for itself, about members, once about each, and only so often |
+| LR10 | links.blood | count somebody twice who is named twice | - | caught | a member speaks only for itself, about members, once about each, and only so often |
+| LR11 | links.blood | believe an old report for ever | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is put out |
+| LR12 | controller.blood | keep what somebody said who is put out | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is put out |
+| LR13 | links.blood | keep what was said when the network does not ask any more | - | caught | a member speaks only for itself, about members, once about each, and only so often (+1) |
+| LR14 | links.blood | read more links than one report may have | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
+| LR15 | links.blood | believe that more was lost than was sent | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
+| LR16 | engine.blood | count the quick questions after a lost one too | - | caught | what is lost on a direct path shows, and a short trouble does not count many times |
+| LR17 | links.blood | never count a question as lost | - | caught | what is lost on a direct path shows, and a short trouble does not count many times |
+| LR18 | links.blood | name those that do not answer first | - | caught | when they do not all fit, those that need a heart are named, and those that do not answer are left out |
+| LR19 | netconf.blood | turn the network off for whoever does not know that it asks | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+9) |
+| LR20 | conf.blood | tell whom we talk to though nothing may be reported | - | caught | controllers hear nothing unasked if the owner says so, or may have said so |
+| LR21 | reach.blood | call it an answer of both when they differ | - | caught | pairs with a trouble come first, and where the two ends differ it shows what each says |
+| LR22 | reach.blood | complain that a machine which is off does not answer | - | caught | pairs with a trouble come first, and where the two ends differ it shows what each says |
+| LR23 | engine.blood | name whoever we talk to on another network | - | caught | what two members do on another network of theirs stays there |
+| LR24 | due.blood | sleep through the time to report how others are reached | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+4) |
