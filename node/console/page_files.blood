@@ -662,6 +662,8 @@ async function refresh() {
     // Before the API said it, the arteries of the node did.
     if (!(s.apiVersion >= 1)) ways = all ? arteries.map(a => ({ id: a.id, seeds: a.hearts.flatMap(r => r.stableEndpoints.map(e => `${r.identity}@${e}`)) })) : null;
     problem = ""; heard = true;
+    // Whatever began before the last save has not come this far.
+    unsettled.clear();
   } catch (e) { if (!fresh()) return; fail(e); }
   draw();
 }
@@ -697,6 +699,7 @@ async function run(form, work, done, fields = [], focus = "") {
     for (const m of members.values()) m.mark = "";
     for (const l of logs.values()) l.at = -Infinity;
     usersAt = -Infinity;
+    for (const f of fields) unsettled.add(f);
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
     // What was typed since then began from what was just saved.
@@ -733,10 +736,13 @@ function say(text) {
 // ---- Parts ----
 
 const typed = (id, saved = "") => drafts.has(id) ? drafts.get(id) : saved;
+/** Fields that were saved, until the page has asked for how things are after that. Another question may overtake the one of the save. */
+const unsettled = new Set();
+const unsure = (form, id) => busy.has(form) || unsettled.has(id);
 const keep = (id, saved, form = "") => e => {
   if (!drafts.has(id) || !began.has(id)) began.set(id, saved);
-  // While something is saved, `saved` may be what was there before, and then this is news. The next `field` after that sorts it out.
-  if (e.target.value === saved && !busy.has(form)) drafts.delete(id); else drafts.set(id, e.target.value);
+  // `saved` may still be what was there before, and then this is news. `field` sorts that out as soon as it is known.
+  if (e.target.value === saved && !unsure(form, id)) drafts.delete(id); else drafts.set(id, e.target.value);
   draw();
 };
 
@@ -785,7 +791,7 @@ function field(form, id, label, o = {}) {
   const saved = o.saved || "", e = errors.get(form);
   const about = [o.hint && `${id}-hint`, e && `${form}-error`].filter(Boolean).join(" ");
   labels.set(id, label);
-  if (!busy.has(form) && drafts.get(id) === saved) drafts.delete(id);
+  if (!unsure(form, id) && drafts.get(id) === saved) drafts.delete(id);
   const both = { id, value: typed(id, saved), "aria-describedby": about, "aria-invalid": e && e.field === id ? "true" : undefined, oninput: keep(id, saved, form) };
   return h("div", { key: id, class: o.wide ? "field wide" : o.narrow ? "field narrow" : "field" },
     h("label", { for: id }, label),

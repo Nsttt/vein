@@ -841,18 +841,26 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.type("Owner", "bob");
     await v.click("Save owner");
     await until("bob is saved", () => nas.owner === "bob");
-    // The page says that it is done before it has asked for how things are now.
-    m.state.slow = 700;
-    await v.type("Owner", "eve");
-    await v.click("Save owner");
-    await until("eve is saved", () => nas.owner === "eve");
-    await until("it says so", () => v.eval('document.getElementById("note").innerText !== ""'));
-    await v.eval(`(() => { const e = document.getElementById("${id}"); e.value = "bob"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-    await until("it is no longer busy", () => v.eval(`!document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
-    m.state.slow = 0;
-    assert.equal(await v.eval(`document.getElementById("${id}").value`), "bob");
-    await v.click("Save owner");
-    await until("bob is back", () => nas.owner === "bob");
+    // The page says that it is done before it has asked for how things are now. And another question, here for the log, may overtake that one.
+    for (const overtaken of [false, true]) {
+      const [was, next] = overtaken ? ["eve", "zoe"] : ["bob", "eve"];
+      await until("nothing goes on", () => v.eval(`document.querySelector("#${id}").value === "${was}" && !document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
+      m.state.slow = 500;
+      await v.type("Owner", next);
+      await v.click("Save owner");
+      await until("it says that it is saved", () => v.eval(`document.getElementById("note").textContent === "${next} answers for nas now."`));
+      assert.equal(nas.owner, next);
+      await v.eval(`(() => { const e = document.getElementById("${id}"); e.value = "${was}"; e.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      if (overtaken) await v.eval(`[...document.querySelectorAll("summary")].find(x => x.innerText === "Show who changed what").click()`);
+      await until("it is no longer busy", () => v.eval(`!document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
+      assert.equal(await v.eval(`document.getElementById("${id}").value`), was);
+      m.state.slow = 0;
+      await sleep(2500);
+      assert.equal(await v.eval(`document.getElementById("${id}").value`), was, "also when the page knows how things are");
+      await v.click("Save owner");
+      await until("the one before is back", () => nas.owner === was);
+      if (!overtaken) { await v.type("Owner", "eve"); await v.click("Save owner"); await until("eve once more", () => nas.owner === "eve"); }
+    }
     // What is the same as the saved one is no draft.
     await until("nothing is unsaved", async () => !(await v.eval('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()')));
     await m.close();
