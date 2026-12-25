@@ -2,8 +2,9 @@
 
 It knows every X25519 key: the long-term ones from the files, and the others because the programs in this lab were made with `weaken.py`.
 What it does not know are preshared keys, so it opens each session that had none, and what a heart passed on in one. For each pair it
-prints a line: both names, `open` or `inside` (what a heart passed on), the types of the messages it could read, how many of each, and
-how many sessions of the pair it could not open.
+prints a line: both names, `open` or `inside` (their handshake went through a heart), the types of the messages it could read, how many of
+each, how many sessions of the pair it could not open, and how many packets went through those. A session may begin through a heart and go on
+directly, so its packets count where its handshake was. What goes through a heart is there twice, on the way to it and from it.
 """
 import struct
 import sys
@@ -24,8 +25,8 @@ for arg in sys.argv[2:]:
     names[wg.public(secret)] = name
     secrets.append(secret)
 
-waiting, sessions = {}, {}
-kinds, sealed = defaultdict(Counter), Counter()
+waiting, sessions, closed = {}, {}, {}
+kinds, sealed, hidden = defaultdict(Counter), Counter(), Counter()
 
 
 def weak(index):
@@ -51,12 +52,17 @@ def on_response(m):
     try:
         send, receive = wg.read_response(ck, h, s_i, e_i, m, bytes(32))
     except InvalidTag:
-        sealed[pair] += 1
+        if m[4:8] not in closed:
+            sealed[pair] += 1
+        closed[m[4:8]] = closed[m[8:12]] = pair
         return
     sessions[m[4:8]], sessions[m[8:12]] = (send, pair), (receive, pair)
 
 
 def on_data(m, where):
+    if m[4:8] in closed:
+        # An empty one is a keepalive.
+        hidden[closed[m[4:8]]] += len(m) > 32
     if m[4:8] not in sessions:
         return
     key, pair = sessions[m[4:8]]
@@ -83,4 +89,4 @@ def on_packet(m, where):
 for d in datagrams(sys.argv[1]):
     on_packet(d, "open")
 for pair in sorted(set(kinds) | set(sealed)):
-    print(*pair, " ".join(f"{k:02x}:{n}" for k, n in sorted(kinds[pair].items())) or "-", f"sealed:{sealed[pair]}")
+    print(*pair, " ".join(f"{k:02x}:{n}" for k, n in sorted(kinds[pair].items())) or "-", f"sealed:{sealed[pair]} hidden:{hidden[pair]}")

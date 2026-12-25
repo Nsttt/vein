@@ -32,9 +32,13 @@ has() { line "$1" "$2" "$3" | grep -q " $4:"; } # A B WHERE TYPE
 check "the recording and the keys open the sessions with the old heart, and show whom it passes something on for" has carol heart open 06
 check "and the frames between carol and erin, who has an older Vein" has carol erin inside 20
 # What makes a session and opens a path, and nothing else: no frame, nothing about a network, and nobody that a heart is asked for.
-clean() { line "$1" "$2" "$3" | tr ' ' '\n' | grep -E '^[0-9a-f]{2}:' | grep -vE '^(01|02|03|08|0a|0b|0c|0d|0e):' && return 1; [ "$(line "$1" "$2" "$3" | grep -oE 'sealed:[0-9]+' | cut -d: -f2)" -ge 1 ]; }
+# Their handshakes may have gone either way. PACKETS is how many the pings above were, and all of them have to be in sessions that it cannot open.
+clean() { # A B PACKETS
+  line "$1" "$2" "(open|inside)" | tr ' ' '\n' | grep -E '^[0-9a-f]{2}:' | grep -vE '^(01|02|03|08|0a|0b|0c|0d|0e):' && return 1
+  line "$1" "$2" "(open|inside)" | grep -oE 'hidden:[0-9]+' | awk -F: -v least="$3" '{n += $2} END {print n + 0, "packets in sealed sessions"; exit !(n >= least)}'
+}
 check "between carol and dave it reads the exchange itself" has carol dave inside 0d
-check "and nothing that matters, though all of it went through the heart" clean carol dave inside
-check "nor between alice and bob" clean alice bob inside
-for n in alice bob carol dave; do check "nor what the controller tells $n" clean $n ctl inside; done
+check "and nothing that matters, though all of it went through the heart" clean carol dave 160
+check "nor between alice and bob" clean alice bob 40
+for n in alice bob carol dave; do check "nor what the controller tells $n" clean $n ctl 1; done
 complete
