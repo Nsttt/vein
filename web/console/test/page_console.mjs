@@ -1540,8 +1540,10 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.equal(await v.eval(`${field(`name-${nas.address}`)}.value.length`), 64, "it is still there, with what is wrong");
     await v.type("The name", "in the attic");
     // Somebody makes a viewer of this admin, who then clicks.
+    const at = await v.spot("Save rules");
     m.state.users.get("admin").role = "viewer";
-    await v.click("Save rules");
+    // Once: the click also takes the name out of its field, which is refused, and that alone may take the button away before it counts.
+    await v.press(at);
     await v.sees("You are a viewer now.");
     await v.sees("drop tcp dport 23");
     await v.sees("Rules, office");
