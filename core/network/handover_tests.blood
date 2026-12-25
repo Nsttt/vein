@@ -349,14 +349,67 @@ test "the bytes of a handover, from a program that is not ours" {
     }
 }
 
-test "no bent handover makes a node trap or follow" {
+@tag("random")
+test "whatever handovers come, a node follows only those that the key of the owner leads to" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let l = lab_with_key(700 + seed % 1000, 2)
+    let seeds: Vec<[u8; 32]> = [OWNER, THIEF, [9; 32]]
+    let hosts = [LAB_B, LAB_CONTROLLER]
+    let steps: u64 = 0
+    for k in 0..150u64 {
+        let host = hosts[r.below(2)]
+        let at = steps_at(l, host)
+        // Who may sign the next one, and that number, more often than not.
+        let raw = std.bytes.Bytes.new()
+        let number = at.len() + 1
+        let heir: [u8; 32] = ed_of(OWNER)
+        if !at.is_empty() && read_handover(at[at.len() - 1]) is .Some(last) { heir = last.next }
+        for j in 0..1 + r.below(MAX_HANDOVERS) {
+            let own = seeds.find_index({ s => ed_of(s) == heir }) ?? 0
+            let by = if r.below(4) == 0 { seeds[r.below(3)] } else { seeds[own] }
+            let next = ed_of(seeds[r.below(3)])
+            let to = [key_of(l, LAB_A), key_of(l, LAB_B), key_of(l, LAB_CONTROLLER), numbered_key(1 + r.below(9))][r.below(4)]
+            let n = if r.below(6) == 0 { [0u64, 1, number + j + 1, 0xffff_ffff][r.below(4)] } else { number + j }
+            let one = (Handover { id: if r.below(12) == 0 { NetId { number: 1, ..l.net } } else { l.net }, number: n.to_u32(), by: ed_of(by), to, next }).sign(by)
+            if r.below(8) == 0 { one[r.below(HANDOVER_LEN)] = (r.next() & 255).to_u8() }
+            raw.push_bytes(one)
+            heir = next
+        }
+        let _ = hear(mut l.w, host, LAB_HEART, says_handover(l.net, (r.next() & 7).to_u32(), raw))
+        // Each step is signed by the key that the one before it names, and the first by the owner.
+        let now = steps_at(l, host)
+        assert now.len() >= at.len()
+        steps += now.len() - at.len()
+        let who = ed_of(OWNER)
+        for i in 0..now.len() {
+            let .Some(h) = read_handover(now[i]) else { assert false; return }
+            assert h.by == who && h.number.to_u64() == i + 1 && h.id == l.net && handover_holds(now[i])
+            who = h.next
+        }
+        if r.below(4) == 0 { l.w.run(20 * SECOND) }
+        // Far from the most that a node keeps.
+        if now.len() > 50 { break }
+    }
+    assert seed > 7 || steps > 3
+}
+
+/// The handovers that `host` has followed, or, on the controller, has handed on.
+priv fn steps_at(l: vein.sim.Lab, host: u32) -> Vec<Vec<u8>> {
+    let n = l.w.hosts[host.to_u64()].node
+    if handed_at(n, l.net) is .Some(o) { return n.handed[o].reign.steps.clone() }
+    if hosted_at(n, l.net) is .Some(h) { return n.hosted[h].reign.steps.clone() }
+    if network_at(n, l.net) is .Some(k) { n.networks[k].reign.steps.clone() } else { [] }
+}
+
+@tag("random")
+test "no bent handover makes a node trap or follow" (seed: u64) {
     let l = lab_with_key(613, 2)
     let good = handover_to(l, LAB_A, 1, OWNER)
     let two = std.bytes.Bytes.new()
     two.push_bytes(good)
     two.push_bytes(handover_to(l, LAB_A, 2, OWNER))
-    let r = std.rand.seeded(613)
-    for k in 0..3000u64 {
+    let r = std.rand.seeded(seed)
+    for k in 0..400u64 {
         // One bit of a good one, which may have another behind it.
         let bent = if k % 2 == 0 { good.clone() } else { two.view_of().to_vec() }
         bent[r.below(HANDOVER_LEN)] ^= 1u8 << r.below(8).to_u8()

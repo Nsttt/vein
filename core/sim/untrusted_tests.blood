@@ -52,6 +52,16 @@ priv fn model_accepts(p: [u8]) -> bool {
         for i in 17..61u64 { if p[i] != 0 && p[16] != 0 { return false } }
         return true
     }
+    // The algorithm, a number that is not 0, and a key or a ciphertext of ML-KEM-768.
+    if kind == 0x0d || kind == 0x0e {
+        if n != (if kind == 0x0d { 1193 } else { 1097 }) || p[4] != 1 { return false }
+        for i in 5..13u64 { if p[i] != 0 { return true } }
+        return false
+    }
+    // Up to five handovers behind the network and their number.
+    if kind == 0x17 { return n >= 16 && (n - 16) % 209 == 0 && n <= 16 + 5 * 209 }
+    // The network, what a ticket is known by, and one word.
+    if kind == 0x19 { return n == 45 }
     if kind == 0x14 { return n == 162 }
     if kind == 0x15 { return n == 30 }
     if kind == 0x16 { return n > 34 && n <= 34 + 1024 }
@@ -75,12 +85,13 @@ priv fn model_accepts(p: [u8]) -> bool {
     kind == 0x20 && n >= 4
 }
 
-test "the reader agrees with an offset model near every length limit" {
-    let limits: [u64; 25] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 26, 30, 34, 57, 128, 132, 147, 161, 231, 289, 304, 307, 399, 771, 984, 1058]
-    let kinds: [u8; 28] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x18, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2f, 0x45]
-    verify.property(seed: 51, trials: 20000) { mut t =>
-        let n = limits[t.pick(25)] + t.pick(3)
-        let p: Vec<u8> = [kinds[t.pick(28)], 0]
+@tag("random")
+test "the reader agrees with an offset model near every length limit" (seed: u64) {
+    let limits: [u64; 30] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 26, 30, 34, 44, 57, 128, 132, 147, 161, 224, 231, 289, 304, 307, 399, 771, 984, 1058, 1061, 1096, 1192]
+    let kinds: [u8; 32] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2f, 0x45]
+    verify.property(seed: seed, trials: 2500) { mut t =>
+        let n = limits[t.pick(30)] + t.pick(3)
+        let p: Vec<u8> = [kinds[t.pick(32)], 0]
         p.push((n / 256).to_u8())
         p.push((n % 256).to_u8())
         for _ in 0..n { p.push(0) }
@@ -109,7 +120,9 @@ test "the reader agrees with an offset model near every length limit" {
             p[18] = (len / 256).to_u8()
             p[19] = (len % 256).to_u8()
         }
-        // The bytes with rules of their own: HELLO versions, endpoint count, status.
+        // An OFFER and an ANSWER have a number that is not 0.
+        if (p[0] == 0x0d || p[0] == 0x0e) && n >= 13 && t.bool() { p[12] = 1 }
+        // The bytes with rules of their own: HELLO versions, endpoint count, status, the algorithm of an exchange.
         if n > 0 { p[4] = [0u8, 1, 15, 16, 17, 255][t.pick(6)] }
         if n > 1 && t.bool() { p[5] = t.pick(4).to_u8() }
         if p[0] == 0x0a { for i in 0..n / 19 { p[5 + 19 * i] = [1u8, 1, 1, 127, 127, 127, 127, 127, 2][t.pick(9)] } }

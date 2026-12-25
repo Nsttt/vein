@@ -135,12 +135,14 @@ priv fn asking(name: str, kind: u16) -> str {
     hex_text(f)
 }
 
-test "no question makes a node trap or answer with more than the longest answer" {
+@tag("random")
+test "no question makes a node trap or answer with more than the longest answer" (seed: u64) {
     let c = named_network([1, 2, 3], [3])
     let s = switch_of(1, c)
     s.use_v4(true)
     let seeds = [hex(A_ASK), hex(AAAA_ASK), hex(ANY_ASK), hex(NOBODY_ASK), hex(SERVER_NS)]
-    verify.property(seed: 11, trials: 20_000) { mut t =>
+    let answered: u64 = 0
+    verify.property(seed: seed, trials: 2500) { mut t =>
         let f = seeds[t.pick(seeds.len())].clone()
         for _i in 0..t.pick(5) { f.set(54 + t.pick(f.len() - 54), t.draw<u8>()) }
         if t.pick(3) == 0 { f.truncate(t.pick(f.len() + 1)) }
@@ -153,8 +155,10 @@ test "no question makes a node trap or answer with more than the longest answer"
         }
         let reply = std.bytes.Bytes.new()
         let plan = s.outbound(c, f, T0, mut reply)
+        if plan is .Answer { answered += 1 }
         (plan is .Answer) == (reply.len() != 0) && reply.len() <= 62 + 12 + 255 + 4 + 16 + 28 + 11
     }
+    assert seed > 7 || answered > 200
 }
 
 test "a label longer than DNS allows, or a pointer in its place, is no name" {

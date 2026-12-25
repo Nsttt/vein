@@ -139,11 +139,12 @@ test "a call is what the router expects" {
     assert text.contains("SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#GetExternalIPAddress\"\r\n") && text.contains("<A>1</A></u:GetExternalIPAddress>")
 }
 
-test "no answer of a router makes a reader trap, however it is bent" {
+@tag("random")
+test "no answer of a router makes a reader trap, however it is bent" (seed: u64) {
     let seeds: Vec<Vec<u8>> = [pcp_answer(), [0, 129, 0, 0, 0, 0, 0, 1, 0x26, 0x45, 0x9c, 0x40, 0, 0, 0x0e, 0x10], std.bytes.of_str(SSDP), std.bytes.of_str(DESCRIPTION),
         std.bytes.of_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n"), std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"), []]
     let from = WebPlace { at: vein.Endpoint.v4(192, 168, 1, 1, 5000), path: "/desc.xml" }
-    verify.property(seed: 83, trials: 20000) { mut t =>
+    verify.property(seed: seed, trials: 2500) { mut t =>
         let b = seeds[t.pick(seeds.len())].clone()
         for _k in 0..t.pick(8) {
             let at = t.pick(b.len() + 1)

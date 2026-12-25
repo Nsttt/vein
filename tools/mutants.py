@@ -2204,3 +2204,20 @@ mutant('PQ36', 'handover', 'lose it with a handover that quantum-safe keys are r
        '    h.sealed = c.sealed\n', '')
 mutant('PQ30', 'netconf', 'leave it out of the charter that the exchange is required',
        '    if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }\n', '')
+
+# ---- random input: checks without which bytes from others stop the program ----
+
+mutant('FZ01', 'node/http', 'read past a request line that ends too early',
+       "if b == a + 1 || b == line.len() || line[b] != ' '", "if b == a + 1 || line[b] != ' '")
+mutant('FZ02', 'node/upnp', 'believe that a port of a router fits a port',
+       'port: if port > 65535 { 0 } else { port.to_u16() }', 'port: port.to_u16()')
+mutant('FZ03', 'node/api', 'let strangers stay for any number of hours',
+       'if hours > vein.MAX_STRANGER_HOURS {', 'if false {')
+mutant('FZ04', 'node/console_users', 'take any number for an end date',
+       'if t > MAX_UNTIL {', 'if false {')
+mutant('FZ05', 'node/text', 'take any prefix of a range',
+       'if prefix > 128 - base { fail', 'if false { fail')
+mutant('FZ06', 'node/exits', 'read past the end of an answer of the kernel',
+       'if size < 4 || at + size > len { break }', 'if size < 4 { break }')
+mutant('FZ07', 'node/console_rights', 'show somebody with one network the others too',
+       'id.as_str() is .Some(text) && networks.contains(text)', 'id.as_str() is .Some(text)')

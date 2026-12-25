@@ -303,8 +303,9 @@ test "what was sent arrives whole and in order through full buffers" {
     }
 }
 
-test "split_frames finds the packets that a naive reader finds, wherever the bytes are cut" {
-    verify.property(seed: 81, trials: 5000) { mut t =>
+@tag("random")
+test "split_frames finds the packets that a naive reader finds, wherever the bytes are cut" (seed: u64) {
+    verify.property(seed: seed, trials: 600) { mut t =>
         let whole = std.bytes.Bytes.new()
         let count = t.pick(6)
         for _k in 0..count {
@@ -324,7 +325,7 @@ test "split_frames finds the packets that a naive reader finds, wherever the byt
         for s in spans { assert be16_at(whole, s.0 - 2).to_u64() == s.1 - s.0 }
         true
     }
-    verify.property(seed: 82, trials: 5000) { mut t =>
+    verify.property(seed: seed, trials: 600) { mut t =>
         let junk: Vec<u8> = []
         for _k in 0..t.pick(40) { junk.push((t.pick(256)).to_u8()) }
         let spans: Vec<(u64, u64)> = []

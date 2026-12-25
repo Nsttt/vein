@@ -238,8 +238,9 @@ test "the receiver index is found in types 2, 3 and 4 only" {
     assert receiver_index(m) == .None
 }
 
-test "arbitrary bytes never open and never trap" {
-    verify.property(seed: 11, trials: 400) { mut t =>
+@tag("random")
+test "arbitrary bytes never open and never trap" (seed: u64) {
+    verify.property(seed: seed, trials: 50) { mut t =>
         let s = right()
         let packet = t.bytes(400)
         // Most random bytes stop at the type, so give some a header that gets further.

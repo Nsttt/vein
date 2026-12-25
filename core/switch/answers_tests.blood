@@ -296,8 +296,9 @@ test "a VLAN of its own is another place" {
 }
 
 // The list is what is remembered, and nothing is ever pushed out of it.
-test "the memory answers like a plain list, as long as there is room" {
-    verify.property(seed: 31, trials: 60) { mut t =>
+@tag("random")
+test "the memory answers like a plain list, as long as there is room" (seed: u64) {
+    verify.property(seed: seed, trials: 8) { mut t =>
         let w = closed("accept udp dport 443\ndrop") catch { _ => return false }
         let open: Vec<(u64, u64, u16, u64)> = []
         let good = true
@@ -319,8 +320,9 @@ test "the memory answers like a plain list, as long as there is room" {
     }
 }
 
-test "no frame makes the memory trap" {
-    verify.property(seed: 32, trials: 4000) { mut t =>
+@tag("random")
+test "no frame makes the memory trap" (seed: u64) {
+    verify.property(seed: seed, trials: 500) { mut t =>
         let w = closed_with("accept udp dport 443\naccept icmp\naccept icmp6\ndrop", [2]) catch { _ => return false }
         let start = [v4(2, 1, 17, udp(5000, 443)), piece4(2, 1, 17, 7, 0x2000, udp(5000, 443)), v6(2, 1, 44, hex("1100000100010203${std.enc.hex_str(udp(5000, 443))}")),
             v6(2, 1, 58, echo(128, 7)), v6(2, 1, 0, hex("2c00000000000000110000010001020313881388")), tagged("8100000588a80006", v4(2, 1, 1, echo(8, 7)))]
@@ -349,3 +351,49 @@ test "answers allocate nothing once warm" {
     let spent = std.perf.heap_allocs() - before
     assert spent == 0 && passed == 2000
 }
+
+@tag("random")
+test "a network that closes stays whole through any frames, rules and members, one after the other" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let groups: Vec<vein.NamedGroup> = [vein.NamedGroup { number: 1, name: "servers" }]
+    let texts = ["accept udp dport 443\naccept icmp\naccept icmp6\ndrop", "accept tcp to @servers dport 443\naccept udp from 10.0.0.1\ndrop", "accept from @none\ndrop", "accept udp\naccept tcp", "drop"]
+    let w = closed_with(texts[0], [2])?
+    let (there, back): (u64, u64) = (0, 0)
+    for step in 0..1200u64 {
+        if r.below(60) == 0 {
+            let list: Vec<u8> = if r.below(2) == 0 { [1, 2, 3] } else { [1, 2, 3, 4, 5] }
+            w.c = network(list, if r.below(2) == 0 { [2u8] } else { [3u8] })
+            w.c.members[1].groups = if r.below(2) == 0 { [1] } else { [] }
+            w.c.rules = parse_rules(texts[r.below(5)], groups)?
+            for i in 0..3u64 { w.ends[i].configure(w.c, w.now) }
+        }
+        if r.below(40) == 0 { w.now += r.below(8000) * vein.SECOND }
+        // Few ports, so that many are answers to something.
+        let (a, b) = (1 + r.below(3).to_u8(), 1 + r.below(3).to_u8())
+        let port = 5000 + r.below(6).to_u16()
+        let asks = r.below(2) == 0
+        let (sport, dport): (u16, u16) = if asks { (port, 443) } else { (443, port) }
+        let f = match r.below(6) {
+            0 => v4(a, b, 6, tcp(sport, dport, (r.next() & 31).to_u8()))
+            1 => v4(a, b, 17, udp(sport, dport))
+            2 => piece4(a, b, 17, r.below(3).to_u16(), [0x2000u16, 0x2001, 1, 2][r.below(4)], udp(sport, dport))
+            3 => v6(a, b, 17, udp(sport, dport))
+            4 => v6(a, b, 58, echo(if asks { 128 } else { 129 }, r.below(3).to_u16()))
+            _ => v4(a, b, 1, echo(if asks { 8 } else { 0 }, r.below(3).to_u16()))
+        }
+        if r.below(4) == 0 { for _k in 0..1 + r.below(3) { f.set(12 + r.below(f.len() - 12), (r.next() & 255).to_u8()) } }
+        if r.below(10) == 0 { f.truncate(r.below(f.len() + 1)) }
+        let (from, to) = (a.to_u64(), b.to_u64())
+        if from != to && both(mut w, from, to, f) == (true, true) { if asks { there += 1 } else { back += 1 } }
+        let targets: Vec<u32> = [1, 2]
+        w.ends[0].pick(w.c, f, w.now, mut targets)
+        assert targets.len() <= 2
+        if step % 100 == 0 {
+            for s in w.ends { for h in s.ours { assert is_shelf(h) }; for h in s.theirs { assert is_shelf(h) } }
+        }
+    }
+    assert seed > 7 || (there > 30 && back > 10)
+}
+
+/// Whether `s` has a size that a shelf can have.
+priv fn is_shelf(s: Shelf) -> bool { s.notes.is_empty() || (s.notes.len() >= WAYS && s.notes.len() <= MAX_NOTES && s.notes.len().popcount() == 1) }

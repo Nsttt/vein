@@ -94,6 +94,26 @@ test "every config of version 2 reads as it was written" {
     }
 }
 
+@tag("random")
+test "random and damaged configs of version 2 are refused or mean exactly their bytes" (seed: u64) {
+    let id = vector_identity()
+    let t = std.rand.seeded(seed)
+    let good = old_config(vector_config(), id)
+    let read: u64 = 0
+    for _k in 0..200u64 {
+        // Everything but the signature, which is made anew.
+        let body = good[..good.len() - 64].to_vec()
+        for _j in 0..1 + t.below(3) { body[t.below(body.len())] = [0u8, 1, 2, 64, 255, (t.next() & 255).to_u8()][t.below(6)] }
+        if t.below(6) == 0 { body.truncate(t.below(body.len())) }
+        let signed = old_signed(body)
+        if (try open_old_config(signed, id.public)) is .Ok(c) {
+            read += 1
+            assert old_config(c, id) == signed
+        }
+    }
+    assert seed > 7 || read > 0
+}
+
 test "a member goes on with what it saved from version 2, until the controller has something newer" {
     let l = settled_lab(61, 2)
     let a = LAB_A.to_u64()
