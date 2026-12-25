@@ -90,6 +90,8 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
             for v in artery_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has no graft to $id" }
         }
+        "machine" if parts.len() <= 2 => route_machine(method, parts, body, mut d)?
+        "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
@@ -242,7 +244,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: "", port_error: "",
             allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
             assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: w.drops.total(), dropped_by: drops_view(w.drops),
-            prefer_for_games: is_for_games(d.permits, w.id),
+            prefer_for_games: is_for_games(d.permits, w.id), allow_wake: may_wake(d.permits, w.id),
         }
         if link_at(d.links, w.id) is .Some(l) {
             v.port_device_name = if d.links[l].device.is_empty() { d.links[l].name.clone() } else { d.links[l].device.clone() }
@@ -286,22 +288,25 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     }
     let had_games = is_for_games(d.permits, id)
     let games = b.prefer_for_games ?? had_games
+    let had_wake = may_wake(d.permits, id)
+    let wake = b.allow_wake ?? had_wake
     if games && !had_games && std.os.target() is .MacOs { fail Refusal { status: 501, message: "macOS sends such broadcasts to its first network service whatever we say, so preferForGames does not work on a Mac" } }
     let joins = link_at(d.links, id) is .None
     if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
     let name = free_name(d.links)
     // First, because removing a file works when writing one does not.
     if joins { save_joined(d.dir, n, id, name)? }
-    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games {
+    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games || wake != had_wake {
         let next = d.permits.clone()
-        let changed = put_permit(mut next, Permit { net: id, allow: move new, games })
+        let changed = put_permit(mut next, Permit { net: id, allow: move new, games, wake })
         save_permits(d.dir, next) catch { e => { if joins { let _ = try forget(d.dir, "networks", id) }; fail e } }
         d.permits = move next
         // Has the interface set up again, if there is one.
         for o in changed { if n.network_infos().any({ w => w.id == o && w.up }) { out.events.push(vein.Event.NetworkUp(o)) } }
     }
+    if joins { let _ = n.join(id) }
+    n.let_wake(id, wake)
     if !joins { return }
-    let _ = n.join(id)
     d.links.push(Link { net: id, name, problem: "" })
 }
 

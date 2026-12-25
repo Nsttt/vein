@@ -207,6 +207,8 @@ pub struct NetworkView {
     pub dropped_by: DropsView = DropsView {}
     /// Broadcasts and multicasts of programs that name no interface go to this network.
     pub prefer_for_games: bool = false
+    /// Members of this network may have this machine wake others on its LANs.
+    pub allow_wake: bool = false
     /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
 }
@@ -342,6 +344,43 @@ pub struct JoinBody {
     pub allow_dns: Option<bool>
     /// Turning it on turns it off for every other network.
     pub prefer_for_games: Option<bool>
+    pub allow_wake: Option<bool>
+}
+
+/// The body of POST /machine/NAME.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct MachineBody { pub mac: str }
+
+/// The body of POST /wake. Without `via` the packet goes behind every bridge.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct WakeBody {
+    pub mac: str
+    /// The address of a member.
+    pub via: Option<str>
+}
+
+/// How far a request to wake a machine is.
+@derive(std.Json)
+pub struct WakeView {
+    pub id: str
+    pub ways: Vec<WayView>
+}
+
+/// One member who was asked, or whose bridge the packet goes through.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct WayView {
+    pub address: str
+    pub name: str = ""
+    pub network: str
+    pub network_name: str = ""
+    pub bridge: bool
+    /// ASKING until it is one of SENT, BRIDGED, NOT_ALLOWED, TOO_OFTEN, NO_LAN, TOO_OLD, AWAY, NO_BROADCAST, RULE and UNKNOWN.
+    pub state: str
+    /// With SENT, on how many LANs.
+    pub lans: u64
 }
 
 /// The body of POST /artery/ID.

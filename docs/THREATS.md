@@ -56,6 +56,7 @@ quantum computer that breaks X25519.** Nothing in Vein stands against that yet.
 | Answer when another machine looks up a member by name, see that it does, or take over a name | `core/names_tests.blood`, `lab/names.sh`, `node/api_tests.blood`: "members of a new network have names in DNS, and no two the same one" |
 | Lead a node's packets into its own tunnel, by naming an address in there as its own | `core/sim_tests.blood`: "no tunnel runs through itself, whenever its range comes into use or goes out of it", `lab/range.sh` |
 | Add or remove members | `core/engine_tests.blood`: "only the controller says who is in a network" |
+| Have your machine wake others on your LAN, unless you allow it for that network, and then only so often | `core/wake_tests.blood`, `lab/wake.sh` |
 | Get frames once they are put out | `lab/revoke.sh`, `core/attack_tests.blood` |
 
 They **can** say that they pass on what a route leads through them, and not do it. The page then shows what they say.
@@ -63,7 +64,8 @@ They **can** say that they pass on what a route leads through them, and not do i
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 ([README](../README.md#how-it-works) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. **A network without rules lets everything pass.** A member that was given the right to bridge can speak for any
-address that no member has. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
+address that no member has. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
+that is what a bridge is for. A member that is cut off from the controller does not hear that another was put out until it reaches it again.
 
 ## Whoever runs a heart
 

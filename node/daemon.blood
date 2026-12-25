@@ -67,6 +67,8 @@ pub struct Desk {
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
+    /// Machines to wake, by name.
+    pub machines: Vec<Machine>
     /// Configured hearts whose address is not known yet, and where the others are.
     pub hearts_unfound: u64
     pub heart_places: Vec<vein.Endpoint>
@@ -113,7 +115,7 @@ pub struct Desk {
 /// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
-        dir: dir.clone(), port, links: move links, permits: [], grafts: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
+        dir: dir.clone(), port, links: move links, permits: [], grafts: [], machines: [], hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
         pipes: [], problems: [], mapping: "off", mapped: .None, kept_openings: [], local: [], six: [], unsaved: [], unwelcome: [], unforwarded: [], held: [], look: false, asked_problems: [], lost_since: 0, lost_told: false, next_look: 0, user_token: "", user_token_until: 0, next_mend: 0, second: 0, lines: 0,
     }
 }
@@ -189,6 +191,7 @@ priv fn serve(o: Options) needs { Native }
     let tokens = Tokens { full: make_token(o.dir)?, controller: make_controller_token(o.dir)? }
     let _ = make_user_token(o.dir)?
     let permits = load_permits(o.dir)?
+    let machines = load_machines(o.dir)?
     let entropy = std.sys.Random.bytes(32)?
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = entropy[i] }
@@ -232,7 +235,9 @@ priv fn serve(o: Options) needs { Native }
     let gate = Gate.new(o.conf, own_ports)
     defer Gate.close(move gate)
     let d = Desk.new(o.dir, udp.local_port(), move links)
+    for p in permits { n.let_wake(p.net, p.wake) }
     d.permits = move permits
+    d.machines = move machines
     d.grafts = move grafts
     d.heart_places = finder.places()
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
@@ -427,6 +432,7 @@ priv fn act(
         for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
     }
     let up = false
+    let wakes: Vec<(vein.Addr, u64, vein.Mac)> = []
     for e in out.events {
         match e {
             .PeerUp(a) => { if may_log(mut d, std.sys.Clock.now()) { log("$a is up") } }
@@ -453,9 +459,15 @@ priv fn act(
                 log("${if kind is .Aorta { "the aorta" } else { "artery $id" }} ${if n.vessel_blob(kind, id) is .Some(_) { "is new" } else { "is gone" }}")
                 if (try store_vessel(d.dir, n, kind, id)) is .Err(e) { log("cannot save: ${e.message}") }
             }
+            .Wake(who, txid, mac) => wakes.push((who, txid, mac))
         }
     }
     out.clear()
+    for w in wakes {
+        let lans = send_magic(w.2, d.local, d.outside.links)
+        if may_log(mut d, std.sys.Clock.now()) { log("${w.0} has us wake ${w.2.text()}: sent on ${if lans == 1 { "1 LAN" } else { "$lans LANs" }}") }
+        n.wake_done(w.0, w.1, lans, read_clock(), mut out)
+    }
     // After everything was sent: from here on a range may lead into the tunnel.
     if up { raise_all(mut d, n, mut ports, false) }
     note_ranges(mut d, mut n, mut ports, mut out)

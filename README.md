@@ -143,6 +143,18 @@ own LAN, so turn it off when you are done. On a Mac it does not work. A game tha
 **Send all traffic through a member:** `vein net route NETWORK add 0.0.0.0/0 via IP`, and `allowDefault=1` where you want it. The member
 needs the same three things.
 
+**Wake a machine that sleeps,** such as the desktop at home. Somebody on its LAN has to be awake, such as a server or a small computer that is
+always on:
+
+```sh
+vein set NETWORK allowWake=1            # once, on the machine that is always on
+vein wake save desktop 02:11:22:33:44:55
+vein wake desktop via MEMBER            # the name of the machine that is always on, or its address on the network
+```
+
+It takes the MAC address of the desktop's real network card, and that waking is turned on in the desktop itself:
+[docs/BRIDGE.md](docs/BRIDGE.md#wake-a-machine) says where. Behind a member who bridges, `vein wake desktop` is enough.
+
 **Names:** a machine called `nas` in the network `home` is `nas.home.internal`, on each machine with `vein set NETWORK allowDNS=1`.
 Nobody has to run a name server: each node answers its own machine from the signed list of members. `vein net dns NETWORK home.example` takes
 another domain, and `vein net dns NETWORK home.example 10.77.0.1` a name server of your own. Small and capital letters are the same, accents
@@ -275,7 +287,8 @@ system needs in files of its own.
   `lab/dual.sh` mixes machines that have IPv4, IPv6 or both. `lab/lan6.sh` has a LAN without IPv4, and `lab/both.sh` LANs with
   both. `lab/subnet.sh` moves a network to other ranges while its members ping each other. `lab/names.sh` finds
   members by name without a name server. `lab/discover.sh` has a game with a LAN list, mDNS, SSDP and a printer made of software, between
-  members and through a bridge. `lab/all.sh` runs twenty-six of them side by side.
+  members and through a bridge. `lab/wake.sh` wakes network cards of machines that are off. `lab/all.sh` runs twenty-seven of them side by
+  side.
 - `lab/wireguard.sh` lets the Linux kernel's WireGuard talk to our sessions, in both directions.
 - `tools/page_test.mjs` clicks through the page in a headless browser, with a real console, the node it controls and another one that
   joins. It needs Node.js 22 and Chromium.
@@ -366,6 +379,9 @@ What ZeroTier has and this does not:
   bridge, a real game between two homes, and any of this on a Mac.
 - A device behind a bridge that announces itself in one UDP packet of more than 1292 bytes may not be found, since the network carries packets
   of 1320 bytes.
+- `vein wake` is tested with network cards made of software, and a real Windows PC sent the packet on its LAN. Nobody has woken a real machine
+  that slept yet. It works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
+  the member who is asked. Nobody hears whether a machine really woke.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   Users are admins or viewers of all networks, not of single ones.

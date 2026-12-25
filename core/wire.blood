@@ -30,6 +30,8 @@ pub const FIELD_SYSTEM: u16 = 5
 pub const FIELD_VEIN: u16 = 6
 /// Most bytes of the last two. A name has at most `MAX_NAME`.
 pub const MAX_ABOUT: u64 = 32
+/// The field of HELLO whose sender reads WAKE. What it holds does not matter.
+pub const FIELD_WAKE: u16 = 11
 /// Field of WHOIS_OK: where the client is, as two numbers of 8 bytes that only the heart can read. See joins.blood.
 pub const FIELD_PLACE: u16 = 8
 /// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
@@ -56,6 +58,8 @@ priv const MSG_NET_GET: u8 = 0x12
 priv const MSG_NET_CHUNK: u8 = 0x13
 priv const MSG_NET_REPORT: u8 = 0x18
 priv const MSG_FRAME: u8 = 0x20
+priv const MSG_WAKE: u8 = 0x23
+priv const MSG_WAKE_OK: u8 = 0x24
 /// The flag of HELLO that says its sender is a heart.
 priv const HELLO_HEART: u8 = 1
 /// Bytes of a field before its value: what it is and how long, both u16be.
@@ -126,6 +130,10 @@ pub enum Message {
     /// What a member tells the controller unasked. `fields` have numbers of their own: see [[forwarding_in]].
     NetReport { net: NetId, fields: [u8] }
     Frame { tag: u32, frame: [u8] }
+    /// Please wake the machine with this MAC on your LAN. See wake.blood.
+    Wake { net: NetId, txid: u64, mac: Mac }
+    /// What came of it, and on how many LANs the packet went out.
+    WakeOk { txid: u64, code: u8, lans: u8 }
 }
 
 /// Decodes one plaintext. `.None` for anything malformed, and for the empty keepalive.
@@ -192,6 +200,8 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         }
         MSG_NET_REPORT => .NetReport { net: take_net_id(mut r)?, fields: take_own_fields(mut r, body)? }
         MSG_FRAME => .Frame { tag: r.u32_be()?, frame: take_rest(mut r, body) }
+        MSG_WAKE => .Wake { net: take_net_id(mut r)?, txid: r.u64_be()?, mac: take_mac(mut r)? }
+        MSG_WAKE_OK => .WakeOk { txid: r.u64_be()?, code: r.u8()?, lans: r.u8()? }
         _ => return .None
     }
     if r.remaining() != 0 { return .None }
@@ -234,7 +244,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD + FIELD_HEAD
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 3 * FIELD_HEAD
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -244,6 +254,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
     push_field_head(mut out, FIELD_NET_FIELDS, 0)
+    push_field_head(mut out, FIELD_WAKE, 0)
     push_field_head(mut out, FIELD_REPORTS, 0)
     close_message(mut out, len)
 }
@@ -409,6 +420,24 @@ pub fn put_frame(mut out: std.bytes.Bytes, tag: u32, frame: [u8]) {
     close_message(mut out, len)
 }
 
+/// Appends a WAKE.
+pub fn put_wake(mut out: std.bytes.Bytes, net: NetId, txid: u64, mac: Mac) {
+    if !open_message(mut out, MSG_WAKE, 26) { return }
+    out.push_bytes(net.octets())
+    out.push_u64_be(txid)
+    out.push_bytes(mac.b)
+    close_message(mut out, 26)
+}
+
+/// Appends a WAKE_OK.
+pub fn put_wake_ok(mut out: std.bytes.Bytes, txid: u64, code: u8, lans: u8) {
+    if !open_message(mut out, MSG_WAKE_OK, 10) { return }
+    out.push_u64_be(txid)
+    out.push_byte(code)
+    out.push_byte(lans)
+    close_message(mut out, 10)
+}
+
 /// The plaintext length of a message with a `len`-byte body.
 priv fn padded_len(len: u64) -> u64 { (MESSAGE_HEADER + len + 15) / 16 * 16 }
 
@@ -496,6 +525,12 @@ priv fn take_addr(mut r: std.bytes.Reader) -> Option<Addr> {
 priv fn take_net_id(mut r: std.bytes.Reader) -> Option<NetId> {
     let controller = take_addr(mut r)?
     .Some(NetId { controller, number: r.u16_be()? })
+}
+
+priv fn take_mac(mut r: std.bytes.Reader) -> Option<Mac> {
+    let m = Mac { b: [0; 6] }
+    std.slice.copy_from(mut m.b, r.take(6)?)
+    .Some(m)
 }
 
 priv fn take_16(mut r: std.bytes.Reader) -> Option<[u8; 16]> {

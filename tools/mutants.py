@@ -904,3 +904,36 @@ mutant('Z01', 'node/settings', 'have two networks for games',
 mutant('Z02', 'node/system_linux', 'do nothing for the network for games',
        '    if c.games {\n',
        '    if false {\n')
+
+# ---- waking machines ----
+
+mutant('D01', 'wake', 'wake machines although the owner has not allowed it',
+       'if !n.networks[k].may_wake { .NotAllowed }',
+       'if false { .NotAllowed }')
+mutant('D02', 'wake', 'take the question from somebody who is not on that network',
+       ' || !n.networks[k].seats.contains(i) || !mac.is_card() { return }',
+       ' || !mac.is_card() { return }')
+mutant('D03', 'wake', 'let one member use what is for all',
+       '!spend(mut whole, WAKE_COST, WAKE_BURST, now.mono) || ',
+       '')
+mutant('D04', 'wake', 'have no limit for all members together',
+       ' || !spend(mut n.wake_whole, WAKE_COST_ALL, WAKE_BURST_ALL, now.mono)',
+       '')
+mutant('D05', 'wake', 'wake once more for each repeat of a question',
+       'if n.peers[at].waked.txid == txid {',
+       'if false {')
+mutant('D06', 'wake', 'believe the answer of another member',
+       '    if n.peers[i.to_u64()].addr != .Some(n.asks[a].who) { return }\n',
+       '')
+mutant('D07', 'wake', 'ask a peer that has not said that it reads WAKE',
+       '        .Some(false) => return .TooOld\n',
+       '        .Some(false) => {}\n')
+mutant('D08', 'wake', 'remember any number of requests',
+       '    let .Some(old) = n.asks.find_index({ a => a.state != .Asking }) else { return false }\n',
+       '    let .Some(old) = n.asks.find_index({ a => a.state != .Asking }) else { return true }\n')
+mutant('D09', 'node/api', 'forget what the owner allowed when another setting changes',
+       'let wake = b.allow_wake ?? had_wake',
+       'let wake = b.allow_wake ?? false')
+mutant('D10', 'node/wake', 'send the packet to a LAN that this machine is not on',
+       '        let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }\n',
+       '        let i: u64 = 0\n')

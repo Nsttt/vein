@@ -33,10 +33,16 @@ Use the running node
                                      allowGlobal   also ones outside private ranges
                                      allowDefault  take over the default route
                                      allowDNS      answer for the network's domain
+                                     allowWake     have this machine wake others on its LANs
                                      preferForGames  get the broadcasts and multicasts of programs that
                                                    name no network, such as LAN games. One network at a
                                                    time, and not on a Mac
   vein get NETWORK SETTING
+  vein wake MAC|NAME via MEMBER    wake a machine on the LAN of a member. Its owner has to allow that there first, with
+                                   vein set NETWORK allowWake=1
+  vein wake MAC|NAME               the same on the LANs behind members who bridge, which takes no leave
+  vein wake save NAME MAC | list | forget NAME
+                                   names for MAC addresses, on this machine alone
   vein health                      for scripts and Docker: fails and says why, unless a heart answers and the network of
                                    each invite in $$VEIN_JOIN is up
   vein watch                       for programs: a line of JSON with how it is now, and one whenever that changes

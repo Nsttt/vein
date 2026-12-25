@@ -72,6 +72,8 @@ An empty plaintext is a WireGuard keepalive.
 | 0x13 | NET_CHUNK | netid[12], revision u64be, chunk u16be, bytes (1024, or fewer in the last chunk) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller unasked. See [Reports](#reports-of-members) |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
+| 0x23 | WAKE | netid[12], txid u64be, mac[6]. Please wake that machine on your LAN |
+| 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
 NET_STATUS status: 0 ok, 1 pending authorization, 2 denied, 3 no such network.
@@ -92,6 +94,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
+| 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
 | 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
@@ -218,6 +221,8 @@ Limits on what others can make a node do:
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_CHUNK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
 - Signatures of vessels from one peer: 32 checked at once, then one a second.
+- WAKE from one member: 5 at once, then one every 10 s, and from all together 20 at once, then one a second. The same `txid` again is only
+  answered again.
 - Changes of one network: a member fetches 40 at once, then one every 5 seconds, and always ends up with the newest. Each
   has the system set up an interface again, and everything else waits for that.
 - 16 vessels: the aorta and 15 arteries.
@@ -563,6 +568,21 @@ the user of the machine sets for one network, it is ours: on Windows the metric 
 255.255.255.255/32 and 224.0.0.0/4. The switch copies nothing, so nothing can loop or come twice. A program that is bound to an address
 of a card goes on using that card, as the node itself does when it looks for the router by SSDP.
 
+### Waking a machine that sleeps
+
+A network card wakes its machine when it sees a magic packet: six bytes of 0xff and then its MAC sixteen times, in any frame. Only
+somebody who is awake on that LAN can put it there (`core/wake.blood`). There are two ways:
+
+- **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most, and
+  only to a peer whose HELLO has the field WAKE. The one that is asked does it if its owner has allowed it for that network
+  (`allowWake`, off by default), if the sender is a member of it by the signed list, and within the limits of section 3. A member hears
+  why not. Anybody else hears nothing. It sends the packet by UDP to port 9 of the broadcast address of each LAN on which the machine
+  has an IPv4 address, without those of Vein and those on interfaces to leave alone. If both are on several networks, each is tried until
+  one allows it.
+- **Through a member who bridges.** The packet goes to that member alone, as a broadcast frame of type 0x0842, and its bridge passes it
+  on. This is a frame like any other: it takes no leave, a rule can stop it, and it does not pass where the network has no broadcasts.
+  Nobody answers, so all that is known is that the member who bridges was there.
+
 ### Names without a name server
 
 The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that
@@ -881,6 +901,8 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 - `udp_links.blood` gives up to 8 busy peers a socket of their own on macOS, bound to our port and connected to the peer,
   since a `sendto` there costs several times the encryption. A link ends on an error, when the machine's network
   changes, after 10 idle seconds, and after a minute in any case.
+- `wake.blood` sends the magic packet on the machine's LANs, remembers the names that people give to MAC addresses in `machines.json`, and
+  has `vein wake`.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name
   that does not resolve, or a heart that does not answer, is looked up again every 10 seconds.

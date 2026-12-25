@@ -25,6 +25,7 @@ priv const MANY: u64 = 64
 /// The first words of a command, with one name for each that has several.
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
+        "wake" => if words.len() > 1 && (words[1] == "save" || words[1] == "list" || words[1] == "forget") { "wake ${words[1]}" } else { "wake" }
         "net" | "artery" | "service" | "app" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "console" => if words.len() > 2 && words[1] == "user" { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
@@ -51,8 +52,12 @@ priv fn form_of(name: str) -> Option<Form> {
         "health" => (1, 1, false, "health")
         "join" => (2, 2, false, "join INVITE|NETWORK")
         "leave" => (2, 2, false, "leave NETWORK")
-        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|preferForGames=1|0")
-        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|preferForGames")
+        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
+        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
+        "wake" => (2, 4, false, "wake MAC|NAME [via MEMBER]")
+        "wake save" => (4, 4, false, "wake save NAME MAC")
+        "wake list" => (2, 2, true, "wake list")
+        "wake forget" => (3, 3, false, "wake forget NAME")
         "graft" => (2, 3, false, "graft ID [SEED]")
         "sever" => (2, 2, false, "sever ID")
         "artery" => (2, 2, false, "artery init|sign")
@@ -107,13 +112,14 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
         "set" => words.len() == 3 && read_setting(words[2]) is .None
         "get" => words.len() == 3 && !is_setting(words[2])
+        "wake" => words.len() > 2 && (words.len() != 4 || words[2] != "via")
         _ => false
     }
     if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: vein ${f.usage}" } }
     if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
-priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "preferForGames" }
+priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "allowWake" || name == "preferForGames" }
 
 /// Reads how long, in days or hours. 0 is for ever.
 priv fn read_hours(text: str) -> Option<u64> {
@@ -287,6 +293,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool) -> str needs { Native 
                 "left $id\n"
             }
             "set" | "get" => run_setting(dir, words)?
+            "wake" | "wake save" | "wake list" | "wake forget" => run_wake(dir, words, json)?
             "graft" => {
                 let id = parse_address(words[1])?
                 let seed: Option<str> = if words.len() > 2 { .Some(words[2].clone()) } else { .None }
@@ -330,6 +337,7 @@ priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { C
             "allowGlobal" => v.allow_global
             "allowDefault" => v.allow_default
             "preferForGames" => v.prefer_for_games
+            "allowWake" => v.allow_wake
             _ => v.allow_dns
         }
         return if on { "1\n" } else { "0\n" }

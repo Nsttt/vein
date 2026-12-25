@@ -50,15 +50,17 @@ priv fn model_accepts(p: [u8]) -> bool {
     if kind == 0x12 { return n == 22 }
     if kind == 0x13 { return n > 22 && n <= 22 + 1024 }
     if kind == 0x18 { return n >= 12 && model_own_fields(p, 16, 4 + n) }
+    if kind == 0x23 { return n == 26 }
+    if kind == 0x24 { return n == 10 }
     kind == 0x20 && n >= 4
 }
 
 test "the reader agrees with an offset model near every length limit" {
     let limits: [u64; 20] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 26, 57, 128, 132, 147, 231, 289, 304, 307, 984, 1046]
-    let kinds: [u8; 20] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x18, 0x20, 0x21, 0x45]
+    let kinds: [u8; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x18, 0x20, 0x21, 0x23, 0x24, 0x45]
     verify.property(seed: 51, trials: 20000) { mut t =>
         let n = limits[t.pick(20)] + t.pick(3)
-        let p: Vec<u8> = [kinds[t.pick(20)], 0]
+        let p: Vec<u8> = [kinds[t.pick(22)], 0]
         p.push((n / 256).to_u8())
         p.push((n % 256).to_u8())
         for _ in 0..n { p.push(0) }

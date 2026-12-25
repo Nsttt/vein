@@ -12,6 +12,7 @@ priv struct SettingsRow {
     @std.Json(rename: "allowDNS")
     allow_dns: bool = false
     prefer_for_games: bool = false
+    allow_wake: bool = false
 }
 
 @derive(std.Json)
@@ -26,6 +27,8 @@ pub struct Permit {
     pub allow: vein.Allow
     /// Broadcasts and multicasts of programs that name no interface go here, and not to the LAN. One network at most has this.
     pub games: bool = false
+    /// Its members may have this machine wake others on its LANs.
+    pub wake: bool = false
 }
 
 /// What network `id` may do.
@@ -36,6 +39,9 @@ pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
 
 /// Whether network `id` is the one for games.
 pub fn is_for_games(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.games }) }
+
+/// Whether members of network `id` may have this machine wake others.
+pub fn may_wake(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.wake }) }
 
 /// Puts `new` in the place of what its network had, and returns the networks whose interface may have to change. Only one
 /// network can be the one for games, so the one that was it stops being that.
@@ -60,7 +66,7 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
         if r.prefer_for_games && list.any({ p => p.games }) { fail StateError { message: "$path: only one network can have preferForGames" } }
         list.push(Permit { net, allow: vein.Allow {
             managed: r.allow_managed, global: r.allow_global, default: r.allow_default, dns: r.allow_dns,
-        }, games: r.prefer_for_games })
+        }, games: r.prefer_for_games, wake: r.allow_wake })
     }
     list
 }
@@ -68,7 +74,7 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
 pub fn save_permits(dir: str, permits: Vec<Permit>) needs { std.os.Libc } fails { StateError } {
     let file = SettingsFile { networks: [SettingsRow {
         nwid: p.net.text(), allow_managed: p.allow.managed, allow_global: p.allow.global,
-        allow_default: p.allow.default, allow_dns: p.allow.dns, prefer_for_games: p.games,
+        allow_default: p.allow.default, allow_dns: p.allow.dns, prefer_for_games: p.games, allow_wake: p.wake,
     } for p in permits] }
     write_file(std.path.join(dir, "local.json"), std.json.encode(file))?
 }

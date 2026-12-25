@@ -107,6 +107,32 @@ A Vein network carries packets of up to 1320 bytes and a LAN 1500, so what a dev
 may not arrive.
 Announcements are nearly always shorter. The machine that bridges sends packets of at most 1320 bytes too, which costs it little.
 
+## Wake a machine
+
+A machine at home that sleeps can be woken from the laptop, through the bridge:
+
+```sh
+vein wake save desktop 02:11:22:33:44:55     # the MAC address of its network card
+vein wake desktop
+```
+
+This needs no bridge if another member is awake on that LAN. That one has to allow it once, with `vein set NETWORK allowWake=1`, and
+then it is `vein wake desktop via MEMBER`.
+
+The machine itself has to be ready for it:
+
+- **It needs a network cable.** Most machines do not wake over Wi-Fi.
+- **In its BIOS or UEFI** turn on what is called *Wake on LAN*, *Power on by PCI-E* or the like, and turn off *ErP* or *Deep sleep*, which
+  cuts the power of the network card.
+- **Windows:** in the Device Manager, in the properties of the network card, *Power Management*: allow the device to wake the computer, and
+  only a magic packet. If it does not wake after *Shut down*, turn off *Fast startup* in the power options.
+- **Linux:** `sudo ethtool eth0` has to say `Wake-on: g`. `sudo ethtool -s eth0 wol g` turns it on until the next start.
+- **Mac:** *System Settings*, *Energy*: *Wake for network access*. A Mac wakes from sleep, and not when it is shut down.
+
+The MAC address is that of the real card, and not the one that Vein shows: `ip link` on Linux, `ipconfig /all` on Windows, and *System
+Settings*, *Network*, *Details*, *Hardware* on a Mac. Look it up while the machine is on. `vein wake` says when nobody passes the
+packet on. Whether the machine woke, only a ping can tell.
+
 ## See whether it works
 
 From the laptop, somewhere else:

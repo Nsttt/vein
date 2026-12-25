@@ -134,6 +134,8 @@ pub enum Event {
     Unwelcome(NetId, Addr)
     /// We have a new version of a vessel, or forgot an artery: save `Node.vessel_blob`, or delete it if there is none.
     VesselChanged(VesselType, Addr)
+    /// A member may have us wake a machine: send the magic packet on the LANs of this one, and call `Node.wake_done` with the number.
+    Wake(Addr, u64, Mac)
 }
 
 /// Everything a call wants done. The caller clears it after acting, which keeps the storage.
@@ -359,6 +361,10 @@ priv struct Peer {
     net_fields: bool = false
     /// The same for NET_REPORT.
     reports: bool = false
+    /// Whether its last HELLO says that it reads WAKE. Nothing before the first one.
+    wakes: Option<bool> = .None
+    /// The last WAKE it sent us.
+    waked: WakeDone = WakeDone {}
     hello_sent: u64 = 0
     waiting: Vec<std.bytes.Bytes>
     waiting_since: u64 = 0
@@ -415,6 +421,8 @@ priv struct Network {
     reported: u64 = 0
     /// Frames that the switch refused.
     drops: vein.l2.Drops = vein.l2.Drops.new()
+    /// Its members may have us wake machines on our LANs.
+    may_wake: bool = false
 }
 
 /// A vessel we hold, or an artery we want.
@@ -491,6 +499,9 @@ pub struct Node {
     priv tolls: Tolls
     /// The last second of [[tick_joins]].
     priv joins_second: u64
+    /// Machines that we have others wake, and when the allowance for those that others have us wake is whole again.
+    priv asks: Vec<WakeAsk> = []
+    priv wake_whole: u64 = 0
     /// Packets that failed authentication or came from strangers.
     pub refused: u64
 }
@@ -1229,6 +1240,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             if fit == .Ok {
                 note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_))
                 note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
+                n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
@@ -1338,6 +1350,8 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             n.peers[j.to_u64()].pending = NONE
         }
         .Outside { code } => { n.peers[at].trace.outside = outside_of(code) }
+        .Wake { net, txid, mac } => on_wake(mut n, i, net, txid, mac, now, mut out)
+        .WakeOk { txid, code, lans } => on_wake_ok(mut n, i, txid, code, lans, now, mut out)
         .Vessels { raw } => on_vessels(mut n, i, route, raw, now, mut out)
         .Vessel { signed } => on_vessel(mut n, i, signed, now, mut out)
         .NetHello { net, have, fields } => on_net_hello(mut n, i, route, net, have, fields, now, mut out)
@@ -2430,6 +2444,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     tick_wanted(mut n, now, mut out)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
+    if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }
     for k in 0..n.networks.len() { if n.networks[k].tag != 0 { tick_network(mut n, k, now, mut out); tick_report(mut n, k, now, mut out) } }
     tick_outside(mut n, now, mut out)
 }

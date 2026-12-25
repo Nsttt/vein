@@ -6,6 +6,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_HELLO), unhex(VEC_PROBE), unhex(VEC_PROBE_ACK), unhex(VEC_WHOIS), unhex(VEC_WHOIS_OK),
         unhex(VEC_RELAY), unhex(VEC_RELAYED), unhex(VEC_ENDPOINTS), unhex(VEC_UNREACHABLE), unhex(VEC_NET_HELLO),
         unhex(VEC_NET_HELLO_WITH), unhex(VEC_NET_STATUS), unhex(VEC_NET_GET), unhex(VEC_NET_CHUNK), unhex(VEC_NET_REPORT), unhex(VEC_FRAME),
+        unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
     ]
 }
 
@@ -60,6 +61,8 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .Vessel { signed } => put_vessel(mut out, signed)
         .Outside { code } => put_outside(mut out, code)
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
+        .Wake { net, txid, mac } => put_wake(mut out, net, txid, mac)
+        .WakeOk { txid, code, lans } => put_wake_ok(mut out, txid, code, lans)
     }
 }
 
@@ -97,6 +100,9 @@ test "writers match the vectors" {
     put_net_chunk(mut out, net, 9, 2, b"chunk")
     put_net_report(mut out, net, Forwarding { v4: .Some(true), v6: .Some(false) })
     put_frame(mut out, net.tag(), frame)
+    let mac = Mac { b: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55] }
+    put_wake(mut out, net, 0x0102030405060708, mac)
+    put_wake_ok(mut out, 0x0102030405060708, 0, 2)
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -121,6 +127,8 @@ test "the reader returns the vectors' fields" {
     assert read_message(v[13]) is .Some(.NetChunk { net: n, revision, chunk, bytes }) && n == net && revision == 9 && chunk == 2 && std.bytes.eq(bytes, b"chunk")
     assert read_message(v[14]) is .Some(.NetReport { net: n, fields }) && n == net && forwarding_in(fields) == .Some(Forwarding { v4: .Some(true), v6: .Some(false) })
     assert read_message(v[15]) is .Some(.Frame { tag, frame }) && tag == net.tag() && frame.len() == 60 && frame[59] == 59
+    assert read_message(v[16]) is .Some(.Wake { net: n, txid, mac }) && n == net && txid == 0x0102030405060708 && mac.text() == "02:11:22:33:44:55"
+    assert read_message(v[17]) is .Some(.WakeOk { txid, code, lans }) && txid == 0x0102030405060708 && code == 0 && lans == 2
 }
 
 test "every message round-trips" {

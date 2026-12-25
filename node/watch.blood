@@ -59,6 +59,7 @@ pub struct WatchNetwork {
     @std.Json(rename: "allowDNS")
     pub allow_dns: bool
     pub prefer_for_games: bool
+    pub allow_wake: bool
 }
 
 /// Writes lines until whoever reads them goes away.
@@ -157,6 +158,6 @@ priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
     let seen = (try check_label(n.name)).is_ok()
     WatchNetwork {
         id: n.id.clone(), name: if seen { n.name.clone() } else { n.id.clone() }, state, line, help, addresses, device: n.port_device_name.clone(),
-        allow_managed: n.allow_managed, allow_global: n.allow_global, allow_default: n.allow_default, allow_dns: n.allow_dns, prefer_for_games: n.prefer_for_games,
+        allow_managed: n.allow_managed, allow_global: n.allow_global, allow_default: n.allow_default, allow_dns: n.allow_dns, prefer_for_games: n.prefer_for_games, allow_wake: n.allow_wake,
     }
 }
