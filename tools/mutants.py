@@ -1120,3 +1120,24 @@ mutant('IV02', 'node/invite', 'say nothing about another aorta',
        '    if aorta != id { return', '    if false { return')
 mutant('IV03', 'node/asked', 'join all the same without the aorta of the invite',
        'if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }', 'let _ = problem')
+
+# ---- a heart for many ----
+
+mutant('HM01', 'engine', 'keep one that has spoken since on the list of those to go',
+       ' || p.last_rx != v.heard { continue }', ' { continue }')
+mutant('HM02', 'engine', 'push out whoever is quiet, however many come from one address',
+       'if a.0 != b.0 { b.0.cmp(a.0) } else if a.1 != b.1', 'if a.1 != b.1')
+mutant('HM03', 'engine', 'keep the room of 4096 whatever the owner says',
+       'n.peers.len() - n.free_peers.len() >= n.room &&', 'n.peers.len() - n.free_peers.len() >= DEFAULT_ROOM &&')
+mutant('HM04', 'engine', 'find only the first 16384 sessions',
+       'let at = index & n.slot_mask', 'let at = index & 0x3fff')
+mutant('HM05', 'engine', 'take packets from a blocked address',
+       '    if n.turns_away(from) { n.blocked_packets += 1; return }\n', '')
+mutant('HM06', 'blocked', 'pass on to a client that is blocked now',
+       'if may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()); continue }', 'if may_evict(n.peers[i]) { continue }')
+mutant('HM07', 'blocked', 'forget a range that begins in another one',
+       '            if std.bytes.cmp(s.last, n.blocked[k - 1].last) is .Greater { n.blocked[k - 1].last = s.last }\n', '            let _ = k\n')
+mutant('HM08', 'node/blocked', 'block a heart that this node uses',
+       'if place.contains(e.ip) { fail', 'if false { fail')
+mutant('HM09', 'node/blocked', 'say that a range is blocked although it could not be saved',
+       '    save_blocked(d.dir, next)?\n    d.blocked = move next\n', '    d.blocked = move next\n    save_blocked(d.dir, d.blocked)?\n')
