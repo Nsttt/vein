@@ -1,11 +1,11 @@
 # How fast Vein is
 
-Measured on 25 December 2026 with Vein 0.1.0 at commit `0bf67ba`, built with Blood 0.0.22. Every number here comes from a command that is
+Measured on 25 December 2026 with Vein 0.1.0 at commit `fa2e22c`, built with Blood 0.0.22. Every number here comes from a command that is
 written beside it. They are for comparing: your machines and your line will give others.
 
-In short: a direct connection carries about 1.1 Gbit/s on an old server and 3.4 on an Apple M1 Max, and through a heart 0.9 and 2.1. A
-Windows PC that sends fills its card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The WireGuard of
-the Linux kernel is about two and a half times as fast on the server.
+In short: a direct connection carries about 1.1 Gbit/s on an old server and 3.5 on an Apple M1 Max, and through a heart 0.9 and 2.2. A
+Windows PC that sends fills its card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The
+WireGuard of the Linux kernel is up to two and a half times as fast on the server, and slower on the M1.
 
 A heart limits what it passes on for machines that are on none of its networks, to 10 Mbit/s for each unless its owner says otherwise. The
 hearts here have the network themselves, so nothing of that is in the numbers.
@@ -38,11 +38,11 @@ after the build.
 
 | | out, Mbit/s | in, Mbit/s | ping, ms | under load, ms | processor, s per GB |
 |---|---|---|---|---|---|
-| No tunnel | 27,378 | 28,718 | 0.04 | 0.01 | |
-| WireGuard | 2826 | 2636 | 0.38 | 1.20 | not known |
-| Vein, direct | 1143 | 1180 | 0.32 | 6.16 | 12.5 |
-| Vein, through a heart | 917 | 940 | 0.56 | 6.41 | 23.3 |
-| Vein, through a heart over TCP | 1143 | 966 | 0.52 | 6.53 | 19.6 |
+| No tunnel | 27,608 | 28,014 | 0.04 | 0.01 | |
+| WireGuard | 1018 to 2784 | 2501 to 2701 | 0.37 | 1.21 | not known |
+| Vein, direct | 1145 | 1171 | 0.31 | 6.11 | 12.8 |
+| Vein, through a heart | 888 | 967 | 0.51 | 6.39 | 23.3 |
+| Vein, through a heart over TCP | 1136 | 964 | 0.53 | 6.53 | 18.9 |
 
 A node had 7 MB of memory after that.
 
@@ -50,16 +50,17 @@ A node had 7 MB of memory after that.
 
 | | out, Mbit/s | in, Mbit/s | ping, ms | under load, ms | processor, s per GB |
 |---|---|---|---|---|---|
-| No tunnel | 108,715 | 138,295 | 0.06 | 0.01 | |
-| WireGuard | 2278 | 2256 | 0.45 | 1.56 | not known |
-| Vein, direct | 3361 | 2980 | 0.44 | 2.41 | 4.7 |
-| Vein, through a heart | 2206 | 2031 | 0.72 | 4.32 | 10.9 |
-| Vein, through a heart over TCP | 2577 | 2151 | 0.64 | 3.73 | 9.4 |
+| No tunnel | 139,396 | 169,904 | 0.07 | below 0.01 | |
+| WireGuard | 2237 to 2350 | 928 to 2346 | 0.56 | 1.25 | not known |
+| Vein, direct | 3713 | 3336 | 0.52 | 2.17 | 4.2 |
+| Vein, through a heart | 2326 | 2150 | 0.81 | 3.66 | 9.8 |
+| Vein, through a heart over TCP | 2700 | 2332 | 0.82 | 3.55 | 8.2 |
 
-A node had 6 MB of memory after that.
+A node had 6.5 MB of memory after that.
 
-Each number is the middle one of three runs. The Mac under the ARM container had other work at the same time. One of fifteen runs there had
-only 1005 Mbit/s on the direct way, with twice the processor time, while the other ways were as always. We do not know why.
+Each number is the middle one of three runs. WireGuard jumps between two speeds, so it has the lowest and the highest. With a version from the
+same day, one of fifteen runs on the ARM container had only 1005 Mbit/s on the direct way, with twice the processor time, while the other ways
+were as always. We do not know why.
 
 - *out* and *in* are TCP with one connection, from the side of the one that measures.
 - *under load* is the round trip of a ping while that connection takes all it can get.
@@ -73,16 +74,16 @@ The Windows PC against a Linux member on the same cable, which was the ARM conta
 
 | | connections | out, Mbit/s | in, Mbit/s | round trip, ms | processor, s per GB |
 |---|---|---|---|---|---|
-| Without Vein | 1 | 951 | 945 | 1.1 | |
-| Without Vein | 16 | 962 | 943 | 1.0 | |
-| Vein, direct | 16 | 900 | at least 668 | 1.1 | 4.3 |
+| Without Vein | 1 | 945 | 944 | 1.4 | |
+| Without Vein | 16 | 948 | 938 | 1.4 | |
+| Vein, direct | 16 | 875 | at least 668 | 1.6 | 4.9 |
 
-`vein.exe` had 17 MB of memory.
+With the bytes that Vein adds to each packet, 875 Mbit/s is all that such a card carries. `vein.exe` had 17 MB of memory.
 
-**What these numbers are worth.** The way into and out of a container on a Mac loses packets, with Vein or without: about 1% of what came
-in, and about a fifth of what went out. One TCP connection gets slow from that, whoever loses the packets, and had only 101 Mbit/s out. 16
-of them together fill the card. For *in* even they had only 252, so the table has the best round of an earlier run, and says *at least*.
-**For real numbers the other end has to be a Linux machine of its own on the same cable.** We had none.
+**What these numbers are worth.** The way into and out of a container on a Mac loses packets, with Vein or without: 1% to 2% of what came
+in, and about a fifth of what went out. One TCP connection gets slow from that, whoever loses the packets, and had only 88 Mbit/s out. 16 of
+them together fill the card. For *in* even they had only 229, so the table has the best round of an earlier run that day, and says *at
+least*. **For a real number there, the other end has to be a Linux machine of its own on the same cable.** We had none.
 
 *Processor* is that of `vein.exe`. What Windows and the driver of the adapter do is not in it.
 
@@ -105,12 +106,12 @@ BLOOD_LINUX=DIR lab/docker.sh size
 
 | members | the list, KB | the controller sends, MB | all have it after, s | its processor, ms | memory of a member, MB | of the controller, MB |
 |---|---|---|---|---|---|---|
-| Server: 10 | 0.9 | 0.01 | 0.01 | 1 | 6.8 | 6.8 |
-| 100 | 7.2 | 0.82 | 0.03 | 10 | 7.0 | 7.5 |
-| 1000 | 70.2 | **80** | 1.50 | 876 | 9.0 | 12.4 |
-| ARM container: 10 | 0.8 | 0.01 | 0.01 | 1 | 6.1 | 6.1 |
-| 100 | 7.2 | 0.82 | 0.03 | 9 | 6.3 | 6.7 |
-| 1000 | 70.2 | **79** | 1.30 | 490 | 8.4 | 11.9 |
+| Server: 10 | 0.9 | 0.01 | 0.01 | 1 | 7.0 | 7.1 |
+| 100 | 7.2 | 0.81 | 0.03 | 8 | 7.2 | 7.7 |
+| 1000 | 70.2 | **79** | 1.61 | 920 | 9.5 | 13.0 |
+| ARM container: 10 | 0.8 | 0.01 | 0.01 | 3 | 6.3 | 6.3 |
+| 100 | 7.2 | 0.82 | 0.02 | 8 | 6.5 | 6.9 |
+| 1000 | 70.2 | **80** | 1.33 | 526 | 8.8 | 12.0 |
 
 So ten times the members make a change a hundred times as dear.
 
@@ -128,22 +129,37 @@ BLOOD_LINUX=DIR lab/docker.sh profile
 
 | share of a node's processor time | Server: sends | receives | heart | ARM: sends | receives | heart |
 |---|---|---|---|---|---|---|
-| The system, for sending UDP (`sendmmsg`) | 39% | 15% | 54% | 33% | 5% | 28% |
-| The system, for receiving UDP (`recvmmsg`) | 3% | 8% | 9% | 1% | 7% | 6% |
-| The system, for the interface (`read` and `write`) | 26% | 41% | | 15% | 25% | |
-| **The system, together** | **68%** | **64%** | **64%** | **48%** | **37%** | **34%** |
-| Encryption | 13% | 13% | 24% | 40% | 50% | 59% |
-| Everything else | 19% | 23% | 12% | 12% | 13% | 7% |
+| The system, for sending UDP (`sendmmsg`) | 40% | 17% | 53% | 32% | 6% | 29% |
+| The system, for receiving UDP (`recvmmsg`) | 2% | 8% | 9% | 1% | 10% | 7% |
+| The system, for the interface (`read` and `write`) | 26% | 41% | | 16% | 26% | |
+| **The system, together** | **67%** | **66%** | **62%** | **49%** | **42%** | **36%** |
+| Encryption | 13% | 12% | 25% | 40% | 45% | 56% |
+| Everything else | 20% | 22% | 13% | 11% | 13% | 8% |
 
 **The largest cost is that the system handles every packet by itself.** We hand it up to 64 packets in one call, which saves calls, but each
 still goes through the whole network stack alone, and the interface takes one call for each frame. Linux can take many packets as one, and
 that is what to do first. A second thread for packets would use more processors, and not less for each packet.
 
-Both ends are in one machine here. So the time for `sendmmsg` has some of the work of the receiving system in it, and `write` that of the
-program that gets the data. Between two machines these two are smaller.
+(The parts are rounded, and so do not always add up.) Both ends are in one machine here. So the time for `sendmmsg` has some of the work of
+the receiving system in it, and `write` that of the program that gets the data. Between two machines these two are smaller.
 
 ## Has it become slower?
 
 `tools/compare.sh OLD NEW` compares two revisions on one machine, and runs before each release. This is how well it does:
 
-@@COMPARE@@
+- **The same version twice**, ten times over, five on each machine: "No difference that can be seen" each time.
+- **A version made slower on purpose.** It encrypts some packets a second time and throws that away:
+
+  | one packet in | Server: processor time | found | ARM container: processor time | found |
+  |---|---|---|---|---|
+  | 2 | | not tried | 13% to 19% more | yes |
+  | 4 | 2% to 4% more | yes | 6% to 10% more | yes |
+  | 8 | 1% to 3% more | yes, by the speed through a heart | 3% to 4% more | yes |
+  | 16 | 1% to 2% more | no | | not tried |
+
+So it finds what costs 3% or 4% more, and sometimes less. It takes four minutes, after a minute or two for building. It looks at one TCP
+connection between ordinary members, and so not at frames in two pieces, multicast, or what idle machines cost.
+
+As an example, `31b4682` against `fa2e22c`, a day's work with second paths, a socket for each network card and frames in two pieces: no
+difference, twice on each machine. On the ARM container the processor time for a gigabyte rose by 2.4% at most, and most likely by half a
+percent.

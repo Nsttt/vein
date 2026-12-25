@@ -41,27 +41,27 @@ public class Run {
         times.Sort(); return times[times.Count / 2];
     }
     public static double Idle(string to, int port) { return Echo(to, port, t => t > 1); }
-    // One connection: how many bytes got through, and in how many seconds.
-    static void Load(string to, int port, bool send, int seconds, out long count, out double took) {
-        var room = new byte[1 << 18]; count = 0;
+    // One connection: how many bytes got through. When it returns, the other end has them all.
+    static long Load(string to, int port, bool send, int seconds) {
+        var room = new byte[1 << 18]; long count = 0;
         using (var s = Open(to, port, send ? 'T' : 'G')) {
             var w = Stopwatch.StartNew();
             while (w.Elapsed.TotalSeconds < seconds) { int k = send ? s.Send(room) : s.Receive(room); if (k == 0) throw new Exception("the other end hung up"); count += k; }
-            took = w.Elapsed.TotalSeconds;
-            if (!send) return;
+            if (!send) return count;
             s.Shutdown(SocketShutdown.Send); int n = 0; while (n < 16) { int k = s.Receive(room, n, 16 - n, SocketFlags.None); if (k == 0) throw new Exception("no count"); n += k; }
-            count = (long)BitConverter.ToUInt64(room, 0); took = BitConverter.ToUInt64(room, 8) / 1e6;
+            return (long)BitConverter.ToUInt64(room, 0);
         }
     }
     public static Run Go(string to, int port, bool send, int seconds, int connections) {
-        var r = new Run(); var over = false; var all = new List<Thread>(); long bytes = 0; double rate = 0; Exception bad = null; var gate = new object();
+        var r = new Run(); var over = false; var all = new List<Thread>(); long bytes = 0; Exception bad = null; var gate = new object();
         var ping = new Thread(() => { try { Thread.Sleep(300); r.Ping = Echo(to, port, t => over); } catch (Exception e) { bad = e; } });
         var used = Used(); ping.Start();
         for (int i = 0; i < connections; i++) all.Add(new Thread(() => {
-            try { long n; double took; Load(to, port, send, seconds, out n, out took); lock (gate) { bytes += n; rate += n * 8 / 1e6 / took; } } catch (Exception e) { bad = e; }
+            try { long n = Load(to, port, send, seconds); lock (gate) bytes += n; } catch (Exception e) { bad = e; }
         }));
-        foreach (var t in all) t.Start(); foreach (var t in all) t.Join();
-        r.Cpu = (Used() - used) / (bytes / 1e9); r.Mbit = rate; over = true; ping.Join();
+        // All bytes over all of the time. Each connection's own speed added up gives more than the card can carry, since they do not end together.
+        var w = Stopwatch.StartNew(); foreach (var t in all) t.Start(); foreach (var t in all) t.Join();
+        r.Mbit = bytes * 8 / 1e6 / w.Elapsed.TotalSeconds; r.Cpu = (Used() - used) / (bytes / 1e9); over = true; ping.Join();
         if (bad != null) throw bad;
         return r;
     }
