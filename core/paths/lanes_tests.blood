@@ -42,6 +42,55 @@ test "one of two uplinks dies without a word, and pings go on over the other wit
     }
 }
 
+/// Everybody is near, as in a lab: a round trip takes a millisecond.
+fn come_near(mut l: Lab) {
+    for h in 0..l.w.hosts.len() {
+        l.w.hosts[h].delay = vein.MILLI / 5
+        for k in 0..l.w.hosts[h].uplinks.len() { l.w.hosts[h].uplinks[k].delay = vein.MILLI / 5 }
+    }
+}
+
+/// Both members move to the path over the second uplink of member 0, and find each other there: member `first` goes, and the other follows.
+fn change_over(mut l: Lab, first: u64) {
+    let at = slot_at(l, l.members[first], l.members[1 - first]).to_u32()
+    l.w.with_node(l.members[first]) { mut n, now, mut out => vein.take_spare(mut n, at, now.mono, mut out) }
+}
+
+test "a peer that leaves a path on which we were together is followed at once, also when we came there a moment ago" {
+    let worst: u64 = 0
+    for k in 0..60u64 {
+        let l = two_uplinks(k % 6, false)
+        come_near(mut l)
+        let _ = both_ping(mut l, 170)
+        change_over(mut l, 1)
+        // Longer than a frame that is still on its way takes, and shorter than a node that has moved used to follow nobody.
+        let _ = both_ping(mut l, 6 + k % 10)
+        l.w.run(k % 10 * 10 * vein.MILLI)
+        assert lane_used(l, 0, 1) == .Some(1)
+        // Now only the way in of that one dies. Member 0 finds out, and member 1 has to follow.
+        l.w.hosts[l.members[0].to_u64()].uplinks[0].hears = false
+        worst = std.num.max(worst, both_ping(mut l, 40))
+        assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
+    }
+    if worst >= 1000 { std.test.fail_msg("$worst ms") }
+}
+
+test "no frame goes through a heart while the second path answers" {
+    for k in 0..150u64 {
+        let l = two_uplinks(k % 6, false)
+        come_near(mut l)
+        // The heart is asked over the other card every 15 s, at any moment of what follows.
+        let _ = both_ping(mut l, 20 + k)
+        l.w.run(k % 10 * 10 * vein.MILLI)
+        main_uplink(mut l, true, false)
+        let before = l.w.hosts[HEART.to_u64()].node.relay_info(l.w.clock()).carried
+        let _ = both_ping(mut l, 20)
+        let relayed = l.w.hosts[HEART.to_u64()].node.relay_info(l.w.clock()).carried - before
+        if relayed != 0 { std.test.fail_msg("$k: $relayed bytes") }
+        assert lane_used(l, 0, 1) == .Some(1)
+    }
+}
+
 test "a relayed pair survives the same" {
     for seed in 0..12u64 {
         let l = lab(seed, [.Symmetric, .Symmetric])
