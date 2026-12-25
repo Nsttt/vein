@@ -1035,8 +1035,8 @@ mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
 # ---- the token of users ----
 
 mutant('U01', 'node/api', 'let a user change the networks this node controls',
-       'first == "status" || first == "network" || first == "artery" }',
-       'first == "status" || first == "network" || first == "artery" || first == "controller" }')
+       'first == "status" || first == "network" || first == "artery" || first == "newer" }',
+       'first == "status" || first == "network" || first == "artery" || first == "newer" || first == "controller" }')
 mutant('U02', 'node/api', 'let a user take away the artery of an administrator',
        'if access is .User && !get { user_graft(id, post, d, n)? }',
        'if access is .User && !get { let _ = try user_graft(id, post, d, n) }')
