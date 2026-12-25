@@ -88,7 +88,10 @@ jobs:
           - { name: Linux install, run: packaging/linux/test.sh && packaging/linux/app/test.sh }
           - { name: apt repository, run: packaging/linux/apt_test.sh }
           - { name: container, run: packaging/container/test.sh }
-          - { name: Linux app, run: app/linux/test.sh }
+          # Most of the time goes into a desktop for each, and those got in each other's way on one machine.
+          - { name: Linux app on Debian, run: "app/linux/test.sh debian:12" }
+          - { name: Linux app on Ubuntu, run: "app/linux/test.sh ubuntu:24.04" }
+          - { name: Linux app on Fedora, run: "app/linux/test.sh fedora:45" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
