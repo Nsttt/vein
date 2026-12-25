@@ -169,7 +169,7 @@ priv fn note_question(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].gossip.mute == 0 { n.networks[k].gossip.mute = now.mono }
     let w = n.networks[k]
     if w.peers.is_empty() || !is_adrift(w, now.mono) || (w.gossip.asked_at != 0 && w.gossip.asked_at + SEEK_EVERY > now.mono) { return }
-    if !w.peers.any({ i => i != NONE && is_busy(n, i, now.mono) }) { return }
+    if !runs_out(w, now.wall) && !w.peers.any({ i => i != NONE && is_busy(n, i, now.mono) }) { return }
     n.networks[k].gossip.asked_at = now.mono
     let all: Vec<u32> = [i for i in n.networks[k].peers if i != NONE && is_mate(n, k, i)]
     for i in draw(mut n, move all, SEEK_AT_MOST) {
@@ -194,7 +194,7 @@ priv fn on_net_ask(mut n: Node, i: u32, route: Route, net: NetId, number: u32, h
     let ours = n.networks[k].reign.number()
     if number > ours || (number == ours && have > n.networks[k].revision) { send_ask(mut n, k, i, .Some(route), now, mut out); return }
     if number < ours { say_steps(mut n, i, .Some(route), net, n.networks[k].reign.clone(), .Some(number), now, mut out) }
-    if has_news(n.networks[k]) && (number < ours || have < n.networks[k].revision) { send_news(mut n, k, i, .Some(route), now, mut out) }
+    if has_news(n.networks[k]) && (number < ours || have < n.networks[k].revision || has_dates(n.networks[k])) { send_news(mut n, k, i, .Some(route), now, mut out) }
 }
 
 /// Whether somebody has signed two different things as one revision.
@@ -230,7 +230,10 @@ priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8]
     let torn = (w.head is .Some(h) && contradicts(h, head)) || (!w.fetch.is_empty() && contradicts(w.fetch[0].head, head)) || w.gossip.offers.any({ o => contradicts(o.head, head) })
     if torn { report_torn(mut n, k, mut out) }
     if head.revision <= n.networks[k].revision {
-        if n.networks[k].head is .Some(h) && h.agrees(head) { keep_last(mut n.networks[k].gossip.holders, i, MAX_HOLDERS) }
+        if n.networks[k].head is .Some(h) && h.agrees(head) {
+            take_date(mut n, k, head, signed, now, mut out)
+            keep_last(mut n.networks[k].gossip.holders, i, MAX_HOLDERS)
+        }
         return
     }
     let is_first = !n.networks[k].gossip.offers.any({ o => o.head.revision >= head.revision })

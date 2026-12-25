@@ -68,7 +68,7 @@ mutant('DU07', 'due', 'forget to ask a heart again where a stranger is',
        'std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i]))',
        'peer_due(n, i.to_u32(), t)')
 mutant('DU08', 'due', 'forget the strangers of our networks',
-       'std.num.min(joins_due(n, h), std.num.min(handover_due(h), rival_due(h, t)))',
+       'std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))',
        'handover_due(h)')
 mutant('DU09', 'due', 'forget reports',
        'std.num.min(report_due(n, k), groups_due(n, k, t))',
@@ -267,7 +267,7 @@ mutant('C17', 'controller', 'expect someone whose IPv6 address a route has',
 # ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
-       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
+       'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() && !is_stale(w) }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
        'w.tag == tag && !w.config.is_empty() }) else { return .None }\n    let m = n.networks[k].seats.get_cloned(i) ?? (n.networks[k].me ^ 1)\n')
 mutant('E02', 'engine', 'keep the seats of removed members',
        '        n.networks[k].seats.clear()\n',
@@ -1287,7 +1287,7 @@ mutant('LR23', 'engine', 'name whoever we talk to on another network',
        'n.networks[k].ears[member.to_u64()].talked = now.mono\n    send_plain(',
        'for w in 0..n.networks.len() { if n.networks[w].seats.get_cloned(i) is .Some(m) { n.networks[w].ears[m.to_u64()].talked = now.mono } }\n    send_plain(')
 mutant('LR24', 'due', 'sleep through the time to report how others are reached',
-       'std.num.min(links_due(n, k, t), passing_due(n, k, t))', 'passing_due(n, k, t)')
+       'std.num.min(links_due(n, k, t), std.num.min(limit_due(n, k, now), passing_due(n, k, t)))', 'std.num.min(limit_due(n, k, now), passing_due(n, k, t))')
 mutant('J17', 'joins', 'count a stranger each time it asks',
        'n.peers[at].turned_away.contains(number) || ',
        '')
@@ -2040,7 +2040,7 @@ mutant('HO14', 'handover', 'follow whoever a damaged file names',
 mutant('HO15', 'engine', 'take a head by whoever the ID names',
        'let .Some(head) = open_head_of(signed, .Some(net), key)', 'let .Some(head) = open_head(signed, key)')
 mutant('HO16', 'due', 'sleep through the calls of a new controller',
-       'std.num.min(handover_due(h), rival_due(h, t))', 'rival_due(h, t)')
+       'std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t))', 'std.num.min(dates_due(h, now), rival_due(h, t))')
 mutant('HO19', 'spare', 'lose the groups of the members with a handover',
        ' groups: m.groups.clone(),', '')
 mutant('HO20', 'spare', 'lose the groups of the network with a handover',
@@ -2263,7 +2263,7 @@ mutant('PS18', 'passing', 'look for nobody when we talk only to who was put out'
 mutant('PS19', 'handover', 'do not lead other members to the new controller',
        '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && number < n.networks[k].reign.number() {', '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && false {')
 mutant('PS20', 'due', 'sleep through what is to be told to members',
-       'std.num.min(links_due(n, k, t), passing_due(n, k, t))', 'links_due(n, k, t)')
+       'std.num.min(limit_due(n, k, now), passing_due(n, k, t))', 'limit_due(n, k, now)')
 mutant('PS21', 'engine', 'ask no member when a stranger knocks',
        '            ask_about_stranger(mut n, k, now, mut out)\n', '')
 mutant('PS22', 'passing', 'ask no member when a session begins',
@@ -2338,6 +2338,40 @@ mutant('PS62', 'node/copies', 'take what networks may do here from a copy for wh
        ' || (!whole && f.name == "local.json")', '')
 mutant('PS56', 'spare', 'lose the groups of a member that this controller has as well',
        '            h.applicants[i].groups = m.groups.clone()\n', '')
+mutant('PS44', 'limit', 'never stop, whatever the limit',
+       'counts_until(n.networks[k], now.wall) <= now.wall }', 'false }')
+mutant('PS45', 'limit', 'take an older date as well',
+       ' else { date <= date_of(n.networks[k], now.wall) } {', ' else { false } {')
+mutant('PS46', 'limit', 'never sign the date anew',
+       'if redate_at(n.hosted[h], now.wall) <= now.wall {', 'if false {')
+mutant('PS47', 'limit', 'sign a date without a limit',
+       '    if h.limit == 0 || h.has_rival()', '    if h.has_rival()')
+mutant('PS48', 'passing', 'keep a date from a member that asks',
+       ' || has_dates(n.networks[k]))', ')')
+mutant('PS49', 'passing', 'look for nobody while the time runs out',
+       '!runs_out(w, now.wall) && ', '')
+mutant('PS50', 'engine', 'take frames for a network that has stopped',
+       '!w.config.is_empty() && !is_stale(w) }) else', '!w.config.is_empty() }) else')
+mutant('PS51', 'due', 'sleep through the end of the time',
+       'std.num.min(limit_due(n, k, now), passing_due(n, k, t))', 'passing_due(n, k, t)')
+mutant('PS52', 'node/state', 'forget the limit over a restart',
+       '            h.limit = c.limit\n', '')
+mutant('PS53', 'spare', 'lose the limit with a handover',
+       '    h.limit = c.limit\n', '')
+mutant('PS66', 'limit', 'count a date that is years ahead as it is',
+       'if date > wall { std.num.min(w.heard_at, wall) } else { date }', 'date')
+mutant('PS67', 'limit', 'count every date from when it came',
+       'if date > wall { std.num.min(w.heard_at, wall) } else { date }', 'std.num.min(w.heard_at, wall)')
+mutant('PS68', 'limit', 'take the same date again when it is ahead of the clock',
+       'if date > now.wall { head.issued_at <= h.issued_at }', 'if date > now.wall { false }')
+mutant('PS69', 'limit', 'wait years before the date is signed anew',
+       '    if date > wall.saturating_add(DATE_SLACK) { return wall }\n', '')
+mutant('PS70', 'limit', 'begin the time anew with a restart',
+       '    n.networks[k].heard_at = heard_at\n', '')
+mutant('PS71', 'ends', 'bring a network up that has heard from nobody, when the end of a member comes',
+       '    let stale = must_stop(n, k, now)\n', '    let stale = false\n')
+mutant('PS72', 'node/state', 'forget when a date came',
+       ', heard_at: n.heard_at(id) }', ' }')
 mutant('PS41', 'node/age', 'take a key with a wrong letter',
        '    if sum != 1 || at != 32', '    if at != 32')
 mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',

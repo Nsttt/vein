@@ -24,10 +24,10 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
         due = std.num.min(due, std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i])))
         if due <= t { return t }
     }
-    for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), std.num.min(handover_due(h), rival_due(h, t)))) }
+    for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))) }
     for k in 0..n.networks.len() {
         if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(over_due(n, k, now), std.num.min(report_due(n, k), groups_due(n, k, t))))) }
-        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(links_due(n, k, t), passing_due(n, k, t))) }
+        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(links_due(n, k, t), std.num.min(limit_due(n, k, now), passing_due(n, k, t)))) }
     }
     due
 }
@@ -202,7 +202,7 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
         n.alone_since, n.next_call, n.next_round, n.calls.len(), n.sources.len(), n.victims.len(), n.tolls.places.len(), n.tolls.places_before.len(), n.shelves.held(),
     ]
     for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.told.len(), h.stranger_hours, if h.open { 1 } else { 0 }, if h.has_rival() { 1 + h.rival[0].fetch.len() } else { 0 }] { m.push(x) } }
-    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
+    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }, if is_stale(w) { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
     for p in n.peers {
         for x in [
             p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.via.to_u64(), p.waiting.len(), p.probed, p.other_probed,

@@ -82,6 +82,8 @@ These may be in `.env`, or in the environment:
 | the disk or the machine broke, or you move to another one | put back a copy. It is the same controller, with everything that it knew | a copy, and `copy.key` |
 | somebody stole the key of the controller, or there is no copy | [another member takes over](#another-controller), with a key of its own | `handover.json` |
 
+**While it is off,** the network goes on, and members hear changes from each other. Only if you set a limit for machines that hear nothing, on the page of the network, does it stop after that time.
+
 **Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Then name the public key that it prints
 where the controller runs: `docker compose exec node vein copy key age1...`, or `sudo vein copy key age1...` without the container. The page cannot do that, since whoever names the key can read the copies, and an admin of the page
 is not always the owner of the machine. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.

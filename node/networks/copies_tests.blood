@@ -15,6 +15,7 @@ priv fn controller_in(dir: str) -> Bench needs { std.sys.Fs, std.os.Libc } fails
     let _ = try b.n.hosted[0].authorize(identity(2).public.addr(), 0, b.n.identity, NOW.wall)
     b.n.hosted[0].description = "a note"
     let _ = try b.n.hosted[0].add_ticket([5u8; 16], true, 24, "", "", NOW.wall)
+    let _ = try b.n.hosted[0].set_limit(48, b.n.identity, NOW.wall)
     let _ = try b.n.hosted[0].expect(vein.Expected { addr: identity(3).public.addr(), name: "later", v4: 0, bridge: false, description: "" })
     save_hosted(dir, b.n.hosted[0])?
     let _ = id
@@ -226,7 +227,7 @@ test "a new machine is the controller again, says how old the copy is, and what 
         let out = vein.Outbox.new()
         let _ = load_networks(there.path(), mut n, NOW, mut out)?
         assert n.address() == b.n.address() && n.hosted.len() == 1 && n.hosted[0].id == id && n.hosted[0].signed == b.n.hosted[0].signed
-        assert b.n.hosted[0].tickets.len() == 1 && n.hosted[0].tickets.is_empty() && n.hosted[0].description == "a note" && n.hosted[0].expected.len() == 1 && n.hosted[0].copied_at == NOW.wall / vein.MILLI
+        assert b.n.hosted[0].tickets.len() == 1 && n.hosted[0].tickets.is_empty() && n.hosted[0].limit == 48 && n.hosted[0].description == "a note" && n.hosted[0].expected.len() == 1 && n.hosted[0].copied_at == NOW.wall / vein.MILLI
         let d = Desk.new(there.path(), 9797, [])
         let said = copy_problems(d, n)
         assert said.len() == 1 && said[0].contains("comes from a copy of ${date_text(NOW.wall / vein.MILLI)}")

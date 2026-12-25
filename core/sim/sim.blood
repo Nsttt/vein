@@ -434,9 +434,9 @@ pub fn World.copy_key(mut w: World, host: u32, of: u32) {
 /// from disk.
 pub fn World.reboot(mut w: World, host: u32) {
     let i = host.to_u64()
-    let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>, vein.Reign)> = []
+    let joined: Vec<(vein.NetId, Vec<u8>, Option<vein.Public>, vein.Reign, u64)> = []
     for n in w.hosts[i].node.network_infos() {
-        joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.signer(n.id), w.hosts[i].node.reign(n.id) ?? vein.Reign {}))
+        joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.signer(n.id), w.hosts[i].node.reign(n.id) ?? vein.Reign {}, w.hosts[i].node.heard_at(n.id)))
     }
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
     let handed = std.mem.take(mut w.hosts[i].node.handed)
@@ -466,9 +466,16 @@ pub fn World.reboot(mut w: World, host: u32) {
             let _ = n.join(j.0)
             n.resume(j.0, j.3.clone())
             if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
+            n.recall(j.0, j.4, now, mut out)
         }
         n.remember(places)
     }
+}
+
+/// Sets how far the clock on the wall of `host` is off. A real node looks once a second for that, so what it said about when it is needed next is void.
+pub fn World.set_clock(mut w: World, host: u32, error: i64) {
+    w.hosts[host.to_u64()].wall_error = error
+    w.hosts[host.to_u64()].promise = vein.Promise.none()
 }
 
 /// Loses `loss` in a thousand of the packets `from` sends to `to`, on top of the loss everywhere.

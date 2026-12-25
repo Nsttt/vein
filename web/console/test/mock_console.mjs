@@ -82,7 +82,7 @@ const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized &
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, requireQuantumSafe: false, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, requireQuantumSafe: false, limitHours: 0, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -118,7 +118,7 @@ function linksView(n) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { requireQuantumSafe: n.requireQuantumSafe }, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { requireQuantumSafe: n.requireQuantumSafe }, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
     handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
@@ -127,7 +127,7 @@ function networkView(state, n) {
   if (v.handovers && v.invite) v.invite = v.invite.replace(/^vein1/, "vein2") + `${"c".repeat(103)}/`;
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -192,7 +192,7 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object", requireQuantumSafe: "flag" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", limitHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object", requireQuantumSafe: "flag" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
@@ -207,6 +207,7 @@ function changeNetwork(state, n, body, made) {
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
   if ("askLinks" in b) next.askLinks = b.askLinks;
   if ("requireQuantumSafe" in b) next.requireQuantumSafe = b.requireQuantumSafe;
+  if ("limitHours" in b) next.limitHours = b.limitHours;
   if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("renameGroup" in b) {

@@ -1,0 +1,143 @@
+/// A network can want its members to stop when they have heard from nobody for a long time. Otherwise a machine that is cut off from everybody goes on
+/// with an old list for as long as that takes, and that is what most networks want.
+///
+/// The controller signs the head of the present revision anew now and then, with nothing else in it than a later date. That says: this revision was
+/// still the newest then. Members pass it on like any other head. One whose last date is older than the limit stops until it gets a later one.
+/// docs/CERTIFICATES.md has the reasons.
+///
+/// Clocks are wrong now and then. A date that is ahead of our own clock counts from when we got it, so a controller that once was years ahead cannot
+/// have its members go on for years. It does not count for less than that either: a machine that starts with an old clock is not cut off for it.
+namespace vein
+
+/// The longest limit, in hours: a year.
+pub const MAX_LIMIT: u32 = 8760
+priv const LIMIT_HOUR: u64 = 3600 * SECOND
+/// A controller signs the date anew ten times in each limit, so that a member can miss some.
+priv const DATES_IN_LIMIT: u64 = 10
+
+/// How far a date may be ahead of the clock of the controller before it signs a present one.
+priv const DATE_SLACK: u64 = 60 * SECOND
+
+/// The date of the config in force, as it was signed. After a handover and a restart there is no head, and the config has it.
+priv fn signed_date(w: Network) -> u64 { (if w.head is .Some(h) { h.issued_at } else { w.config[0].issued_at }).saturating_mul(SECOND) }
+
+/// The same as it counts at `wall`.
+priv fn date_of(w: Network, wall: u64) -> u64 {
+    let date = signed_date(w)
+    if date > wall { std.num.min(w.heard_at, wall) } else { date }
+}
+
+/// Until when the config in force on `w` counts, by the clock on the wall, or never-ending without a limit.
+priv fn counts_until(w: Network, wall: u64) -> u64 {
+    if w.config.is_empty() || w.config[0].limit == 0 { return std.u64.MAX }
+    date_of(w, wall).saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR)
+}
+
+/// Whether network `k` has to be off now. The controller itself always knows what is the newest.
+priv fn must_stop(n: Node, k: u64, now: Now) -> bool { n.networks[k].controller != n.addr && counts_until(n.networks[k], now.wall) <= now.wall }
+
+/// Whether network `k` is off here, because nobody has said for too long that its config is still the newest.
+priv fn is_stale(w: Network) -> bool { w.state is .Stale }
+
+/// Whether less than half of the time is left. Then a member looks for others, also when it talks to nobody.
+priv fn runs_out(w: Network, wall: u64) -> bool {
+    let end = counts_until(w, wall)
+    end != std.u64.MAX && wall.saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR / 2) > end
+}
+
+/// Turns networks off when their time is up, and on again.
+priv fn tick_limit(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    if n.networks[k].config.is_empty() || n.networks[k].controller == n.addr { return }
+    let over = must_stop(n, k, now)
+    if over == is_stale(n.networks[k]) { return }
+    if over {
+        n.networks[k].state = .Stale
+        out.events.push(Event.NetworkDown(n.networks[k].id))
+    } else {
+        n.networks[k].state = .Ok
+        out.events.push(Event.NetworkUp(n.networks[k].id))
+    }
+}
+
+/// When we got the date of network `id`, to save: a restart must not make it count from then.
+pub fn Node.heard_at(n: Node, id: NetId) -> u64 { if network_at(n, id) is .Some(k) { n.networks[k].heard_at } else { 0 } }
+
+/// Says after [[Node.restore]] when that was.
+pub fn Node.recall(mut n: Node, id: NetId, heard_at: u64, now: Now, mut out: Outbox) {
+    let .Some(k) = network_at(n, id) else { return }
+    if heard_at == 0 || heard_at >= n.networks[k].heard_at { return }
+    n.networks[k].heard_at = heard_at
+    tick_limit(mut n, k, now, mut out)
+}
+
+/// A head that says the same as the one in force, whose signature is good. If its date is later, it takes the place of that, and whoever asked us hears of it.
+/// One of the present also takes the place of one that is ahead of our clock, and not the other way round, or two members could keep each other on with that.
+priv fn take_date(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
+    let .Some(h) = n.networks[k].head else { return }
+    if n.networks[k].config.is_empty() || n.networks[k].config[0].limit == 0 || head.revision != h.revision || !h.agrees(head) { return }
+    let date = head.issued_at.saturating_mul(SECOND)
+    if if date > now.wall { head.issued_at <= h.issued_at } else { date <= date_of(n.networks[k], now.wall) } { return }
+    if n.networks[k].signed.len() <= HEAD_LEN || signed.len() != HEAD_LEN { return }
+    for b in 0..HEAD_LEN { n.networks[k].signed[b] = signed[b] }
+    n.networks[k].head = .Some(head)
+    n.networks[k].heard_at = now.wall
+    n.networks[k].gossip.holders.clear()
+    out.events.push(Event.Dated(n.networks[k].id))
+    tick_limit(mut n, k, now, mut out)
+    for i in n.networks[k].gossip.askers.clone() { if may_pass(n, i, now.mono) && is_mate(n, k, i) { send_news(mut n, k, i, .None, now, mut out) } }
+}
+
+/// Whether a member that asks may lack nothing but a later date.
+priv fn has_dates(w: Network) -> bool { !w.config.is_empty() && w.config[0].limit != 0 && !is_stale(w) }
+
+/// For [[tick_limit]]. The clock on the wall may jump, so the caller looks once a second as well.
+priv fn limit_due(n: Node, k: u64, now: Now) -> u64 {
+    if n.networks[k].config.is_empty() || n.networks[k].controller == n.addr { return std.u64.MAX }
+    let end = counts_until(n.networks[k], now.wall)
+    if is_stale(n.networks[k]) {
+        if end > now.wall { return now.mono }
+        // A date that was ahead of our clock counts as it is once it has come.
+        let date = signed_date(n.networks[k])
+        return if date > now.wall { now.mono.saturating_add(date - now.wall) } else { std.u64.MAX }
+    }
+    if end == std.u64.MAX { end } else { now.mono.saturating_add(end.saturating_sub(now.wall)) }
+}
+
+// ---- The controller ----
+
+/// Sets after how many hours without news members stop, or 0 for never.
+pub fn Hosted.set_limit(mut h: Hosted, hours: u32, by: Identity, wall: u64) fails { HostError } {
+    if hours > MAX_LIMIT { fail .BadSettings }
+    let old = std.mem.replace(mut h.limit, hours)
+    h.publish(by, wall) catch { e => { h.limit = old; fail e } }
+}
+
+/// When the date of the head has to be signed anew, by the clock on the wall.
+priv fn redate_at(h: Hosted, wall: u64) -> u64 {
+    if h.limit == 0 || h.has_rival() || h.signed.len() <= HEAD_LEN { return std.u64.MAX }
+    let date = std.bytes.load_u64_be(h.signed, START_LEN + 8).saturating_mul(SECOND)
+    // Our clock was ahead when we signed it. Members would wait for a later one until then.
+    if date > wall.saturating_add(DATE_SLACK) { return wall }
+    date.saturating_add(h.limit.to_u64() * LIMIT_HOUR / DATES_IN_LIMIT)
+}
+
+/// Signs the present revision with the date of now. Nothing that a member would have to fetch changes.
+fn Hosted.redate(mut h: Hosted, by: Identity, wall: u64) {
+    if h.signed.len() <= HEAD_LEN { return }
+    let out = std.bytes.Bytes.with_capacity(HEAD_LEN)
+    out.push_bytes(h.signed[..START_LEN + 8])
+    out.push_u64_be(wall / SECOND)
+    out.push_bytes(h.signed[START_LEN + 16..HEAD_LEN - SIGNATURE_LEN])
+    let signature = by.sign(HEAD_CONTEXT, out)
+    out.push_bytes(signature)
+    for b in 0..HEAD_LEN { h.signed[b] = out.view_of()[b] }
+}
+
+/// Members hear the new date when they next ask, which is within a minute.
+priv fn tick_dates(mut n: Node, now: Now) { for h in 0..n.hosted.len() { if redate_at(n.hosted[h], now.wall) <= now.wall { n.hosted[h].redate(n.identity, now.wall) } } }
+
+/// For [[tick_dates]].
+priv fn dates_due(h: Hosted, now: Now) -> u64 {
+    let at = redate_at(h, now.wall)
+    if at == std.u64.MAX { at } else { now.mono.saturating_add(at.saturating_sub(now.wall)) }
+}

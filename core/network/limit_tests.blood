@@ -1,0 +1,310 @@
+/// Members that stop when they have heard from nobody for too long, and dates that go from one to the next.
+namespace vein
+
+/// A lab whose network wants that after one hour, and where all have heard so.
+priv fn limited_lab(seed: u64, count: u64) -> vein.sim.Lab {
+    let l = settled_lab(seed, count)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_limit(1, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(3 * SECOND)
+    l
+}
+
+priv fn state_at(l: vein.sim.Lab, host: u32) -> NetState { net_of(l, host).state }
+priv fn date_at(l: vein.sim.Lab, host: u32) -> u64 { if net_of(l, host).head is .Some(h) { h.issued_at } else { 0 } }
+/// Whether a frame from member `a` gets to member `b`.
+priv fn gets_through(mut l: vein.sim.Lab, a: u64, b: u64, mark: u8) -> bool {
+    vein.sim.chatter(mut l, a, b, 5, mark)
+    vein.sim.got(l, b, mark) > 0
+}
+/// `signed` as the controller would sign it at another time.
+priv fn redated(l: vein.sim.Lab, signed: [u8], date: u64) -> Vec<u8> needs { std.test.Asserts } {
+    let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let head = open_head(signed[..HEAD_LEN], boss.public) ?? head_for([])
+    head.issued_at = date
+    vouched_by(boss, head, signed[HEAD_LEN..])
+}
+
+test "a member that hears nothing for longer than the limit stops, says so, and comes back when it does" {
+    let l = limited_lab(1001, 2)
+    for other in [LAB_HEART, LAB_CONTROLLER, LAB_B] { l.w.cut(LAB_A, other, 1000); l.w.cut(other, LAB_A, 1000) }
+    l.w.events.clear()
+    // The last date can be six minutes old by then.
+    l.w.run(3200 * SECOND)
+    assert state_at(l, LAB_A) == .Ok
+    l.w.run(500 * SECOND)
+    assert state_at(l, LAB_A) == .Stale && l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkDown(l.net) })
+    let info = l.w.hosts[LAB_A.to_u64()].node.network_infos()[0]
+    assert !info.up && l.w.hosts[LAB_A.to_u64()].node.config(0) is .None && l.w.hosts[LAB_A.to_u64()].node.last_config(0) is .Some(_)
+    // B goes on: it hears the dates.
+    assert state_at(l, LAB_B) == .Ok
+    // The way between the two is back, but A takes no frame from B, nor sends one. A restart changes nothing.
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    l.w.reboot(LAB_A)
+    l.w.run(SECOND)
+    assert state_at(l, LAB_A) == .Stale
+    let i = slot_for(l.w, LAB_A, LAB_B)
+    assert i != NONE && seat_by_tag(l.w.hosts[LAB_A.to_u64()].node, i, l.net.tag()) is .None
+    l.w.heal()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
+    l.w.events.clear()
+    l.w.run(70 * SECOND)
+    assert state_at(l, LAB_A) == .Ok && l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) }) && gets_through(mut l, 0, 1, 5)
+}
+
+test "one that reaches another member stays, though it never reaches the controller, and talks to nobody" {
+    let l = limited_lab(1002, 2)
+    share_heart(mut l)
+    strand(mut l, LAB_A, true)
+    let first = date_at(l, LAB_A)
+    l.w.run(3 * 3600 * SECOND)
+    assert state_at(l, LAB_A) == .Ok && date_at(l, LAB_A) > first + 2 * 3600 && gets_through(mut l, 0, 1, 6)
+}
+
+test "without the controller all of them stop, and the controller itself does not" {
+    let l = limited_lab(1003, 2)
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => let id = n.hosted[0].id; let _ = n.join(id) }
+    l.w.run(3 * SECOND)
+    for m in l.members { l.w.hosts[m.to_u64()].online = false }
+    l.w.run(2 * 3600 * SECOND)
+    assert state_at(l, LAB_CONTROLLER) == .Ok
+    l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+    for m in l.members { l.w.hosts[m.to_u64()].online = true }
+    l.w.run(70 * SECOND)
+    for m in [LAB_A, LAB_B] { assert state_at(l, m) == .Stale }
+}
+
+test "a member that asks gets the date, also when it has the same revision, but only in a network with a limit" {
+    for limited in [true, false] {
+        let l = if limited { limited_lab(1006, 2) } else { settled_lab(1006, 2) }
+        let have = config_at(l.w, LAB_B).revision
+        assert hear(mut l.w, LAB_B, LAB_A, ask_message(l.net, 0, have)).datagrams.len() == (if limited { 1u64 } else { 0 })
+        if limited { assert read_message(last_said(l, LAB_B)) is .Some(.NetNews { signed, .. }) && std.bytes.eq(signed, net_of(l, LAB_B).signed[..HEAD_LEN]) }
+    }
+}
+
+test "a member that sleeps is awake when its time ends" {
+    let l = limited_lab(1007, 2)
+    let end = counts_until(net_of(l, LAB_A), l.w.clock().wall)
+    // First a moment in which it has nothing else to do soon.
+    let tries: u64 = 0
+    while l.w.hosts[LAB_A.to_u64()].node.next_due(Now { mono: l.w.now, wall: end - 3000 * SECOND }) < l.w.now + 10 * MILLI && tries < 1000 {
+        l.w.run(20 * MILLI)
+        tries += 1
+    }
+    assert tries < 1000
+    for left in [5 * MILLI, 3 * MILLI] {
+        assert l.w.hosts[LAB_A.to_u64()].node.next_due(Now { mono: l.w.now, wall: end - left }) == l.w.now + left
+    }
+}
+
+test "a new date is signed ten times in a limit, is no new revision, and gives nobody anything to fetch" {
+    let l = limited_lab(1004, 2)
+    let h = LAB_CONTROLLER.to_u64()
+    let (revision, before) = (l.w.hosts[h].node.hosted[0].revision, l.w.hosts[h].node.hosted[0].signed.clone())
+    let dates: Vec<u64> = []
+    for _k in 0..60u64 {
+        l.w.run(61 * SECOND)
+        let d = date_at(l, LAB_A)
+        if !dates.contains(d) { dates.push(d) }
+        assert fetches(l) == 0
+    }
+    assert dates.len() >= 9 && dates.len() <= 12 && l.w.hosts[h].node.hosted[0].revision == revision && config_at(l.w, LAB_A).revision == revision
+    assert std.bytes.eq(l.w.hosts[h].node.hosted[0].signed[HEAD_LEN..], before[HEAD_LEN..]) && open_config(l.w.hosts[h].node.hosted[0].signed, l.w.hosts[h].node.identity.public)?.revision == revision
+    // The date is saved, and without a limit nothing is signed anew.
+    assert l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.Dated(l.net) })
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_limit(0, n.identity, now.wall); n.announce(0, now, mut out) }
+    l.w.run(3 * SECOND)
+    let last = l.w.hosts[h].node.hosted[0].signed.clone()
+    l.w.run(3 * 3600 * SECOND)
+    assert l.w.hosts[h].node.hosted[0].signed == last && state_at(l, LAB_A) == .Ok
+}
+
+test "nobody but the controller can make a date, and an older one changes nothing" {
+    let l = limited_lab(1005, 2)
+    strand(mut l, LAB_A, true)
+    a_rests(mut l, 70 * SECOND)
+    let now = date_at(l, LAB_A)
+    let signed = net_of(l, LAB_A).signed.clone()
+    let later = redated(l, signed, now + 500)
+    // One bent bit in the date, or in the signature.
+    for at in [START_LEN + 15, HEAD_LEN - 1] {
+        let bent = later.clone()
+        bent[at] ^= 1
+        assert hear(mut l.w, LAB_A, LAB_B, news_message(0, bent)).events.is_empty() && date_at(l, LAB_A) == now
+    }
+    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, now - 500))).events.is_empty() && date_at(l, LAB_A) == now
+    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, later)).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == now + 500
+    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, later)).events.is_empty()
+    // What is saved is still whole.
+    assert open_config(net_of(l, LAB_A).signed, l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public)?.issued_at == now + 500
+}
+
+/// Four years.
+priv const AHEAD: u64 = 4 * 365 * 86_400 * SECOND
+
+/// Has the clock of the controller jump far ahead, until everybody has a date from then.
+priv fn dates_ahead(mut l: vein.sim.Lab) {
+    l.w.set_clock(LAB_CONTROLLER, AHEAD.to_i64())
+    l.w.run(130 * SECOND)
+    for m in [LAB_A, LAB_B] { assert date_at(l, m) > (l.w.clock().wall + AHEAD / 2) / SECOND && state_at(l, m) == .Ok }
+    l.w.set_clock(LAB_CONTROLLER, 0)
+}
+
+test "a controller whose clock was years ahead once has the limit hold all the same, also over a restart" {
+    let l = limited_lab(1008, 2)
+    dates_ahead(mut l)
+    strand(mut l, LAB_A, true)
+    l.w.cut(LAB_A, LAB_B, 1000)
+    l.w.cut(LAB_B, LAB_A, 1000)
+    l.w.run(3000 * SECOND)
+    assert state_at(l, LAB_A) == .Ok
+    // The time goes on while it is off, and does not begin anew.
+    l.w.reboot(LAB_A)
+    assert state_at(l, LAB_A) == .Ok
+    l.w.run(700 * SECOND)
+    assert state_at(l, LAB_A) == .Stale
+    l.w.reboot(LAB_A)
+    l.w.run(SECOND)
+    assert state_at(l, LAB_A) == .Stale
+    // The controller has signed one of the present as soon as its clock was right again, and whoever reaches it stays.
+    assert state_at(l, LAB_B) == .Ok && date_at(l, LAB_B) <= l.w.clock().wall / SECOND
+    l.w.heal()
+    l.w.run(70 * SECOND)
+    assert state_at(l, LAB_A) == .Ok && date_at(l, LAB_A) <= l.w.clock().wall / SECOND
+}
+
+test "whatever number stands for a date, nobody stops with a trap, and the limit holds" {
+    for limit in [1u32, MAX_LIMIT] {
+        for odd in [0u64, 1, 7_289_654_401, 9_223_372_036, 18_446_744_073, 18_446_744_074, 1 << 63, std.u64.MAX - 1, std.u64.MAX] {
+            let l = limited_lab(1013, 1)
+            if limit != 1 {
+                l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_limit(limit, n.identity, now.wall); n.announce(0, now, mut out) }
+                l.w.run(3 * SECOND)
+            }
+            strand(mut l, LAB_A, true)
+            a_rests(mut l, 70 * SECOND)
+            // As the date of the revision that it has, and as that of the next one, which it takes whatever the date is.
+            let signed = net_of(l, LAB_A).signed.clone()
+            let wall = l.w.clock().wall
+            let _ = hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(redated(l, signed, odd)))
+            assert counts_until(net_of(l, LAB_A), wall) <= wall + limit.to_u64() * 3600 * SECOND
+            let blob = redated(l, next_config(l, LAB_A, FUTURE, "next"), odd)
+            let key = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
+            let net = l.net
+            l.w.with_node(LAB_A) { mut n, now, mut out =>
+                let _ = n.restore(blob, key, now, mut out)
+                for at in [0u64, 1, now.wall, std.u64.MAX] {
+                    n.recall(net, at, now, mut out)
+                    let _ = n.next_due(now)
+                    n.tick(now, mut out)
+                }
+                out.clear()
+            }
+            let w = net_of(l, LAB_A)
+            assert w.revision == FUTURE && counts_until(w, wall) <= l.w.clock().wall + limit.to_u64() * 3600 * SECOND
+            // The controller has it as its own, from a copy, and signs one of the present at once.
+            let own = redated(l, l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed, odd)
+            l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+                n.hosted[0].signed = own.clone()
+                assert n.next_due(now) <= now.mono
+                n.tick(now, mut out)
+                assert std.bytes.load_u64_be(n.hosted[0].signed, START_LEN + 8) == now.wall / SECOND
+                out.clear()
+            }
+        }
+    }
+}
+
+test "two members cannot keep each other on with a date that is years ahead" {
+    let l = limited_lab(1009, 2)
+    strand(mut l, LAB_A, true)
+    a_rests(mut l, 70 * SECOND)
+    let signed = net_of(l, LAB_A).signed.clone()
+    let now = l.w.clock().wall / SECOND
+    let years = redated(l, signed, now + AHEAD / SECOND)
+    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, years)).events == [Event.Dated(l.net)]
+    let end = counts_until(net_of(l, LAB_A), l.w.clock().wall)
+    assert end == l.w.clock().wall + 3600 * SECOND
+    a_rests(mut l, 70 * SECOND)
+    // The same again, one that is less far ahead, and one from before all that.
+    for date in [now + AHEAD / SECOND, now + AHEAD / SECOND - 1, now - 1] {
+        assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, date))).events.is_empty()
+        assert counts_until(net_of(l, LAB_A), l.w.clock().wall) == end
+        a_rests(mut l, 11 * SECOND)
+    }
+    // One from after that counts, though its date is lower.
+    let fresh = l.w.clock().wall / SECOND
+    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, fresh))).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == fresh
+}
+
+test "a machine that starts with an old clock is not cut off for that once its clock is right" {
+    let l = limited_lab(1010, 2)
+    l.w.set_clock(LAB_A, 0 - AHEAD.to_i64())
+    l.w.reboot(LAB_A)
+    l.w.run(5 * SECOND)
+    assert state_at(l, LAB_A) == .Ok
+    l.w.set_clock(LAB_A, 0)
+    l.w.events.clear()
+    l.w.run(2 * 3600 * SECOND)
+    assert state_at(l, LAB_A) == .Ok && !l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkDown(l.net) })
+    // Nor does a controller that starts like that take the network down.
+    l.w.set_clock(LAB_CONTROLLER, 0 - AHEAD.to_i64())
+    l.w.reboot(LAB_CONTROLLER)
+    l.w.run(130 * SECOND)
+    l.w.set_clock(LAB_CONTROLLER, 0)
+    l.w.run(3600 * SECOND)
+    for m in l.members { assert state_at(l, m) == .Ok }
+    assert !l.w.events.any({ e => e.2 == Event.NetworkDown(l.net) })
+}
+
+test "with a limit and an end date, whoever is stale stays off when the time of another member comes, and has its own end as well" {
+    let l = limited_lab(1011, 3)
+    let ids = [address_of(l.w, m) for m in l.members]
+    let from = l.w.clock().wall / SECOND
+    // B is out for A two hours after now, by the clock of A, and A itself an hour later.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let _ = try n.hosted[0].set_until(ids[1], from + 3600, n.identity, now.wall)
+        let _ = try n.hosted[0].set_until(ids[0], from + 7200, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.run(3 * SECOND)
+    let kept = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    for other in [LAB_HEART, LAB_CONTROLLER, LAB_B, LAB_C] { l.w.cut(LAB_A, other, 1000); l.w.cut(other, LAB_A, 1000) }
+    l.w.run(3900 * SECOND)
+    assert state_at(l, LAB_A) == .Stale && net_of(l, LAB_A).over == 0
+    l.w.events.clear()
+    // The end of B comes, and that brings nothing up, not for a moment.
+    l.w.run(3600 * SECOND)
+    assert net_of(l, LAB_A).over == 1 && state_at(l, LAB_A) == .Stale && l.w.hosts[LAB_A.to_u64()].node.config(0) is .None
+    l.w.reboot(LAB_A)
+    l.w.run(SECOND)
+    assert state_at(l, LAB_A) == .Stale
+    // Its own end comes too. That is what it says then.
+    l.w.run(3600 * SECOND)
+    assert state_at(l, LAB_A) == .Over
+    assert !l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) })
+    // The controller gives it more time, and it is back.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        n.hosted[0].applicants = kept.applicants.clone()
+        let _ = try n.hosted[0].set_until(ids[0], 0, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    l.w.heal()
+    l.w.run(90 * SECOND)
+    assert state_at(l, LAB_A) == .Ok
+}
+
+test "the field for the limit, against another program, and the values that it may have" {
+    let me = vector_identity()
+    let c = open_config(unhex(VEC_LIMITED), me.public)?
+    assert c.limit == 48 && open_config(unhex(VEC_CONFIG), me.public)?.limit == 0 && c.sign(me) == unhex(VEC_LIMITED)
+    c.limit = MAX_LIMIT + 1
+    assert c.sign(me).is_empty()
+    let (h, by) = (Hosted.new(vector_net(), "x", 0x0a4d_0000, 24, true)?, lone_node(3, false, Now { mono: 1, wall: 1 }).identity)
+    assert (try h.set_limit(MAX_LIMIT + 1, by, SECOND)) is .Err(.BadSettings) && h.limit == 0
+    // An older Vein would go on where its owner thinks that it stops, so it has to know this.
+    assert knows(own_known(), Kind { part: .Charter, number: CHARTER_LIMIT }) && !knows([], Kind { part: .Charter, number: CHARTER_LIMIT })
+}

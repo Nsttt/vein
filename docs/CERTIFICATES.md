@@ -20,7 +20,7 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 465 bytes: the head and one certificate |
 | after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 336,210 bytes |
+| everything, with 1024 members | 153,066 bytes | 336,218 bytes |
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
@@ -63,7 +63,7 @@ that, and refuses it with a sentence such as "nas is too old for rules with grou
 goes into two more places: the lists in `core/network/known.blood`, and its word for people in `node/networks/known.blood`. [SPEC.md](SPEC.md#what-a-member-knows) has the rest.
 
 Why the member lists every kind, and not only a number for its version: a feature can be taken back or come to one branch first, and then a number
-says something wrong. The list has 48 bytes today.
+says something wrong. The list has 50 bytes today.
 
 **End dates** (#13) have the bit as well: whoever skips one would go on talking to somebody whose time is over. The controller puts a member out on time, and members go by the date in the certificate only while they cannot ask it, an hour later.
 [SPEC.md](SPEC.md#end-dates) says why.
@@ -233,6 +233,21 @@ It cannot make anybody believe a revision that there is not, or go back to an ol
 talks to them. Before, it would not have heard of 11 either. We take that: the same way brings it 12, and without it nobody could be let in while the controller is out of reach.
 
 A member learns from another one no more than before: all of them have the whole list. It does learn that the other one cannot reach the controller.
+
+### Should a member stop when it hears from nobody?
+
+**No, unless the network wants it.** A machine that is cut off from the controller and from all members with news goes on with the list that it has, for as long as that takes. Usually that is right: a network has to work while
+its controller is off. But whoever has just put out a stolen laptop may want to be sure that every other machine stops talking to it some time.
+
+So a network can have a **limit**, in hours: `vein net limit NETWORK 7d`, or on its page. Then the controller signs the head of the present revision anew ten times in each limit, with nothing new in it but the date. That says: *revision N was
+still the newest at this time*. Members pass it on. One whose last date is older than the limit takes the network down, and looks for news. It comes back as soon as it hears a later date.
+
+- **Why a signature.** That somebody heard from another member proves nothing: that one may be cut off as well. And `issued_at` alone does not help, since nothing is signed while nothing changes.
+- **Nothing new is signed.** Heads with the same revision and another date were equal before this, so an older member takes them for what it has.
+- **The limit itself has to be known** (charter field 0x800C). An older Vein would go on where its owner thinks that it stops. So it loses the network when the limit is set, and the operator hears that before, with the names.
+- **The price.** While the controller is off for longer than the limit, the whole network is down, but for the controller itself. Pick days and not hours. The clocks of the members have to be right: one that is ahead by more than the
+  limit stops. One that is behind counts from when it heard the last date, and so does everybody when the clock of the controller was ahead. So a wrong clock can make the limit somewhat longer, and never switches it off. The network says so where it is off.
+- **What it costs in traffic:** nothing while the controller answers. The date comes with the answer that members get every minute anyway. A member that is cut off looks for others in the second half of its time, two every five minutes.
 
 ### What a change costs
 

@@ -143,6 +143,8 @@ pub enum Event {
     HandedOver(NetId)
     /// Two handovers with one number and good signatures. We keep the first.
     TwoHandovers(NetId)
+    /// The config in force has a later date, and nothing else is new: save `Node.config_blob`.
+    Dated(NetId)
     /// Another controller with our key has signed a newer revision of a network that we host. We change nothing until [[Node.go_on]].
     Superseded(NetId)
     /// A network we hosted has another controller: keep its [[Handed]], and what we had of it only for the owner to look at.
@@ -547,6 +549,8 @@ priv struct Network {
     head: Option<Head> = .None
     /// The same, signed, while nothing is in force: to save.
     kept: Vec<u8> = []
+    /// When we got the date in `head`, by our clock on the wall. See limit.blood.
+    heard_at: u64 = 0
     /// The controller has turned us away, and we have not asked since.
     refused: bool = false
     /// The controller signed two different configs under one revision, and we have said so.
@@ -1998,8 +2002,11 @@ pub fn Node.controller_key(n: Node, id: NetId) -> Option<Public> {
     n.peers[i.to_u64()].public
 }
 
-/// The config in force for network number `net`.
-pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> {
+/// The config in force for network number `net`, unless the network is off here.
+pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> { if net.to_u64() < n.networks.len() && is_stale(n.networks[net.to_u64()]) { .None } else { n.last_config(net) } }
+
+/// The same, also when it is off because we have heard from nobody for too long.
+pub fn Node.last_config(n: Node, net: u32) -> Option<NetConfig> {
     if net.to_u64() >= n.networks.len() { return .None }
     n.networks[net.to_u64()].config.get_cloned(0)
 }
@@ -2032,6 +2039,7 @@ priv fn put_in_force(
     n.networks[k].signer = .Some(signer)
     n.networks[k].revision = c.revision
     n.networks[k].head = head
+    n.networks[k].heard_at = now.wall
     n.networks[k].reported = 0
     bring_up(mut n, k, move c, now, mut out)
     sort_offers(mut n, k, now.mono)
@@ -2164,10 +2172,10 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
         if head.revision < h.revision { n.networks[k].settled = true; return }
     }
     // It is in force. Or we saved something of config version 2, which had no heads.
-    if head.revision <= n.networks[k].revision { n.networks[k].settled = true; return }
+    if head.revision <= n.networks[k].revision { n.networks[k].settled = true; take_date(mut n, k, head, signed, now, mut out); return }
     // There is something to fetch, so this was no idle talk.
     n.networks[k].asked = now.mono
-    if !(n.networks[k].state is .Outdated | .Over) { n.networks[k].state = .Ok }
+    if !(n.networks[k].state is .Outdated | .Over | .Stale) { n.networks[k].state = .Ok }
     // The controller goes before any member.
     if !n.networks[k].fetch.is_empty() && n.networks[k].fetch[0].giver != NONE && head.revision >= n.networks[k].fetch[0].head.revision {
         if head.revision == n.networks[k].fetch[0].head.revision && !head.agrees(n.networks[k].fetch[0].head) { report_torn(mut n, k, mut out) }
@@ -2570,7 +2578,7 @@ pub fn Node.host(mut n: Node, name: str, v4_net: u32, v4_prefix: u8, open: bool,
 /// buffer has [[TAILROOM]] bytes after it.
 pub fn Node.on_frame(mut n: Node, net: u32, mut buffer: [u8], len: u64, now: Now, mut out: Outbox) {
     let k = net.to_u64()
-    if k >= n.networks.len() || n.networks[k].config.is_empty() { return }
+    if k >= n.networks.len() || n.networks[k].config.is_empty() || is_stale(n.networks[k]) { return }
     if buffer.len < HEADROOM + TAILROOM || len > buffer.len - HEADROOM - TAILROOM { return }
     if len > 9000 { too_long(mut n, k, now); return }
     n.reply.clear()
@@ -2745,7 +2753,7 @@ priv fn on_piece(mut n: Node, i: u32, p: Piece, now: Now, mut out: Outbox) {
 /// The network with this tag and the place of peer `i` in it. The peer must be a member, by the list the controller signed. Tags are
 /// short, so another network we joined may have the same one.
 priv fn seat_by_tag(n: Node, i: u32, tag: u32) -> Option<(u64, u32)> {
-    let .Some(k) = n.networks.find_index({ w => w.tag == tag && w.seats.contains(i) && !w.config.is_empty() }) else { return .None }
+    let .Some(k) = n.networks.find_index({ w => w.tag == tag && w.seats.contains(i) && !w.config.is_empty() && !is_stale(w) }) else { return .None }
     let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }
     .Some((k, m))
 }
@@ -3160,6 +3168,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     tick_alone(mut n, now, mut out)
     tick_handover(mut n, now)
     tick_rivals(mut n, now, mut out)
+    tick_dates(mut n, now)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }
@@ -3171,6 +3180,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         tick_links(mut n, k, now, mut out)
         tick_groups(mut n, k, now, mut out)
         tick_passing(mut n, k, now, mut out)
+        tick_limit(mut n, k, now, mut out)
     }
     tick_outside(mut n, now, mut out)
 }
@@ -3475,7 +3485,7 @@ pub fn Node.network_infos(n: Node) -> Vec<NetworkInfo> {
         if n.networks[k].tag == 0 { continue }
         list.push(NetworkInfo {
             id: n.networks[k].id, number: k.to_u32(), state: n.networks[k].state,
-            up: !n.networks[k].config.is_empty(), drops: n.networks[k].drops, long_at: n.networks[k].long_at,
+            up: !n.networks[k].config.is_empty() && !is_stale(n.networks[k]), drops: n.networks[k].drops, long_at: n.networks[k].long_at,
             controller: n.networks[k].controller, split: n.networks[k].reign.split, odd_key: n.networks[k].reign.odd,
         })
     }

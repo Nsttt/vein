@@ -65,6 +65,7 @@ test "a network goes to another controller, and its members follow without joini
     let l = lab_with_key(601, 3)
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
         let _ = try n.hosted[0].set_ask_links(true, n.identity, now.wall)
+        let _ = try n.hosted[0].set_limit(240, n.identity, now.wall)
         n.announce(0, now, mut out)
     }
     l.w.run(3 * SECOND)
@@ -78,7 +79,7 @@ test "a network goes to another controller, and its members follow without joini
         assert l.w.hosts[m.to_u64()].node.controller_key(l.net) == .Some(key_of(l, LAB_A))
         // Signed by the new one, and with the same things in it.
         let c = config_at(l.w, m)
-        assert same_members(c, before) && c.v4_net == before.v4_net && c.mtu == before.mtu && c.dns == before.dns && c.rules == before.rules && c.ask_links && before.ask_links
+        assert same_members(c, before) && c.v4_net == before.v4_net && c.mtu == before.mtu && c.dns == before.dns && c.rules == before.rules && c.ask_links && before.ask_links && c.limit == 240 && before.limit == 240
         assert c.heir == .Some(Heir { number: 2, key: ed_of(OWNER) })
         let blob = l.w.hosts[m.to_u64()].node.config_blob(l.net) ?? []
         assert (try open_config_of(blob, .Some(l.net), key_of(l, LAB_A))).is_ok() && (try open_config(blob, key_of(l, LAB_CONTROLLER))).is_err()
@@ -110,7 +111,7 @@ priv fn contents(c: NetConfig) -> Vec<Vec<u8>> {
 
 /// Whoever adds a field sets it here, and then [[Hosted.take_config]] has to know it.
 priv fn full_config() -> NetConfig {
-    let c = NetConfig { ask_links: true, sealed: true, groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 4, name: "servers" }], ..vector_config() }
+    let c = NetConfig { ask_links: true, sealed: true, limit: 48, groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 4, name: "servers" }], ..vector_config() }
     c.members[1].groups = [1, 4]
     c.members[1].until = WALL / SECOND + 100
     c.rules[2].to_group = .Some(4)

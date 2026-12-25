@@ -243,7 +243,7 @@ priv fn ask_view(id: vein.NetId, n: vein.Node) -> AskView fails { Refusal } {
     for w in n.network_infos() {
         if w.id != id { continue }
         if w.state is .Outdated { fail take_refusal(.TooOld) }
-        let .Some(c) = n.config(w.number) else { fail take_refusal(.NotOnIt) }
+        let .Some(c) = n.last_config(w.number) else { fail take_refusal(.NotOnIt) }
         let .Some(heir) = r.heir else { fail take_refusal(.NoKey) }
         return AskView { id: id.text(), name: c.name.clone(), request: ask_line(id, heir.number, n.identity.public) }
     }

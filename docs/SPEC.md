@@ -670,6 +670,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 0x8006 | no broadcast | empty |
 | charter | 0x8007 | rules | 1 to 256 times: len u16be, rule[len] |
 | charter | 0x8008 | sealed only | empty. Frames of this network go only through sessions with a key of the [second key exchange](#the-second-key-exchange) |
+| charter | 0x800C | limit | u32be, 1 to 8760: after how many hours without a later date a member stops. See [A limit for silence](#a-limit-for-silence) |
 | certificate | 1 | name | UTF-8, 1 to 63 bytes |
 | certificate | 0x8002 | X25519 key | 32 bytes. Always there |
 | certificate | 0x8003 | Ed25519 key | 32 bytes. Always there, and `addr` follows from the two |
@@ -830,6 +831,22 @@ HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how man
 Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
 the allowance for heads of the network.
 
+### A limit for silence
+
+[CERTIFICATES.md](CERTIFICATES.md#should-a-member-stop-when-it-hears-from-nobody) has the reasons. The code is in `core/network/limit.blood`. It is off unless the charter has the field.
+
+- **The controller** signs the head anew when its `issued_at` is a tenth of the limit old, or more than a minute ahead of its clock, with the date of now. Revision, count and hashes stay, and so do the pieces. It announces nothing: members get it as the answer to their next NET_HELLO.
+  One that is [behind another controller](#two-controllers-with-one-key) does not.
+- **A member** that gets a head like that in force, with a good signature and a later `issued_at`, puts it in the place of its own and saves it, whether it comes from the controller or in NET_NEWS. Then it sends it to whoever has asked it.
+  An earlier date changes nothing, but for one case: see the next point.
+- **A date that is ahead of the member's clock** counts as the moment when the member got it, until that date has come. The member saves the moment. A date that is not ahead takes the place of one that is, if it is
+  later than that moment. One that is ahead only takes the place of an earlier one. So a controller whose clock was years ahead once switches the limit off for nobody, and a member that starts with an old clock is not cut off.
+- NET_ASK with the revision that is in force gets NET_NEWS all the same, since the date may be later.
+- When that date plus the limit is over by the clock of the machine, the network goes down (`OUT_OF_TOUCH` in the API). It keeps its config and goes on asking. No frame goes in or out.
+- In the second half of its time, a member that does not reach the controller looks for others every 5 minutes, also when it talks to nobody.
+- The controller itself, if it is a member, never stops.
+- Beside an [end date](CERTIFICATES.md): when the end of another member comes while the network is off, it stays off. When the member's own end comes, that is what it says (`ENDED`).
+
 ### Two controllers with one key
 
 [CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own, from a peer whose HELLO has PASSES, answers with
@@ -841,6 +858,7 @@ then on:
 - It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked.
 - The rival is saved, without its pieces.
 - What it says is kept within what a controller can show: an end date is the end of the year 2200 at the latest. When its revision is the highest that there is, 2^64-1, nothing can be signed above it, and the network needs another controller.
+- Nobody is put out when their end date comes. Whoever that is, is out in the next revision, whichever of the two goes on.
 
 `Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own.
 
@@ -1425,9 +1443,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 31,914 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
-9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only). The largest certificate is 295: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
-signed config is 336,210 bytes: 162 (head) + 4 + 31,914 + 2 + 1024 * (2 + 295). When one member changes, each member that has
+The largest charter with the fields of today is 31,922 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only) + 8 (limit). The largest certificate is 295: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
+signed config is 336,218 bytes: 162 (head) + 4 + 31,922 + 2 + 1024 * (2 + 295). When one member changes, each member that has
 the revision before fetches the head and at most 303 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
@@ -1649,6 +1667,12 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn Hosted.has_rival(h: Hosted) -> bool
     pub fn Hosted.with_theirs(h: Hosted) -> Hosted                                              // to show what would be different
     pub fn Node.go_on(mut n, h: u64, theirs: bool, now, mut out) fails { HostError }
+
+### core/network/limit.blood, `namespace vein`
+
+    pub const MAX_LIMIT: u32                                                                    // hours
+    pub fn Hosted.set_limit(mut h, hours: u32, by, wall) fails { HostError }                    // 0 for never
+    pub fn Node.last_config(n, net: u32) -> Option<NetConfig>                                   // also when the network is off for this
 
 ### core/network/routes.blood, `namespace vein`
 

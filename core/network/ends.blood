@@ -108,11 +108,14 @@ priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outb
         return
     }
     n.networks[k].me = m.to_u32()
-    n.networks[k].state = .Ok
     n.networks[k].switch.configure(c, now.mono)
     n.networks[k].config.push(move c)
+    // It is off for as long as nobody has said that this is still the newest, whoever else has to go.
+    let stale = must_stop(n, k, now)
+    let was_stale = is_stale(n.networks[k])
+    n.networks[k].state = if stale { .Stale } else { .Ok }
     settle_peers(mut n, now)
-    out.events.push(Event.NetworkUp(n.networks[k].id))
+    if !stale { out.events.push(Event.NetworkUp(n.networks[k].id)) } else if !was_stale { out.events.push(Event.NetworkDown(n.networks[k].id)) }
 }
 
 /// Looks whether network `k` has to go on without somebody now, or with somebody again.

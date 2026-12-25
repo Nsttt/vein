@@ -316,6 +316,8 @@ pub struct HostedView {
     pub enable_broadcast: bool
     /// Members are asked how they reach each other. They all see this.
     pub ask_links: bool = false
+    /// After how many hours without news from the network members stop, or 0 for never.
+    pub limit_hours: u64 = 0
     /// What they say. Only when one network is asked for that has `ask_links`.
     @std.Json(omit_empty)
     pub links: Option<LinksView> = .None
@@ -561,6 +563,8 @@ pub struct HostBody {
     pub leave_behind: Option<bool> = .None
     @std.Json(rename: "askLinks")
     pub ask_links: Option<bool> = .None
+    @std.Json(rename: "limitHours")
+    pub limit_hours: Option<u64> = .None
 }
 
 /// The body of POST /controller/network/ID/member/ADDRESS.

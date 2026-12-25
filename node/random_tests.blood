@@ -418,7 +418,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                     ("groups", odd_list(["laptops", "servers", "phones"], 5, mut r)), ("renameGroup", "{\"name\":${odd_text(["laptops", "servers"], mut r)},\"to\":${odd_text(["phones", "servers"], mut r)}}"),
                     ("routes", if r.below(3) == 0 { odd_list(["x"], 2, mut r) } else { "[{\"target\":${odd_text(["192.168.5.0/24", "0.0.0.0/0", "::/0", "fd00::/8"], mut r)},\"via\":${odd_text(["10.77.0.2", "fe80::1"], mut r)}}]" }),
                     ("dns", if r.below(4) == 0 { "null" } else { "{\"domain\":${odd_text(["lab.example", "home.internal"], mut r)},\"servers\":${odd_list(["10.77.0.1", "::1"], 6, mut r)}}" }),
-                    ("enableBroadcast", odd_bool(mut r)), ("description", odd_text(["a note"], mut r)), ("mtu", odd_number(mut r)), ("plan", odd_text(["1-00"], mut r)), ("strangerHours", odd_number(mut r)),
+                    ("enableBroadcast", odd_bool(mut r)), ("description", odd_text(["a note"], mut r)), ("mtu", odd_number(mut r)), ("plan", odd_text(["1-00"], mut r)), ("strangerHours", odd_number(mut r)), ("limitHours", odd_number(mut r)),
                     ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)), ("requireQuantumSafe", odd_bool(mut r)),
                 ], mut r)
             } else if path == member {
@@ -494,7 +494,7 @@ test "whatever a controller signs, a member shows it, takes the network over wit
             let number: u32 = [1u32, 1, 1, 2, 0xffff_fffe, 0xffff_ffff][r.below(6)]
             let c = vein.NetConfig {
                 id: net, revision: 1 + far[r.below(9)] / 2, issued_at: far[r.below(9)], mtu: [1280u16, 1320, 9000][r.below(3)], v4_net: 0x0a4d_0000, v4_prefix: 24, name: one_of(["lab", "é", "\u{202e}x"], mut r), rules: [], members: [],
-                broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, sealed: r.below(2) == 0, heir: .Some(vein.Heir { number, key: std.crypto.ed25519_public_slice(OWNER) }),
+                broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, sealed: r.below(2) == 0, limit: [0u32, 0, 1, vein.MAX_LIMIT][r.below(4)], heir: .Some(vein.Heir { number, key: std.crypto.ed25519_public_slice(OWNER) }),
             }
             for m in 2..6u8 { c.members.push(vein.Member { key: identity(m).public, v4: 0x0a4d_0000 + m.to_u32(), bridge: r.below(3) == 0, name: one_of(["", "a", "\u{0}b"], mut r), until: if m == 2 && r.below(4) != 0 { 0 } else { far[r.below(9)] } }) }
             let signed = c.sign(by)
@@ -773,7 +773,7 @@ test "a saved network that is damaged is refused or read, and never traps" (seed
         defer std.test.TempDir.close_quiet(move t)
         let r = std.rand.seeded(seed)
         let b = bench(t.path())
-        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"servers\"],\"rules\":[\"accept tcp to @servers dport 443\",\"drop\"]}")?.id
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"servers\"],\"rules\":[\"accept tcp to @servers dport 443\",\"drop\"],\"limitHours\":24}")?.id
         assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW) && status(mut b, "POST /controller/network/$id/ticket", "{\"name\":\"phone\"}") == 200
         assert status(mut b, "POST /controller/network/$id/handover", "{\"key\":\"${key_line([7; 32])}\"}") == 200
         for k in 2..5u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
@@ -784,7 +784,7 @@ test "a saved network that is damaged is refused or read, and never traps" (seed
         let read: u64 = 0
         for _k in 0..20u64 {
             let (x, y) = (one.clone(), two.clone())
-            if r.below(2) == 0 { x = std.bytes.of_str(swollen(std.bytes.to_str(x) ?? "", mut r)) } else { bend(mut x, 2, mut r); bend(mut y, 2, mut r) }
+            if r.below(2) == 0 { x = std.bytes.of_str(swollen(std.bytes.to_str(x) ?? "", mut r)); y = std.bytes.of_str(swollen(std.bytes.to_str(y) ?? "", mut r)) } else { bend(mut x, 2, mut r); bend(mut y, 2, mut r) }
             put_file(path, x)?
             put_file(joined, y)?
             let n = node(1)

@@ -538,6 +538,7 @@ function networkState(n) {
     case "REQUESTING_CONFIGURATION": return live("wait", "Looking for the network");
     case "ENDED": return live("bad", "The time here is over");
     case "VEIN_TOO_OLD": return live("bad", "Needs a newer Vein");
+    case "OUT_OF_TOUCH": return live("bad", "Off, out of touch");
     case "PORT_STARTING": return live("wait", "Setting up the interface");
     case "PORT_ERROR": return live("bad", "No interface");
     default: return live("off", clean(n.status));
@@ -557,6 +558,7 @@ function networkHelp(n) {
     : "This machine has no connection to a heart, so it cannot find the network. See the problem at the top.");
   if (n.status === "ENDED") return h("p", { class: "notice bad" }, "This machine had an end date in this network, and that has come. Ask whoever runs the network for a later one.");
   if (n.status === "VEIN_TOO_OLD") return h("p", { class: "notice bad" }, "This network has a setting that the Vein on this machine is too old for, so it is off here. Update Vein, and it comes back by itself.");
+  if (n.status === "OUT_OF_TOUCH") return h("p", { class: "notice bad" }, "This machine has heard from nobody on this network for longer than the network allows, so it is off here. It comes back by itself when the controller answers, or another member that has news. If it does not, check the date and time of this machine.");
   if (n.portError) return h("p", { class: n.status === "PORT_ERROR" ? "notice bad" : "notice" }, clean(sentence(n.portError)));
   return null;
 }
@@ -1263,7 +1265,27 @@ function aboutPart(n) {
         n.askLinks, on => ask("POST", path, { askLinks: on }), on => on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")),
     "requireQuantumSafe" in n && h("fieldset", { class: "ticks" }, h("legend", {}, "Recorded traffic"),
       tick(`quantum-${n.id}`, "Require quantum-safe keys", "Members make them by themselves, against somebody who records traffic now and has a quantum computer later. When they are required, the network is off on a machine whose Vein is too old for them.",
-        n.requireQuantumSafe, on => ask("POST", path, { requireQuantumSafe: on }), on => on ? "Quantum-safe keys are required now." : "Members with an older Vein can talk again.")));
+        n.requireQuantumSafe, on => ask("POST", path, { requireQuantumSafe: on }), on => on ? "Quantum-safe keys are required now." : "Members with an older Vein can talk again.")),
+    limitPart(n, path));
+}
+
+/** After how long without news a member stops. */
+const LIMITS = [0, 24, 168, 720], limitText = hours => !hours ? "Never" : hours % 24 ? plural(hours, "hour", "hours") : plural(hours / 24, "day", "days");
+function limitPart(n, path) {
+  if (!("limitHours" in n)) return null;
+  const id = `limit-${n.id}`, now = turned.has(id) ? turned.get(id) : n.limitHours, all = LIMITS.includes(now) ? LIMITS : [...LIMITS, now].sort((a, b) => a - b);
+  // As above: the last one that the arrow keys choose counts. One that is refused goes back to what is so.
+  const save = async () => {
+    const want = turned.get(id);
+    await run(id, () => ask("POST", path, { limitHours: want }), want ? `A machine that hears nothing for ${limitText(want)} leaves the network until it does.` : "No machine leaves the network because it hears nothing.");
+    if (turned.get(id) !== want) return save();
+    turned.delete(id); draw();
+  };
+  return h("fieldset", { class: "ticks" }, h("legend", {}, "Machines that hear nothing"),
+    h("div", { class: "field" }, h("label", { for: id }, "Leave the network after"),
+      h("select", { id, value: String(now), "aria-describedby": `${id}-hint`, onchange: e => { turned.set(id, Number(e.target.value)); if (!busy.has(id)) save(); } }, all.map(x => h("option", { key: String(x), value: String(x) }, limitText(x)))),
+      h("p", { class: "hint", id: `${id}-hint` }, "A machine that reaches neither this controller nor another member with news does not hear whom you put out. With a limit it stops after that time. While this controller is off for longer, all machines do. Their clocks have to be right."),
+      errorLine(id)));
 }
 
 const looks = new Map();              // network id -> { range, says }: what the node says that another range would change

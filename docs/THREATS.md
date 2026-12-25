@@ -108,7 +108,8 @@ send each other a little that way. And whoever is asked something can say what i
 address that no member has, and for no other: `core/switch/l2_tests.blood`. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
 that is what a bridge is for. A member that is cut off from the controller hears from another member that somebody was put out. One that is cut off from all of them as well
 does not, until it reaches one again,
-and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". Only an end date works without that, by the clock of each member. A member can also keep to itself what it has heard, and it learns which others cannot reach the controller, since those ask it.
+and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". Only an end date works without that, by the clock of each member. A network can have a [limit](CERTIFICATES.md#should-a-member-stop-when-it-hears-from-nobody) for that, after which such a machine stops: `core/network/limit_tests.blood`. That goes by the clock of the machine, so whoever can
+set that back can put it off. When the controller signed with a clock that was ahead, the machine counts from when it heard that, also over a restart. A member can also keep to itself what it has heard, and it learns which others cannot reach the controller, since those ask it.
 
 ## Whoever runs a heart
 

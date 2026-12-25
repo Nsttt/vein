@@ -135,6 +135,7 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
     // A number can stand for one group here and for another one there.
     let same: Vec<u16> = [g.number for g in h.groups if c.groups.any({ x => x.number == g.number && x.name == g.name })]
     h.groups = c.groups.clone()
+    h.limit = c.limit
     if h.reign.heir is .None { h.reign.heir = c.heir }
     for i in 0..h.applicants.len() {
         let key = h.applicants[i].key

@@ -41,6 +41,8 @@ priv struct JoinedFile {
     reign: ReignFile = ReignFile {}
     /// What it shows to the controller until it is in.
     ticket: str = ""
+    /// When it got the date of `signed`, in nanoseconds since 1970. For a network with a limit.
+    heard_at: u64 = 0
 }
 
 @derive(std.Json)
@@ -434,7 +436,7 @@ pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { 
 pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let controller = if n.signer(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
-    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed, reign: pack_reign(n.reign(id) ?? vein.Reign {}), ticket: n.ticket_of(id) }))?
+    save(dir, "networks", id, std.json.encode(JoinedFile { id: id.text(), interface: interface.clone(), controller, signed, reign: pack_reign(n.reign(id) ?? vein.Reign {}), ticket: n.ticket_of(id), heard_at: n.heard_at(id) }))?
 }
 
 /// Saves a network this node controls.
@@ -523,6 +525,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             h.broadcast = c.broadcast
             h.ask_links = c.ask_links
             h.sealed = c.sealed
+            h.limit = c.limit
             for m in c.members { signed.push(m.key) }
             if old { h.signed.clear() }
         } else { for a in f.applicants { signed.push(vein.Public.parse(a.key)?) } }
@@ -602,6 +605,7 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             if (try vein.read_ticket(f.ticket)) is .Ok(secret) { n.present(id, secret) }
             if !f.signed.is_empty() && !f.controller.is_empty() {
                 let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)
+                n.recall(id, f.heard_at, now, mut out)
             }
         } catch { _ => std.sys.Stdio.eprintln("vein: $path is damaged: join the network again if it is missing") }
     }

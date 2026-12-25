@@ -687,7 +687,7 @@ test "random and damaged pieces of a config are refused or mean exactly their by
     let r = std.rand.seeded(seed)
     let key = vector_identity().public
     let scratch = std.bytes.Bytes.new()
-    let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION, VEC_GROUPED, VEC_KEYED, VEC_SEALED, VEC_UNTIL]
+    let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION, VEC_GROUPED, VEC_KEYED, VEC_SEALED, VEC_UNTIL, VEC_LIMITED]
     for text in texts {
         let whole = unhex(text)
         for _k in 0..20u64 {
