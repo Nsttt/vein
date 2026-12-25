@@ -177,6 +177,23 @@ node, or can run `vein` there, has all networks.
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
 change that. Its own HTTPS is young: on the open internet, put a web server in front.
 
+## Two machines with one key
+
+Whoever copies a disk or a container volume, or steals a key, makes two machines of one. The controller of a network says so in `problems` and on the page, usually within
+half a minute. So does a member that both of them talk to. It names both places.
+
+| nobody can | shown by |
+|---|---|
+| Have it said of a node whose key they have not: not a stranger, not a member, and not a heart that repeats packets or holds them back | `core/twice_tests.blood` |
+| Have it said by restarting a machine, or by moving it | `core/twice_tests.blood`, `lab/twins.sh` |
+| Have a node throw away its key, or do anything else, by saying it | nothing in the program does |
+
+- Whoever has a key can have it said of that key, also with one machine. It costs others one line in `problems`, where at most four are named, and a line in the log every ten minutes.
+- **The places may be wrong or missing.** An address is where a packet came from, and whoever sits on the way can change that. For a machine that comes through a heart it is what the machine
+  itself tells the members of its networks. A controller that is neither a heart nor on the network is told nothing, and says only that it comes through a heart.
+- A heart that lets nothing through can keep it from being noticed. So can a thief who uses the key only while its owner is off.
+- A heart does not look at this for strangers, so whoever runs one learns nothing new.
+
 ## What it leaves open in your router
 
 A node has the router send it a port, and takes that back when it stops. Some routers keep such an opening forever, so it is still there
@@ -207,7 +224,7 @@ says what happens then.
 ## What nothing here protects against
 
 - A hole in Blood, its standard library or its cryptography, none of which has been audited.
-- Somebody who has the key of a machine. They are that machine, and nobody notices two with one key.
+- Somebody who has the key of a machine. They are that machine. While both are on, the controller and other members notice it: see below. While the true one is off, nobody can.
 - A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
   build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest: [RELEASING.md](RELEASING.md#building-a-release-again).
 - Programs on a member that trust everybody who reaches them.

@@ -1,0 +1,120 @@
+/// One key on two machines: a disk image or a container volume that was copied, or a key that somebody stole.
+///
+/// BOOT in HELLO is random and new at each start of a node. A restart shows a number that we have not seen. When a number from before comes back, two
+/// machines take turns with one key. A HELLO alone does not say so, since somebody on the way could hold it back. So the older start has to open a
+/// session after we have heard of the newer one. That takes the key, and a machine that is on.
+///
+/// This only tells people. No node does anything about its own key because of what another one says, and nobody is told but whoever asks us.
+namespace vein
+
+/// Starts of one peer that we remember. A machine that starts over and over again must not push out the other one too soon.
+priv const MAX_STARTS: u64 = 8
+/// How much later the session has to be. We take for its beginning when we heard of it, and that is not to the moment.
+priv const START_MARGIN: u64 = 5 * SECOND
+/// How long after the last sign of it we say so.
+priv const TWICE_FOR: u64 = 600 * SECOND
+
+/// One start of a peer.
+@derive(Copy)
+priv struct Start {
+    boot: u64
+    /// When its first and its last HELLO came, and where the last one came from. If that was through a heart, it is where the machine says it is, which it
+    /// tells the members of its networks, or `.None`.
+    first: u64
+    last: u64
+    at: Option<Endpoint>
+    relayed: bool
+}
+
+/// What we know of the starts of one peer.
+priv struct Starts {
+    list: Vec<Start> = []
+    /// When one from before last came back, or 0, and the numbers of the two.
+    twice: u64 = 0
+    pair: [u64; 2] = [0, 0]
+}
+
+/// Where the machine with number `boot` is.
+priv fn place_in(s: Starts, boot: u64) -> Option<Endpoint> { if s.list.find_index({ x => x.boot == boot }) is .Some(k) { s.list[k].at } else { .None } }
+
+/// Peer `i` names its endpoints. If its HELLO came through a heart, the first that is not in a LAN says where it is. This follows a HELLO in the same session, so it
+/// is about the start that was heard last.
+priv fn note_where(mut n: Node, i: u32, raw: [u8]) {
+    let at = i.to_u64()
+    let last: Option<u64> = .None
+    for k in 0..n.peers[at].starts.list.len() { if last is .None || last is .Some(l) && n.peers[at].starts.list[l].last <= n.peers[at].starts.list[k].last { last = .Some(k) } }
+    let .Some(k) = last else { return }
+    if !n.peers[at].starts.list[k].relayed { return }
+    for e in 0..MAX_ENDPOINTS {
+        let .Some(place) = endpoint_at(raw, e) else { return }
+        if !in_a_lan(place) { n.peers[at].starts.list[k].at = .Some(place); return }
+    }
+}
+
+/// Whether `e` means something only where it is.
+priv fn in_a_lan(e: Endpoint) -> bool {
+    if !e.is_v4() { return e.ip[0] & 0xfe == 0xfc || (e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80) }
+    let (a, b) = (e.ip[12], e.ip[13])
+    a == 10 || a == 127 || (a == 172 && b & 0xf0 == 16) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b & 0xc0 == 64)
+}
+
+/// A key that two machines use, and where they are. `.None` is somewhere behind a heart.
+@derive(Copy)
+pub struct Twice {
+    pub who: Addr
+    pub places: [Option<Endpoint>; 2]
+}
+
+/// Notes the start number in a HELLO of peer `i`, which came in `slot`. Only of nodes that we have dealings with: a heart keeps nothing about strangers.
+priv fn note_start(mut n: Node, i: u32, slot: u32, route: Route, fields: [u8], now: u64, mut out: Outbox) {
+    let at = i.to_u64()
+    let .Some(raw) = field_of(fields, FIELD_BOOT) else { return }
+    let .Some(who) = n.peers[at].addr else { return }
+    if !n.peers[at].vouched || !n.knows(who) { n.peers[at].starts = Starts {}; return }
+    let s = slot.to_u64()
+    if raw.len() != 8 || n.slots[s].session.len() != 1 { return }
+    let was = n.peers[at].starts.twice
+    hear_start(mut n.peers[at].starts, std.bytes.load_u64_be(raw, 0), n.slots[s].session[0].born, place_of(route), now)
+    let twice = n.peers[at].starts.twice
+    if twice != was && (was == 0 || was + TWICE_FOR <= now) { out.events.push(Event.KeyTwice(who)) }
+}
+
+/// A HELLO with number `boot`, in a session that began at `born`.
+priv fn hear_start(mut s: Starts, boot: u64, born: u64, at: Option<Endpoint>, now: u64) {
+    let .Some(k) = s.list.find_index({ x => x.boot == boot }) else {
+        if s.list.len() >= MAX_STARTS {
+            let oldest: u64 = 0
+            for j in 1..s.list.len() { if s.list[j].last < s.list[oldest].last { oldest = j } }
+            let _ = try s.list.remove(oldest)
+        }
+        s.list.push(Start { boot, first: now, last: now, at, relayed: at is .None })
+        return
+    }
+    s.list[k].last = now
+    s.list[k].relayed = at is .None
+    // What it said of itself before is better than nothing.
+    if at is .Some(_) { s.list[k].at = at }
+    // The newest is last in the list.
+    let newest = s.list[s.list.len() - 1]
+    if newest.boot == boot || newest.first + START_MARGIN > born { return }
+    s.twice = now
+    s.pair = [newest.boot, boot]
+}
+
+/// Whether we have seen two machines use the key of `who` in the last ten minutes, and where.
+pub fn Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice> {
+    let i = n.by_addr.get_cloned(who)?
+    let twice = n.peers[i.to_u64()].starts.twice
+    if twice == 0 || twice + TWICE_FOR <= now.mono { return .None }
+    .Some(Twice { who, places: [place_in(n.peers[i.to_u64()].starts, n.peers[i.to_u64()].starts.pair[0]), place_in(n.peers[i.to_u64()].starts, n.peers[i.to_u64()].starts.pair[1])] })
+}
+
+/// Every such key of a node that we still have dealings with.
+pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice> {
+    let list: Vec<Twice> = []
+    for p in n.peers {
+        if !p.live || p.starts.twice == 0 { continue }
+        if p.addr is .Some(who) && n.knows(who) && n.twice_of(who, now) is .Some(t) { list.push(t) }
+    }
+    list
+}

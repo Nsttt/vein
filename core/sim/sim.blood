@@ -424,6 +424,12 @@ pub fn World.restart(mut w: World, host: u32) {
     wake(mut w, host)
 }
 
+/// Gives `host` the key of host `of`, as when somebody copies a disk, and starts it anew.
+pub fn World.copy_key(mut w: World, host: u32, of: u32) {
+    w.hosts[host.to_u64()].secret = w.hosts[of.to_u64()].secret
+    w.restart(host)
+}
+
 /// Restarts a host the way the daemon does: hearts, vessels, grafts, joined networks and hosted networks come back
 /// from disk.
 pub fn World.reboot(mut w: World, host: u32) {
