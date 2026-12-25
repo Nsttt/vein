@@ -19,7 +19,7 @@ test "macOS tells one default route that counts and a scoped one for each other 
         MacRoute { scoped: true, link: 2, ..one }, one, MacRoute { link: 3, ..six }, MacRoute { link: 4, ..one }, MacRoute { reject: true, link: 2, ..one },
         MacRoute { prefix: 97, link: 2, ..one }, MacRoute { via: .None, link: 2, ..one }, MacRoute { link: 2, ..six },
     ]
-    assert mac_ways(all, routes) == [way("en5", 2, 1), way("en0", 1, 0), way("en5", 2, ONLY_SIX)]
+    assert mac_ways(all, routes) == [WayOut { scoped: true, ..way("en5", 2, 1) }, way("en0", 1, 0), way("en5", 2, ONLY_SIX)]
     // A VPN that takes all of IPv4 is one of them, for choose_cards to see.
     assert mac_ways(all, [MacRoute { link: 3, ..one }]) == [way("utun3", 3, 0)]
 }

@@ -314,7 +314,7 @@ priv fn attend(
                 let six = lasting_six(o.conf.ignored)
                 if six.len() != d.six.len() || six.any({ a => !d.six.contains(a) }) { d.look = true }
             }
-            cards.tick(o.conf, mut n, now, mut poll, mut out)
+            cards.tick(o.conf, heart_addresses(d, n), [l.device.clone() for l in d.links if !l.device.is_empty()], mut n, now, mut poll, mut out)
             d.cards = cards.views()
             d.lane_names = cards.names()
             if cards.has_news() { d.look = true }
