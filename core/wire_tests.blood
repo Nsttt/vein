@@ -86,6 +86,8 @@ priv fn refused_or_canonical(plain: [u8], mut scratch: std.bytes.Bytes) -> bool 
     let .Some(m) = read_message(plain) else { return true }
     // Only a controller of config version 2 says this, and we never do.
     if m is .NetStatus { status, .. } && status is .Ok { return true }
+    // A word about a ticket that we do not know counts as this one.
+    if m is .NetTicket { says, .. } && says is .Later { return true }
     scratch.clear()
     put_again(mut scratch, m)
     std.bytes.eq(scratch, plain)
@@ -332,19 +334,21 @@ test "every single-byte change is refused or canonical" {
     }
 }
 
-test "random bytes are refused or canonical" {
-    verify.property(seed: 22, trials: 4000) { mut t =>
+@tag("random")
+test "random bytes are refused or canonical" (seed: u64) {
+    verify.property(seed: seed, trials: 500) { mut t =>
         let scratch = std.bytes.Bytes.new()
         refused_or_canonical(t.bytes(200), mut scratch)
     }
 }
 
-test "random bodies behind a valid header are refused or canonical" {
-    verify.property(seed: 23, trials: 6000) { mut t =>
-        let kinds: [u8; 18] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13, 0x18, 0x20, 0x21]
+@tag("random")
+test "random bodies behind a valid header are refused or canonical" (seed: u64) {
+    verify.property(seed: seed, trials: 1000) { mut t =>
+        let kinds: [u8; 29] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20, 0x21, 0x22, 0x23, 0x24]
         let body = t.bytes(260)
         let plain = std.bytes.Bytes.new()
-        plain.push_byte(kinds[t.pick(18)])
+        plain.push_byte(kinds[t.pick(29)])
         plain.push_byte(0)
         plain.push_u16_be(body.len().to_u16())
         plain.push_bytes(body)
@@ -352,6 +356,26 @@ test "random bodies behind a valid header are refused or canonical" {
         let scratch = std.bytes.Bytes.new()
         refused_or_canonical(plain, mut scratch)
     }
+}
+
+@tag("random")
+test "good messages with a few bytes changed are refused or canonical" (seed: u64) {
+    let t = std.rand.seeded(seed)
+    let good = wire_vectors()
+    let scratch = std.bytes.Bytes.new()
+    let read: u64 = 0
+    for _k in 0..2000u64 {
+        let m = good[t.below(good.len())].clone()
+        for _j in 0..1 + t.below(3) {
+            // Lengths and kinds are in the first bytes of a body.
+            let at = if t.below(2) == 0 { t.below(m.len()) } else { t.below(std.num.min(m.len(), 32)) }
+            m[at] = [0u8, 1, 2, 255, (t.next() & 255).to_u8()][t.below(5)]
+        }
+        if t.below(8) == 0 { m.truncate(t.below(m.len() + 1)) }
+        if read_message(m) is .Some(_) { read += 1 }
+        assert refused_or_canonical(m, mut scratch)
+    }
+    assert seed > 7 || read > 200
 }
 
 /// `body` framed as message `kind`.

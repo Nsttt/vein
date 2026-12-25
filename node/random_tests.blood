@@ -1,0 +1,784 @@
+/// Random and damaged input for what the program around the engine reads from others. docs/THREATS.md has the list of all readers.
+///
+/// Pure noise ends at the first byte of nearly every format. So these start from good input and change a little of it, and each counts
+/// how much got past the first check. Only the seeds up to 7, which tools/test.sh takes, have to reach a number there: among a million others some have bad luck.
+/// `tools/fuzz.sh` runs every test with the tag `random` with seeds that nobody has tried.
+namespace veind
+
+/// Bytes that mean something in one of the formats, and some that no text has.
+priv const SHARP: [u8; 24] = [0, 1, 9, 10, 13, 32, 34, 37, 39, 44, 45, 46, 47, 48, 57, 58, 60, 61, 64, 91, 92, 123, 127, 255]
+
+/// Changes up to `most` places of `b`, and may cut it or put a part of it in twice.
+priv fn bend(mut b: Vec<u8>, most: u64, mut r: std.rand.Rng) {
+    for _k in 0..r.below(most + 1) {
+        if b.is_empty() { b.push(SHARP[r.below(24)]); continue }
+        let at = r.below(b.len())
+        match r.below(10) {
+            0 => b.truncate(at)
+            1 | 2 => {
+                let end = std.num.min(b.len(), at + 1 + r.below(24))
+                let twice: Vec<u8> = b[..end].to_vec()
+                for x in b[at..] { twice.push(x) }
+                b = move twice
+            }
+            3 => {
+                let end = std.num.min(b.len(), at + 1 + r.below(8))
+                let less: Vec<u8> = b[..at].to_vec()
+                for x in b[end..] { less.push(x) }
+                b = move less
+            }
+            4 | 5 => { b[at] = (r.next() & 255).to_u8() }
+            6 => { b[at] ^= 1u8 << r.below(8).to_u8() }
+            _ => { b[at] = SHARP[r.below(24)] }
+        }
+    }
+}
+
+/// `text` with up to `most` changes, or as it is if that is no text any more.
+priv fn bent(text: str, most: u64, mut r: std.rand.Rng) -> str {
+    let b = std.bytes.of_str(text)
+    bend(mut b, most, mut r)
+    std.bytes.to_str(b) ?? text.clone()
+}
+
+priv fn one_of(list: [str], mut r: std.rand.Rng) -> str { list[r.below(list.len)].clone() }
+
+/// A text as somebody could put it into a field, in quotes. Most are good, or hardly any request would get to where they are used.
+priv fn odd_text(good: [str], mut r: std.rand.Rng) -> str {
+    match r.below(40) {
+        0 => "\"\""
+        1 => std.json.encode(std.text.join([one_of(["a", "é", "\u{202e}", "\u{0}", " ", "\u{1f980}", "\n"], mut r) for _k in 0..r.below(700)], ""))
+        2 => one_of(["null", "1", "[]", "{}", "true", "\"\\ud800\"", "\"\\u0000\"", "-1"], mut r)
+        3 | 4 => std.json.encode(bent(one_of(good, mut r), 3, mut r))
+        _ => std.json.encode(one_of(good, mut r))
+    }
+}
+
+/// A number where one is due, half of the time one that fits everywhere. Those at the ends of the types are what a sum or a product trips over.
+priv fn odd_number(mut r: std.rand.Rng) -> str {
+    if r.below(2) == 0 { return "1400" }
+    one_of(["0", "1", "24", "1280", "1400", "9000", "65535", "65536", "4294967295", "4294967296", "1800000000000", "9223372036854775807", "9223372036854775808", "18446744073709551615",
+        "18446744073709551616", "-1", "1.5", "1e3", "null", "${r.next()}", "${r.below(100_000)}"], mut r)
+}
+
+priv fn odd_bool(mut r: std.rand.Rng) -> str { if r.below(12) == 0 { one_of(["null", "0"], mut r) } else { one_of(["true", "false"], mut r) } }
+
+priv fn odd_list(good: [str], most: u64, mut r: std.rand.Rng) -> str {
+    if r.below(12) == 0 { return one_of(["null", "{}", "[[]]", "[null]", "\"x\""], mut r) }
+    "[${std.text.join([odd_text(good, mut r) for _k in 0..r.below(most)], ",")}]"
+}
+
+/// Some of `fields` as one object, in any order, and now and then one of them twice.
+priv fn object_of(fields: [(str, str)], mut r: std.rand.Rng) -> str {
+    let parts: Vec<str> = []
+    for _k in 0..1 + r.below(3) {
+        let f = fields[r.below(fields.len)]
+        parts.push("\"${f.0}\":${f.1}")
+    }
+    let text = "{${std.text.join(parts, ",")}}"
+    if r.below(6) == 0 { bent(text, 2, mut r) } else { text }
+}
+
+// ---- HTTP ----
+
+priv const HEADS: [str; 5] = [
+    "POST /console/login HTTP/1.1\r\nHost: 127.0.0.1:9798\r\nOrigin: http://127.0.0.1:9798\r\nCookie: a=b; vein-console=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\r\nContent-Length: 20\r\n\r\n",
+    "GET /controller/network HTTP/1.1\r\nHost: localhost:9797\r\nX-Vein-Auth: right\r\nAuthorization: Bearer right\r\nX-Vein-By: user ann\r\n\r\n",
+    "GET /console/login?to=%2Fa%2Fb.html&x=y HTTP/1.1\r\nHost: [::1]:9798\r\nSec-Fetch-Site: same-origin\r\nX-Forwarded-For: 192.0.2.1, 2001:db8::7\r\nIf-None-Match: \"a\"\r\n\r\n",
+    "GET /proof HTTP/1.1\r\nHost: localhost\r\nX-Vein-Nonce: 00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff\r\n\r\n",
+    "PUT /api/controller/network/0123456789abcdefgh00/member/zyxwvtsrqpnmkjhg HTTP/1.1\r\nHost: vein.example.com\r\nOrigin: https://vein.example.com\r\nContent-Length: 262144\r\n\r\n",
+]
+
+@tag("random")
+test "whatever a head says, nothing that looks at it traps, and nobody gets in without a token" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let tokens = Tokens { full: "right", controller: "less", user: "least" }
+    let read: u64 = 0
+    for _k in 0..1500u64 {
+        let b = std.bytes.of_str(HEADS[r.below(5)])
+        bend(mut b, 4, mut r)
+        let _ = head_end(b, r.below(b.len() + 2))
+        let got = try read_head(b)
+        let .Ok(h) = got else { continue }
+        read += 1
+        assert h.path.starts_with("/") && h.body_len <= BODY_MAX && !h.method.is_empty()
+        let shows = ["right", "less", "least"].any({ t => h.token == .Some(t.clone()) || (h.authorization is .Some(a) && a.ends_with(t)) })
+        for got in [try admit(h, tokens), try admit_remote(h, tokens)] { assert got.is_err() || (shows && h.origin is .None) }
+        let _ = try admit_proof(h, r.below(2) == 0)
+        if asks_proof(h) { let _ = try proof_text(tokens, 9797, h.nonce.clone()) }
+        if (try author_of(h.by.clone())) is .Ok(.User(name)) { assert shown(name) == name && !name.is_empty() }
+        // What the console makes of it.
+        let _ = try admit_site(h, ["localhost", "127.0.0.1", "[::1]"])
+        for https in [Https.Off, .Proxy, .SelfSigned] {
+            let who = asker_of(h, https, "192.0.2.1")
+            assert !place_of(who).is_empty()
+            let _ = is_from_us(h, ConsoleConf { https: https.clone(), ..default_console_conf() })
+            for id in cookie_ids(h, https) { assert id.len() == 64 }
+        }
+        let (path, query) = split_query(h.path)
+        assert login_place(h.path) == "/console/login" || is_local_path(h.path)
+        if login_target(query) is .Some(to) { let _ = is_local_path(to) }
+        if file_parts(path) is .Some(parts) { for p in parts { assert !p.starts_with(".") && !p.contains("/") && !p.contains("\\") } }
+        if path.starts_with("/console/") { let _ = console_page(path) }
+        if is_node_path(path) { assert !path.contains("//") && !path.contains(".") }
+        let _ = rights_at(["0123456789abcdefgh00"], h.method, path)
+    }
+    // Most changes are in a value, and leave a head that is one.
+    assert seed > 7 || read > 300
+}
+
+@tag("random")
+test "no answer in the place of a node makes a program trap, and none proves what it does not know" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let nonce = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+    let proof = api_proof("right", 9797, nonce)
+    let n = node(1)
+    let d = Desk.new("/nowhere", 9797, [])
+    let bodies: Vec<str> = [proof_text(Tokens { full: "right", controller: "less" }, 9797, .Some(nonce.clone()))?, std.json.encode(status_view(n, d, NOW)), "{\"error\":\"no\",\"leftBehind\":[\"a\"]}",
+        "[{\"id\":\"0123456789abcdefgh00\",\"name\":\"a\",\"x\":[1,{\"y\":null}]},{\"id\":\"0123456789abcdefgh01\"}]"]
+    let (whole, proven): (u64, u64) = (0, 0)
+    for _k in 0..600u64 {
+        let i = r.below(4)
+        let body = bent(bodies[i], 3, mut r)
+        let out = std.bytes.Bytes.new()
+        put_answer(mut out, [200u16, 200, 401, 404, 500, 999][r.below(6)], body)
+        let bytes: Vec<u8> = out.into_vec()
+        if r.below(3) == 0 { bend(mut bytes, 3, mut r) }
+        let said = read_answer(bytes)
+        if said is .Some(_) { whole += 1 }
+        let good = proof_trouble(said, NodePlace { host: "127.0.0.1", port: 9797 }, "right", nonce) is .None
+        if good { proven += 1 }
+        // Nobody can say this who does not know the token.
+        assert !good || body.contains(proof)
+        let .Some(a) = said else { continue }
+        let _ = try std.json.decode<StatusView>(a.1)
+        let _ = try std.json.decode<Vec<NetworkView>>(a.1)
+        let _ = try std.json.decode<Vec<PeerView>>(a.1)
+        let _ = try std.json.decode<ErrorView>(a.1)
+        // Somebody with one network sees that one, and of the others nothing.
+        if narrowed(a.1, .Own, ["0123456789abcdefgh00"]) is .Some(text) {
+            let v = std.json.Value.parse(text)?
+            for k in 0..v.len() { assert v.at_view(k) is .Some(x) && x.get_view("id") is .Some(id) && id.as_str() == .Some("0123456789abcdefgh00") }
+        }
+        // And of the status only the fields that are named for that.
+        if narrowed(a.1, .Status, []) is .Some(text) {
+            let v = std.json.Value.parse(text)?
+            let .Object { keys, .. } = v else { assert false; return }
+            for k in 0..keys.len() { assert keys[k] == "access" || keys[k] == "problems" || OPEN_STATUS.any({ x => x == keys[k] }) }
+        }
+    }
+    assert seed > 7 || (whole > 200 && proven > 5)
+}
+
+// ---- The console ----
+
+/// The sessions that these lines of a head name.
+priv fn cookies_in(lines: str) -> Vec<str> fails { Refusal } { cookie_ids(read_head("GET / HTTP/1.1\r\n$lines\r\n")?, .Off) }
+
+@tag("random")
+test "no request makes the console trap, and each user gets only as far as their role" (seed: u64) {
+    provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
+        let t = std.r#test.TempDir.with_prefix("vein-random")?
+        defer std.r#test.TempDir.close(move t)?
+        let r = std.rand.seeded(seed)
+        let net = "0123456789abcdefgh00"
+        let f = set_up(t.join("c")?, "{}")?
+        let _ = change_users(f.dir, .Add { name: "net", role: .Networks, password: cheap_hash("net password")? }, .Command)?
+        let _ = change_users(f.dir, .Put { name: "net", set: UserSet { networks: .Some([net.clone()]) } }, .Command)?
+        let who: Vec<str> = [FROM_PAGE, log_in(mut f, "ann", 1)?, log_in(mut f, "vic", 1)?, log_in(mut f, "net", 1)?]
+        let paths = ["/", "/console/", "/console/login", "/console/login?to=/a", "/console/session", "/console/user", "/console/user/vic", "/console/user/bob", "/console/user/new", "/console/user/", "/console/change",
+            "/api/status", "/api/controller/network", "/api/controller/network/$net", "/api/controller/network/$net/member/zyxwvtsrqpnmkjhg", "/api/controller/network/$net/ticket", "/api/controller/network/$net/handover", "/api/controller/network/0123456789abcdefgh01", "/api/", "/console/page.js"]
+        let (good, asked): (u64, u64) = (0, 0)
+        for step in 0..300u64 {
+            // Two seconds each, so that nobody is slowed down for long.
+            let now = (step + 1) * 2 * vein.SECOND
+            let i = r.below(4)
+            // A login of the same browser, or a new password, has ended it.
+            if i > 0 && f.sessions.find(cookies_in(who[i])?, now) is .None {
+                let again: Option<str> = try log_in(mut f, ["", "ann", "vic", "net"][i], now)
+                if again is .Some(cookie) { who[i] = cookie.clone() }
+            }
+            let line = "${one_of(["GET", "GET", "GET", "GET", "POST", "POST", "PUT", "DELETE"], mut r)} ${if r.below(4) == 0 { bent(one_of(paths, mut r), 2, mut r) } else { one_of(paths, mut r) }}"
+            let body = object_of([
+                ("user", odd_text(["ann", "vic", "new"], mut r)), ("password", odd_text(["ann password", "short", "a longer password"], mut r)), ("role", odd_text(["admin", "viewer", "networks"], mut r)),
+                ("current", odd_text(["ann password"], mut r)), ("networks", odd_list([net.clone(), "0123456789abcdefgh01", "x"], 4, mut r)), ("until", if r.below(2) == 0 { "${r.next()}" } else { odd_number(mut r) }),
+            ], mut r)
+            if r.below(4) == 0 { body = "{\"user\":${odd_text(["ann", "vic", "nobody"], mut r)},\"password\":${odd_text(["ann password", "vic password"], mut r)}}" }
+            if line.starts_with("GET") && r.below(20) != 0 { body = "" }
+            let head = std.bytes.of_str("$line HTTP/1.1\r\nHost: 127.0.0.1:9798\r\n${who[i]}Content-Length: ${body.len()}\r\n\r\n")
+            if r.below(5) == 0 { bend(mut head, 2, mut r) }
+            let read = try read_head(head)
+            let .Ok(h) = read else { continue }
+            let role = f.is_known(h, now)
+            if f.greet(h, now) is .Some(_) { continue }
+            let v = f.serve(h, body, step, "192.0.2.1", now)
+            // The true hash of a new password takes long, and is not what this is about.
+            if v is .Hash { job, errand } {
+                let right = if job.check is .Some(c) { c.1.memory == 64 && is_password(c.0, c.1) } else { true }
+                v = f.hashed(errand, HashDone { ticket: job.ticket, good: right, made: .Some(cheap_hash("a longer password")?) }, "192.0.2.1", now)
+            }
+            match v {
+                .Ask { request, errand, .. } => {
+                    asked += 1
+                    assert role || errand is .Whoami { .. }
+                    let q = read_head(request.view_range(0, head_end(request, 0) ?? 0))?
+                    // Who may only look changes nothing, and who has one network asks about no other.
+                    // An admin may have made more of them than they were.
+                    let rank = if user_at(f.users, ["", "ann", "vic", "net"][i]) is .Some(k) { f.users[k].role } else { UserRole.Admin }
+                    if rank is .Viewer && !(errand is .Whoami { .. }) { assert q.method == "GET" }
+                    if rank is .Networks { assert errand is .Part { .. } || errand is .Whoami { .. } }
+                    // Whoever names the handover key can take the network for good.
+                    if q.path.contains("/handover") { assert q.method == "GET" || !(rank is .Networks) }
+                    if errand is .Part { networks, .. } { assert networks.any({ x => q.path.contains(x) }) || q.path == "/status" || q.path == "/controller/network" }
+                    let said = "[{\"id\":\"$net\"},{\"id\":\"secret\"}]"
+                    let reply = f.told(errand, if r.below(4) == 0 { .None } else { .Some((200, if r.below(2) == 0 { said } else { bent(said, 2, mut r) })) })
+                    assert reply.status >= 200
+                }
+                .Say { reply } => {
+                    if reply.status == 200 { good += 1 }
+                    let out = std.bytes.Bytes.new()
+                    put_reply(mut out, reply)
+                    // No value of a request ends a line of the answer.
+                    let end = head_end(out, 0) ?? 0
+                    assert end > 0 && out.len() == end + reply.body.len()
+                }
+                .Hash { .. } => { assert false }
+            }
+            f.news.clear()
+            f.tick(now)
+        }
+        assert seed > 7 || (good > 5 && asked > 5)
+        // Whatever was changed, the console starts again with it.
+        assert Front.open(f.dir, "/nowhere", "")?.has_users()
+    }
+}
+
+// ---- TLS ----
+
+/// A browser that trusts the certificate `root`, with one handshake to make.
+priv fn browser_for(root: [u8], n: u8) -> tls.TlsHandshake fails { tls.CertRejected } {
+    let store = tls.TrustStore.new()
+    store.insert_der(root)?
+    tls.TlsHandshake.client(tls.ClientConfig { server_name: .Dns { name: "localhost" }, roots: move store, alpn: ["http/1.1"] }, [n; 32], SOME_DAY)
+}
+
+/// A connection to the console that has just begun, whose descriptor nobody uses.
+priv fn new_guest(server: tls.TlsServer, n: u8) -> Guest needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.socket(.V4, .Datagram)?
+    let shake = Vec.new_linear<tls.ServerHandshake>()
+    shake.push_linear(server.handshake([n; 32]))
+    Guest {
+        id: 1, fd: move fd, home: [0; 16], from: "", stage: .Asking, watch: .Nothing, shake: move shake, session: Vec.new_linear<tls.Session>(),
+        wire_in: std.bytes.Bytes.new(), wire_out: std.bytes.Bytes.new(), wire_sent: 0, inbox: std.bytes.Bytes.new(), searched: 0, head: .None,
+        outbox: std.bytes.Bytes.new(), sent: 0, trusted: false, cut_short: false, errand: .Api, question: new_question(std.bytes.Bytes.new(), ""), call: Vec.new_linear<Call>(), until: 0,
+    }
+}
+
+@tag("random")
+test "no bytes make the HTTPS of the console trap, before its handshake is over or after" (seed: u64) {
+    provide { std.sys.Host } {
+        let r = std.rand.seeded(seed)
+        let (cert, key) = make_cert(["localhost"], SOME_DAY)?
+        let root = tls.cfg_chain_pem(cert)?[0].clone()
+        let server = tls_from(cert, key)?
+        defer tls.TlsServer.close(move server)
+        let (answered, finished, opened): (u64, u64, u64) = (0, 0, 0)
+        for k in 0..60u64 {
+            let g = new_guest(server, (k & 255).to_u8())?
+            defer free_guest(move g)
+            // One in three is bent in its first message, one in its last, and one only after that.
+            let kind = r.below(3)
+            let (up, down) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+            let trusting = browser_for(root, (k & 255).to_u8())?
+            let begun = try trusting.step(mut down, mut up)
+            let browser = Vec.new_linear<tls.TlsHandshake>()
+            match move begun { .Ok(.NeedMore { hs }) => browser.push_linear(move hs), .Ok(.Established { session, .. }) => session.abort(), .Err(_) => {} }
+            let hello: Vec<u8> = up.into_vec()
+            if kind == 0 { bend(mut hello, 3, mut r) }
+            let plain = std.bytes.Bytes.new()
+            g.wire_in.push_bytes(hello)
+            let _ = open_wire(mut g, mut plain)
+            // More than an alert is the answer to a hello that was understood.
+            if g.wire_out.len() > 100 { answered += 1 }
+            down.push_bytes(g.wire_out)
+            g.wire_out.clear()
+            let up = std.bytes.Bytes.new()
+            let session = Vec.new_linear<tls.Session>()
+            let old = browser.try_remove(0)
+            if move old is .Some(c) {
+                let next = try c.step(mut down, mut up)
+                match move next { .Ok(.NeedMore { hs }) => { let _ = hs.abort() }, .Ok(.Established { session: s, .. }) => session.push_linear(move s), .Err(_) => {} }
+            }
+            let last: Vec<u8> = up.into_vec()
+            if kind == 1 { bend(mut last, 3, mut r) }
+            g.wire_in.push_bytes(last)
+            let _ = open_wire(mut g, mut plain)
+            if g.session.len_linear() > 0 { finished += 1 }
+            for _j in 0..3u64 {
+                if session.len_linear() == 0 { break }
+                let text: Vec<u8> = std.bytes.of_str(HEADS[r.below(5)])
+                let sealed = std.bytes.Bytes.with_capacity(tls.sealed_len(text.len()))
+                let _ = session[0].seal(text, mut sealed)
+                let record: Vec<u8> = sealed.into_vec()
+                if r.below(3) == 0 { bend(mut record, 2, mut r) }
+                g.wire_in.push_bytes(record)
+                plain.clear()
+                let _ = open_wire(mut g, mut plain)
+                if plain.view_of().eq(text) { opened += 1 }
+            }
+            Vec.drain_with(move browser) { move c => let _ = c.abort() }
+            Vec.drain_with(move session) { move s => s.abort() }
+        }
+        assert seed > 7 || (answered > 20 && finished > 10 && opened > 10)
+    }
+}
+
+@tag("random")
+test "a certificate or a key that is damaged is refused or works, and never traps" (seed: u64) {
+    provide { std.sys.Random.Live } {
+        let r = std.rand.seeded(seed)
+        let (cert, key) = make_cert(["localhost", "127.0.0.1"], SOME_DAY)?
+        let der = tls.cfg_chain_pem(cert)?[0].clone()
+        let read: u64 = 0
+        for _k in 0..60u64 {
+            // The text, and also what is in it, which a change of the text seldom leaves whole.
+            let inside = der.clone()
+            bend(mut inside, 2, mut r)
+            let own = key.clone()
+            if r.below(3) == 0 { bend(mut own, 2, mut r) }
+            let outside: Vec<u8> = if r.below(2) == 0 { cert.clone() } else { tls.cert_pem(inside) }
+            if r.below(3) == 0 { bend(mut outside, 2, mut r) }
+            if (try tls.cfg_chain_pem(outside)) is .Ok(_) { read += 1 }
+            let _ = usable_cert(outside, ["localhost", "127.0.0.1"], SOME_DAY)
+            let _ = cert_mark(outside)
+            let _ = try close_one(outside, own)
+        }
+        assert seed > 7 || read > 15
+    }
+}
+
+// ---- The API ----
+
+@tag("random")
+test "no request makes a node trap, and whatever it took, it starts again with that" (seed: u64) {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein-random")?
+        defer std.test.TempDir.close_quiet(move t)
+        let r = std.rand.seeded(seed)
+        let b = bench(t.path())
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let who = [identity(k).public.addr().text() for k in 2..5u8]
+        // Two that wait, and one that came while the network was open.
+        for k in 2..4u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
+        assert status(mut b, "POST /controller/network/$id", "{\"private\":false,\"groups\":[\"laptops\",\"servers\"]}") == 200
+        // Without an artery there are no invites.
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW)
+        b.d.newer = Newer { keys: [signer(7)] }
+        assert b.n.hosted[0].admit(identity(5).public, b.n.identity, NOW.wall) == .Ok && b.n.hosted[0].applicants.any({ a => a.stranger })
+        assert status(mut b, "POST /controller/network/$id/member/${who[0]}", "{\"authorized\":true}") == 200 && status(mut b, "POST /network/$id", "") == 200
+        let net = "/controller/network/$id"
+        let member = "$net/member/${who[r.below(2)]}"
+        let ticket = std.text.join(["0" for _k in 0..vein.TICKET_DIGITS], "")
+        let heir = key_line([7; 32])
+        let list = list_of("9.0.0", "2027-01-10T08:00:00Z")
+        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "/newer", "/controller/network", member.clone(), member.clone(), "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
+            "/artery", "/machine/pc", "/wake", "/blocked", "/blocked/192.0.2.0%2F24", "/blocked/192.0.2.7", "/controller", "/controller/change", "/network/$id", "/peer/${who[1]}"]
+        let took: u64 = 0
+        let now = NOW
+        for k in 0..350u64 {
+            // Whoever was taken off the list asks again.
+            if k % 20 == 0 && !b.n.hosted.is_empty() { for m in 2..4u8 { let _ = b.n.hosted[0].admit(identity(m).public, b.n.identity, now.wall) } }
+            let path: str = one_of(paths, mut r)
+            let body = if path == net || path == "/controller/network" {
+                object_of([
+                    ("name", odd_text(["lab", "office"], mut r)), ("private", odd_bool(mut r)), ("subnet", odd_text(["10.77.0.0/24", "10.78.0.0/16", "192.168.9.0/30", "0.0.0.0/8", "10.0.0.0/8"], mut r)),
+                    ("rules", odd_list(["drop", "accept tcp syn from 10.0.0.0/8 dport 22-23", "drop udp to ::/0 sport 65535", "accept ethertype 0x0800", "accept tcp from @laptops to @servers dport 443", "accept from @none"], 5, mut r)),
+                    ("groups", odd_list(["laptops", "servers", "phones"], 5, mut r)), ("renameGroup", "{\"name\":${odd_text(["laptops", "servers"], mut r)},\"to\":${odd_text(["phones", "servers"], mut r)}}"),
+                    ("routes", if r.below(3) == 0 { odd_list(["x"], 2, mut r) } else { "[{\"target\":${odd_text(["192.168.5.0/24", "0.0.0.0/0", "::/0", "fd00::/8"], mut r)},\"via\":${odd_text(["10.77.0.2", "fe80::1"], mut r)}}]" }),
+                    ("dns", if r.below(4) == 0 { "null" } else { "{\"domain\":${odd_text(["lab.example", "home.internal"], mut r)},\"servers\":${odd_list(["10.77.0.1", "::1"], 6, mut r)}}" }),
+                    ("enableBroadcast", odd_bool(mut r)), ("description", odd_text(["a note"], mut r)), ("mtu", odd_number(mut r)), ("plan", odd_text(["1-00"], mut r)), ("strangerHours", odd_number(mut r)),
+                    ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)), ("requireQuantumSafe", odd_bool(mut r)),
+                ], mut r)
+            } else if path == member {
+                object_of([("name", odd_text(["bob"], mut r)), ("authorized", odd_bool(mut r)), ("activeBridge", odd_bool(mut r)), ("ipAssignments", odd_list(["10.77.0.7", "10.77.0.255", "10.78.0.1"], 3, mut r)),
+                    ("description", odd_text(["a note"], mut r)), ("ignored", odd_bool(mut r)), ("leaveBehind", odd_bool(mut r)),
+                    ("groups", odd_list(["laptops", "servers", "phones"], 4, mut r)), ("owner", odd_text(["ann"], mut r))], mut r)
+            } else if path.starts_with("/network") {
+                object_of([("allowManaged", odd_bool(mut r)), ("allowGlobal", odd_bool(mut r)), ("allowDNS", odd_bool(mut r)), ("allowDefault", odd_bool(mut r)), ("preferForGames", odd_bool(mut r)), ("allowWake", odd_bool(mut r)),
+                    ("ticket", odd_text([ticket.clone()], mut r)), ("controller", odd_text([identity(4).public.text()], mut r))], mut r)
+            } else if path.starts_with("/artery") {
+                object_of([("seed", odd_text([who[2].clone(), "${identity(4).public.text()}@192.0.2.1:9797", "${identity(4).public.text()}@heart.example:1"], mut r))], mut r)
+            } else if path.ends_with("/ticket") {
+                object_of([("once", odd_bool(mut r)), ("hours", odd_number(mut r)), ("name", odd_text(["phone"], mut r))], mut r)
+            } else if path.ends_with("/test") {
+                "{\"from\":${odd_text(who[..2], mut r)},\"to\":${odd_text(who[..2], mut r)},\"protocol\":${odd_text(["tcp", "udp", "ping"], mut r)}${if r.below(3) == 0 { "" } else { ",\"port\":${odd_number(mut r)}" }}${if r.below(2) == 0 { "" } else { ",\"rules\":${odd_list(["drop", "accept tcp to @servers dport 1-65535"], 4, mut r)}" }}}"
+            } else if path == "$net/handover" {
+                "{\"key\":${odd_text([heir.clone()], mut r)}}"
+            } else if path == "/controller/handover" {
+                let signed = (vein.Handover { id: vein.NetId.parse(id)?, number: 1, by: [0; 32], to: b.n.identity.public, next: [9; 32] }).sign([7; 32])
+                "{\"handover\":${odd_text([signed_line(signed)], mut r)}}"
+            } else if path == "/newer" {
+                let said = if r.below(2) == 0 { list.clone() } else { bent(list, 2, mut r) }
+                "{\"on\":${odd_bool(mut r)},\"list\":${std.json.encode(said)},\"signature\":${std.json.encode(if r.below(4) == 0 { "x" } else { sign_as(7, said) })}}"
+            } else if path.ends_with("/subnet") {
+                object_of([("subnet", odd_text(["10.79.0.0/24", "192.168.0.0/30", "10.0.0.0/8"], mut r))], mut r)
+            } else if path == "/wake" {
+                "{\"mac\":${odd_text(["02:11:22:33:44:55", "ff:ff:ff:ff:ff:ff"], mut r)}${if r.below(2) == 0 { "" } else { ",\"via\":${odd_text([who[0].clone(), who[1].clone()], mut r)}" }}}"
+            } else { object_of([("mac", odd_text(["02:11:22:33:44:55", "02-11-22-33-44-55"], mut r))], mut r) }
+            // A network that is gone would leave little to ask about.
+            let method = one_of(["GET", "POST", "POST", "PUT", if path == net || path == "/network/$id" { "GET" } else { "DELETE" }], mut r)
+            if path.ends_with("/test") && r.below(2) == 0 { method = "POST" }
+            // A new network needs both of these.
+            if path == "/controller/network" && r.below(2) == 0 { body = "{\"name\":${odd_text(["more"], mut r)},\"subnet\":${odd_text(["10.80.0.0/24"], mut r)}}" }
+            if path == member && r.below(6) == 0 { body = "{\"replacedBy\":${odd_text(who, mut r)}}" }
+            if r.below(8) == 0 { path = bent(path, 2, mut r) }
+            if r.below(10) == 0 { body = "" }
+            let reply = serve_request(method, if path.starts_with("/") { path } else { "/" }, body, [Access.Full, .Full, .Full, .Controller, .User][r.below(5)], mut b.d, mut b.n, now, mut b.out)
+            if ![200u16, 400, 403, 404, 405, 409, 429, 501].any({ x => x == reply.status }) { std.test.fail_msg("$method $path $body: ${reply.status} ${reply.body}") }
+            if reply.status == 200 && method != "GET" { took += 1 }
+            now = vein.Now { mono: now.mono + r.below(5) * vein.SECOND, wall: now.wall + r.below(5) * vein.SECOND }
+            b.n.tick(now, mut b.out)
+            b.out.clear()
+        }
+        assert seed > 7 || took > 5
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, now, mut b.out)?
+        let _ = load_vessels(t.path(), false, mut again, now)?
+        assert again.hosted.len() == b.n.hosted.len() && load_permits(t.path())?.len() == b.d.permits.len()
+        assert load_blocked(t.path())?.len() == b.d.blocked.len() && load_machines(t.path())?.len() == b.d.machines.len() && load_changes(t.path())?.1.is_empty()
+    }
+}
+
+// ---- The router ----
+
+@tag("random")
+test "whatever a router says of an opening, only what leads where ours did is taken for ours" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let o = Opening { router: "192.168.1.1", device: "uuid:1", outside: 30000, inside: "192.168.1.2", port: 9797, name: "Vein 0a1b2c" }
+    let said = "<NewInternalPort>9797</NewInternalPort><NewInternalClient>192.168.1.2</NewInternalClient><NewPortMappingDescription>Vein 0a1b2c</NewPortMappingDescription><NewLeaseDuration>60</NewLeaseDuration>"
+    let (ours, others): (u64, u64) = (0, 0)
+    for _k in 0..1500u64 {
+        let text = bent(said, 3, mut r)
+        let e = read_entry(text)
+        let same = r.below(2) == 0
+        let me = one_of(["192.168.1.2", "192.168.1.9"], mut r)
+        match whose(o, e, me, same) {
+            .Ours => {
+                ours += 1
+                assert e.inside == o.inside && e.port == o.port && (e.name == o.name || (e.name.is_empty() && same && me == o.inside))
+            }
+            .Others => { others += 1 }
+            .Unknown => { assert e.name.is_empty() }
+        }
+        let _ = soap_error(bent("<errorCode>725</errorCode>", 2, mut r))
+        let name = read_device(bent("<device><UDN>uuid:1</UDN></device>", 2, mut r))
+        assert name.len() <= 128 && shown(name) == name && (!made_in(o, name) || name == "uuid:1")
+    }
+    assert seed > 7 || (ours > 100 && others > 100)
+}
+
+// ---- Files and invites ----
+
+/// A good file of each kind: how it is called in its directory, and what is in it.
+priv const SAVED: [(str, str); 17] = [
+    ("openings.json", "{\"openings\":[{\"router\":\"192.168.1.1\",\"device\":\"uuid:1\",\"outside\":30000,\"inside\":\"192.168.1.2\",\"port\":9797,\"name\":\"Vein 0a\"}]}"),
+    ("changes.json", "{\"changes\":[{\"at\":1800000000000,\"from\":\"user\",\"by\":\"ann\",\"network\":\"a\",\"networkName\":\"lab\",\"member\":\"b\",\"what\":\"name\",\"was\":\"x\",\"now\":\"y\"}],\"gone\":[7]}"),
+    ("users.json", "{\"users\":[{\"name\":\"ann\",\"role\":\"networks\",\"memory\":64,\"passes\":1,\"lanes\":1,\"salt\":\"30313233343536373839616263646566\",\"hash\":\"30313233343536373839616263646566\",\"networks\":[\"0123456789abcdefgh00\"],\"until\":1800000000000}]}"),
+    ("console.conf", "{\"listen\":[\"127.0.0.1:9798\",\"[::1]:9798\"],\"hosts\":[\"vein.example.com:443\"],\"https\":{\"certificate\":\"a\",\"key\":\"b\"},\"node\":\"nas.lan:9797\",\"token\":\"t\",\"plainHttp\":false}"),
+    ("vein.conf", "{\"port\":9797,\"tcpPorts\":[443],\"advertise\":[\"192.0.2.1:9797\"],\"relayMbit\":10,\"maxClients\":4096,\"apiListen\":\"192.0.2.9:9798\",\"portMapping\":false,\"allowManagementFrom\":[\"192.0.2.0/24\"],\"ownHeartsOnly\":true}"),
+    ("local.json", "{\"networks\":[{\"nwid\":\"0123456789abcdefgh00\",\"allowManaged\":true,\"allowGlobal\":false,\"allowDefault\":false,\"allowDNS\":true}]}"),
+    ("grafts.json", "{\"grafts\":[{\"id\":\"zyxwvtsrqpnmkjhg\",\"seed\":\"\",\"user\":true}]}"),
+    ("blocked.json", "{\"blocked\":[\"192.0.2.0/24\",\"2001:db8::/32\"]}"),
+    ("machines.json", "{\"machines\":[{\"name\":\"pc\",\"mac\":\"02:11:22:33:44:55\"}]}"),
+    ("places.json", "{\"places\":[{\"address\":\"zyxwvtsrqpnmkjhg\",\"at\":\"192.0.2.1:9797\",\"reached\":1800000000}]}"),
+    ("invites.json", "{\"used\":[\"vein1/a\"]}"),
+    ("hearts", "# ours\n0123456789abcdefghjkmnpqrstvwxyz@192.0.2.1:9797\n"),
+    ("authtoken.secret", "0123456789abcdef0123456789abcdef0123456789abcdef"),
+    ("newer.json", "{\"on\":true,\"since\":1800000000,\"asked\":1800000000,\"list\":\"\",\"signature\":\"\"}"),
+    ("release-signers", "# ours\nreleases@vein namespaces=\"vein-release\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBUB89G4FTOqEC4eKNO3aGilmd3fsMr2J73zYOiz1rU\n"),
+    ("handover.json", "{\"handoverKey\":\"KEY\",\"handoverKeySecret\":\"KEY\",\"nextMustBeSignedBy\":\"KEY\"}"),
+    ("501.json", "{\"user\":\"ann\",\"token\":\"0123456789abcdef0123456789abcdef\"}"),
+]
+
+/// Writes a file and does not wait for the disk, which is most of the time that these tests would take.
+priv fn put_file(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}
+
+@tag("random")
+test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein-random")?
+        defer std.test.TempDir.close_quiet(move t)
+        let r = std.rand.seeded(seed)
+        let read: Vec<u64> = Vec.filled(SAVED.len(), 0u64)
+        let dir = t.path()
+        // It takes long to make either, so each is made once.
+        let n = node(1)
+        let key = identity(3).public.text()
+        let ask = ask_line(parse_network("0123456789abcdefgh00")?, 1, identity(3).public)
+        // As they are, all of them are good.
+        for round in 0..60u64 {
+            for i in 0..SAVED.len() {
+                let file = SAVED[i]
+                let text = std.bytes.of_str(file.1.replace("0123456789abcdefghjkmnpqrstvwxyz", key).replace("KEY", hex_key([7; 32])))
+                if round > 0 { bend(mut text, 2, mut r) }
+                let path = std.path.join(dir, file.0)
+                put_file(path, text)?
+                let good = match i {
+                    0 => (try load_openings(dir)).is_ok()
+                    1 => {
+                        let (log, damage) = load_changes(dir)?
+                        let rows = log.views(.None)
+                        let _ = changes_text(rows, true, NOW.wall / vein.MILLI)
+                        damage.is_empty()
+                    }
+                    2 => {
+                        let got = try load_users(dir)
+                        if got is .Ok(all) { for u in all { let _ = date_text(u.until); let _ = u.is_over(NOW.wall / vein.MILLI) } }
+                        got.is_ok()
+                    }
+                    3 => {
+                        let got = try load_console_conf(dir)
+                        if got is .Ok(c) { assert !site_names(c).is_empty() }
+                        got.is_ok()
+                    }
+                    4 => { let c = load_conf(dir); if round == 0 && !c.problem.is_empty() { std.test.fail_msg(c.problem) }; c.problem.is_empty() }
+                    5 => (try load_permits(dir)).is_ok()
+                    6 => (try load_vessels(dir, true, mut n, NOW)).is_ok()
+                    7 => (try load_blocked(dir)).is_ok()
+                    8 => (try load_machines(dir)).is_ok()
+                    9 => {
+                        let places: Option<Vec<vein.Remembered>> = try read_remembered(std.bytes.to_str(text) ?? "")
+                        places is .Some(_)
+                    }
+                    10 => (try load_used(dir)).is_ok()
+                    11 => (try load_hearts(dir)).is_ok()
+                    12 => (try load_token(dir)).is_ok()
+                    13 | 14 => load_newer(dir, "").trouble.is_empty()
+                    15 => {
+                        let f = try std.json.decode<KeyFile>(std.bytes.to_str(text) ?? "")
+                        if f is .Ok(k) { (try sign_ask(k, bent(ask, if round == 0 { 0u64 } else { 1 }, mut r))).is_ok() } else { false }
+                    }
+                    // Belongs to a user of the machine, who can write anything into it.
+                    _ => {
+                        let got = try read_ticket(path)
+                        if got is .Ok(k) { assert k.token.len() >= 16 && k.token.len() <= 128 && !k.token.contains(" ") && !k.token.contains("\r") }
+                        got.is_ok()
+                    }
+                }
+                if !good && round == 0 { std.test.fail_msg(file.0) }
+                if good { read[i] += 1 }
+                let _ = try std.sys.Fs.remove(path)
+            }
+        }
+        for n in read { assert seed > 7 || n > 5 }
+    }
+}
+
+@tag("random")
+test "a damaged artery.json is signed or refused, and never traps" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    // The key of the first version and that of the next, in two files.
+    let next = next_key(mut [8; 32])
+    let good = draft_vessel(.Artery, identity(3).public, ["192.0.2.1:9797"], mut [7; 32], next.signing_key)?
+    let spare = pretty(next)
+    let signed: u64 = 0
+    for _k in 0..200u64 {
+        let read = try std.json.decode<Draft>(bent(good, 2, mut r))
+        let .Ok(d) = read else { continue }
+        // Sometimes the next version is due.
+        let key: Option<NextKey> = try std.json.decode<NextKey>(bent(spare, 1, mut r))
+        let turned = try turn_key(d, r.below(2) == 0, key, hex_key([9; 32]), "artery-next.json")
+        let .Ok(d) = turned else { continue }
+        let places: Vec<Vec<vein.Endpoint>> = []
+        for h in d.hearts {
+            let list: Vec<vein.Endpoint> = []
+            for p in h.stable_endpoints { if split_host_port(p) is .Some(at) && endpoint_of(at.0, at.1) is .Some(e) { list.push(e) } }
+            places.push(move list)
+        }
+        if (try sign_draft(d, places, 1_800_000_000_000)) is .Ok(bytes) {
+            signed += 1
+            // What this node signs, others can read.
+            let _ = vein.open_vessel(bytes)?
+        }
+    }
+    assert seed > 7 || signed > 5
+}
+
+@tag("random")
+test "whatever stands in the file of older versions, a node keeps only true ones" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let id = identity(4).public.addr()
+    let (one, two, three) = (version_by(1, 1, 2)?, version_by(2, 2, 3)?, version_by(3, 3, 4)?)
+    let file = std.bytes.Bytes.new()
+    for v in [one.clone(), two.clone(), three.clone()] { file.push_u16_be((v.len() & 0xffff).to_u16()); file.push_bytes(v) }
+    let n = node(1)
+    assert n.add_vessel(three, NOW)
+    let whole: u64 = 0
+    for _k in 0..100u64 {
+        let b: Vec<u8> = file.view_of().to_vec()
+        bend(mut b, 2, mut r)
+        let list = read_older(b)
+        assert list.len() <= vein.MAX_OLDER + 1
+        for v in list { if (try vein.open_vessel(v)).is_ok() { whole += 1 } }
+        n.add_older(.Artery, id, move list)
+        for v in n.vessel_older(.Artery, id) { assert v == one || v == two }
+    }
+    assert seed > 7 || (whole > 50 && n.vessel_older(.Artery, id) == [one, two])
+}
+
+@tag("random")
+test "a saved network that is damaged is refused or read, and never traps" (seed: u64) {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein-random")?
+        defer std.test.TempDir.close_quiet(move t)
+        let r = std.rand.seeded(seed)
+        let b = bench(t.path())
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"servers\"],\"rules\":[\"accept tcp to @servers dport 443\",\"drop\"]}")?.id
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW) && status(mut b, "POST /controller/network/$id/ticket", "{\"name\":\"phone\"}") == 200
+        assert status(mut b, "POST /controller/network/$id/handover", "{\"key\":\"${key_line([7; 32])}\"}") == 200
+        for k in 2..5u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
+        assert status(mut b, "POST /controller/network/$id/member/${identity(2).public.addr()}", "{\"authorized\":true}") == 200 && status(mut b, "POST /network/$id", "") == 200
+        let path = t.join("hosted/$id.json")?
+        let joined = t.join("networks/$id.json")?
+        let (one, two) = (std.sys.Fs.read(path)?, std.sys.Fs.read(joined)?)
+        let read: u64 = 0
+        for _k in 0..20u64 {
+            let (x, y) = (one.clone(), two.clone())
+            bend(mut x, 2, mut r)
+            bend(mut y, 2, mut r)
+            put_file(path, x)?
+            put_file(joined, y)?
+            let n = node(1)
+            if (try load_networks(t.path(), mut n, NOW, mut b.out)) is .Ok(_) {
+                read += 1
+                for s in 1..5u64 { n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut b.out) }
+                for h in n.hosted { let _ = hosted_view(h, .None, NOW) }
+            }
+            b.out.clear()
+        }
+        assert seed > 7 || read > 1
+    }
+}
+
+@tag("random")
+test "no text that people pass on makes its reader trap, and an invite means the same when it is written again" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let key = identity(3).public.text()
+    let ticket = "0123456789abcdefghjkmnpqr0"
+    let good = ["vein1/$NET/$ARTERY/$key@203.0.113.7:9797/", "vein1/$NET/$ARTERY/$key@[2001:db8::7]:1/", "vein1/$NET/aorta/$ARTERY/", "vein2/$NET/aorta/$ARTERY/$key/", "vein2/$NET/$ARTERY/$key@203.0.113.7:9797/$key/",
+        "vein1-secret/$NET/$ticket/$ARTERY/$key@203.0.113.7:9797/", "vein2-secret/$NET/$ticket/aorta/$ARTERY/$key/"]
+    let handover = (vein.Handover { id: parse_network(NET)?, number: 1, by: [0; 32], to: identity(3).public, next: [9; 32] }).sign([7; 32])
+    let (read, places): (u64, u64) = (0, 0)
+    for _k in 0..800u64 {
+        let text = bent(one_of(good, mut r), 3, mut r)
+        let _ = is_invite(text)
+        if (try read_invite(text)) is .Ok(i) {
+            read += 1
+            assert read_invite(i.text())?.text() == i.text()
+            // The secret does not stay in what is remembered of it.
+            assert i.ticket.is_empty() || !i.mark().contains(i.ticket)
+        }
+        // The lines with which a network is handed over.
+        if (try read_key_line(bent(key_line([7; 32]), 2, mut r))) is .Ok(k) { assert k == std.crypto.ed25519_public_slice([7u8; 32]) }
+        if (try read_signed_line(bent(signed_line(handover), 2, mut r))) is .Ok(s) { let _ = vein.handover_holds(s) }
+        let (some, _) = read_invites("$text, ${bent(good[0], 2, mut r)}\n")
+        assert some.len() <= 2 + text.len()
+        let _ = try parse_seed(bent("$key@203.0.113.7:9797", 2, mut r))
+        // Places, ranges and names, as people type them.
+        let place = bent(one_of(["10.77.0.0/24", "2001:db8::/32", "[2001:db8::7]:9797", "192.0.2.1:9797", "vein.example.com:443", "02:11:22:33:44:55", "::ffff:192.0.2.1", "é:1"], mut r), 2, mut r)
+        if (try parse_cidr(place)) is .Ok(c) { places += 1; assert parse_cidr(cidr_text(c))? == c }
+        let _ = try parse_subnet(place)
+        if parse_endpoint(place) is .Some(e) { places += 1; assert parse_endpoint(endpoint_text(e)) == .Some(e) }
+        let _ = split_host_port(place)
+        let _ = read_site(place)
+        if !place.is_empty() { let _ = read_node_place(place) }
+        let _ = parse_mac(place)
+        let _ = try check_domain(place)
+        assert shown(claimed(place)) == claimed(place)
+        let _ = read_addresses(place, 9797)
+    }
+    assert seed > 7 || (read > 100 && places > 100)
+}
+
+// ---- What the system says ----
+
+/// A message of macOS about interface 7, whose header has `size` bytes, with `rest` behind it.
+priv fn mac_message(kind: u8, size: u64, addrs: u32, rest: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u16_le((size + rest.len).to_u16())
+    b.push_bytes([5, kind])
+    b.push_u32_le(addrs)
+    b.push_u32_le(0)
+    b.push_u16_le(7)
+    b.resize(size, 0)
+    b.push_bytes(rest)
+    b.into_vec()
+}
+
+/// An interface with two addresses.
+priv fn mac_cards() -> Vec<u8> {
+    let card = std.bytes.Bytes.new()
+    push_card(mut card, "feth10", [2, 0, 0, 0, 0, 9])
+    let all = mac_message(RTM_IFINFO, LINK_HEADER, 0x10, card)
+    for ip in [mac_mapped(10, 77, 0, 5), [0xfd, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5]] {
+        let pair = std.bytes.Bytes.new()
+        push_ip(mut pair, if is_mapped(ip) { mac_mapped(255, 255, 255, 0) } else { [255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })
+        push_ip(mut pair, ip)
+        all.append_move(mac_message(RTM_NEWADDR, ADDR_HEADER, 0x24, pair))
+    }
+    all
+}
+
+priv fn mac_routes() -> Vec<u8> {
+    let all: Vec<u8> = []
+    for route in [known(v4(10, 9, 0, 0, 16), .Some(mac_mapped(10, 7, 0, 9)), 14), known(v4(10, 10, 0, 0, 16), .None, 14)] { for x in route_message(RTM_ADD, route).view_of() { all.push(x) } }
+    all
+}
+
+@tag("random")
+test "no table of the system makes its reader trap" (seed: u64) {
+    let r = std.rand.seeded(seed)
+    let own: Vec<[u8; 16]> = [parse_ip("192.168.215.2")?]
+    let wire = std.bytes.Bytes.new()
+    wire.push_u32_le(44)
+    wire.push_u16_le(24)
+    wire.push_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
+    wire.push_bytes([8, 0, 1, 0, 192, 0, 2, 1, 8, 0, 4, 0, 7, 0, 0, 0])
+    let seen: u64 = 0
+    for _k in 0..400u64 {
+        let u = linux_lan(bent(FOUR, 4, mut r), bent(SIX, 4, mut r), bent(SIX_OWN, 4, mut r), own)
+        if !u.links.is_empty() { seen += 1 }
+        // Its name servers come from the LAN.
+        read_resolv_conf(bent("search lab\nnameserver 10.60.0.53\nnameserver 2001:db8::53%eth0\n", 4, mut r), mut u)
+        let _ = read_if_inet6(bent(IF_INET6, 4, mut r))
+        let _ = read_ip_addr(bent("2: eth0    inet 192.0.2.7/24 brd 192.0.2.255 scope global eth0\n3: a@b    inet6 fe80::1/64 scope link\n", 3, mut r))
+        let _ = linux_gateway(bent(FOUR, 4, mut r), [])
+        let _ = linux_ways(bent(FOUR, 4, mut r), bent(SIX, 4, mut r))
+        for route in linux_listed_routes(bent(LINUX_ROUTES_4, 4, mut r), false) { let _ = linux_route_words("add", route) }
+        for route in linux_listed_routes(bent(LINUX_ROUTES_6, 4, mut r), true) { let _ = linux_route_words("add", route) }
+        let _ = linux_listed_links(bent("1: lo: <LOOPBACK>\n2: eth0: <UP>\n", 3, mut r))
+        let _ = read_dev_mcast("vein0", bent("0x1003", 1, mut r), bent("3    vein0           2     0     01005e000001\n", 2, mut r))
+        // Binary ones, of Linux and of macOS.
+        let answer: Vec<u8> = wire.view_of().to_vec()
+        bend(mut answer, 3, mut r)
+        // With its length right, more of it gets read.
+        if r.below(4) != 0 && answer.len() >= 4 { answer[0] = answer.len().to_u8(); answer[1] = 0; answer[2] = 0; answer[3] = 0 }
+        let _ = read_route_answer(answer)
+        let table = mac_table(0x8863)
+        bend(mut table, 4, mut r)
+        let _ = read_mac_groups("feth10", table)
+        let (cards, routes) = (mac_cards(), mac_routes())
+        bend(mut cards, 3, mut r)
+        bend(mut routes, 3, mut r)
+        let _ = mac_lan(read_links(cards), read_all_routes(routes, r.below(2) == 0))
+        if (try std.json.decode<MacJournal>(bent("{\"mac\":\"02:00:00:00:00:01\",\"hosts\":[{\"ip\":\"192.0.2.1\",\"via\":\"\",\"link\":4,\"reject\":false}],\"dns\":true}", 2, mut r))) is .Ok(j) { for h in j.hosts { let _ = route_of(h) } }
+        let _ = pair_of(bent("feth10000", 2, mut r))
+    }
+    let whole = read_links(mac_cards())
+    assert whole.links.len() == 1 && whole.addresses.len() == 2 && read_routes(mac_routes()).len() == 2
+    assert read_route_answer(wire) is .Some(ip) && ip != NO_ANSWER && (seed > 7 || seen > 100)
+}

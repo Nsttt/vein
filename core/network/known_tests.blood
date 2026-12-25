@@ -60,8 +60,9 @@ test "what a machine says it knows has a limit, and rubbish says nothing" {
     assert read_known([0, 0, 0, 0]) == [0u8, 0, 0, 0]
 }
 
-test "no bytes make the reader of what somebody knows trap" {
-    verify.property(seed: 91, trials: 3000) { mut t =>
+@tag("random")
+test "no bytes make the reader of what somebody knows trap" (seed: u64) {
+    verify.property(seed: seed, trials: 400) { mut t =>
         // Small counts too, or almost everything would end in the first list.
         let most = if t.pick(2) == 0 { 4 } else { 256 }
         let b: Vec<u8> = []

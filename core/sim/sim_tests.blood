@@ -349,6 +349,7 @@ test "a restarted node finds its way back" {
     assert got(l, 1, 3) == 50 && got(l, 0, 3) == 50
 }
 
+@tag("random")
 test "random and mutated datagrams never crash a node" (seed: u64) {
     let l = lab(seed + 100, [.Open, .Open])
     l.w.log_wire = true

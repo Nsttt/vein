@@ -142,6 +142,42 @@ test "both sides get the same secret, and any changed bit of the ciphertext give
     }
 }
 
+@tag("random")
+test "random and damaged keys and ciphertexts are refused or give a secret, and never trap" (seed: u64) {
+    let t = std.rand.seeded(seed)
+    let start: [u8; 64] = [0; 64]
+    for i in 0..64u64 { start[i] = (t.next() & 255).to_u8() }
+    let dk = Mlkem768DecapsKey.from_seed(start)
+    let good = dk.encaps_key().to_bytes()
+    let (ct, theirs, ours): ([u8; 1088], [u8; 32], [u8; 32]) = ([0; 1088], [0; 32], [0; 32])
+    mlkem768_encaps_deterministic_into(dk.encaps_key(), [7; 32], mut ct, mut theirs)
+    let taken: u64 = 0
+    for _k in 0..60u64 {
+        let key: Vec<u8> = good[..].to_vec()
+        // The high half of a number, which is what makes it too large.
+        for _j in 0..t.below(3) { key[t.below(384) * 3 + 1 + t.below(2)] = (t.next() & 255).to_u8() }
+        if t.below(8) == 0 { key.truncate(t.below(1185)) }
+        let fits = key.len() == 1184
+        for i in 0..if fits { 384u64 } else { 0 } {
+            let (a, b, c) = (key[3 * i].to_u32(), key[3 * i + 1].to_u32(), key[3 * i + 2].to_u32())
+            if a + (b & 15) * 256 >= 3329 || (b >> 4) + c * 16 >= 3329 { fits = false }
+        }
+        let read = try Mlkem768EncapsKey.from_bytes(key)
+        assert read.is_ok() == fits
+        if read is .Ok(ek) {
+            taken += 1
+            let (c, s): ([u8; 1088], [u8; 32]) = ([0; 1088], [0; 32])
+            mlkem768_encaps_deterministic_into(ek, [7; 32], mut c, mut s)
+        }
+        // Whatever comes as a ciphertext, there is a secret, and only the true one gives the right one.
+        let bent: Vec<u8> = ct[..].to_vec()
+        for _j in 0..t.below(4) { bent[t.below(1088)] = (t.next() & 255).to_u8() }
+        mlkem768_decaps_into(dk, bent, mut ours)?
+        assert (ours == theirs) == std.bytes.eq(bent, ct)
+    }
+    assert seed > 7 || taken > 5
+}
+
 test "lengths that do not fit, and a key that was wiped, are refused" {
     let dk = Mlkem768DecapsKey.from_seed([1; 64])
     let shared: [u8; 32] = [0; 32]

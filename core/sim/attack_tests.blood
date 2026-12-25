@@ -829,6 +829,9 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
     }
 }
 
+/// A ticket for the network that node 1 hosts.
+priv const GOOD_TICKET: [u8; 16] = [5; 16]
+
 /// A message whose fields are mostly real values from the rig, so that it gets past the first checks.
 priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
@@ -839,7 +842,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Pending, .Denied, .Unknown][t.below(3)]
-    match t.below(24) {
+    match t.below(29) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -874,25 +877,56 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             let links: Vec<Link> = [Link { peer: r.nodes[t.below(r.nodes.len())].address(), why: why_of((t.next() & 255).to_u8()), tenths: (number & 0xffff).to_u16(), asked: (t.next() & 255).to_u8(), lost: (t.next() & 255).to_u8() } for _k in 0..t.below(70)]
             put_links_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, links)
         }
+        23 => {
+            let by: [u8; 32] = [(51 + t.below(3)).to_u8(); 32]
+            let one = (Handover { id: net, number: (number & 0xffff_ffff).to_u32(), by: [0; 32], to: r.nodes[t.below(r.nodes.len())].identity.public, next: signing_key(51) }).sign(by)
+            if t.below(4) == 0 { one = [] }
+            put_handover(mut m, net, (number & 0xffff_ffff).to_u32(), one)
+        }
+        26 => {
+            let key = vein.mlkem.Mlkem768DecapsKey.from_seed([(number & 3).to_u8(); 64]).encaps_key().to_bytes()
+            put_offer(mut m, number | 1, key)
+        }
+        27 => {
+            // To an offer of node 1 if one is out.
+            let out: u64 = number | 1
+            for p in r.nodes[1].peers { if p.live && p.exchange.number != 0 { out = p.exchange.number } }
+            put_answer(mut m, out, Vec.filled(1088, (t.next() & 255).to_u8()))
+        }
+        24 => put_net_ticket(mut m, net, ticket_mark(net, GOOD_TICKET), [TicketSays.Taken, .Gone, .NotYou, .Full, .Later][t.below(5)])
+        25 => {
+            // For the network of node 1, whose controller reads it: the true one, another one, or one of another length.
+            let secret: Vec<u8> = if t.below(2) == 0 { GOOD_TICKET[..].to_vec() } else { [(t.next() & 255).to_u8() for _k in 0..[16u64, 0, 15, 200][t.below(4)]] }
+            let more = std.bytes.Bytes.new()
+            push_field_head(mut more, FIELD_TICKET, secret.len())
+            more.push_bytes(secret)
+            put_net_hello_with(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, Claim { name: "x", system: "", version: "" }, more)
+        }
         _ => m.push_bytes(noise)
     }
     m
 }
 
+@tag("random")
 test "nothing a member, a heart or a stranger can say in a session stops a node" (seed: u64) {
     let r = rig(3)
     let t = std.rand.seeded(seed)
     // Node 1 is the target. It hosts a network too, so strangers get sessions with it.
     let _ = host_on(mut r, 1, true)
     let _ = r.nodes[1].join(r.nodes[1].hosted[0].id)
+    r.nodes[1].hosted[0].add_ticket(GOOD_TICKET, false, 100, "x", "", r.now.wall)?
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     for a in [2u64, 3] { say(mut r, a, 1, 1); say(mut r, 1, a, 1) }
     // Both hostile nodes are hearts of an artery it holds, and hold its key.
     let _ = give(mut r, 1, artery_of(r, 1, [0, 2]))
     let guest = stranger(9)
     let revision: u64 = 2
+    let (read, sent): (u64, u64) = (0, 0)
     for step in 0..1500u64 {
         let m = plausible(r, mut t)
+        // Some of them with a few bytes changed, which gets further than noise does.
+        if t.below(3) == 0 && !m.is_empty() { for _k in 0..1 + t.below(3) { m.set(t.below(m.len()), [0u8, 1, 127, 255, (t.next() & 255).to_u8()][t.below(5)]) } }
+        if read_message(m) is .Some(_) { read += 1 }
         let foe = [0u64, 2][t.below(2)]
         let p = peer_no(r, foe, 1).to_u64()
         // Any session it holds, on any path.
@@ -906,6 +940,7 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
                 packet = forge_or_empty(mut r, wrapped)
             }
             let _ = poke(mut r, 1, from, packet)
+            sent += 1
         }
         match t.below(16) {
             // It answers late, or in another order.
@@ -940,6 +975,8 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
         advance(mut r, 21 * MILLI)
         if step % 10 == 0 { check_tables(r.nodes[1]) }
     }
+    // Most of it is a message, and comes in a session.
+    assert seed > 7 || (read > 1000 && sent > 500)
     // The honest pair still talks once the noise stops.
     r.hold = .None
     admit_only(mut r, revision + 1, [1, 3])

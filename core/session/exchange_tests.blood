@@ -644,6 +644,77 @@ test "a peer that goes takes its keys along" {
     assert x == [0; 32] && l.r.nodes[1].peers[gone].exchange.seed == [0; 64] && l.r.nodes[1].peers[gone].exchange.random == [0; 32]
 }
 
+@tag("random")
+test "whatever offers, answers and greetings come, nobody traps, and a pair still ends with one key" (seed: u64) {
+    let t = std.rand.seeded(seed)
+    let l = stage([Case.Start, .First, .OneRestarts, .OtherRestarts][t.below(4)])
+    let last: Vec<u8> = []
+    // Those that node 1 got in a session without a key of the exchange, and in one with it, and how often that led to another key.
+    let (bare, sealed, made): (u64, u64, u64) = (0, 0, 0)
+    for _k in 0..250u64 {
+        run(mut l, [10u64, 10, 50, 200, 3000][t.below(5)] * MILLI)
+        let (at, foe) = (peer_no(l.r, 1, 2), peer_no(l.r, 2, 1))
+        if at == NONE || foe == NONE { speak(mut l, 2, 1, 7); continue }
+        let x = at.to_u64()
+        let m = std.bytes.Bytes.new()
+        let number = [1u64, 7, std.u64.MAX, t.next() | 1][t.below(4)]
+        match t.below(8) {
+            0 | 1 => m.push_bytes(offer_of(number, t.below(4).to_u8()))
+            // To the offer that is out, more often than not: a true answer, or noise of the right length.
+            2 | 3 => {
+                let out = l.r.nodes[1].peers[x].exchange.number
+                let ct: [u8; 1088] = [0; 1088]
+                let shared: [u8; 32] = [0; 32]
+                if out != 0 && t.below(2) == 0 {
+                    let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(l.r.nodes[1].peers[x].exchange.seed)
+                    vein.mlkem.mlkem768_encaps_deterministic_into(pair.encaps_key(), [t.below(250).to_u8(); 32], mut ct, mut shared)
+                } else { for i in 0..1088u64 { ct[i] = (t.next() & 255).to_u8() } }
+                put_answer(mut m, if out != 0 { out } else { number }, ct)
+            }
+            // It can do the exchange, or says that it cannot any more.
+            4 => { let n = l.r.nodes[2]; put_hello_with(mut m, false, n.card, n.boot, t.below(3) != 0) }
+            5 => m.push_bytes(last)
+            6 => {
+                // A handshake, which names a key of its own, one that is gone, or none.
+                l.r.nodes[2].peers[foe.to_u64()].pending_sent = 0
+                let own = l.r.nodes[2].peers[foe.to_u64()].exchange.fresh.id
+                if t.below(2) == 0 { l.r.nodes[2].peers[foe.to_u64()].exchange.fresh.id = [0u16, 1, 1023, own][t.below(4)] }
+                let out = Outbox.new()
+                start_handshake(mut l.r.nodes[2], foe, l.r.now, mut out)
+                fly(mut l, 2, out)
+            }
+            // It starts again, and has no key.
+            _ => if t.below(4) == 0 { restart(mut l, 2, (100 + t.below(100)).to_u8()) } else { speak(mut l, 1, 2, 7); speak(mut l, 2, 1, 7) }
+        }
+        if m.is_empty() { continue }
+        if t.below(4) == 0 { for _j in 0..1 + t.below(3) { m.set(t.below(m.len()), (t.next() & 255).to_u8()) } }
+        last = m.view_of().to_vec()
+        let p = l.r.nodes[2].peers[foe.to_u64()]
+        let slot = [p.current, p.previous, p.next][t.below(3)]
+        if slot == NONE || l.r.nodes[2].slots[slot.to_u64()].session.len() != 1 { continue }
+        if l.r.nodes[2].slots[slot.to_u64()].sealed == 0 { bare += 1 } else { sealed += 1 }
+        let packet = forge(mut l.r, 2, slot, m)
+        let before = l.r.nodes[1].peers[x].exchange.fresh.id
+        let out = Outbox.new()
+        l.r.nodes[1].on_datagram(rig_endpoint(2), packet, l.r.now, mut out)
+        fly(mut l, 1, out)
+        let e = l.r.nodes[1].peers[x].exchange
+        if e.fresh.id != before { made += 1 }
+        assert e.fresh.id < 1024 && e.proven.id < 1024
+    }
+    assert seed > 7 || (bare > 5 && sealed > 20 && made > 5)
+    // Node 2 comes to its senses, and says so.
+    restart(mut l, 2, 77)
+    run(mut l, 5 * SECOND)
+    let took = time_to_meet(mut l, 60_000)
+    if took >= 60_000 { std.test.fail_msg("they do not meet any more") }
+    run(mut l, 5 * SECOND)
+    l.r.taps.clear()
+    for _ in 0..10u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
+    assert heard(l.r, 2, 3) == 10 && heard(l.r, 1, 4) == 10
+    assert seal_of(l, 1, 2) != 0 && seal_of(l, 1, 2) == seal_of(l, 2, 1)
+}
+
 // ---- Bytes ----
 
 test "a handshake names a key in the last bits of its time, and the time stays one" {

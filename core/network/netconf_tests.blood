@@ -189,9 +189,10 @@ test "every single-byte change of the pieces is refused or canonical" {
     }
 }
 
-test "random pieces are refused or canonical" {
+@tag("random")
+test "random pieces are refused or canonical" (seed: u64) {
     let signed = unhex(VEC_CONFIG)
-    verify.property(seed: 31, trials: 4000) { mut t =>
+    verify.property(seed: seed, trials: 500) { mut t =>
         // A valid prefix gets the decoder into the lists before the noise starts.
         let pieces: Vec<u8> = signed[HEAD_LEN..HEAD_LEN + t.pick(signed.len() - HEAD_LEN)].to_vec()
         for b in t.bytes(150) { pieces.push(b) }
@@ -200,9 +201,10 @@ test "random pieces are refused or canonical" {
     }
 }
 
-test "random signed bytes never trap" {
+@tag("random")
+test "random signed bytes never trap" (seed: u64) {
     let key = vector_identity().public
-    verify.property(seed: 32, trials: 300) { mut t =>
+    verify.property(seed: seed, trials: 40) { mut t =>
         let junk = t.bytes(400)
         let _ = patch_config(junk, unhex(VEC_CONFIG)[..HEAD_LEN], junk)
         (try open_config(junk, key)).is_err() && (try open_config(vouched(junk), key)).is_err()

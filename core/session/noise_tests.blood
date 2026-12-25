@@ -310,11 +310,12 @@ priv fn draw_message(mut t: std.Tape) -> std.bytes.Bytes {
     out
 }
 
-test "arbitrary bytes are refused and never trap" {
+@tag("random")
+test "arbitrary bytes are refused and never trap" (seed: u64) {
     let init: [u8; 148] = [0; 148]
     let h = start(mut init)?
     let from = vein.Endpoint.v4(192, 0, 2, 7, 51820)
-    verify.property(seed: 11, trials: 400) { mut t =>
+    verify.property(seed: seed, trials: 50) { mut t =>
         let m = draw_message(mut t)
         let d = rng()
         let g = CookieGate.new(bob().public, mut d, 0)

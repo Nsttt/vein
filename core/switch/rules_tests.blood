@@ -203,16 +203,19 @@ test "text round-trips to the same rule" {
     }
 }
 
-test "any text parses or is refused, and never traps" {
-    let words: [str; 16] = ["accept", "drop", "tcp", "syn", "from", "to", "sport", "dport", "proto", "ethertype", "10.0.0.0/8", "::/0", "0x0800", "22-23", "#", "\n"]
-    verify.property(seed: 12, trials: 3000) { mut t =>
+@tag("random")
+test "any text parses or is refused, and never traps" (seed: u64) {
+    let words: [str; 21] = ["accept", "drop", "tcp", "syn", "from", "to", "sport", "dport", "proto", "ethertype", "10.0.0.0/8", "::/0", "0x0800", "22-23", "#", "\n", "@laptops", "@servers", "@none", "@", "@nobody"]
+    let groups: Vec<vein.NamedGroup> = [vein.NamedGroup { number: 1, name: "laptops" }, vein.NamedGroup { number: 65535, name: "servers" }]
+    verify.property(seed: seed, trials: 400) { mut t =>
         let text: str = if t.bool() { "accept " } else { "" }
         for i in 0..t.pick(8) {
-            if t.pick(3) == 0 { text.push(t.utf8(6)) } else { text.push(words[t.pick(16)]) }
+            if t.pick(3) == 0 { text.push(t.utf8(6)) } else { text.push(words[t.pick(21)]) }
             if t.pick(4) != 0 { text.push(" ") }
         }
-        let rules = parse_rules(text) ?? []
-        rules.len() <= 8
+        let rules = parse_rules(text, groups) ?? []
+        // What it means is what it says when it is written again.
+        rules.len() <= 8 && rules.all({ r => (parse_rules(rule_text(r, groups), groups) ?? []) == [r.clone()] })
     }
 }
 
