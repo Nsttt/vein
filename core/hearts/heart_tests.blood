@@ -147,7 +147,7 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
     // CARD, BOOT, and seven that say what the sender can do. None is about the person or the machine.
     let list = fields_seen.items_view().to_vec()
     list.sort()
-    assert list == [1, 2, 3, 9, 10, 11, 12, 14, 17]
+    assert list == [1, 2, 3, 9, 10, 11, 12, 14, 15, 17]
 }
 
 test "what the members tell each other of their multicast groups arrives, though the heart in between sees nothing of it" {
