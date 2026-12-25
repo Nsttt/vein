@@ -17,6 +17,8 @@
 ///                                             leads through it. false also has the effect of the next one
 ///       "reportLinks": true,                  tell the controller of a network that asks whom of its members this machine talks to, and
 ///                                             how it reaches them
+///       "sendRows": false,                    whether Linux gets several datagrams as one message, which saves processor time. Without
+///                                             this key only a Linux does that is not known to damage them: see [[sends_rows_well]]
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "interfacePrefixEmergency": ["wwan"],     use interfaces with these names only when no other works
 ///       "apiListen": "192.168.1.5:9798",      the local API also here, for other machines. It needs the next one too
@@ -48,6 +50,7 @@ priv struct ConfFile {
     machine_name: Option<str> = .None
     reports: bool = true
     report_links: bool = true
+    send_rows: Option<bool> = .None
     interface_prefix_blacklist: Vec<str> = []
     interface_prefix_emergency: Vec<str> = []
     api_listen: Option<str> = .None
@@ -72,6 +75,8 @@ pub struct Conf {
     pub reports: bool = true
     /// The same for how it reaches others. See [[may_report_links]].
     pub report_links: bool = true
+    /// Whether to send rows of datagrams. `.None` leaves it to the version of Linux. See [[may_send_rows]].
+    pub send_rows: Option<bool> = .None
     pub ignored: Vec<str>
     /// The starts of the names of interfaces to use only when nothing else works.
     pub emergency: Vec<str> = []
@@ -135,9 +140,15 @@ pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
 /// nothing told has said no to this too, perhaps before there was such a thing.
 pub fn may_report_links(c: Conf) -> bool { c.report_links && may_report(c) }
 
+/// Whether sockets may send rows of datagrams on this machine.
+pub fn may_send_rows(c: Conf) -> bool needs { std.sys.Fs } {
+    if std.os.target() is .Linux { return c.send_rows ?? sends_rows_well((try std.sys.Fs.read_text("/proc/sys/kernel/osrelease")).ok() ?? "") }
+    false
+}
+
 priv fn read_conf(text: str) -> Conf fails { BadText } {
     let f = std.json.decode<ConfFile>(text) catch { b => fail BadText { message: b.format_in(text) } }
-    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, report_links: f.report_links, ..default_conf() }
+    let c = Conf { tcp_fallback: f.tcp_fallback, port_mapping: f.port_mapping, max_clients: f.max_clients, own_hearts_only: f.own_hearts_only, reports: f.reports, report_links: f.report_links, send_rows: f.send_rows, ..default_conf() }
     if f.port is .Some(p) {
         if p > 65535 { fail BadText { message: "port: $p is not a port" } }
         c.port = .Some(p.to_u16())

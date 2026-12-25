@@ -9,6 +9,9 @@ member alice 1; member bob 2; member carol 3; member dave 4
 check "alice and bob are direct" wait_for 10 pings_to alice 10.77.0.2 direct bob
 check "carol reaches dave" in_ns carol ping -c2 -i0.2 -W2 10.77.0.4
 
+# Linux passes a row of datagrams on as one packet until it leaves the machine, and netem would lose the whole row.
+for n in heart ctl alice bob carol dave; do in_ns $n ethtool -K eth0 tx-udp-segmentation off; done
+
 # On the internet's side of each cable, so every packet meets it once per link it crosses.
 for port in 1 2 11 12 13 14; do in_ns net tc qdisc add dev p$port root netem delay 40ms loss 5% reorder 25% 50%; done
 in_ns alice ping -q -c100 -i0.05 -W1 10.77.0.2 >"$STATE/ping"

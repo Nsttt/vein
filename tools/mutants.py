@@ -929,6 +929,21 @@ mutant('VP08', 'node/exits', 'take a heart in a LAN for one on the internet',
        '!is_internet(e.ip) || count',
        'false || count')
 
+# ---- rows of datagrams on Linux ----
+
+mutant('RW01', 'node/udp', 'send rows to a Linux that damages them',
+       '    !(numbers[0] == 7 && (',
+       '    !(false && (')
+mutant('RW02', 'node/udp', 'take 7.1.4 for a good one',
+       'numbers[1] == 1 && patch <= 4',
+       'numbers[1] == 1 && patch < 4')
+mutant('RW03', 'node/udp', 'send rows to a system that nobody knows',
+       'if numbers.len() < 2 { return false }',
+       'if numbers.len() < 2 { return true }')
+mutant('RW04', 'node/conf', 'send rows although the file says no',
+       'return c.send_rows ?? sends',
+       'return c.send_rows.is_some() || sends')
+
 # ---- who may ask what, and the queue behind the Windows driver ----
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
