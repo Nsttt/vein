@@ -320,9 +320,10 @@ class Main(Gtk.ApplicationWindow):
         self.address = box()
         self.list = box(gap=12)
         self.slow = box(gap=12)
+        self.machines = box(gap=6)
         words = box(self.line, self.help, self.problems, self.address, hexpand=True, valign=Gtk.Align.CENTER)
         top = box(self.picture, words, across=True, gap=14)
-        inside = margins(box(top, self.list, self.slow, gap=18), 18)
+        inside = margins(box(top, self.list, self.slow, self.machines, gap=18), 18)
         scrolled = Gtk.ScrolledWindow(child=inside, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.join = button("Join a network…", app.join, "suggested-action")
         self.edit = Gtk.Button(icon_name="document-edit-symbolic", tooltip_text="Change the address of the page")
@@ -344,6 +345,7 @@ class Main(Gtk.ApplicationWindow):
         self.refill(self.problems, state.problems, lambda p: label(p, "warning", selectable=True))
         self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(a, "the address of this machine", "This machine is "))
         self.refill(self.slow, state.slow, lambda s: box(label(s.line, "heading", selectable=True), label(s.help, "dim-label", selectable=True)))
+        self.refill(self.machines, state.machines, lambda m: box(label(m, hexpand=True, valign=Gtk.Align.CENTER), button("Wake", lambda: self.app.wake(m), name=f"Wake {m}"), across=True))
         ids = [n.id for n in state.networks]
         if ids != list(self.cards):
             for card in self.cards.values():

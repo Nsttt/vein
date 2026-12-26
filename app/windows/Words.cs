@@ -26,6 +26,7 @@ interface IDeeds {
     void ChangePage();
     void Set(Network n, string setting, bool on);
     void LeaveNetwork(Network n);
+    void Wake(string machine);
     void Quit();
 }
 
@@ -60,6 +61,7 @@ static class Words {
             menu.Add(new Entry { Text = Short(Label(s.Line), 80), Inside = why.Count > 0 ? why : null });
         }
         if (v.Slow.Count > 0) menu.Add(Entry.Line);
+        if (v.Machines.Count > 0) menu.Add(new Entry { Text = "&Wake a machine", Inside = v.Machines.Select(m => new Entry { Text = Label(m), Do = () => d.Wake(m) }).ToList() });
         menu.Add(new Entry { Text = "&Join a network…", Do = d.Join });
         if (v.Address.Length > 0) menu.Add(new Entry { Text = "&Copy the address of this machine", Do = () => d.Copy(v.Address) });
         menu.Add(new Entry { Text = "&Open the page of your networks" + (hasPage ? "" : "…"), Do = d.OpenPage });

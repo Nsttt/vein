@@ -15,6 +15,7 @@ static class Checks {
         public void ChangePage() { Done.Add("change"); }
         public void Set(Network n, string setting, bool on) { Done.Add("set " + n.Id + " " + setting + " " + on); }
         public void LeaveNetwork(Network n) { Done.Add("leave " + n.Id); }
+        public void Wake(string machine) { Done.Add("wake " + machine); }
         public void Quit() { Done.Add("quit"); }
     }
 
@@ -69,6 +70,14 @@ static class Checks {
                 Same("why", Texts(menu[4].Inside), "Both routers change ports: every place sees another one, so .\nneither side knows where to send. .");
                 // Slower is not broken.
                 Same("look", Words.LookOf(v), Look.On);
+            });
+            check("machines to wake, if there are any", () => {
+                var d = new Deeds();
+                var menu = Words.Menu(View.Read("{\"state\":\"on\",\"line\":\"Connected\",\"machines\":[\"desk\",\"a&b\"]}"), false, d);
+                Same("menu", Texts(menu), "Connected .\n-\n&Wake a machine\n&Join a network…\n&Open the page of your networks…\n-\n&Quit");
+                Same("names", Texts(menu[2].Inside), "desk\na&&b");
+                foreach (var e in menu[2].Inside) e.Do();
+                Same("deeds", string.Join(";", d.Done), "wake desk;wake a&b");
             });
             check("a line that is no answer", () => {
                 foreach (var bad in new[] { "", "{", "hello" }) try { View.Read(bad); throw new Exception("took " + bad); } catch (SerializationException) { }

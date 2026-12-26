@@ -19,11 +19,13 @@ sealed class View {
     [DataMember(Name = "problems")] public List<string> Problems;
     [DataMember(Name = "slow")] public List<Slow> Slow;
     [DataMember(Name = "networks")] public List<Network> Networks;
+    /// <summary>The names of machines that "vein wake" can wake.</summary>
+    [DataMember(Name = "machines")] public List<string> Machines;
 
     /// <summary>Fields that are missing are empty and not null.</summary>
     [OnDeserialized] void Fill(StreamingContext _) {
         State = State ?? ""; Line = Line ?? ""; Help = Help ?? ""; Address = Address ?? "";
-        Problems = Problems ?? new List<string>(); Slow = Slow ?? new List<Slow>(); Networks = Networks ?? new List<Network>();
+        Problems = Problems ?? new List<string>(); Slow = Slow ?? new List<Slow>(); Networks = Networks ?? new List<Network>(); Machines = Machines ?? new List<string>();
     }
 
     public static View Read(string json) {

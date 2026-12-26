@@ -58,6 +58,8 @@ class State:
     problems: tuple = ()
     slow: tuple = ()
     networks: tuple = ()
+    # The names of machines that `vein wake` can wake.
+    machines: tuple = ()
 
     @property
     def look(self):
@@ -87,6 +89,7 @@ def read_state(line):
         return State(
             state=said["state"], line=clean(said.get("line")), help=clean(said.get("help")), address=clean(said.get("address")),
             problems=tuple(texts(said.get("problems"))), slow=tuple(Slow(clean(s.get("line"), 80), clean(s.get("help"))) for s in said.get("slow", [])), networks=tuple(networks),
+            machines=tuple(texts(said.get("machines"))),
         )
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -173,10 +176,10 @@ class Node:
             self.state = state
             self.changed(state)
 
-    def run(self, words, done):
-        """Runs `vein` with `words`, and calls `done` with what went wrong, or with None."""
+    def run(self, words, done, told=None):
+        """Runs `vein` with `words`, and calls `done` with what went wrong, or with None. `told` gets what it printed when all went well."""
         try:
-            child = Gio.Subprocess.new([self.program, *words], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+            child = Gio.Subprocess.new([self.program, *words], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
         except GLib.Error as e:
             done(f"Vein cannot run: {clean(e.message)}")
             return
@@ -193,13 +196,15 @@ class Node:
             if not late:
                 GLib.source_remove(timer)
             try:
-                _, _, said = child.communicate_finish(result)
-                said = bytes(said.get_data() or b"").decode("utf-8", "replace") if said else ""
+                _, printed, said = child.communicate_finish(result)
+                printed, said = (bytes(b.get_data() or b"").decode("utf-8", "replace") if b else "" for b in (printed, said))
             except GLib.Error as e:
-                said = e.message
+                printed, said = "", e.message
             if late:
                 done("Vein did not answer in time. Try again.")
             elif child.get_successful():
+                if told:
+                    told(clean(printed, 600))
                 done(None)
             else:
                 said = clean(said.strip().removeprefix("vein: "), 600)

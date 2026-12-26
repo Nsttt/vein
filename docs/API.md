@@ -51,6 +51,7 @@ worth nothing. `sudo vein app list` says who is allowed. On Linux and macOS a co
 somebody else later. So put somebody out before you delete their account.
 
 Users may take away arteries that a user added, and up to 8 of those can be there. They cannot change one that an administrator added.
+They may wake a sleeping machine that an administrator has [saved](#with-the-full-token-waking-machines), and no other one.
 
 The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
 Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
@@ -402,9 +403,11 @@ too.
 
 ## With the full token: waking machines
 
+The token of a user reads the names, and wakes a machine that is among them, with the same `mac` and `via`. All else is answered with 403.
+
 | | |
 |---|---|
-| GET `/machine`, and GET, POST, DELETE `/machine/NAME` | names for MAC addresses, on this machine alone. POST `{"mac": "02:11:22:33:44:55"}` |
+| GET `/machine`, and GET, POST, DELETE `/machine/NAME` | names for MAC addresses, on this machine alone. POST `{"mac": "02:11:22:33:44:55"}`, with `"via": "ADDRESS"` for a member who wakes it |
 | POST `/wake` | `{"mac": "...", "via": "ADDRESS"}` asks that member to wake a machine on its LAN. Without `via` the packet goes to the LAN behind every member who bridges. It answers at once with `{"id": "...", "ways": [...]}`, one way for each member who is asked. 404 if `via` is no other member, and 409 if nobody bridges |
 | GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `TOO_OLD`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
 

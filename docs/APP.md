@@ -38,6 +38,9 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
   These count for the whole machine, so for everybody who uses it.
 - **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what
   would help. `vein path NAME` also lists where it looked for a direct path.
+- **Wake a machine,** once an administrator of this one has saved some: `sudo vein wake save desktop 02:11:22:33:44:55 via MEMBER`. MEMBER is another machine
+  that is awake on the same LAN. [BRIDGE.md](BRIDGE.md#wake-a-machine) says what the sleeping machine needs. The app says whether the packet was sent.
+  Whether the machine woke, nobody hears.
 - **Join a network…**
 - **Copy the address of this machine.**
 - **Open the page of your networks.** The first time, it asks where your container is, such as `http://localhost:9798`. After that there

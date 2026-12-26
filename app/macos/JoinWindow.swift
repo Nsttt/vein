@@ -130,7 +130,7 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
         say(nil)
         let text = field.string.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
-            let wrong = await runVein(["join", text])
+            let wrong = await runVein(["join", text]).wrong
             busy = false
             say(wrong)
             if wrong == nil { field.string = ""; window.close() } else { window.makeFirstResponder(field) }

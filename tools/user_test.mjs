@@ -115,6 +115,16 @@ async function main() {
     await w.is("back with the safe settings", v => v.networks[0]?.allowManaged && !v.networks[0].allowDefault && !v.networks[0].allowGlobal && !v.networks[0].allowDNS);
   });
 
+  await check("waking: what an administrator has saved, and nothing else", async () => {
+    vein("alice", "wake", "save", "desk", "02:11:22:33:44:55");
+    await w.is("the machine", v => v.machines.length === 1 && v.machines[0] === "desk");
+    // Nobody bridges here, so this is as far as it gets.
+    assert.match(fails("guest", "wake", "desk"), /no member of the networks here bridges a LAN/);
+    for (const words of [["wake", "02:11:22:33:44:56"], ["wake", "save", "mine", "02:11:22:33:44:56"], ["wake", "forget", "desk"]]) assert.match(fails("guest", ...words), /takes an administrator/, words.join(" "));
+    vein("alice", "wake", "forget", "desk");
+    await w.is("none", v => v.machines.length === 0);
+  });
+
   await check("a node that stops is off, and whoever takes its port learns nothing", async () => {
     const token = JSON.parse(readFileSync(join(`${at("alice")}-app`, `${process.getuid()}.json`), "utf8")).token, was = portOf("alice");
     // Killed, so the file with the port stays.

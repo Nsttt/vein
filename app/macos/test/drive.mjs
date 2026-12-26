@@ -276,6 +276,7 @@ async function badVein() {
 cd "$(dirname "$0")"
 printf '%s\\n' "$@" >>words
 if [ "$1" = watch ]; then echo $$ >>watches; cat says; echo; case $(cat how) in hang) trap '' TERM; while :; do sleep 1; done;; end) exit 0;; esac; exec sleep 60; fi
+if [ "$1 $2" = "wake desk" ]; then echo "nas sent the packet on its LAN."; echo "The machine takes a moment to start."; exit 0; fi
 echo "vein: %@ 100%s went <b>wrong</b>" >&2
 exit 1
 `, { mode: 0o755 });
@@ -292,6 +293,7 @@ exit 1
     assert(!l.window);
     const names = l.menu.filter(i => i.items).map(i => i.title);
     assert.equal(names[0], "%@%n<b>&File</b>");
+    assert(!item(l, "Wake a machine"), "there is nothing to wake");
     assert.match(names[1], /^a  bx{31}…$/);
     await a.shootMenu("menu");
     if (PICTURES) await a.do("icons", { text: join(PICTURES, "icons.png") });
@@ -321,6 +323,24 @@ exit 1
     say(on([network("home")]));
     l = await a.shows("no member", l => !titles(l).some(t => t.includes("through a heart")), 8000);
     assert(item(l, "home"));
+    await a.quit();
+  });
+
+  await check("machines that were saved are there to wake, and it says what came of it", async () => {
+    how("stay");
+    say({ ...on([network("home")]), machines: ["desk", "shed"] });
+    const a = open(env, "--at-login");
+    let l = await a.shows("the machines", l => item(l, "Wake a machine"));
+    assert.deepEqual(titles(item(l, "Wake a machine")), ["desk", "shed"]);
+    await a.shootMenu("menu-wake", "open submenu", "Wake a machine");
+    await a.choose("Wake a machine", "desk");
+    l = await a.shows("that it went", l => l.modal && says(l, "“desk” should wake up now") && says(l, "nas sent the packet on its LAN. The machine takes"));
+    await a.shoot("woken");
+    await a.press("OK");
+    await a.choose("Wake a machine", "shed");
+    await a.shows("that it did not", l => l.modal && says(l, "“shed” was not woken") && says(l, "went <b>wrong</b>"));
+    await a.press("OK");
+    assert.match(readFileSync(at("words"), "utf8"), /\nwake\ndesk\n[^]*\nwake\nshed\n/);
     await a.quit();
   });
 

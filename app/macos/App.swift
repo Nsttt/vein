@@ -82,10 +82,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func tellVein(_ words: [String], or title: String) {
         Task {
-            guard let wrong = await runVein(words) else { return }
-            // Not from here: what waits for the main queue, such as news from `vein`, would wait for the answer to this too.
-            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = self.ask(title, plain(wrong, 800), yes: "OK", no: nil) } }
+            guard let wrong = await runVein(words).wrong else { return }
+            tell(title, wrong)
         }
+    }
+
+    /// Wakes a machine, and says what came of it either way: nothing on the screen would show that otherwise.
+    func wake(_ name: String) {
+        Task {
+            let o = await runVein(["wake", name])
+            tell(o.good ? "“\(plain(name))” should wake up now" : "“\(plain(name))” was not woken", o.text)
+        }
+    }
+
+    private func tell(_ title: String, _ text: String) {
+        // Not from here: what waits for the main queue, such as news from `vein`, would wait for the answer to this too.
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = self.ask(title, plain(text, 800), yes: "OK", no: nil) } }
     }
 
     func openPage() {

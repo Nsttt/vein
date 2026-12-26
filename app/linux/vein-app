@@ -183,6 +183,8 @@ class App(Gtk.Application):
             items.append(Item(f"slow {i}", s.line, children=tuple(Item(f"slow {i} {j}", part) for j, part in enumerate(lines(s.help)))))
         if state.slow:
             items.append(Item("line slow"))
+        if state.machines:
+            items.append(Item("wake", "Wake a machine", children=tuple(Item(f"wake {name}", name, lambda name=name: self.wake(name)) for name in state.machines)))
         items.append(Item("join", "Join a network…", self.join))
         if state.address:
             items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy("The address of this machine", state.address)))
@@ -276,6 +278,14 @@ class App(Gtk.Application):
 
         text = f"This machine, and everybody who uses it, is then no longer on this network. To come back, join again with an invite or with its ID: {network.id}"
         self.ask(f"Leave “{network.name}”?", text, "Leave", go, style="destructive-action")
+
+    def wake(self, name):
+        """Wakes a machine, and says what came of it either way: nothing on the screen would show that otherwise."""
+        self.node.run(
+            ["wake", name],
+            lambda why: self.tell(f"“{name}” was not woken", why) if why else None,
+            lambda said: self.tell(f"“{name}” should wake up now", said),
+        )
 
     def copy(self, title, text):
         """Copies `text` for an entry in the tray."""

@@ -60,7 +60,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "newer" => (1, 3, true, "newer [on|off|read FILE]")
         "check" => (2, 2, false, "check FILE")
         "wake" => (2, 4, false, "wake MAC|NAME [via MEMBER]")
-        "wake save" => (4, 4, false, "wake save NAME MAC")
+        "wake save" => (4, 6, false, "wake save NAME MAC [via MEMBER]")
         "wake list" => (2, 2, true, "wake list")
         "wake forget" => (3, 3, false, "wake forget NAME")
         "graft" => (2, 3, false, "graft ID [SEED]")
@@ -148,6 +148,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "get" => words.len() == 3 && !is_setting(words[2])
         "newer" => words.len() > 1 && !(words.len() == 2 && (words[1] == "on" || words[1] == "off")) && !(words.len() == 3 && words[1] == "read")
         "wake" => words.len() > 2 && (words.len() != 4 || words[2] != "via")
+        "wake save" => words.len() > 4 && (words.len() != 6 || words[4] != "via")
         _ => false
     }
     if words.len() < f.least || words.len() > f.most || odd { fail Usage { message: "usage: vein ${f.usage}" } }

@@ -34,6 +34,7 @@ static class StandIn {
             using (var error = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false))) error.Write("vein: " + why + "\n");
             return 1;
         }
+        if (args[0] == "wake") print.Write("nas sent the packet on its LAN.\nThe machine takes a moment to start.\n");
         if (args[0] == "join") print.Write("joined 0123456789abcdefgh00 on vein0\n");
         return 0;
     }

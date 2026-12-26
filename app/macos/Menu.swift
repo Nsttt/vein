@@ -81,6 +81,7 @@ extension App {
         for s in status.slow { list.append(Entry(title: plain(s.line, 80), submenu: s.help.isEmpty ? nil : Entry.note(s.help))) }
         if !status.slow.isEmpty { list.append(.line) }
         let address = status.address, page = UserDefaults.standard.string(forKey: Self.pageKey)
+        if !status.machines.isEmpty { list.append(Entry(title: "Wake a machine", submenu: status.machines.map { name in Entry(title: plain(name, 63), run: { self.wake(name) }) })) }
         list.append(Entry(title: "Join a network…", run: { self.join.show() }))
         list.append(Entry(title: "Copy the address of this machine", run: address.isEmpty ? nil : { putOnClipboard(address) }))
         list.append(Entry(title: page == nil ? "Open the page of your networks…" : "Open the page of your networks", run: { self.openPage() }))

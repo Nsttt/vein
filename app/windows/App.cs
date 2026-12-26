@@ -179,6 +179,12 @@ sealed class Tray : Form, IDeeds {
 
     public async void LeaveNetwork(Network n) { if (Sure(Words.LeaveQuestion(n))) await Do("leave", n.Id); }
 
+    /// <summary>Wakes a machine, and says what came of it either way: nothing on the screen would show that otherwise.</summary>
+    public async void Wake(string machine) {
+        var o = await Vein.Run(CancellationToken.None, "wake", machine);
+        if (o.Good) Announce(Words.Short(machine, 40) + " should wake up now", o.Text.Trim()); else Complain(Words.Seen(o.Text));
+    }
+
     async Task Do(params string[] args) {
         var o = await Vein.Run(CancellationToken.None, args);
         if (!o.Good) Complain(Words.Seen(o.Text));

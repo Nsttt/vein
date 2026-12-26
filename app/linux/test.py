@@ -445,6 +445,37 @@ def main():
         stop(child)
         desk.stop()
 
+    @check("machines that were saved are woken from the menu and from the window, and it says what came of it")
+    def _():
+        with open("/tmp/wake.json", "w") as f:
+            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [], "machines": ["desk", "shed"]}) + "\n")
+        with open("/tmp/wake", "w") as f:
+            f.write("""#!/bin/sh
+[ "$1" != watch ] || { cat /tmp/wake.json; exec sleep 30; }
+echo "$*" >>/tmp/woken
+[ "$2" != desk ] || { echo "nas sent the packet on its LAN."; echo "The machine takes a moment to start."; exit 0; }
+echo "vein: nas does not answer, so nothing was sent" >&2
+exit 1
+""")
+        os.chmod("/tmp/wake", 0o755)
+        desk.start()
+        child = app(program="/tmp/wake")
+        entry("Wake a machine / shed")
+        desk.click("Wake a machine / desk")
+        says("“desk” should wake up now")
+        says("nas sent the packet on its LAN. The machine takes a moment to start.")
+        shot("woken")
+        press("Close")
+        until("only the main window", lambda: windows() == 1)
+        press("Wake shed")
+        says("“shed” was not woken")
+        says("Nas does not answer, so nothing was sent")
+        press("Close")
+        assert open("/tmp/woken").read() == "wake desk\nwake shed\n"
+        shot("machines")
+        stop(child)
+        desk.stop()
+
     @check("started by hand it says why, also without a tray, and closing the window ends it")
     def _():
         child = app()

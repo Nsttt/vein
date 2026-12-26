@@ -29,6 +29,8 @@ pub struct WatchView {
     /// Members that this machine is talking to through a heart, because no direct path was found, at most 8.
     pub slow: Vec<WatchSlow> = []
     pub networks: Vec<WatchNetwork> = []
+    /// Machines that `vein wake NAME` wakes, by the names that an administrator gave them.
+    pub machines: Vec<str> = []
 }
 
 @derive(std.Json)
@@ -123,7 +125,10 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
     let view = try {
         let status = std.json.decode<StatusView>(watch_ask(dir, "/status")?)?
         due = newer_due(status.newer, status.clock / 1000)
-        watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
+        let v = watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
+        // An older node does not tell a user, and then there are none.
+        v.machines = watch_machines(dir) ?? []
+        v
     } catch {
         AskError { message, why } => match why {
             .Denied => WatchView { state: "denied", line: "You may not use Vein yet", help: "An administrator of this machine can allow it. In a terminal: ${admin_command("vein app allow ${own_name()}")}" }
@@ -133,6 +138,10 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
         std.json.Bad { .. } => WatchView { state: "off", line: "Vein gives an answer that makes no sense", help: "Restart the machine after an update of Vein." }
     }
     (view, due)
+}
+
+priv fn watch_machines(dir: str) -> Vec<str> needs { Native } fails { AskError, std.json.Bad } {
+    [m.name.clone() for m in std.json.decode<Vec<Machine>>(watch_ask(dir, "/machine")?)?]
 }
 
 priv fn watch_ask(dir: str, path: str) -> str needs { Native } fails { AskError } {
