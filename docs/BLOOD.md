@@ -57,7 +57,8 @@ there, so look at `git status` first.
   nothing: a port or a tun device that the system does not permit would have been called an input/output error. When Blood has a new kind, look for
   `e.kind` in `node/`, and not only at what no longer compiles.
 - Blood no longer follows a checkout to a version older than 0.0.24 by itself. `tools/compare.sh` and `tools/mixed.sh` build the last release
-  too, so they now name its Blood with `BLOOD_TOOLCHAIN`. By hand, in a checkout of an older Vein: `BLOOD_TOOLCHAIN=0.0.23 blood build veind.main`.
+  too, so they now name its Blood with `BLOOD_TOOLCHAIN`, and allow fetching it with `BLOOD_TOOLCHAIN_AUTO`. By hand, in a checkout of an older
+  Vein: `BLOOD_TOOLCHAIN=0.0.23 BLOOD_TOOLCHAIN_AUTO=1 blood build veind.main`.
 - Everything else compiles as it was and all tests pass. Sealing or opening a packet of 1408 bytes takes as long as before. `blood lint`
   has nothing new to warn of.
 - Taken: `std.os.IPV6_V6ONLY`, `std.os.IPPROTO_IPV6` and `Net.set_broadcast`, where we had the numbers of each system.
