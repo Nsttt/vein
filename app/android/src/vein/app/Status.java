@@ -25,6 +25,8 @@ final class Status {
         }
 
         boolean may(String setting) { return all.optBoolean(setting); }
+        /** Whether the user has it on. */
+        boolean isOn() { return all.optBoolean("on", true); }
     }
 
     final String state, line, help, address;
@@ -45,6 +47,8 @@ final class Status {
         problems = texts(o, "problems");
         for (JSONObject s : objects(o, "slow")) slow.add(plain(s.optString("line") + ". " + s.optString("help"), 800));
         for (JSONObject n : objects(o, "networks")) networks.add(new Net(n));
+        // One that is switched keeps its place.
+        networks.sort(java.util.Comparator.comparing((Net n) -> n.name).thenComparing(n -> n.id));
     }
 
     /** What the app says itself while there is no node to ask. */
@@ -54,8 +58,20 @@ final class Status {
         } catch (JSONException e) { throw new AssertionError(e); }
     }
 
+    /** The same networks with another word on how it goes. */
+    Status with(String state, String line, String help) {
+        try {
+            return new Status(new JSONObject(text).put("state", state).put("line", line).put("help", help).toString());
+        } catch (JSONException e) { throw new AssertionError(e); }
+    }
+
     /** Whether the node cannot be asked for anything now. */
     boolean isDeaf() { return state.equals("off") || state.equals("starting"); }
+
+    boolean anyOn() {
+        for (Net n : networks) if (n.isOn()) return true;
+        return false;
+    }
 
     Net network(String id) {
         for (Net n : networks) if (n.id.equals(id)) return n;

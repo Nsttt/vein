@@ -1,22 +1,18 @@
-// The first screen: whether this phone is connected, and its networks.
+// The first screen: whether this phone is connected, and its networks, each with a switch.
 package vein.app;
 
 import android.content.Intent;
-import android.widget.Switch;
 
 public final class Main extends Screen {
     @Override void draw(Status s) {
         put(head(s.line), 0);
         if (!s.help.isEmpty()) put(words(s.help, 17, R.color.soft, false), 8);
         for (String p : s.problems) put(words("⚑ " + p, 17, R.color.alarm, false), 12);
-        Switch power = turn("Vein", Vpn.on, yes -> {
-            if (yes) turnOn(() -> {}); else Vpn.stop(getApplicationContext());
-            page.postDelayed(this::look, 100);
-        });
-        put(power, 16);
-        line(4);
+        if (!s.networks.isEmpty()) line(20);
         for (Status.Net n : s.networks) {
-            row(n.name, n.state.equals("ok") && !n.addresses.isEmpty() ? n.line + " · " + n.addresses.get(0) : n.line, !n.state.equals("ok"),
+            boolean on = isOn(n), waits = on && s.isDeaf();
+            String how = !on ? "Off" : waits ? "Connecting…" : n.state.equals("ok") && !n.addresses.isEmpty() ? n.line + " · " + n.addresses.get(0) : n.line;
+            switchRow(n.name, how, on && !waits && !n.state.equals("ok"), on, yes -> change(n, yes),
                 () -> startActivity(new Intent(this, Network.class).putExtra("id", n.id)));
             line(0);
         }

@@ -16,13 +16,14 @@ public final class Network extends Screen {
 
     @Override void draw(Status s) {
         Status.Net n = s.network(getIntent().getStringExtra("id"));
-        // It was left, or Vein was turned off.
+        // It was left.
         if (n == null) { finish(); return; }
-        boolean good = n.state.equals("ok");
+        boolean on = isOn(n), waits = on && s.isDeaf(), good = !on || waits || n.state.equals("ok");
         setTitle(n.name);
         put(head(n.name), 0);
-        put(words((good ? "" : "⚑ ") + n.line, 17, good ? R.color.soft : R.color.alarm, !good), 8);
-        if (!n.help.isEmpty()) put(words(n.help, 17, R.color.ink, false), 8);
+        put(turn(!on ? "Off" : waits ? "Connecting…" : n.line, on, yes -> change(n, yes)), 8);
+        line(0);
+        if (!good) put(words("⚑ " + (n.help.isEmpty() ? n.line : n.help), 17, R.color.alarm, false), 12);
         if (!n.addresses.isEmpty()) {
             put(words("This phone there", 19, R.color.ink, true), 28);
             for (String a : n.addresses) { row(a, "Tap to copy", false, () -> copy(a)); line(0); }
@@ -38,6 +39,6 @@ public final class Network extends Screen {
         }
         put(button("Leave the network", false, () -> ask("Leave “" + n.name + "”?",
             "This phone is then no longer on that network. To come back, join with an invite.", "Leave",
-            () -> tell(a -> { if (a.good) finish(); else ask("This phone is still on “" + n.name + "”", a.text, null, null); }, "leave", n.id))), 32);
+            () -> tell(a -> { if (a.good) { stopIfIdle(); finish(); } else ask("This phone is still on “" + n.name + "”", a.text, null, null); }, "leave", n.id))), 32);
     }
 }

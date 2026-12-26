@@ -75,13 +75,16 @@ public final class Join extends Screen {
         String text = invite(field.getText().toString());
         if (text.isEmpty()) { say("Paste an invite first."); return; }
         say("");
-        turnOn(() -> {
+        beginToJoin(() -> {
             go.setEnabled(false);
             go.setText("Joining…");
             tell(a -> {
                 go.setEnabled(true);
                 go.setText("Join");
-                if (a.good) showNetworks(); else say(a.text);
+                if (a.good) { showNetworks(); return; }
+                say(a.text);
+                // It may have been started only for this.
+                stopIfIdle();
             }, "join", text);
         });
     }

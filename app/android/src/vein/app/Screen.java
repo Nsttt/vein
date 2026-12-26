@@ -65,7 +65,8 @@ abstract class Screen extends Activity {
     @Override protected void onStart() {
         super.onStart();
         seen = true;
-        look();
+        // Android has ended it to save memory, or for an update, and has not started it again yet. The user has not turned it off.
+        if (!Vpn.on && Vpn.wanted(this) && VpnService.prepare(this) == null) begin(); else look();
     }
 
     @Override protected void onStop() {
@@ -102,30 +103,66 @@ abstract class Screen extends Activity {
     }
 
     private Status now() {
-        if (!Vpn.on) {
-            String why = Vpn.trouble;
-            return Status.off("off", "Vein is off", why);
-        }
-        Node.Answer a = Node.ask(getApplicationContext(), "look");
+        boolean on = Vpn.on;
         try {
-            Status s = new Status(a.text);
-            // The node needs a moment before it can be asked.
-            return s.state.equals("off") ? Status.off("starting", "Starting…", "") : s;
-        } catch (JSONException e) { return Status.off("starting", "Starting…", ""); }
+            Status s = new Status(Node.ask(getApplicationContext(), "look").text);
+            // The node needs a moment before it can be asked. Until then the list of networks comes from its files.
+            return on && s.state.equals("off") ? s.with("starting", "Connecting…", "") : on || Vpn.trouble.isEmpty() ? s : s.with("off", s.line, Vpn.trouble);
+        } catch (JSONException e) { return on ? Status.off("starting", "Connecting…", "") : Status.off("off", "Vein does not answer", Vpn.trouble); }
+    }
+
+    /** Whether network `n` works for the user now, or is on its way to it. */
+    static boolean isOn(Status.Net n) { return Vpn.on && n.isOn(); }
+
+    /** Turns network `n` on or off. Vein runs only while one of them is on. */
+    final void change(Status.Net n, boolean yes) {
+        if (yes && !Vpn.on) {
+            // What was on when Vein stopped stays off: only what the user turns on now is on.
+            allow(() -> deeds.execute(() -> {
+                Node.ask(getApplicationContext(), "rest");
+                Node.Answer a = Node.ask(getApplicationContext(), "switch", n.id, "on");
+                runOnUiThread(() -> { if (a.good) begin(); else failed(n, a); look(); });
+            }));
+            return;
+        }
+        tell(a -> { if (!a.good) failed(n, a); else if (!yes) stopIfIdle(); }, "switch", n.id, yes ? "on" : "off");
+    }
+
+    private void failed(Status.Net n, Node.Answer a) { ask("“" + n.name + "” did not change", a.text, null, null); }
+
+    /** Stops Vein if no network is on any more. It would only cost battery. */
+    final void stopIfIdle() {
+        looks.execute(() -> {
+            Status s = now();
+            runOnUiThread(() -> {
+                if (Vpn.on && !s.isDeaf() && !s.anyOn()) Vpn.stop(getApplicationContext());
+                look();
+            });
+        });
     }
 
     // ---- What the user can do ----
 
-    /** Turns Vein on if it is not, with the consent that Android asks for once, and then does `then`. */
-    final void turnOn(Runnable then) {
+    /** Starts Vein for a network that the user is about to join, and then does `then`. */
+    final void beginToJoin(Runnable then) {
         if (Vpn.on) { then.run(); return; }
+        allow(() -> deeds.execute(() -> {
+            Node.ask(getApplicationContext(), "rest");
+            runOnUiThread(() -> { begin(); then.run(); });
+        }));
+    }
+
+    private void begin() {
+        Vpn.on = true;
+        Vpn.trouble = "";
+        Vpn.start(getApplicationContext());
+        look();
+    }
+
+    /** Does `then` once the user has agreed that Vein is the VPN. Android asks only the first time. */
+    private void allow(Runnable then) {
+        whenAllowed = then;
         Intent ask = VpnService.prepare(this);
-        whenAllowed = () -> {
-            Vpn.on = true;
-            Vpn.start(getApplicationContext());
-            then.run();
-            look();
-        };
         if (ask == null) { allowed(); return; }
         startActivityForResult(ask, ALLOW);
     }
@@ -143,6 +180,8 @@ abstract class Screen extends Activity {
         if (result == RESULT_OK) { allowed(); return; }
         whenAllowed = null;
         refused();
+        // A switch that was moved goes back.
+        if (last != null && follows()) redraw();
     }
 
     /** The user did not want a VPN, or another one is always on, and then Android does not even ask. */
@@ -212,8 +251,22 @@ abstract class Screen extends Activity {
         page.addView(v, p);
     }
 
+    /** A row with a switch at its end. The row and the switch do different things. */
+    final void switchRow(String title, String below, boolean bad, boolean on, Consumer<Boolean> turned, Runnable then) {
+        LinearLayout both = new LinearLayout(this);
+        both.setGravity(Gravity.CENTER_VERTICAL);
+        both.addView(rowView(title, below, bad, then), new LinearLayout.LayoutParams(0, FIT, 1));
+        Switch s = turn("", on, turned);
+        s.setContentDescription(title);
+        s.setPadding(dp(16), 0, 0, 0);
+        both.addView(s, new LinearLayout.LayoutParams(FIT, FIT));
+        page.addView(both, WIDE, FIT);
+    }
+
     /** One row: what it is, and in smaller letters how it is. Red says that it needs a look. */
-    final void row(String title, String below, boolean bad, Runnable then) {
+    final void row(String title, String below, boolean bad, Runnable then) { page.addView(rowView(title, below, bad, then), WIDE, FIT); }
+
+    private LinearLayout rowView(String title, String below, boolean bad, Runnable then) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -226,7 +279,7 @@ abstract class Screen extends Activity {
             r.setOnClickListener(v -> then.run());
             r.setFocusable(true);
         }
-        page.addView(r, WIDE, FIT);
+        return r;
     }
 
     final Button button(String text, boolean main, Runnable then) {
