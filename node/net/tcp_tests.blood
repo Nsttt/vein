@@ -354,3 +354,28 @@ test "the next place of a heart is tried a moment after the first" {
         assert e.dials.dialers.len() == 1 && e.dials.dialers[0].step == 2
     }
 }
+
+/// A system that lets nobody listen on IPv6, for the reason `why`.
+priv layer NoSix(why: i32): std.sys.Net needs { std.sys.Net } {
+    fn listen(addr: std.sys.SocketAddr, options: std.sys.ListenOptions) -> std.os.Fd fails { std.sys.IoError } {
+        if addr is .V6 { .. } { fail std.sys.io_of(why, "") }
+        std.sys.Net.listen(addr, options)?
+    }
+    ..
+}
+
+/// Why a door on every address does not open, or nothing.
+priv fn door_fault(why: i32) -> Option<std.sys.IoKind> needs { std.sys.Net } fails { std.sys.IoError } {
+    let at = vein.Endpoint { ip: [0; 16], port: free_port()? }
+    provide { NoSix(why) } {
+        try { std.sys.Net.close_quiet(open_door(at)?); .None } catch { e => .Some(e.kind) }
+    }
+}
+
+test "a door that the system refuses stays shut, and one without IPv6 opens on IPv4" {
+    provide { Native } {
+        assert door_fault(std.os.EACCES)? == .Some(.Denied) && door_fault(std.os.EADDRINUSE)? == .Some(.Other { code: std.os.EADDRINUSE })
+        assert door_fault(std.os.EPERM)? == .Some(std.sys.io_of(std.os.EPERM, "").kind)
+        assert door_fault(std.os.EAFNOSUPPORT)? is .None
+    }
+}

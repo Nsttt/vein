@@ -301,3 +301,9 @@ test "a short datagram reaches this machine, and the next one has its usual hop 
         assert a.dropped() == 0
     }
 }
+
+test "a port that the system refuses says so, in the words of the system" {
+    for code in [std.os.EPERM, std.os.EACCES, std.os.EADDRINUSE, std.os.EINVAL, std.os.EAGAIN] {
+        assert code_of(std.sys.io_of(code, "")) == code
+    }
+}
