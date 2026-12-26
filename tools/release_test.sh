@@ -28,7 +28,7 @@ case "\$1 \$2" in
   "7 jobs") awk -F '\t' '{ printf "%s{\"databaseId\":%d,\"name\":\"%s\"}", (NR > 1 ? "," : "{\"jobs\":["), NR, \$1 } END { print "]}" }' $D/jobs | jq -r "\$7" ;;
   "--job --log") [ "\$4" != "\${NOLOG:-}" ] || exit 1; awk -F '\t' -v job="\$(sed -n "\$4p" $D/jobs)" '\$1 == job' $D/log ;;
   *) echo "too many API requests needed to fetch logs" >&2; exit 1 ;; esac ;;
-"release download") shopt -s dotglob; if [ "\${6:-}" = -p ]; then to=\$5; shift 5; while [ "\${1:-}" = -p ]; do cp -- $D/draft/\$2 "\$to/" || exit 1; shift 2; done; else cp -- $D/draft/* "\$5/"; fi ;;
+"release download") shopt -s dotglob; if [ "\${6:-}" = -p ]; then to=\$5; shift 5; while [ "\${1:-}" = -p ]; do for f in $D/draft/\$2; do [ ! -e "\$f" ] || cp -- "\$f" "\$to/"; done; shift 2; done; else cp -- $D/draft/* "\$5/"; fi ;;
 "release upload") case "\${!#}" in *\${FAILON:-none}) exit 1 ;; esac; cp "\${!#}" $D/draft/ ;;
 esac
 E2
@@ -92,6 +92,8 @@ echo evil >$D/draft/vein-0.1.0-linux-arm64.tar.gz; image 1 nor a changed one; sa
 sed -i.x '/^linux-arm64/d' $D/draft/$L; rm $D/draft/$L.x; image 1 nor with a changed list; says "nobody we know"; cp $D/good/$L $D/draft/
 rm $D/draft/$L.sig; image 1 nor without a signature; sed 's/^version .*/version 0.0.9/' $D/good/$L >$D/draft/$L
 ssh-keygen -q -Y sign -f ../k -n vein-release $D/draft/$L 2>/dev/null; image 1 nor with the list of another release; says "not that of v0.1.0"
+rm $D/draft/$L; image 1 nor with a signature and no list; says "nobody we know"; rm $D/draft/$L.sig; image 0 a release that nobody signed is taken as it is; says "is not signed"; diff $D/good out/linux | grep -v vein-release && fail "it has other files"
+rm $D/draft/*arm64*; image 1 but not without one of the programs
 
 # Before anything is built.
 ready() { local want=$1; shift; (set -e; . $D/ready) >$D/out 2>&1; [ $? = $want ] && echo "ok    $*" || { fail "$*"; cat $D/out; }; }
