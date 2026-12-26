@@ -46,12 +46,18 @@ priv fn serve_call(fd: i32) -> i32 needs { Native } {
         if c.words == ["up"] {
             return if run(phone_options(c, fd)?) == 0 { 1 } else { 2 }
         }
-        let text = if c.words == ["look"] { let (v, _) = look_at(c.dir); std.json.encode(v) } else if c.words == ["id"] { identity_text(c.dir, false)? } else { run_command(c.dir, c.words, false, false)? }
+        let text = if c.words == ["look"] {
+            let (v, _) = if running_port(c.dir)? is .Some(_) { look_at(c.dir) } else { (resting_view(c.dir)?, false) }
+            std.json.encode(v)
+        } else if c.words == ["rest"] { rest_all(c.dir)?; "" }
+        else if ((c.words.len() == 3 && c.words[0] == "set") || (c.words.len() == 2 && c.words[0] == "leave")) && running_port(c.dir)? is .None { change_saved(c.dir, c.words)?; "" }
+        else if c.words.len() == 3 && c.words[0] == "switch" { switch_network(c.dir, parse_network(c.words[1])?, c.words[2] == "on")?; "" } else if c.words == ["id"] { identity_text(c.dir, false)? } else { run_command(c.dir, c.words, false, false)? }
         std.os.write_raw_all(fd, text)?
         1
     } catch {
         StateError { message } => say_wrong(fd, message)
         CommandError { message } => say_wrong(fd, message)
+        BadText { message } => say_wrong(fd, message)
         std.os.Errno { .. } => 2
     }
 }

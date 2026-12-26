@@ -46,7 +46,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func draw() {
-        look = status.state != "on" ? .away : status.problems.isEmpty && status.networks.allSatisfy { $0.state == "ok" } ? .connected : .attention
+        look = status.state != "on" ? .away : status.problems.isEmpty && status.networks.allSatisfy { $0.state == "ok" || $0.state == "off" } ? .connected : .attention
         if icon == nil {
             icon = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             icon!.menu = menu

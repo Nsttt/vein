@@ -262,6 +262,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     n.set_blocked(blocked, mut out)
     let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
+    rest_networks(permits, mut links, mut n, read_clock(), mut out)
     let remembered = load_remembered(o.dir)
     n.remember(remembered)
 
@@ -834,6 +835,8 @@ priv fn note_unwelcome(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr
 
 priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
     let .Some(l) = link_at(d.links, id) else { return }
+    // The file of a network that is off has what it goes on with.
+    if is_off(d.permits, id) { return }
     if (try save_joined(d.dir, n, id, d.links[l].name)) is .Err(e) { log("cannot save: ${e.message}") }
 }
 

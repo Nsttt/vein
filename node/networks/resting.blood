@@ -1,0 +1,114 @@
+/// Networks that the user has turned off here without leaving them.
+///
+/// Such a network keeps its file, its settings and the name of its interface, but the engine does not know it: nothing is sent for it, nobody on it sees this
+/// machine, and it has no interface. Turned on again it goes on with what it knew, as after a restart.
+namespace veind
+
+/// Whether the user has turned network `id` off.
+pub fn is_off(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.off }) }
+
+/// Takes network `id`, which is in the list of links, out of the engine.
+priv fn put_to_rest(id: vein.NetId, mut links: Vec<Link>, mut n: vein.Node, now: vein.Now) {
+    let .Some(l) = link_at(links, id) else { return }
+    for w in n.network_infos() { if w.id == id && n.last_config(w.number) is .Some(c) { links[l].called = c.name.clone() } }
+    n.leave(id, now)
+    links[l].told = .None
+}
+
+/// Brings it back from its file.
+priv fn wake_network(dir: str, id: vein.NetId, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs } fails { StateError } {
+    let path = std.path.join(std.path.join(dir, "networks"), "$id.json")
+    let _ = n.join(id)
+    // A damaged file costs nothing but time: the controller sends everything again.
+    let _good: Option<bool> = try { put_back(read_file(path)?, mut n, now, mut out)? }
+}
+
+/// After the start: takes out all that are off, and what they have already asked for.
+pub fn rest_networks(permits: Vec<Permit>, mut links: Vec<Link>, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) {
+    for p in permits { if p.off { put_to_rest(p.net, mut links, mut n, now) } }
+    out.events.retain({ e => !(e is .NetworkUp(id) && is_off(permits, id)) })
+}
+
+// ---- For an app, while no node runs ----
+
+/// Turns network `id` on or off, whether or not a node runs in `dir`.
+pub fn switch_network(dir: str, id: vein.NetId, on: bool) needs { Native } fails { CommandError, StateError } {
+    if running_port(dir)? is .Some(_) { let _ = fetch(dir, "POST", "/network/$id", "{\"on\":$on}")?; return }
+    let permits = load_permits(dir)?
+    turn_network(mut permits, id, on)
+    save_permits(dir, permits)?
+}
+
+/// Turns every network off, for the next start of the node.
+pub fn rest_all(dir: str) needs { Native } fails { CommandError, StateError } {
+    if running_port(dir)? is .Some(_) { fail CommandError { message: "Vein is running" } }
+    let permits = load_permits(dir)?
+    for id in [l.net for l in saved_links(dir)?] { turn_network(mut permits, id, false) }
+    save_permits(dir, permits)?
+}
+
+/// `leave NETWORK` and `set NETWORK SETTING=1|0`, as [[run_command]] does them while a node runs.
+pub fn change_saved(dir: str, words: Vec<str>) needs { Native } fails { CommandError, StateError, BadText } {
+    let id = parse_network(words[1])?
+    let permits = load_permits(dir)?
+    if link_at(saved_links(dir)?, id) is .None { fail CommandError { message: "this phone is not on $id" } }
+    if words[0] == "leave" {
+        permits.retain({ p => p.net != id })
+        save_permits(dir, permits)?
+        forget(dir, "networks", id)?
+        return
+    }
+    let .Some((name, on)) = read_setting(words[2]) else { fail CommandError { message: "that is no setting" } }
+    turn_network(mut permits, id, !is_off(permits, id))
+    let .Some(i) = permits.find_index({ p => p.net == id }) else { return }
+    match name {
+        "allowManaged" => { permits[i].allow.managed = on }
+        "allowGlobal" => { permits[i].allow.global = on }
+        "allowDefault" => { permits[i].allow.default = on }
+        "allowDNS" => { permits[i].allow.dns = on }
+        "allowWake" => { permits[i].wake = on }
+        _ => fail CommandError { message: "that takes a node that runs" }
+    }
+    save_permits(dir, permits)?
+}
+
+priv fn turn_network(mut permits: Vec<Permit>, id: vein.NetId, on: bool) {
+    if permits.find_index({ p => p.net == id }) is .Some(i) { permits[i].off = !on } else { permits.push(Permit { net: id, allow: vein.Allow {}, off: !on }) }
+}
+
+/// The networks that are saved in `dir`, each with its name.
+priv fn saved_links(dir: str) -> Vec<Link> needs { Native } fails { StateError } {
+    let now = read_clock()
+    let seed: [u8; 32] = [0; 32]
+    let draw: Vec<u8> = std.sys.Random.bytes(32) ?? []
+    for i in 0..std.num.min(draw.len(), 32) { seed[i] = draw[i] }
+    // It only reads what is there, and never says anything to anybody.
+    let n = vein.Node.new(load_identity(dir)?, vein.Drbg.new(mut seed), false, now)
+    let out = vein.Outbox.new()
+    let links = load_networks(dir, mut n, now, mut out)?
+    for l in [l.net for l in links] { put_to_rest(l, mut links, mut n, now) }
+    links
+}
+
+/// What an app shows while no node runs.
+priv fn resting_view(dir: str) -> WatchView needs { Native } fails { StateError } {
+    if (try std.sys.Fs.exists(std.path.join(dir, "identity"))) != .Ok(true) { return nothing_yet("") }
+    let permits = load_permits(dir)?
+    let me = load_identity(dir)?.public.addr().text()
+    let links = saved_links(dir)?
+    if links.is_empty() { return nothing_yet(me) }
+    let rows: Vec<WatchNetwork> = []
+    for l in links {
+        let a = permit_of(permits, l.net)
+        rows.push(WatchNetwork {
+            id: l.net.text(), name: if (try check_label(l.called)).is_ok() { l.called.clone() } else { l.net.text() }, state: "off", line: "Off", help: "", addresses: [], device: "",
+            on: false, allow_managed: a.managed, allow_global: a.global, allow_default: a.default, allow_dns: a.dns,
+            prefer_for_games: is_for_games(permits, l.net), allow_wake: may_wake(permits, l.net),
+        })
+    }
+    WatchView { state: "off", line: if rows.len() == 1 { "Your network is off" } else { "All networks are off" }, version: VERSION, address: me, networks: rows }
+}
+
+priv fn nothing_yet(me: str) -> WatchView {
+    WatchView { state: "off", line: "Not on a network yet", help: "Paste an invite to join one. Whoever runs the network gives it to you.", version: VERSION, address: me.clone() }
+}

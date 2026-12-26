@@ -71,7 +71,7 @@ class State:
     @property
     def waiting(self):
         """How many networks do not work as they should."""
-        return sum(n.state != "ok" for n in self.networks)
+        return sum(n.state not in ("ok", "off") for n in self.networks)
 
 
 def read_state(line):
