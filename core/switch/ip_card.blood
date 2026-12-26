@@ -1,0 +1,313 @@
+/// The network card that a phone does not have.
+///
+/// Phones give an app IP packets and take only those, while a network of ours carries Ethernet frames. So this does what the system does
+/// elsewhere: it finds the MAC address of whoever a packet goes to, with ARP or neighbour discovery, puts the header on, answers those who
+/// look for this machine, and takes the header off again. What is to go into the network waits in [[IpCard.frames]].
+namespace vein.l2
+
+/// Machines whose MAC address the card knows or asks for. The one that was not used for longest makes room for a new one.
+priv const MAX_NEIGHBOURS: u64 = 1024
+/// Packets that wait for one MAC address. More are lost, as on any card.
+priv const MAX_WAITING: u64 = 8
+/// How old an answer may be before the card asks again. For members the switch of this node answers, so that costs nothing.
+priv const NEIGHBOUR_AGE: u64 = 10 * vein.SECOND
+priv const NEIGHBOUR_PAUSE: u64 = vein.SECOND
+priv const NEIGHBOUR_TRIES: u8 = 3
+
+priv struct Neighbour {
+    ip: [u8; 16]
+    mac: Option<vein.Mac>
+    heard: u64
+    asked: u64
+    /// Questions without an answer.
+    tries: u8
+    used: u64
+    waiting: Vec<Vec<u8>>
+}
+
+/// One network, for a system that knows only IP.
+pub struct IpCard {
+    pub mac: vein.Mac
+    priv v6: [u8; 16]
+    /// The range of the network, with our address in it.
+    priv v4: Option<vein.Cidr> = .None
+    priv routes: Vec<vein.IpRoute> = []
+    priv neighbours: Vec<Neighbour> = []
+    /// Whole frames for the network, in order.
+    pub frames: Vec<Vec<u8>> = []
+}
+
+pub fn IpCard.new(mac: vein.Mac, v6: [u8; 16]) -> IpCard { IpCard { mac, v6 } }
+
+/// Sets our IPv4 address with the prefix of the range, and the routes that this machine uses.
+pub fn IpCard.configure(mut c: IpCard, v4: Option<vein.Cidr>, routes: Vec<vein.IpRoute>) {
+    if c.v4 == v4 && c.routes == routes { return }
+    c.v4 = v4
+    c.routes = routes.clone()
+    c.neighbours.clear()
+}
+
+/// The groups that this machine listens to: all machines, and the one in which others look for our address.
+pub fn IpCard.groups(c: IpCard) -> Vec<vein.Mac> {
+    [vein.Mac { b: [0x33, 0x33, 0, 0, 0, 1] }, vein.Mac { b: [0x33, 0x33, 0xff, c.v6[13], c.v6[14], c.v6[15]] }]
+}
+
+/// Whether no packet waits for an answer, so that [[IpCard.tick]] has nothing to do.
+pub fn IpCard.is_idle(c: IpCard) -> bool { !c.neighbours.any({ n => !n.waiting.is_empty() }) }
+
+/// How narrow the range is in which `to` can be reached here, or `.None` if it cannot. Of several networks the one with the narrowest gets a packet.
+pub fn IpCard.reach(c: IpCard, to: [u8; 16]) -> Option<u8> { if c.way(to) is .Some(w) { .Some(w.0) } else { .None } }
+
+/// The prefix of the range that `to` is in, and who takes packets for it.
+priv fn IpCard.way(c: IpCard, to: [u8; 16]) -> Option<(u8, [u8; 16])> {
+    let best: Option<(u8, [u8; 16])> = .None
+    if (vein.Cidr { ip: c.v6, prefix: 48 }).contains(to) { best = .Some((48, to)) }
+    if c.v4 is .Some(v) && v.contains(to) { best = .Some((v.prefix, to)) }
+    for r in c.routes {
+        if !r.target.contains(to) || is_v4_ip(r.target.ip) != is_v4_ip(to) { continue }
+        if best is .Some(b) && b.0 >= r.target.prefix { continue }
+        // We are the way there ourselves.
+        if r.via is .Some(v) && c.is_ours(v) { continue }
+        best = .Some((r.target.prefix, r.via ?? to))
+    }
+    best
+}
+
+priv fn IpCard.is_ours(c: IpCard, ip: [u8; 16]) -> bool { ip == c.v6 || (c.v4 is .Some(v) && v.ip == ip) }
+
+priv fn is_v4_ip(ip: [u8; 16]) -> bool { std.bytes.load_u64_be(ip, 0) == 0 && std.bytes.load_u32_be(ip, 8) == 0xffff }
+
+priv fn mapped_at(b: [u8], at: u64) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, b[at], b[at + 1], b[at + 2], b[at + 3]] }
+
+priv fn ip6_at(b: [u8], at: u64) -> [u8; 16] {
+    let ip: [u8; 16] = [0; 16]
+    for i in 0..16u64 { ip[i] = b[at + i] }
+    ip
+}
+
+/// Whom the IP packet is for, or `.None` if it is no whole packet.
+pub fn packet_goal(packet: [u8]) -> Option<[u8; 16]> {
+    if packet.len >= 20 && packet[0] >> 4 == 4 { return .Some(mapped_at(packet, 16)) }
+    if packet.len >= 40 && packet[0] >> 4 == 6 { return .Some(ip6_at(packet, 24)) }
+    .None
+}
+
+/// The Ethernet header for a packet of this system that goes out now. `.None` if it does not: it waits for the MAC address, and comes out of
+/// `frames` later, or nobody can be reached there.
+pub fn IpCard.header(mut c: IpCard, packet: [u8], now: u64) -> Option<[u8; 14]> {
+    let to = packet_goal(packet)?
+    // The card does this for the system, which has no reason to.
+    if discovery_in(packet) is .Some(_) { return .None }
+    if group_mac(c, to) is .Some(mac) { return .Some(header_with(mac, c.mac, packet)) }
+    let next = (c.way(to)?).1
+    // It would go nowhere: nobody else has our address.
+    if c.is_ours(next) { return .None }
+    let i = c.place_for(next, now)
+    c.neighbours[i].used = now
+    let old = now >= c.neighbours[i].heard + NEIGHBOUR_AGE
+    if c.neighbours[i].mac is .Some(_) && old && c.neighbours[i].tries >= NEIGHBOUR_TRIES && now >= c.neighbours[i].asked + NEIGHBOUR_PAUSE {
+        // It has another card now, or is gone.
+        c.neighbours[i].mac = .None
+        c.neighbours[i].tries = 0
+    }
+    if c.neighbours[i].mac is .Some(mac) {
+        if old && now >= c.neighbours[i].asked + NEIGHBOUR_PAUSE { c.ask(i, now) }
+        return .Some(header_with(mac, c.mac, packet))
+    }
+    if c.neighbours[i].waiting.len() < MAX_WAITING { c.neighbours[i].waiting.push(std.slice.to_vec(packet)) }
+    if c.neighbours[i].tries == 0 { c.ask(i, now) }
+    .None
+}
+
+/// Asks again for those that packets wait for, and gives up on those that do not answer. Call it about once a second unless [[IpCard.is_idle]].
+pub fn IpCard.tick(mut c: IpCard, now: u64) {
+    let i: u64 = 0
+    while i < c.neighbours.len() {
+        if c.neighbours[i].waiting.is_empty() || now < c.neighbours[i].asked + NEIGHBOUR_PAUSE { i += 1; continue }
+        if c.neighbours[i].tries >= NEIGHBOUR_TRIES { let _ = try c.neighbours.swap_remove(i); continue }
+        c.ask(i, now)
+        i += 1
+    }
+}
+
+/// Takes a frame from the network. Answers where the IP packet in it starts if the system is to have it, and `.None` if not. What it says about
+/// MAC addresses stays here.
+pub fn IpCard.take(mut c: IpCard, frame: [u8], now: u64) -> Option<u64> {
+    if frame.len < 14 { return .None }
+    let to = mac_bits(frame, 0)
+    if !is_group(to) && to != mac_bits(c.mac.b, 0) { return .None }
+    let kind = std.bytes.load_u16_be(frame, 12)
+    if kind == ARP { c.take_arp(frame, now); return .None }
+    if kind != IPV4 && kind != IPV6 { return .None }
+    let packet = frame[14..]
+    if packet_goal(packet) is .None || (kind == IPV4) != (packet[0] >> 4 == 4) { return .None }
+    // The system would believe a router that offers itself, whoever it is.
+    if discovery_in(packet) is .Some(at) { c.take_discovery(frame, 14 + at, now); return .None }
+    .Some(14)
+}
+
+/// Where neighbour discovery starts in a packet, whatever headers come before it: what routers say too, and redirects.
+priv fn discovery_in(packet: [u8]) -> Option<u64> {
+    if packet[0] >> 4 != 6 { return .None }
+    let next = packet[6]
+    let at: u64 = 40
+    // Hop-by-hop, routing, fragment, and for the destination.
+    while next == 0 || next == 43 || next == 44 || next == 60 {
+        if at + 8 > packet.len { return .None }
+        let size = if next == 44 { 8u64 } else { packet[at + 1].to_u64() * 8 + 8 }
+        // A later piece has no header of its own.
+        if next == 44 && std.bytes.load_u16_be(packet, at + 2) & 0xfff8 != 0 { return .None }
+        next = packet[at]
+        at += size
+    }
+    if next != ICMP6 || at >= packet.len || packet[at] < 133 || packet[at] > 137 { return .None }
+    .Some(at)
+}
+
+/// The MAC address of a group or a broadcast.
+priv fn group_mac(c: IpCard, to: [u8; 16]) -> Option<vein.Mac> {
+    if !is_v4_ip(to) { return if to[0] == 255 { .Some(vein.Mac { b: [0x33, 0x33, to[12], to[13], to[14], to[15]] }) } else { .None } }
+    if to[12] >= 224 && to[12] < 240 { return .Some(vein.Mac { b: [1, 0, 0x5e, to[13] & 0x7f, to[14], to[15]] }) }
+    let all = std.bytes.load_u32_be(to, 12)
+    if all == 0xffff_ffff { return .Some(vein.Mac.BROADCAST) }
+    let .Some(v) = c.v4 else { return .None }
+    // A range of one or two addresses has no broadcast.
+    if v.prefix >= 127 || !v.contains(to) { return .None }
+    let host = 0xffff_ffffu32 >> (v.prefix - 96).to_u32()
+    if all & host == host { .Some(vein.Mac.BROADCAST) } else { .None }
+}
+
+priv fn header_with(to: vein.Mac, from: vein.Mac, packet: [u8]) -> [u8; 14] {
+    let h: [u8; 14] = [0; 14]
+    for i in 0..6u64 { h[i] = to.b[i]; h[6 + i] = from.b[i] }
+    let kind = if packet[0] >> 4 == 4 { IPV4 } else { IPV6 }
+    h[12] = (kind >> 8).to_u8()
+    h[13] = (kind & 255).to_u8()
+    h
+}
+
+/// Where `ip` is in the list, or will be.
+priv fn IpCard.place_for(mut c: IpCard, ip: [u8; 16], now: u64) -> u64 {
+    if c.neighbours.find_index({ n => n.ip == ip }) is .Some(i) { return i }
+    if c.neighbours.len() >= MAX_NEIGHBOURS {
+        let oldest: u64 = 0
+        for i in 1..c.neighbours.len() { if c.neighbours[i].used < c.neighbours[oldest].used { oldest = i } }
+        let _ = try c.neighbours.swap_remove(oldest)
+    }
+    c.neighbours.push(Neighbour { ip, mac: .None, heard: 0, asked: 0, tries: 0, used: now, waiting: [] })
+    c.neighbours.len() - 1
+}
+
+/// Puts a question for neighbour `i` into `frames`.
+priv fn IpCard.ask(mut c: IpCard, i: u64, now: u64) {
+    c.neighbours[i].asked = now
+    c.neighbours[i].tries = c.neighbours[i].tries.saturating_add(1)
+    let ip = c.neighbours[i].ip
+    let out = std.bytes.Bytes.with_capacity(86)
+    if is_v4_ip(ip) {
+        out.push_bytes(vein.Mac.BROADCAST.b)
+        out.push_bytes(c.mac.b)
+        out.push_u16_be(ARP)
+        out.push_u64_be(ARP_REQUEST)
+        out.push_bytes(c.mac.b)
+        out.push_u32_be(if c.v4 is .Some(v) { std.bytes.load_u32_be(v.ip, 12) } else { 0 })
+        out.push_bytes([0, 0, 0, 0, 0, 0])
+        out.push_bytes(ip[12..16])
+    } else {
+        let group: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, ip[13], ip[14], ip[15]]
+        push_discovery(mut out, vein.Mac { b: [0x33, 0x33, 0xff, ip[13], ip[14], ip[15]] }, c.mac, c.v6, group, 135, 0, ip)
+    }
+    c.frames.push(std.bytes.Bytes.into_vec(move out))
+}
+
+/// Appends a neighbour solicitation or an advertisement, with the MAC address of `from`.
+priv fn push_discovery(mut out: std.bytes.Bytes, to: vein.Mac, from: vein.Mac, source: [u8; 16], goal: [u8; 16], kind: u8, flags: u32, target: [u8; 16]) {
+    let start = out.len()
+    out.push_bytes(to.b)
+    out.push_bytes(from.b)
+    out.push_u16_be(IPV6)
+    out.push_u32_be(0x6000_0000)
+    out.push_u16_be(32)
+    out.push_byte(ICMP6)
+    out.push_byte(255)
+    out.push_bytes(source)
+    out.push_bytes(goal)
+    out.push_byte(kind)
+    out.push_byte(0)
+    out.push_u16_be(0)
+    out.push_u32_be(flags)
+    out.push_bytes(target)
+    // The MAC address of who asks, or of who answers.
+    out.push_byte(if kind == 135 { 1 } else { 2 })
+    out.push_byte(1)
+    out.push_bytes(from.b)
+    out.put_u16_be(start + 56, checksum(out.view_range(start + 22, start + 54), out.view_range(start + 54, start + 86)))
+}
+
+priv fn IpCard.take_arp(mut c: IpCard, frame: [u8], now: u64) {
+    if frame.len < 42 { return }
+    let what = std.bytes.load_u64_be(frame, 14)
+    if what != ARP_REQUEST && what != ARP_REQUEST + 1 { return }
+    let sender = vein.Mac { b: [frame[22], frame[23], frame[24], frame[25], frame[26], frame[27]] }
+    c.learn(mapped_at(frame, 28), sender, now)
+    let .Some(v) = c.v4 else { return }
+    if what != ARP_REQUEST || mapped_at(frame, 38) != v.ip { return }
+    let out = std.bytes.Bytes.with_capacity(42)
+    out.push_bytes(sender.b)
+    out.push_bytes(c.mac.b)
+    out.push_u16_be(ARP)
+    out.push_u64_be(ARP_REQUEST + 1)
+    out.push_bytes(c.mac.b)
+    out.push_bytes(v.ip[12..16])
+    out.push_bytes(frame[22..32])
+    c.frames.push(std.bytes.Bytes.into_vec(move out))
+}
+
+/// Takes neighbour discovery, which starts at `at`. Only a question and its answer count, and only if no router has forwarded them.
+priv fn IpCard.take_discovery(mut c: IpCard, frame: [u8], at: u64, now: u64) {
+    if at != 54 || frame.len < 78 || frame[21] != 255 || frame[55] != 0 { return }
+    let size = std.bytes.load_u16_be(frame, 18).to_u64()
+    if size < 24 || 54 + size > frame.len || checksum(frame[22..54], frame[54..54 + size]) != 0 { return }
+    let target = ip6_at(frame, 62)
+    let source = ip6_at(frame, 22)
+    let mac = mac_option(frame[78..54 + size], if frame[54] == 135 { 1 } else { 2 })
+    if frame[54] == 136 { if mac is .Some(m) { c.learn(target, m, now) }; return }
+    if frame[54] != 135 { return }
+    if mac is .Some(m) { c.learn(source, m, now) }
+    if target != c.v6 { return }
+    // Somebody who looks whether the address is free has none to answer to yet.
+    let probe = source == [0; 16]
+    let nodes: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    let to = if probe { vein.Mac { b: [0x33, 0x33, 0, 0, 0, 1] } } else { mac ?? vein.Mac { b: [frame[6], frame[7], frame[8], frame[9], frame[10], frame[11]] } }
+    let out = std.bytes.Bytes.with_capacity(86)
+    push_discovery(mut out, to, c.mac, c.v6, if probe { nodes } else { source }, 136, if probe { 0x2000_0000 } else { 0x6000_0000 }, c.v6)
+    c.frames.push(std.bytes.Bytes.into_vec(move out))
+}
+
+/// The MAC address in the option `kind` of neighbour discovery.
+priv fn mac_option(options: [u8], kind: u8) -> Option<vein.Mac> {
+    let at: u64 = 0
+    while at + 8 <= options.len {
+        let size = options[at + 1].to_u64() * 8
+        if size == 0 { return .None }
+        if options[at] == kind { return .Some(vein.Mac { b: [options[at + 2], options[at + 3], options[at + 4], options[at + 5], options[at + 6], options[at + 7]] }) }
+        at += size
+    }
+    .None
+}
+
+/// Notes the MAC address of `ip`, if this machine wants to know it, and sends what waited for that.
+priv fn IpCard.learn(mut c: IpCard, ip: [u8; 16], mac: vein.Mac, now: u64) {
+    if !mac.is_card() { return }
+    let .Some(i) = c.neighbours.find_index({ n => n.ip == ip }) else { return }
+    c.neighbours[i].mac = .Some(mac)
+    c.neighbours[i].heard = now
+    c.neighbours[i].tries = 0
+    let waiting = std.mem.take(mut c.neighbours[i].waiting)
+    for p in waiting {
+        let out = std.bytes.Bytes.with_capacity(14 + p.len())
+        out.push_bytes(header_with(mac, c.mac, p))
+        out.push_bytes(p)
+        c.frames.push(std.bytes.Bytes.into_vec(move out))
+    }
+}
