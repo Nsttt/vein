@@ -33,6 +33,9 @@ before it names, which is [another one each time](#two-keys).
 named `aorta`, which goes into the state directory of every machine once. Later versions spread from its hearts, as with
 an artery. `vein artery sign` refuses a version that nodes with the old one would not take.
 
+A package can bring one: if `packaging/aorta` is there when it is built, a machine that has never run Vein starts with those hearts. A machine that has a
+list already, or has run without one, keeps what it has, also through updates and with a new key. `vein start-with FILE` does the same by hand, before the first start.
+
 Arteries are used beside the aorta, and [before it](#your-own-hearts-first). Vein can also do [without the aorta](#only-your-own-hearts).
 
 ### Two keys

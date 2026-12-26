@@ -78,6 +78,8 @@ for arch in "$@"; do
   install -m 755 "$work/vein-$arch" "$root/usr/bin/vein"
   install -m 644 "$work/vein.service" "$root/usr/lib/systemd/system/"
   packaging/linux/docs.sh "$root/usr/share/doc/vein"
+  # The common hearts, for a machine that has never run Vein.
+  if [ -e packaging/aorta ]; then install -D -m 644 packaging/aorta "$root/usr/share/vein/aorta"; fi
   # Where Debian looks for the license.
   install -m 644 LICENSE "$root/usr/share/doc/vein/copyright"
   install -m 755 packaging/linux/deb/{postinst,prerm,postrm} "$root/DEBIAN/"
@@ -105,6 +107,7 @@ END
   install -m 755 "$work/vein-$arch" "$work/$name/vein"
   install -m 755 packaging/linux/install.sh "$work/$name/"
   install -m 644 LICENSE "$work/$name/"
+  if [ -e packaging/aorta ]; then install -m 644 packaging/aorta "$work/$name/"; fi
   packaging/linux/docs.sh "$work/$name"
   cp -R app/linux "$work/$name/app"
   # Not the tests, nor what the tar of a Mac puts beside a file.

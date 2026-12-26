@@ -71,6 +71,8 @@ be_heart() {
 case "${1:-node}" in
 node)
   shift || true
+  # Before the first start. One that has run, or has a list already, keeps what it has.
+  if [ -e /usr/share/vein/aorta ]; then vein --dir $state start-with /usr/share/vein/aorta >/dev/null || true; fi
   [ -z "${VEIN_HEART:-}" ] || be_heart "$VEIN_HEART"
   # The console is another user and may not read the state of the node. It gets this one token, which only controls networks.
   if [ -d $shared ]; then

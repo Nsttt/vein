@@ -29,7 +29,7 @@ rm -f /Library/Vein/vein "$state/vein.log" "$state/vein.log.old"
 if [ -e "$state/made-usr-local-bin" ]; then made=yes; rm -f "$state/made-usr-local-bin"; fi
 if [ "${1:-}" = --purge ]; then rm -rf "$state" "$allowed"; else rmdir "$state" 2>/dev/null; fi
 for p in vein.pkg vein.app.pkg; do pkgutil --pkgs="$p" >/dev/null && pkgutil --forget "$p" >/dev/null; done
-rm -f /Library/Vein/vein-uninstall
+rm -f /Library/Vein/vein-uninstall /Library/Vein/aorta
 rm -rf /Library/Vein/doc
 rmdir /Library/Vein 2>/dev/null
 # Only if nobody else uses it by now.

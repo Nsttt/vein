@@ -49,6 +49,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "arteries" => (1, 1, true, "arteries")
         "watch" => (1, 1, false, "watch")
         "take-back" => (1, 1, false, "take-back")
+        "start-with" => (2, 2, false, "start-with FILE")
         "health" => (1, 1, false, "health")
         "block" => (2, 2, false, "block ADDRESS|RANGE")
         "unblock" => (2, 2, false, "unblock ADDRESS|RANGE")
@@ -420,6 +421,7 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
             }
             "app allow" | "app forbid" | "app list" => run_app(dir, words)?
             "take-back" => take_back(dir)?
+            "start-with" => give_common(dir, words[1])?
             "service install" | "service uninstall" | "service start" | "service stop" | "service status" => run_service(dir, words[1])?
             _ => run_net(dir, words, json, leaves)?
         }

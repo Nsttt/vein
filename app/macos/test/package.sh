@@ -66,6 +66,12 @@ runs=$disk/Applications/Vein.app/Contents/MacOS/Vein
 fresh; run "$work/postinstall"
 ok "a new installation starts the node, allows the person at the screen, and opens the app for them" \
   '[ $code = 0 ] && heard "vein service install" && heard "vein app allow kim" && heard "launchctl asuser 501 sudo -u #501 open $disk/Applications/Vein.app" && heard "open $disk/Applications/Vein.app" && ! grep -q "^pkill" "$said"'
+ok "without a list of common hearts in the package nobody asks for one" '! grep -q start-with "$said"'
+fresh; echo list >"$disk/Library/Vein/aorta"; run "$work/postinstall"
+ok "with one, the node gets it before it starts" \
+  '[ $code = 0 ] && [ "$(sed -n 1,2p "$said")" = "vein --dir $disk/Library/Application Support/Vein start-with $disk/Library/Vein/aorta"$'"'\n'"'"vein service install" ]'
+fresh; echo list >"$disk/Library/Vein/aorta"; fail="--dir $disk/Library/Application Support/Vein"; run "$work/postinstall"
+ok "when it does not take the list it is installed all the same" '[ $code = 0 ] && grep -q "vein: no" "$work/out" && heard "vein service install"'
 for who in root _mbsetupuser loginwindow; do
   fresh; person=$who; run "$work/postinstall"
   ok "without a person at the screen ($who) nobody is allowed" '[ $code = 0 ] && heard "vein service install" && ! grep -qE "app allow|^open" "$said"'
@@ -86,7 +92,7 @@ printf '  501 /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginw
 run "$disk/Library/Vein/vein-uninstall"
 ok "removing Vein stops the app for everybody and takes it away" '[ $code = 0 ] && gone && heard "vein --dir $disk/Library/Application Support/Vein take-back" && heard "launchctl bootout gui/501/vein.app" && heard "launchctl bootout gui/502/vein.app" && grep -q "^pkill" "$said" && heard "pkgutil --forget vein.app.pkg"'
 ok "it keeps who may use it" '[ -d "$disk/Library/Application Support/Vein App" ] && grep -q "Who may use the app" "$work/out"'
-fresh; run "$work/postinstall"; run "$disk/Library/Vein/vein-uninstall" --purge
+fresh; echo list >"$disk/Library/Vein/aorta"; run "$work/postinstall"; run "$disk/Library/Vein/vein-uninstall" --purge
 ok "with --purge nothing is left" '[ $code = 0 ] && gone && [ -z "$(ls "$disk/Library/Application Support")" ]'
 fresh; run "$work/postinstall"; rm -rf "$disk/Applications/Vein.app" "$disk/Library/LaunchAgents/vein.app.plist" "$disk/Library/Application Support/Vein App"; run "$disk/Library/Vein/vein-uninstall"
 ok "it also removes a Vein that has no app" '[ $code = 0 ] && gone && ! grep -q "No such file" "$work/out"'

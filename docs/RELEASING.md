@@ -41,6 +41,8 @@ change what is offered, and cannot sign it.
   ```
 
   Commit `docs/apt-keys.asc`, and publish the fingerprints beside the others.
+- **The common hearts, once there are any:** commit the signed file `aorta` as `packaging/aorta`. Every package then brings it, and a machine that has never run
+  Vein starts with those hearts. The file is public. `aorta.json` and `aorta-next.json`, which can change it, never go into the repository.
 - **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
   them the package works only from a terminal. They show your name to everybody who installs it.
 - **On Windows** `install.ps1` is not signed, and Windows warns of it. Nothing here does that yet.
