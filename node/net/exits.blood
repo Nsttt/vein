@@ -196,3 +196,9 @@ priv fn is_plain_way(asked: Vec<(bool, Exit)>, all: Vec<WayOut>) -> bool {
     }
     known
 }
+
+/// Whether the system is between two cards. When the one in use goes, macOS has no default route for a moment, only those that count for one
+/// card each, and sends nothing anywhere until it has made one of them its own.
+priv fn is_between_cards(asked: Vec<(bool, Exit)>, all: Vec<WayOut>) -> bool {
+    !all.is_empty() && all.all({ w => w.scoped }) && !asked.is_empty() && asked.all({ a => a.1 is .Nowhere })
+}
