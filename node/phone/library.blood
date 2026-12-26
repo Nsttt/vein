@@ -1,0 +1,79 @@
+/// Vein as a library, for a system where an app cannot run other programs: Android now, and iOS later. The app hands over one end of a pair of
+/// sockets and says what it wants in one line of JSON. The answer comes back the same way, so nothing but a number crosses between the
+/// two languages.
+namespace veind
+
+/// What the app asks for: words as on the command line of `vein`.
+@derive(std.Json)
+pub struct AppCall {
+    /// The state directory.
+    pub dir: str
+    pub words: Vec<str>
+    /// For `up`: the other pair of sockets, what to call this machine, and its system. See phone.blood.
+    pub tunnel: i64 = -1
+    pub name: str = ""
+    pub system: str = ""
+    /// Whether it serves as a heart. No app asks for that, but a test needs one.
+    pub heart: bool = false
+}
+
+/// The longest line that an app sends.
+priv const CALL_MOST: u64 = 65_536
+
+/// The next line that comes from `fd`, without its end. It waits for it. `.None` when the other side has hung up or says too much.
+priv fn read_line_from(fd: i32) -> Option<str> needs { std.os.Libc } {
+    let line = std.bytes.Bytes.new()
+    let one: [u8; 1] = [0]
+    while line.len() < CALL_MOST {
+        let got = try std.os.Libc.read(fd, mut one)
+        if got is .Err(e) && e.code == std.os.EINTR { continue }
+        let .Ok(count) = got else { return .None }
+        if count.to_u64() == 0 { return .None }
+        if one[0] == '\n' { return (try line.to_str()).ok() }
+        line.push_byte(one[0])
+    }
+    .None
+}
+
+/// Does what the line that waits in `fd` asks for. Returns 1 when it is done and 2 when it could not be done. 0 would be what the library returns if it
+/// breaks off.
+priv fn serve_call(fd: i32) -> i32 needs { Native } {
+    let .Some(line) = read_line_from(fd) else { return 2 }
+    let read = try std.json.decode<AppCall>(line)
+    let .Ok(c) = move read else { return 2 }
+    try {
+        open_dir(c.dir)?
+        if c.words == ["up"] {
+            return if run(phone_options(c, fd)?) == 0 { 1 } else { 2 }
+        }
+        let text = if c.words == ["look"] { let (v, _) = look_at(c.dir); std.json.encode(v) } else if c.words == ["id"] { identity_text(c.dir, false)? } else { run_command(c.dir, c.words, false, false)? }
+        std.os.write_raw_all(fd, text)?
+        1
+    } catch {
+        StateError { message } => say_wrong(fd, message)
+        CommandError { message } => say_wrong(fd, message)
+        std.os.Errno { .. } => 2
+    }
+}
+
+/// How the node runs in an app.
+priv fn phone_options(c: AppCall, fd: i32) -> Options needs { Native } fails { StateError } {
+    let conf = load_conf(c.dir)
+    // A phone comes and goes, and what it opens in the router of somebody else would stay behind.
+    conf.port_mapping = false
+    if conf.machine_name is .None { conf.machine_name = .Some(claimed(c.name)) }
+    conf.system = c.system.clone()
+    // The drivers of phones are too many to know which of them damage these.
+    if conf.send_rows is .None { conf.send_rows = .Some(false) }
+    let port = conf.port ?? 0
+    Options { dir: c.dir.clone(), port, hearts: load_hearts(c.dir)?, is_heart: c.heart, advertise: conf.advertise.clone(), conf, phone: .Some(PhoneEnds { line: fd, tunnel: c.tunnel.to_i32() }) }
+}
+
+priv fn say_wrong(fd: i32, what: str) -> i32 needs { std.os.Libc } {
+    let _ = try std.os.write_raw_all(fd, what)
+    2
+}
+
+/// `static native int call(int fd)` of the class `vein.app.Node`.
+@export("Java_vein_app_Node_call")
+pub fn call_from_java(_env: u64, _class: u64, fd: i32) -> i32 { provide { Native } { serve_call(fd) } }

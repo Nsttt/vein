@@ -15,6 +15,8 @@ pub struct Options {
     pub stop: u64 = 0
     /// Invites to use once: see asked.blood.
     pub asked: str = ""
+    /// In an app: the ways to it. See phone.blood.
+    pub phone: Option<PhoneEnds> = .None
 }
 
 priv const TOKEN_UDP: u64 = 1
@@ -22,6 +24,8 @@ priv const TOKEN_API: u64 = 2
 priv const TOKEN_SIGNAL: u64 = 3
 priv const TOKEN_FITTER: u64 = 4
 priv const TOKEN_GATE: u64 = 5
+priv const TOKEN_PHONE: u64 = 6
+priv const TOKEN_TUNNEL: u64 = 7
 priv const TOKEN_TAP: u64 = 16
 priv const TOKEN_CLIENT: u64 = 1 << 32
 /// Above those of [[Streams]].
@@ -29,6 +33,8 @@ priv const TOKEN_LINK: u64 = 1 << 35
 priv const TICK_NS: u64 = 100_000_000
 /// The longest time between two ticks, when nothing has to be done sooner. Each one wakes the processor.
 priv const REST_NS: u64 = vein.SECOND
+/// The same in an app, which hears of a change around it and need not look, and which has a battery.
+priv const PHONE_REST: u64 = 10 * vein.SECOND
 /// Frames taken from one TAP before the node looks at anything else.
 priv const TAP_BURST: u64 = 64
 priv const FRAME_ROOM: u64 = 9216
@@ -66,6 +72,9 @@ priv linear struct Ports {
     /// The system has reported that it joined or left a multicast group, and when we last looked at its list.
     joined: bool
     listened: u64
+    /// In an app: the one interface for all networks, or -1, and room for a frame. See phone.blood.
+    tunnel: i32 = -1
+    room: std.bytes.Bytes
 }
 
 /// What the running node keeps beside [[vein.Node]].
@@ -124,6 +133,8 @@ pub struct Desk {
     pub log: ChangeLog = ChangeLog {}
     pub copies: Copies = Copies {}
     pub author: Author = .Program
+    /// The line to the app that this node is part of, if it is.
+    pub phone: PhoneLine = PhoneLine {}
     /// What is wrong with the invites that this node was started with.
     pub asked_problems: Vec<str>
     /// When to save all hosted networks again.
@@ -161,14 +172,12 @@ priv fn may_log(mut d: Desk, now: u64) -> bool needs { std.sys.Stdio, std.sys.Cl
 }
 
 /// Addresses of this machine that peers on the same LAN could use. Our own networks are left out: a tunnel
-/// must not run through itself. `held` has what they gave us, and an address that we were not allowed to take is not in
+/// must not run through itself. `four` are the IPv4 addresses that this machine has. `held` has what they gave us, and an address that we were not allowed to take is not in
 /// there: it may be the machine's own. Those in `not` are left out too, and `known` come first. `six` is from [[lasting_six]], and
 /// gets as many places as IPv4.
-priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoint>, not: Vec<NicAddress>, six: Vec<NicAddress>) -> Vec<vein.Endpoint> needs { std.sys.Net } {
+priv fn local_endpoints(port: u16, four: Vec<[u8; 4]>, held: Vec<vein.Cidr>, known: Vec<vein.Endpoint>, not: Vec<NicAddress>, six: Vec<NicAddress>) -> Vec<vein.Endpoint> {
     let list = known.clone()
-    let found: Vec<std.sys.Ipv4Addr> = std.sys.Net.local_addrs() ?? []
-    for a in found {
-        let o = a.octets()
+    for o in four {
         let ip = v4_endpoint(o, 0).ip
         if not.any({ x => x.ip == ip }) || held.any({ h => h.ip == ip }) { continue }
         if o[0] != 127 && list.len() < 8 { list.push(vein.Endpoint.v4(o[0], o[1], o[2], o[3], port)) }
@@ -176,6 +185,9 @@ priv fn local_endpoints(port: u16, held: Vec<vein.Cidr>, known: Vec<vein.Endpoin
     for i in 0..std.num.min(six.len(), 8) { list.push(vein.Endpoint { ip: six[i].ip, port }) }
     list
 }
+
+/// The IPv6 addresses of this machine that last.
+priv fn own_six(d: Desk, o: Options) -> Vec<NicAddress> needs { Native } { if d.phone.is_on() { d.phone.lasting(true) } else { lasting_six(o.conf.ignored) } }
 
 /// Notes this machine's addresses, for peers and for what networks may take.
 /// True when they are not what they were.
@@ -186,9 +198,10 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, cards: Ca
     n.set_ignored(move ignored)
     let known = o.advertise.clone()
     if d.mapped is .Some(e) { known.push(e) }
-    d.six = lasting_six(o.conf.ignored)
-    d.outside = look_outside()
-    let now = cards.place(local_endpoints(d.port, d.held, known, not, d.six), known)
+    d.six = own_six(d, o)
+    d.outside = if d.phone.is_on() { d.phone.outside() } else { look_outside() }
+    let four: Vec<[u8; 4]> = if d.phone.is_on() { [[a.ip[12], a.ip[13], a.ip[14], a.ip[15]] for a in d.phone.lasting(false)] } else { [a.octets() for a in std.sys.Net.local_addrs() ?? []] }
+    let now = cards.place(local_endpoints(d.port, four, d.held, known, not, d.six), known)
     let changed = now != d.local
     d.local = move now
     n.set_local(d.local.clone())
@@ -296,6 +309,14 @@ priv fn serve(o: Options) -> bool needs { Native }
     if !o.conf.problem.is_empty() { log(o.conf.problem) }
     n.set_tells_links(may_report_links(o.conf))
     n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
+    if o.phone is .Some(p) {
+        d.phone.fd = p.line
+        std.os.fcntl_nonblocking(p.line, true)?
+        std.sys.Poll.register(mut poll, p.line, std.sys.Token { raw: TOKEN_PHONE }, readable)?
+        finder.ask_app(p.line)
+        // What the app said before we were ready.
+        let _ = d.phone.hear()
+    }
     let cards = Cards.new()
     defer Cards.close(move cards)
     let _ = look_around(mut d, mut n, mut mapper, cards, o)
@@ -315,8 +336,8 @@ priv fn serve(o: Options) -> bool needs { Native }
     let jobs = std.sync.Channel.unbounded<Job>()
     let done = std.sync.Channel.unbounded<Done>()
     let ended = scope {
-        let fitter = fork { fit_loop(jobs, done, bell) }
-        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true, joined: false, listened: 0 }
+        let fitter = fork { if o.phone is .Some(p) { phone_fit_loop(jobs, done, bell, p.tunnel) } else { fit_loop(jobs, done, bell) } }
+        let ports = Ports { open: Vec.new_linear<Port>(), fits: [], jobs: jobs.sink(), asked: 0, answered: 0, regrouped: true, joined: false, listened: 0, room: std.bytes.Bytes.zeroed(FRAME_ROOM + vein.HEADROOM + vein.TAILROOM) }
         let ended = try { attend(o, tokens, done, signals, api, mut gate, mut d, mut n, mut udp, mut cards, mut streams, mut mapper, mut ports, mut clients, mut finder, mut poll, mut out)? }
         // When strangers were last heard, or the time until now would not count for them.
         store_all(mut d, n)
@@ -366,10 +387,11 @@ priv fn attend(
             // An IPv6 address can end at any time, and peers that use it wait until they hear of another one.
             if now.mono >= next_six {
                 next_six = now.mono + vein.SECOND
-                let six = lasting_six(o.conf.ignored)
+                let six = own_six(d, o)
                 if six.len() != d.six.len() || six.any({ a => !d.six.contains(a) }) { d.look = true }
             }
-            cards.tick(o.conf, heart_addresses(d, n), [l.device.clone() for l in d.links if !l.device.is_empty()], mut n, now, mut poll, mut out)
+            // The app says which network to use, and mobile data costs money.
+            if !d.phone.is_on() { cards.tick(o.conf, heart_addresses(d, n), [l.device.clone() for l in d.links if !l.device.is_empty()], mut n, now, mut poll, mut out) }
             d.cards = cards.views()
             d.lane_names = cards.names()
             if cards.has_news() { d.look = true }
@@ -398,6 +420,7 @@ priv fn attend(
             d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
             if now.mono >= d.next_mend { mend(mut d, mut n, mut ports, may_report(o.conf), now.mono); note_ranges(mut d, mut n, mut ports, mut out) }
             n.tick(now, mut out)
+            if d.phone.is_on() { for i in 0..ports.open.len_linear() { ports.open[i].tap.tick(now.mono) } }
             streams.tick(mut n, mut poll, now)
             d.problems = []
             for p in [o.conf.problem.clone(), streams.problem(), gate.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
@@ -412,8 +435,11 @@ priv fn attend(
             let busy = std.os.target() is .Windows || d.look || deaf_until != 0 || clients.len_linear() > 0 || !mapper.is_idle(now.mono) || !finder.is_idle() || !streams.is_idle()
             if !busy {
                 let due = n.next_due(now)
-                for t in [next_six, next_local, d.next_mend, ports.listened + vein.SECOND] { due = std.num.min(due, t) }
-                next_tick = std.num.clamp(due, next_tick, now.mono + REST_NS)
+                // In an app nothing has to be looked for, and each time costs a bit of battery.
+                let looks: [u64; 4] = if d.phone.is_on() { [next_local, due, due, due] } else { [next_six, next_local, d.next_mend, ports.listened + vein.SECOND] }
+                for t in looks { due = std.num.min(due, t) }
+                if ports.waits() { due = std.num.min(due, now.mono + vein.SECOND) }
+                next_tick = std.num.clamp(due, next_tick, now.mono + if d.phone.is_on() { PHONE_REST } else { REST_NS })
             }
         }
         events.clear()
@@ -429,6 +455,13 @@ priv fn attend(
         if !events.is_empty() && next_tick > now.mono + TICK_NS { next_tick = std.num.min(next_tick, std.sys.Clock.now() + TICK_NS) }
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
+            if e.token.raw == TOKEN_PHONE {
+                if d.phone.hear() { d.look = true; udp.renew_links() }
+                if d.phone.over { log("stopping"); return }
+                for f in std.mem.take(mut d.phone.found) { finder.hear(f.host, f.addresses) }
+                next_tick = 0
+            }
+            if e.token.raw == TOKEN_TUNNEL { pump_tunnel(mut ports, mut n, mut out, mut poll) }
             if e.token.raw == TOKEN_API && !accept_client(api, mut clients, mut poll) {
                 // Left registered it would wake us at once, for ever.
                 let _ = try std.sys.Poll.deregister(mut poll, api_fd)
@@ -509,6 +542,71 @@ priv fn pump_tap(net: u32, own_port: u16, mut ports: Ports, mut buffer: std.byte
     false
 }
 
+/// Gives frame `f` to the system. In an app the card takes the header off, and the packet goes into the tunnel.
+priv fn Ports.deliver(mut p: Ports, i: u64, f: [u8]) needs { Native } {
+    if !p.open[i].tap.is_phone() { let _ = p.open[i].tap.write(f); return }
+    if p.open[i].tap.take(f, std.sys.Clock.now()) is .Some(at) && p.tunnel >= 0 { let _ = try std.os.Libc.write(p.tunnel, f[at..]) }
+}
+
+/// Whether a packet of this phone waits for the MAC address of its goal.
+priv fn Ports.waits(p: Ports) -> bool {
+    for i in 0..p.open.len_linear() { if p.open[i].tap.waits() { return true } }
+    false
+}
+
+/// Uses `tunnel` in place of the one before.
+priv fn Ports.change_tunnel(mut p: Ports, tunnel: i32, mut poll: std.sys.Poller) needs { Native } {
+    if p.tunnel >= 0 {
+        let _ = try std.sys.Poll.deregister(mut poll, p.tunnel)
+        close_raw(p.tunnel)
+    }
+    p.tunnel = tunnel
+    if tunnel >= 0 { let _ = try std.sys.Poll.register(mut poll, tunnel, std.sys.Token { raw: TOKEN_TUNNEL }, std.sys.Interest.of(.Readable)) }
+}
+
+/// Takes packets of this phone from the tunnel, and gives each to the network that it is for.
+priv fn pump_tunnel(mut ports: Ports, mut n: vein.Node, mut out: vein.Outbox, mut poll: std.sys.Poller) needs { Native } {
+    let now = read_clock()
+    let at = vein.HEADROOM + 14
+    for _ in 0..TAP_BURST {
+        if ports.tunnel < 0 { return }
+        let room = ports.room.slice_mut(at, vein.HEADROOM + FRAME_ROOM)
+        let got = try std.os.Libc.read(ports.tunnel, mut room)
+        if got is .Err(e) && e.code == std.os.EINTR { continue }
+        if got is .Err(e) && e.code == std.os.EAGAIN { return }
+        let len: u64 = if got is .Ok(count) { count.to_u64() } else { 0 }
+        // Somebody else has the place of the VPN now. The app hears of that too, and stops us.
+        if len == 0 { ports.change_tunnel(-1, mut poll); return }
+        let .Some(goal) = vein.l2.packet_goal(ports.room.view_range(at, at + len)) else { continue }
+        let best: Option<(u8, u64)> = .None
+        for i in 0..ports.open.len_linear() {
+            if ports.open[i].tap.reach(goal) is .Some(r) && (best is .None || (best is .Some(b) && b.0 < r)) { best = .Some((r, i)) }
+        }
+        let .Some((_, i)) = best else { continue }
+        let .Some(head) = ports.open[i].tap.header(ports.room.view_range(at, at + len), now.mono) else { continue }
+        let front = ports.room.slice_mut(vein.HEADROOM, at)
+        for k in 0..14u64 { front[k] = head[k] }
+        let whole = ports.room.slice_mut(0, ports.room.len())
+        n.on_frame(ports.open[i].net, mut whole, len + 14, now, mut out)
+    }
+}
+
+/// Gives the node what the cards of a phone have to say. True when there was something.
+priv fn feed(mut ports: Ports, mut n: vein.Node, mut out: vein.Outbox) -> bool needs { std.sys.Clock } {
+    let some = false
+    for i in 0..ports.open.len_linear() {
+        for f in ports.open[i].tap.frames() {
+            if f.len() > FRAME_ROOM { continue }
+            some = true
+            let room = ports.room.slice_mut(vein.HEADROOM, vein.HEADROOM + f.len())
+            for k in 0..f.len() { room[k] = f[k] }
+            let whole = ports.room.slice_mut(0, ports.room.len())
+            n.on_frame(ports.open[i].net, mut whole, f.len(), read_clock(), mut out)
+        }
+    }
+    some
+}
+
 /// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
     mut d: Desk, mut n: vein.Node, mut udp: Udp, mut cards: Cards, mut streams: Streams, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
@@ -531,7 +629,7 @@ priv fn act(
     udp.tend(mut poll, TOKEN_LINK)
     streams.flush(mut n, mut poll)
     for f in out.deliveries {
-        for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { let _ = ports.open[i].tap.write(out.frame(f)) } }
+        for i in 0..ports.open.len_linear() { if ports.open[i].net == f.net { ports.deliver(i, out.frame(f)) } }
     }
     let up = false
     let wakes: Vec<(vein.Addr, u64, vein.Mac)> = []
@@ -595,6 +693,8 @@ priv fn act(
     // After everything was sent: from here on a range may lead into the tunnel.
     if up { raise_all(mut d, n, mut ports, false) }
     note_ranges(mut d, mut n, mut ports, mut out)
+    // What came in may have let a card go on that waited for it. Each round answers a question, so this ends.
+    if feed(mut ports, mut n, mut out) { act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out) }
 }
 
 /// " over wlan0" for an endpoint that we reach over another card than the system's, or nothing.
@@ -812,8 +912,9 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
     while true {
         let next = done.try_recv()
         if move next is .Ok(answer) {
-            let Done { what, id, tap, problem } = move answer
+            let Done { what, id, tap, problem, tunnel } = move answer
             ports.answered += 1
+            if tunnel is .Some(fd) { ports.change_tunnel(fd, mut poll) }
             let .Some(k) = ports.fit_at(id) else { close_taps(move tap); continue }
             if what is .Lower {
                 close_taps(move tap)
@@ -835,13 +936,19 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
                 continue
             }
             if link_at(d.links, id) is .Some(l) && came { d.links[l].device = ports.device(id) }
-            if trouble.is_empty() { ports.fits[k].settle(); ports.regrouped = true } else { ports.fits[k].stage = .Failed }
+            if trouble.is_empty() { ports.fits[k].settle(); ports.regrouped = true; ports.set_card(k) } else { ports.fits[k].stage = .Failed }
             note_problem(mut d, id, trouble)
             if trouble.is_empty() && ports.fits[k].news { log_up(d, n, id, ports.fits[k].setup); ports.fits[k].news = false }
             // What it should be may have changed since the fitter was asked.
             raise_all(mut d, n, mut ports, false)
         } else { return }
     }
+}
+
+/// Tells the card of a phone the addresses and routes of the network at `fits[k]`.
+priv fn Ports.set_card(mut p: Ports, k: u64) {
+    let v4: Option<vein.Cidr> = if p.fits[k].setup.v4 == 0 { .None } else { .Some(vein.Cidr { ip: mapped_bits(p.fits[k].setup.v4), prefix: 96 + p.fits[k].setup.v4_prefix }) }
+    for i in 0..p.open.len_linear() { if p.open[i].id == p.fits[k].id { p.open[i].tap.set_card(v4, p.fits[k].setup.routes) } }
 }
 
 /// Puts the packet end of a new interface to work. Returns what is wrong, or nothing.
@@ -914,7 +1021,8 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
 
 /// Gives every interface back to the fitter, which removes them.
 priv fn close_ports(move p: Ports) needs { Native } {
-    let Ports { open, jobs, .. } = move p
+    let Ports { open, jobs, tunnel, .. } = move p
+    close_raw(tunnel)
     Vec.drain_with(move open) { move o =>
         let Port { id, tap, .. } = move o
         let taps = Vec.new_linear<Tap>()

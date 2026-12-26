@@ -44,6 +44,8 @@ pub linear struct Done {
     pub tap: Vec<Tap>
     /// Why it is not set up, or empty.
     pub problem: str
+    /// In an app: the tunnel that takes the place of the one before, or -1 for none. `.None` leaves it as it is. See phone_fitter.blood.
+    pub tunnel: Option<i32> = .None
 }
 
 /// An interface the fitter looks after.
@@ -109,7 +111,8 @@ priv fn answer_job(done: std.sync.Channel<Done>, bell: std.sys.Waker, move d: Do
 }
 
 priv fn drop_done(move d: Done) needs { Fitting } {
-    let Done { tap, .. } = move d
+    let Done { tap, tunnel, .. } = move d
+    if tunnel is .Some(fd) { close_raw(fd) }
     close_taps(move tap)
 }
 

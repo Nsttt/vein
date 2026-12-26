@@ -1,7 +1,8 @@
 /// Finds hearts, and nodes to get an artery from, by name while the node keeps running.
 ///
 /// The system resolver blocks, for half a minute when no server answers, and frames must not wait for it. So a
-/// second copy of this program asks, and the node reads its answer when it comes.
+/// second copy of this program asks, and the node reads its answer when it comes. In an app there can be no second copy, so there the app asks:
+/// see phone.blood.
 namespace veind
 
 /// How soon to ask again: after a failure, and for a heart that was found but does not answer.
@@ -29,6 +30,25 @@ pub linear struct Finder {
     priv asking: Vec<std.sys.IoChild>
     priv seat: u64
     priv answer: std.bytes.Bytes
+    /// The line to the app that looks up names, or -1.
+    priv app: i32 = -1
+    /// Until when the app has time to answer, or 0 while it is not asked.
+    priv until: u64 = 0
+    priv heard: bool = false
+}
+
+/// How long a lookup may take.
+priv const HOST_TIME: u64 = 60 * vein.SECOND
+
+/// Has the app at the other end of `line` look up names from now on.
+pub fn Finder.ask_app(mut f: Finder, line: i32) { f.app = line }
+
+/// Takes what the app has found for `host`.
+pub fn Finder.hear(mut f: Finder, host: str, addresses: Vec<str>) {
+    if f.until == 0 || f.seats[f.seat].line.host != host { return }
+    f.answer.clear()
+    for a in addresses { f.answer.push_str("$a\n") }
+    f.heard = true
 }
 
 /// The endpoint `text` spells, if it is an address and not a name.
@@ -115,6 +135,12 @@ pub fn Finder.is_idle(f: Finder) -> bool { f.asking.len_linear() == 0 }
 
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
 pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
+    if f.until != 0 {
+        if !f.heard && now.mono < f.until { return }
+        f.until = 0
+        settle(mut f, mut n, now)
+        return
+    }
     if f.asking.len_linear() > 0 {
         let got = try f.asking[0].read_stdout_within(mut f.answer, 0)
         if got is .Err(e) && e.kind is .TimedOut { return }
@@ -133,6 +159,12 @@ pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.s
         if found { continue }
         f.seat = i
         f.answer.clear()
+        if f.app >= 0 {
+            f.heard = false
+            f.until = now.mono + HOST_TIME
+            tell_app(f.app, AppWish { find: f.seats[i].line.host.clone() })
+            return
+        }
         let asked: Option<()> = try f.ask()
         if asked is .None && !f.seats[i].told {
             log("cannot start a lookup of ${shown(f.seats[i].line.host)}: still trying")
@@ -150,7 +182,7 @@ pub fn start_lookup(host: str) -> std.sys.IoChild needs { std.sys.Process, std.o
     let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
     std.sys.arg(mut cmd, "resolve")
     std.sys.arg(mut cmd, host)
-    std.sys.timeout(mut cmd, 60 * vein.SECOND)
+    std.sys.timeout(mut cmd, HOST_TIME)
     std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true })?
 }
 
