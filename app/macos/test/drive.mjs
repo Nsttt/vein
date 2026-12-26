@@ -4,7 +4,7 @@
 // want any: the menu then opens on the screen for moments. app/macos/test.sh runs it with all it needs. It takes about 40 seconds
 // and no rights: a locked directory with the app directory of the node beside it stands in for being another user.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -276,7 +276,7 @@ async function badVein() {
 cd "$(dirname "$0")"
 printf '%s\\n' "$@" >>words
 if [ "$1" = watch ]; then echo $$ >>watches; cat says; echo; case $(cat how) in hang) trap '' TERM; while :; do sleep 1; done;; end) exit 0;; esac; exec sleep 60; fi
-if [ "$1" = wake ]; then sleep 1; fi
+if [ "$1" = wake ]; then : >"asked-$2"; while [ ! -e "answer-$2" ]; do sleep 0.05; done; fi
 if [ "$1 $2" = "wake desk" ]; then echo "nas sent the packet on its LAN."; echo "The machine takes a moment to start."; exit 0; fi
 echo "vein: %@ 100%s went <b>wrong</b>" >&2
 exit 1
@@ -336,18 +336,19 @@ exit 1
     await a.shootMenu("menu-wake", "open submenu", "Wake a machine");
     // Two at once: what comes of the second arrives while the first is still on the screen, and has to wait its turn.
     await a.choose("Wake a machine", "desk");
-    await sleep(500);
     await a.choose("Wake a machine", "shed");
+    await until("both calls", () => existsSync(at("asked-desk")) && existsSync(at("asked-shed")));
+    writeFileSync(at("answer-desk"), "");
     l = await a.shows("that it went", l => l.modal && says(l, "“desk” should wake up now") && says(l, "nas sent the packet on its LAN. The machine takes"));
     await a.shoot("woken");
-    await sleep(1500);
+    writeFileSync(at("answer-shed"), "");
+    await sleep(1000);
     assert(says(await a.look(), "“desk” should wake up now"));
     await a.press("OK");
     await a.shows("that it did not", l => l.modal && says(l, "“shed” was not woken") && says(l, "went <b>wrong</b>"));
     await a.press("OK");
     // While it closes the menu does nothing.
     await a.shows("nothing", l => !l.modal);
-    assert.match(readFileSync(at("words"), "utf8"), /\nwake\ndesk\n(?:[^]*\n)?wake\nshed\n/);
     await a.quit();
   });
 
