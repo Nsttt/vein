@@ -159,8 +159,8 @@ test "no answer in the place of a node makes a program trap, and none proves wha
         if said is .Some(_) { whole += 1 }
         let good = proof_trouble(said, NodePlace { host: "127.0.0.1", port: 9797 }, "right", nonce) is .None
         if good { proven += 1 }
-        // Nobody can say this who does not know the token.
-        assert !good || body.contains(proof)
+        // Nobody can say this who does not know the token. What counts is what arrived: the second change can mend what the first one broke.
+        assert !good || (said is .Some(a) && a.1.contains(proof))
         let .Some(a) = said else { continue }
         let _ = try std.json.decode<StatusView>(a.1)
         let _ = try std.json.decode<Vec<NetworkView>>(a.1)
