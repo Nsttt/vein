@@ -433,6 +433,8 @@ card" is a path like any other, and all of [When a path dies](#when-a-path-dies)
   nothing, and the hearts decide: they always have a route of their own beside it. If there is no heart on the internet to ask about, lanes stay closed.
 - **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
   chooses another card, every path of lane 0 is in doubt.
+- **Between two cards.** When the card in use goes, macOS has no default route for up to a second, only those that count for one card each, and sends nothing
+  anywhere. That looks like a VPN that lets nothing out. So for 3 s at most the lanes stay, but nothing leaves on them. After that it counts as a VPN.
 - An idle node sends nothing on other lanes, unless it needs one to be reached. A heart uses none.
 
 | system | how a socket is bound to a card |

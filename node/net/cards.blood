@@ -11,6 +11,8 @@ namespace veind
 /// Cards beside the one that the system uses.
 priv const MAX_CARDS: u64 = 4
 priv const CARDS_EVERY: u64 = vein.SECOND
+/// How long the system may take to change to another card. After that, one that sends nothing anywhere is meant to.
+priv const CHANGE_OF_CARD: u64 = 3 * vein.SECOND
 /// Where poll tokens of these sockets start. Their descriptor is added.
 pub const TOKEN_CARD: u64 = 1 << 36
 
@@ -48,10 +50,12 @@ pub linear struct Cards {
     priv halted: bool
     /// Some VPN takes the traffic of this machine, or we cannot tell.
     priv taken: bool
+    /// Since when the system is between two cards. Until it has one, nothing leaves, but the sockets stay.
+    priv between: Option<u64>
 }
 
 /// Starts with nothing open.
-pub fn Cards.new() -> Cards { Cards { list: Vec.new_linear<CardSocket>(), main: WayOut { name: "", index: 0, cost: 0 }, last: 0, next: 0, news: false, asker: Asker.new(), places: [], answers: [], halted: false, taken: false } }
+pub fn Cards.new() -> Cards { Cards { list: Vec.new_linear<CardSocket>(), main: WayOut { name: "", index: 0, cost: 0 }, last: 0, next: 0, news: false, asker: Asker.new(), places: [], answers: [], halted: false, taken: false, between: .None } }
 
 pub fn Cards.close(move c: Cards) needs { std.sys.Net, std.os.Libc } {
     let Cards { list, asker, .. } = move c
@@ -176,6 +180,7 @@ pub fn Cards.tick(mut c: Cards, conf: Conf, hearts: Vec<vein.Endpoint>, devices:
         let all = holders(devices)
         let exits: Vec<(bool, Exit)> = []
         for k in 0..c.places.len() { exits.push((!c.places[k].is_v4(), exit_of(c.answers[k], all, std.os.target() is .Linux))) }
+        if c.waits(exits, routes, now.mono) { c.halted = false; return }
         let taken = !routes.is_empty() && !is_plain_way(exits, routes)
         if taken && !c.taken { log("the system does not send everything over its default route, as with a VPN: Vein uses no other network card beside it") }
         if c.taken && !taken { log("the system sends everything over its default route again") }
@@ -206,6 +211,14 @@ pub fn Cards.tick(mut c: Cards, conf: Conf, hearts: Vec<vein.Endpoint>, devices:
     let lanes: Vec<vein.Lane> = []
     for k in 0..c.list.len_linear() { lanes.push(c.list[k].lane) }
     n.set_lanes(vein.Lane { number: 0, card: c.main.index }, move lanes, now, mut out)
+}
+
+/// Whether to leave everything as it is, since the system is only between two cards.
+pub fn Cards.waits(mut c: Cards, exits: Vec<(bool, Exit)>, routes: Vec<WayOut>, now: u64) -> bool {
+    if c.taken || !is_between_cards(exits, routes) { c.between = .None; return false }
+    let since = c.between ?? now
+    c.between = .Some(since)
+    now - since < CHANGE_OF_CARD
 }
 
 priv fn has_card(c: Cards, w: WayOut) -> bool {
@@ -254,7 +267,7 @@ priv fn Cards.may_send(mut c: Cards) -> bool needs { std.sys.Net, std.os.Libc, U
         let to = c.places[k]
         if c.asker.ask(to) != c.answers[k] { c.halted = true; return false }
     }
-    true
+    c.between is .None
 }
 
 /// Queues or sends a datagram whose `to` has a lane. Without that lane it is dropped.

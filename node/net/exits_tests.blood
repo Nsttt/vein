@@ -61,12 +61,10 @@ test "between two cards the sockets stay and send nothing, but not for long" {
     let nowhere: Vec<(bool, Exit)> = [(false, .Nowhere), (true, .Nowhere)]
     let start = 100 * vein.SECOND
     assert c.waits(nowhere, left, start) && c.waits(nowhere, left, start + CHANGE_OF_CARD - 1)
-    provide { Native } { assert !c.may_send() }
     // Longer than any system takes, so somebody wants it like that.
     assert !c.waits(nowhere, left, start + CHANGE_OF_CARD) && !c.waits(nowhere, left, start + 2 * CHANGE_OF_CARD)
     // The other card has taken over. The next time counts from its own start.
     assert !c.waits([(false, .Card(2)), (true, .Nowhere)], [way("en1", 2, 0)], start + 3 * CHANGE_OF_CARD)
-    provide { Native } { assert c.may_send() }
     assert c.waits(nowhere, left, start + 4 * CHANGE_OF_CARD)
     // While a VPN has the traffic there is nothing to keep.
     c.taken = true
@@ -154,6 +152,13 @@ test "nothing leaves on a card once the system says something else than before" 
         c.flush()
         assert !c.halted
         assert waits_for(mut near, 10 * vein.SECOND) == 1
+        // The system is between two cards. The socket is still there, and nothing leaves.
+        c.between = .Some(1)
+        c.send(to, false, b"held")
+        c.send(to, true, b"back")
+        c.flush()
+        assert !c.halted && waits_for(mut near, 50 * vein.MILLI) == 0
+        c.between = .None
         // A tunnel has come up since. Neither a queued packet leaves, nor a full batch of them, nor a short one.
         c.answers = [.Some(number_ip(4242))]
         c.send(to, false, b"two")
