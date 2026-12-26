@@ -60,6 +60,8 @@ function* lines(text) {
   }
 }
 export const headings = text => [...lines(text)].flatMap(([l, code]) => { const m = !code && /^(#{1,6}) (.+)$/.exec(l); return m ? [{ depth: m[1].length, text: m[2] }] : []; });
+/** The names that <a id="..."> gives to places which are no headings. */
+export const marks = text => [...lines(text)].flatMap(([l, code]) => code ? [] : [...l.matchAll(/<a id="([^"]+)">/g)].map(m => m[1]));
 const plain = t => t.replace(/`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
 
 export function cut(text, part) {
@@ -98,6 +100,7 @@ function build() {
       if (!part.section && !places.has(part.from)) places.set(part.from, `/docs/${page.id}/`);
       if (part.section) places.set(`${part.from}#${new GithubSlugger().slug(plain(part.section))}`, `/docs/${page.id}/`);
       for (const h of headings(text)) { const s = new GithubSlugger().slug(plain(h.text)); places.set(`${part.from}#${s}`, `/docs/${page.id}/#${slugger.slug(plain(h.text))}`); }
+      for (const m of marks(text)) places.set(`${part.from}#${m}`, `/docs/${page.id}/#${m}`);
       chunks.push([part, shift(text, part.lift)]);
     }
     pages.push({ page, chunks });
