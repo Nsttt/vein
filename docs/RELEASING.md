@@ -32,6 +32,18 @@ change what is offered, and cannot sign it.
 
   Then run `tools/release_keys.sh` and commit what it writes. It builds the public keys into the program, which `vein newer` and `vein check` need.
   Until both keys are there, `release-please.yml` proposes no release, and says so in its run.
+- **Make two quantum-safe keys** beside them, with OpenSSL 3.5 or later. The SSH keys could be forged with a large quantum computer, and these could not:
+
+  ```sh
+  for k in vein-release vein-release-next; do
+    openssl genpkey -algorithm SLH-DSA-SHA2-128s -aes-256-cbc -out $k.slh
+    echo "# vein-release slh-dsa-sha2-128s $(openssl pkey -in $k.slh -pubout -outform DER | tail -c 32 | openssl base64)"
+  done >>docs/release-signers
+  ```
+
+  Commit the file, run `tools/release_keys.sh` and commit what that writes. Keep `vein-release.slh` beside `vein-release`, since `tools/release.sh` looks for it there, and
+  each `next` with the other one. **From then on a list needs a signature of each kind,** and a Vein that was built with these keys takes no other. Do it early: a key only
+  helps the machines that had it before somebody could forge the other one. The lines are comments to `ssh-keygen`, which does not know such keys.
 - **Let the workflows open pull requests:** in the settings of the repository, under *Actions* and *General*, turn on *Allow GitHub Actions to create
   and approve pull requests*.
 - **Publish both fingerprints** in a second place: [what a signature is worth](#what-a-signature-is-worth) says why.
@@ -131,9 +143,9 @@ macos-arm64 4567...  vein-0.1.0.pkg
 - **It is the only list.** There is no `SHA256SUMS` beside it: the sums are in it, and two lists could say different things.
 - **The systems** are `debian-amd64`, `debian-arm64`, `debian-app` (the app in the tray), `linux-amd64`, `linux-arm64`, `macos-arm64` and
   `windows-amd64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
-- **The signature** is Ed25519, as `ssh-keygen -Y sign` makes it (`SSHSIG`, with the name space `vein-release`). A quantum computer could
-  forge it. A hash-based signature beside it, such as SLH-DSA, would stand against that, and its size would not matter here. It
-  waits until Blood has one, since a node could not check it before.
+- **The signature** is Ed25519, as `ssh-keygen -Y sign` makes it (`SSHSIG`, with the name space `vein-release`). Behind it, in the same file, is one of SLH-DSA-SHA2-128s
+  (FIPS 205) with the context `vein-release`, once `docs/release-signers` has a key for that. It rests on SHA-256 alone, so a quantum computer is not known to forge it.
+  `vein check`, `vein newer` and `tools/release.sh` want both. The command with `ssh-keygen` below looks at the first one only, and so do `tools/apt.sh` and the workflow for the image.
 
 ## How a node hears of it
 

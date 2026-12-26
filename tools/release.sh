@@ -1,6 +1,7 @@
 #!/bin/bash
 # release.sh TAG KEY: signs the draft of a release. docs/RELEASING.md says what comes before and after.
-#   KEY   the private key of the releases, whose public half is in docs/release-signers
+#   KEY   the private key of the releases, whose public half is in docs/release-signers. Beside it is KEY.slh, the quantum-safe one, once that
+#         file has the public half of one. This takes OpenSSL 3.5 or later: OPENSSL says which, if it is not the first one.
 # release.sh renew TAG KEY: signs the list of the newest release again, with the date of today. Its files stay.
 # With SIGN_APP, SIGN_PKG and NOTARY, as packaging/macos/build.sh takes them, it also makes the package for the Mac again, signed.
 # With DIR=DIRECTORY it signs the files that are there, and loads and sends nothing.
@@ -36,11 +37,35 @@ system_of() { # NAME
   *) echo "$1 is no package of $tag" >&2; return 1 ;;
   esac
 }
+openssl=${OPENSSL:-openssl}
+lasting=$(sed -nE 's|^# vein-release slh-dsa-sha2-128s ([A-Za-z0-9+/]{43}=)$|\1|p' "$signers")
+[ "$(grep -c '^# vein-release' "$signers" || true)" = "$(grep -c . <<<"$lasting" || true)" ] || { echo "$signers has a quantum-safe key with a mistake in it" >&2; exit 1; }
+# Whether somebody in the signers has signed the list in DIR, with a key of each kind if there are two.
+is_signed() { # DIR
+  local k t ok=1
+  ssh-keygen -Y verify -f "$signers" -I $who -n $space -s "$1/$list.sig" <"$1/$list" || return 1
+  [ -n "$lasting" ] || return 0
+  t=$(mktemp -d)
+  sed -n '/^-----BEGIN SLH-DSA SIGNATURE-----$/,/^-----END SLH-DSA SIGNATURE-----$/p' "$1/$list.sig" | sed '1d;$d' | "$openssl" base64 -d >"$t/signature"
+  for k in $lasting; do
+    # What stands before the 32 bytes of such a key in DER.
+    { printf '\x30\x30\x30\x0b\x06\x09\x60\x86\x48\x01\x65\x03\x04\x03\x14\x03\x21\x00'; "$openssl" base64 -d <<<"$k"; } >"$t/key"
+    if "$openssl" pkeyutl -verify -pubin -keyform DER -inkey "$t/key" -in "$1/$list" -sigfile "$t/signature" -pkeyopt context-string:$space >/dev/null 2>&1; then ok=0; fi
+  done
+  rm -rf "$t"
+  [ $ok = 0 ] && echo "Good quantum-safe signature" || { echo "no good quantum-safe signature" >&2; return 1; }
+}
 # Signs the list in DIR and reads it as those who load it will. This also notices a key that is not one of those people know.
 sign_list() { # DIR
   rm -f "$1/$list.sig"
   ssh-keygen -q -Y sign -f "$key" -n $space "$1/$list"
-  ssh-keygen -Y verify -f "$signers" -I $who -n $space -s "$1/$list.sig" <"$1/$list" || { echo "$key is none of the keys in $signers" >&2; return 1; }
+  if [ -n "$lasting" ]; then
+    [ -f "$key.slh" ] || { echo "there is no $key.slh, and $signers has a quantum-safe key" >&2; return 1; }
+    "$openssl" pkeyutl -sign -inkey "$key.slh" -in "$1/$list" -out "$1/$list.slh" -pkeyopt context-string:$space || { rm -f "$1/$list.slh"; echo "OpenSSL 3.5 or later has to sign: OPENSSL=PATH" >&2; return 1; }
+    { echo "-----BEGIN SLH-DSA SIGNATURE-----"; "$openssl" base64 -in "$1/$list.slh"; echo "-----END SLH-DSA SIGNATURE-----"; } >>"$1/$list.sig"
+    rm -f "$1/$list.slh"
+  fi
+  is_signed "$1" || { echo "$key is none of the keys in $signers" >&2; return 1; }
   cat "$1/$list"
 }
 # The list with the newest date is the newest release to everybody. What is newest says your own copy: on GitHub somebody could have taken
@@ -55,7 +80,7 @@ if [ -n "$renew" ]; then
   dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
   gh release download "$tag" -D "$dir" -p "$list" -p "$list.sig"
   # Whoever may write to the repository could have changed it. Only the line with the date is new.
-  ssh-keygen -q -Y verify -f "$signers" -I $who -n $space -s "$dir/$list.sig" <"$dir/$list" >/dev/null ||
+  is_signed "$dir" >/dev/null ||
     { echo "nobody we know has signed the list of $tag: nothing is renewed" >&2; exit 1; }
   [ "$(sed -n 2p "$dir/$list")" = "version ${tag#v}" ] || { echo "the list is not that of $tag" >&2; exit 1; }
   [[ "signed $now" > "$(sed -n 4p "$dir/$list")" ]] || { echo "the list is from later than now: look at the clock of this machine" >&2; exit 1; }
