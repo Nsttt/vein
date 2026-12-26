@@ -12,6 +12,8 @@ namespace veind
 /// What is in a copy. All else is about this machine alone, such as vein.conf, tokens and openings in routers, or comes back by itself.
 priv const COPIED: [str; 10] = ["identity", "hearts", "local.json", "machines.json", "blocked.json", "changes.json", "invites.json", "grafts.json", "aorta", "copies.json"]
 priv const COPIED_DIRS: [(str, str); 5] = [("hosted", ".json"), ("handed", ".json"), ("handed", ".was"), ("networks", ".json"), ("arteries.d", ".artery")]
+/// In DIR/restore: the controller had no list of common hearts, so that of the new machine goes too.
+priv const NO_AORTA: str = "no-aorta"
 /// Says when the copy was made, and of whom.
 priv const COPY_NOTE: str = "copy.json"
 /// Copies that stay.
@@ -296,6 +298,7 @@ priv fn stage_restore(dir: str, sealed: [u8], key: str, whole: bool) -> Restored
         if f.name.contains("/") { make_private(std.path.parent(path) ?? to)? }
         write_file(path, f.bytes)?
     }
+    if !files.any({ f => f.name == "aorta" }) { write_file(std.path.join(to, NO_AORTA), "")? }
     if !files.any({ f => f.name == "identity" }) { fail BadText { message: "this copy has no identity" } }
     let secret: [u8; 64] = [0; 64]
     if !read_secret(read_bytes_if_there(std.path.join(to, "identity"))? ?? [], mut secret) { fail BadText { message: "the identity in this copy is damaged" } }
@@ -344,6 +347,8 @@ pub fn finish_restore(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } fails 
         make_private(old)?
         let names: Vec<str> = [name.clone() for name in COPIED]
         for name in ["hosted", "handed", "networks", "arteries.d"] { names.push(name.clone()) }
+        let list = std.path.join(dir, "aorta")
+        if std.sys.Fs.exists(std.path.join(from, NO_AORTA))? && std.sys.Fs.exists(list)? { std.sys.Fs.rename(list, std.path.join(old, "aorta"))? }
         for name in names {
             let (new, here) = (std.path.join(from, name), std.path.join(dir, name))
             if !std.sys.Fs.exists(new)? { continue }
