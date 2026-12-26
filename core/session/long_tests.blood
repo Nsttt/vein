@@ -1,0 +1,103 @@
+/// Messages in pieces: lost, twice, in any order, bent, and more of them than there is room for.
+namespace vein
+
+/// A HANDOVER, which is one of the long ones, filled with `mark`.
+priv fn long_message(mark: u8) -> Vec<u8> {
+    let m = std.bytes.Bytes.new()
+    put_handover(mut m, NetId { controller: Addr { b: [mark; 10] }, number: 1 }, 1, Vec.filled(HANDOVER_LEN, mark))
+    m.into_vec()
+}
+
+/// Hands the pieces with these places to node 0, as if peer `i` had sent them. What came of the last one that led to anything.
+priv fn give_pieces(mut r: Rig, i: u32, all: Vec<Vec<u8>>, order: [u64]) -> Option<Vec<u8>> {
+    let whole: Option<Vec<u8>> = .None
+    for k in order {
+        if read_message(all[k]) is .Some(.Long { number, size, index, bytes }) {
+            let got = take_long(mut r.nodes[0], i, number, size, index, bytes, r.now.mono)
+            if got is .Some(w) { whole = .Some(w.clone()) }
+        }
+    }
+    whole
+}
+
+test "the pieces of a message make it whole again in any order, also when some come twice, and once only" {
+    let r = rig(1)
+    let m = long_message(5)
+    let all = cut_up(m)
+    assert is_too_long(m) && all.len() == 8 && all.all({ p => p.len() <= WHOLE_MOST - 48 })
+    assert give_pieces(mut r, 1, all, [0, 1, 2, 3, 4, 5, 6, 7]) == .Some(m.clone()) && r.nodes[0].longs.is_empty()
+    assert give_pieces(mut r, 1, all, [7, 3, 3, 0, 1, 7, 2, 6, 5, 4]) == .Some(m.clone()) && r.nodes[0].longs.is_empty()
+    assert give_pieces(mut r, 1, all, [0, 1, 2, 3, 5, 6, 7]) is .None
+    // The message is sent again, and only the one that was lost arrives.
+    assert give_pieces(mut r, 1, all, [4]) == .Some(m)
+}
+
+test "pieces of two peers, or of two messages, do not mix" {
+    let r = rig(1)
+    let (a, b) = (cut_up(long_message(5)), cut_up(long_message(6)))
+    assert give_pieces(mut r, 1, a, [0, 1, 2, 3]) is .None && give_pieces(mut r, 2, a, [4, 5, 6, 7]) is .None
+    assert give_pieces(mut r, 1, b, [4, 5, 6, 7]) is .None && r.nodes[0].longs.len() == 3
+    assert give_pieces(mut r, 1, a, [4, 5, 6, 7]) == .Some(long_message(5)) && give_pieces(mut r, 1, b, [0, 1, 2, 3]) == .Some(long_message(6))
+}
+
+test "nobody makes a node keep more than two messages each and 512 in all, for longer than ten seconds" {
+    let r = rig(1)
+    for mark in 0..9u8 { let _ = give_pieces(mut r, 1, cut_up(long_message(mark)), [0]) }
+    assert r.nodes[0].longs.len() == 2
+    let all = cut_up(long_message(200))
+    for i in 0..700u32 { let _ = give_pieces(mut r, 10 + i, all, [0]) }
+    assert r.nodes[0].longs.len() == 512 && r.nodes[0].longs[511].peer == 709
+    advance(mut r, 10 * SECOND)
+    assert give_pieces(mut r, 5, all, [0]) is .None && r.nodes[0].longs.len() == 1
+    // A peer that goes takes its pieces along.
+    let i = peer_no(r, 0, 1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let at = peer_no(r, 0, 1)
+    let _ = i
+    let _ = give_pieces(mut r, at, all, [0])
+    drop_peer(mut r.nodes[0], at)
+    assert !r.nodes[0].longs.any({ l => l.peer == at })
+}
+
+test "only the four kinds that are too long come in pieces, and none that would have fitted into a packet" {
+    let r = rig(1)
+    let first: Vec<u8> = Vec.filled(LONG_PIECE, 0u8)
+    // Sizes: nothing, one packet, the shortest that takes two, the longest, and one more.
+    for (size, fits) in [(0u64, false), (4, false), (1216, false), (1217, true), (LONG_MOST, true), (LONG_MOST + 1, false), (65_535, false)] {
+        r.nodes[0].longs.clear()
+        let _ = take_long(mut r.nodes[0], 1, 7, size.to_u16(), 0, first[..std.num.min(size, LONG_PIECE)], r.now.mono)
+        assert (r.nodes[0].longs.len() == 1) == fits
+    }
+    r.nodes[0].longs.clear()
+    // A place that there is not, and pieces of a wrong length.
+    for (index, len) in [(2u8, 1144u64), (255, 1144), (0, 1143), (0, 0), (1, 1144), (1, 855)] { assert take_long(mut r.nodes[0], 1, 7, 2000, index, first[..len], r.now.mono) is .None }
+    assert r.nodes[0].longs.is_empty()
+    for kind in 0..=255u8 {
+        first[0] = kind
+        let _ = take_long(mut r.nodes[0], 1, 7, 2000, 0, first, r.now.mono)
+        let got = take_long(mut r.nodes[0], 1, 7, 2000, 1, first[..856], r.now.mono)
+        // VESSEL, OFFER, ANSWER and HANDOVER.
+        assert got.is_some() == (kind == 0x0b || kind == 0x0d || kind == 0x0e || kind == 0x17)
+    }
+}
+
+@tag("random")
+test "whatever pieces come, no node traps, and a true message still gets through" (seed: u64) {
+    let r = rig(1)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let t = std.rand.seeded(seed)
+    let at = peer_no(r, 0, 1)
+    let good = long_message(9)
+    let all = cut_up(good)
+    let made: u64 = 0
+    for _k in 0..3000u64 {
+        let index = [0u64, 1, 6, 7, 8, 255, t.below(256)][t.below(7)].to_u8()
+        let size = [0u64, 3, 4, 1217, 2000, good.len(), LONG_MOST, 65_535, t.below(65_536)][t.below(9)].to_u16()
+        let len = [0u64, 1, LONG_PIECE, 856, t.below(1300)][t.below(5)]
+        let bytes: Vec<u8> = [(t.next() & 255).to_u8() for _j in 0..len]
+        if take_long(mut r.nodes[0], [1u32, 2, at][t.below(3)], (t.next() & 3).to_u32(), size, index, bytes, r.now.mono) is .Some(w) { made += 1; let _ = read_message(w) }
+        assert r.nodes[0].longs.len() <= 6
+        if t.below(50) == 0 { advance(mut r, 3 * SECOND) }
+    }
+    assert give_pieces(mut r, at, all, [0, 1, 2, 3, 4, 5, 6, 7]) == .Some(good)
+}

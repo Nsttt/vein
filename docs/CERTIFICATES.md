@@ -16,19 +16,20 @@ pieces, so nothing that worked before is lost. But when something changes, only 
 - **More than 1024 members, and members that do not see each other.** Neither is there yet. But both need a member that can prove by itself
   that it belongs, and that is what a certificate is.
 
-| what a member fetches, at most | version 2 | version 3 |
+| what a member fetches, at most | version 2 | now, in version 4 |
 |---|---|---|
-| after one other member has changed | 153,066 bytes | 465 bytes: the head and one certificate |
-| after a setting or a rule has changed | 153,066 bytes | about 25 KB: the head and the charter |
-| everything, with 1024 members | 153,066 bytes | 336,218 bytes |
+| after one other member has changed | 153,066 bytes | 17.6 KB: the head, its lasting signature and one certificate |
+| after a setting or a rule has changed | 153,066 bytes | about 45 KB: the head, that signature and the charter |
+| everything, with 1024 members | 153,066 bytes | 390,234 bytes |
+
+**Version 4 added the lasting signature,** which a quantum computer is not known to forge. It has 17 KB. It would have been far too much for each certificate, but the head vouches for all of
+them, so one is enough for everything. A member gets it with each change. Its other form has 8 KB and takes twenty times as long to make, and a controller stands still while it signs.
 
 The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
 when it restarts, and keeps the last 1024 changes.
 
-**Update every machine.** A Vein from before version 3 stays on its networks beside newer ones, with the settings it has. It still
-hears when it is put out itself. But it does not understand what else an updated controller says, so it hears of no other change, and goes on
-talking to somebody else who was put out. The others do not.
+**Version 4 leaves older ones behind.** Vein 0.1 does not talk to it, and addresses cover more keys, so every machine gets a new one. Networks have to be made and joined again. Before 1.0.0 that may happen once more.
 
 ## Why not ZeroTier's certificates as they are
 
@@ -79,8 +80,8 @@ hearts. It signs one thing only: who the controller is from now on. It cannot si
 
 ### What is signed
 
-    handover = version u8 (1) | netid[12] | number u32be | by ed[32] | to x[32] ed[32] | next ed[32]
-             | signature[64] over ("vein handover v1" || all before it), by the key `by`
+    handover = version u8 (2) | netid[12] | number u32be | by[32] | to x[32] ed[32] lasting[32] | next[32]
+             | signature[7984] over all before it, by the key `by`: one of Ed25519 and one of SLH-DSA
 
 `number` is 1 for the first handover of a network, and one more each time. `to` is the new controller. `next` is the key that may sign the
 handover after this one. The charter has the same in a field of its own: a number, and the key that may sign the handover with that number.
@@ -243,16 +244,17 @@ So a network can have a **limit**, in hours: `vein net limit NETWORK 7d`, or on 
 still the newest at this time*. Members pass it on. One whose last date is older than the limit takes the network down, and looks for news. It comes back as soon as it hears a later date.
 
 - **Why a signature.** That somebody heard from another member proves nothing: that one may be cut off as well. And `issued_at` alone does not help, since nothing is signed while nothing changes.
-- **Nothing new is signed.** Heads with the same revision and another date were equal before this, so an older member takes them for what it has.
+- **The date needs both signatures** of the head, like everything else. So a member that hears of a later one fetches the lasting signature, and nothing else with it.
 - **The limit itself has to be known** (charter field 0x800C). An older Vein would go on where its owner thinks that it stops. So it loses the network when the limit is set, and the operator hears that before, with the names.
 - **The price.** While the controller is off for longer than the limit, the whole network is down, but for the controller itself. Pick days and not hours. The clocks of the members have to be right: one that is ahead by more than the
   limit stops. One that is behind counts from when it heard the last date, and so does everybody when the clock of the controller was ahead. So a wrong clock can make the limit somewhat longer, and never switches it off. The network says so where it is off.
-- **What it costs in traffic:** nothing while the controller answers. The date comes with the answer that members get every minute anyway. A member that is cut off looks for others in the second half of its time, two every five minutes.
+- **What it costs in traffic:** the date comes with the answer that members get every minute anyway, and the signature is 17 KB for each member, ten times in each limit. With seven days that is 25 KB a day. A member that is cut off looks for others in the second half of its time, two every five minutes.
 
 ### What a change costs
 
 One change, such as a new name for the network, when all members talk to each other. Each message has 208 bytes of UDP payload. The numbers for 5 and 100 members were
-measured in the simulator, those for 1024 follow from the limit of 16.
+measured in the simulator, those for 1024 follow from the limit of 16. They are from before the lasting signature: that is 17 packets more for each member, from the controller or from
+whichever member it fetches from.
 
 | members | the controller sends, for each member | a member tells others, at most | all of them together |
 |---|---|---|---|
@@ -262,7 +264,7 @@ measured in the simulator, those for 1024 follow from the limit of 16.
 
 A member hears about as many as it tells. Most talk to a few others only, and then it is that few. To compare: the traffic of the change itself, with the polls and paths of those three
 seconds, was 13 KB with 5 members and 909 KB with 100. When the controller is out of reach, a question has 64 bytes, and the pieces come from one other member instead of from the controller:
-one packet of 336 bytes for one certificate, and 279 KB for everything in a network of 1024.
+one packet of 336 bytes for one certificate, and 279 KB for everything, without that signature, in a network of 1024.
 
 An older member neither says nor hears any of this. It goes on with the controller alone.
 

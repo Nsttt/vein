@@ -9,6 +9,7 @@ thing. GitHub runs nearly all of this for every pull request, and `.github/workf
 - **A made-up internet.** `core/sim/sim.blood` has latency and six kinds of routers. It is deterministic, so a failure can be repeated. Tests join
   nodes across every pair of routers, and throw random and damaged packets at them.
 - **The kernel's WireGuard.** `lab/cases/wireguard.sh` lets it talk to our sessions, in both directions.
+- **SLH-DSA.** `lab/cases/slhdsa.sh` compares ours with that of OpenSSL, signature for signature.
 - **ML-KEM.** `lab/cases/mlkem.sh` compares ours with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
 - **Random input.** `tools/fuzz.sh` throws it at everything that reads bytes from others, with new seeds each time. It runs for an hour in all before each
   release. [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.
@@ -26,7 +27,7 @@ side by side.
 | A whole LAN brought in, with DHCP, and two LANs with frames of full size | `bridge.sh`, `long.sh` |
 | Multicast that only some listen to, a game with a LAN list, mDNS, SSDP and a printer | `groups.sh`, `discover.sh` |
 | Captured traffic, searched for what should not be there, and what a heart logs and keeps | `secrecy.sh`, `quiet.sh` |
-| Traffic that was recorded, read by somebody for whom X25519 hides nothing any more | `quantum.sh` |
+| Traffic that was recorded, read by somebody for whom X25519 hides nothing any more, and a thief with the two keys of a member that a quantum computer gives | `quantum.sh` |
 | A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
 | A machine and a copy of it, a controller that is stolen, one that breaks and goes on from an encrypted copy, and invites that let in by themselves | `twins.sh`, `handover.sh`, `spare.sh`, `tickets.sh` |
@@ -68,7 +69,7 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
   newer version from a server of its own, which looks at every byte of the question and gives old, false and endless answers. `tools/repeat.sh` builds
   the packages twice, in two places and at two times, and says whether they are the same.
 - **Updates.** `tools/mixed.sh` runs the last release and the new version on one network, and updates one machine after the other. Until there is a
-  release it needs two commits: `tools/mixed.sh OLD NEW`.
+  release it needs two commits: `tools/mixed.sh OLD NEW`. Before 1.0.0 a version may leave the last release behind on purpose, and then it says that it has tested nothing.
 
 ## Speed
 

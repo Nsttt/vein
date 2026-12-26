@@ -12,7 +12,8 @@ test "ping frames have the right shape and checksums" {
 fn demo_of(nats: [vein.sim.Nat]) -> Demo {
     let d = Demo.new(1)
     for n in nats { if d.add(n, 20 * vein.MILLI, "m") is .Some(h) { let _ = d.join(h) } }
-    d.step(4 * vein.SECOND)
+    // Newcomers are let in together, every three seconds.
+    d.step(6 * vein.SECOND)
     d
 }
 
@@ -34,7 +35,7 @@ test "the state and the log are valid JSON whatever a machine is called" {
     let d = demo_of([.Open, .Symmetric])
     let _ = d.add(.FullCone, 0, "a \"b\" \\ \n é")
     let _ = d.ping(2, 3)
-    d.step(vein.SECOND)
+    d.step(3 * vein.SECOND)
     let state = std.bytes.Bytes.new()
     d.state(mut state)
     let log = std.bytes.Bytes.new()

@@ -1,7 +1,7 @@
 """Somebody with a recording and a quantum computer: quantum.py FILE.pcap NAME=IDENTITY_FILE...
 
 It knows every X25519 key: the long-term ones from the files, and the others because the programs in this lab were made with `weaken.py`.
-What it does not know are preshared keys, so it opens each session that had none, and what a heart passed on in one. For each pair it
+What it does not know are preshared keys, which the second key exchange makes, so it opens each session that had none, and what a heart passed on in one. For each pair it
 prints a line: both names, `open` or `inside` (their handshake went through a heart), the types of the messages it could read, how many of
 each, how many sessions of the pair it could not open, and how many packets went through those. A session may begin through a heart and go on
 directly, so its packets count where its handshake was. What goes through a heart is there twice, on the way to it and from it.

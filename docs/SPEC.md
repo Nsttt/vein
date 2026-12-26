@@ -12,11 +12,20 @@ simulator, in a browser and in the daemon (`node/`, package `veind`).
 
 ## 1. Identity
 
-- Secret: 64 bytes, an X25519 secret then an Ed25519 seed. `Public { x, ed }` is the pair of public keys.
-- **Address** (80 bits): the first 10 bytes of `BLAKE2s-256("vein addr v1" || x || ed)`. Text form is 16
+- Secret: 96 bytes, an X25519 secret, an Ed25519 seed, and 32 bytes that the **lasting keys** follow from. Those are the two that a quantum computer is not known to break.
+  With `derive(what, secret) = BLAKE2s-256("vein derive v1" || what || secret)` and `s` for the last 32 bytes:
+  - `slh`, an SLH-DSA-SHA2-128f key (FIPS 205) made of the first 48 bytes of `derive("node slh-dsa 1", s) || derive("node slh-dsa 2", s)`. It signs what a controller says.
+  - an ML-KEM-768 key (FIPS 203) with the seed `derive("node ml-kem 1", s) || derive("node ml-kem 2", s)`. It shows in each [key exchange](#the-second-key-exchange)
+    who is there. `kem` is `BLAKE2s-256("vein kem v1" || its public key)`.
+- `Public { x, ed, lasting }` are the public keys as they are written down everywhere: 96 bytes, with `lasting = BLAKE2s-256("vein lasting v1" || slh || kem)`.
+- **Address** (80 bits): the first 10 bytes of `BLAKE2s-256("vein addr v2" || x || ed || lasting)`. Text form is 16
   characters of lower-case Crockford base32.
-- **Card** (128 bytes): `x || ed || Ed25519(ed, "vein card v1" || x || ed)`. It proves the holder of `ed`
-  vouches for `x`. A reader checks the signature.
+- **Card** (192 bytes): `x || ed || slh || kem || Ed25519(ed, "vein card v2" || all before it)`. It proves the holder of `ed`
+  vouches for `x`. A reader checks the signature. For the lasting keys it proves nothing by itself: the address does, or a certificate.
+- **A lasting signature** (17,152 bytes) of a node is `slh || kem || SLH-DSA(context, message)`. A reader checks that the hash of the first two is `lasting`.
+- **A key that people keep in a file**, for lists of hearts and handovers, is a secret `t` of 32 bytes. Two keys follow from it: Ed25519 with the seed `derive("hand ed25519", t)`,
+  and SLH-DSA-SHA2-128s made of 48 bytes of `derive("hand slh-dsa 1", t) || derive("hand slh-dsa 2", t)`. Its public half is `BLAKE2s-256("vein signer v1" || ed || slh)`, and a
+  signature by it (7984 bytes) is `ed || slh || Ed25519[64] over context || message || SLH-DSA(context, message)`. **It holds only if both do.** The code is in `core/session/signing.blood`.
 - **Network id** (96 bits): controller address, then a big-endian u16, drawn at random from the free ones above 0. Text form is
   20 characters.
 - **Member MAC**: the first 6 bytes of `BLAKE2s-256("vein mac v1" || netid(12) || addr(10))` with bit 0 of
@@ -28,7 +37,7 @@ simulator, in a browser and in the daemon (`node/`, package `veind`).
 
 The outer packets are **exactly WireGuard's** (types 1 to 4, `Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s`, the
 construction and identifier strings, `mac1`, `mac2`, cookies, TAI64N, 8-byte little-endian counters). The
-preshared key is the result of [a second key exchange](#the-second-key-exchange), or zero without one. This lets the Linux kernel's WireGuard check our handshake, and
+preshared key is the result of [a second key exchange](#the-second-key-exchange), or zero for the first session of a pair. This lets the Linux kernel's WireGuard check our handshake, and
 `lab/cases/wireguard.sh` does that with a plain WireGuard peer built on these two modules (`lab/checks/wireguard`).
 
 Timers start from the WireGuard paper: rekey after 120 s (initiator only), reject after 180 s, keepalive after
@@ -64,16 +73,18 @@ An empty plaintext is a WireGuard keepalive.
 | 0x08 | ENDPOINTS | count u8 (at most 16), endpoint[count] |
 | 0x09 | UNREACHABLE | addr[10] (the heart has no session with it, for WHOIS or RELAY) |
 | 0x0A | VESSELS | count u8 (at most 16), then type u8, id[10], timestamp u64be each |
-| 0x0B | VESSEL | one signed vessel (232 to 985 bytes) |
+| 0x0B | VESSEL | one signed vessel (8184 to 9033 bytes, so it goes in [pieces](#long-messages)) |
 | 0x0C | OUTSIDE | u8: how others see the sender. 1 its port stays the same, 2 it changes from place to place, 3 no UDP, all else not known |
-| 0x0D | OFFER | algorithm u8, number u64be, public key (1184 bytes). See [The second key exchange](#the-second-key-exchange) |
-| 0x0E | ANSWER | algorithm u8, number u64be, ciphertext (1088 bytes) |
+| 0x0D | OFFER | algorithm u8, number u64be, public key (1184 bytes), ciphertext (1088 bytes). See [The second key exchange](#the-second-key-exchange) |
+| 0x0E | ANSWER | algorithm u8, number u64be, two ciphertexts (1088 bytes each) |
+| 0x0F | KEY | the lasting ML-KEM public key of the sender (1184 bytes), or nothing to ask for that of the other one |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
 | 0x11 | NET_STATUS | netid[12], status u8, 44 zeros: to somebody who is not a member |
+| 0x12 | LONG | number u32be, size u16be, index u8, bytes: a piece of a [long message](#long-messages) |
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be. With the top bit of `chunk` the rest of it counts quarters of 256 bytes. See [Fetching](#fetching) |
 | 0x16 | NET_PART | netid[12], from u64be, to u64be, size u32be, chunk u16be as asked for, bytes (1024 or 256, or fewer in the last one) |
-| 0x17 | HANDOVER | netid[12], number u32be, 0 to 5 signed handovers of 209 bytes each. See [Handovers](#handovers) |
+| 0x17 | HANDOVER | netid[12], number u32be, 0 or 1 signed handover of 8161 bytes. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x19 | NET_TICKET | netid[12], mark[32], u8 what came of the ticket with that mark: 0 the sender is in, 1 no such ticket, 2 not for this machine, 3 no room now, 4 and all else not known: later. See [Tickets](#tickets) |
 | 0x1A | NET_ASK | netid[12], number u32be (of handovers that the sender knows), have_revision u64be: has another member something newer? See [Members pass it on](#members-pass-it-on) |
@@ -85,8 +96,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
-NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network. Config version 2 also had 0 for a member, with the revision, size and
-hash in place of the zeros, and 0x12 and 0x13 for what 0x15 and 0x16 do now. A reader leaves a status of 0 alone.
+NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network. A reader leaves a status of 0 alone.
 The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
 
 ### Versions and features
@@ -97,7 +107,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 
 | kind | name | value | in |
 |---|---|---|---|
-| 1 | CARD | card[128]: x[32], ed[32], signature[64] | HELLO, WHOIS_OK |
+| 1 | CARD | card[192]: x[32], ed[32], slh[32], kem[32], signature[64] | HELLO, WHOIS_OK |
 | 2 | BOOT | u64be, random and new at each start of the node | HELLO |
 | 3 | NET_FIELDS | nothing yet: the sender reads fields in NET_HELLO | HELLO |
 | 4 | NAME | what the machine calls itself, UTF-8, at most 63 bytes | NET_HELLO |
@@ -117,7 +127,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
 
-`version` is 2, and it is for changes that a node cannot leave out. `oldest` is the oldest version the sender still talks to, which
+`version` is 3, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 3 does: `oldest` is 3 as well. `oldest` is the oldest version the sender still talks to, which
 rises only when an older one is not safe any more. Two nodes fit if neither version is below the other's `oldest`. If they do not, each
 answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
 the two is too old.
@@ -147,35 +157,49 @@ Of a HELLO with a version below 2 only that byte counts. No release had one.
 A decoder must accept arbitrary bytes. It returns `.None` or fails. **It never traps**: a trap kills the
 daemon, so any reachable trap on untrusted input is a remote denial of service.
 
+### Long messages
+
+OFFER, ANSWER, VESSEL and HANDOVER do not fit into one packet. Such a message, without its padding, is cut into pieces of 1144 bytes and a last one, and each goes in a LONG with
+the `size` of the whole message and its place. A packet with a full piece has 1200 bytes, or 1248 through a heart.
+
+- `number` is the first 4 bytes of the BLAKE2s-256 of the message. So the pieces of one that is sent again fill the gaps of the first. Nobody asks for a missing piece: whoever sent
+  the message repeats it as if it had been one packet that got lost.
+- A message has at most 9216 bytes. One that would have fitted into a packet is not taken this way, and no other kinds than these four.
+- A node puts together two messages of one peer at once, and 512 of all. The oldest one makes room, and each has 10 seconds. The code is in `core/session/long.blood`.
+
 ### The second key exchange
 
-X25519 can be broken once there is a large quantum computer, and whoever records traffic today can wait for one. So two nodes that can do
-it make a second exchange, with ML-KEM-768 (FIPS 203), **inside** a session that is there already. Its result is the preshared key of the
+X25519 can be broken once there is a large quantum computer. Whoever records traffic today can wait for one, and whoever has one can pose as anybody. So each pair
+makes a second exchange, with ML-KEM-768 (FIPS 203), **inside** a session that is there already. Its result is the preshared key of the
 next handshake. That is the place WireGuard has for this, so the packets outside stay WireGuard's. Whoever wants to read such a session has to
 break both. `core/session/exchange.blood` has all of it.
 
-A session is **bare** if its handshake had no preshared key, and **sealed** if it had one. This protects what is said, not who says it:
-a node still shows who it is with X25519 and Ed25519, so somebody with a quantum computer could pose as a node on the day they have it.
+A session is **bare** if its handshake had no preshared key, and **sealed** if it had one. There are three ML-KEM exchanges in each: one with a key pair that is new each time, which
+protects what is recorded, and one with the lasting key of each side, which only its holder can open. So **a sealed session is one with the holder of the lasting key**, on both sides.
+Whoever has only the X25519 and Ed25519 keys of a node gets no further than a bare one.
 
 **The messages.** The value of the HELLO field EXCHANGE is a list of numbers, one byte each: the algorithms its sender can do. There is one, 1 for
-ML-KEM-768. A number that a reader does not know is skipped. With several, both use the highest that both have.
+ML-KEM-768. A number that a reader does not know is skipped. With several, both use the highest that both have. Without one that both have, the two do not fit, as with a version that is too old.
 
-    OFFER  (0x0D) = algorithm u8 | number u64be | public key[1184]
-    ANSWER (0x0E) = algorithm u8 | number u64be | ciphertext[1088]
+    KEY    (0x0F) = the lasting public key[1184], or nothing
+    OFFER  (0x0D) = algorithm u8 | number u64be | new public key[1184] | ciphertext for the lasting key of who answers[1088]
+    ANSWER (0x0E) = algorithm u8 | number u64be | ciphertext for the new key[1088] | ciphertext for the lasting key of who offered[1088]
 
-`number` is random and new for each key pair, and the answer repeats it. Both sides then have
+Each side sends its KEY once along with its first HELLO, and again when the other one asks with an empty KEY, half a second apart at most. A reader takes one only if its hash is the `kem` of the card
+that it has of the peer, and keeps it. `number` is random and new for each key pair, and the answer repeats it. Both sides then have
 
-    key = BLAKE2s-256("vein exchange v1" || algorithm || number || ML-KEM secret || X25519 key of who offered || that of who answered
-                      || BLAKE2s-256(public key || ciphertext))
+    key = BLAKE2s-256("vein exchange v2" || algorithm || number || the three ML-KEM secrets, in the order new key, who answered, who offered
+                      || x, ed and lasting of who offered || those of who answered || BLAKE2s-256(value of OFFER || value of ANSWER))
     id  = 1 + (the first 2 bytes of BLAKE2s-256("vein exchange id v1" || key), as u16be) mod 1023
 
-**What passes in a bare session.** Between two that can do the exchange, only what makes a session and opens a path: HELLO, PROBE, PROBE_ACK,
-ENDPOINTS, VESSELS, VESSEL, OUTSIDE, OFFER and ANSWER. Everything else waits for a sealed one, for at most 10 seconds and 32 messages as it waits for a
-session: all from 0x10 on, so frames and all that is said about networks, and WHOIS, WHOIS_OK, RELAY, RELAYED and UNREACHABLE, which say who
-looks for whom. A heart counts as there only when its session is sealed.
+The values are what comes behind `number`.
 
-Until the first HELLO of a peer nobody knows whether it can. So these wait for that too, once. With a peer that cannot, everything
-passes as before, and `vein peers` and the page say so.
+**What passes in a bare session.** Only what makes a session and opens a path: HELLO, PROBE, PROBE_ACK, ENDPOINTS, OUTSIDE, OFFER, ANSWER, KEY, and LONG with one of those in it. Everything
+else waits for a sealed one, for at most 10 seconds and 32 messages as it waits for a session: all from 0x10 on, so frames and all that is said about networks, the lists of hearts, and WHOIS,
+WHOIS_OK, RELAY, RELAYED and UNREACHABLE, which say who looks for whom. A heart counts as there only when its session is sealed. **A reader drops all of that if it comes in a bare one.**
+
+**Who a peer is.** A config, a vessel and the hearts file name all three keys, and a session shows only `x`. So a peer has the place of a member or of a heart only if its card has the other two as
+well. One with another card is another machine, whatever its `x`.
 
 **Which key a handshake uses.** The preshared key enters only with the response, so the one who responds decides, and has to know what the other one
 has. The initiation says it, in the only place it has: **the last 10 bits of the nanoseconds in its timestamp are the `id` of the key that the
@@ -184,8 +208,6 @@ sender would like, or 0 for none.** That is a time like any other to WireGuard, 
 - The responder uses the key with that `id` if it has one, and otherwise none.
 - Of one peer a node takes an initiation every 20 ms. The first one that names a new key may come sooner: on a LAN it does.
 - The initiator tries all keys it has on the response, and then none. The X25519 part is computed once for all of them.
-- A node from before this puts any bits there. It has no key with us, so nobody looks at them. After a machine went back to such a version, one
-  handshake in 1023 fails and is tried again.
 - Of two keys that one pair has at the same time, no two have the same `id`: whoever answers draws again.
 
 The other way would be to guess: to respond with the key, and without it when nothing comes of that. It needs a second handshake after each
@@ -204,7 +226,7 @@ restart and after each lost packet, and cannot tell the two apart.
 | A bare session comes into use whose handshake began after a key was made | The other side does not have that key, so it has restarted or its time is up. Wipe it |
 | A key is too old | Wipe it |
 
-The initiator of a bare session offers at once, together with its first HELLO, unless it knows that the peer cannot. If there is no offer within
+The initiator of a bare session offers as soon as it has the KEY of the other side. If there is no offer within
 3 seconds the other side makes one. So a bare session between two that can always leads to a sealed one, whatever was lost.
 
 | lost, late or twice | then |
@@ -224,40 +246,26 @@ The initiator of a bare session offers at once, together with its first HELLO, u
   If no exchange works, the key opens its last session within the 3 minutes, and that one lasts for 3 more. Then the frames stop. That is loud, but going on
   quietly is what this has to prevent.
 - A key that carried no frames is used for **an hour** at most, and a new one is made after 50 minutes. That is so with a heart, and with a controller that is
-  not a member we talk to. A new one every 2 minutes would send 2.4 KB each time, and make an idle machine cost its heart more than twice of what it does now.
+  not a member we talk to. A new one every 2 minutes would send 4.7 KB each time, and make an idle machine cost its heart more than twice of what it does now.
 - The key of a pair that has stopped talking is wiped when its time is up, and its next frame needs a new exchange.
 
-**A peer that did it once** and says in a later HELLO that it cannot has gone back to an older Vein. It goes on without, or it would be cut off for no fault
-of its owner. But not quietly: `Event.Exposed` puts it into the log, and `vein peers` and the page show it until it can again. The node remembers
-this until it stops.
-
-**What it costs in time.** Two round trips more, before the first frame of a pair that has no key: the exchange and the second handshake. In a lab where a round trip
-through the heart takes 80 ms, the first ping took 190 ms before this and takes 339 ms with it (medians of 12). While a pair talks, it costs nothing: the next key is made while the session
-before goes on. The first frames to a peer with an older Vein wait one round trip for its HELLO, once.
-**A network can require it,** with the charter field 0x8008. Each member then keeps to this by itself:
-
-- No frame, no piece of one and no GROUPS of this network goes to a peer that cannot do the exchange, nor in a session without a key. They are
-  counted as dropped (`unsealed` in the API, and in words in `vein networks`).
-- What comes in such a session for this network is dropped and counted too.
-- The field must be known, so a member that does not know it turns the network off. The page names those before the operator turns it on, and
-  says of each why it is off. What this rule here still meets is a node that has not even read the charter: one from before config version 3, which goes on with the settings it had.
-- Other networks of the same pair are not touched.
-
-It has the bit because a node that skipped it would go on sending frames that the operator believes are safe.
+**What it costs in time.** Three round trips more, before the first frame of a pair that has not met since either of them started: the greeting with both KEYs, the exchange and the second handshake. Two when
+they still have the KEY of each other. While a pair talks, it costs nothing: the next key is made while the session before goes on.
 
 **Sizes.** Of the UDP datagrams, and with the headers of IPv6 and UDP:
 
 | | directly | with headers | through a heart | with headers |
 |---|---|---|---|---|
-| OFFER | 1232 | 1280 | 1280 | 1328 |
-| ANSWER | 1136 | 1184 | 1184 | 1232 |
+| KEY | 1232 | 1280 | 1280 | 1328 |
+| OFFER, in two | 1200 and 1184 | 1248 | 1248 and 1232 | 1296 |
+| ANSWER, in two | 1200 and 1088 | 1248 | 1248 and 1136 | 1296 |
 
-1280 is what every IPv6 link has to carry. An OFFER through a heart is 48 bytes over that, still less than a full frame through a heart (up to 1500). On a path
+1280 is what every IPv6 link has to carry. A KEY through a heart is 48 bytes over that, still less than a full frame through a heart (up to 1500). On a path
 that cannot carry it the system cuts the datagram, as it does with those frames.
 
 **What others can make a node do.** An exchange needs a session, so a stranger has paid for a handshake first, which costs us more than an answer.
 
-- Of one peer, 4 offers are answered at once, and then one a second. An answer costs about 25 microseconds.
+- Of one peer, 4 offers are answered at once, and then one a second. An answer costs three ML-KEM operations, about 60 microseconds together.
 - A public key is checked before anything is computed with it. A bad one gets no answer.
 - Only an answer to the offer that is out is opened, and only one. A wrong one makes a key that the other side does not have, and then all of it
   starts again. We draw 4 key pairs for one peer at once, and then one a second.
@@ -470,10 +478,9 @@ otherwise. Every allowance holds one second. Packets of up to 400 bytes may use 
 packets of a pair still pass when others have filled the heart. What is over is dropped, as on a full link. Answers to WHOIS, vessels
 and UNREACHABLE count for the last of the three, and each client gets 30 of them a second.
 
-OFFER and ANSWER are long, and nothing between two nodes goes on without them. A heart cannot read them, but knows them by their length:
-1232 and 1136 bytes. Of packets with one of these, each key may have 16 at once and then 4 a second use all of an allowance too. They count
-like any other, so strangers get no more of a heart than before. An older heart does not do this. When strangers have filled such a one, it may take
-minutes until two new nodes can talk, and a pair that talks can fall silent.
+KEY, OFFER and ANSWER are long, and nothing between two nodes goes on without them. A heart cannot read them, but knows their packets by their length:
+1232, 1200, 1184 and 1088 bytes. Of packets with one of these, each key may have 16 at once and then 4 a second use all of an allowance too. They count
+like any other, so strangers get no more of a heart than before.
 
 This keeps one stranger, or one address with a thousand keys, from using up a heart. It does not stop somebody with many addresses: with
 the limits above three can fill the last allowance with short packets, and then strangers have to share what is left. Whoever has many
@@ -594,20 +601,20 @@ an interface, packets for the rest of the world still go there.
 A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
 user makes and that nodes are *grafted* to. The hearts of an artery are used beside those of the aorta, and [before them](#3-paths).
 
-    vessel = body || Ed25519(signer, "vein vessel v1" || body)
-    body   = version u8 (1) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
-           | signer ed[32] | next ed[32] | heart_count u8 (1..4) | hearts
-    heart  = x[32] | ed[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
+    vessel = body || signature[7984] by the key `signer` with the context "vein vessel v2" over body. See [Identity](#1-identity)
+    body   = version u8 (2) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
+           | signer[32] | next[32] | heart_count u8 (1..4) | hearts
+    heart  = x[32] | ed[32] | lasting[32] | endpoint_count u8 (1..8) | endpoint[18] * endpoint_count
 
-No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists an endpoint twice. A vessel is at most 985
-bytes, so it fits one packet.
+No two hearts of a vessel share an X25519 or an Ed25519 key, and no heart lists an endpoint twice. A vessel has at most 9033
+bytes, nearly all of them for the signature.
 
 - A vessel we hold is replaced only by one of the same type and id, with a higher timestamp, signed by the key that ours
   names as `next`, and only when a heart of ours sent it, or for the aorta a member of a network of ours, or it came from a file. So a stolen heart key changes nothing, and neither does a
   member that lies.
-- The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose two keys hash to that
+- The first copy of an artery comes from a file, or from the **seed** the user named: the peer whose keys hash to that
   address, if it is itself a heart of the artery. An aorta comes only from a file, and the first one stays.
-- A node whose own keys, both of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
+- A node whose own keys, all of them, are in a vessel it holds is a heart. When the last such vessel drops it, it
   forgets the strangers it served.
 - A vessel vouches for its hearts' signing keys no more than a config does: a heart's own card overrules it.
 - VESSELS names the vessels that the one who gets it is a heart of, and with timestamp 0 an artery that the sender wants from it as the seed. Nobody else could
@@ -648,15 +655,18 @@ counts. Each node decides by itself who may send it frames, from that. Neither h
 
 All three begin with the same 14 bytes and end with a signature by the controller. Dates are Unix seconds.
 
-    start       = version u8 (3) | suite u8 (1) | netid[12]
-    charter     = start | issued_at u64be | fields | signature[64] over ("vein charter v3" || all before it)
-    certificate = start | addr[10] | issued_at u64be | fields | signature[64] over ("vein member v3" || all before it)
+    start       = version u8 (4) | suite u8 (1) | netid[12]
+    charter     = start | issued_at u64be | fields | signature[64] over ("vein charter v4" || all before it)
+    certificate = start | addr[10] | issued_at u64be | fields | signature[64] over ("vein member v4" || all before it)
     head        = start | revision u64be | issued_at u64be | member_count u32be | charter_hash[32] | members_hash[32]
-                | signature[64] over ("vein head v3" || all before it)
+                | signature[64] over ("vein head v4" || all before it)
 
-Suite 1 is Ed25519 and BLAKE2s-256. `charter_hash` is the hash of the whole charter, with its signature. `members_hash` is the hash of the
+Suite 1 is Ed25519, SLH-DSA-SHA2-128f and BLAKE2s-256. `charter_hash` is the hash of the whole charter, with its signature. `members_hash` is the hash of the
 hashes of all certificates, each whole, one after the other in the order of the addresses. Without members it is the hash of nothing. A
-reader checks the signature of the head and the hashes. The other signatures need no check then.
+reader checks both signatures of the head and the hashes. The other signatures need no check then.
+
+**The head has two signatures.** The one in it fits into a packet, and says that there is something to fetch. A quantum computer could forge it, so nothing counts by that alone. The other one is a
+[lasting signature](#1-identity) over all 162 bytes of the head, with the context "vein head v4". It comes first in every fetch.
 
 A piece keeps its bytes for as long as it says the same: the controller signs only what has changed, and the head.
 
@@ -670,21 +680,21 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 2 | routes | 1 to 128 routes |
 | charter | 3 | DNS | domain_len u8, domain, 1 to 4 times ip[16] |
 | charter | 9 | groups | 1 to 128 times: number u16be, name_len u8, name. The numbers rise and are not 0. A name has 1 to 32 bytes: `a` to `z`, digits, `-` and `_`, and begins with a letter or digit. Not `none` |
-| charter | 10 | handover key | number u32be, not 0, then the Ed25519 key that may sign the handover with that number. See [Handovers](#handovers) |
+| charter | 10 | handover key | number u32be, not 0, then the public half of the [key](#1-identity) that may sign the handover with that number. See [Handovers](#handovers) |
 | charter | 11 | ask links | empty: members are asked [how they reach each other](#how-members-reach-each-other) |
 | charter | 0x8004 | MTU | u16be. Always there |
 | charter | 0x8005 | IPv4 subnet | net u32be, prefix u8 |
 | charter | 0x8006 | no broadcast | empty |
 | charter | 0x8007 | rules | 1 to 256 times: len u16be, rule[len] |
-| charter | 0x8008 | sealed only | empty. Frames of this network go only through sessions with a key of the [second key exchange](#the-second-key-exchange) |
 | charter | 0x800C | limit | u32be, 1 to 8760: after how many hours without a later date a member stops. See [A limit for silence](#a-limit-for-silence) |
 | certificate | 1 | name | UTF-8, 1 to 63 bytes |
 | certificate | 0x8002 | X25519 key | 32 bytes. Always there |
-| certificate | 0x8003 | Ed25519 key | 32 bytes. Always there, and `addr` follows from the two |
+| certificate | 0x8003 | Ed25519 key | 32 bytes. Always there |
 | certificate | 0x8004 | IPv4 address | u32be |
 | certificate | 0x8005 | bridge | empty |
 | certificate | 0x8006 | groups | 1 to 16 numbers of groups, u16be, rising and not 0 |
 | certificate | 0x8007 | end | when it is no member any more: Unix seconds u64be, not 0. See [End dates](#end-dates) |
+| certificate | 0x8008 | lasting keys | 32 bytes: `lasting`. Always there, and `addr` follows from the three |
 
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
@@ -708,7 +718,7 @@ fields which of them it knows, and the operator hears who would be left behind b
     kinds = count u8 | kind u16be [count], rising
 
 - In the first two lists are the kinds with the highest bit. In the others are all, as a rule has no kind that may be skipped.
-- Whoever has not said it knows what there was before this field: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 of a certificate, 1 to 7
+- Whoever has not said it knows what there was before this field: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 and 0x8008 of a certificate, 1 to 7
   of a rule, and the actions 0 and 1. A field that cannot be read, or an empty one, says the same. After the four lists there may be more one
   day, and a reader skips that.
 - A NET_HELLO without any fields, which is the first one of a session, changes nothing. One that has fields and not this one comes from an older Vein, so what
@@ -728,7 +738,7 @@ controller was updated counts as older than it may be.
 
 The pieces travel together, and a signed config is saved as `head || pieces`:
 
-    pieces = charter_len u32be | charter | count u16be | entry[count]
+    pieces = lasting signature[17152] | charter_len u32be | charter | count u16be | entry[count]
     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 
 Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
@@ -813,8 +823,8 @@ saved config.
 A network can get another controller and keep its ID. [CERTIFICATES.md](CERTIFICATES.md#another-controller-for-a-network) has the reasons. The code is in
 `core/network/handover.blood`.
 
-    handover = version u8 (1) | netid[12] | number u32be | by ed[32] | to x[32] ed[32] | next ed[32]
-             | signature[64] by `by` over ("vein handover v1" || all before it)
+    handover = version u8 (2) | netid[12] | number u32be | by[32] | to x[32] ed[32] lasting[32] | next[32]
+             | signature[7984] by the [key](#1-identity) `by` with the context "vein handover v2" over all before it
 
 A node keeps for each network who controls it, which key may sign the handover with which number (the **heir**), and the last 64 handovers that it
 has followed. At first the controller is the one that the ID names, and the heir is that of the first charter in force that names one. A later charter with another heir,
@@ -1456,9 +1466,9 @@ LAN whose machines have an MTU of 1320 needs neither.
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
 The largest charter with the fields of today is 31,922 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
-9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only) + 8 (limit). The largest certificate is 295: 96 + 67 (name) + 72 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
-signed config is 336,218 bytes: 162 (head) + 4 + 31,922 + 2 + 1024 * (2 + 295). When one member changes, each member that has
-the revision before fetches the head and at most 303 bytes of pieces, for as long as the controller remembers what changed.
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only) + 8 (limit). The largest certificate is 331: 96 + 67 (name) + 108 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
+signed config is 390,234 bytes: 162 (head) + 17,152 (lasting signature) + 4 + 31,922 + 2 + 1024 * (2 + 331). When one member changes, each member that has
+the revision before fetches the head and at most 17,491 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
 
@@ -1551,14 +1561,16 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
 
 ### core/session/identity.blood and core/wire.blood, `namespace vein`
 
-    pub struct Identity { pub noise: vein.noise.Keypair, priv seed: [u8; 32], pub public: Public }  // not Copy
-    pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity    // wipes the argument
-    pub fn Identity.card(i: Identity) -> [u8; 128]
+    pub struct Identity { pub noise: vein.noise.Keypair, pub keys: LastingKeys, pub public: Public, .. }  // not Copy
+    pub fn Identity.from_secret(mut secret: [u8; 96]) -> Identity    // wipes the argument
+    pub fn Identity.card(i: Identity) -> [u8; 192]
     pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64]   // signs context || message
+    pub fn Identity.sign_lasting(i: Identity, context: [u8], message: [u8]) -> Vec<u8>    // LASTING_LEN bytes
+    pub fn Public.verify_lasting(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool
     pub fn Public.addr(p: Public) -> Addr
     pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool
     pub fn read_card(card: [u8]) -> Public fails { BadInput }        // checks length and signature
-    pub fn Public.text(p: Public) -> str; pub fn Public.parse(text: str) -> Public fails { BadInput }  // 103 digits
+    pub fn Public.text(p: Public) -> str; pub fn Public.parse(text: str) -> Public fails { BadInput }  // 154 digits
     pub fn NetId.mac(n: NetId, a: Addr) -> Mac; NetId.v6(n: NetId, a: Addr) -> [u8; 16]; NetId.tag(n: NetId) -> u32
 
     // A decoded inner message. Slices borrow the input.
@@ -1594,7 +1606,23 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
     put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
     put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
-    put_offer(mut out, number, key); put_answer(mut out, number, ciphertext)     // of the second key exchange
+    put_key(mut out, key); put_offer(mut out, number, value); put_answer(mut out, number, value)     // of the second key exchange
+
+### core/session/signing.blood, `namespace vein`
+
+    pub fn hand_public(secret: [u8; 32]) -> [u8; 32]
+    pub fn hand_sign(secret: [u8; 32], context: [u8], message: [u8]) -> Vec<u8>           // HAND_SIGNATURE_LEN bytes, a tenth of a second
+    pub fn hand_verify(public: [u8; 32], context: [u8], message: [u8], signature: [u8]) -> bool
+
+### core/session/slhdsa.blood, `namespace vein.slhdsa`
+
+SLH-DSA with SHA-256 of FIPS 205, in the sets 128s and 128f. It is ours, and nobody outside has reviewed it. It has no arithmetic that a secret goes into, only SHA-256.
+On an Apple M1 Max a signature takes 80 ms with 128s and 4 ms with 128f, and checking one 0.09 and 0.27 ms.
+
+    pub const SLH_128S: SlhSet; SLH_128F: SlhSet; pub fn SlhSet.signature_len(s: SlhSet) -> u64                 // 7856 and 17,088
+    pub struct SlhKey                                   // secret, not Copy. from_seed(set, seed: [u8; 48]), public_key, wipe
+    pub fn SlhKey.sign_into(k: SlhKey, context: [u8], message: [u8], fresh: [u8; 16], mut out: [u8])
+    pub fn slh_verify(set: SlhSet, public: [u8; 32], context: [u8], message: [u8], signature: [u8]) -> bool
 
 ### core/network/netconf.blood, `namespace vein`
 
@@ -1625,8 +1653,6 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     // For a network whose controller is known not to be the one that the ID names. `.None` asks for that one.
     pub fn open_config_of(signed: [u8], id: Option<NetId>, controller: Public) -> NetConfig fails { BadInput }
     pub fn open_head_of(signed: [u8], id: Option<NetId>, controller: Public) -> Option<Head>
-    // In config2.blood: what an older Vein saved.
-    pub fn open_old_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
 
 ### core/network/member_groups.blood, `namespace vein`
 

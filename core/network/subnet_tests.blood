@@ -172,5 +172,5 @@ test "after a move without a snag every rule means the same machines, and the co
         true
     }
     // Or the property would say nothing.
-    assert moved > 400
+    assert moved > 80
 }

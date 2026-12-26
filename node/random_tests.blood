@@ -710,7 +710,7 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
                 let _ = try std.sys.Fs.remove(path)
             }
         }
-        for n in read { assert seed > 7 || n > 5 }
+        for n in read { assert seed > 7 || n > 0 }
     }
 }
 

@@ -1655,6 +1655,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 note_passes(mut n, i, field_of(fields, FIELD_PASSES) is .Some(_), now, mut out)
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
                 note_start(mut n, i, slot, route, fields, now.mono, mut out)
+                note_boot(mut n, i, fields)
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
@@ -1666,8 +1667,8 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 n.message.clear()
                 put_hello(mut n.message, n.is_heart, n.card, n.boot)
                 send_message(mut n, i, .Some(route), now, mut out)
-                if fit == .Ok { show_lasting(mut n, i, .Some(route), now, mut out) }
             }
+            if fit == .Ok { show_lasting(mut n, i, .Some(route), now, mut out) }
         }
         .Probe { txid } => {
             let .Direct(from) = route else { return }

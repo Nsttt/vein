@@ -125,7 +125,7 @@ fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
 
 test "both sides open a session at the same instant" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("simultaneous handshakes", 2 * vein.SECOND) { seed =>
+        check_bound("simultaneous handshakes", 2500 * vein.MILLI) { seed =>
             // Long enough for both to have the network, even with slow links.
             let l = varied(seed, [.Open, .Open], 15 * vein.SECOND)
             time_to_talk(mut l, 0, 1, 60 * vein.SECOND)
@@ -146,7 +146,7 @@ test "a session both sides opened is renewed without a gap" {
 test "a lost handshake response is made up for" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // Up to 2.3 s until the handshake is tried again, and then two of them and the second key exchange between.
-        check_bound("lost handshake response", 4500 * vein.MILLI) { seed =>
+        check_bound("lost handshake response", 5 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
             l.w.cut(HEART, l.members[0], 1000)
@@ -216,7 +216,7 @@ test "one end restarts and only the other speaks" {
             l.w.reboot(l.members[1])
             time_to_reach(mut l, 0, 1, 60 * vein.SECOND)
         }
-        check_bound("one end restarts, relayed", 17 * vein.SECOND) { seed =>
+        check_bound("one end restarts, relayed", 18 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.reboot(l.members[1])
@@ -234,7 +234,7 @@ test "the heart restarts and has forgotten its clients" {
             l.w.reboot(HEART)
             time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        check_bound("heart restarts, one speaks", 28 * vein.SECOND) { seed =>
+        check_bound("heart restarts, one speaks", 29 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             some_time(mut l, 40 * vein.SECOND)
             l.w.reboot(HEART)
@@ -245,7 +245,7 @@ test "the heart restarts and has forgotten its clients" {
 
 test "a wall clock that went backwards does not lock a node out" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("clock an hour back after a restart", 17 * vein.SECOND) { seed =>
+        check_bound("clock an hour back after a restart", 18 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.hosts[l.members[1].to_u64()].wall_error = -3600 * 1_000_000_000

@@ -43,7 +43,7 @@ mkdir -m 755 "$STATE/solo"; touch "$STATE/solo/other"
 expect "a shared directory with other files is refused" 1 "chmod 700" solo id
 check "and left as it was" same "$(mode "$STATE/solo")" 755
 rm -r "$STATE/solo"; mkdir -m 700 "$STATE/solo"; echo nonsense >"$STATE/solo/identity"
-expect "a damaged identity is refused" 1 "expected 128 hex digits" solo up
+expect "a damaged identity is refused" 1 "expected 192 hex digits" solo up
 chown 1234 "$STATE/solo"
 expect "a directory of another user is refused" 1 "belongs to another user" solo id
 chown 0 "$STATE/solo"; chmod 777 "$STATE/solo"
