@@ -25,7 +25,7 @@ case "\$1 \$2" in
 "release view") echo \${DRAFT:-true} ;; "run list") echo 7 ;;
 # As it is when a part of the run has run again: the log of all of it is refused, and that of one job is not. The number of a job is its line in jobs.
 "run view") case "\$3 \$5" in
-  "7 jobs") awk -F '\t' '{ printf "%s{\"databaseId\":%d,\"name\":\"%s\"}", NR > 1 ? "," : "{\"jobs\":[", NR, \$1 } END { print "]}" }' $D/jobs | jq -r "\$7" ;;
+  "7 jobs") awk -F '\t' '{ printf "%s{\"databaseId\":%d,\"name\":\"%s\"}", (NR > 1 ? "," : "{\"jobs\":["), NR, \$1 } END { print "]}" }' $D/jobs | jq -r "\$7" ;;
   "--job --log") [ "\$4" != "\${NOLOG:-}" ] || exit 1; awk -F '\t' -v job="\$(sed -n "\$4p" $D/jobs)" '\$1 == job' $D/log ;;
   *) echo "too many API requests needed to fetch logs" >&2; exit 1 ;; esac ;;
 "release download") shopt -s dotglob; if [ "\${6:-}" = -p ]; then to=\$5; shift 5; while [ "\${1:-}" = -p ]; do cp -- $D/draft/\$2 "\$to/" || exit 1; shift 2; done; else cp -- $D/draft/* "\$5/"; fi ;;
