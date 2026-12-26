@@ -13,7 +13,8 @@ There is no release with it yet. [Build it](#build-it), and copy the file to the
 3. Android asks once whether Vein may be the VPN of this phone. Without that it can reach nothing.
 4. A private network has to let the phone in. Until then the app says so, and shows the address of the phone for whoever approves it.
 
-The switch at the top turns Vein off and on. It comes back by itself after the phone or the app was started anew, if it was on. To have it on
+Each network has a switch. One that is off sends nothing, nobody on it sees the phone, and it keeps its settings. Vein runs only while at least one is on, so with
+all of them off it takes no battery and leaves the place of the VPN free. What was on comes back by itself after the phone was started anew. To have it on
 always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 ## What works
@@ -26,7 +27,7 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 ## What does not
 
-- **Another VPN at the same time.** Android allows one. When another one starts, Vein goes off and says so.
+- **Another VPN at the same time.** Android allows one. When another one starts, all networks go off, and Vein says so.
 - **Names, if you have fixed a provider under *Private DNS*** in the settings of Android. Every name goes to that provider then. The app says so. Set it to
   *Automatic* to use the names of your networks.
 - **Programs that look for others by sending to everybody,** such as games and apps for speakers and printers. What they send to 255.255.255.255 or to a

@@ -223,6 +223,34 @@ def names(folder, phone, nets, first):
     phone.wish(lambda w: not w["names"])
 
 
+def switches(folder, phone, other, nets, first, second):
+    """Each network can be turned off and on by itself."""
+    on = lambda: {n["name"]: (n["on"], n["state"]) for n in phone.look()["networks"]}
+    packet = lambda net: (udp(address(second, net), address(first, net), 7, b"switched"))
+    ask(folder, "switch", nets[0], "off")
+    phone.wish(lambda w: "10.77.0.0/24" not in w["routes"] and "10.78.0.0/24" in w["routes"])
+    check("a network can be turned off alone", on()["home"] == (False, "off") and until(lambda: on()["work"] == (True, "ok")), on())
+    check("  and the other one goes on", arrives(phone, other, packet("10.78.0.0/24")) and not arrives(phone, other, packet("10.77.0.0/24"), 1.5))
+    ask(folder, "switch", nets[0], "on")
+    phone.wish(lambda w: "10.77.0.0/24" in w["routes"] and "10.78.0.0/24" in w["routes"])
+    check("  and it comes back", arrives(phone, other, packet("10.77.0.0/24")) and until(lambda: on()["home"] == (True, "ok")))
+
+
+def asleep(folder, nets):
+    """The same while no node runs, as when all networks are off."""
+    seen = json.loads(ask(folder, "look"))
+    check("without a node the app still sees the networks", {n["name"] for n in seen["networks"]} == {"home", "work"} and seen["state"] == "off", seen)
+    ask(folder, "set", nets[1], "allowDNS=1")
+    ask(folder, "rest")
+    ask(folder, "switch", nets[1], "on")
+    b = Phone(folder, "Second", {"addresses": ["127.0.0.1/8"], "gateways": [], "names": []})
+    wish = b.wish(lambda w: len(w["addresses"]) == 2)
+    check("one that is turned on then is the only one", "10.78.0.0/24" in wish["routes"] and "10.77.0.0/24" not in wish["routes"], wish)
+    check("  with the settings that it was given meanwhile", wish["domains"] == ["work.internal"], wish)
+    ask(folder, "set", nets[1], "allowDNS=0")
+    return b
+
+
 def main(top):
     around = {"addresses": ["127.0.0.1/8"], "gateways": [], "names": []}
     one, two = os.path.join(top, "one"), os.path.join(top, "two")
@@ -263,13 +291,22 @@ def main(top):
     check("packets arrive after the phone went to another network", arrives(b, a, packet))
     members = ask(one, "net", "members", nets[0])
     check("the controller hears its name", "Second" in members)
+    switches(two, b, a, nets, wa, wb)
+    check("the node ends", b.stop() == 1)
+    b = asleep(two, nets)
+    ask(two, "switch", nets[0], "on")
+    b.wish(lambda w: len(w["addresses"]) == 4)
     ask(two, "leave", nets[1])
     small = b.wish(lambda w: len(w["addresses"]) == 2)
     check("a network that it leaves goes from the interface", "10.78.0.0/24" not in small["routes"] and arrives(b, a, packet))
     ask(two, "leave", nets[0])
     b.wish(lambda w: not w["addresses"])
     check("without a network there is no interface", True)
+    ask(two, "join", nets[0])
+    b.wish(lambda w: w["addresses"])
     check("both end when their apps hang up", b.stop() == 1 and a.stop() == 1)
+    ask(two, "leave", nets[0])
+    check("a network can be left while no node runs", not json.loads(ask(two, "look"))["networks"])
 
 
 def ping(source, goal):
