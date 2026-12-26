@@ -112,6 +112,17 @@ wait_for 5 "$up"
 check "purges, though a router that has an opening of ours does not answer, and says which" "$left && from=\$SECONDS && dpkg -P vein >/root/said 2>&1 && $in_time && grep -q '\"outside\":31234' /root/said && ! [ -e /var/lib/vein ]"
 unchanged "nothing is left behind"
 
+echo "== a package with a list of common hearts"
+# Made by the program itself. Nobody answers at such an address.
+check "two lists, and a package with one" "for l in common own; do mkdir /root/\$l && cd /root/\$l && v=/root/docs/usr/bin/vein && \$v --dir /root/\$l/node artery init --aorta 203.0.113.5:9797 && \$v artery sign aorta.json || exit 1; done
+  cd /root && dpkg-deb -R new.deb listed && install -D -m 644 common/aorta listed/usr/share/vein/aorta && dpkg-deb -b listed listed.deb && ! cmp -s common/aorta own/aorta"
+check "a machine that is new starts with it" "dpkg -i /root/listed.deb && $running && cmp /root/common/aorta /var/lib/vein/aorta && vein status --json | grep -q '\"aorta\":\"[^\"]'"
+check "an update does not bring it back to who has taken it away" 'rm /var/lib/vein/aorta && dpkg -i /root/listed.deb && ! [ -e /var/lib/vein/aorta ]'
+check "a list that was there first stays" "dpkg -P vein && mkdir -m 700 /var/lib/vein && cp /root/own/aorta /var/lib/vein/ && dpkg -i /root/listed.deb && $running && cmp /root/own/aorta /var/lib/vein/aorta"
+check "a damaged list is said, and stops nobody" "dpkg -P vein && echo damaged >/root/listed/usr/share/vein/aorta && dpkg-deb -b /root/listed /root/damaged.deb && dpkg -i /root/damaged.deb >/root/said 2>&1 && grep -q 'not a signed aorta' /root/said && $running && ! [ -e /var/lib/vein/aorta ]"
+check "purges" 'dpkg -P vein && ! [ -e /var/lib/vein ] && ! [ -e /usr/share/vein ]'
+unchanged "nothing is left behind"
+
 echo "== install.sh"
 sh_in="cd /root/vein-*-linux-$arch && ./install.sh"
 in_box "tar -C /root -xzf /root/pkg/vein-*-linux-$arch.tar.gz"
@@ -139,6 +150,9 @@ check "back to install.sh, as the same node" "dpkg -r vein && rm -f /usr/local/b
 check "uninstalls" "$sh_in uninstall && ! systemctl is-active vein && ! ip link show vein0 && ! [ -e /usr/local/bin/vein ] && ! find /etc/systemd | grep vein"
 check "the identity stays" '[ -s /var/lib/vein/identity ]'
 check "purges" "$sh_in && vein app allow ann && $left && from=\$SECONDS && $sh_in purge >/root/said 2>&1 && $in_time && ! [ -e /var/lib/vein ]"
+check "with a list of common hearts beside it, a new machine starts with that" "cp /root/common/aorta /root/vein-*-linux-$arch/ && $sh_in && $running && cmp /root/common/aorta /var/lib/vein/aorta"
+check "and an update does not bring it back" "rm /var/lib/vein/aorta && $sh_in && ! [ -e /var/lib/vein/aorta ] && $sh_in purge"
+check "a damaged one stops nobody" "echo damaged | tee /root/vein-*-linux-$arch/aorta && $sh_in >/root/said 2>&1 && grep -q 'not a signed aorta' /root/said && $running && ! [ -e /var/lib/vein/aorta ] && $sh_in purge"
 in_box 'dpkg -P vein' >/dev/null 2>&1
 unchanged "nothing is left behind"
 

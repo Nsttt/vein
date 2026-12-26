@@ -41,6 +41,40 @@ test "an aorta is read at the start, and a damaged one stops it" {
     }
 }
 
+test "a list of hearts is for a node that has never run, and for no other" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let (file, dir) = (t.join("common")?, t.join("state")?)
+        let (common, own) = (signed_aorta(identity(4).public)?, signed_aorta(identity(5).public)?)
+        let kept = std.path.join(dir, "aorta")
+        // What is no list makes nothing, not even the directory.
+        for bad in [std.bytes.of_str(""), std.bytes.of_str("x"), signed_artery(identity(4).public, 1)?, common[..common.len() - 1].to_vec()] {
+            std.os.save_atomic(file, bad)?
+            assert (try give_common(dir, file)) is .Err(e) && e.message.contains("not a signed aorta")
+        }
+        assert (try give_common(dir, t.join("nothing")?)).is_err() && !std.sys.Fs.exists(dir)?
+        std.os.save_atomic(file, common)?
+        assert give_common(dir, file)?.contains("starts with") && mode_of(dir)? == 448 && std.slice.eq(read_bytes_if_there(kept)? ?? [], common)
+        let n = node(1)
+        assert load_vessels(dir, false, mut n, NOW)?.is_empty() && n.vessel_infos().len() == 1
+        // One that somebody put there stays, before the first start as well.
+        std.sys.Fs.remove(std.path.join(dir, "arteries.d"))?
+        std.os.save_atomic(kept, own)?
+        assert give_common(dir, file)?.contains("stays") && std.slice.eq(read_bytes_if_there(kept)? ?? [], own)
+        // Whoever asks for its address first has not run it yet.
+        std.sys.Fs.remove(kept)?
+        let _ = load_identity(dir)?
+        assert give_common(dir, file)?.contains("starts with")
+        // Once it has run, one that was taken away does not come back, not even with a new key.
+        let m = node(1)
+        let _ = load_vessels(dir, false, mut m, NOW)?
+        std.sys.Fs.remove(kept)?
+        std.sys.Fs.remove(std.path.join(dir, "identity"))?
+        assert give_common(dir, file)?.contains("has run") && read_bytes_if_there(kept)? is .None
+    }
+}
+
 test "with own hearts only, nobody looks at the aorta" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

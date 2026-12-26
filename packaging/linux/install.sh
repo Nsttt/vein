@@ -72,6 +72,9 @@ install)
   install -m 755 "$new" "$bin.new"
   mv -f "$bin.new" "$bin"
   if command -v restorecon >/dev/null; then restorecon "$bin" || true; fi
+  # Before the first start. One that has run, or has a list already, keeps what it has.
+  common=$(dirname "$new")/aorta
+  if [ -e "$common" ]; then "$bin" --dir /var/lib/vein start-with "$common" >/dev/null || true; fi
   "$bin" service install
   if [ -d /usr/local/share/vein-app ]; then put_app; fi
   say "installed. Next: vein join NETWORK"

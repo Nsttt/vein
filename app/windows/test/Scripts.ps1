@@ -60,7 +60,7 @@ function New-Machine {
     'inf' | Set-Content "$root/pack/driver/OemVista.inf"; 'inf' | Set-Content "$root/win/INF/oem7.inf"
     'readme' | Set-Content "$root/pack/README.txt"; 'app' | Set-Content "$root/pack/vein-app.exe"
     # vein.exe writes down its arguments, and fails when there is a file "fail-app".
-    "#!/bin/sh`nprintf '%s\n' `"vein `$*`" >>$root/native`ncase `$1 in app) [ ! -e $root/fail-app ];; esac" | Set-Content "$root/pack/vein.exe"
+    "#!/bin/sh`nprintf '%s\n' `"vein `$*`" >>$root/native`ncase `$1 in app) [ ! -e $root/fail-app ];; --dir) [ ! -e $root/fail-list ];; esac" | Set-Content "$root/pack/vein.exe"
     # cmd.exe removes directories as rd does: a link, and not what it leads to.
     "#!/bin/sh`nprintf '%s\n' `"cmd `$*`" >>$root/native`ncase `"`$*`" in *' rd /s /q '*) for d; do :; done; d=`$(printf %s `"`$d`" | tr '\\\\' /); if [ -L `"`$d`" ]; then rm `"`$d`"; else rm -rf `"`$d`"; fi;; esac" | Set-Content "$root/win/System32/cmd.exe"
     foreach ($f in 'install.ps1', 'uninstall.ps1') {
@@ -88,6 +88,16 @@ Check 'the first time: service, shortcut, start at login, who may use it, and th
     Has 'link to pf/Vein/vein-app.exe' (Log); Has 'run "pf/Vein/vein-app.exe" --at-login' (Log)
     Has 'task [pf/Vein/vein-app.exe] [] as PC/Ann Lee Interactive Limited battery=True,True priority=5 limit=00:00:00' (Log); Has "task starts`ntask goes" (Log)
     if ((Get-Content "$root/pf/Vein/vein-app.exe") -ne 'app') { throw 'no app' }
+    Hasnt 'start-with' $native
+}
+Check 'a list of common hearts in the package goes to the node before it starts' {
+    'list' | Set-Content "$root/pack/aorta"
+    Invoke-It "$root/pack/install.ps1"
+    Hasnt 'THROWS' $said; Hasnt 'WARNING' $said
+    Has "vein --dir pd/Vein start-with pack/aorta`nvein service install" $native
+    New-Item "$root/fail-list" | Out-Null
+    Invoke-It "$root/pack/install.ps1"
+    Hasnt 'THROWS' $said; Has 'was not taken' $said; Has 'vein service install' $native
 }
 Check 'an update stops the app first, lets nobody new in, and starts it without a window' {
     Invoke-It "$root/pack/install.ps1"

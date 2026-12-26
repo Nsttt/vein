@@ -22,6 +22,8 @@ if [ "$1" = configure ]; then
   deb-systemd-helper purge vein-console.service >/dev/null || true
   rm -f /etc/systemd/system/multi-user.target.wants/vein-console.service /etc/systemd/system/vein.service.wants/vein-console.service
   rmdir /etc/systemd/system/vein.service.wants 2>/dev/null || true
+  # Before the first start. One that has run, or has a list already, keeps what it has.
+  if [ -e /usr/share/vein/aorta ]; then /usr/bin/vein --dir /var/lib/vein start-with /usr/share/vein/aorta >/dev/null || true; fi
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     systemctl reset-failed vein-console.service 2>/dev/null || true

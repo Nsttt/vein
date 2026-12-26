@@ -22,6 +22,7 @@ vein set NETWORK preferForGames=1  broadcasts and multicasts of programs that na
 vein set NETWORK allowWake=1       members of that network may have this machine wake others on its LANs
 vein wake MAC|NAME [via MEMBER]    through that member, or without one through every member who bridges
 vein wake save NAME MAC [via MEMBER] | list | forget NAME
+vein start-with FILE               gives a node that has never run the signed list of common hearts in FILE. Installers do this
 vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
 vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart and a new signing key, and artery-next.json with the one for the next version
 vein artery sign artery.json       writes ID.artery

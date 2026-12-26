@@ -21,14 +21,15 @@ export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI VEIN_JOIN
 compose() { docker compose "$@"; }
 clean() {
   # First, since these are on the network of the others.
-  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-refused $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
+  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-refused $name-lost $name-bad $name-plain $name-dead $name-listed >/dev/null 2>&1
   compose down -v -t 2 --remove-orphans >/dev/null 2>&1
-  docker volume rm $name-alone $name-far $name-self >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
+  docker volume rm $name-alone $name-far $name-self $name-listed >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
 }
 clean; mkdir -p "$work"
 trap clean EXIT; trap 'exit 1' INT TERM
-"$here/build.sh" $name >"$work/build" 2>&1 || { tail -n 20 "$work/build"; exit 1; }
+# Without the common hearts, so that nothing here depends on them, or bothers them.
+AORTA= "$here/build.sh" $name >"$work/build" 2>&1 || { tail -n 20 "$work/build"; exit 1; }
 
 passed=0 failed=0
 check() { # DESCRIPTION SCRIPT
@@ -186,6 +187,17 @@ check "nonsense in the environment is refused, and leaves no console.conf" '! do
   [ -z "$(docker run --rm -v $name-alone:/c --entrypoint find $name /c -name console.conf)" ]'
 check "without VEIN_CONSOLE_LISTEN it is for its own machine only" 'docker run -d --name $name-alone --user vein-console -v $name-alone:/var/lib/vein-console $name console && wait_for 5 "docker logs $name-alone 2>&1 | grep -qF \"listening on http://127.0.0.1:9798\""'
 check "root does not run it" '! docker run --rm $name console 2>"$work/said" && says "as the user vein-console"'
+
+echo "== an image with a list of common hearts"
+# Nobody answers at such an address.
+docker run --rm --entrypoint sh $name -c 'cd /root && vein --dir /root/node artery init --aorta 203.0.113.5:9797 >&2 && vein artery sign aorta.json >&2 && cat aorta' >"$work/aorta" 2>"$work/said"; chmod 644 "$work/aorta"
+check "a node that is new starts with it" '[ -s $work/aorta ] && docker run -d --name $name-listed -v $work/aorta:/usr/share/vein/aorta:ro $name && wait_for 10 "docker exec $name-listed vein status" && docker exec $name-listed cmp /usr/share/vein/aorta /var/lib/vein/aorta && docker exec $name-listed vein status --json | grep -q "\"aorta\":\"[^\"]"'
+check "a restart does not bring it back to who has taken it away" 'docker exec $name-listed rm /var/lib/vein/aorta && docker restart -t 5 $name-listed && wait_for 10 "docker exec $name-listed vein status" && ! docker exec $name-listed test -e /var/lib/vein/aorta'
+check "nor does a new key" 'docker exec $name-listed rm /var/lib/vein/identity && docker restart -t 5 $name-listed && wait_for 10 "docker exec $name-listed vein status" && ! docker exec $name-listed test -e /var/lib/vein/aorta'
+docker rm -fv $name-listed >/dev/null 2>&1
+check "who asks for the address before the first start gets the list all the same" 'docker run --rm -v $name-listed:/var/lib/vein $name id && docker run -d --name $name-listed -v $name-listed:/var/lib/vein -v $work/aorta:/usr/share/vein/aorta:ro $name && wait_for 10 "docker exec $name-listed vein status" && docker exec $name-listed cmp /usr/share/vein/aorta /var/lib/vein/aorta'
+docker rm -fv $name-listed >/dev/null 2>&1; echo damaged >"$work/damaged"
+check "a damaged list is said, and stops nobody" 'docker run -d --name $name-listed -v $work/damaged:/usr/share/vein/aorta:ro $name && wait_for 10 "docker exec $name-listed vein status" && docker logs $name-listed 2>&1 | grep -q "not a signed aorta" && ! docker exec $name-listed test -e /var/lib/vein/aorta'
 
 echo "$passed passed, $failed failed"
 [ $failed = 0 ]

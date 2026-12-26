@@ -154,6 +154,32 @@ Check 'purges, and nothing is left behind' {
     Need (-not (Get-NetAdapter -Name 'vein*' -ErrorAction SilentlyContinue)) 'an adapter is still there'
     Need (-not (Get-NetFirewallRule -DisplayName 'Vein*' -ErrorAction SilentlyContinue)) 'a rule of the firewall is still there'
 }
+# Last, with a machine that is new again. The program makes the list itself, and nobody answers at such an address.
+$list = "$env:TEMP\vein-list"
+Check 'a package with a list of common hearts' {
+    New-Item -ItemType Directory $list | Out-Null
+    $vein = "$Package\vein.exe"
+    Push-Location $list
+    try { Vein --dir "$list\node" artery init --aorta 203.0.113.5:9797; Vein artery sign aorta.json } finally { Pop-Location }
+    Copy-Item "$list\aorta" $Package
+}
+Check 'a new machine starts with it' {
+    Run-Script "$Package\install.ps1"
+    Wait-For 60 'the node' { Vein status }
+    Need ((Get-FileHash "$state\aorta").Hash -eq (Get-FileHash "$list\aorta").Hash) 'another list'
+    Need ((Vein status --json) -match '"aorta":"[^"]') 'the node does not use it'
+}
+Check 'an update does not bring it back to who has taken it away' {
+    Remove-Item "$state\aorta"
+    Run-Script "$Package\install.ps1"
+    Wait-For 60 'the node' { Vein status }
+    Need (-not (Test-Path "$state\aorta")) 'it is back'
+}
+Check 'purges that too' {
+    Run-Script "$env:ProgramFiles\Vein\uninstall.ps1" -Purge
+    foreach ($p in "$env:ProgramFiles\Vein", $state) { Need (-not (Test-Path $p)) "$p is still there" }
+}
+Remove-Item $list, "$Package\aorta" -Recurse -Force -ErrorAction SilentlyContinue
 if ($script:failed) {
     foreach ($log in "$state\vein.log", "$env:SystemRoot\INF\setupapi.dev.log") { if (Test-Path $log) { Write-Host "== $log"; Get-Content $log -Tail 60 } }
 }

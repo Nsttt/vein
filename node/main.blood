@@ -19,6 +19,8 @@ Run a node
                                    each invite once
   vein take-back                   once no node runs here: removes what it opened in a router that keeps openings forever. An
                                    uninstall does this too
+  vein start-with FILE             before the first start: use the common hearts in FILE, a signed aorta. A node that has run, or
+                                   has such a list, keeps what it has. Installers do this
   vein id                          address, and the KEY others use to name this node as a heart
 
 Use the running node

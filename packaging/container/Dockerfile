@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 iputil
 ARG TARGETARCH
 COPY vein-$TARGETARCH /usr/bin/vein
 COPY entrypoint.sh /usr/bin/vein-entrypoint
+COPY share/ /usr/share/vein/
 COPY LICENSE THIRD-PARTY.md /usr/share/doc/vein/
 LABEL org.opencontainers.image.licenses=MIT org.opencontainers.image.source=https://github.com/Nsttt/vein
 # No VOLUME: each container would leave a nameless one behind. Mount /var/lib/vein, or /var/lib/vein-console for the console.

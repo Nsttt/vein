@@ -125,6 +125,24 @@ pub fn save_grafts(dir: str, grafts: Vec<Graft>) needs { std.os.Libc } fails { S
     write_file(std.path.join(dir, "grafts.json"), std.json.encode(GraftsFile { grafts: grafts.clone() }))?
 }
 
+/// `vein start-with FILE`, which installers call before the first start: gives the node of `dir` the signed list of common hearts in `file`. Only one
+/// that has never run gets it, so nobody loses their own list, and an update does not bring back what somebody took away. Answers what to print.
+///
+/// Every start makes `arteries.d`: see [[load_vessels]]. The identity says less, since `vein id` makes one before the first start, and whoever wants a new
+/// key removes it.
+pub fn give_common(dir: str, file: str) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
+    let .Some(signed) = read_bytes_if_there(file)? else { fail StateError { message: "$file: there is no such file" } }
+    let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false }
+    if !good { fail StateError { message: "$file: not a signed aorta" } }
+    open_dir(dir)?
+    let ran = std.sys.Fs.exists(std.path.join(dir, "arteries.d")) catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
+    if ran { return "a node has run in $dir: its hearts stay as they are\n" }
+    let path = std.path.join(dir, "aorta")
+    if read_bytes_if_there(path)? is .Some(_) { return "$path is there already, and stays\n" }
+    write_file(path, signed)?
+    "the node in $dir starts with the hearts of $file\n"
+}
+
 /// Gives a new node its aorta and arteries, and answers which arteries were asked for. A damaged artery is reported and
 /// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error. With `own_only` the node never
 /// hears of the aorta, so nothing can go to its hearts, and none can send a later version.

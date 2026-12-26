@@ -8,6 +8,8 @@ for name in vein vein-uninstall; do
   if [ -L "/usr/local/bin/$name" ] || [ ! -e "/usr/local/bin/$name" ]; then ln -sfn "/Library/Vein/$name" "/usr/local/bin/$name"
   else echo "/usr/local/bin/$name is in the way: use /Library/Vein/$name"; fi
 done
+# Before the first start. One that has run, or has a list already, keeps what it has.
+[ ! -e /Library/Vein/aorta ] || /Library/Vein/vein --dir "/Library/Application Support/Vein" start-with /Library/Vein/aorta
 /Library/Vein/vein service install || exit
 
 # Opens the app for user number $1, in their session and with their rights, with the words after that.
