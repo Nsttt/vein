@@ -39,14 +39,15 @@ export const PAGES = [
     parts: [{ from: "docs/COMMANDS.md" }] },
   { id: "api", group: "Reference", title: "The local API", about: "Write a program or a page of your own.", parts: [{ from: "docs/API.md" }] },
   { id: "how-it-works", group: "Inside", title: "How it works", about: "Identity, sessions, paths, networks and the switch, and what Vein cannot do.",
-    parts: [{ from: "docs/HOW_IT_WORKS.md" }] },
+    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [[" [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.", ""]] }] },
   { id: "protocol", group: "Inside", title: "The protocol", about: "Every byte on the wire, for people who want to check.",
     parts: [{ from: "docs/SPEC.md", until: "7. Module contract", edit: [
+      ["\n\nWhat it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).", ""],
       ["\n\nThe core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,\nframes and the time, and gets back datagrams and frames to send. The same code runs in tests, in the\nsimulator, in a browser and in the daemon (`node/`, package `veind`).", ""],
     ] }] },
   { id: "certificates", group: "Inside", title: "Certificates", about: "Why the settings of a network come in pieces, and how to add one.", parts: [{ from: "docs/CERTIFICATES.md" }] },
   { id: "testing", group: "Inside", title: "How it is tested", about: "The simulator, the labs, and breaking the code on purpose.",
-    parts: [{ from: "docs/TESTING.md", edit: [[" [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.", ""], ["\n\nAll of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](../SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1 }] },
+    parts: [{ from: "docs/TESTING.md", edit: [[" [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.", ""], [" [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.", ""], ["\n\nAll of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](../SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1, edit: [["took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).", "took the network over."]] }] },
   { id: "try", group: "Inside", title: "Three machines in one", about: "Run a heart and two machines inside one Linux machine.", parts: [{ from: "docs/TRY.md" }] },
 ];
 
