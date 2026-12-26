@@ -525,7 +525,7 @@ pub fn MacTap.unwatch(mut t: MacTap, mut poll: std.sys.Poller) needs { std.sys.P
 
 /// Sets the MAC, MTU, addresses, routes and name servers, and brings the interface up. Goes on after a failure, so
 /// that a route somebody else has does not cost the user the whole network, and reports the first one.
-pub fn MacSetup.configure(mut t: MacSetup, c: LinkConfig) needs { std.sys.Process, std.os.Libc, MacSys } fails { TapError } {
+pub fn MacSetup.configure(mut t: MacSetup, c: LinkConfig) needs { std.sys.Process, std.os.Libc, MacSys, std.sys.Stdio, std.sys.Clock } fails { TapError } {
     if !(std.os.target() is .MacOs) { fail .Unsupported }
     if c.mtu < 1280 || c.mtu.to_i32() > FETH_MTU { fail TapError.BadMtu { mtu: c.mtu } }
     let name = feth(t.number)
@@ -570,7 +570,7 @@ priv fn mac_set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Li
     }
 }
 
-priv fn set_routes(mut t: MacSetup, c: LinkConfig) needs { std.os.Libc, MacSys } fails { TapError } {
+priv fn set_routes(mut t: MacSetup, c: LinkConfig) needs { std.os.Libc, MacSys, std.sys.Stdio, std.sys.Clock } fails { TapError } {
     let wanted = wanted_routes(c, t.link)
     let first: Option<TapError> = .None
     let before = t.routes.clone()
@@ -589,9 +589,10 @@ priv fn set_routes(mut t: MacSetup, c: LinkConfig) needs { std.os.Libc, MacSys }
         }
         let code = change_route(RTM_ADD, r)
         if code == 0 { kept.push(r); continue }
+        let reason = (std.os.Errno { code }).message()
         // Without one of those a few programs find less. That is no reason to call the network broken.
-        if r.scoped { continue }
-        if first is .None { first = .Some(TapError.Link { command: "add route ${route_text(r)}", reason: (std.os.Errno { code }).message() }) }
+        if r.scoped { log("${feth(t.number)}: programs that ask everybody here may find nobody, since macOS refuses the route ${route_text(r)}: $reason"); continue }
+        if first is .None { first = .Some(TapError.Link { command: "add route ${route_text(r)}", reason }) }
     }
     t.routes = move kept
     if first is .Some(e) { fail e }
