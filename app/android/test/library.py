@@ -49,7 +49,8 @@ class Phone:
         self.spare = [socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM) for _ in range(24)]
         ours, line = socket.socketpair()
         fds = [line.fileno(), theirs.fileno()] + [there.fileno() for _, there in self.spare]
-        self.child = subprocess.Popen([sys.executable, __file__, LIBRARY, str(line.fileno())], pass_fds=fds)
+        self.child = subprocess.Popen([sys.executable, __file__, LIBRARY, str(line.fileno())], pass_fds=fds, stderr=subprocess.PIPE, text=True)
+        threading.Thread(target=lambda: [print(f"{name}: {x}", end="", flush=True) for x in self.child.stderr], daemon=True).start()
         self.line = ours
         ours.sendall((json.dumps({"dir": folder, "words": ["up"], "tunnel": theirs.fileno(), "name": name, "system": "Test", "heart": heart}) + "\n").encode())
         self.tell(around)
@@ -175,8 +176,8 @@ def until(what, seconds=20):
     raise RuntimeError("it took too long")
 
 
-def check(what, good):
-    print(("ok    " if good else "FAIL  ") + what, flush=True)
+def check(what, good, seen=None):
+    print(("ok    " if good else "FAIL  ") + what + ("" if good or seen is None else f": {seen}"), flush=True)
     if not good:
         raise SystemExit(1)
 
@@ -187,7 +188,8 @@ def address(wish, inside):
     return next(a.split("/")[0] for a in wish["addresses"] if (ip := ipaddress.ip_address(a.split("/")[0])).version == where.version and ip in where)
 
 
-def names(folder, phone, nets):
+def names(folder, phone, nets, first):
+    """`first` is the interface of the other phone. Who asks first gets the first address, so that may be either."""
     resolver = Resolver()
     around = {"addresses": ["127.0.0.1/8"], "gateways": [], "names": [resolver.place]}
     phone.tell(around)
@@ -201,8 +203,10 @@ def names(folder, phone, nets):
         until(lambda: said.append(asks(phone, wish, "first.work.internal", seconds=1)) or (said[-1] or (9,))[0] == 0, 10)
     except RuntimeError:
         raise RuntimeError(f"no name: {said[-3:]}, {wish}")
-    check("a member has a name", asks(phone, wish, "first.home.internal") == (0, ["10.77.0.1"]))
-    check("  and in the other network too", asks(phone, wish, "First.WORK.internal") == (0, ["10.78.0.1"]))
+    said = asks(phone, wish, "first.home.internal")
+    check("a member has a name", said == (0, [address(first, "10.77.0.0/24")]), said)
+    said = asks(phone, wish, "First.WORK.internal")
+    check("  and in the other network too", said == (0, [address(first, "10.78.0.0/24")]), said)
     check("  and an IPv6 address", ":" in asks(phone, wish, "first.home.internal", 28)[1][0])
     check("nobody else has one", asks(phone, wish, "nobody.home.internal") == (3, []))
     check("nothing of that went to the server outside", not resolver.heard)
@@ -251,7 +255,7 @@ def main(top):
     check("  and the answer finds its way back", arrives(a, b, udp(theirs, ours[0], 40000, b"back", 7), got=udp(theirs, ours[1], 40000, b"back", 7)))
     for net in nets:
         ask(one, "net", "name", net, a.look()["address"], "First")
-    names(two, b, nets)
+    names(two, b, nets, wa)
     networks = until(lambda: [n for n in b.look()["networks"] if n["state"] == "ok"][1:] and b.look()["networks"])
     check("the app hears that it is connected", {n["name"] for n in networks} == {"home", "work"} and b.look()["state"] == "on")
     b.tell({"addresses": ["127.0.0.1/8", "192.0.2.77/24"], "gateways": ["192.0.2.1"], "names": []})
