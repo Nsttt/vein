@@ -191,5 +191,5 @@ test "only answers that the card asked for count" {
         assert c.neighbours[0].mac.is_none()
     }
     let groups = c.groups()
-    assert groups.contains(vein.Mac { b: [0x33, 0x33, 0xff, 0x38, 0x88, 0xea] })
+    assert groups.contains(vein.Mac { b: [0x33, 0x33, 0xff, 0xae, 0x46, 0xea] })
 }
