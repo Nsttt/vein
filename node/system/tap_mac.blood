@@ -579,16 +579,18 @@ priv fn set_routes(mut t: MacSetup, c: LinkConfig) needs { std.os.Libc, MacSys }
     t.routes = wanted.clone()
     t.underlay = c.underlay.clone()
     keep_underlay(mut t)
-    let table = read_routes(kernel_table(1))
+    let table = read_all_routes(kernel_table(1), true)
     let kept: Vec<MacRoute> = []
     for r in wanted {
-        if table.any({ x => x.link == r.link && x.ip == r.ip && x.prefix == r.prefix && !x.reject }) {
+        if table.any({ x => x.link == r.link && x.ip == r.ip && x.prefix == r.prefix && x.scoped == r.scoped && !x.reject }) {
             // The route to the network's own subnet comes from the kernel, and is not ours to delete.
             if before.contains(r) { kept.push(r) }
             continue
         }
         let code = change_route(RTM_ADD, r)
         if code == 0 { kept.push(r); continue }
+        // Without one of those a few programs find less. That is no reason to call the network broken.
+        if r.scoped { continue }
         if first is .None { first = .Some(TapError.Link { command: "add route ${route_text(r)}", reason: (std.os.Errno { code }).message() }) }
     }
     t.routes = move kept
@@ -601,13 +603,15 @@ pub fn MacSetup.follow(mut t: MacSetup) needs { std.os.Libc, MacSys } { keep_und
 /// Sets the host routes our routes make necessary, and removes the others we set. Another try comes with the next
 /// change of the network.
 priv fn keep_underlay(mut t: MacSetup) needs { std.os.Libc, MacSys } {
-    if t.hosts.is_empty() && (t.routes.is_empty() || t.underlay.is_empty()) { return }
+    // Those for one interface alone take nobody's way.
+    let ours = t.routes.filter { r => !r.scoped }
+    if t.hosts.is_empty() && (ours.is_empty() || t.underlay.is_empty()) { return }
     let table = read_routes(kernel_table(1))
     let inner: Vec<u16> = []
     for l in read_links(kernel_table(3)).links { if pair_of(l.name) is .Some(_) { inner.push(l.index) } }
     // Without our own, or each would prove itself right.
     let others = table.filter { r => !t.hosts.any({ h => same_route(h, r) }) }
-    let wanted = underlay_routes(others, t.routes, inner, t.underlay)
+    let wanted = underlay_routes(others, ours, inner, t.underlay)
     if (try write_journal(t, wanted, t.dns is .Some(_))) is .Err(_) { return }
     for h in t.hosts {
         if !wanted.any({ w => same_route(w, h) }) && table.any({ x => same_route(x, h) }) { let _ = change_route(RTM_DELETE, h) }
