@@ -28,6 +28,19 @@ test "HeartLine.parse reads names, IPv4 and bracketed IPv6, and refuses the rest
     }
 }
 
+test "open_dir takes a directory with nothing in it but a list of hearts" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        // An installer or a person puts one there before the first start. Windows always looks what is in there, and the others when users may look too.
+        let dir = t.join("state")?
+        std.os.mkdir(dir, 493)?
+        std.os.save_atomic(std.path.join(dir, "aorta"), "x")?
+        open_dir(dir)?
+        assert mode_of(dir)? == 448
+    }
+}
+
 test "open_dir makes the directory private and leaves a shared one alone" {
     provide { std.sys.Host, std.os.Libc, WinSys } {
         let t = std.test.TempDir.with_prefix("vein")?
