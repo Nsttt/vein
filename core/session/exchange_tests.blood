@@ -739,3 +739,58 @@ test "the first copy of an artery does not count from a thief with the X25519 an
     let _ = whisper(mut r, 0, mut s, bystander(4), m)
     assert artery_at(r, 0) == .Some(0)
 }
+
+// ---- What arrives from whoever has not shown a lasting key ----
+
+/// Sends node 1 a frame of mark `mark` from member 2 over `s`, and returns whether it reached the interface.
+priv fn frame_arrives(mut r: Rig, mut s: vein.session.Session, from: Endpoint, mark: u8) -> bool {
+    let m = std.bytes.Bytes.new()
+    put_frame(mut m, r.net.tag(), rig_frame(r, 2, r.net.mac(r.nodes[1].address()), mark))
+    let packet = std.bytes.Bytes.new()
+    let _ = try s.seal(m, r.now.mono, mut packet)
+    let out = Outbox.new()
+    r.nodes[1].on_datagram(from, packet, r.now, mut out)
+    out.deliveries.any({ d => out.frame(d)[14] == mark })
+}
+
+/// Our own nodes send nothing of it in such a session, so only somebody else's program shows whether a node would hear it.
+test "a frame and a list of hearts count from a member with all its keys, and not before it has shown the lasting one" {
+    let r = rig(2)
+    r.nodes[1].graft(ARTERY, .Some(r.nodes[0].address()), r.now)
+    assert give(mut r, 1, artery_of(r, 5, [0, 2]))
+    let list = std.bytes.Bytes.new()
+    put_vessel(mut list, artery_of(r, 6, [0, 2]))
+    let member = identity_of(3)
+    assert member.public == r.nodes[2].identity.public
+    let bare = intrude_bare(mut r, 1, member, bystander(4))
+    let .Some(s) = move bare else { std.test.fail_msg("the member is not let in"); return }
+    assert !frame_arrives(mut r, mut s, bystander(4), 6)
+    // This one comes in pieces, and each piece may pass.
+    let _ = whisper(mut r, 1, mut s, bystander(4), list)
+    assert artery_at(r, 1) == .Some(5)
+    let sealed = seal_in(mut r, 1, member, mut s, bystander(4))
+    let .Some(t) = move sealed else { std.test.fail_msg("there is no second session"); return }
+    assert frame_arrives(mut r, mut t, bystander(4), 7)
+    let _ = whisper(mut r, 1, mut t, bystander(4), list)
+    assert artery_at(r, 1) == .Some(6)
+}
+
+test "a thief who shows its own good card, with the X25519 and Ed25519 keys of a member, does not get the place of the member" {
+    // As a heart too, where a stranger is let in and keeps its session.
+    for heart in [false, true] {
+        let r = rig(2)
+        if heart { assert give(mut r, 1, artery_of(r, 10, [1])) }
+        let entered = intrude(mut r, 1, cracked(3), bystander(4))
+        if heart { assert entered.is_some() }
+        let k = network_at(r.nodes[1], r.net) ?? 0
+        for i in r.nodes[1].networks[k].peers { assert i == NONE || r.nodes[1].peers[i.to_u64()].public == .Some(r.nodes[2].identity.public) || !r.nodes[1].peers[i.to_u64()].vouched }
+        if move entered is .Some(s) { let t = move s; assert !frame_arrives(mut r, mut t, bystander(4), 6) }
+        // Nor does it get what is for the member.
+        let out = Outbox.new()
+        let f = rig_frame(r, 1, r.net.mac(r.nodes[2].address()), 7)
+        let buffer: Vec<u8> = Vec.filled(HEADROOM + f.len() + TAILROOM, 0u8)
+        for b in 0..f.len() { buffer[HEADROOM + b] = f[b] }
+        r.nodes[1].on_frame(k.to_u32(), mut buffer, f.len(), r.now, mut out)
+        assert !out.datagrams.any({ d => d.to == bystander(4) })
+    }
+}
