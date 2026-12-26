@@ -310,6 +310,7 @@ priv fn route_message(kind: u8, r: MacRoute) -> std.bytes.Bytes {
     if host { flags = flags | RTF_HOST }
     if r.via is .Some(_) { flags = flags | RTF_GATEWAY } else { flags = flags | RTF_CLONING }
     if r.reject { flags = flags | RTF_REJECT }
+    if r.scoped { flags = flags | RTF_IFSCOPE }
     let m = std.bytes.Bytes.with_capacity(256)
     // The length comes last. Version 5, RTM_VERSION.
     m.push_bytes([0, 0, 5, kind])
@@ -349,6 +350,8 @@ priv fn route_text(r: MacRoute) -> str {
 
 /// The routes an interface with number `link` needs for `c`. A default route becomes two halves, which win over the
 /// old one without replacing it. A route through this machine itself is left out: its target is on our own side.
+/// With an IPv4 address come two that macOS gives its own interfaces: for 255.255.255.255, and for every group. They count only for programs
+/// that name this interface or its address, such as a game that asks at each. Without them those hear "No route to host".
 priv fn wanted_routes(c: LinkConfig, link: u16) -> Vec<MacRoute> {
     let list: Vec<MacRoute> = []
     let me: Option<[u8; 16]> = if c.v4 is .Some(a) { .Some(mapped_bits(a.0)) } else { .None }
@@ -366,6 +369,11 @@ priv fn wanted_routes(c: LinkConfig, link: u16) -> Vec<MacRoute> {
             halves = [MacRoute { prefix: one.prefix + 1, ..one }, MacRoute { ip: upper, prefix: one.prefix + 1, ..one }]
         }
         for h in halves { if !list.contains(h) { list.push(h) } }
+    }
+    if me is .Some(_) {
+        for (ip, prefix) in [(mac_mapped(255, 255, 255, 255), 128u8), (mac_mapped(224, 0, 0, 0), 100u8)] {
+            list.push(MacRoute { ip, prefix, via: .None, link, reject: false, scoped: true })
+        }
     }
     list
 }
