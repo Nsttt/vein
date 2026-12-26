@@ -47,3 +47,9 @@ test "tools of the system are found without the PATH and the settings of whoever
         assert (try linux_run("vein-has-no-such-tool", "x")) is .Err(.Link { reason, .. }) && reason.contains("vein-has-no-such-tool")
     }
 }
+
+test "a tun device that is not for us says so. In a container it is EPERM, and elsewhere EACCES" {
+    for code in [std.os.EPERM, std.os.EACCES, std.os.ENOENT, std.os.EBUSY] {
+        assert device_code(std.sys.io_of(code, "/dev/net/tun").kind) == code
+    }
+}
