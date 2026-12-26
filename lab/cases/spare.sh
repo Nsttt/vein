@@ -21,7 +21,8 @@ check "and makes a copy at once" wait_for 5 copied
 COPY=$(copied | tail -1); cp "$COPY" "$STATE/owner/"; COPY=$STATE/owner/$(basename "$COPY")
 opens() { python3 "$(dirname "$0")/../vectors/age.py" "$COPY" "$STATE/owner/copy.key" | tar -tf - >"$STATE/names" && grep -q "^hosted/$NET.json$" "$STATE/names" && grep -q '^identity$' "$STATE/names" && ! grep -qE 'token|port|vein.conf' "$STATE/names"; }
 check "a program that is not ours opens it with the secret key, and has the network" opens
-refute "nobody reads it without that" grep -qaE "lab|$NET|hosted" "$COPY"
+# Words that are long enough not to turn up in random bytes: three letters did, once in some hundred runs.
+refute "nobody reads it without that" grep -qaE "\"name\"|$NET|hosted|identity" "$COPY"
 
 # Something changes after the copy.
 member carol 3
