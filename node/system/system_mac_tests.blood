@@ -6,6 +6,8 @@ priv fn at(a: u8, b: u8, c: u8, d: u8) -> vein.Endpoint { vein.Endpoint.v4(a, b,
 priv fn known(c: vein.Cidr, via: Option<[u8; 16]>, link: u16) -> MacRoute {
     MacRoute { ip: c.ip, prefix: c.prefix, via, link, reject: false }
 }
+/// A route for programs that ask everybody at interface `link`, and for nobody else.
+priv fn for_all(c: vein.Cidr, link: u16) -> MacRoute { MacRoute { ip: c.ip, prefix: c.prefix, via: .None, link, reject: false, scoped: true } }
 priv fn setup(routes: Vec<vein.IpRoute>) -> LinkConfig {
     let own: [u8; 16] = [0xfd, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     LinkConfig { mac: vein.Mac { b: [2, 0, 0, 0, 0, 1] }, mtu: 1320, v4: .Some((0x0a070002, 24)), v6: own, routes: routes.clone(), dns: .None, underlay: [] }
@@ -41,6 +43,7 @@ test "a default route becomes two halves, and routes through ourselves are left 
         known(v4(0, 0, 0, 0, 1), .Some(gate), 14), known(v4(128, 0, 0, 0, 1), .Some(gate), 14),
         known(v4(10, 9, 0, 0, 16), .Some(gate), 14), known(v4(10, 12, 0, 0, 16), .None, 14),
         known(vein.Cidr { ip: [0; 16], prefix: 1 }, .Some(six), 14), known(vein.Cidr { ip: high, prefix: 1 }, .Some(six), 14),
+        for_all(v4(255, 255, 255, 255, 32), 14), for_all(v4(224, 0, 0, 0, 4), 14),
     ]
     assert wanted_routes(c, 14) == want
     // Without an IPv4 address there is nothing to send IPv4 from.
@@ -79,6 +82,9 @@ test "a route message reads back as the route it adds" {
     let table = std.bytes.Bytes.new()
     for r in list { table.push_bytes(route_message(RTM_ADD, r)) }
     assert read_routes(table) == list
+    // One that counts for its interface alone says so, and is not among those that count for everybody.
+    let asks = for_all(v4(255, 255, 255, 255, 32), 14)
+    assert read_all_routes(route_message(RTM_ADD, asks), true) == [asks] && read_routes(route_message(RTM_ADD, asks)).is_empty()
     // Whatever the kernel says, reading it must not stop the node.
     for cut in 0..table.len() { let _ = read_routes(table.view_of()[0..cut]); let _ = read_links(table.view_of()[0..cut]) }
     for i in 0..table.len() {
