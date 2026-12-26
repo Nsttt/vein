@@ -1,8 +1,9 @@
-/// The second key exchange, against somebody who records traffic now and has a quantum computer later.
+/// The second key exchange. It protects against somebody with a quantum computer: what they record now, and who they say they are later.
 ///
-/// Two nodes open a session as WireGuard does, and make an ML-KEM exchange inside it. What comes of that is the preshared key of the next
-/// handshake. A session is *sealed* if it had such a key, and *bare* if not. Between two that can do it, a bare one carries only what
-/// makes a session and opens a path. docs/SPEC.md, "The second key exchange", has the rules and what happens when messages get lost.
+/// Two nodes open a session as WireGuard does, and make three ML-KEM exchanges in one inside it: one with a key pair that is new each time, and one with the
+/// lasting key of each side. What comes of all three is the preshared key of the next handshake, so a session with it is one with the holder of both
+/// lasting keys. A session is *sealed* if it had such a key, and *bare* if not. A bare one carries only what makes a session and opens a path, in both directions.
+/// docs/SPEC.md, "The second key exchange", has the rules and what happens when messages get lost.
 namespace vein
 
 /// The one algorithm there is, by its number in HELLO, OFFER and ANSWER.
@@ -17,6 +18,11 @@ priv const QUIET_RENEW: u64 = 3000 * SECOND
 priv const RENEW_PATIENCE: u64 = 10 * SECOND
 /// How long the other side leaves it to us to offer, or to use the key that we have just got.
 priv const LEAVE_IT: u64 = 3 * SECOND
+/// How long we wait for the lasting key of a peer before we ask again.
+priv const KEY_PATIENCE: u64 = SECOND / 2
+/// Bytes of what an OFFER and an ANSWER have: a public key and a ciphertext, and two ciphertexts.
+pub const OFFER_LEN: u64 = 2272
+pub const ANSWER_LEN: u64 = 2176
 /// Offers of one peer that we answer, and key pairs that we draw for it: four at once, then one a second.
 priv const OFFER_COST: u64 = SECOND
 priv const OFFER_BURST: u64 = 4 * OFFER_COST
@@ -46,11 +52,10 @@ priv fn is_good(k: SealKey, now: u64) -> bool { k.id != 0 && now < seal_ends(k) 
 
 /// Where we are with one peer. All of it has a place in its entry, so nobody can make us allocate for it.
 priv struct Exchange {
-    /// Whether its last HELLO says that it can do one we can. `.None` before the first.
-    can: Option<bool> = .None
-    /// It has done one with us, and whether it has since said that it cannot.
-    did: bool = false
-    exposed: bool = false
+    /// The lasting public key of the peer, which its card has the hash of, or empty. When we last asked for it, and when the credit for sending ours is whole.
+    lasting: Vec<u8> = []
+    asked: u64 = 0
+    shown: u64 = 0
     /// The key that a session in use was made with, and a later one that none has yet.
     proven: SealKey = SealKey {}
     fresh: SealKey = SealKey {}
@@ -61,19 +66,22 @@ priv struct Exchange {
     /// Our offer that is out: its number or 0, the seed of the key pair, when we first and last sent it, and how often.
     number: u64 = 0
     seed: [u8; 64] = [0; 64]
+    /// The random bytes for the ciphertext in it.
+    wrap: [u8; 32] = [0; 32]
     began: u64 = 0
     sent: u64 = 0
     tries: u64 = 0
     /// The last offer we answered, and the random bytes for answering it again while `fresh` is not proven.
     answered: u64 = 0
     random: [u8; 32] = [0; 32]
+    random_back: [u8; 32] = [0; 32]
     again: bool = false
     /// When the credit for its offers is whole again, and the one for ours. A peer that answers falsely gets no further than that.
     credit: u64 = 0
     pairs: u64 = 0
 }
 
-/// Erases every secret of the exchange. For a peer that goes, and one that cannot do it any more.
+/// Erases every secret of the exchange, for a peer that goes.
 priv fn wipe_exchange(mut x: Exchange) {
     x.proven.wipe()
     x.fresh.wipe()
@@ -83,45 +91,31 @@ priv fn wipe_exchange(mut x: Exchange) {
 
 priv fn drop_offer(mut x: Exchange) {
     std.mem.volatile_zero(mut x.seed)
+    std.mem.volatile_zero(mut x.wrap)
     x.number = 0
     x.tries = 0
 }
 
 priv fn forget_answer(mut x: Exchange) {
     std.mem.volatile_zero(mut x.random)
+    std.mem.volatile_zero(mut x.random_back)
     x.again = false
 }
 
 // ---- What may pass ----
 
-/// Whether a message may go through a bare session with a peer that can do the exchange: what makes a session and opens a path. The others
-/// are frames, all about networks, and who asks a heart for whom.
+/// Whether a message may go through a bare session, which shows who is there only to somebody without a quantum computer: what makes a session and opens a
+/// path. The others are frames, all about networks, lists of hearts, and who asks a heart for whom. A LONG is judged by what is in it.
 priv fn passes_bare(plain: [u8]) -> bool {
     if plain.len == 0 { return true }
     let kind = plain[0]
-    kind <= 0x03 || kind == 0x08 || (kind >= 0x0a && kind <= 0x0e)
+    kind <= MSG_PROBE_ACK || kind == MSG_ENDPOINTS || (kind >= MSG_OUTSIDE && kind <= MSG_KEY) || kind == MSG_LONG
 }
 
-/// Whether everything may go to peer `i` now: there is a session, and it is sealed or the peer cannot do better.
+/// Whether everything may go to peer `i` now: there is a session, and it is sealed.
 priv fn carries(n: Node, i: u32, now: u64) -> bool {
     let p = n.peers[i.to_u64()]
-    usable(n, p.current, now) && (n.slots[p.current.to_u64()].sealed != 0 || p.exchange.can == .Some(false) || !n.exchanges)
-}
-
-/// Whether network `k` keeps its frames from peer `i`, whose Vein cannot do what the network requires. Before we know that, and with one that can,
-/// they wait: see [[carries]].
-priv fn shuts_out(n: Node, k: u64, i: u32) -> bool {
-    let p = n.peers[i.to_u64()]
-    n.networks[k].config[0].sealed && p.exchange.can == .Some(false) && (p.current == NONE || n.slots[p.current.to_u64()].sealed == 0)
-}
-
-/// Whether something for the network with this tag came from peer `i` in a session without the key that this network requires. Counts it.
-priv fn came_bare(mut n: Node, i: u32, slot: u32, tag: u32) -> bool {
-    if n.slots[slot.to_u64()].sealed != 0 { return false }
-    let .Some((k, _)) = seat_by_tag(n, i, tag) else { return false }
-    if !n.networks[k].config[0].sealed { return false }
-    n.networks[k].drops.note(.Unsealed)
-    true
+    usable(n, p.current, now) && n.slots[p.current.to_u64()].sealed != 0
 }
 
 /// Sends what has waited for peer `i`, if it may go now.
@@ -212,7 +206,6 @@ priv fn settle_keys(mut n: Node, i: u32, slot: u32) {
         n.peers[at].exchange.proven.born = n.peers[at].exchange.fresh.born
         n.peers[at].exchange.proven.framed = n.peers[at].exchange.fresh.framed
         n.peers[at].exchange.fresh.wipe()
-        n.peers[at].exchange.did = true
         drop_offer(mut n.peers[at].exchange)
         forget_answer(mut n.peers[at].exchange)
     }
@@ -227,22 +220,22 @@ priv fn settle_keys(mut n: Node, i: u32, slot: u32) {
 
 // ---- The exchange ----
 
-/// Makes `k` out of an exchange:
-/// `BLAKE2s-256("vein exchange v1" || algorithm || number || secret || who offered || who answered || BLAKE2s-256(ek || ct))`.
-priv fn seal_key(mut k: SealKey, number: u64, shared: [u8; 32], offered: [u8; 32], answered: [u8; 32], ek: [u8], ct: [u8], now: u64) {
+/// Makes `k` out of an exchange: `BLAKE2s-256("vein exchange v2" || algorithm || number || the three secrets || the keys of who offered || those of who
+/// answered || BLAKE2s-256(offer || answer))`.
+priv fn seal_key(mut k: SealKey, number: u64, secrets: [u8; 96], offered: Public, answered: Public, offer: [u8], answer: [u8], now: u64) {
     let t = std.crypto.Blake2s.new()
-    t.update(ek)
-    t.update(ct)
+    t.update(offer)
+    t.update(answer)
     let transcript = t.finish()
     let head: [u8; 9] = [0; 9]
     head[0] = ML_KEM_768
     std.bytes.store_u64_be_slice(mut head, 1, number)
     let h = std.crypto.Blake2s.new()
-    h.update(b"vein exchange v1")
+    h.update(b"vein exchange v2")
     h.update(head)
-    h.update(shared)
-    h.update(offered)
-    h.update(answered)
+    h.update(secrets)
+    h.update(offered.octets())
+    h.update(answered.octets())
     h.update(transcript)
     h.finish_into_wipe(mut k.key)
     let name = std.crypto.Blake2s.new()
@@ -255,9 +248,57 @@ priv fn seal_key(mut k: SealKey, number: u64, shared: [u8; 32], offered: [u8; 32
     k.framed = false
 }
 
+/// What our offer in `x` says: the new public key, and a ciphertext for the lasting key of the peer, whose secret goes into `secret`.
+priv fn write_offer(x: Exchange, mut value: [u8], mut secret: [u8]) requires value.len == OFFER_LEN && secret.len == 32 {
+    let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(x.seed)
+    let _ = std.slice.copy_bytes(mut value[0..1184], pair.encaps_key().to_bytes())
+    pair.wipe()
+    // It was checked when it came.
+    let .Ok(theirs) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(x.lasting) else { return }
+    vein.mlkem.mlkem768_encaps_deterministic_into(theirs, x.wrap, mut value[1184..2272], mut secret)
+}
+
+/// The keys of the peer at `at`. Whoever has a lasting key has shown a card.
+priv fn who_of(n: Node, at: u64) -> Public { n.peers[at].public ?? Public { x: n.peers[at].x, ed: [0; 32], lasting: [0; 32] } }
+
+/// Asks peer `i` for its lasting public key, once we have its card and so know which one to take.
+priv fn ask_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    if n.peers[at].card.is_empty() || (n.peers[at].exchange.asked != 0 && n.peers[at].exchange.asked + KEY_PATIENCE > now.mono) { return }
+    n.peers[at].exchange.asked = now.mono
+    n.message.clear()
+    put_key(mut n.message, [])
+    send_message(mut n, i, route, now, mut out)
+}
+
+/// Sends our lasting public key to peer `i` along with the first HELLO, so that it need not ask. If it starts again it does.
+priv fn show_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
+    if n.peers[i.to_u64()].exchange.shown != 0 { return }
+    n.peers[i.to_u64()].exchange.shown = now.mono
+    n.message.clear()
+    put_key(mut n.message, n.identity.kem.encaps_key().to_bytes())
+    send_message(mut n, i, route, now, mut out)
+}
+
+/// Peer `i` sends its lasting public key, or asks for ours if there is none.
+priv fn on_key(mut n: Node, i: u32, slot: u32, route: Route, key: [u8], now: Now, mut out: Outbox) {
+    let at = i.to_u64()
+    if key.is_empty() {
+        if !spend(mut n.peers[at].exchange.shown, OFFER_COST, OFFER_BURST, now.mono) { return }
+        n.message.clear()
+        put_key(mut n.message, n.identity.kem.encaps_key().to_bytes())
+        send_message(mut n, i, .Some(route), now, mut out)
+        return
+    }
+    if !n.peers[at].exchange.lasting.is_empty() || n.peers[at].card.len() != CARD_LEN || kem_hash(key) != card_keys(n.peers[at].card).kem { return }
+    if (try vein.mlkem.Mlkem768EncapsKey.from_bytes(key)) is .Err(_) { return }
+    n.peers[at].exchange.lasting = key.to_vec()
+    if slot == n.peers[at].current { tick_exchange(mut n, i, .Some(route), now, mut out) }
+}
+
 /// Whether it is time for a new key with peer `i`: there is none, or the one there is should not carry much more.
 priv fn is_key_due(x: Exchange, now: u64) -> bool {
-    if x.can != .Some(true) || is_good(x.fresh, now) { return false }
+    if x.lasting.is_empty() || is_good(x.fresh, now) { return false }
     !is_good(x.proven, now) || x.proven.framed || x.proven.born + QUIET_RENEW <= now
 }
 
@@ -278,10 +319,12 @@ priv fn offer_patience(tries: u64) -> u64 { if tries <= 3 { 500 * MILLI } else {
 /// Sends our public key to peer `i`, on `route` when given. It is the same one again until it is answered.
 priv fn offer_key(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if !n.exchanges || !usable(n, n.peers[at].current, now.mono) { return }
+    if !usable(n, n.peers[at].current, now.mono) { return }
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, route, now, mut out); return }
     if n.peers[at].exchange.number == 0 {
         if !spend(mut n.peers[at].exchange.pairs, OFFER_COST, OFFER_BURST, now.mono) { return }
         n.drbg.fill(mut n.peers[at].exchange.seed)
+        n.drbg.fill(mut n.peers[at].exchange.wrap)
         // 0 stands for no offer.
         n.peers[at].exchange.number = n.drbg.u64() | 1
         n.peers[at].exchange.began = now.mono
@@ -289,17 +332,20 @@ priv fn offer_key(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: 
     } else if n.peers[at].exchange.sent + offer_patience(n.peers[at].exchange.tries) > now.mono { return }
     n.peers[at].exchange.sent = now.mono
     n.peers[at].exchange.tries += 1
-    let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(n.peers[at].exchange.seed)
+    let value: [u8; 2272] = [0; 2272]
+    let secret: [u8; 32] = [0; 32]
+    write_offer(n.peers[at].exchange, mut value, mut secret)
+    std.mem.volatile_zero(mut secret)
     n.message.clear()
-    put_offer(mut n.message, n.peers[at].exchange.number, pair.encaps_key().to_bytes())
-    pair.wipe()
+    put_offer(mut n.message, n.peers[at].exchange.number, value)
     send_message(mut n, i, route, now, mut out)
 }
 
-/// Peer `i` offers a public key. The answer goes back the way it came.
+/// Peer `i` offers a public key, with a secret for our lasting key. The answer goes back the way it came.
 priv fn on_offer(mut n: Node, i: u32, route: Route, number: u64, key: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if !n.exchanges { return }
+    // It sends the offer again until there is an answer.
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, .Some(route), now, mut out); return }
     let again = n.peers[at].exchange.answered == number
     // It is proven or gone, and this one was late.
     if again && !n.peers[at].exchange.again { return }
@@ -311,27 +357,31 @@ priv fn on_offer(mut n: Node, i: u32, route: Route, number: u64, key: [u8], now:
     // We have its answer to ours and are about to use that key. Another one now would take its place.
     if n.peers[at].exchange.ours && n.peers[at].exchange.fresh.id != 0 && n.peers[at].exchange.fresh.born + LEAVE_IT > now.mono { return }
     if !spend(mut n.peers[at].exchange.credit, OFFER_COST, OFFER_BURST, now.mono) { return }
-    let .Ok(ek) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(key) else { n.refused += 1; return }
+    let .Ok(ek) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(key[0..1184]) else { n.refused += 1; return }
+    let .Ok(theirs) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(n.peers[at].exchange.lasting) else { return }
     drop_offer(mut n.peers[at].exchange)
-    let ct: [u8; 1088] = [0; 1088]
-    let shared: [u8; 32] = [0; 32]
+    let value: [u8; 2176] = [0; 2176]
+    // Of the new pair, of the lasting key of who answers, and of the one of who offered.
+    let secrets: [u8; 96] = [0; 96]
+    if (try vein.mlkem.mlkem768_decaps_into(n.identity.kem, key[1184..2272], mut secrets[32..64])) is .Err(_) { return }
+    if !again { n.drbg.fill(mut n.peers[at].exchange.random_back) }
+    vein.mlkem.mlkem768_encaps_deterministic_into(theirs, n.peers[at].exchange.random_back, mut value[1088..2176], mut secrets[64..96])
     // An answer that is only repeated gives the same key, and does not make it younger.
     let born = if again { n.peers[at].exchange.fresh.born } else { now.mono }
-    let (offered, answered) = (n.peers[at].x, n.identity.public.x)
     for round in 0..8u64 {
         if !again || round > 0 { n.drbg.fill(mut n.peers[at].exchange.random) }
-        vein.mlkem.mlkem768_encaps_deterministic_into(ek, n.peers[at].exchange.random, mut ct, mut shared)
-        seal_key(mut n.peers[at].exchange.fresh, number, shared, offered, answered, key, ct, born)
+        vein.mlkem.mlkem768_encaps_deterministic_into(ek, n.peers[at].exchange.random, mut value[0..1088], mut secrets[0..32])
+        seal_key(mut n.peers[at].exchange.fresh, number, secrets, who_of(n, at), n.identity.public, key, value, born)
         // Two keys of one pair never have the same id.
         if n.peers[at].exchange.fresh.id != n.peers[at].exchange.proven.id { break }
     }
-    std.mem.volatile_zero(mut shared)
+    std.mem.volatile_zero(mut secrets)
     if !again { n.peers[at].exchange.hurried = false }
     n.peers[at].exchange.ours = false
     n.peers[at].exchange.answered = number
     n.peers[at].exchange.again = true
     n.message.clear()
-    put_answer(mut n.message, number, ct)
+    put_answer(mut n.message, number, value)
     send_message(mut n, i, .Some(route), now, mut out)
 }
 
@@ -340,36 +390,22 @@ priv fn on_answer(mut n: Node, i: u32, number: u64, ct: [u8], now: Now, mut out:
     let at = i.to_u64()
     if n.peers[at].exchange.number != number { return }
     let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(n.peers[at].exchange.seed)
+    let offer: [u8; 2272] = [0; 2272]
+    let secrets: [u8; 96] = [0; 96]
+    write_offer(n.peers[at].exchange, mut offer, mut secrets[32..64])
     drop_offer(mut n.peers[at].exchange)
-    let shared: [u8; 32] = [0; 32]
-    let opened = try vein.mlkem.mlkem768_decaps_into(pair, ct, mut shared)
-    let ek = pair.encaps_key().to_bytes()
+    let opened = (try vein.mlkem.mlkem768_decaps_into(pair, ct[0..1088], mut secrets[0..32])) is .Ok
+        && (try vein.mlkem.mlkem768_decaps_into(n.identity.kem, ct[1088..2176], mut secrets[64..96])) is .Ok
     pair.wipe()
-    if opened is .Err(_) { return }
-    let (offered, answered) = (n.identity.public.x, n.peers[at].x)
-    seal_key(mut n.peers[at].exchange.fresh, number, shared, offered, answered, ek, ct, now.mono)
-    std.mem.volatile_zero(mut shared)
+    if !opened { std.mem.volatile_zero(mut secrets); return }
+    seal_key(mut n.peers[at].exchange.fresh, number, secrets, n.identity.public, who_of(n, at), offer, ct, now.mono)
+    std.mem.volatile_zero(mut secrets)
     n.peers[at].exchange.ours = true
     forget_answer(mut n.peers[at].exchange)
     // This one is not a retry, and the peer leaves it to us.
     n.peers[at].pending_sent = 0
     n.peers[at].yield_until = 0
     start_handshake(mut n, i, now, mut out)
-}
-
-/// Notes what the HELLO of peer `i` says about the exchange.
-priv fn note_exchange(mut n: Node, i: u32, list: Option<[u8]>, now: Now, mut out: Outbox) {
-    let at = i.to_u64()
-    let can = n.exchanges && list is .Some(v) && v.find_byte(0, v.len, ML_KEM_768) < v.len
-    n.peers[at].exchange.can = .Some(can)
-    if can { n.peers[at].exchange.exposed = false; return }
-    // It went back to an older Vein. It goes on without, but not quietly.
-    if n.peers[at].exchange.did && !n.peers[at].exchange.exposed {
-        n.peers[at].exchange.exposed = true
-        if n.peers[at].addr is .Some(a) { out.events.push(Event.Exposed(a)) }
-    }
-    wipe_exchange(mut n.peers[at].exchange)
-    flush_waiting(mut n, i, now, mut out)
 }
 
 /// Wipes keys whose time is up.
@@ -391,35 +427,28 @@ priv fn tick_exchange(mut n: Node, i: u32, route: Option<Route>, now: Now, mut o
         if is_key_due(n.peers[at].exchange, now.mono) { offer_key(mut n, i, route, now, mut out) } else { drop_offer(mut n.peers[at].exchange) }
         return
     }
-    if !n.exchanges || n.peers[at].exchange.can == .Some(false) { return }
     if !n.peers[at].waiting.is_empty() && n.peers[at].waiting_since + WAIT_FOR < now.mono { n.peers[at].waiting.clear() }
     // Both have a key, and the handshake that names it is under way or was lost.
     if n.peers[at].exchange.ours && is_good(n.peers[at].exchange.fresh, now.mono) { start_handshake(mut n, i, now, mut out); return }
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, route, now, mut out); return }
     // Whoever opened the session offers. If that does not happen, the other one does.
     if n.slots[slot].session[0].initiator || n.slots[slot].session[0].born + LEAVE_IT <= now.mono { offer_key(mut n, i, route, now, mut out) }
 }
 
 // ---- Status ----
 
-/// Whether what we say to a peer is safe from somebody who records it and has a quantum computer later.
+/// Whether a session with a peer carries everything yet.
 @derive(Copy, Eq, Show)
 pub enum Sealing {
     /// There is no session.
     Nothing
-    /// It is.
     Sealed
     /// The exchange is under way, and what matters waits for it.
     Waiting
-    /// It is not: the peer has an older Vein.
-    Bare
-    /// The same, and it was before.
-    Exposed
 }
 
 priv fn sealing_of(n: Node, i: u32, now: u64) -> Sealing {
     let p = n.peers[i.to_u64()]
     if !usable(n, p.current, now) { return .Nothing }
-    if n.slots[p.current.to_u64()].sealed != 0 { return .Sealed }
-    if p.exchange.can != .Some(false) { return .Waiting }
-    if p.exchange.exposed { .Exposed } else { .Bare }
+    if n.slots[p.current.to_u64()].sealed != 0 { .Sealed } else { .Waiting }
 }

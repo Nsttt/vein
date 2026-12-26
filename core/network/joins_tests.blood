@@ -87,8 +87,8 @@ test "one who cannot be signed for is refused alone" {
     let by = vector_identity()
     let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, true)?
     // Two with one MAC: see attack_tests.
-    assert h.ask(key_no(7536961), .Some(elsewhere(1)), by, DAWN) == .Pending
-    assert h.ask(key_no(7661482), .Some(elsewhere(2)), by, DAWN) == .Denied
+    assert h.ask(key_no(7860085), .Some(elsewhere(1)), by, DAWN) == .Pending
+    assert h.ask(key_no(18549876), .Some(elsewhere(2)), by, DAWN) == .Denied
     let odd = key_no(5)
     odd.x = [0xff; 32]
     assert h.ask(odd, .Some(elsewhere(3)), by, DAWN) == .Denied
@@ -435,8 +435,8 @@ test "a heart says where a client is only to the one it writes to" {
         let .Some(m) = whole else { assert false; return }
         r.nodes[0].message.clear()
         on_message(mut r.nodes[0], j, session, .Direct(rig_endpoint(from)), m, r.now, mut out)
-        // Its length shows whether the field is in there: 160 bytes of plaintext with it, and 144 without.
-        assert out.datagrams.len() == 1 && out.datagram(out.datagrams[0]).len == (if from == 2 { 192 } else { 176 })
+        // Its length shows whether the field is in there: 224 bytes of plaintext with it, and 208 without.
+        assert out.datagrams.len() == 1 && out.datagram(out.datagrams[0]).len == (if from == 2 { 256 } else { 240 })
     }
 }
 

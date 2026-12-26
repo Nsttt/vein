@@ -31,10 +31,10 @@ priv const TOLL_BURST: u64 = SECOND
 priv const TOLL_BULK: u64 = TOLL_BURST / 4 * 3
 /// Handshakes, HELLO and ENDPOINTS are shorter, sealed as they are.
 priv const SHORT_PACKET: u64 = 400
-/// OFFER and ANSWER of the second key exchange as session packets. All that a pair says waits for these, and without them a pair that talks
+/// KEY of the second key exchange and the pieces of OFFER and ANSWER as session packets. All that a pair says waits for these, and without them a pair that talks
 /// falls silent when its key is too old. A heart cannot read them, but they always have these lengths. A frame can have one too, so of each
 /// key only a few may use all of an allowance: 16 at once, then four a second.
-priv const EXCHANGE_PACKETS: [u64; 2] = [1232, 1136]
+priv const EXCHANGE_PACKETS: [u64; 4] = [1232, 1200, 1184, 1088]
 priv const EXCHANGE_COST: u64 = SECOND / 4
 priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
 /// Addresses to remember. With more than these at once the limit for all of them has to do.
@@ -111,7 +111,7 @@ priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * S
 priv fn toll_room(bytes: u64) -> u64 { if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK } }
 
 /// Whether a session packet of `bytes` is as long as a message of the second key exchange.
-priv fn is_exchange(bytes: u64) -> bool { bytes == EXCHANGE_PACKETS[0] || bytes == EXCHANGE_PACKETS[1] }
+priv fn is_exchange(bytes: u64) -> bool { EXCHANGE_PACKETS.any({ p => p == bytes }) }
 
 /// Takes `bytes` that came from peer `i` over `route` from all three allowances, or from none and says no.
 priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {

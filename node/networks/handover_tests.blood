@@ -4,13 +4,13 @@ priv const OWNER: [u8; 32] = [7; 32]
 
 /// The key file whose secret is [[OWNER]].
 priv fn owner_file() -> KeyFile {
-    let key = std.enc.hex_str(std.crypto.ed25519_public_slice(OWNER))
+    let key = std.enc.hex_str(vein.hand_public(OWNER))
     KeyFile { handover_key: key.clone(), handover_key_secret: std.enc.hex_str(OWNER), next_must_be_signed_by: key }
 }
 
 test "no wrong letter of a handover key gets through, since it cannot be changed later" {
     let line = key_line(OWNER)
-    assert read_key_line(line)? == std.crypto.ed25519_public_slice(OWNER) && read_key_line(" \"$line\"\r\n")? == read_key_line(std.text.upper(line))?
+    assert read_key_line(line)? == vein.hand_public(OWNER) && read_key_line(" \"$line\"\r\n")? == read_key_line(std.text.upper(line))?
     let start = "vein-key1/".len()
     for i in start..line.len() - 1 {
         let other: str = if line.byte(i) == '7' { "8" } else { "7" }
@@ -36,7 +36,7 @@ priv fn member_bench(dir: str, mut net: vein.NetId, mut signed: Vec<u8>) -> Benc
     let c = node(1)
     let me = identity(2)
     net = c.host("lab", 0x0a4d_0000, 24, true, NOW) ?? net
-    let _ = try c.hosted[0].set_heir(std.crypto.ed25519_public_slice(OWNER), c.identity, NOW.wall)
+    let _ = try c.hosted[0].set_heir(vein.hand_public(OWNER), c.identity, NOW.wall)
     let _ = c.hosted[0].admit(me.public, c.identity, NOW.wall)
     let _ = c.hosted[0].admit(identity(3).public, c.identity, NOW.wall)
     signed = c.hosted[0].signed.clone()
@@ -129,7 +129,7 @@ test "the API names a handover key once, and an invite moves nobody who is on th
         let path = "POST /controller/network/${v.id}"
         assert status(mut b, "$path/handover", "{\"key\":\"frob\"}") == 400
         let named = view<HostedView>(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}")?
-        assert named.handover_key == vein.base32(std.crypto.ed25519_public_slice(OWNER)) && named.revision > v.revision
+        assert named.handover_key == vein.base32(vein.hand_public(OWNER)) && named.revision > v.revision
         assert status(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}") == 200 && status(mut b, "$path/handover", "{\"key\":\"${key_line([6u8; 32])}\"}") == 409
         assert named.revision > 0 && std.text.join([r.what.clone() for r in b.d.log.rows], " ") == "made handoverKey" && change_text(b.d.log.rows[1]) == "Named the handover key ${named.handover_key}"
         // It is no setting: the console lets admins of single networks change those.
@@ -183,7 +183,7 @@ test "only an administrator of the machine names a handover key, on a network wi
         let b = bench(t.path())
         let v = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?
         let path = "/controller/network/${v.id}"
-        for ours in ["", vein.base32(std.crypto.ed25519_public_slice(OWNER))] {
+        for ours in ["", vein.base32(vein.hand_public(OWNER))] {
             if !ours.is_empty() { assert as_console(mut b, "", .Full, "POST $path/handover", "{\"key\":\"${key_line(OWNER)}\"}").status == 200 }
             let revision = b.n.hosted[0].revision
             let rows = b.d.log.rows.len()
@@ -219,7 +219,7 @@ test "with the token of the controller nobody takes over more than the owner of 
         // Signed with a key of their own, for another node, for another number, and for a network that this machine is not on.
         let elsewhere = vein.NetId { controller: identity(4).public.addr(), number: 7 }
         for (bad, status) in [
-            (vein.Handover { by: std.crypto.ed25519_public_slice([6u8; 32]), ..h }.sign([6u8; 32]), 400u16), (vein.Handover { to: identity(3).public, ..h }.sign(OWNER), 400),
+            (vein.Handover { by: vein.hand_public([6u8; 32]), ..h }.sign([6u8; 32]), 400u16), (vein.Handover { to: identity(3).public, ..h }.sign(OWNER), 400),
             (vein.Handover { number: 2, ..h }.sign(OWNER), 409), (vein.Handover { id: elsewhere, ..h }.sign(OWNER), 404),
         ] {
             assert as_console(mut b, "ann", .Controller, "POST /controller/handover", "{\"handover\":\"${signed_line(bad)}\"}").status == status && b.n.hosted.is_empty()
@@ -228,7 +228,7 @@ test "with the token of the controller nobody takes over more than the owner of 
         // What the owner has signed is good, and the owner's key stays the one that can do it again.
         let line = signed_line(h.sign(OWNER))
         let v = std.json.decode<HostedView>(as_console(mut b, "ann", .Controller, "POST /controller/handover", "{\"handover\":\"$line\"}").body)?
-        assert v.handovers == 1 && v.handover_key == vein.base32(std.crypto.ed25519_public_slice(OWNER))
+        assert v.handovers == 1 && v.handover_key == vein.base32(vein.hand_public(OWNER))
         assert as_console(mut b, "ann", .Controller, "POST /controller/network/$net/handover", "{\"key\":\"${key_line([6u8; 32])}\"}").status == 403
     }
 }

@@ -53,7 +53,7 @@ test "what a node keeps are the steps that lead to the present version, one for 
     assert vein.leading_to(step[29], step) == [step[k].clone() for k in 13..29u64]
     assert vein.leading_to(step[29], []).is_empty() && vein.leading_to([], step).is_empty()
     // Nor does one get in with a false signature.
-    let n = vein.Node.new(vein.Identity.from_secret(mut [1; 64]), vein.Drbg.new(mut [2; 32]), false, s.l.w.clock())
+    let n = vein.Node.new(vein.Identity.from_secret(mut [1; 96]), vein.Drbg.new(mut [2; 32]), false, s.l.w.clock())
     assert n.add_vessel(third, s.l.w.clock())
     let bad = late.clone()
     bad[bad.len() - 1] ^= 1

@@ -722,7 +722,6 @@ priv fn act(
                 if n.controller_key(id) is .Some(k) { log("network $id: handed over. Its controller is ${k.addr()} now") }
             }
             .TwoHandovers(id) => log("network $id: two different handovers were signed with one number. This machine keeps the first")
-            .Exposed(_) => log_news(mut d, n, e)
             .Superseded(id) => log("network $id: another controller with the same key has signed something newer. This one changes nothing any more: vein net rival $id says what differs, and goes on")
             .Unwelcome(id, a) => note_unwelcome(mut d, n, id, a)
             .Invited(id, a) => {
@@ -769,7 +768,6 @@ priv fn news_of(d: Desk, n: vein.Node, e: vein.Event) -> str {
     match e {
         .PeerUp(a) if n.knows(a) => "$a is up"
         .PathRelayed(a) if n.knows(a) => "$a is relayed"
-        .Exposed(a) if n.knows(a) => "$a went back to an older Vein: what is said to it is not safe any more from somebody who records it and has a quantum computer later"
         .PathDirect(a, at) if n.knows(a) => "$a is direct at ${endpoint_text(at)}${over_card(d, at)}"
         _ => ""
     }

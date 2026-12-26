@@ -40,10 +40,16 @@ priv fn hear(mut w: vein.sim.World, host: u32, from: u32, plain: [u8]) -> Outbox
     if i == NONE { std.test.fail_msg("host ${host} does not know host ${from}") }
     let route = Route.Direct(w.hosts[from.to_u64()].endpoint)
     let now = w.clock()
-    if read_message(plain) is .Some(m) {
-        let slot = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
-        on_message(mut w.hosts[host.to_u64()].node, i, slot, route, m, now, mut out)
-    } else { std.test.fail_msg("the message does not decode") }
+    // One message, or several in a row.
+    let at: u64 = 0
+    while at < plain.len {
+        let end = std.num.min(plain.len, at + padded_len(if plain.len - at < 4 { 0 } else { std.bytes.load_u16_be(plain, at + 2).to_u64() }))
+        if read_message(plain[at..end]) is .Some(m) {
+            let slot = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
+            on_message(mut w.hosts[host.to_u64()].node, i, slot, route, m, now, mut out)
+        } else { std.test.fail_msg("the message does not decode") }
+        at = end
+    }
     out
 }
 
@@ -140,7 +146,7 @@ test "a member ignores handshakes from strangers, and a heart answers them" {
 
 /// A node outside any simulation, for tests that decide themselves which datagrams arrive.
 priv fn lone_node(tag: u8, is_heart: bool, now: Now) -> Node {
-    let secret: [u8; 64] = [tag; 64]
+    let secret: [u8; 96] = [tag; 96]
     let seed: [u8; 32] = [tag; 32]
     Node.new(Identity.from_secret(mut secret), Drbg.new(mut seed), is_heart, now)
 }
@@ -208,17 +214,17 @@ priv fn head_message(signed: [u8]) -> std.bytes.Bytes {
     m
 }
 
-/// The only NET_PART of a signed config that is short enough for one.
+/// All NET_PART of a signed config, one after the other.
 priv fn part_message(net: NetId, revision: u64, signed: [u8]) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
-    put_net_part(mut m, net, 0, revision, (signed.len() - HEAD_LEN).to_u32(), 0, signed[HEAD_LEN..])
+    let pieces = signed[HEAD_LEN..]
+    for k in 0..(pieces.len() + CHUNK - 1) / CHUNK { put_net_part(mut m, net, 0, revision, pieces.len().to_u32(), k.to_u16(), pieces[k * CHUNK..std.num.min((k + 1) * CHUNK, pieces.len())]) }
     m
 }
 
 test "nobody but the controller can feed a config download" {
     let l = settled_lab(36, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
-    assert next.len() < CHUNK
     // Nor announce one.
     for liar in [LAB_B, LAB_HEART] { assert hear(mut l.w, LAB_A, liar, head_message(next)).datagrams.is_empty() }
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(next)).datagrams.len() == 1

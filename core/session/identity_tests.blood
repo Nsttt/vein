@@ -3,17 +3,32 @@ namespace vein
 /// The bytes of a hex vector.
 priv fn unhex(text: str) -> Vec<u8> { std.text.from_hex(text) ?? [] }
 
-/// The secret behind the first identity in lab/vectors: bytes 0 to 63.
+/// A config from lab/vectors, which leaves out the lasting signature.
+priv fn config_vec(text: str) -> Vec<u8> {
+    let short = unhex(text)
+    let out = short[..HEAD_LEN].to_vec()
+    for b in vector_identity().sign_lasting(HEAD_CONTEXT, short[..HEAD_LEN]) { out.push(b) }
+    for b in short[HEAD_LEN..] { out.push(b) }
+    out
+}
+
+/// The other way round.
+priv fn short_hex(signed: [u8]) -> str { "${std.enc.hex_str(signed[..HEAD_LEN])}${std.enc.hex_str(signed[HEAD_LEN + LASTING_LEN..])}" }
+
+/// Which bytes of something with a long signature to try: all, but only some from `from` to `to`, where the signature is.
+priv fn spots(len: u64, from: u64, to: u64) -> Vec<u64> { [i for i in 0..len if i < from + 80 || i + 16 > to || i % 211 == 0] }
+
+/// The secret behind the first identity in lab/vectors: bytes 0 to 95.
 priv fn vector_identity() -> Identity {
-    let secret: [u8; 64] = [0; 64]
-    for i in 0..64u64 { secret[i] = i.to_u8() }
+    let secret: [u8; 96] = [0; 96]
+    for i in 0..96u64 { secret[i] = i.to_u8() }
     Identity.from_secret(mut secret)
 }
 
-/// The second identity in lab/vectors: bytes 255 down to 192.
+/// The second identity in lab/vectors: bytes 254 down to 159.
 priv fn vector_peer() -> Identity {
-    let secret: [u8; 64] = [0; 64]
-    for i in 0..64u64 { secret[i] = (255 - i).to_u8() }
+    let secret: [u8; 96] = [0; 96]
+    for i in 0..96u64 { secret[i] = (254 - i).to_u8() }
     Identity.from_secret(mut secret)
 }
 
@@ -53,9 +68,9 @@ test "names derived from a network match the hashlib vectors" {
 }
 
 test "from_secret wipes its argument and wipe erases both secrets" {
-    let secret: [u8; 64] = [7; 64]
+    let secret: [u8; 96] = [7; 96]
     let id = Identity.from_secret(mut secret)
-    assert secret == [0; 64]
+    assert secret == [0; 96]
     let before = id.sign(b"", b"x")
     assert id.public.verify(b"", b"x", before)
     id.wipe()
@@ -90,7 +105,7 @@ test "a card reads back, and no truncation or changed byte does" {
 }
 
 test "a card cannot pair one node's x with another's signature" {
-    let mixed: [u8; 128] = vector_identity().card()
+    let mixed: [u8; 192] = vector_identity().card()
     let peer = vector_peer().card()
     for i in 0..32u64 { mixed[i] = peer[i] }
     assert (try read_card(mixed)) is .Err(.Value)
@@ -110,14 +125,14 @@ test "public key text round-trips and refuses anything else" {
     verify.property(seed: 12, trials: 200) { mut t =>
         let p = draw_public(mut t)
         let text = p.text()
-        text.len() == 103 && (try Public.parse(text)).ok() == .Some(p)
+        text.len() == 154 && (try Public.parse(text)).ok() == .Some(p)
     }
     assert Public.parse(VEC_KEYS_TEXT)? == vector_identity().public
     assert (try Public.parse("")) is .Err(.Length)
-    assert (try Public.parse(VEC_KEYS_TEXT[..102])) is .Err(.Length)
+    assert (try Public.parse(VEC_KEYS_TEXT[..153])) is .Err(.Length)
     assert (try Public.parse(VEC_KEYS_TEXT.replace("h", "u"))) is .Err(.Digit)
     // 103 digits hold 515 bits. The last three must be zero.
-    assert (try Public.parse("${VEC_KEYS_TEXT[..102]}1")) is .Err(.Value)
+    assert (try Public.parse("${VEC_KEYS_TEXT[..153]}1")) is .Err(.Value)
 }
 
 priv fn draw_addr(mut t: std.Tape) -> Addr {
@@ -127,7 +142,7 @@ priv fn draw_addr(mut t: std.Tape) -> Addr {
 }
 
 priv fn draw_public(mut t: std.Tape) -> Public {
-    let b: [u8; 64] = [0; 64]
+    let b: [u8; 96] = [0; 96]
     for i in 0..8u64 { std.bytes.store_u64_le_slice(mut b, i * 8, t.draw<u64>()) }
     Public.from_octets(b)
 }

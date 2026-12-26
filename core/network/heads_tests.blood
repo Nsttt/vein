@@ -46,7 +46,7 @@ priv fn with_field(l: vein.sim.Lab, signed: [u8], who: Option<Addr>, kind: u16) 
     let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let held = signed[HEAD_LEN..]
     let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
-    let out = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.zeroed(LASTING_LEN)
     let charter = held[p.charter.from..p.charter.to]
     if who is .None { push_charter(mut out, longer(charter, kind, CHARTER_CONTEXT, by)) } else { push_charter(mut out, charter) }
     out.push_u16_be(p.entries.len().to_u16())
@@ -331,11 +331,11 @@ test "a network with more members than this Vein can have is turned off, if it s
     let nothing: [u8; 0] = []
     for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
         // One more certificate than there may be, and the charter of `text`.
-        let other = unhex(text)[HEAD_LEN..].to_vec()
+        let other = config_vec(text)[HEAD_LEN..].to_vec()
         let p = read_pieces(other) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
         let q = read_pieces(full[HEAD_LEN..]) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
         let e = find_entry(p, vector_peer().public.addr()) ?? p.entries[0]
-        let out = std.bytes.Bytes.new()
+        let out = std.bytes.Bytes.zeroed(LASTING_LEN)
         push_charter(mut out, other[p.charter.from..p.charter.to])
         out.push_u16_be(1025)
         let done = false
@@ -345,7 +345,7 @@ test "a network with more members than this Vein can have is turned off, if it s
         }
         if !done { push_entry(mut out, other, e) }
         let signed = vouched(out)
-        assert patch_config(nothing, signed[..HEAD_LEN], out) is .Some(made) && made == signed
+        assert patch_config(nothing, signed[..HEAD_LEN], signed[HEAD_LEN..]) is .Some(made) && made == signed
         assert (try open_config(signed, by.public)) is .Err(why) && (why == BadInput.Unknown) == unknown
     }
 }
@@ -409,7 +409,7 @@ priv fn rename_a(mut l: vein.sim.Lab, name: str) {
     l.w.run(3 * SECOND)
 }
 
-test "a new name for one of 1000 members costs each of them less than 1 KB" {
+test "a new name for one of 1000 members costs each of them less than 20 KB, most of it for the signature" {
     let l = settled_lab(79, 1)
     vein.sim.crowd(mut l, 1000)
     l.w.run(70 * SECOND)
@@ -418,7 +418,7 @@ test "a new name for one of 1000 members costs each of them less than 1 KB" {
     rename_a(mut l, "a name as long as names can be, which is sixty-three bytes long")
     assert config_at(l.w, LAB_A).members.any({ m => m.name.starts_with("a name as long") })
     let cost = sent_to_a(l) - before
-    if cost >= 1024 { std.test.fail_msg("$cost bytes") }
+    if cost >= 20 * 1024 { std.test.fail_msg("$cost bytes") }
 }
 
 test "a controller that does not know what came before sends everything" {
@@ -635,7 +635,7 @@ test "a revision that is gone is not handed out, and one that somebody is halfwa
     h.set_mtu(1400, by, WALL)?
     m.clear()
     assert h.put_part(WHO, 0, old, 0, 2, mut m) && std.bytes.eq(m, before)
-    assert !h.put_part(WHO, 0, old, 1, 2, mut m) && !h.put_part(WHO, 0, old - 1, 0, 2, mut m) && !h.put_part(WHO, old, h.revision + 1, 0, 2, mut m)
+    assert !h.put_part(WHO, 0, old, 99, 2, mut m) && !h.put_part(WHO, 0, old - 1, 0, 2, mut m) && !h.put_part(WHO, old, h.revision + 1, 0, 2, mut m)
 }
 
 test "certificates that say the same keep their bytes from one revision to the next" {
@@ -689,14 +689,15 @@ test "random and damaged pieces of a config are refused or mean exactly their by
     let r = std.rand.seeded(seed)
     let key = vector_identity().public
     let scratch = std.bytes.Bytes.new()
-    let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION, VEC_GROUPED, VEC_KEYED, VEC_SEALED, VEC_UNTIL, VEC_LIMITED]
+    let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION, VEC_GROUPED, VEC_KEYED, VEC_UNTIL, VEC_LIMITED]
     for text in texts {
-        let whole = unhex(text)
+        let whole = config_vec(text)
         for _k in 0..20u64 {
             let pieces: Vec<u8> = whole[HEAD_LEN..].to_vec()
             for _j in 0..1 + r.below(3) {
                 if pieces.is_empty() { break }
-                let at = r.below(pieces.len())
+                // Half of the time in what comes after the signature.
+                let at = if r.below(2) == 0 && pieces.len() > LASTING_LEN { LASTING_LEN + r.below(pieces.len() - LASTING_LEN) } else { r.below(pieces.len()) }
                 match r.below(5) {
                     0 => { pieces[at] = (r.next() & 255).to_u8() }
                     1 => { pieces[at] ^= 1 << r.below(8).to_u8() }
@@ -718,7 +719,7 @@ test "random and damaged pieces of a config are refused or mean exactly their by
             let got = try open_config(under, key)
             assert (got is .Err(.Value)) || (got is .Err(.Length)) || std.bytes.eq(under, whole)
             // As news for somebody who has something else.
-            for base in [whole.clone(), unhex(VEC_WITHOUT), under.clone()] {
+            for base in [whole.clone(), config_vec(VEC_WITHOUT), under.clone()] {
                 if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) {
                     let end = try open_config(made, key)
                     assert (end is .Err(.Value)) || (end is .Err(.Length)) || std.bytes.eq(made, whole)

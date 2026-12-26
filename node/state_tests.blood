@@ -1,7 +1,7 @@
 namespace veind
 
 priv fn identity(b: u8) -> vein.Identity {
-    let secret: [u8; 64] = [b; 64]
+    let secret: [u8; 96] = [b; 96]
     vein.Identity.from_secret(mut secret)
 }
 

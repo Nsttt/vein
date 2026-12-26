@@ -29,7 +29,7 @@ struct Parcel {
 }
 
 priv fn identity_of(n: u8) -> Identity {
-    let secret: [u8; 64] = [n; 64]
+    let secret: [u8; 96] = [n; 96]
     Identity.from_secret(mut secret)
 }
 
@@ -212,8 +212,6 @@ test "the rig carries frames between members" {
 /// Node 2 is hostile: it answers node 1's handshake late, after opening a session of its own, so that node 1's
 /// older session is the current one. Returns the slots node 2 has for the older and the younger session.
 priv fn cross_handshakes(mut r: Rig) -> (u32, u32) {
-    // What follows a session in the second key exchange is for exchange_tests.blood.
-    for i in 0..r.nodes.len() { play_older(mut r.nodes[i]) }
     pass(mut r, 2 * SECOND, [0, 1, 2])
     r.hold = .Some(2)
     say(mut r, 1, 2, 1)
@@ -237,6 +235,7 @@ test "crossed handshakes do not make two nodes greet each other for ever" {
     let first = forge(mut r, 2, older, hello_of(r, 2))
     inject(mut r, 1, rig_endpoint(2), first)
     say(mut r, 1, 2, 9)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
     assert heard(r, 2, 9) == 1
 }
 
@@ -266,7 +265,7 @@ priv fn poke(mut r: Rig, i: u64, from: Endpoint, bytes: [u8]) -> Vec<Parcel> {
 
 /// A keypair nobody has seen before.
 priv fn stranger(n: u64) -> Identity {
-    let secret: [u8; 64] = [7; 64]
+    let secret: [u8; 96] = [7; 96]
     // Not at 0: X25519 ignores the low bits of the first byte.
     std.bytes.store_u64_le_slice(mut secret, 8, n)
     std.bytes.store_u64_le_slice(mut secret, 32, n)
@@ -280,15 +279,65 @@ priv fn knock(r: Rig, i: u64, who: Identity, mut jar: vein.noise.CookieJar, inde
     std.bytes.store_u32_le_slice(mut secret, 0, index)
     let ephemeral = vein.noise.Keypair.from_secret(mut secret)
     let packet: [u8; 148] = [0; 148]
-    let h = vein.noise.initiate(
-        who.noise, r.nodes[i].identity.public.x, move ephemeral, index, vein.noise.tai64n(r.now.wall), mut packet,
-    )?
+    let tai = vein.noise.tai64n(r.now.wall)
+    // Without a key, as a node does it.
+    name_key(mut tai, 0)
+    let h = vein.noise.initiate(who.noise, r.nodes[i].identity.public.x, move ephemeral, index, tai, mut packet)?
     jar.stamp(mut packet, r.now.mono)
     (move h, packet)
 }
 
-/// Opens a whole session from `who` at `from` with node `i`, and names itself. `.None` when the node does not answer.
+/// Opens a session from `who` at `from` with node `i`, names itself and shows its lasting key, so that everything it says is heard. `.None` when the node
+/// does not answer.
 priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vein.session.Session> {
+    let bare = intrude_bare(mut r, i, who, from)
+    let .Some(s) = move bare else { return .None }
+    seal_in(mut r, i, who, mut s, from)
+}
+
+/// Goes through the second key exchange with node `i` in the bare session `s`, as whoever offers, and opens a sealed session.
+priv fn seal_in(mut r: Rig, i: u64, who: Identity, mut s: vein.session.Session, from: Endpoint) -> Option<vein.session.Session> {
+    try {
+        let m = std.bytes.Bytes.new()
+        put_key(mut m, who.kem.encaps_key().to_bytes())
+        let _ = whisper(mut r, i, mut s, from, m)
+        let x = Exchange { number: 0x77, seed: [3; 64], wrap: [4; 32], lasting: r.nodes[i].identity.kem.encaps_key().to_bytes()[..].to_vec() }
+        let offer: [u8; 2272] = [0; 2272]
+        let secrets: [u8; 96] = [0; 96]
+        write_offer(x, mut offer, mut secrets[32..64])
+        m.clear()
+        put_offer(mut m, x.number, offer)
+        let whole: Vec<u8> = []
+        for p in whisper(mut r, i, mut s, from, m) {
+            let plain = std.bytes.Bytes.new()
+            if (try s.open(p.bytes, r.now.mono, mut plain)) is .Ok && read_message(plain) is .Some(.Long { bytes, .. }) { for b in bytes { whole.push(b) } }
+        }
+        if whole.len() != MESSAGE_HEADER + 9 + ANSWER_LEN { return .None }
+        let ct = whole[MESSAGE_HEADER + 9..]
+        let _ = vein.mlkem.mlkem768_decaps_into(vein.mlkem.Mlkem768DecapsKey.from_seed(x.seed), ct[0..1088], mut secrets[0..32])?
+        let _ = vein.mlkem.mlkem768_decaps_into(who.kem, ct[1088..2176], mut secrets[64..96])?
+        let k = SealKey {}
+        seal_key(mut k, x.number, secrets, who.public, r.nodes[i].identity.public, offer, ct, r.now.mono)
+        let packet: [u8; 148] = [0; 148]
+        let tai = vein.noise.tai64n(r.now.wall)
+        name_key(mut tai, k.id)
+        let jar = vein.noise.CookieJar.new(r.nodes[i].identity.public.x)
+        let h = vein.noise.initiate(who.noise, r.nodes[i].identity.public.x, vein.noise.Keypair.from_secret(mut [8; 32]), 78, tai, mut packet)?
+        jar.stamp(mut packet, r.now.mono)
+        for p in poke(mut r, i, from, packet) {
+            if p.bytes[0] != 2 { continue }
+            let sealed = vein.session.Session.new(vein.noise.read_response(h, who.noise, k.key, p.bytes)?, true, r.now.mono)
+            m.clear()
+            put_hello(mut m, false, who.card(), 7)
+            let _ = whisper(mut r, i, mut sealed, from, m)
+            return .Some(move sealed)
+        }
+        .None
+    } catch { _ => .None }
+}
+
+/// The same without the exchange: only what makes a session and opens a path is heard.
+priv fn intrude_bare(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vein.session.Session> {
     try {
         let jar = vein.noise.CookieJar.new(r.nodes[i].identity.public.x)
         let (h, packet) = knock(r, i, who, mut jar, 77)?
@@ -297,8 +346,7 @@ priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vei
             if p.bytes[0] != 2 { continue }
             let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
             let m = std.bytes.Bytes.new()
-            // As an older Vein: this one makes no second key exchange, and what it asks would wait for that.
-            put_hello_with(mut m, false, who.card(), 7, false)
+            put_hello(mut m, false, who.card(), 7)
             let _ = whisper(mut r, i, mut s, from, m)
             return .Some(move s)
         }
@@ -308,9 +356,27 @@ priv fn intrude(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vei
 
 /// Sends `plain` to node `i` over `s` as if from `from`, and returns the answers.
 priv fn whisper(mut r: Rig, i: u64, mut s: vein.session.Session, from: Endpoint, plain: [u8]) -> Vec<Parcel> {
-    let packet = std.bytes.Bytes.new()
-    let _ = try s.seal(plain, r.now.mono, mut packet)
-    poke(mut r, i, from, packet)
+    let all: Vec<Parcel> = []
+    for one in cut_up(plain) {
+        let packet = std.bytes.Bytes.new()
+        let _ = try s.seal(one, r.now.mono, mut packet)
+        for p in poke(mut r, i, from, packet) { all.push(p.clone()) }
+    }
+    all
+}
+
+/// The messages that `plain` goes out as: itself, or its pieces.
+priv fn cut_up(plain: [u8]) -> Vec<Vec<u8>> {
+    if plain.len == 0 || !is_too_long(plain) { return [plain.to_vec()] }
+    let size = MESSAGE_HEADER + std.bytes.load_u16_be(plain, 2).to_u64()
+    let number = std.bytes.load_u32_be(std.crypto.blake2s_256(plain[..size]), 0)
+    let all: Vec<Vec<u8>> = []
+    for k in 0..(size + LONG_PIECE - 1) / LONG_PIECE {
+        let one = std.bytes.Bytes.new()
+        put_long(mut one, number, size.to_u16(), k.to_u8(), plain[k * LONG_PIECE..std.num.min((k + 1) * LONG_PIECE, size)])
+        all.push(one.into_vec())
+    }
+    all
 }
 
 priv fn advance(mut r: Rig, span: u64) {
@@ -403,7 +469,7 @@ test "strangers cannot keep everyone else out of a network by asking first" {
 
 /// Keys that are never used as curve points.
 priv fn numbered_key(n: u64) -> Public {
-    let key = Public { x: [0; 32], ed: [0; 32] }
+    let key = Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }
     std.bytes.store_u64_le_slice(mut key.x, 0, n)
     std.bytes.store_u64_le_slice(mut key.ed, 0, n)
     key
@@ -445,8 +511,8 @@ test "applicants whose MACs collide do not break the network" {
     let owner = vector_identity()
     // Found by lab/vectors/mac_collision.py, for this network.
     let h = open_network(vector_net(), owner)?
-    assert h.admit(numbered_key(7536961), owner, 0) == .Ok
-    assert h.admit(numbered_key(7661482), owner, 0) == .Denied
+    assert h.admit(numbered_key(7860085), owner, 0) == .Ok
+    assert h.admit(numbered_key(18549876), owner, 0) == .Denied
     assert stands(h, 2) && open_config(h.signed, owner.public)?.members.len() == 2
 }
 
@@ -461,14 +527,14 @@ test "a change the config format refuses leaves the network as it was" {
     assert (try h.set_rules([bad], owner, 0)) is .Err(_)
     assert h.rules.is_empty() && h.revision == before.revision && h.signed == before.signed
     // Two applicants that clash, put there by an older version or by hand.
-    let a = Applicant { key: numbered_key(7536961), addr: numbered_key(7536961).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
-    let b = Applicant { key: numbered_key(7661482), addr: numbered_key(7661482).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
+    let a = Applicant { key: numbered_key(7860085), addr: numbered_key(7860085).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
+    let b = Applicant { key: numbered_key(18549876), addr: numbered_key(18549876).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
     h.applicants.push(move a)
     h.applicants.push(move b)
-    h.authorize(numbered_key(7536961).addr(), 0, owner, 0)?
+    h.authorize(numbered_key(7860085).addr(), 0, owner, 0)?
     let kept = h.clone()
-    assert (try h.authorize(numbered_key(7661482).addr(), 0, owner, 0)) is .Err(_)
-    assert !h.is_member(numbered_key(7661482))
+    assert (try h.authorize(numbered_key(18549876).addr(), 0, owner, 0)) is .Err(_)
+    assert !h.is_member(numbered_key(18549876))
     assert h.revision == kept.revision && h.signed == kept.signed
     h.set_member(numbered_key(1).addr(), true, "one", owner, 0)?
     assert open_config(h.signed, owner.public)?.members.len() == 2
@@ -639,8 +705,8 @@ test "a hostile controller cannot give another network's member a false name" {
     node.add_heart(r.nodes[0].identity.public, rig_endpoint(0))
     r.nodes[1] = move node
     // It lists node 2's and our controller's session keys next to signing keys of its own.
-    let fake = Public { x: r.nodes[2].identity.public.x, ed: foe.public.ed }
-    let boss = Public { x: r.controller.public.x, ed: stranger(8).public.ed }
+    let fake = Public { x: r.nodes[2].identity.public.x, ed: foe.public.ed, lasting: [0; 32] }
+    let boss = Public { x: r.controller.public.x, ed: stranger(8).public.ed, lasting: [0; 32] }
     let signed = config_of(theirs, 1, [member_of(r.nodes[1].identity.public, 1), member_of(fake, 2), member_of(boss, 3)]).sign(foe)
     let _ = r.nodes[1].join(theirs)
     let out = Outbox.new()
@@ -866,7 +932,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         13 => put_frame(mut m, r.net.tag(), noise)
         14 => put_frame(mut m, r.net.tag(), rig_frame(r, 2, Mac.BROADCAST, 3))
         15 => put_vessels(mut m, [VesselRef { kind: .Artery, id: who, timestamp: number }, VesselRef { kind: .Aorta, id: ARTERY, timestamp: number }])
-        16 => put_vessel(mut m, if t.below(2) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
+        16 => put_vessel(mut m, if t.below(6) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
         // Of a network that node 1 hosts, or it would go no further than that.
         17 => put_net_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, Forwarding { v4: .Some(number > 3), v6: if number == 0 { .None } else { .Some(true) } })
         18 => put_wake(mut m, net, number, if t.below(4) == 0 { Mac.BROADCAST } else { CARD_OF_PC })
@@ -879,8 +945,12 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         }
         23 => {
             let by: [u8; 32] = [(51 + t.below(3)).to_u8(); 32]
-            let one = (Handover { id: net, number: (number & 0xffff_ffff).to_u32(), by: [0; 32], to: r.nodes[t.below(r.nodes.len())].identity.public, next: signing_key(51) }).sign(by)
-            if t.below(4) == 0 { one = [] }
+            // One takes a tenth of a second to sign, so most are none, or bytes of that length.
+            let one: Vec<u8> = match t.below(8) {
+                0 => (Handover { id: net, number: (number & 0xffff_ffff).to_u32(), by: [0; 32], to: r.nodes[t.below(r.nodes.len())].identity.public, next: signing_key(51) }).sign(by)
+                1 | 2 => []
+                _ => [(t.next() & 255).to_u8() for _k in 0..HANDOVER_LEN]
+            }
             put_handover(mut m, net, (number & 0xffff_ffff).to_u32(), one)
         }
         26 => {
@@ -1029,7 +1099,11 @@ priv fn hello_from(version: u8, oldest: u8, card: [u8], extra: [u8]) -> std.byte
     b.push_byte(0)
     if version >= 2 { b.push_u16_be(FIELD_CARD); b.push_u16_be(CARD_LEN.to_u16()) }
     b.push_bytes(card)
-    b.push_bytes(extra)
+    // Fields go by their number.
+    let early = extra.len >= 2 && std.bytes.load_u16_be(extra, 0) < FIELD_EXCHANGE
+    if early { b.push_bytes(extra) }
+    if version >= 2 { push_field(mut b, FIELD_EXCHANGE, [ML_KEM_768]) }
+    if !early { b.push_bytes(extra) }
     let m = std.bytes.Bytes.new()
     m.push_byte(0x01)
     m.push_byte(0)

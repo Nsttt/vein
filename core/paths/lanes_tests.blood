@@ -401,7 +401,7 @@ namespace vein
 
 test "no lane on the card of the system is another way, nor one for emergencies in quiet times" {
     let now = Now { mono: SECOND, wall: SECOND }
-    let n = Node.new(Identity.from_secret(mut [7; 64]), Drbg.new(mut [7; 32]), false, now)
+    let n = Node.new(Identity.from_secret(mut [7; 96]), Drbg.new(mut [7; 32]), false, now)
     let (same, other, saved) = (Lane { number: 1, card: 4 }, Lane { number: 2, card: 9 }, Lane { number: 3, card: 5, reserve: true })
     let out = Outbox.new()
     n.set_lanes(Lane { number: 0, card: 4 }, [same, other, saved], now, mut out)

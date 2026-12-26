@@ -254,7 +254,7 @@ test "someone who was let in before asking is a member at once" {
     let a = h.applicants[1]
     assert a.key == applicant(1) && a.name == "nas" && a.bridge && a.v4 == 0x0a4d_0007 && a.description == "in the attic" && a.owner == "Ada" && a.asked_at == WALL / SECOND
     let c = open_config(h.signed, by.public)?
-    assert c.revision == h.revision && c.members[1].name == "nas" && c.members[1].bridge && c.members[1].v4 == 0x0a4d_0007
+    assert c.revision == h.revision && c.members.any({ m => m.name == "nas" && m.bridge && m.v4 == 0x0a4d_0007 && m.key == applicant(1) })
     // Asking again changes nothing.
     let after = h.revision
     assert h.admit(applicant(1), by, WALL) == .Ok && h.revision == after
@@ -299,7 +299,7 @@ test "whom we expect has limits, and one that breaks them changes nothing" {
 test "nobody gets in under the MAC of someone we expect" {
     let by = vector_identity()
     // Two addresses with one MAC in this network: see attack_tests.
-    let (one, twin) = (7536961u64, 7661482u64)
+    let (one, twin) = (7860085u64, 18549876u64)
     let h = hosted(true)?
     h.expect(expected(one, 0, ""))?
     assert (try h.expect(expected(twin, 0, ""))) is .Err(.Clash)

@@ -24,7 +24,7 @@ priv fn bench_frame(id: vein.NetId, keys: Vec<vein.Public>, back: bool, len: u64
 priv fn bench_rules(text: str, mut b: std.perf.Bencher) -> u64 {
     let id = vein.NetId { controller: vein.Addr { b: [7; 10] }, number: 1 }
     let c = vein.NetConfig { id, revision: 1, issued_at: 0, mtu: 1320, v4_net: 0x0a00_0000, v4_prefix: 24, name: "", rules: parse_rules(text) ?? [], members: [] }
-    let keys = [vein.Public { x: [n + 1; 32], ed: [n + 101; 32] } for n in 0..100u8]
+    let keys = [vein.Public { x: [n + 1; 32], ed: [n + 101; 32], lasting: [0; 32] } for n in 0..100u8]
     for i in 0..100u64 { c.members.push(vein.Member { key: keys[i], v4: 0x0a00_0001 + i.to_u32(), bridge: false, name: "" }) }
     let one = Switch.new(id, keys[0].addr())
     let two = Switch.new(id, keys[1].addr())

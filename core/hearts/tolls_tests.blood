@@ -72,7 +72,7 @@ test "a full heart passes on key exchanges, and only a few for each key" {
     let start = r.now.mono
     use_up_bulk(mut r.nodes[0], start, 0)
     // Neither one that is a little longer or shorter, nor more than 16 of them at once.
-    for near in EXCHANGE_PACKETS { assert !pays(mut r.nodes[0], i, far, near - 16, start) && !pays(mut r.nodes[0], i, far, near + 16, start) }
+    for near in EXCHANGE_PACKETS { for n in [near - 16, near + 16] { if !is_exchange(n) { assert !pays(mut r.nodes[0], i, far, n, start) } } }
     let got: u64 = 0
     for k in 0..100u64 { use_up_bulk(mut r.nodes[0], start, 0); if pays(mut r.nodes[0], i, far, EXCHANGE_PACKETS[k % 2], start) { got += 1 } }
     assert got == 16
@@ -102,9 +102,9 @@ test "a thousand keys at one address are one stranger" {
     put_relay(mut m, to, junk)
     let before = r.nodes[0].tolls.carried
     for k in 0..1000u64 {
-        // More than a hundred handshakes a second would take cookies, which is another test.
-        advance(mut r, 11 * MILLI)
-        let secret: [u8; 64] = [9; 64]
+        // More than a hundred handshakes a second would take cookies, which is another test. Each opens two sessions.
+        advance(mut r, 25 * MILLI)
+        let secret: [u8; 96] = [9; 96]
         // Not the first byte: X25519 leaves out some of its bits.
         secret[2] = (k & 255).to_u8()
         secret[3] = (k >> 8).to_u8()
@@ -117,8 +117,8 @@ test "a thousand keys at one address are one stranger" {
         if k % 100 == 0 { pass(mut r, 100 * MILLI, [0, 1]) }
     }
     let got = r.nodes[0].tolls.carried - before
-    // They ask for 20 MB in 12 seconds. Four times 125 kB a second is 6 MB.
-    assert got >= 5_000_000 && got <= 6_600_000
+    // They ask for 20 MB in 26 seconds. Four times 125 kB a second is 13 MB.
+    assert got >= 11_500_000 && got <= 14_000_000
 }
 
 priv fn six(last: u8, eighth: u8) -> Endpoint { Endpoint { ip: [0x20, 1, 0x0d, 0xb8, 1, 2, 3, eighth, 0, 0, 0, 0, 0, 0, 0, last], port: 5 } }

@@ -37,7 +37,7 @@ priv struct NextKey {
 }
 
 priv fn next_key(mut seed: [u8; 32]) -> NextKey {
-    let k = NextKey { signing_key: std.enc.hex_str(std.crypto.ed25519_public_slice(seed)), signing_key_secret: std.enc.hex_str(seed) }
+    let k = NextKey { signing_key: std.enc.hex_str(vein.hand_public(seed)), signing_key_secret: std.enc.hex_str(seed) }
     std.mem.volatile_zero(mut seed)
     k
 }
@@ -81,7 +81,7 @@ priv fn sign_draft(d: Draft, places: Vec<Vec<vein.Endpoint>>, wall: u64) -> Vec<
     }
     let id = parse_address(d.id)?
     let seed = read_key(d.signing_key_secret, "signingKeySecret")?
-    if read_key(d.signing_key, "signingKey")? != std.crypto.ed25519_public_slice(seed) {
+    if read_key(d.signing_key, "signingKey")? != vein.hand_public(seed) {
         fail BadText { message: "signingKey does not belong to signingKeySecret" }
     }
     let next = read_key(d.updates_must_be_signed_by, "updatesMustBeSignedBy")?

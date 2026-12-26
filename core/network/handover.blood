@@ -4,19 +4,19 @@
 /// on, and which key may sign the next one. Everybody who is on the network checks that alone, whoever brought it. docs/CERTIFICATES.md has the
 /// reasons, and docs/SPEC.md the bytes.
 ///
-///     handover = version u8 | netid[12] | number u32be | by[32] | to x[32] ed[32] | next[32] | signature[64]
+///     handover = version u8 | netid[12] | number u32be | by[32] | to x[32] ed[32] lasting[32] | next[32] | signature[7984]
 ///
 /// These bytes come from peers, so nothing here may trap on them.
 namespace vein
 
 /// Bytes of a signed handover.
-pub const HANDOVER_LEN: u64 = 209
-/// Most handovers in one HANDOVER message.
-pub const MAX_HANDOVERS: u64 = 5
+pub const HANDOVER_LEN: u64 = 8161
+/// Most handovers in one HANDOVER message, which travels in pieces as it is.
+pub const MAX_HANDOVERS: u64 = 1
 /// The handovers of a network that a node keeps, the last ones. Whoever has missed more has to join again.
 priv const MAX_STEPS: u64 = 64
-priv const HANDOVER_VERSION: u8 = 1
-priv const HANDOVER_CONTEXT: [u8; 16] = b"vein handover v1"
+priv const HANDOVER_VERSION: u8 = 2
+priv const HANDOVER_CONTEXT: [u8; 16] = b"vein handover v2"
 /// How often the new controller calls a member that has not followed yet: every minute for an hour, and then less, since some never come back. And how
 /// much time each of them gets at least.
 priv const FOLLOW_EVERY: u64 = 60 * SECOND
@@ -24,7 +24,7 @@ priv const FOLLOW_ROUNDS: u64 = 60
 priv const FOLLOW_LATER: u64 = 300 * SECOND
 priv const FOLLOW_COST: u64 = SECOND / 2
 
-/// The Ed25519 key that may sign handover `number` of a network. The first one is number 1.
+/// The key, as signing.blood has them, that may sign handover `number` of a network. The first one is number 1.
 @derive(Copy, Eq)
 pub struct Heir {
     pub number: u32
@@ -100,18 +100,18 @@ pub enum HandoverError {
 
 // ---- What is signed ----
 
-/// Signs `h` with the Ed25519 seed `seed`, whose public key becomes `by`.
+/// Signs `h` with the secret `seed`, whose public key becomes `by`.
 pub fn Handover.sign(h: Handover, seed: [u8; 32]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(HANDOVER_LEN)
     out.push_byte(HANDOVER_VERSION)
     out.push_bytes(h.id.octets())
     out.push_u32_be(h.number)
-    let by = std.crypto.ed25519_public_slice(seed)
+    let by = hand_public(seed)
     out.push_bytes(by)
     let to = h.to.octets()
     out.push_bytes(to)
     out.push_bytes(h.next)
-    let signature = std.crypto.ed25519_sign_slice(seed, signed_bytes(HANDOVER_CONTEXT, out))
+    let signature = hand_sign(seed, HANDOVER_CONTEXT, out)
     out.push_bytes(signature)
     out.into_vec()
 }
@@ -122,7 +122,7 @@ pub fn read_handover(signed: [u8]) -> Option<Handover> {
     let r = std.bytes.Reader.new(signed)
     if r.u8()? != HANDOVER_VERSION { return .None }
     let h = Handover {
-        id: take_net_id(mut r)?, number: r.u32_be()?, by: take_32(mut r)?, to: Public { x: take_32(mut r)?, ed: take_32(mut r)? }, next: take_32(mut r)?,
+        id: take_net_id(mut r)?, number: r.u32_be()?, by: take_32(mut r)?, to: Public { x: take_32(mut r)?, ed: take_32(mut r)?, lasting: take_32(mut r)? }, next: take_32(mut r)?,
     }
     // The next one has a number too.
     if h.number == 0 || h.number == 0xffff_ffff || !x_canonical(h.to.x) { return .None }
@@ -132,8 +132,8 @@ pub fn read_handover(signed: [u8]) -> Option<Handover> {
 /// Whether the signature of a handover that [[read_handover]] has read is that of the key it names.
 pub fn handover_holds(signed: [u8]) -> bool {
     let .Some(h) = read_handover(signed) else { return false }
-    let end = HANDOVER_LEN - SIGNATURE_LEN
-    std.crypto.ed25519_verify_bytes(h.by, signed_bytes(HANDOVER_CONTEXT, signed[..end]), signed[end..]) is .Valid
+    let end = HANDOVER_LEN - HAND_SIGNATURE_LEN
+    hand_verify(h.by, HANDOVER_CONTEXT, signed[..end], signed[end..])
 }
 
 // ---- Who runs a network ----

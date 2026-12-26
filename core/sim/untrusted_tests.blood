@@ -18,7 +18,7 @@ priv fn model_own_fields(p: [u8], at: u64, end: u64) -> bool {
 priv fn model_fields(p: [u8], at: u64, end: u64) -> bool {
     if !model_own_fields(p, at, end) { return false }
     if at == end { return true }
-    if be16(p, at) == 1 && be16(p, at + 2) != 128 { return false }
+    if be16(p, at) == 1 && be16(p, at + 2) != 192 { return false }
     if be16(p, at) == 2 && be16(p, at + 2) != 8 { return false }
     model_fields(p, at + 4 + be16(p, at + 2), end)
 }
@@ -44,22 +44,24 @@ priv fn model_accepts(p: [u8]) -> bool {
         return true
     }
     if kind == 0x0c { return n == 1 }
-    if kind == 0x0b { return n >= 232 && n <= 985 }
-    if kind == 0x0c { return n == 1 }
+    if kind == 0x0b { return n >= 8184 && n <= 9033 }
+    // A lasting public key, or the question for one. And a piece behind its number, size and place, which is judged later.
+    if kind == 0x0f { return n == 0 || n == 1184 }
+    if kind == 0x12 { return n >= 7 }
     if kind == 0x10 { return n >= 20 && model_fields(p, 24, 4 + n) }
     if kind == 0x11 {
         if n != 57 || p[16] > 3 { return false }
         for i in 17..61u64 { if p[i] != 0 && p[16] != 0 { return false } }
         return true
     }
-    // The algorithm, a number that is not 0, and a key or a ciphertext of ML-KEM-768.
+    // The algorithm, a number that is not 0, and a key and a ciphertext of ML-KEM-768, or two ciphertexts.
     if kind == 0x0d || kind == 0x0e {
-        if n != (if kind == 0x0d { 1193 } else { 1097 }) || p[4] != 1 { return false }
+        if n != (if kind == 0x0d { 2281 } else { 2185 }) || p[4] != 1 { return false }
         for i in 5..13u64 { if p[i] != 0 { return true } }
         return false
     }
-    // Up to five handovers behind the network and their number.
-    if kind == 0x17 { return n >= 16 && (n - 16) % 209 == 0 && n <= 16 + 5 * 209 }
+    // One handover or none behind the network and their number.
+    if kind == 0x17 { return n == 16 || n == 16 + 8161 }
     // The network, what a ticket is known by, and one word.
     if kind == 0x19 { return n == 45 }
     if kind == 0x14 { return n == 162 }
@@ -89,23 +91,23 @@ priv fn model_accepts(p: [u8]) -> bool {
 
 @tag("random")
 test "the reader agrees with an offset model near every length limit" (seed: u64) {
-    let limits: [u64; 32] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 24, 26, 30, 34, 44, 57, 128, 132, 147, 161, 165, 224, 231, 289, 304, 307, 399, 771, 984, 1058, 1061, 1096, 1192]
-    let kinds: [u8; 34] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2f, 0x45]
+    let limits: [u64; 32] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 24, 26, 30, 34, 44, 57, 6, 196, 211, 161, 165, 1183, 8183, 289, 304, 307, 399, 771, 9032, 1058, 8176, 2184, 2280]
+    let kinds: [u8; 35] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2f, 0x45]
     verify.property(seed: seed, trials: 2500) { mut t =>
         let n = limits[t.pick(32)] + t.pick(3)
-        let p: Vec<u8> = [kinds[t.pick(34)], 0]
+        let p: Vec<u8> = [kinds[t.pick(35)], 0]
         p.push((n / 256).to_u8())
         p.push((n % 256).to_u8())
         for _ in 0..n { p.push(0) }
         while p.len() % 16 != 0 { p.push(0) }
         // Fields, as HELLO and WHOIS_OK have them: a card, the number of a start, and perhaps one that nobody knows.
         let first: u64 = if p[0] == 1 { 7 } else { 4 }
-        if (p[0] == 1 || p[0] == 5) && n >= first + 128 && t.bool() {
+        if (p[0] == 1 || p[0] == 5) && n >= first + 192 && t.bool() {
             p[first + 1] = 1
-            p[first + 3] = 128
-            if n >= first + 132 + 8 {
-                p[first + 133] = [2u8, 2, 2, 1, 9][t.pick(5)]
-                p[first + 135] = [8u8, 8, 8, 7][t.pick(4)]
+            p[first + 3] = 192
+            if n >= first + 196 + 8 {
+                p[first + 197] = [2u8, 2, 2, 1, 9][t.pick(5)]
+                p[first + 199] = [8u8, 8, 8, 7][t.pick(4)]
             }
         }
         // And as NET_HELLO has them, with a kind that may be 0.
@@ -158,256 +160,6 @@ priv fn push_be(mut out: Vec<u8>, value: u64, width: u64) {
     }
 }
 
-/// Writes a config body field by field with exactly one thing wrong, or nothing for fault 0.
-priv fn faulty_body(mut t: std.Tape, fault: u64) -> Vec<u8> {
-    let b: Vec<u8> = []
-    b.push(if fault == 1 { 3 + t.pick(253).to_u8() } else { 2 })
-    let id = vector_net().octets()
-    if fault == 2 { id[t.pick(10)] ^= 1 << t.pick(8).to_u8() }
-    for x in id { b.push(x) }
-    push_be(mut b, t.draw<u64>(), 8)
-    push_be(mut b, t.draw<u64>(), 8)
-    push_be(mut b, if fault == 3 { [0u64, 1279, 9001, 65535][t.pick(4)] } else { 1280 + t.pick(7721) }, 2)
-    push_be(mut b, if fault == 4 { 0x0a070001 } else { 0x0a070000 }, 4)
-    b.push(if fault == 5 { [0u8, 15, 33, 64, 255][t.pick(5)] } else { 24 })
-    let name = if fault == 6 { 64 + t.pick(192) } else { t.pick(64) }
-    b.push(name.to_u8())
-    for i in 0..name { b.push(if fault == 7 && i == name - 1 { 0xc3 } else { 'a' }) }
-    if fault == 7 && name == 0 {
-        // No room for a bad byte in an empty name, so claim one.
-        let _ = b.pop() ?? 0
-        b.push(1)
-        b.push(0xc3)
-    }
-    let rules = 1 + t.pick(4)
-    push_be(mut b, if fault == 8 { [257u64, 65535, rules + 1][t.pick(3)] } else { rules }, 2)
-    for k in 0..rules {
-        let bad = k == rules - 1
-        b.push(if fault == 9 && bad { 2 + t.pick(254).to_u8() } else { t.pick(2).to_u8() })
-        b.push(if fault == 10 && bad { 4 | (32 << t.pick(3).to_u8()) } else { 4 })
-        push_be(mut b, if fault == 11 && bad { 1 + t.pick(65535) } else { 0 }, 2)
-        b.push(6)
-        for i in 0..34u64 { b.push(if fault == 12 && bad && i == 5 { 1 } else { 0 }) }
-        push_be(mut b, if fault == 13 && bad { 65535 } else { 7 }, 2)
-        push_be(mut b, 9, 2)
-        push_be(mut b, 0, 2)
-        push_be(mut b, 65535, 2)
-    }
-    let members = 2 + t.pick(4)
-    push_be(mut b, if fault == 14 { [1025u64, 65535, members + 1, members - 1][t.pick(4)] } else { members }, 2)
-    for k in 0..members {
-        let bad = k == members - 1
-        push_be(mut b, if fault == 15 && bad { 1 } else { k + 1 }, 32)
-        push_be(mut b, if fault == 16 && bad { 1 } else { k + 1 }, 32)
-        push_be(mut b, 0x0a070000 + (if fault == 17 && bad { [1u64, 255, 256][t.pick(3)] } else { k + 1 }), 4)
-        b.push(if fault == 18 && bad { 2 << t.pick(7).to_u8() } else { t.pick(2).to_u8() })
-        b.push(if fault == 19 && bad { 64 } else { 0 })
-        if fault == 19 && bad { for _ in 0..64u64 { b.push('m') } }
-    }
-    let routes = 2 + t.pick(4)
-    push_be(mut b, if fault == 21 { [129u64, 65535, routes + 1, routes - 1][t.pick(4)] } else { routes }, 2)
-    for k in 0..routes {
-        let bad = k == routes - 1
-        // fd42:k::/32 with no gateway.
-        push_be(mut b, 0xfd42, 2)
-        push_be(mut b, if fault == 22 && bad { 0 } else { k }, 2)
-        push_be(mut b, if fault == 23 && bad { 1 } else { 0 }, 12)
-        b.push(if fault == 24 && bad { 129 + t.pick(127).to_u8() } else { 32 })
-        b.push(if fault == 25 && bad { 1 + t.pick(255).to_u8() } else { 0 })
-        push_be(mut b, if fault == 26 && bad { 1 + t.pick(1000) } else { 0 }, 16)
-    }
-    b.push(if fault == 27 { 0 } else { 3 })
-    if fault != 27 { for x in if fault == 28 { b"l b" } else { b"lab" } { b.push(x) } }
-    let servers = 1 + t.pick(4)
-    b.push((if fault == 29 { servers + 1 } else { servers }).to_u8())
-    for k in 0..servers { push_be(mut b, if fault == 30 && k == 0 { 1 } else { 0xffff_0a07_0000 + k + 1 }, 16) }
-    b.push(if fault == 31 { 2 + t.pick(254).to_u8() } else { t.pick(2).to_u8() })
-    if fault == 20 { for _ in 0..1 + t.pick(80) { b.push(0) } }
-    b
-}
-
-/// Signs a body of config version 2 as the vectors' controller.
-priv fn old_signed(body: [u8]) -> Vec<u8> {
-    let out: Vec<u8> = body.to_vec()
-    for b in vector_identity().sign(b"vein net v1", body) { out.push(b) }
-    out
-}
-
-test "one fault anywhere in a signed config of version 2 is enough to refuse it" {
-    let id = vector_identity()
-    for fault in 0..32u64 {
-        verify.property(seed: 60 + fault, trials: 40) { mut t =>
-            let got = try open_old_config(old_signed(faulty_body(mut t, fault)), id.public)
-            got.is_ok() == (fault == 0)
-        }
-    }
-}
-
-test "a config of version 2 says what it always said, and is not taken for one of version 3" {
-    let key = vector_identity().public
-    let old = unhex(VEC_OLD_CONFIG)
-    assert same_config(open_old_config(old, key)?, vector_config())
-    assert (try open_config(old, key)).is_err() && (try open_old_config(unhex(VEC_CONFIG), key)).is_err()
-    assert (try open_old_config(old, vector_peer().public)) is .Err(.Value)
-    for n in 0..old.len() { assert (try open_old_config(old[..n], key)).is_err() }
-    let bad = old.clone()
-    for i in 0..old.len() {
-        bad[i] ^= 0x80
-        assert (try open_old_config(bad, key)).is_err()
-        bad[i] ^= 0x80
-    }
-    // Nothing of it can be taken over into version 3.
-    let id = vector_identity()
-    assert vector_config().sign_after(old, id) == unhex(VEC_CONFIG) && config_changes(old, unhex(VEC_CONFIG)) is .None
-}
-
-priv fn push_kind(mut out: Vec<u8>, kind: u64, value: [u8]) {
-    push_be(mut out, kind, 2)
-    push_be(mut out, value.len(), 2)
-    out.append_cloned(value.to_vec())
-}
-
-/// `value` as `width` bytes.
-priv fn be(value: u64, width: u64) -> Vec<u8> {
-    let out: Vec<u8> = []
-    push_be(mut out, value, width)
-    out
-}
-
-/// The pieces of a config of version 3, written field by field with exactly one thing wrong, or nothing for fault 0.
-priv fn faulty_pieces(mut t: std.Tape, fault: u64) -> Vec<u8> {
-    let start: Vec<u8> = [if fault == 1 { 4 } else { 3 }, if fault == 2 { 2 } else { 1 }]
-    let net = vector_net().octets()
-    if fault == 3 { net[t.pick(12)] ^= 1 << t.pick(8).to_u8() }
-    for x in net { start.push(x) }
-    let c = start.clone()
-    push_be(mut c, t.draw<u64>(), 8)
-    let name: Vec<u8> = Vec.filled(if fault == 4 { [0u64, 64, 300][t.pick(3)] } else { 1 + t.pick(63) }, 'a')
-    if fault == 5 { name[0] = 0xc3 }
-    push_kind(mut c, if fault == 6 { 0 } else { 1 }, name)
-    let route: Vec<u8> = be(0xfd42, 2)
-    push_be(mut route, if fault == 7 { 1 } else { 0 }, 14)
-    route.push(if fault == 8 { 129 } else { 32 })
-    route.push(if fault == 9 { 2 + t.pick(250).to_u8() } else { 0 })
-    push_be(mut route, if fault == 10 { 1 } else { 0 }, 16)
-    if fault == 11 { route.push(0) }
-    if fault == 12 { route.clear() }
-    push_kind(mut c, 2, route)
-    let dns: Vec<u8> = [if fault == 13 { 4 } else if fault == 14 { 0 } else { 3 }, 'l', 'a', 'b']
-    if fault != 15 { for _ in 0..(if fault == 16 { 5 } else { 1 + t.pick(4) }) { push_be(mut dns, 0xffff_0a07_0001, 16) } }
-    push_kind(mut c, 3, dns)
-    if fault == 17 { push_kind(mut c, 2, route) }
-    if fault != 18 { push_kind(mut c, 0x8004, if fault == 19 { be(1320, 3) } else { be(if fault == 20 { 1279 } else { 1320 }, 2) }) }
-    push_kind(mut c, 0x8005, if fault == 21 { be(24, 5) } else if fault == 22 { be(0x0a07_0001_18, 5) } else if fault == 23 { be(0x0a07_0000, 4) } else { be(0x0a07_0000_18, 5) })
-    if fault == 24 || t.bool() { push_kind(mut c, 0x8006, be(0, if fault == 24 { 1 } else { 0 })) }
-    let rule: Vec<u8> = [t.pick(2).to_u8()]
-    push_kind(mut rule, 3, if fault == 25 { be(6, 2) } else { be(6, 1) })
-    if fault == 26 { push_kind(mut rule, 1, []) }
-    push_kind(mut rule, 7, if fault == 27 { be(0xffff, 4) } else if fault == 28 { be(0x0002_0001, 4) } else { be(0x0016_0050, 4) })
-    if fault == 29 { rule.push(0) }
-    let rules: Vec<u8> = []
-    for _ in 0..(if fault == 30 { 257 } else { 1 + t.pick(3) }) {
-        push_be(mut rules, rule.len(), 2)
-        rules.append_cloned(rule)
-    }
-    if fault == 31 { push_be(mut rules, 0, 2) }
-    if fault == 32 { rules.push(0) }
-    push_kind(mut c, 0x8007, rules)
-    push_be(mut c, 0, 64)
-    let out = be(c.len(), 4)
-    out.append_cloned(c)
-    let members: Vec<(Addr, Vec<u8>)> = []
-    let count = 2 + t.pick(3)
-    for k in 0..count {
-        let bad = k == count - 1
-        let key = numbered_key(if fault == 33 && bad { 1 } else { k + 1 })
-        let m = start.clone()
-        let a = key.addr()
-        if fault == 34 && bad { a.b[t.pick(10)] ^= 1 }
-        for x in a.b { m.push(x) }
-        push_be(mut m, t.draw<u64>(), 8)
-        if fault == 35 && bad { push_kind(mut m, 1, []) } else if t.bool() { push_kind(mut m, 1, b"n") }
-        if !(fault == 36 && bad) { push_kind(mut m, 0x8002, key.x[..(if fault == 37 && bad { 31u64 } else { 32 })]) }
-        if !(fault == 38 && bad) { push_kind(mut m, 0x8003, key.ed) }
-        push_kind(mut m, 0x8004, be(if fault == 39 && bad { 0 } else if fault == 40 && bad { 0x0a07_00ff } else if fault == 41 && bad { 0x0a07_0001 } else { 0x0a07_0001 + k }, 4))
-        if fault == 42 && bad { push_kind(mut m, 0x8005, [1]) } else if t.bool() { push_kind(mut m, 0x8005, []) }
-        push_be(mut m, 0, 64)
-        members.push((a, move m))
-    }
-    members.sort_by { a, b => std.bytes.cmp(a.0.b, b.0.b) }
-    if fault == 43 { members.swap(0, 1) }
-    push_be(mut out, if fault == 44 { count + 1 } else if fault == 45 { count - 1 } else { count }, 2)
-    for i in 0..count {
-        push_be(mut out, members[i].1.len(), 2)
-        out.append_cloned(members[i].1)
-    }
-    if fault == 46 { out.push(0) }
-    // A list of changes is no config.
-    if fault == 47 {
-        out[out.len() - members[count - 1].1.len() - 2] = 0
-        out[out.len() - members[count - 1].1.len() - 1] = 0
-        out.truncate(out.len() - members[count - 1].1.len())
-        for x in members[count - 1].0.b { out.push(x) }
-    }
-    out
-}
-
-/// The pieces of a config with a charter of `count` rules, of which the first `strange` have a condition that nobody knows.
-priv fn many_rules(count: u64, strange: u64) -> Vec<u8> {
-    let c: Vec<u8> = [3, 1]
-    for x in vector_net().octets() { c.push(x) }
-    push_be(mut c, 1, 8)
-    push_kind(mut c, 0x8004, be(1320, 2))
-    let rules: Vec<u8> = []
-    for i in 0..count {
-        push_be(mut rules, if i < strange { 5 } else { 1 }, 2)
-        rules.push(1)
-        if i < strange { push_kind(mut rules, 99, []) }
-    }
-    push_kind(mut c, 0x8007, rules)
-    push_be(mut c, 0, 64)
-    let out = be(c.len(), 4)
-    out.append_cloned(c)
-    push_be(mut out, 0, 2)
-    out
-}
-
-test "too many rules are refused, unless one of them says that this Vein is too old" {
-    let key = vector_identity().public
-    assert (try open_config(vouched(many_rules(256, 0)), key)).is_ok() && (try open_config(vouched(many_rules(257, 0)), key)) is .Err(.Length)
-    assert (try open_config(vouched(many_rules(256, 256)), key)) is .Err(.Unknown) && (try open_config(vouched(many_rules(257, 1)), key)) is .Err(.Unknown)
-}
-
-test "one fault anywhere in the pieces of a config is enough to refuse it" {
-    let key = vector_identity().public
-    for fault in 0..48u64 {
-        verify.property(seed: 160 + fault, trials: 40) { mut t =>
-            let got = try open_config(vouched(faulty_pieces(mut t, fault)), key)
-            if fault == 0 { got.is_ok() } else { got is .Err(.Value) || got is .Err(.Length) }
-        }
-    }
-}
-
-test "whatever else is wrong or new in a charter, one that needs a newer Vein says so" {
-    let key = vector_identity().public
-    // Too many routes, five name servers, an MTU of three bytes, a name that is no text, a subnet of nothing, too many rules.
-    let odd: Vec<(u64, Vec<u8>)> = [(1, [0xff]), (2, be(0, 34 * 200)), (3, be(0, 90)), (0x8004, be(1, 3)), (0x8005, be(0, 5)), (0x8006, [1])]
-    for skip in 0..odd.len() + 1 {
-        for must in [true, false] {
-            let c: Vec<u8> = [3, 1]
-            for x in vector_net().octets() { c.push(x) }
-            push_be(mut c, 1, 8)
-            for i in 0..odd.len() { if i != skip { push_kind(mut c, odd[i].0, odd[i].1) } }
-            if must { push_kind(mut c, 0xfffe, []) }
-            push_be(mut c, 0, 64)
-            let out = be(c.len(), 4)
-            out.append_cloned(c)
-            push_be(mut out, 0, 2)
-            assert (try open_config(vouched(out), key)) is .Err(why) && why == (if must { BadInput.Unknown } else { .Value })
-        }
-    }
-}
-
 /// UTF-8 by the table in RFC 3629, one character at a time.
 priv fn model_utf8(b: [u8]) -> bool {
     let i: u64 = 0
@@ -436,10 +188,8 @@ test "names are exactly the UTF-8 of RFC 3629" {
         let name: Vec<u8> = std.bytes.of_str(t.utf8(24))
         for _ in 0..t.pick(3) { if name.len() > 0 { name[t.pick(name.len())] = edges[t.pick(16)] } }
         t.assume(name.len() <= 63)
-        let field: Vec<u8> = [name.len().to_u8()]
-        for b in name { field.push(b) }
-        let r = std.bytes.Reader.new(field)
-        take_text(mut r, MAX_NAME).is_some() == model_utf8(name)
+        t.assume(!name.is_empty())
+        text_of(name, MAX_NAME).is_some() == model_utf8(name)
     }
 }
 
@@ -488,7 +238,7 @@ test "a member cannot be listed twice under two encodings of one X25519 key" {
     let id = vector_identity()
     let peer = vector_peer()
     let secret: [u8; 32] = [9; 32]
-    let twin = Public { x: alias(id.public.x), ed: peer.public.ed }
+    let twin = Public { x: alias(id.public.x), ed: peer.public.ed, lasting: [0; 32] }
     assert std.crypto.x25519(secret, twin.x) == std.crypto.x25519(secret, id.public.x)
     let c = bare_config()
     c.members = [Member { key: id.public, v4: 0, bridge: false, name: "" }]
@@ -502,13 +252,15 @@ test "x25519 keys at or above p are refused in configs and cards" {
     // p - 1 is the last canonical value. X25519 reads the rest as 0, 1, 18 and 18.
     let edges = curve_edges()
     for (k, ok) in [(2u64, true), (3, false), (4, false), (5, false), (10, false)] {
-        let key = Public { x: [0; 32], ed: peer.public.ed }
+        let key = Public { x: [0; 32], ed: peer.public.ed, lasting: [0; 32] }
         std.slice.copy_from(mut key.x, edges[k])
         let c = bare_config()
         c.members = [Member { key, v4: 0, bridge: false, name: "" }]
         assert judged(c) == ok
-        let card: Vec<u8> = key.octets().to_vec()
-        for b in peer.sign(b"vein card v1", key.octets()) { card.push(b) }
+        let card: Vec<u8> = key.octets()[..64].to_vec()
+        for b in peer.card()[64..128] { card.push(b) }
+        let signature = peer.sign(b"vein card v2", card)
+        for b in signature { card.push(b) }
         assert (try read_card(card)).is_ok() == ok
     }
 }

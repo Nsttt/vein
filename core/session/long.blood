@@ -1,0 +1,84 @@
+/// Messages that are too long for one packet: the second key exchange, lists of hearts and handovers, with keys and signatures of kilobytes.
+///
+///     LONG = number u32be | size u16be | index u8 | bytes
+///
+/// A message of `size` bytes, without its padding, is cut into pieces of 1144 bytes and a last one. `number` follows from what it says, so the pieces of one
+/// that is sent again fill the gaps of the first. Whoever sent it repeats it as if it had been one packet that got lost.
+///
+/// All of this is inside a session, so whoever makes us keep pieces has paid for a handshake.
+namespace vein
+
+/// The longest message that goes in one packet, with its padding.
+priv const WHOLE_MOST: u64 = 1216
+/// Bytes in each piece but the last. A packet with one has 1200 bytes, or 1248 through a heart.
+pub const LONG_PIECE: u64 = 1144
+/// The longest message there is. A list of four hearts with eight addresses each has 9037 bytes.
+pub const LONG_MOST: u64 = 9216
+/// Bytes of a LONG before the piece.
+priv const LONG_HEAD: u64 = 7
+/// Messages that we put together at once: of one peer, and of all. The oldest one goes.
+priv const LONGS_EACH: u64 = 2
+priv const LONGS_ALL: u64 = 512
+/// How long one waits for its other pieces.
+priv const LONG_WAIT: u64 = 10 * SECOND
+
+/// A message of which some pieces have come.
+priv struct LongIn {
+    peer: u32
+    number: u32
+    /// A bit for each piece that is missing.
+    missing: u16
+    since: u64
+    /// All of it, padded.
+    bytes: Vec<u8>
+}
+
+/// Whether messages of this kind may be cut. Frames have a way of their own: see parts.blood.
+priv fn may_cut(kind: u8) -> bool { kind == MSG_VESSEL || kind == MSG_OFFER || kind == MSG_ANSWER || kind == MSG_HANDOVER }
+
+/// Whether `plain` has to go in pieces.
+priv fn is_too_long(plain: [u8]) -> bool { plain.len > WHOLE_MOST && may_cut(plain[0]) }
+
+/// Sends `plain` in pieces. Whoever calls this has made sure that it may go.
+priv fn send_long(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut out: Outbox) -> bool {
+    let size = MESSAGE_HEADER + std.bytes.load_u16_be(plain, 2).to_u64()
+    if size > LONG_MOST || size > plain.len { return false }
+    let number = std.bytes.load_u32_be(std.crypto.blake2s_256(plain[..size]), 0)
+    let one = std.bytes.Bytes.with_capacity(WHOLE_MOST)
+    let all = true
+    for index in 0..(size + LONG_PIECE - 1) / LONG_PIECE {
+        one.clear()
+        put_long(mut one, number, size.to_u16(), index.to_u8(), plain[index * LONG_PIECE..std.num.min((index + 1) * LONG_PIECE, size)])
+        if !send_on(mut n, i, route, one, now, mut out) { all = false }
+    }
+    all
+}
+
+/// Takes a piece in. The whole message if it was the last one that was missing.
+priv fn take_long(mut n: Node, i: u32, number: u32, size: u16, index: u8, bytes: [u8], now: u64) -> Option<Vec<u8>> {
+    let size = size.to_u64()
+    let count = (size + LONG_PIECE - 1) / LONG_PIECE
+    let from = index.to_u64() * LONG_PIECE
+    // Nothing that would have fitted into a packet comes this way, so nobody can say one thing in two ways.
+    if size > LONG_MOST || padded_len(size - std.num.min(size, MESSAGE_HEADER)) <= WHOLE_MOST || index.to_u64() >= count || bytes.len != std.num.min(LONG_PIECE, size - from) { return .None }
+    n.longs.retain({ l => l.since + LONG_WAIT > now })
+    let whole = padded_len(size - MESSAGE_HEADER)
+    let at = match n.longs.find_index({ l => l.peer == i && l.number == number && l.bytes.len() == whole }) {
+        .Some(at) => at
+        .None => {
+            // The list is in the order of their beginning.
+            let own: u64 = 0
+            for l in n.longs { if l.peer == i { own += 1 } }
+            if own >= LONGS_EACH { if n.longs.find_index({ l => l.peer == i }) is .Some(o) { let _ = try n.longs.remove(o) } }
+            if n.longs.len() >= LONGS_ALL { let _ = try n.longs.remove(0) }
+            n.longs.push(LongIn { peer: i, number, missing: ((1u32 << count.to_u32()) - 1).to_u16(), since: now, bytes: Vec.filled(whole, 0u8) })
+            n.longs.len() - 1
+        }
+    }
+    let _ = std.slice.copy_bytes(mut n.longs[at].bytes.items.slice_mut(from, from + bytes.len), bytes)
+    n.longs[at].missing &= ~(1u16 << index.to_u16())
+    if n.longs[at].missing != 0 { return .None }
+    let done = std.mem.take(mut n.longs[at].bytes)
+    let _ = try n.longs.remove(at)
+    if may_cut(done[0]) { .Some(done) } else { .None }
+}

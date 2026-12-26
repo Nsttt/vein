@@ -322,12 +322,13 @@ pub fn load_identity(dir: str) -> vein.Identity
     needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "identity")
     try {
-        if !std.sys.Fs.exists(path)? { make_secret(dir, path, 64)? }
+        if !std.sys.Fs.exists(path)? { make_secret(dir, path, vein.SECRET_LEN)? }
         let text = std.sys.Fs.read(path)?
-        let secret: [u8; 64] = [0; 64]
+        let secret: [u8; 96] = [0; 96]
+        let is_old = text.len() >= 128 && text.len() < 192
         let good = read_secret(text, mut secret)
         std.mem.volatile_zero_slice(mut text)
-        if !good { fail StateError { message: "$path: expected 128 hex digits" } }
+        if !good { fail StateError { message: if is_old { "$path is from before Vein 0.2, whose keys were not safe from quantum computers. Move the whole of $dir away and start again: this machine gets a new address, and its networks have to be made or joined again" } else { "$path: expected 192 hex digits" } } }
         vein.Identity.from_secret(mut secret)
     } catch {
         StateError { message } => fail StateError { message }
@@ -336,11 +337,11 @@ pub fn load_identity(dir: str) -> vein.Identity
     }
 }
 
-/// Reads 128 hex digits, and nothing after them but white space.
-priv fn read_secret(text: [u8], mut secret: [u8; 64]) -> bool {
-    if text.len < 128 { return false }
-    for i in 128..text.len { if text[i] != '\n' && text[i] != '\r' && text[i] != ' ' { return false } }
-    for i in 0..64u64 {
+/// Reads 192 hex digits, and nothing after them but white space.
+priv fn read_secret(text: [u8], mut secret: [u8; 96]) -> bool {
+    if text.len < 192 { return false }
+    for i in 192..text.len { if text[i] != '\n' && text[i] != '\r' && text[i] != ' ' { return false } }
+    for i in 0..96u64 {
         let .Some(high) = std.enc.hex_nibble(text[2 * i]) else { return false }
         let .Some(low) = std.enc.hex_nibble(text[2 * i + 1]) else { return false }
         secret[i] = high << 4 | low
@@ -516,20 +517,17 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.revision = if f.signed.is_empty() { sane(f.revision) } else { f.revision }
         h.signed = std.enc.hex_decode_vec(f.signed)?
         let signed: Vec<vein.Public> = []
-        let old = false
         // A network whose settings broke a limit has no signed config until the next change mends it.
         if !h.signed.is_empty() {
-            let c = vein.open_config_of(h.signed, .Some(id), me) catch { _ => { old = true; vein.open_old_config(h.signed, me)? } }
+            let c = vein.open_config_of(h.signed, .Some(id), me) catch { _ => fail StateError { message: "$path: its signed config is not one that this Vein can read. One from before version 0.2 has to be made again" } }
             if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
             // The file does not list these again.
             h.routes = c.routes.clone()
             h.dns = c.dns.clone()
             h.broadcast = c.broadcast
             h.ask_links = c.ask_links
-            h.sealed = c.sealed
             h.limit = c.limit
             for m in c.members { signed.push(m.key) }
-            if old { h.signed.clear() }
         } else { for a in f.applicants { signed.push(vein.Public.parse(a.key)?) } }
         h.groups = [vein.NamedGroup { number: g.number, name: g.name.clone() } for g in f.groups]
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"), h.groups)?

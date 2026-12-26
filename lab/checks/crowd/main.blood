@@ -40,7 +40,7 @@ priv fn read_number(text: str) -> u64 fails { Failure } { std.num.parse_u64(text
 /// The next one, with keys that nobody has seen.
 priv fn guest(heart: vein.Public, at: vein.Endpoint, net: vein.NetId, now: vein.Now) -> Guest needs { std.sys.Random } fails { std.os.Errno } {
     let draw = std.sys.Random.bytes(96)?
-    let secret: [u8; 64] = [0; 64]
+    let secret: [u8; 96] = [0; 96]
     let seed: [u8; 32] = [0; 32]
     for i in 0..64u64 { secret[i] = draw[i] }
     for i in 0..32u64 { seed[i] = draw[64 + i] }

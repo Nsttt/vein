@@ -264,7 +264,7 @@ test "nobody outside can name a connection" {
     let i = l.members[0].to_u64()
     let now = l.w.clock()
     // By hand, in a vessel, for an artery, as an address of our own, or from a peer.
-    let n = vein.Node.new(vein.Identity.from_secret(mut [7; 64]), vein.Drbg.new(mut [7; 32]), false, now)
+    let n = vein.Node.new(vein.Identity.from_secret(mut [7; 96]), vein.Drbg.new(mut [7; 32]), false, now)
     n.add_heart(key, made_up)
     n.graft_at(key.addr(), key, made_up, now)
     assert n.peer_infos(now).is_empty() && n.vessel_infos().is_empty()

@@ -300,7 +300,7 @@ priv fn stage_restore(dir: str, sealed: [u8], key: str, whole: bool) -> Restored
     }
     if !files.any({ f => f.name == "aorta" }) { write_file(std.path.join(to, NO_AORTA), "")? }
     if !files.any({ f => f.name == "identity" }) { fail BadText { message: "this copy has no identity" } }
-    let secret: [u8; 64] = [0; 64]
+    let secret: [u8; 96] = [0; 96]
     if !read_secret(read_bytes_if_there(std.path.join(to, "identity"))? ?? [], mut secret) { fail BadText { message: "the identity in this copy is damaged" } }
     let me = vein.Identity.from_secret(mut secret).public
     if me.addr().text() != note.address { fail BadText { message: "this copy does not have the identity that it names" } }

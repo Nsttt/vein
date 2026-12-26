@@ -13,8 +13,8 @@ priv const KEY_MARK: str = "vein-key1"
 priv const ASK_MARK: str = "vein-ask1"
 priv const SIGNED_MARK: str = "vein-handover1"
 /// A key and its signature.
-priv const KEY_LEN: u64 = 96
-priv const KEY_CONTEXT: str = "vein handover key v1"
+priv const KEY_LEN: u64 = 40
+priv const KEY_CONTEXT: str = "vein handover key v2"
 /// Where `vein handover init` writes the key.
 priv const KEY_FILE: str = "handover.json"
 
@@ -60,7 +60,7 @@ pub fn unpack_reign(f: ReignFile, id: vein.NetId) -> Option<vein.Reign> {
 
 /// The parts of a line as people paste it, without the mark in front and the slash at the end.
 priv fn parts_of(text: str, mark: str, count: u64, what: str) -> Vec<str> fails { BadText } {
-    if text.len() > 2048 { fail BadText { message: "this is too long for $what" } }
+    if text.len() > 16_384 { fail BadText { message: "this is too long for $what" } }
     let line: str = ""
     for i in 0..text.len() {
         let c = text.byte(i)
@@ -77,25 +77,28 @@ priv fn parts_of(text: str, mark: str, count: u64, what: str) -> Vec<str> fails 
 /// The line that names the public key of `seed`.
 pub fn key_line(seed: [u8; 32]) -> str {
     let all = std.bytes.Bytes.with_capacity(KEY_LEN)
-    let key = std.crypto.ed25519_public_slice(seed)
+    let key = vein.hand_public(seed)
     all.push_bytes(key)
-    let said = std.bytes.of_str(KEY_CONTEXT)
-    said.append_cloned(all.view_of().to_vec())
-    let signature = std.crypto.ed25519_sign_slice(seed, said)
-    all.push_bytes(signature)
+    all.push_bytes(key_check(key)[0..8])
     "$KEY_MARK/${vein.base32(all)}/"
 }
 
-/// Reads the line of `vein handover init`. Only whoever has the secret can have made it, and no letter of it is wrong.
+/// The end of that line, so that no wrong letter in it goes unnoticed.
+priv fn key_check(key: [u8; 32]) -> [u8; 32] {
+    let h = std.crypto.Blake2s.new()
+    h.update(std.bytes.of_str(KEY_CONTEXT))
+    h.update(key)
+    h.finish()
+}
+
+/// Reads the line of `vein handover init`.
 pub fn read_key_line(text: str) -> [u8; 32] fails { BadText } {
     let part = parts_of(text, KEY_MARK, 1, "a handover key")?
-    let all: [u8; 96] = [0; 96]
+    let all: [u8; 40] = [0; 40]
     vein.read_base32(part[0], mut all) catch { _ => fail BadText { message: "a letter of this handover key is wrong or missing" } }
     let key: [u8; 32] = [0; 32]
     for i in 0..32u64 { key[i] = all[i] }
-    let said = std.bytes.of_str(KEY_CONTEXT)
-    said.append_cloned(key[..].to_vec())
-    if !(std.crypto.ed25519_verify_bytes(key, said, all[32..96]) is .Valid) { fail BadText { message: "a letter of this handover key is wrong" } }
+    if !std.bytes.eq(key_check(key)[0..8], all[32..40]) { fail BadText { message: "a letter of this handover key is wrong" } }
     key
 }
 
@@ -106,9 +109,9 @@ pub fn signed_line(signed: [u8]) -> str { "$SIGNED_MARK/${vein.base32(signed)}/"
 
 pub fn read_signed_line(text: str) -> Vec<u8> fails { BadText } {
     let part = parts_of(text, SIGNED_MARK, 1, "a signed handover")?
-    let signed: [u8; 209] = [0; 209]
+    let signed = Vec.filled(vein.HANDOVER_LEN, 0u8)
     vein.read_base32(part[0], mut signed) catch { _ => fail BadText { message: "a letter of this handover is wrong or missing" } }
-    signed[..].to_vec()
+    signed
 }
 
 /// Signs what `ask` wants with the key of `f`.
@@ -128,7 +131,7 @@ priv fn init_handover() -> str needs { Native } fails { StateError } {
     let seed: [u8; 32] = [0; 32]
     for i in 0..32u64 { seed[i] = fresh[i] }
     std.mem.volatile_zero_slice(mut fresh)
-    let key = std.enc.hex_str(std.crypto.ed25519_public_slice(seed))
+    let key = std.enc.hex_str(vein.hand_public(seed))
     let line = key_line(seed)
     let f = KeyFile { handover_key: key.clone(), handover_key_secret: std.enc.hex_str(seed), next_must_be_signed_by: key }
     std.mem.volatile_zero(mut seed)
@@ -143,7 +146,7 @@ priv fn sign_handover(path: str, ask: str) -> str needs { Native } fails { State
     let f = std.json.decode<KeyFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
     let h = sign_ask(f, ask)?
     let seed = read_key(f.handover_key_secret, "handoverKeySecret")?
-    if std.crypto.ed25519_public_slice(seed) != h.by { fail BadText { message: "$path: handoverKeySecret does not go with handoverKey" } }
+    if vein.hand_public(seed) != h.by { fail BadText { message: "$path: handoverKeySecret does not go with handoverKey" } }
     let signed = h.sign(seed)
     std.mem.volatile_zero(mut seed)
     "This makes ${h.to.addr()} the controller of network ${h.id}. Run there:\n  vein net take ${signed_line(signed)}\n"

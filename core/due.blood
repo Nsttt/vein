@@ -76,7 +76,7 @@ priv fn peer_due(n: Node, i: u32, t: u64) -> u64 {
 /// For [[tick_exchange]] and [[tick_keys]].
 priv fn exchange_due(n: Node, p: Peer) -> u64 {
     // An offer that is out is sent again and again, and so is the first one in a session without a key.
-    if p.current != NONE && (p.exchange.number != 0 || (n.slots[p.current.to_u64()].sealed == 0 && p.exchange.can != .Some(false) && n.exchanges)) { return 0 }
+    if p.current != NONE && (p.exchange.number != 0 || n.slots[p.current.to_u64()].sealed == 0) { return 0 }
     std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))
 }
 
@@ -156,7 +156,7 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
         // Without a session there is nothing to tell, and a new one has it told anew.
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) || shuts_out(n, k, i) { continue }
+        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) { continue }
         due = std.num.min(due, n.networks[k].ears[m].due(n.networks[k].wanted.number))
     }
     due
