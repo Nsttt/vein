@@ -456,9 +456,8 @@ mutant('E58', 'engine', 'keep cards only while we are a heart',
 mutant('E59', 'engine', 'take a cookie to the next endpoint of the heart',
        '    if !n.peers[at].cookied { next_home(mut n, i) }\n',
        '    next_home(mut n, i)\n')
-mutant('E60', 'engine', 'let a vessel name its hearts for good',
-       '                name_peer(mut n, i, key, false)\n                n.peers[i.to_u64()].heart = true\n',
-       '                name_peer(mut n, i, key, true)\n                n.peers[i.to_u64()].heart = true\n')
+mutant('E60', 'engine', 'take whoever has the X25519 key of a listed heart for that heart',
+       '                if n.peers[i.to_u64()].vouched && n.peers[i.to_u64()].public != .Some(key) { continue }\n                n.peers[i.to_u64()].heart = true\n', '                n.peers[i.to_u64()].heart = true\n')
 mutant('E61', 'engine', 'check every signature a heart sends',
        'if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) || !signature',
        'if !signature')
@@ -1095,8 +1094,7 @@ mutant('V01', 'engine', 'take everything from a peer whose version does not fit'
        '    if n.peers[at].fit != .Ok && !(m is .Hello { .. }) { return }\n',
        '')
 mutant('V02', 'engine', 'do not notice that a peer no longer takes our version',
-       'else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else { .Ok }',
-       'else { .Ok }')
+       'else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else if', 'else if')
 mutant('V03', 'engine', 'do not notice that a peer is too old',
        'if version < OLDEST_VERSION { .PeerTooOld } else if',
        'if')
@@ -1739,9 +1737,6 @@ mutant('CV31', 'l2', 'let others use the IPv4 address of a member that we cannot
 mutant('CV32', 'node/state', 'leave a network of version 2 as it is',
        '        if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }\n',
        '')
-mutant('CV33', 'engine', 'forget what a member saved from version 2',
-       'else { try open_old_config(signed, controller) }',
-       'else { try open_config(signed, controller) }')
 mutant('CV34', 'ledger', 'let a member push out what others are halfway through',
        'let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == revision)',
        'let rank = (t.asked + TRANSFER_IDLE <= now, count - count, t.to == revision)')
@@ -1970,9 +1965,9 @@ mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new f
 mutant('RL01', 'node/newer', 'take a list that nobody has signed',
        'if list.len() > LIST_MOST || !is_signed(list, signature, keys)', 'if list.len() > LIST_MOST')
 mutant('RL02', 'node/newer', 'take a signature that was made for something else',
-       'if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { continue }', 'if blob.len() < 64 { continue }')
-mutant('RL03', 'node/newer', 'believe the first key only',
-       'for k in keys {\n        let start = signature_start(k)\n', 'for k in keys {\n        if k.key != keys[0].key { continue }\n        let start = signature_start(k)\n')
+       '    if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { return false }\n', '    if blob.len() != start.len() + 64 { return false }\n')
+mutant('RL03', 'node/newer', 'do without the quantum-safe signature although there is a key for one',
+       'if !by_ssh || !keys.any({ k => k.lasting }) { return by_ssh }', 'return by_ssh')
 mutant('RL04', 'node/newer', 'go back to an older list',
        'if d.newer.held is .Some(h) && (new.signed < h.signed || ', 'if d.newer.held is .Some(h) && (')
 mutant('RL05', 'node/newer', 'take another list with the same date',
@@ -2149,7 +2144,7 @@ mutant('ED41', 'engine', 'stay off when the controller answers again',
 mutant('ED42', 'node/state', 'forget end dates over a restart',
        '        until: a.until, stranger: a.stranger, heard: a.heard, origin: if', '        until: 0, stranger: a.stranger, heard: a.heard, origin: if')
 mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
-       '[u16; 6] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL]', '[u16; 5] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS]')
+       'MEMBER_GROUPS, MEMBER_UNTIL, MEMBER_LASTING]', 'MEMBER_GROUPS, MEMBER_LASTING, MEMBER_LASTING]')
 mutant('ED44', 'spare', 'lose the end dates with a handover',
        'groups: m.groups.clone(), until: kept_end(m.until),', 'groups: m.groups.clone(),')
 mutant('ED45', 'spare', 'let in again whose time is over with a handover',
@@ -2168,11 +2163,41 @@ mutant('ED50', 'replace', 'forget the end date with a new key that has not asked
 # ---- the second key exchange ----
 
 mutant('PQ07', 'exchange', 'send frames in a bare session',
-       '    kind <= 0x03 || kind == 0x08 || (kind >= 0x0a && kind <= 0x0e)\n', '    kind <= 0x03 || kind == 0x08 || kind >= 0x0a\n')
+       '|| kind == MSG_LONG\n', '|| kind == MSG_LONG || kind >= MSG_FRAME\n')
 mutant('PQ08', 'exchange', 'ask a heart for somebody in a bare session',
-       '    kind <= 0x03 || kind == 0x08', '    kind <= 0x08')
-mutant('PQ09', 'exchange', 'take a peer for an older one before its first HELLO',
-       "p.exchange.can == .Some(false) || !n.exchanges)", "p.exchange.can != .Some(true) || !n.exchanges)")
+       '    kind <= MSG_PROBE_ACK || kind == MSG_ENDPOINTS', '    kind <= MSG_ENDPOINTS')
+mutant('PQ40', 'engine', 'hear in a bare session what must not pass there',
+       '    if n.slots[slot.to_u64()].sealed == 0 && !passes_bare(plain) { return }\n', '')
+mutant('PQ41', 'engine', 'hear it when it comes in pieces',
+       '            if n.slots[slot.to_u64()].sealed == 0 && !passes_bare(whole) { return }\n', '')
+mutant('PQ42', 'engine', 'give the place of a member to whoever has its X25519 key',
+       '                    if n.peers[i.to_u64()].vouched && n.peers[i.to_u64()].public != .Some(key) { n.networks[k].peers.push(NONE); n.networks[k].ears.push(Ear {}); continue }\n', '')
+mutant('PQ43', 'exchange', 'take any lasting key for that of the peer',
+       ' || kem_hash(key) != card_keys(n.peers[at].card).kem { return }', ' { return }')
+mutant('PQ44', 'exchange', 'leave the secrets of the lasting keys out of the key',
+       '    h.update(secrets)\n', '    h.update(secrets[0..32])\n')
+mutant('PQ45', 'netconf', 'take a config without a look at the lasting signature',
+       ' || !controller.verify_lasting(HEAD_CONTEXT, signed[..HEAD_LEN], signed[HEAD_LEN..HEAD_LEN + LASTING_LEN]) { fail .Value }', ' { fail .Value }')
+mutant('PQ46', 'signing', 'let the Ed25519 half of a signature by hand be enough',
+       ' is .Valid\n        && vein.slhdsa.slh_verify(vein.slhdsa.SLH_128S, slh, context, message, signature[128..])\n', ' is .Valid\n')
+mutant('PQ47', 'signing', 'let the SLH-DSA half be enough',
+       '    std.crypto.ed25519_verify_bytes(ed, signed_bytes(context, message), signature[64..128]) is .Valid\n        && vein', '    vein')
+mutant('PQ48', 'spare', 'stop a controller for a head whose lasting signature is false',
+       '    if !me.verify_lasting(HEAD_CONTEXT, proof[..HEAD_LEN], proof[HEAD_LEN..]) { return .None }\n', '')
+mutant('PQ49', 'engine', 'tell whoever has the X25519 key of a member what is new',
+       ' && carries(n, i, now.mono) && n.peers[i.to_u64()].public == .Some(key) {', ' && carries(n, i, now.mono) {')
+mutant('PQ50', 'engine', 'take the first copy of an artery from whoever has the X25519 key of the seed',
+       'if n.peers[i.to_u64()].addr != .Some(seed) || !r.vessel', 'if !r.vessel')
+mutant('PQ51', 'exchange', 'keep quiet about our lasting key when a peer has started again',
+       '    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.told = false }\n', '')
+mutant('PQ52', 'engine', 'send the first HELLO of a session through the heart, whichever way the answer came',
+       '    say_hello(mut n, i, .Some(route), now, mut out)\n', '    say_hello(mut n, i, .None, now, mut out)\n')
+mutant('PQ53', 'long', 'keep any number of messages in pieces for one peer',
+       '            if own >= LONGS_EACH {', '            if own >= LONGS_ALL {')
+mutant('PQ54', 'long', 'put any kind of message together from pieces',
+       '    if may_cut(done[0]) { .Some(done) } else { .None }', '    .Some(done)')
+mutant('PQ55', 'slhdsa', 'do not look at the root of the key',
+       '    std.bytes.eq(node, public[16..32])\n', '    true\n')
 mutant('PQ10', 'exchange', 'have both sides drop their offers for the one of the other',
        'let ours_goes = std.bytes.cmp(n.identity.public.x, n.peers[at].x) is .Greater && n.peers[at].exchange.began + LEAVE_IT > now.mono',
        'let ours_goes = false')
@@ -2182,10 +2207,6 @@ mutant('PQ12', 'exchange', 'use a key that frames went under for an hour',
        'k.born + (if k.framed { FRAMED_LIFE } else { QUIET_LIFE })', 'k.born + QUIET_LIFE')
 mutant('PQ13', 'exchange', 'make a new key with a heart every two minutes',
        '|| x.proven.framed || x.proven.born + QUIET_RENEW <= now', '|| true')
-mutant('PQ14', 'exchange', 'say nothing when a peer goes back to an older Vein',
-       'if n.peers[at].addr is .Some(a) { out.events.push(Event.Exposed(a)) }', '')
-mutant('PQ31', 'node/daemon', 'name a client of our heart in the log when it goes back to an older Vein',
-       '.Exposed(a) if n.knows(a) =>', '.Exposed(a) =>')
 mutant('PQ15', 'exchange', 'answer any number of offers',
        '    if !spend(mut n.peers[at].exchange.credit, OFFER_COST, OFFER_BURST, now.mono) { return }\n', '')
 mutant('PQ16', 'exchange', 'draw keys without end for a peer that answers falsely',
@@ -2207,8 +2228,6 @@ mutant('PQ21', 'exchange', 'answer a late offer whose key is proven',
 mutant('PQ22', 'exchange', 'go on without a key when no exchange works',
        'is_good(x.proven, now) { return x.proven.id }', 'x.proven.id != 0 { return x.proven.id }',
        equivalent='each tick wipes a key whose time is up, and the other side would not take it')
-mutant('PQ23', 'exchange', 'leave the keys of a peer that went back to an older Vein',
-       '    wipe_exchange(mut n.peers[at].exchange)\n    flush_waiting', '    flush_waiting')
 mutant('PQ24', 'exchange', 'go past the end of a second in the time of a handshake',
        '    if base + ID_SPACE > 1_000_000_000 { base -= ID_SPACE }\n', '')
 mutant('PQ25', 'noise', 'try only the first of several preshared keys',
@@ -2223,19 +2242,6 @@ mutant('DU53', 'due', 'forget an offer that is out',
        'p.exchange.number != 0 || ', '')
 mutant('DU54', 'due', 'forget to wipe a key whose time is up',
        'std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))', 'std.u64.MAX')
-mutant('PQ27', 'exchange', 'send frames to an older peer although the network requires the exchange',
-       'n.networks[k].config[0].sealed && p.exchange.can == .Some(false) &&', 'false && p.exchange.can == .Some(false) &&')
-mutant('PQ28', 'exchange', 'take frames without a key although the network requires one',
-       '    n.networks[k].drops.note(.Unsealed)\n    true\n', '    n.networks[k].drops.note(.Unsealed)\n    false\n')
-mutant('PQ29', 'engine', 'give a peer that turns out to be older what has waited for it',
-       'n.networks[k].seats.contains(i) && !shuts_out(n, k, i) { return true }', 'n.networks[k].seats.contains(i) { return true }')
-mutant('PQ33', 'node/changes', 'leave out of the log that quantum-safe keys are not required any more',
-       '    note(mut out, "quantum", on_word(a.sealed), on_word(b.sealed))\n', '')
-mutant('PQ36', 'spare', 'lose it with a handover that quantum-safe keys are required',
-       '    h.sealed = c.sealed\n', '')
-mutant('PQ30', 'netconf', 'leave it out of the charter that the exchange is required',
-       '    if c.sealed { push_field_head(mut out, CHARTER_SEALED, 0) }\n', '')
-
 # ---- random input: checks without which bytes from others stop the program ----
 
 mutant('FZ01', 'node/http', 'read past a request line that ends too early',
@@ -2333,11 +2339,11 @@ mutant('PS27', 'spare', 'go on below the revision of the other controller',
 mutant('PS29', 'spare', 'keep whom the other controller put out',
        '        h.applicants[i].authorized = false\n', '')
 mutant('PS30', 'spare', 'take the pieces from anybody',
-       'n.hosted[h].rival[0].fetch[0].giver != i || ', '')
+       'n.hosted[h].claims[0].fetch.giver != i || ', '')
 mutant('PS31', 'spare', 'never say that a copy is up to date',
        '    n.hosted[h].copied_at = 0\n    note_change(', '    note_change(')
 mutant('PS32', 'spare', 'sleep while the pieces of the other controller are on their way',
-       'priv fn rival_due(h: Hosted, t: u64) -> u64 { if h.has_rival() && !h.rival[0].fetch.is_empty() { t }', 'priv fn rival_due(h: Hosted, t: u64) -> u64 { if h.has_rival() && !h.rival[0].fetch.is_empty() { std.u64.MAX }')
+       'priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { t }', 'priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { std.u64.MAX }')
 mutant('PS33', 'node/copies', 'put any file of an archive on the disk',
        '    if files.any({ f => !is_copied(f.name) }) { fail move bad }\n', '')
 mutant('PS34', 'node/copies', 'put a copy in the place of networks that are there',
@@ -2377,7 +2383,7 @@ mutant('PS56', 'spare', 'lose the groups of a member that this controller has as
 mutant('PS44', 'limit', 'never stop, whatever the limit',
        'counts_until(n.networks[k], now.wall) <= now.wall }', 'false }')
 mutant('PS45', 'limit', 'take an older date as well',
-       ' else { date <= date_of(n.networks[k], now.wall) } {', ' else { false } {')
+       'else { date > date_of(w, wall) }', 'else { true }')
 mutant('PS46', 'limit', 'never sign the date anew',
        'if redate_at(n.hosted[h], now.wall) <= now.wall {', 'if false {')
 mutant('PS47', 'limit', 'sign a date without a limit',
@@ -2399,7 +2405,7 @@ mutant('PS66', 'limit', 'count a date that is years ahead as it is',
 mutant('PS67', 'limit', 'count every date from when it came',
        'if date > wall { std.num.min(w.heard_at, wall) } else { date }', 'std.num.min(w.heard_at, wall)')
 mutant('PS68', 'limit', 'take the same date again when it is ahead of the clock',
-       'if date > now.wall { head.issued_at <= h.issued_at }', 'if date > now.wall { false }')
+       'if date > wall { head.issued_at > h.issued_at }', 'if date > wall { head.issued_at >= h.issued_at }')
 mutant('PS69', 'limit', 'wait years before the date is signed anew',
        '    if date > wall.saturating_add(DATE_SLACK) { return wall }\n', '')
 mutant('PS70', 'limit', 'begin the time anew with a restart',
@@ -2411,4 +2417,4 @@ mutant('PS72', 'node/state', 'forget when a date came',
 mutant('PS41', 'node/age', 'take a key with a wrong letter',
        '    if sum != 1 || at != 32', '    if at != 32')
 mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',
-       'rival: if h.has_rival() { std.enc.hex_str(h.rival[0].signed_head) } else { "" }', 'rival: ""')
+       'rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }', 'rival: ""')

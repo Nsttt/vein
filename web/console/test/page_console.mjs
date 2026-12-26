@@ -804,7 +804,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("Handed over");
     await v.click("Make a secret invite");
     await v.sees("Keep this secret.");
-    assert.match(await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`), /^vein2-secret\/.*\/c{103}\/$/);
+    assert.match(await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`), /^vein2-secret\/.*\/c{154}\/$/);
     await v.click("I have it , hide the invite");
     n.tickets.pop(); n.handoverKey = ""; n.handovers = 0; n.revision++;
     await v.click("Take back the invite for web 1");
