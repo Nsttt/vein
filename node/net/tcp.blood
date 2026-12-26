@@ -258,7 +258,7 @@ priv fn open_door(at: vein.Endpoint) -> std.os.Fd needs { std.sys.Net } fails { 
     let fd = try { std.sys.Net.listen(socket_addr(at), options)? } catch {
         // It may be a machine without IPv6.
         e => {
-            if at.ip != [0; 16] || is_code(e.kind, std.os.EADDRINUSE) || e.kind is .Denied { fail e }
+            if at.ip != [0; 16] || is_code(e.kind, std.os.EADDRINUSE) || e.kind is .Denied | .NotPermitted { fail e }
             std.sys.Net.listen(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, at.port), options)?
         }
     }
