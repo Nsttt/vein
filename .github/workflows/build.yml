@@ -95,7 +95,7 @@ jobs:
       - run: |
           tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
           code=0; BLOOD_LINUX=$RUNNER_TEMP/blood tools/mixed.sh || code=$?
-          if [ $code = 3 ]; then echo "::warning::nothing was tested here, since there is no release yet"; else exit $code; fi
+          if [ $code = 3 ]; then echo "::warning::nothing was tested here: there is no release yet, or this version does not talk to the last one by design"; else exit $code; fi
 
   linux:
     name: Linux packages

@@ -33,7 +33,7 @@ vein net ...                       net new, net allow, net members, net log [NET
                                    net rules NET [FILE], net test NET FROM TO ping | tcp PORT | udp PORT,
                                    net subnet NET SUBNET [PLAN],
                                    net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
-                                   net broadcast NET on|off, net links NET [on|off], net quantum NET on|off,
+                                   net broadcast NET on|off, net links NET [on|off],
                                    net strangers NET [30d|12h|forever],
                                    net rush NET [on|off|over], net replace NET MEMBER NEW, net rival NET [theirs|ours],
                                    net limit NET [30d|12h|never]

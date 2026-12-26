@@ -56,6 +56,8 @@ priv struct Exchange {
     lasting: Vec<u8> = []
     asked: u64 = 0
     shown: u64 = 0
+    /// The number of its start that its last HELLO had. After another one it has forgotten our key.
+    boot: u64 = 0
     /// The key that a session in use was made with, and a later one that none has yet.
     proven: SealKey = SealKey {}
     fresh: SealKey = SealKey {}
@@ -264,14 +266,26 @@ priv fn who_of(n: Node, at: u64) -> Public { n.peers[at].public ?? Public { x: n
 /// Asks peer `i` for its lasting public key, once we have its card and so know which one to take.
 priv fn ask_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    if n.peers[at].card.is_empty() || (n.peers[at].exchange.asked != 0 && n.peers[at].exchange.asked + KEY_PATIENCE > now.mono) { return }
+    if n.peers[at].card.is_empty() { return }
+    // It comes right behind the first HELLO.
+    if n.peers[at].exchange.asked == 0 { n.peers[at].exchange.asked = now.mono; return }
+    if n.peers[at].exchange.asked + KEY_PATIENCE > now.mono { return }
     n.peers[at].exchange.asked = now.mono
     n.message.clear()
     put_key(mut n.message, [])
     send_message(mut n, i, route, now, mut out)
 }
 
-/// Sends our lasting public key to peer `i` along with the first HELLO, so that it need not ask. If it starts again it does.
+/// Peer `i` has greeted us. If it has started since the last time, it needs our lasting key again.
+priv fn note_boot(mut n: Node, i: u32, fields: [u8]) {
+    let .Some(raw) = field_of(fields, FIELD_BOOT) else { return }
+    let boot = std.bytes.load_u64_be(raw, 0)
+    let at = i.to_u64()
+    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.shown = 0 }
+    n.peers[at].exchange.boot = boot
+}
+
+/// Sends our lasting public key to peer `i` along with the first HELLO, so that it need not ask, and again after it has started again.
 priv fn show_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     if n.peers[i.to_u64()].exchange.shown != 0 { return }
     n.peers[i.to_u64()].exchange.shown = now.mono

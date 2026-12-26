@@ -11,12 +11,12 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
 
 | | why |
 |---|---|
-| Its address as a node, and its two public keys | they are its name, and the session is made with them |
+| Its address as a node, and its public keys | they are its name, and the session is made with them |
 | Its public IP address and port, for IPv4 and IPv6 each if it has both, or that it comes over TCP | the packets come from there, and the client asks how it looks from outside |
 | When it is there: each client sends a packet every 20 seconds | so that its router keeps the way open |
 | A random number that is new at each start, so that it has started again | to tell two machines with one key from one that has restarted |
 | Which newer messages its version of Vein can read, and whether it can do the [second key exchange](SPEC.md#the-second-key-exchange) | so that old and new versions get along |
-| A random public key, new about once an hour | for that exchange. What the client asks the heart is then hidden from whoever records it and has a quantum computer later |
+| A random public key, new about once an hour, and random numbers that go with it | for that exchange. It hides what the client asks the heart from whoever records it and has a quantum computer later, and shows each side that the other one is who it says |
 | The lists of hearts that this heart is in, and which version the client has | to send it a newer one |
 
 ## What it learns about who talks to whom

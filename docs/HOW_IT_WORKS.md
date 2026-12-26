@@ -12,13 +12,13 @@
                                            members that alice and bob both check
 ```
 
-- **Identity.** A node is a pair of keys. Its address is a hash of them.
+- **Identity.** A node is four keys: two of today's, and two that a quantum computer is not known to break. Its address is a hash of them.
 - **Sessions.** Two nodes make a session with the WireGuard handshake and packet format. Keys change every two
   minutes, and old ones are wiped.
-- **Quantum computers.** Somebody can record traffic today and open it once a quantum computer breaks elliptic curves. So inside their first session two
-  nodes make a second key exchange, with ML-KEM-768, and its result goes into the next one. Frames wait for that. This protects what is said today. It
-  does not hide who talks to whom, and it does not prove who is there: keys of nodes and signatures of controllers are still elliptic curves. A machine with an older
-  Vein goes on working without it, and `vein peers` and the page say so. A network can require it: `vein net quantum NETWORK on`, or the page. [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.
+- **Quantum computers.** Somebody can record traffic today and open it once a quantum computer breaks elliptic curves, and with one they could pose as anybody who has only such keys. So
+  inside their first session two nodes make a second key exchange, with ML-KEM-768, and its result goes into the next one. It takes a new key pair each time and the lasting key of each side,
+  so it also shows who is there. Nothing else passes before that. What a controller says, the lists of hearts and handovers are signed with SLH-DSA beside Ed25519, and both have to hold.
+  It does not hide who talks to whom. [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.
 - **Paths.** The first packets go through a heart. Meanwhile both nodes learn how the internet sees them and send
   probes to each other. That opens their routers, and traffic moves to the direct path. The very first probes are
   made to die on the way: a Linux gateway without a firewall would give the port away to a probe that comes too early. If

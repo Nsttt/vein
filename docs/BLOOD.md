@@ -47,6 +47,8 @@ there, so look at `git status` first.
 - **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.24 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
+- **SLH-DSA.** Blood has none, and nobody has asked for one yet. Ours is in `core/session/slhdsa.blood`, and rests on `std.crypto.Sha256` alone. ML-DSA is in the pull request above. Its
+  signatures have 3 KB in place of 17, but it takes arithmetic with secrets, which we did not want to write ourselves.
 
 ## What we took
 

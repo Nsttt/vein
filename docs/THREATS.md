@@ -56,22 +56,36 @@ They **can**:
 | cannot | shown by |
 |---|---|
 | Read it, or find names or addresses of members in it | `lab/cases/secrecy.sh` |
-| Read frames in it on the day that a quantum computer breaks X25519, if both sides have a Vein with the [second key exchange](SPEC.md#the-second-key-exchange), ML-KEM-768. The same holds for what is said about networks, and for who asks a heart for whom | `lab/cases/quantum.sh`, where X25519 hides nothing any more, `core/session/exchange_tests.blood` |
+| Read frames in it on the day that a quantum computer breaks X25519, since each session also has a key of the [second key exchange](SPEC.md#the-second-key-exchange), ML-KEM-768. The same holds for what is said about networks, for lists of hearts, and for who asks a heart for whom | `lab/cases/quantum.sh`, where X25519 hides nothing any more, `core/session/exchange_tests.blood` |
 | Read old traffic with a key stolen later. Keys change every two minutes and old ones are wiped, also those of the second exchange. One that only control messages used, as with a heart, is kept for up to an hour | `core/session/noise_tests.blood` and `core/session/session_tests.blood` for the change of keys, and that a session that is over holds none. No test searches the memory of a running node for them |
 
 They **can** see which machines on the internet talk to each other, when, and how much. And **they can keep all of it until there is a
 quantum computer that breaks X25519.** Then they learn, also with the second exchange:
 
 - which nodes talked to each other: the keys in a handshake are hidden by X25519 alone;
-- what opens a path: the addresses that a machine has on the internet and on its LAN, and which hearts it uses;
-- everything that was said to a machine with an older Vein. `vein peers` and the page say to whom that applies, and `vein net quantum NETWORK on`
-  stops it: then no frame goes to such a machine (`core/session/exchange_tests.blood`, `lab/cases/quantum.sh`).
+- what opens a path: the addresses that a machine has on the internet and on its LAN, and which hearts it uses.
 
-**The second exchange is for traffic that is recorded today, and not for who is there.** Nodes, controllers and lists of hearts still sign with
-Ed25519. On the day that somebody has such a computer they can pose as any node whose keys they have seen, or as a controller.
+## Somebody with a quantum computer
 
-**Our ML-KEM is our own code, and nobody outside has reviewed it.** It passes the test vectors of NIST and agrees with OpenSSL. If it has a hole, X25519
-still protects the session as before: an attacker has to break both.
+They can compute the X25519 and Ed25519 keys of everybody whose public keys they have seen. Each machine, controller, list of hearts and handover key has a second key beside those, ML-KEM-768 or
+SLH-DSA, which such a computer is not known to break.
+
+| cannot | shown by |
+|---|---|
+| Pose as a member, a controller or a heart, to get a frame or to give one | `core/session/exchange_tests.blood`: "somebody with the X25519 and Ed25519 keys of a member gets no frame and gives none, and the real one is not kept out later", the same for a heart and for a thief with a card of their own, `lab/cases/quantum.sh` |
+| Change a network: its settings, its members, or how long it holds | `core/network/netconf_tests.blood`: "a config needs both signatures of the head, each by the keys of the controller", `core/network/limit_tests.blood` |
+| Take a network over, or change a list of hearts | `core/network/handover_tests.blood`, `core/hearts/vessel_tests.blood`: no changed byte of either signature counts |
+| Pass off another release as ours, once `docs/release-signers` has a [quantum-safe key](RELEASING.md#before-the-first-one) | `node/system/newer_tests.blood`, `tools/release_test.sh` |
+
+They **can** keep a machine from talking, for as long as they do it: with its X25519 key they open sessions that lead nowhere, and those end the ones that are there. They **can** forge a head that makes
+members fetch, and find that the other signature is false.
+
+**What is not protected against them:** [encrypted copies](CERTIFICATES.md#a-spare-for-the-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
+connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. And an address has 80 bits, which was chosen against the computers of
+today: finding another set of keys with the same one takes about 2^80 tries, and a quantum computer needs fewer, though nobody knows how to build one that could do that many one after the other.
+
+**Our ML-KEM and our SLH-DSA are our own code, and nobody outside has reviewed them.** The ML-KEM passes the test vectors of NIST, and both agree with OpenSSL. If one has a hole, X25519 and
+Ed25519 protect as they do elsewhere: an attacker has to break both kinds.
 
 ## A member of your network
 
@@ -355,9 +369,10 @@ how much got past the first check, and fail when it is too little.
 | handovers of a network | anybody with a session, before any signature is checked. The tests sign with the right key and with wrong ones | `core/network/handover_tests.blood`: "whatever handovers come, a node follows only those that the key of the owner leads to", "no bent handover makes a node trap or follow" |
 | questions and answers of members about the config of a network, in NET_ASK and NET_NEWS, and the pieces that they pass on | whoever has a session. What is in them counts only from a member, and a head only with the signature of the controller. The tests send heads that it signed and heads that it did not | `core/network/passing_tests.blood`: "random and damaged questions, news and pieces change nothing but what they may", and those for all messages above |
 | the pieces of a config, with the groups of members in the charter, in certificates and in rules | the controller. A hash in a head that it signed has to fit them. The tests sign what they damaged | `core/network/heads_tests.blood`: "random and damaged pieces of a config are refused or mean exactly their bytes", `core/network/netconf_tests.blood`: "random pieces are refused or canonical", "random signed bytes never trap". What a node then does with it: `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
-| configs of version 2 | the disk, after an update, with the signature of the controller | `core/network/config2_tests.blood`: "random and damaged configs of version 2 are refused or mean exactly their bytes" |
 | lists of hearts | hearts and members, with the signature that the last one asks for. The tests sign what they damaged | `core/hearts/vessel_tests.blood`: "random and damaged vessels are refused or mean exactly their bytes", "random vessels come and go, and the tables stay whole" |
-| keys and ciphertexts of the second key exchange, in OFFER and ANSWER | whoever has a session, so anybody at a heart or a controller, also before the session has a key of that exchange | `core/session/mlkem_tests.blood`: "random and damaged keys and ciphertexts are refused or give a secret, and never trap", `core/session/exchange_tests.blood`: "whatever offers, answers and greetings come, nobody traps, and a pair still ends with one key" |
+| messages in pieces | whoever has a session, so anybody at a heart or a controller | `core/session/long_tests.blood` |
+| lasting signatures of configs, lists of hearts, handovers and releases | whoever may send those | `core/session/slhdsa_tests.blood`: "any bytes may come as a signature" |
+| keys and ciphertexts of the second key exchange, in KEY, OFFER and ANSWER | whoever has a session, so anybody at a heart or a controller, also before the session has a key of that exchange | `core/session/mlkem_tests.blood`: "random and damaged keys and ciphertexts are refused or give a secret, and never trap", `core/session/exchange_tests.blood`: "whatever offers, answers and greetings come, nobody traps, and a pair still ends with one key" |
 | connections of a heart | anybody | `node/net/tcp_tests.blood`: "split_frames finds the packets that a naive reader finds, wherever the bytes are cut". What is in the packets goes the way of datagrams. `lab/cases/tcp.sh` sends rubbish |
 | answers of the router: PCP, NAT-PMP, SSDP, HTTP and XML | the LAN | `node/router/mapper_tests.blood`: "no answer of a router makes a reader trap, however it is bent", and a router that lies in `lab/cases/map.sh` |
 | openings that a router tells of, before one is removed | the LAN | `node/random_tests.blood`: "whatever a router says of an opening, only what leads where ours did is taken for ours". `lab/cases/map.sh` has openings of others, a port that changed hands and another router with the same address |

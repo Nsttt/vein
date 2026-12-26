@@ -14,7 +14,7 @@ It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md)
   whole LAN.
 - **Encrypted with WireGuard's handshake.** Keys change every two minutes, and old ones are wiped.
 - **Made for the time of quantum computers.** What you say today is meant to stay closed to somebody who records it now and has a quantum
-  computer later. [Security](#security) says what that does not cover.
+  computer later, and nobody with one is meant to pose as your machines or your network. [Security](#security) says what that does not cover.
 - **An app and a web page.** People join from the menu bar or the tray. You manage networks from a page in a container of your own.
 - **Names without a name server.** The machine `nas` in the network `home` is `nas.home.internal`.
 - **Rules, routes and exits.** Decide what may pass, reach a LAN through one member, or send all traffic through it.
@@ -148,12 +148,12 @@ Only the machines at both ends can read what they send. A heart cannot, and it c
 who is a member, and each machine checks that signature itself. [docs/THREATS.md](docs/THREATS.md) lists what Vein is meant to withstand, with
 the test that shows it, and what it does not protect against.
 
-A second key exchange, with ML-KEM-768, protects what machines say from somebody who records it today and has a quantum computer later. It does
-not hide who talks to whom, and it does not prove who is there: the keys of machines and the signatures of controllers could be forged on the day
-that somebody has such a computer. A machine with an older Vein goes on without it, and `vein peers` and the page say so. A network can require it.
+Two kinds of keys protect everything: those of today, X25519 and Ed25519, and two that a quantum computer is not known to break. ML-KEM-768 keeps what machines say closed to
+somebody who records it today, and shows in each session who is there. SLH-DSA signs what a controller says, the lists of hearts, and who takes a network over. Somebody has to break
+both kinds. What stays open to a quantum computer: who talks to whom, and where the machines are on the internet.
 
 Vein is at version 0.1, and nobody outside has audited it yet. The same is true of [Blood](https://github.com/anomalyco/blood), the young
-language that it is written in, and of its cryptography. The ML-KEM is our own code. Weigh that before you trust Vein with something that matters.
+language that it is written in, and of its cryptography. The ML-KEM and the SLH-DSA are our own code. Weigh that before you trust Vein with something that matters.
 [SECURITY.md](SECURITY.md) says how to report a hole in private.
 
 ## Build
