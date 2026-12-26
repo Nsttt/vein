@@ -11,6 +11,7 @@ public final class Network extends Screen {
             "Whoever runs the network can then draw in traffic for public addresses they pick."},
         {"allowDefault", "Send all internet traffic through the network", "Send all internet traffic through NAME?",
             "The machine at the other end then sees where your traffic goes."},
+        {"allowDNS", "Look up names of the network", null, null},
     };
 
     @Override void draw(Status s) {
