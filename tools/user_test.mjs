@@ -70,7 +70,7 @@ async function main() {
     vein("ctl", "artery", "sign", "artery.json");
     execFileSync("mv", [`${work}/${id}.artery`, `${at("ctl")}/arteries.d/`]);
     vein("ctl", "graft", id);
-    assert.match(invite(), new RegExp(`^vein1/${net}/${id}/[0-9a-z]{103}@127\\.0\\.0\\.1:${heartPort}/$`));
+    assert.match(invite(), new RegExp(`^vein1/${net}/${id}/[0-9a-z]{154}@127\\.0\\.0\\.1:${heartPort}/$`));
   });
 
   let alice = await start("alice");
