@@ -260,6 +260,7 @@ priv fn code_of(e: std.sys.IoError) -> i32 {
     match e.kind {
         .Other { code } => code,
         .Denied => std.os.EACCES,
+        .NotPermitted => std.os.EPERM,
         .Invalid => std.os.EINVAL,
         .Exists => std.os.EEXIST,
         .WouldBlock => std.os.EAGAIN,
