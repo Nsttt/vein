@@ -310,6 +310,8 @@ priv fn make_secret(dir: str, path: str, count: u64) needs { std.sys.Fs, std.sys
     if saved is .Err(e) { fail os_message(e.code, path) }
     // A link never replaces a file that is there.
     let linked = try std.os.link(draft, path)
+    // Android refuses links to every app. There is only one process with this directory then, so nobody can have been faster.
+    if linked is .Err(e) && e.code == std.os.EACCES && !std.sys.Fs.exists(path)? { linked = try std.os.rename(draft, path) }
     let _ = try std.os.unlink(draft)
     if linked is .Err(e) && !std.sys.Fs.exists(path)? { fail os_message(e.code, path) }
     flush_dir(dir)
