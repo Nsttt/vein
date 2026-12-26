@@ -1,0 +1,63 @@
+namespace veind
+
+/// What the engine is on, and what the API says about network `net`.
+priv fn standing(mut b: Bench, net: str) -> (u64, NetworkView) needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+    let v = view<NetworkView>(mut b, "GET /network/$net", "")?
+    (b.n.network_infos().len(), v)
+}
+
+test "a network that is turned off keeps its name and settings, and the engine does not know it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        assert status(mut b, "POST /network/$net", "{\"allowDNS\":true}") == 200
+        assert status(mut b, "POST /controller/network/$net/member/${b.n.address()}", "{\"authorized\":true}") == 200
+        b.n.tick(NOW, mut b.out)
+        let (there, up) = standing(mut b, net)?
+        assert there == 1 && up.on && up.name == "lab" && up.status != "OFF"
+        let id = vein.NetId.parse(net)?
+        save_joined(t.path(), b.n, id, "vein0")?
+
+        b.out.clear()
+        assert status(mut b, "POST /network/$net", "{\"on\":false}") == 200
+        assert b.out.events.any({ e => e is .NetworkDown(x) && x == id })
+        let (gone, off) = standing(mut b, net)?
+        assert gone == 0 && !off.on && off.status == "OFF" && off.name == "lab" && off.allow_dns && off.assigned_addresses.is_empty()
+        // Twice is once, and a setting can change meanwhile.
+        assert status(mut b, "POST /network/$net", "{\"on\":false}") == 200 && status(mut b, "POST /network/$net", "{\"allowDNS\":false,\"allowGlobal\":true}") == 200
+        assert !standing(mut b, net)?.1.on && b.n.network_infos().is_empty()
+
+        // After a restart it is off still, and asks for nothing.
+        let n = node(1)
+        let out = vein.Outbox.new()
+        let links = load_networks(t.path(), mut n, NOW, mut out)?
+        let permits = load_permits(t.path())?
+        rest_networks(permits, mut links, mut n, NOW, mut out)
+        assert links.len() == 1 && links[0].called == "lab" && n.network_infos().is_empty() && !out.events.any({ e => e is .NetworkUp(_) })
+
+        b.out.clear()
+        assert status(mut b, "POST /network/$net", "{\"on\":true}") == 200
+        let (back, on) = standing(mut b, net)?
+        assert back == 1 && on.on && on.name == "lab" && !on.allow_dns && on.allow_global && b.out.events.any({ e => e is .NetworkUp(x) && x == id })
+    }
+}
+
+test "leaving a network that is off forgets it, and joining it anew has it on" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = vein.NetId { controller: identity(2).public.addr(), number: 1 }
+        assert status(mut b, "POST /network/$net", "{\"on\":true}") == 200 && status(mut b, "POST /network/$net", "{\"on\":false}") == 200
+        // With an invite somebody wants it, whatever it was before.
+        assert status(mut b, "POST /network/$net", "{\"ticket\":\"${vein.base32([7u8; 16])}\"}") == 200 && standing(mut b, net.text())?.1.on
+        assert status(mut b, "POST /network/$net", "{\"on\":false}") == 200 && status(mut b, "DELETE /network/$net", "") == 200
+        assert status(mut b, "GET /network/$net", "") == 404 && load_permits(t.path())?.is_empty()
+        // One with another controller than it has is refused, and stays off.
+        assert status(mut b, "POST /network/$net", "{}") == 200 && status(mut b, "POST /network/$net", "{\"on\":false}") == 200
+        assert status(mut b, "POST /network/$net", "{\"controller\":\"${identity(3).public.text()}\"}") == 409
+        assert !standing(mut b, net.text())?.1.on && b.n.network_infos().is_empty()
+    }
+}

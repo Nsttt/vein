@@ -77,7 +77,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "network" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(network_views(n, d)) }
         "network" if parts.len() == 2 => {
             let id = parse_network(parts[1])?
-            if post { join_network(id, read_body<JoinBody>(body)?, mut d, mut n, mut out)? }
+            if post { join_network(id, read_body<JoinBody>(body)?, mut d, mut n, now, mut out)? }
             if !get && !post { leave_network(id, mut d, mut n, now, mut out)?; return done() }
             for v in network_views(n, d) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has not joined $id" }
@@ -344,14 +344,42 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
         }
         rows.push(move v)
     }
+    for l in d.links { if is_off(d.permits, l.net) { rows.push(resting_row(l, n, d)) } }
     rows
+}
+
+priv fn resting_row(l: Link, n: vein.Node, d: Desk) -> NetworkView {
+    let allow = permit_of(d.permits, l.net)
+    NetworkView {
+        id: l.net.text(), nwid: l.net.text(), name: l.called.clone(), mac: l.net.mac(n.address()).text(), status: "OFF", on: false,
+        mtu: 0, bridge: false, broadcast_enabled: true, netconf_revision: 0, port_device_name: l.name.clone(), port_error: "",
+        allow_managed: allow.managed, allow_global: allow.global, allow_default: allow.default, allow_dns: allow.dns,
+        assigned_addresses: [], routes: [], dns: DnsView {}, members: 0, dropped: 0,
+        prefer_for_games: is_for_games(d.permits, l.net), allow_wake: may_wake(d.permits, l.net),
+    }
 }
 
 /// Networks that one machine may be on. Each costs the thread that moves packets a little.
 priv const MAX_JOINED: u64 = 128
 
-/// Joins network `id`, or changes what it may do here.
-priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
+/// Joins network `id`, or changes what it may do here and whether it is on.
+priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+    needs { std.sys.Fs, std.os.Libc } fails { StateError, Refusal } {
+    let was_off = is_off(d.permits, id)
+    // Whoever joins it anew wants it on.
+    let off = if b.on is .Some(on) { !on } else { was_off && b.ticket is .None && b.controller is .None }
+    // First, since what follows asks the engine about it.
+    if was_off && !off { wake_network(d.dir, id, mut n, now, mut out)? }
+    change_network(id, b, off, mut d, mut n, mut out) catch { e => { if was_off && !off { put_to_rest(id, mut d.links, mut n, now) }; fail e } }
+    if off && !was_off && link_at(d.links, id) is .Some(l) {
+        // What it has now is what it goes on with later.
+        let _ = try save_joined(d.dir, n, id, d.links[l].name)
+        put_to_rest(id, mut d.links, mut n, now)
+        out.events.push(vein.Event.NetworkDown(id))
+    }
+}
+
+priv fn change_network(id: vein.NetId, b: JoinBody, off: bool, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { StateError, Refusal } {
     let was = permit_of(d.permits, id)
     let new = vein.Allow {
@@ -375,9 +403,9 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     let name = free_name(d.links)
     // First, because removing a file works when writing one does not.
     if joins { save_joined(d.dir, n, id, name)? }
-    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games || wake != had_wake {
+    if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games || wake != had_wake || off != is_off(d.permits, id) {
         let next = d.permits.clone()
-        let changed = put_permit(mut next, Permit { net: id, allow: move new, games, wake })
+        let changed = put_permit(mut next, Permit { net: id, allow: move new, games, wake, off })
         save_permits(d.dir, next) catch { e => { if joins { let _ = try forget(d.dir, "networks", id) }; fail e } }
         d.permits = move next
         // Has the interface set up again, if there is one.

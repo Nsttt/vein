@@ -206,8 +206,8 @@ pub struct NetworkView {
     pub nwid: str
     pub name: str
     pub mac: str
-    /// OK, REQUESTING_CONFIGURATION, AUTHORIZATION_PENDING, ACCESS_DENIED, ENDED, PORT_ERROR, or PORT_STARTING while the
-    /// interface is made.
+    /// OK, REQUESTING_CONFIGURATION, AUTHORIZATION_PENDING, ACCESS_DENIED, ENDED, PORT_ERROR, PORT_STARTING while the
+    /// interface is made, or OFF.
     pub status: str
     pub mtu: u16
     pub bridge: bool
@@ -243,6 +243,8 @@ pub struct NetworkView {
     /// What came of an invite that lets in by itself: ASKING, GONE, NOT_FOR_THIS_MACHINE, NO_ROOM, or empty without one and once this
     /// machine is in.
     pub invite: str = ""
+    /// False if the user has turned it off here.
+    pub on: bool = true
 }
 
 /// One heart of an artery.
@@ -477,6 +479,8 @@ pub struct JoinBody {
     /// Turning it on turns it off for every other network.
     pub prefer_for_games: Option<bool>
     pub allow_wake: Option<bool>
+    /// Turns the network off here without leaving it, or on again.
+    pub on: Option<bool> = .None
     /// The key of who controls it, from an invite, if the ID does not say.
     pub controller: Option<str> = .None
     /// Out of an invite that lets in by itself. It is no setting: it goes to the controller, and is forgotten.
