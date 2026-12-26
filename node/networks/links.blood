@@ -12,6 +12,8 @@ pub struct Link {
     pub device: str = ""
     /// What the log said last about how far we are with the controller.
     pub told: Option<vein.NetState> = .None
+    /// The name of a network that is off, since the engine does not know it then.
+    pub called: str = ""
 }
 
 /// Whether `name` is one this program gives out.

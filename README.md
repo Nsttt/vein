@@ -6,7 +6,7 @@ Vein joins computers, servers and whole home networks into one virtual Ethernet 
 as if they were plugged into the same switch, also from behind home routers. Traffic is encrypted from end to end and takes the direct way
 where there is one. You run every part of it yourself, so there is no account to sign up for and no company in the middle.
 
-It runs on Linux, macOS and Windows.
+It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md).
 
 - **Direct connections.** Machines find each other through routers and firewalls. When no direct path opens, a server of yours passes the
   traffic on and cannot read it.

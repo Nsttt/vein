@@ -33,10 +33,10 @@ Every key and signature has two halves, one of today's and one that a quantum co
 - `node/`: the program around it, package `veind`: the service, the commands, the local API and the console. At its top are the program, its loop and its
   state. `api/`: the local API. `console/`: the server of the console. Its page is in `web/console/page/`, and `tools/page.sh` builds it into `console/page_files.blood`.
   `hearts/`: which hearts it uses. `networks/`: joining, and what a network may do here. `net/`: sockets, cards and the LAN. `router/`: having a router map
-  the port. `system/`: interfaces and services, with files for each system, such as `tap_mac.blood`.
+  the port. `phone/`: what an app has to do for a node that runs in it. `system/`: interfaces and services, with files for each system, such as `tap_mac.blood`.
 - A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood: the name space is the same in all of
   them, so a file can move without a change to the code. No two files of a package have the same name.
-- `app/`: the apps in the tray, for macOS, Linux and Windows. `packaging/`: packages, installers and the container.
+- `app/`: the apps in the tray, for macOS, Linux and Windows, and `android/`: the node as a library in `node/phone/`, and plain Java around it, without Gradle. `packaging/`: packages, installers and the container.
 - `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
   `lab/cases/` has what passes or fails, `lab/speed/` what measures, and `lab/checks/` programs that try one thing alone, such as our sessions against
   the kernel's WireGuard. `lab/docker.sh` takes the names without the folder.

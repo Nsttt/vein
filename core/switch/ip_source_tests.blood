@@ -1,0 +1,103 @@
+namespace vein.l2
+
+/// An IPv4 packet with right checksums, from port or number 1000 to port 80.
+priv fn talk4(from: u32, to: u32, proto: u8, piece: u16, answer: bool) -> Vec<u8> {
+    let p: Vec<u8> = Vec.filled(48, 0u8)
+    p[0] = 0x45
+    p[3] = 48
+    std.bytes.store_u16_be_slice(mut p, 6, piece)
+    p[8] = 64
+    p[9] = proto
+    std.bytes.store_u32_be_slice(mut p, 12, from)
+    std.bytes.store_u32_be_slice(mut p, 16, to)
+    if proto == ICMP { p[20] = if answer { 0 } else { 8 }; p[24] = 3; p[25] = 0xe8 } else {
+        std.bytes.store_u16_be_slice(mut p, 20, if answer { 80 } else { 1000 })
+        std.bytes.store_u16_be_slice(mut p, 22, if answer { 1000 } else { 80 })
+        if proto == UDP { p[25] = 28 } else { p[32] = 0x50 }
+    }
+    p[47] = 7
+    let top = folded(sum16(p[0..20]))
+    std.bytes.store_u16_be_slice(mut p, 10, top)
+    let at: u64 = if proto == ICMP { 22 } else if proto == UDP { 26 } else { 36 }
+    let whole = folded(sum16(p[20..48]) + if proto == ICMP { 0 } else { sum16(p[12..20]) + proto.to_u64() + 28 })
+    std.bytes.store_u16_be_slice(mut p, at, whole)
+    p
+}
+
+priv fn folded(sum: u64) -> u16 {
+    let s = sum
+    while s > 0xffff { s = (s & 0xffff) + (s >> 16) }
+    (0xffff - s).to_u16()
+}
+
+priv const HERE: u32 = 0x0a00_0001
+priv const THERE: u32 = 0x0a00_0002
+/// Our address in another network.
+priv const OTHER: u32 = 0x0a4e_0002
+
+test "a packet goes out from our address in the network, and its answer comes back to the one that the system took" {
+    for proto in [ICMP, UDP, TCP] {
+        let c = card_of(1)
+        let p = talk4(OTHER, THERE, proto, 0, false)
+        c.lend(mut p, T0)
+        // Not only the address is right, but every checksum too.
+        assert p == talk4(HERE, THERE, proto, 0, false)
+        let back = talk4(THERE, HERE, proto, 0, true)
+        assert c.lender(back, T0) == .Some(OTHER)
+        put_address(mut back, 16, OTHER)
+        assert back == talk4(THERE, OTHER, proto, 0, true)
+        // A later piece has no ports, and goes the same way.
+        assert c.lender(talk4(THERE, HERE, proto, 4, true), T0) == .Some(OTHER)
+        // What somebody else sends has nothing to do with it.
+        assert c.lender(talk4(THERE + 1, HERE, proto, 0, true), T0).is_none()
+    }
+}
+
+test "a packet that has the right address stays as it is" {
+    let c = card_of(1)
+    let p = talk4(HERE, THERE, UDP, 0, false)
+    c.lend(mut p, T0)
+    assert p == talk4(HERE, THERE, UDP, 0, false) && c.lent.is_empty()
+    assert c.lender(talk4(THERE, HERE, UDP, 0, true), T0).is_none()
+    // No checksum stays none.
+    let bare = talk4(OTHER, THERE, UDP, 0, false)
+    bare[26] = 0
+    bare[27] = 0
+    c.lend(mut bare, T0)
+    assert bare[26] == 0 && bare[27] == 0
+}
+
+test "connections are forgotten only to make room" {
+    let c = card_of(1)
+    for i in 0..MAX_LENT + 3 {
+        let p = talk4(OTHER, THERE, TCP, 0, false)
+        std.bytes.store_u16_be_slice(mut p, 20, i.to_u16())
+        c.lend(mut p, T0 + i)
+    }
+    assert c.lent.len() == MAX_LENT && !c.lent.any({ l => l.used < T0 + 3 })
+    // Nothing that is cut short is read past its end.
+    let whole = talk4(OTHER, THERE, TCP, 0, false)
+    for n in 0..48u64 {
+        let cut = whole.slice(0, n)
+        c.lend(mut cut, T0)
+        let _ = c.lender(cut, T0)
+    }
+}
+
+test "datagrams and refusals that the card makes up have right checksums" {
+    let (a, b) = (net().v6(key(1).addr()), net().v6(key(2).addr()))
+    for size in [0u64, 1, 2, 511] {
+        let p = udp6_packet(a, b, 53, 4000, Vec.filled(size, 0xabu8))
+        assert p.len() == 48 + size && checksum_of(UDP, p[8..40], p[40..]) == 0
+        let .Some(u) = udp6_parts(p) else { assert false; return }
+        assert u.0 == 53 && u.1 == 4000 && u.2.len == size
+        assert udp6_parts(p[..p.len() - 1]).is_none()
+    }
+    let syn = ip6(a, b, TCP, [0x10, 0, 3, 0x55, 0, 0, 0, 9, 0, 0, 0, 0, 0x50, 2, 0, 0, 0, 0, 0, 0])
+    let .Some(r) = refusal6(syn) else { assert false; return }
+    assert checksum_of(TCP, r[8..40], r[40..]) == 0 && ip6_at(r, 8) == b && ip6_at(r, 24) == a
+    assert std.enc.hex_str(r[40..54]) == "03551000000000000000000a5014"
+    // Only to who wants to open one.
+    syn[53] = 16
+    assert refusal6(syn).is_none() && refusal6(r).is_none()
+}

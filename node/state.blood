@@ -310,6 +310,8 @@ priv fn make_secret(dir: str, path: str, count: u64) needs { std.sys.Fs, std.sys
     if saved is .Err(e) { fail os_message(e.code, path) }
     // A link never replaces a file that is there.
     let linked = try std.os.link(draft, path)
+    // Android refuses links to every app. There is only one process with this directory then, so nobody can have been faster.
+    if linked is .Err(e) && e.code == std.os.EACCES && !std.sys.Fs.exists(path)? { linked = try std.os.rename(draft, path) }
     let _ = try std.os.unlink(draft)
     if linked is .Err(e) && !std.sys.Fs.exists(path)? { fail os_message(e.code, path) }
     flush_dir(dir)
@@ -574,6 +576,21 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
     }
 }
 
+/// Joins the network in the file `text` again, with all that this machine knew of it. False if what it says about the controller is damaged.
+fn put_back(text: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> bool fails { std.json.Bad, vein.BadInput, std.Malformed } {
+    let f = std.json.decode<JoinedFile>(text)?
+    let id = vein.NetId.parse(f.id)?
+    let _ = n.join(id)
+    let good = false
+    if unpack_reign(f.reign, id) is .Some(r) { n.resume(id, move r); good = true }
+    if (try vein.read_ticket(f.ticket)) is .Ok(secret) { n.present(id, secret) }
+    if !f.signed.is_empty() && !f.controller.is_empty() {
+        let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)
+        n.recall(id, f.heard_at, now, mut out)
+    }
+    good
+}
+
 /// Puts saved networks back into a new node, and answers which interface each joined one had. A damaged joined
 /// network is reported and skipped, since its controller will send it again. A damaged hosted one is an error,
 /// because nobody else has it.
@@ -597,14 +614,8 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
         try {
             let f = std.json.decode<JoinedFile>(text)?
             let id = vein.NetId.parse(f.id)?
-            let _ = n.join(id)
-            if unpack_reign(f.reign, id) is .Some(r) { n.resume(id, move r) } else { std.sys.Stdio.eprintln("vein: $path: what it says about the controller is damaged") }
             links.push(Link { net: id, name: f.interface, problem: "" })
-            if (try vein.read_ticket(f.ticket)) is .Ok(secret) { n.present(id, secret) }
-            if !f.signed.is_empty() && !f.controller.is_empty() {
-                let _ = n.restore(std.enc.hex_decode_vec(f.signed)?, vein.Public.parse(f.controller)?, now, mut out)
-                n.recall(id, f.heard_at, now, mut out)
-            }
+            if !put_back(text, mut n, now, mut out)? { std.sys.Stdio.eprintln("vein: $path: what it says about the controller is damaged") }
         } catch { _ => std.sys.Stdio.eprintln("vein: $path is damaged: join the network again if it is missing") }
     }
     settle_names(mut links)

@@ -48,7 +48,7 @@ pub struct WatchNetwork {
     pub id: str
     /// Its name, or its ID while that is not known.
     pub name: str
-    /// `ok`, `wait` or `bad`.
+    /// `ok`, `wait`, `bad`, or `off` when the user has turned it off here.
     pub state: str
     pub line: str
     pub help: str
@@ -62,6 +62,8 @@ pub struct WatchNetwork {
     pub allow_dns: bool
     pub prefer_for_games: bool
     pub allow_wake: bool
+    /// False if the user has turned it off here.
+    pub on: bool = true
 }
 
 /// Writes lines until whoever reads them goes away.
@@ -202,6 +204,7 @@ priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
         "ACCESS_DENIED" => ("bad", "Refused", "The network does not take this machine. Ask whoever runs it.")
         "REQUESTING_CONFIGURATION" => ("wait", "Looking for the network", if s.online { "The controller of the network has not answered yet. It may be off, or the network may be gone." } else { "" })
         "PORT_STARTING" => ("wait", "Connecting", "")
+        "OFF" => ("off", "Off", "")
         "PORT_ERROR" => ("bad", "No interface", sentence_of(n.port_error))
         _ => ("wait", shown(n.status), "")
     }
@@ -210,6 +213,6 @@ priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
     let seen = (try check_label(n.name)).is_ok()
     WatchNetwork {
         id: n.id.clone(), name: if seen { n.name.clone() } else { n.id.clone() }, state, line, help, addresses, device: n.port_device_name.clone(),
-        allow_managed: n.allow_managed, allow_global: n.allow_global, allow_default: n.allow_default, allow_dns: n.allow_dns, prefer_for_games: n.prefer_for_games, allow_wake: n.allow_wake,
+        allow_managed: n.allow_managed, allow_global: n.allow_global, allow_default: n.allow_default, allow_dns: n.allow_dns, prefer_for_games: n.prefer_for_games, allow_wake: n.allow_wake, on: n.on,
     }
 }

@@ -32,6 +32,7 @@ Use the running node
   vein join INVITE                 the line that whoever runs the network gives you, or only the ID of the network if
                                    this node can find it already. With - it reads the line from standard input, for a secret
   vein leave NETWORK
+  vein set NETWORK on=0|1          turns it off here without leaving it, and on again
   vein set NETWORK SETTING=1|0     what the network may do to this machine:
                                      allowManaged  give it addresses and routes (on)
                                      allowGlobal   also ones outside private ranges

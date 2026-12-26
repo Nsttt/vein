@@ -3162,6 +3162,9 @@ pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
     n.local = move list
 }
 
+/// Says that the ways to others may be gone, though our addresses are the same: this machine has slept, or is on another network that looks alike.
+pub fn Node.look_again(mut n: Node) { n.moved = true }
+
 /// Sets the subnets of interfaces the user wants us to leave alone. Nothing goes to them, and nothing from them counts.
 pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>) { n.ignored = move list }
 

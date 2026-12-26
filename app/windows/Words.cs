@@ -35,12 +35,12 @@ static class Words {
 
     public static Look LookOf(View v) {
         if (v.State != "on") return Look.Off;
-        return v.Problems.Count > 0 || v.Networks.Any(n => n.State != "ok") ? Look.Wait : Look.On;
+        return v.Problems.Count > 0 || v.Networks.Any(n => n.State != "ok" && n.State != "off") ? Look.Wait : Look.On;
     }
 
     /// <summary>For the tooltip, which screen readers take as the name of the icon. Only words of vein, and no names of others.</summary>
     public static string Tip(View v) {
-        var odd = v.Networks.FirstOrDefault(n => n.State != "ok");
+        var odd = v.Networks.FirstOrDefault(n => n.State != "ok" && n.State != "off");
         // Some of the lines have the name in them.
         var tip = (v.Line.StartsWith("Vein ", StringComparison.Ordinal) ? "" : "Vein: ") + v.Line + (v.State == "on" && odd != null ? "\n" + odd.Line : v.State == "on" && v.Problems.Count > 0 ? "\nThere is a problem" : "");
         return Short(tip, 127);

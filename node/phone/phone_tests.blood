@@ -1,0 +1,46 @@
+namespace veind
+
+priv fn phone_net(n: u8) -> vein.NetId { vein.NetId { controller: vein.Addr { b: [n; 10] }, number: 1 } }
+
+priv fn phone_config(n: u8, v4: Option<(u32, u8)>, routes: Vec<vein.IpRoute>) -> LinkConfig {
+    LinkConfig { mac: vein.Mac { b: [2, 0, 0, 0, 0, n] }, mtu: 1300 + n.to_u16(), v4, v6: phone_net(n).v6(vein.Addr { b: [9; 10] }), routes: routes.clone(), underlay: [], dns: .None }
+}
+
+test "one interface has the addresses and routes of every network" {
+    let lan = vein.IpRoute { target: parse_cidr("192.168.5.0/24")?, via: .Some(parse_ip("10.1.0.1")?) }
+    let own = vein.IpRoute { target: parse_cidr("192.168.6.0/24")?, via: .Some(parse_ip("10.1.0.7")?) }
+    let list: Vec<PhoneFit> = [PhoneFit { id: phone_net(1), config: phone_config(1, .Some((0x0a01_0007, 24)), [lan, own, lan]) }, PhoneFit { id: phone_net(2), config: phone_config(2, .None, []) }]
+    let w = tunnel_wish(list, 3)
+    assert w.number == 3 && w.mtu == 1301
+    assert w.addresses.len() == 3 && w.addresses[1] == "10.1.0.7/24" && w.addresses[0].ends_with("/48")
+    // Whole ranges, each once, and nothing that this machine is the gateway for itself.
+    assert w.routes.len() == 4 && w.routes[1] == "10.1.0.0/24" && w.routes[2] == "192.168.5.0/24" && w.routes[0].ends_with("::/48") && w.routes[3].ends_with("::/48")
+    assert tunnel_wish([], 1).addresses.is_empty()
+}
+
+test "the app says what is around the phone" {
+    provide { Native } {
+        let (raw, app) = raw_pair()?
+        std.os.fcntl_nonblocking(raw, true)?
+        let p = PhoneLine { fd: raw }
+        assert p.is_on() && !p.hear() && !p.over
+        std.os.write_raw_all(app, "{\"around\":{\"addresses\":[\"192.168.1.7/24\",\"2001:db8::7/64\",\"fe80::1/64\",\"x\",\"10.0.0.1/40\"],\"gateways\":[\"192.168.1.1\",\"100.64.0.1\"],\"names\":[\"9.9.9.9\"]")?
+        // Half a line says nothing yet.
+        assert !p.hear() && p.addresses().is_empty()
+        std.os.write_raw_all(app, "}}\nnonsense\n{\"found\":{\"host\":\"a.example\",\"addresses\":[\"192.0.2.1\"]}}\n")?
+        assert p.hear() && p.found.len() == 1 && p.found[0].host == "a.example"
+        assert p.addresses().len() == 2 && p.lasting(true).len() == 1 && p.lasting(false)[0].prefix == 120
+        let u = p.outside()
+        assert [cidr_text(c) for c in u.links] == ["192.168.1.0/24", "2001:db8::/64"]
+        assert [ip_text(h) for h in u.hosts] == ["100.64.0.1"] && u.names.len() == 1
+        close_raw(app)
+        assert !p.hear() && p.over
+        close_raw(raw)
+    }
+}
+
+/// Both ends of a pair of sockets. A test that fails leaves them open, and ends.
+priv fn raw_pair() -> (i32, i32) needs { std.sys.Unix } fails { std.sys.IoError } {
+    let (one, two) = std.sys.Unix.pair()?
+    (std.os.into_raw(move one), std.os.into_raw(move two))
+}

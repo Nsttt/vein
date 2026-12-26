@@ -1,0 +1,178 @@
+/// Names on a phone.
+///
+/// An app can only say which servers get all questions, and not that one is for one domain. So the node is that server itself, at the address where the
+/// first network with names has its own. What ends in the domain of a network goes to the servers of that network, through the tunnel. All else goes to the
+/// servers of the network that the phone is on, as it would without us. Nothing is kept, and nobody but this phone can ask.
+namespace veind
+
+/// Questions without an answer yet. More are not answered, and the system asks again.
+priv const MAX_ASKED: u64 = 128
+/// As long as any system waits for one.
+priv const NAME_TIME: u64 = 10 * vein.SECOND
+/// The longest answer that a phone can ask for.
+priv const NAME_ANSWER: u64 = 8192
+
+/// The names of one network.
+pub struct PhoneDomain {
+    pub net: vein.NetId
+    /// In small letters.
+    pub domain: str
+    pub servers: Vec<[u8; 16]>
+}
+
+/// Where the answer to a question goes.
+@derive(Copy)
+priv struct Asked {
+    /// Who asked on this phone: the address and the port, and the number of the question.
+    from: [u8; 16]
+    port: u16
+    number: u16
+    until: u64
+    /// The socket that waits for a server of the network that the phone is on, or -1.
+    fd: i32
+    /// Or the server in one of our networks, and the port that we asked it from.
+    server: [u8; 16]
+    own_port: u16
+}
+
+/// What is to become of a packet for the resolver.
+pub enum NameStep {
+    /// Nothing more.
+    Done
+    /// This goes back to the system.
+    Answer(Vec<u8>)
+    /// This goes into network `net`, and the system must not see the answer to it: [[PhoneNames.hears]] takes that.
+    Inside { net: vein.NetId, server: [u8; 16], from_port: u16, question: Vec<u8> }
+    /// A socket that waits for an answer now. It has to be watched.
+    Waits(i32)
+}
+
+/// The name server that this phone is for itself.
+pub struct PhoneNames {
+    pub domains: Vec<PhoneDomain> = []
+    /// Of the network that the phone is on.
+    pub outside: Vec<vein.Endpoint> = []
+    priv asked: Vec<Asked> = []
+    priv turn: u64 = 0
+}
+
+/// Which of `with`, the networks whose names are used here, has the address where the phone asks.
+pub fn resolver_of(with: Vec<vein.NetId>) -> Option<[u8; 16]> {
+    if with.is_empty() { return .None }
+    let first = with[0]
+    // The fitter and the node each work it out, and both have to find the same.
+    for id in with { if id.text() < first.text() { first = id } }
+    .Some(first.name_server())
+}
+
+pub fn PhoneNames.resolver(p: PhoneNames) -> Option<[u8; 16]> { resolver_of([d.net for d in p.domains]) }
+
+/// The servers that the app has named, each as an address, or with a port if that is not 53.
+pub fn name_servers(list: Vec<str>) -> Vec<vein.Endpoint> {
+    let found: Vec<vein.Endpoint> = []
+    for s in list {
+        let e = endpoint_of(s, 53) ?? (parse_endpoint(s) ?? vein.Endpoint { ip: [0; 16], port: 0 })
+        // One that needs the name of an interface cannot be reached from here.
+        if e.port != 0 && !(e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80) && !found.contains(e) { found.push(e) }
+    }
+    found
+}
+
+/// The network whose domain `name` is in. Of two the longer domain wins.
+priv fn PhoneNames.place(p: PhoneNames, name: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..p.domains.len() {
+        let d = p.domains[i].domain
+        if name != d && !name.ends_with(".$d") { continue }
+        if best is .None || (best is .Some(b) && p.domains[b].domain.len() < d.len()) { best = .Some(i) }
+    }
+    best
+}
+
+/// Takes a packet of the system for the resolver.
+pub fn PhoneNames.ask(mut p: PhoneNames, packet: [u8], now: u64) -> NameStep needs { std.sys.Net, std.sys.Random, std.os.Libc } {
+    // The system tries TCP too, for encryption and for long answers. A refusal is quicker for it than silence.
+    if vein.l2.refusal6(packet) is .Some(r) { return .Answer(r) }
+    let .Some((from_port, to_port, question)) = vein.l2.udp6_parts(packet) else { return .Done }
+    if to_port != 53 || question.len < 12 { return .Done }
+    let .Some(name) = vein.asked_name(question) else { return .Done }
+    p.forget(now)
+    if p.asked.len() >= MAX_ASKED { return .Done }
+    let from: [u8; 16] = [0; 16]
+    for i in 0..16u64 { from[i] = packet[8 + i] }
+    let a = Asked { from, port: from_port, number: std.bytes.load_u16_be(question, 0), until: now + NAME_TIME, fd: -1, server: [0; 16], own_port: 0 }
+    p.turn = p.turn.wrapping_add(1)
+    if p.place(name) is .Some(d) {
+        if p.domains[d].servers.is_empty() { return p.failure(question, from, from_port) }
+        let draw: Vec<u8> = std.sys.Random.bytes(2) ?? []
+        if draw.len() < 2 { return .Done }
+        a.own_port = 0xc000 | (std.bytes.load_u16_be(draw, 0) & 0x3fff)
+        a.server = p.domains[d].servers[p.turn % p.domains[d].servers.len()]
+        p.asked.push(a)
+        return .Inside { net: p.domains[d].net, server: a.server, from_port: a.own_port, question: std.slice.to_vec(question) }
+    }
+    if p.outside.is_empty() { return p.failure(question, from, from_port) }
+    // Each time another one, as the system does when one does not answer.
+    let to = p.outside[p.turn % p.outside.len()]
+    // A socket for each question: the system gives it a port that nobody can guess, and takes nothing from anybody else.
+    let opened = try {
+        let fd = std.sys.Net.socket(if to.is_v4() { .V4 } else { .V6 }, .Datagram)?
+        errdefer std.sys.Net.close_quiet(move fd)
+        std.sys.Net.set_nonblocking(fd, true)?
+        std.sys.Net.connect_fd(fd, socket_addr(to))?
+        std.os.into_raw(move fd)
+    }
+    let .Ok(raw) = opened else { return p.failure(question, from, from_port) }
+    // If it does not get out, the time runs out, and the system asks again.
+    let _ = try std.os.Libc.write(raw, question)
+    a.fd = raw
+    p.asked.push(a)
+    .Waits(raw)
+}
+
+/// Says at once that it does not work, so that the system need not wait.
+priv fn PhoneNames.failure(p: PhoneNames, question: [u8], to: [u8; 16], port: u16) -> NameStep {
+    let .Some(at) = p.resolver() else { return .Done }
+    let body = std.slice.to_vec(question)
+    body[2] = body[2] | 0x80
+    // Server failure.
+    body[3] = 0x82
+    .Answer(vein.l2.udp6_packet(at, to, 53, port, body))
+}
+
+/// The answer that came through socket `fd`, as a packet for the system. Close the socket then, whatever this says.
+pub fn PhoneNames.came(mut p: PhoneNames, fd: i32) -> Option<Vec<u8>> needs { std.os.Libc } {
+    let i = p.asked.find_index({ a => a.fd == fd })?
+    let a = p.asked[i]
+    let _ = try p.asked.swap_remove(i)
+    let room: Vec<u8> = Vec.zeroed_u8(NAME_ANSWER)
+    let got = try std.os.Libc.read(fd, mut room)
+    room.truncate(if got is .Ok(n) { n.to_u64() } else { 0 })
+    p.back(a, room)
+}
+
+/// Whether the packet from a network of ours is an answer that this waits for, and what the system gets of it.
+pub fn PhoneNames.hears(mut p: PhoneNames, packet: [u8]) -> Option<Vec<u8>> {
+    if p.asked.is_empty() { return .None }
+    let (from_port, to_port, body) = vein.l2.udp6_parts(packet)?
+    if from_port != 53 { return .None }
+    let i = p.asked.find_index({ a => a.fd < 0 && a.own_port == to_port && std.slice.eq(a.server, packet[8..24]) })?
+    let a = p.asked[i]
+    let answer = p.back(a, body)
+    if answer is .Some(_) { let _ = try p.asked.swap_remove(i) }
+    answer
+}
+
+priv fn PhoneNames.back(p: PhoneNames, a: Asked, body: [u8]) -> Option<Vec<u8>> {
+    if body.len < 12 || std.bytes.load_u16_be(body, 0) != a.number || body[2] & 0x80 == 0 { return .None }
+    .Some(vein.l2.udp6_packet(p.resolver()?, a.from, 53, a.port, body))
+}
+
+/// Drops the questions whose time is up. A socket that closes is not watched any more either.
+pub fn PhoneNames.forget(mut p: PhoneNames, now: u64) needs { std.os.Libc } {
+    for a in p.asked { if a.until <= now && a.fd >= 0 { close_raw(a.fd) } }
+    p.asked.retain({ a => a.until > now })
+}
+
+/// Drops all of them.
+pub fn PhoneNames.close(mut p: PhoneNames) needs { std.os.Libc } { p.forget(std.u64.MAX) }

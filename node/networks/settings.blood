@@ -13,6 +13,7 @@ priv struct SettingsRow {
     allow_dns: bool = false
     prefer_for_games: bool = false
     allow_wake: bool = false
+    off: bool = false
 }
 
 @derive(std.Json)
@@ -29,6 +30,8 @@ pub struct Permit {
     pub games: bool = false
     /// Its members may have this machine wake others on its LANs.
     pub wake: bool = false
+    /// The user has turned it off here. See resting.blood.
+    pub off: bool = false
 }
 
 /// What network `id` may do.
@@ -66,7 +69,7 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
         if r.prefer_for_games && list.any({ p => p.games }) { fail StateError { message: "$path: only one network can have preferForGames" } }
         list.push(Permit { net, allow: vein.Allow {
             managed: r.allow_managed, global: r.allow_global, default: r.allow_default, dns: r.allow_dns,
-        }, games: r.prefer_for_games, wake: r.allow_wake })
+        }, games: r.prefer_for_games, wake: r.allow_wake, off: r.off })
     }
     list
 }
@@ -74,7 +77,7 @@ pub fn load_permits(dir: str) -> Vec<Permit> needs { std.sys.Fs } fails { StateE
 pub fn save_permits(dir: str, permits: Vec<Permit>) needs { std.os.Libc } fails { StateError } {
     let file = SettingsFile { networks: [SettingsRow {
         nwid: p.net.text(), allow_managed: p.allow.managed, allow_global: p.allow.global,
-        allow_default: p.allow.default, allow_dns: p.allow.dns, prefer_for_games: p.games, allow_wake: p.wake,
+        allow_default: p.allow.default, allow_dns: p.allow.dns, prefer_for_games: p.games, allow_wake: p.wake, off: p.off,
     } for p in permits] }
     write_file(std.path.join(dir, "local.json"), std.json.encode(file))?
 }

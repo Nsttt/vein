@@ -126,6 +126,12 @@ priv fn read_question(message: [u8]) -> Option<Question> {
     .Some(Question { name, kind: std.bytes.load_u16_be(message, at + 1), class: std.bytes.load_u16_be(message, at + 3), end: at + 5 })
 }
 
+/// The name that the DNS message asks for, in small letters, or `.None` if it is no question.
+pub fn asked_name(message: [u8]) -> Option<str> {
+    if message.len < DNS_HEADER || message[2] & 0x80 != 0 { return .None }
+    .Some((read_question(message)?).name)
+}
+
 /// Appends the answer to the DNS message `query`. `v4` says whether this machine reaches members by their IPv4 addresses. False if it
 /// is nothing to answer.
 fn NameBook.answer(b: NameBook, c: NetConfig, query: [u8], v4: bool, mut out: std.bytes.Bytes) -> bool {

@@ -42,6 +42,8 @@ pub enum TapError {
     Link { command: str, reason: str }
     /// The kernel would take router advertisements from other members.
     Routers { name: str }
+    /// The app that we run in did not make the interface.
+    App { reason: str }
 }
 
 /// One line for a person: what failed, why, and what to do about the usual causes.
@@ -62,6 +64,7 @@ pub fn TapError.message(e: TapError) -> str {
             "interface $name: ${(std.os.Errno { code }).message()}$hint"
         },
         .Link { command, reason } => "`$command` failed: $reason",
+        .App { reason } => "the app could not make the interface: $reason",
         .Routers { name } => "cannot turn off accept_ra on $name, so a member could pose as a router: make /proc/sys writable, or set net.ipv6.conf.default.accept_ra to 0",
     }
 }
@@ -80,13 +83,21 @@ priv fn check_name(name: str) fails { TapError } {
     if !ok { fail TapError.BadName { name: name.clone() } }
 }
 
-/// The end of an interface that moves frames. Nothing here waits. Exactly one of the lists has one entry: a list,
+/// The end of an interface that moves frames. Nothing here waits. In an app it is the card of phone.blood, which has no descriptor of its own. Exactly one of the lists has one entry: a list,
 /// because Blood can change what is inside one in place and cannot do that for an enum.
 pub linear struct Tap {
     priv linux: Vec<LinuxTap>
     priv mac: Vec<MacTap>
     priv windows: Vec<WindowsTap>
+    priv phone: Vec<vein.l2.IpCard> = []
 }
+
+/// A port of the switch for a system that takes only IP packets.
+pub fn Tap.for_phone(move card: vein.l2.IpCard) -> Tap {
+    Tap { linux: Vec.new_linear<LinuxTap>(), mac: Vec.new_linear<MacTap>(), windows: Vec.new_linear<WindowsTap>(), phone: [move card] }
+}
+
+pub fn Tap.is_phone(t: Tap) -> bool { !t.phone.is_empty() }
 
 /// The end that names, addresses and routes. It runs other programs and waits for them, so it belongs to a thread
 /// that moves no packets: see [[fit_loop]].
@@ -142,6 +153,7 @@ pub fn Tap.sweep() needs { Fitting } { if std.os.target() is .MacOs { MacTap.swe
 
 /// What the system calls the interface.
 pub fn Tap.name(t: Tap) -> str {
+    if t.is_phone() { return PHONE_DEVICE }
     match std.os.target() {
         .Linux => t.linux[0].name()
         .MacOs => t.mac[0].name()
@@ -153,6 +165,7 @@ pub fn Tap.name(t: Tap) -> str {
 /// Reads one frame into `buf` and returns its length, or `.None` when nothing is ready. Never waits. Give `buf` the
 /// MTU plus 18 bytes (Ethernet header and a VLAN tag).
 pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Fitting } {
+    if t.is_phone() { return .None }
     match std.os.target() {
         .Linux => t.linux[0].read(mut buf)
         .MacOs => t.mac[0].read(mut buf)
@@ -163,6 +176,7 @@ pub fn Tap.read(mut t: Tap, mut buf: [u8]) -> Option<u64> needs { Fitting } {
 
 /// Hands one frame to the system. False when it refused.
 pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Fitting } {
+    if t.is_phone() { return false }
     match std.os.target() {
         .Linux => t.linux[0].write(frame)
         .MacOs => t.mac[0].write(frame)
@@ -173,6 +187,7 @@ pub fn Tap.write(mut t: Tap, frame: [u8]) -> bool needs { Fitting } {
 
 /// Whether the interface still exists. A deleted one looks idle to `read`.
 pub fn Tap.alive(t: Tap) -> bool needs { Fitting } {
+    if t.is_phone() { return true }
     match std.os.target() {
         .Linux => t.linux[0].alive()
         .MacOs => t.mac[0].alive()
@@ -183,6 +198,7 @@ pub fn Tap.alive(t: Tap) -> bool needs { Fitting } {
 
 /// Has `poll` report `token` when a frame is ready.
 pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) needs { std.sys.Poll } fails { std.sys.IoError } {
+    if t.is_phone() { return }
     match std.os.target() {
         .Linux => t.linux[0].watch(mut poll, token)?
         .MacOs => t.mac[0].watch(mut poll, token)?
@@ -193,6 +209,7 @@ pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) nee
 
 /// Stops the reports of [[Tap.watch]].
 pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    if t.is_phone() { return }
     match std.os.target() {
         .Linux => t.linux[0].unwatch(mut poll)
         .MacOs => t.mac[0].unwatch(mut poll)
@@ -203,10 +220,11 @@ pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { std.sys.Poll } 
 
 /// Whether the machine's own network changed since the last call, so that [[TapSetup.follow]] has something to do.
 /// Only macOS tells us; elsewhere the node looks from time to time.
-pub fn Tap.moved(mut t: Tap) -> bool { if std.os.target() is .MacOs { t.mac[0].moved() } else { false } }
+pub fn Tap.moved(mut t: Tap) -> bool { if std.os.target() is .MacOs && !t.is_phone() { t.mac[0].moved() } else { false } }
 
 /// Which multicast groups the system listens to on the interface, or `.None` for everything. See listening.blood.
 pub fn Tap.groups(t: Tap) -> Option<Vec<vein.Mac>> needs { Fitting } {
+    if t.is_phone() { return .Some(t.phone[0].groups()) }
     match std.os.target() {
         .Linux => linux_groups(t.linux[0].name())
         .MacOs => mac_groups(t.mac[0].name())
@@ -217,7 +235,7 @@ pub fn Tap.groups(t: Tap) -> Option<Vec<vein.Mac>> needs { Fitting } {
 
 /// Closes this end. Do it before [[TapSetup.close]]: on Windows an open adapter cannot be removed.
 pub fn Tap.close(move t: Tap) needs { Fitting } {
-    let Tap { linux, mac, windows } = move t
+    let Tap { linux, mac, windows, .. } = move t
     Vec.drain_with(move linux) { move x => LinuxTap.close(move x) }
     Vec.drain_with(move mac) { move x => MacTap.close(move x) }
     Vec.drain_with(move windows) { move x => WindowsTap.close(move x) }
@@ -244,3 +262,17 @@ pub fn TapSetup.close(move s: TapSetup) needs { Fitting } {
     Vec.drain_with(move mac) { move x => MacSetup.close(move x) }
     Vec.drain_with(move windows) { move x => WindowsSetup.close(move x) }
 }
+
+// ---- The card of a phone: these do nothing with any other interface ----
+
+pub fn Tap.set_card(mut t: Tap, v4: Option<vein.Cidr>, routes: Vec<vein.IpRoute>) { if t.is_phone() { t.phone[0].configure(v4, routes) } }
+pub fn Tap.tick(mut t: Tap, now: u64) { if t.is_phone() { t.phone[0].tick(now) } }
+pub fn Tap.waits(t: Tap) -> bool { t.is_phone() && !t.phone[0].is_idle() }
+pub fn Tap.reach(t: Tap, goal: [u8; 16]) -> Option<u8> { if t.is_phone() { t.phone[0].reach(goal) } else { .None } }
+pub fn Tap.header(mut t: Tap, packet: [u8], now: u64) -> Option<[u8; 14]> { if t.is_phone() { t.phone[0].header(packet, now) } else { .None } }
+pub fn Tap.take(mut t: Tap, frame: [u8], now: u64) -> Option<u64> { if t.is_phone() { t.phone[0].take(frame, now) } else { .None } }
+/// See ip_source.blood.
+pub fn Tap.lend(mut t: Tap, mut packet: [u8], now: u64) { if t.is_phone() { t.phone[0].lend(mut packet, now) } }
+pub fn Tap.lender(mut t: Tap, packet: [u8], now: u64) -> Option<u32> { if t.is_phone() { t.phone[0].lender(packet, now) } else { .None } }
+/// Takes the frames that wait to go into the network.
+pub fn Tap.frames(mut t: Tap) -> Vec<Vec<u8>> { if t.is_phone() { std.mem.take(mut t.phone[0].frames) } else { [] } }

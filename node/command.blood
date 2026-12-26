@@ -56,8 +56,8 @@ priv fn form_of(name: str) -> Option<Form> {
         "blocked" => (1, 1, true, "blocked")
         "join" => (2, 2, false, "join INVITE|NETWORK|-")
         "leave" => (2, 2, false, "leave NETWORK")
-        "set" => (3, 3, false, "set NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
-        "get" => (3, 3, false, "get NETWORK allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
+        "set" => (3, 3, false, "set NETWORK on|allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
+        "get" => (3, 3, false, "get NETWORK on|allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
         "newer" => (1, 3, true, "newer [on|off|read FILE]")
         "check" => (2, 2, false, "check FILE")
         "wake" => (2, 4, false, "wake MAC|NAME [via MEMBER]")
@@ -155,7 +155,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     if json && !f.json { fail Usage { message: "vein $name has no --json" } }
 }
 
-priv fn is_setting(name: str) -> bool { name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "allowWake" || name == "preferForGames" }
+priv fn is_setting(name: str) -> bool { name == "on" || name == "allowManaged" || name == "allowGlobal" || name == "allowDefault" || name == "allowDNS" || name == "allowWake" || name == "preferForGames" }
 
 /// Reads how long, in days or hours. 0 is for ever.
 priv fn read_hours(text: str) -> Option<u64> {
@@ -243,6 +243,7 @@ priv fn status_words(n: NetworkView) -> str {
         "ENDED" => "off: the end date of this machine has come"
         "OUT_OF_TOUCH" => "off: nobody on it was heard for longer than it allows"
         "PORT_STARTING" => "coming up"
+        "OFF" => "turned off here"
         "PORT_ERROR" => "no interface: ${shown(n.port_error)}"
         _ => shown(n.status)
     }
@@ -386,7 +387,9 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
                     if !i.ticket.is_empty() { by.push("\"ticket\":\"${i.ticket}\""); secret = true }
                     accept_invite(dir, i)?
                 } else { parse_network(text)? }
-                let answer = fetch(dir, "POST", "/network/$id", if by.is_empty() { "" } else { "{${std.text.join(by, ",")}}" })?
+                // It may be one that was turned off here.
+                by.push("\"on\":true")
+                let answer = fetch(dir, "POST", "/network/$id", "{${std.text.join(by, ",")}}")?
                 if secret { return await_ticket(dir, id)? }
                 let v = read_view<NetworkView>(answer)?
                 "joined $id on ${v.port_device_name}\n"
@@ -457,6 +460,7 @@ priv fn run_setting(dir: str, words: Vec<str>) -> str needs { Native } fails { C
             "allowDefault" => v.allow_default
             "preferForGames" => v.prefer_for_games
             "allowWake" => v.allow_wake
+            "on" => v.on
             _ => v.allow_dns
         }
         return if on { "1\n" } else { "0\n" }

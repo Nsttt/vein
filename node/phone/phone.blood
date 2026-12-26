@@ -1,0 +1,132 @@
+/// A node inside an app, on a system where a program of its own cannot run or cannot reach the network settings: Android now, and iOS later.
+///
+/// The node is the same as elsewhere. What it cannot do itself the app does for it, and the two talk through pairs of sockets, one line of JSON at a
+/// time:
+///
+/// - `line`: the app says what is around the phone, with [[AppNews]], and looks up names when it gets an [[AppWish]]. When it hangs up, the node stops.
+/// - `tunnel`: the fitter asks for the one interface that an app may have, and gets its descriptor. See phone_fitter.blood.
+///
+/// The app keeps its own sockets out of the tunnel, so the packets of the node never go through it.
+namespace veind
+
+/// The descriptors that the app has handed over. They stay the app's to close.
+@derive(Copy)
+pub struct PhoneEnds {
+    pub line: i32
+    pub tunnel: i32
+}
+
+/// What an app calls the interface.
+pub const PHONE_DEVICE: str = "vpn"
+
+/// One line from the app.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct AppNews {
+    pub around: Option<AroundView> = .None
+    pub found: Option<FoundView> = .None
+}
+
+/// The network that the phone is on, without the tunnel.
+@derive(std.Json, Eq)
+pub struct AroundView {
+    /// Our addresses there, each with the prefix of its range.
+    pub addresses: Vec<str> = []
+    pub gateways: Vec<str> = []
+    pub names: Vec<str> = []
+    /// The provider that the user has fixed for all names, or empty. Then the system asks nobody else, and refuses every name if an app wants to be asked.
+    pub provider: str = ""
+}
+
+/// The addresses of a host that we asked for. None if it was not found.
+@derive(std.Json)
+pub struct FoundView {
+    pub host: str
+    pub addresses: Vec<str> = []
+}
+
+/// One line to the app: a host to look up.
+@derive(std.Json)
+pub struct AppWish { pub find: str }
+
+/// The line to the app, as the node sees it.
+pub struct PhoneLine {
+    /// Or -1 for a node that is a program of its own.
+    pub fd: i32 = -1
+    /// The app has hung up.
+    pub over: bool = false
+    priv inbox: Vec<u8> = []
+    pub around: AroundView = AroundView {}
+    pub found: Vec<FoundView> = []
+}
+
+pub fn PhoneLine.is_on(p: PhoneLine) -> bool { p.fd >= 0 }
+
+/// The longest line that an app sends.
+priv const APP_LINE: u64 = 65_536
+
+/// Reads what the app has sent. True when the phone is on another network than before.
+pub fn PhoneLine.hear(mut p: PhoneLine) -> bool needs { std.os.Libc } {
+    let part: [u8; 4096] = [0; 4096]
+    let moved = false
+    while true {
+        let got = try std.os.Libc.read(p.fd, mut part)
+        if got is .Err(e) && e.code == std.os.EINTR { continue }
+        if got is .Err(e) && e.code == std.os.EAGAIN { return moved }
+        let count: u64 = if got is .Ok(some) { some.to_u64() } else { 0 }
+        if count == 0 || p.inbox.len() > APP_LINE { p.over = true; return moved }
+        for b in part[0..count] {
+            if b != '\n' { p.inbox.push(b); continue }
+            if p.take_line() { moved = true }
+        }
+    }
+    moved
+}
+
+priv fn PhoneLine.take_line(mut p: PhoneLine) -> bool {
+    let line = std.bytes.to_str(p.inbox) ?? ""
+    p.inbox.clear()
+    let read = try std.json.decode<AppNews>(line)
+    let .Ok(news) = move read else { return false }
+    if news.found is .Some(f) { p.found.push(f.clone()) }
+    let .Some(a) = news.around else { return false }
+    // The app says it again when the phone wakes up, and then the ways to others may be gone though the addresses are the same.
+    p.around = a.clone()
+    true
+}
+
+/// The addresses of the phone, each with the prefix of its range. What makes no sense is left out.
+pub fn PhoneLine.addresses(p: PhoneLine) -> Vec<NicAddress> {
+    let list: Vec<NicAddress> = []
+    for a in p.around.addresses {
+        let slash = a.find("/") ?? a.len()
+        let .Some(e) = endpoint_of(a[0..slash], 0) else { continue }
+        let bits: u64 = if e.is_v4() { 32 } else { 128 }
+        let prefix = if slash < a.len() { std.num.parse_u64(a[slash + 1..]) ?? 999 } else { bits }
+        if prefix <= bits && is_plain(e.ip) { list.push(NicAddress { name: "", ip: e.ip, prefix: (prefix + 128 - bits).to_u8() }) }
+    }
+    list
+}
+
+/// Those that peers could use, and that last: IPv6 or IPv4.
+pub fn PhoneLine.lasting(p: PhoneLine, v6: bool) -> Vec<NicAddress> { p.addresses().filter({ a => is_mapped(a.ip) != v6 }) }
+
+/// What no network may take, as [[look_outside]] says it elsewhere.
+pub fn PhoneLine.outside(p: PhoneLine) -> vein.Underlay {
+    let u = vein.Underlay { hosts: [], links: [] }
+    let all = p.addresses()
+    let own = [a.ip for a in all]
+    for a in all { add_link(mut u, own, vein.Cidr { ip: a.ip, prefix: a.prefix }) }
+    for g in p.around.gateways { if endpoint_of(g, 0) is .Some(e) { add_gateway(mut u, e.ip) } }
+    for s in p.around.names { add_name_server(mut u, s) }
+    u
+}
+
+/// Why no name of a network is looked up, or nothing.
+pub fn PhoneLine.names_problem(p: PhoneLine, permits: Vec<Permit>) -> str {
+    if p.around.provider.is_empty() || !permits.any({ x => x.allow.dns }) { return "" }
+    "Names of your networks are not looked up: Private DNS in the settings of this phone sends every name to ${shown(p.around.provider)}. Set it to Automatic to use them."
+}
+
+/// Asks the app for something. If it does not listen any more, it has hung up too, and we hear of that elsewhere.
+pub fn tell_app(line: i32, w: AppWish) needs { std.os.Libc } { let _ = try std.os.write_raw_all(line, "${std.json.encode(w)}\n") }

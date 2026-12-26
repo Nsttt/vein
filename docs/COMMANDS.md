@@ -18,6 +18,7 @@ vein app allow [USER] | forbid USER | list
                                    who may use the app in the tray, and all of the commands above but peers and path without
                                    administrator rights
 vein set NETWORK allowDefault=1    vein get NETWORK SETTING
+vein set NETWORK on=0              turns the network off on this machine without leaving it. on=1 turns it on again
 vein set NETWORK preferForGames=1  broadcasts and multicasts of programs that name no interface go to this network. One at a time, not on a Mac
 vein set NETWORK allowWake=1       members of that network may have this machine wake others on its LANs
 vein wake MAC|NAME [via MEMBER]    through that member, or without one through every member who bridges
@@ -56,6 +57,7 @@ vein up                            runs in the foreground. $VEIN_JOIN has invite
 | `allowGlobal` | off | also addresses and routes outside private ranges |
 | `allowDefault` | off | also a default route. It is set as two halves, so that the old one stays, and the hearts and direct peers are still reached through the old gateway |
 | `allowDNS` | off | names in the domain of the network are looked up there: at its name servers, or in this node if it has none |
+| `on` | on | the network is up on this machine. Off, nothing is sent for it, and its settings stay. In `local.json` it is `"off": true` |
 | `preferForGames` | off | broadcasts and multicasts of programs that name no interface go to this network. One network at a time |
 | `allowWake` | off | members may have this machine wake others on its LANs |
 

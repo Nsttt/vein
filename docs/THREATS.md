@@ -250,6 +250,16 @@ The state directory can be read by the system and by administrators only (`node/
 
 `node/hearts/remembered_tests.blood` and `lab/cases/alone.sh` test the third, and `lab/cases/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
 
+## Whoever has your phone
+
+The app for Android keeps the same things in a directory that no other app can read. It is in none of the backups of Android, and does not go to a new phone
+with the rest, so each phone has a key of its own. Android encrypts it until the phone is unlocked for the first time after a start. Vein adds no encryption
+and asks for no code.
+
+So whoever finds a locked phone needs a hole in Android to get at the key. Whoever can unlock it **can** use your networks, until you put it out: see
+[ANDROID.md](ANDROID.md#a-phone-that-is-lost). Another app on the phone **can** send to your networks as any program on a computer can. It cannot
+make the phone join a network: a link or a shared text only fills in the invite, and somebody has to tap *Join*. No test covers this chapter.
+
 ## A program or a user on your machine
 
 | cannot | shown by |

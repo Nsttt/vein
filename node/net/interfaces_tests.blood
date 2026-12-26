@@ -52,7 +52,7 @@ test "IPv6 has places of its own among the addresses for peers" {
     provide { Native } {
         let six = [NicAddress { name: "eth0", ip: vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, k], port: 0 }.ip, prefix: 64 } for k in 1..20u8]
         let known = [vein.Endpoint.v4(203, 0, 113, k, 1) for k in 1..9u8]
-        let list = local_endpoints(9797, [], known, [], six)
+        let list = local_endpoints(9797, [], [], known, [], six)
         assert list.len() == 16 && list[0] == known[0] && list[8].ip == six[0].ip && list[8].port == 9797
     }
 }

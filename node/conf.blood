@@ -76,6 +76,8 @@ pub struct Conf {
     pub own_hearts_only: bool = false
     /// What to call this machine, or empty to say nothing about it. `.None` for the name that the system has.
     pub machine_name: Option<str> = .None
+    /// The system, where it is not the one that this program was built for, or empty.
+    pub system: str = ""
     /// Whether controllers hear what a machine tells them unasked. See [[may_report]].
     pub reports: bool = true
     /// Where copies of this controller go, or empty for the state directory. See copies.blood.
@@ -138,7 +140,7 @@ pub fn own_claim(c: Conf, host: str) -> vein.Claim {
     if c.machine_name == .Some("") || !c.problem.is_empty() { return vein.Claim {} }
     let first = claimed(host[0..host.find(".") ?? host.len()])
     let name = c.machine_name ?? (if first == "localhost" { "" } else { first })
-    let system: str = match std.os.target() { .MacOs => "macOS", .Windows => "Windows", _ => "Linux" }
+    let system: str = if !c.system.is_empty() { c.system.clone() } else { match std.os.target() { .MacOs => "macOS", .Windows => "Windows", _ => "Linux" } }
     vein.Claim { name: name.clone(), system, version: VERSION }
 }
 
