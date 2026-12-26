@@ -53,6 +53,8 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
 - **The apps.** `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use them as a person does. The first one runs on a Mac, the
   second in Wine, and the third on Debian, Ubuntu and Fedora in containers. `tools/user_test.mjs` joins, changes and leaves networks with the token
   of a user, and takes that away again.
+- **Names on a Mac.** `tools/ci/names-mac.sh` runs in CI. It has macOS itself look up members by name, renames one, puts one out, and looks whether
+  other names still go where they went.
 - **The container.** `packaging/container/test.sh` builds the image, logs in, joins a second container to a network, looks at log and health in
   each state, restarts everything, and looks at what the console may do.
 - **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
