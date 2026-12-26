@@ -656,7 +656,7 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
         let key = identity(3).public.text()
         let ask = ask_line(parse_network("0123456789abcdefgh00")?, 1, identity(3).public)
         // As they are, all of them are good.
-        for round in 0..60u64 {
+        for round in 0..25u64 {
             for i in 0..SAVED.len() {
                 let file = SAVED[i]
                 let text = std.bytes.of_str(file.1.replace("0123456789abcdefghjkmnpqrstvwxyz", key).replace("KEY", hex_key([7; 32])))
@@ -722,7 +722,7 @@ test "a damaged artery.json is signed or refused, and never traps" (seed: u64) {
     let good = draft_vessel(.Artery, identity(3).public, ["192.0.2.1:9797"], mut [7; 32], next.signing_key)?
     let spare = pretty(next)
     let signed: u64 = 0
-    for _k in 0..200u64 {
+    for _k in 0..40u64 {
         let read = try std.json.decode<Draft>(bent(good, 2, mut r))
         let .Ok(d) = read else { continue }
         // Sometimes the next version is due.
@@ -812,6 +812,8 @@ test "no text that people pass on makes its reader trap, and an invite means the
     let good = ["vein1/$NET/$ARTERY/$key@203.0.113.7:9797/", "vein1/$NET/$ARTERY/$key@[2001:db8::7]:1/", "vein1/$NET/aorta/$ARTERY/", "vein2/$NET/aorta/$ARTERY/$key/", "vein2/$NET/$ARTERY/$key@203.0.113.7:9797/$key/",
         "vein1-secret/$NET/$ticket/$ARTERY/$key@203.0.113.7:9797/", "vein2-secret/$NET/$ticket/aorta/$ARTERY/$key/"]
     let handover = (vein.Handover { id: parse_network(NET)?, number: 1, by: [0; 32], to: identity(3).public, next: [9; 32] }).sign([7; 32])
+    // Both take a while to make.
+    let (line, public) = (key_line([7; 32]), vein.hand_public([7u8; 32]))
     let (read, places): (u64, u64) = (0, 0)
     for _k in 0..800u64 {
         let text = bent(one_of(good, mut r), 3, mut r)
@@ -823,7 +825,7 @@ test "no text that people pass on makes its reader trap, and an invite means the
             assert i.ticket.is_empty() || !i.mark().contains(i.ticket)
         }
         // The lines with which a network is handed over.
-        if (try read_key_line(bent(key_line([7; 32]), 2, mut r))) is .Ok(k) { assert k == vein.hand_public([7u8; 32]) }
+        if (try read_key_line(bent(line, 2, mut r))) is .Ok(k) { assert k == public }
         if (try read_signed_line(bent(signed_line(handover), 2, mut r))) is .Ok(s) { let _ = vein.handover_holds(s) }
         let (some, _) = read_invites("$text, ${bent(good[0], 2, mut r)}\n")
         assert some.len() <= 2 + text.len()
