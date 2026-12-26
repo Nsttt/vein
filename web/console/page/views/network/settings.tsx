@@ -119,7 +119,6 @@ export function AboutPart({ n }: { n: Network }) {
           {"askLinks" in n && (
             <Fact name="Connections">{n.askLinks ? "Members are asked how they reach each other" : "Members are not asked how they reach each other"}</Fact>
           )}
-          {"requireQuantumSafe" in n && <Fact name="Quantum-safe keys">{n.requireQuantumSafe ? "Required" : "Used by members that can"}</Fact>}
           <Fact name="MTU">
             <span className="num">{String(n.mtu)}</span>
           </Fact>
@@ -234,19 +233,6 @@ export function AboutPart({ n }: { n: Network }) {
             on={n.askLinks}
             save={on => ask("POST", path, { askLinks: on })}
             done={on => (on ? "Members are asked. Their answers come within a minute or two." : "Members are not asked any more.")}
-          />
-        </fieldset>
-      )}
-      {n.requireQuantumSafe !== undefined && (
-        <fieldset className="ticks">
-          <legend>Recorded traffic</legend>
-          <Tick
-            id={`quantum-${n.id}`}
-            label="Require quantum-safe keys"
-            hint="Members make them by themselves, against somebody who records traffic now and has a quantum computer later. When they are required, the network is off on a machine whose Vein is too old for them."
-            on={n.requireQuantumSafe}
-            save={on => ask("POST", path, { requireQuantumSafe: on })}
-            done={on => (on ? "Quantum-safe keys are required now." : "Members with an older Vein can talk again.")}
           />
         </fieldset>
       )}

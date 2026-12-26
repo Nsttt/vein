@@ -3,7 +3,7 @@ namespace veind
 
 priv const COPY_SECRET: [u8; 32] = [9; 32]
 /// What makes [[identity]].
-priv fn secret_of(b: u8) -> [u8; 64] { [b; 64] }
+priv fn secret_of(b: u8) -> [u8; 96] { [b; 96] }
 priv fn copy_key() -> str { age_public_text(std.crypto.x25519_public(COPY_SECRET)) }
 
 /// Node 1 as it is on a disk, with a network that has one member and one who is expected.
