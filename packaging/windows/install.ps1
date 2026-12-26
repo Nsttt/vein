@@ -95,8 +95,9 @@ if (Get-Item -LiteralPath $shared -Force -ErrorAction SilentlyContinue) {
 
 # Before the first start. One that has run, or has a list already, keeps what it has.
 if (Test-Path "$here\aorta") {
-    & "$to\vein.exe" --dir "$env:ProgramData\Vein" start-with "$here\aorta" | Out-Null
-    if ($LASTEXITCODE) { Write-Warning 'The list of common hearts was not taken. Vein works without it.' }
+    # Some hosts of PowerShell 5 take what a program says on stderr for an error.
+    try { & "$to\vein.exe" --dir "$env:ProgramData\Vein" start-with "$here\aorta" | Out-Null; if ($LASTEXITCODE) { throw 'see above' } }
+    catch { Write-Warning "The list of common hearts was not taken: $_. Vein works without it." }
 }
 
 & "$to\vein.exe" service install

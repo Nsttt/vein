@@ -22,6 +22,7 @@ for arch in $archs; do
   grep -q VEIN_JOIN "$work/vein-$arch" || { echo "$pack is from before VEIN_JOIN: run packaging/linux/build.sh $arch" >&2; exit 1; }
 done
 # The common hearts, for a node that has never run.
+[ -z "${AORTA:-}" ] || [ -e "$AORTA" ] || { echo "AORTA names $AORTA, and there is no such file" >&2; exit 1; }
 mkdir "$work/share"; common=${AORTA-$root/packaging/aorta}; if [ -e "$common" ]; then install -m 644 "$common" "$work/share/aorta"; fi
 install -m 644 "$here/Dockerfile" "$root/LICENSE" "$root/THIRD-PARTY.md" "$work/"; install -m 755 "$here/entrypoint.sh" "$work/entrypoint.sh"
 if [ -n "${PLATFORMS:-}" ]; then docker buildx build --platform "$PLATFORMS" "${tags[@]}" "${to[@]}" "$work"

@@ -7,6 +7,7 @@ where Vein is installed already.
 #>
 param([Parameter(Mandatory)][string]$Package)
 $ErrorActionPreference = 'Stop'
+$Package = (Resolve-Path $Package).Path
 $vein = "$env:ProgramFiles\Vein\vein.exe"
 $state = "$env:ProgramData\Vein"
 if ((Test-Path $vein) -or (Test-Path $state)) { throw 'Vein is installed here. This test would remove it, and its keys.' }
