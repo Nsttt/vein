@@ -55,6 +55,8 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
   of a user, and takes that away again.
 - **Names on a Mac.** `tools/ci/names-mac.sh` runs in CI. It has macOS itself look up members by name, renames one, puts one out, and looks whether
   other names still go where they went.
+- **Broadcasts on a Mac.** `tools/ci/broadcast-mac.sh` runs in CI. A program that asks everybody at the interface of a network reaches the network, and
+  one that names no interface does not.
 - **The container.** `packaging/container/test.sh` builds the image, logs in, joins a second container to a network, looks at log and health in
   each state, restarts everything, and looks at what the console may do.
 - **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
@@ -77,9 +79,11 @@ chance. It runs before each release. [SPEED.md](SPEED.md) has how fast Vein is, 
 
 Linux, macOS and Windows machines on separate networks were joined from the packages. What went wrong became tests, and a sixth kind of router in
 the simulator. On a Windows PC, broadcasts, multicasts, and Windows' own search by mDNS and SSDP found another member.
+On a Mac, in a virtual machine, Bonjour found a printer that a Linux member announced, and the Linux member found what the Mac shares. Broadcasts,
+multicasts and names worked there as well.
 
 These have been tested with software in their place, and not yet by hand: the app in the tray on a Windows desktop, a printer behind a bridge, a game
-between two homes, and waking a machine that sleeps. Finding devices has not been tried on a Mac.
+between two homes, and waking a machine that sleeps.
 
 All of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and
 [SECURITY.md](../SECURITY.md) where to report a hole.
