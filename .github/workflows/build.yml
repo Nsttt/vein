@@ -175,6 +175,7 @@ jobs:
       - run: mkdir -p out && blood build veind.main -o out/vein
       - run: VEIN=$PWD/out/vein tools/ci/forwarding-mac.sh
       - run: VEIN=$PWD/out/vein tools/ci/names-mac.sh
+      - run: VEIN=$PWD/out/vein tools/ci/broadcast-mac.sh
       - run: VEIN=$PWD/out/vein app/macos/test.sh
       - run: mkdir out/macos && mv out/vein-*.pkg out/macos/ && tools/ci/built.sh out/macos/*
       - run: tools/ci/update-mac.sh out/macos/vein-*.pkg
