@@ -298,9 +298,7 @@ priv fn ignore_icmp(socket: u64) -> bool needs { UdpSys } {
 }
 
 priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Libc, UdpSys } fails { UdpError } {
-    // IPPROTO_IPV6 and IPV6_V6ONLY.
-    let v6only: i32 = if std.os.target() is .Linux { 26 } else { 27 }
-    try { std.os.set_option(fd, 41, v6only, 0)? } catch {
+    try { std.os.set_option(fd, std.os.IPPROTO_IPV6, std.os.IPV6_V6ONLY, 0)? } catch {
         std.os.Errno { code } => fail UdpError { step: "accept IPv4 on the IPv6 socket", port, code },
     }
     // SO_RCVBUFFORCE and SO_SNDBUFFORCE.

@@ -194,8 +194,7 @@ pub fn send_magic(mac: vein.Mac, own: Vec<vein.Endpoint>, links: Vec<vein.Cidr>)
     for p in wake_places(own, links) {
         let made = try std.sys.bind_udp(socket_addr(p.0))
         if move made is .Ok(fd) {
-            // SO_BROADCAST.
-            let _ = option_set(fd, std.os.SOL_SOCKET, if std.os.target() is .Linux { 6 } else { 0x20 }, 1)
+            let _ = try std.sys.Net.set_broadcast(fd, true)
             if (try std.sys.Net.send_to(fd, socket_addr(p.1), vein.magic_packet(mac))) is .Ok(_) { sent += 1 }
             std.sys.Net.close_quiet(move fd)
         }

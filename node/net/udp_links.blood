@@ -156,7 +156,7 @@ priv fn open_link(mut u: Udp, to: vein.Endpoint, mut poll: std.sys.Poller, base:
     let opened = try std.sys.Net.socket(.V6, .Datagram)
     let .Ok(fd) = move opened else { return }
     let made: Option<()> = try {
-        std.os.set_option(fd, 41, 27, 0)?
+        std.os.set_option(fd, std.os.IPPROTO_IPV6, std.os.IPV6_V6ONLY, 0)?
         raise_buffer(fd, 0, std.os.SO_RCVBUF)
         raise_buffer(fd, 0, std.os.SO_SNDBUF)
         std.sys.Net.set_nonblocking(fd, true)?
