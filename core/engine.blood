@@ -242,6 +242,8 @@ priv struct Slot {
     /// The key of the second exchange that the session was made with, or 0, and when its handshake began. See exchange.blood.
     sealed: u16 = 0
     began: u64 = 0
+    /// Our lasting key went out in it.
+    shown: bool = false
 }
 
 /// A peer's X25519 key as a table key. Strangers choose these, so the tables hash them with a secret.
@@ -933,6 +935,7 @@ priv fn free_slot(mut n: Node, slot: u32) {
     n.slots[at].handshake.clear()
     n.slots[at].session.clear()
     n.slots[at].sealed = 0
+    n.slots[at].shown = false
     n.slots[at].peer = NONE
     n.free_slots.push(slot)
 }
@@ -1636,7 +1639,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 if public.x != n.peers[at].x { return }
                 let before = n.peers[at].public
                 name_peer(mut n, i, public, true)
-                if n.peers[at].public == .Some(public) { n.peers[at].card = card.to_vec() }
+                if n.peers[at].public == .Some(public) { n.peers[at].card = card.to_vec(); take_early(mut n, i) }
                 // Some network or list of hearts has this X25519 key with others beside it. That is somebody else.
                 if before is .Some(_) && before != n.peers[at].public {
                     settle_hearts(mut n)
@@ -1655,7 +1658,6 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 note_passes(mut n, i, field_of(fields, FIELD_PASSES) is .Some(_), now, mut out)
                 n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
                 note_start(mut n, i, slot, route, fields, now.mono, mut out)
-                note_boot(mut n, i, fields)
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
             let current = slot == n.peers[at].current
@@ -1668,7 +1670,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 put_hello(mut n.message, n.is_heart, n.card, n.boot)
                 send_message(mut n, i, .Some(route), now, mut out)
             }
-            if fit == .Ok { show_lasting(mut n, i, .Some(route), now, mut out) }
+            if current && fit == .Ok { show_lasting(mut n, i, .Some(route), now, mut out) }
         }
         .Probe { txid } => {
             let .Direct(from) = route else { return }

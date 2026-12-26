@@ -197,6 +197,17 @@ test "a pair meets although any one packet of its start is lost, comes twice, is
     } }
 }
 
+/// The lasting key goes out right behind the card that it is checked against, and often arrives first.
+test "a packet that is overtaken costs its delay and no more" {
+    let late = ""
+    for c in [Case.Start, .First, .OneRestarts, .OtherRestarts, .HeartRestarts] {
+        let usual = time_to_meet(mut stage(c), 30_000)
+        let worst = worst_of(c, .Overtaken, 40)
+        if worst > usual + 100 { late.push(" $c: $worst ms instead of $usual.") }
+    }
+    if !late.is_empty() { std.test.fail_msg(late) }
+}
+
 test "the same after either side or the heart has started again" {
     for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for c in [Case.OneRestarts, .OtherRestarts, .HeartRestarts] {
         let worst = worst_of(c, fate, 40)

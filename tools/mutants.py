@@ -2188,8 +2188,8 @@ mutant('PQ49', 'engine', 'tell whoever has the X25519 key of a member what is ne
        ' && carries(n, i, now.mono) && n.peers[i.to_u64()].public == .Some(key) {', ' && carries(n, i, now.mono) {')
 mutant('PQ50', 'engine', 'take the first copy of an artery from whoever has the X25519 key of the seed',
        'if n.peers[i.to_u64()].addr != .Some(seed) || !r.vessel', 'if !r.vessel')
-mutant('PQ51', 'exchange', 'keep quiet about our lasting key when a peer has started again',
-       '    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.told = false }\n', '')
+mutant('PQ51', 'engine', 'forget a lasting key that comes before the card',
+       'n.peers[at].card = card.to_vec(); take_early(mut n, i) }', 'n.peers[at].card = card.to_vec() }')
 mutant('PQ52', 'engine', 'send the first HELLO of a session through the heart, whichever way the answer came',
        '    say_hello(mut n, i, .Some(route), now, mut out)\n', '    say_hello(mut n, i, .None, now, mut out)\n')
 mutant('PQ53', 'long', 'keep any number of messages in pieces for one peer',
