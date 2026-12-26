@@ -17,11 +17,17 @@ line() { echo "releases@vein namespaces=\"vein-release\" $(cut -d' ' -f1,2 $D/$1
 { line k; line k2; } >docs/release-signers
 printf '#!/bin/bash\n[ -z "${VEIN:-}" ] || exit 9\n[ -z "${BREAK:-}" ] || exit 7\nmkdir -p out; echo signed >out/vein-0.1.0.pkg\n' >packaging/macos/build.sh; chmod 755 packaging/macos/build.sh; git add -A; git -c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm x; git tag v0.0.9; git tag v0.1.0
 echo ci >$D/draft/vein-0.1.0.pkg; echo deb >$D/draft/vein_0.1.0_amd64.deb; (cd $D/draft; shasum -a 256 * | sed 's/^/build \/ Linux packages\tstep\t2026Z built /') >$D/log
+printf 'build / %s\n' "Linux packages" "Windows package" macOS "Windows install" "macOS tests 1/2" >$D/jobs
 # GitHub, as far as release.sh asks it.
 cat >$D/bin/gh <<E2
 #!/bin/bash
 case "\$1 \$2" in
-"release view") echo \${DRAFT:-true} ;; "run list") echo 7 ;; "run view") cat $D/log ;;
+"release view") echo \${DRAFT:-true} ;; "run list") echo 7 ;;
+# As it is when a part of the run has run again: the log of all of it is refused, and that of one job is not. The number of a job is its line in jobs.
+"run view") case "\$3 \$5" in
+  "7 jobs") awk -F '\t' '{ printf "%s{\"databaseId\":%d,\"name\":\"%s\"}", NR > 1 ? "," : "{\"jobs\":[", NR, \$1 } END { print "]}" }' $D/jobs | jq -r "\$7" ;;
+  "--job --log") [ "\$4" != "\${NOLOG:-}" ] || exit 1; awk -F '\t' -v job="\$(sed -n "\$4p" $D/jobs)" '\$1 == job' $D/log ;;
+  *) echo "too many API requests needed to fetch logs" >&2; exit 1 ;; esac ;;
 "release download") shopt -s dotglob; if [ "\${6:-}" = -p ]; then to=\$5; shift 5; while [ "\${1:-}" = -p ]; do cp -- $D/draft/\$2 "\$to/" || exit 1; shift 2; done; else cp -- $D/draft/* "\$5/"; fi ;;
 "release upload") case "\${!#}" in *\${FAILON:-none}) exit 1 ;; esac; cp "\${!#}" $D/draft/ ;;
 esac
@@ -45,6 +51,7 @@ line k >docs/release-signers; r 1 only one key; says "needs two keys"
 git tag v0.2.0; r 1 a newer tag; says "newest tag here is v0.2.0"; git tag -d v0.2.0 >/dev/null; git tag v0.0.10; r 0 an older tag with a longer number
 echo x >$D/draft/more; printf "build / Windows install\tstep\t2026Z built %s\n" "$(cd $D/draft; shasum -a 256 more)" >>$D/log; r 1 a sum from another job
 cp $D/log $D/log.0; printf "build / macOS\tstep\t2026Z built %s\n" "$(cd $D/draft; shasum -a 256 more)" >>$D/log; r 1 a file for no system; says "more is no package"; mv $D/log.0 $D/log; rm $D/draft/more
+NOLOG=2 r 1 a log that does not come; sed -i.x 3d $D/jobs; r 1 a run without one of the jobs; says "does not have the three jobs"; mv $D/jobs.x $D/jobs
 echo evil >$D/draft/vein_0.1.0_amd64.deb; r 1 changed file; echo deb >$D/draft/vein_0.1.0_amd64.deb
 echo x >"$D/draft/-x"; r 1 a name with a hyphen; rm "$D/draft/-x"; echo x >$D/draft/.x; r 1 a hidden file; rm $D/draft/.x
 export SIGN_PKG=x; r 2 one of three; export SIGN_APP=x NOTARY=x
