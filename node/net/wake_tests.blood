@@ -88,10 +88,56 @@ test "a request that nobody can carry out says why" {
         for bad in ["{}", "{\"mac\":\"x\"}", "{$mac,\"via\":\"x\"}"] { assert status(mut b, "POST /wake", bad) == 400 }
         assert status(mut b, "GET /wake", "") == 405 && status(mut b, "POST /wake/0011223344556677", "") == 405
         for gone in ["0011223344556677", "xyz", "00"] { assert status(mut b, "GET /wake/$gone", "") == 404 }
-        // Only the token of an administrator is for this.
-        for access in [Access.User, .Controller] {
-            for line in ["/wake", "/machine"] { assert serve_request("POST", line, "{$mac}", access, mut b.d, mut b.n, NOW, mut b.out).status == 403 }
+        // The token for controlling networks is not for this.
+        for line in ["GET /machine", "GET /wake/0011223344556677", "POST /wake", "POST /machine/pc"] { assert by(mut b, .Controller, line, "{$mac}").status == 403 }
+    }
+}
+
+priv fn by(mut b: Bench, access: Access, line: str, body: str) -> Reply needs { std.sys.Host, std.os.Libc } {
+    let words = line.split(" ")
+    serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
+}
+
+test "a user wakes what an administrator has saved, that way and no other" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let (who, other) = (identity(2).public.addr().text(), identity(3).public.addr().text())
+        let (desk, shed) = ("\"mac\":\"02:11:22:33:44:55\"", "\"mac\":\"02:11:22:33:44:56\"")
+        assert by(mut b, .User, "POST /wake", "{$desk}").status == 403
+        assert view<Machine>(mut b, "POST /machine/desk", "{$desk}")?.via.is_empty() && view<Machine>(mut b, "POST /machine/shed", "{$shed,\"via\":\"$who\"}")?.via == who
+        // 409 and 404 are for later: nobody bridges here, and nobody is a member. The way there was open.
+        for same in ["02:11:22:33:44:55", "02-11-22-33-44-55", "021122334455"] { assert by(mut b, .User, "POST /wake", "{\"mac\":\"$same\"}").status == 409 }
+        assert by(mut b, .User, "POST /wake", "{$shed,\"via\":\"$who\"}").status == 404
+        // Another machine, or a saved one through somebody else or through nobody.
+        for not in ["{\"mac\":\"02:11:22:33:44:57\"}", "{$desk,\"via\":\"$who\"}", "{$shed}", "{$shed,\"via\":\"$other\"}"] {
+            let r = by(mut b, .User, "POST /wake", not)
+            assert r.status == 403 && r.body.contains("an administrator")
         }
+        // They see the names, and change none.
+        assert by(mut b, .User, "GET /machine", "").body == say(mut b, "GET /machine", "").body && by(mut b, .User, "GET /machine/shed", "").status == 200
+        for line in ["POST /machine/new", "POST /machine/desk", "DELETE /machine/desk"] { assert by(mut b, .User, line, "{$shed}").status == 403 }
+        assert b.d.machines.len() == 2 && load_machines(t.path())? == b.d.machines
+        // Once it is forgotten they cannot wake it either.
+        assert status(mut b, "DELETE /machine/desk", "") == 200 && by(mut b, .User, "POST /wake", "{$desk}").status == 403
+    }
+}
+
+test "who wakes a machine is saved with it, and a file from before has nobody" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let who = identity(2).public.addr().text()
+        assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\",\"via\":\"nas\"}") == 400 && b.d.machines.is_empty()
+        assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\",\"via\":\"$who\"}") == 200 && load_machines(t.path())?[0].via == who
+        // Without one the file looks as it always did, so an older Vein reads it too.
+        assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\"}") == 200
+        let path = t.join("machines.json")?
+        assert !std.sys.Fs.read_text(path)?.contains("via")
+        std.sys.write_text(path, "{\"machines\":[{\"name\":\"pc\",\"mac\":\"02:11:22:33:44:55\",\"via\":\"nas\"}]}")?
+        assert (try load_machines(t.path())) is .Err(e) && e.message.contains("not the address of a member")
     }
 }
 

@@ -116,7 +116,9 @@ vein wake desktop
 ```
 
 This needs no bridge if another member is awake on that LAN. That one has to allow it once, with `vein set NETWORK allowWake=1`, and
-then it is `vein wake desktop via MEMBER`.
+then it is `vein wake desktop via MEMBER`. With `via MEMBER` after `vein wake save desktop MAC` the name alone is enough from then on.
+
+What is saved is in the menu of [the app](APP.md) too, under *Wake a machine*.
 
 The machine itself has to be ready for it:
 

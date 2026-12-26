@@ -37,6 +37,9 @@ check "after both were restarted the name is there" says "$SHED" vein_in alice w
 known() { vein_in alice peers | grep -q "$(address_of bob)"; }; wait_for 10 known
 check "and so is what bob allows" says "bob sent" vein_in alice wake shed via bob
 check "it is woken again" woken shed 2
+check "she saves who wakes it, too" says "and bob wakes it" vein_in alice wake save shed "$SHED" via bob
+check "then its name is enough" says "bob sent" vein_in alice wake shed
+check "and it is woken" woken shed 3
 check "the network itself carried no packet" woken tap 0
 in_ns alice python3 -I "$here/magic.py" wake "$PC" 10.77.0.255
 check "one that a tool sends into it is seen there, and does not reach bob's LAN" eval "woken tap 1 && woken pc 1"

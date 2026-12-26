@@ -73,8 +73,8 @@ always on:
 
 ```sh
 vein set NETWORK allowWake=1            # once, on the machine that is always on
-vein wake save desktop 02:11:22:33:44:55
-vein wake desktop via MEMBER            # the name of the machine that is always on, or its address on the network
+vein wake save desktop 02:11:22:33:44:55 via MEMBER   # the name of the machine that is always on, or its address on the network
+vein wake desktop
 ```
 
 It takes the MAC address of the desktop's real network card, and that waking is turned on in the desktop itself:

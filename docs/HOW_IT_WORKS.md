@@ -106,7 +106,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   range of the network, works everywhere, but the former not on a Mac that passes on packets for others (`net.inet.ip.forwarding=1`).
 - A device behind a bridge that announces itself in one UDP packet of more than 1292 bytes may not be found, since the network carries packets
   of 1320 bytes.
-- `vein wake` works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
+- `vein wake` works on LANs with IPv4, and the apps wake only what an administrator of the machine has saved. The packet also goes to other virtual networks of
   the member who is asked. Nobody hears whether a machine really woke.
 - The console's own HTTPS is meant for a LAN. On the open internet, put a web server in front.
 

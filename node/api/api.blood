@@ -41,8 +41,9 @@ pub fn serve_request(method: str, path: str, body: [u8], access: Access, mut d: 
 priv fn controller_may(first: str) -> bool { first == "status" || first == "peer" || first == "controller" }
 
 /// What the token of a user opens: the networks this machine is on, and arteries, since an invite may need one. [[user_graft]] keeps
-/// those of an administrator from them. The app of a user also brings the list of the newest release, which counts by its signature.
-priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" || first == "newer" }
+/// those of an administrator from them. The app of a user also brings the list of the newest release, which counts by its signature. And it
+/// wakes machines, but only those that an administrator has saved: see [[route_wake]].
+priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" }
 
 /// Arteries that users may have added at one time. The node has room for a few more, for administrators.
 priv const USER_GRAFTS: u64 = 8
@@ -90,8 +91,8 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
             for v in artery_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has no graft to $id" }
         }
-        "machine" if parts.len() <= 2 => route_machine(method, parts, body, mut d)?
-        "wake" if parts.len() <= 2 => route_wake(method, parts, body, mut n, now, mut out)?
+        "machine" if parts.len() <= 2 => route_machine(method, parts, body, access, mut d)?
+        "wake" if parts.len() <= 2 => route_wake(method, parts, body, access, d.machines, mut n, now, mut out)?
         "newer" if parts.len() == 1 => route_newer(method, body, access, mut d, now.wall / vein.SECOND)?
         "blocked" => route_blocked(method, parts, mut d, mut n, mut out)?
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }

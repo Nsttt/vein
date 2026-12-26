@@ -486,7 +486,11 @@ pub struct JoinBody {
 /// The body of POST /machine/NAME.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
-pub struct MachineBody { pub mac: str }
+pub struct MachineBody {
+    pub mac: str
+    /// The address of the member who wakes it, or empty for all who bridge.
+    pub via: str = ""
+}
 
 /// The body of POST /wake. Without `via` the packet goes behind every bridge.
 @derive(std.Json)

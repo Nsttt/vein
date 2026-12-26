@@ -146,6 +146,21 @@ static class Drive {
             OpenMenu(); Key(Down); Key(Down); Key(Down); Key(Down); Key(Right); Shot("slow"); Key(Escape); Key(Escape);
             Until("it closes", () => !MenuOpen());
         });
+        Check("a machine is woken from the menu, and what goes wrong is said", () => {
+            State(View("on", "Connected", "", Home, Work).Replace("\"problems\":[]", "\"problems\":[],\"machines\":[\"desk\",\"shed\"]"));
+            Thread.Sleep(1000);
+            Pick('w'); Shot("wake"); Key(Enter);
+            Until("the call", () => LastCall() == "wake|desk");
+            File.WriteAllText(At("fail"), "nas does not answer, so nothing was sent");
+            Pick('w'); Key(Down); Key(Enter);
+            Until("the reason", () => Shows("Vein", "Nas does not answer, so nothing was sent"));
+            Same(LastCall(), "wake|shed");
+            Key(Enter);
+            File.Delete(At("fail"));
+            Until("it goes", () => Titled("Vein") == IntPtr.Zero);
+            State(View("on", "Connected", "", Home, Work));
+            Thread.Sleep(1000);
+        });
         Check("a click opens the menu, and Escape closes it", () => {
             OpenMenu(); Shot("menu"); Key(Escape); Until("it closes", () => !MenuOpen());
             OpenMenu(true); Key(Escape); Until("it closes", () => !MenuOpen());

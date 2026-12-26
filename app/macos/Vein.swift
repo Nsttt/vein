@@ -8,6 +8,8 @@ struct Status: Decodable {
     var problems: [String] = []
     var slow: [Slow] = []
     var networks: [Network] = []
+    /// The names of machines that `vein wake` can wake.
+    var machines: [String] = []
 
     /// A member that is reached through a heart, and why.
     struct Slow: Decodable {
@@ -49,6 +51,7 @@ struct Status: Decodable {
         problems = try c.decodeIfPresent([String].self, forKey: "problems") ?? []
         slow = try c.decodeIfPresent([Slow].self, forKey: "slow") ?? []
         networks = try c.decodeIfPresent([Network].self, forKey: "networks") ?? []
+        machines = try c.decodeIfPresent([String].self, forKey: "machines") ?? []
     }
 
     /// Whether the node cannot be asked for anything now, so that joining makes no sense.
@@ -87,25 +90,34 @@ nonisolated struct Setting: Sendable {
 /// The installed program, and never one from PATH. VEIN names another one for tests. Both are run without a shell.
 nonisolated let program = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VEIN"] ?? "/Library/Vein/vein")
 
-/// Runs `vein` with `words`, and returns what went wrong or nil.
-nonisolated func runVein(_ words: [String]) async -> String? {
+/// How a command of `vein` ended: what it printed, or what went wrong.
+nonisolated struct Outcome: Sendable {
+    let good: Bool, text: String
+    var wrong: String? { good ? nil : text }
+}
+
+/// Runs `vein` with `words`.
+nonisolated func runVein(_ words: [String]) async -> Outcome {
     await withCheckedContinuation { done in
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            let errors = Pipe()
+            let printed = Pipe(), errors = Pipe()
             p.executableURL = program
             p.arguments = words
             p.standardInput = FileHandle.nullDevice
-            p.standardOutput = FileHandle.nullDevice
+            p.standardOutput = printed
             p.standardError = errors
-            do { try p.run() } catch { return done.resume(returning: "Cannot run \(program.path). Install Vein again.") }
+            do { try p.run() } catch { return done.resume(returning: Outcome(good: false, text: "Cannot run \(program.path). Install Vein again.")) }
             // `vein` gives up by itself after half a minute. This is for one that hangs.
             let end = DispatchWorkItem { p.terminate() }
             DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: end)
+            // One after the other: what these commands print fits into a pipe many times over.
             let said = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let text = String(decoding: printed.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             p.waitUntilExit()
             end.cancel()
-            done.resume(returning: p.terminationStatus == 0 && p.terminationReason == .exit ? nil : failure(said))
+            let good = p.terminationStatus == 0 && p.terminationReason == .exit
+            done.resume(returning: Outcome(good: good, text: good ? text.trimmingCharacters(in: .whitespacesAndNewlines) : failure(said)))
         }
     }
 }

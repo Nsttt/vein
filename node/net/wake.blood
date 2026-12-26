@@ -15,6 +15,9 @@ priv const WAKE_WAIT: u64 = 15 * vein.SECOND
 pub struct Machine {
     pub name: str
     pub mac: str
+    /// The address of the member who passes the packet on, or empty for all who bridge.
+    @std.Json(omit_empty)
+    pub via: str = ""
 }
 
 @derive(std.Json)
@@ -53,6 +56,7 @@ pub fn load_machines(dir: str) -> Vec<Machine> needs { std.sys.Fs } fails { Stat
     for m in file.machines {
         check_machine(m.name) catch { e => fail StateError { message: "$path: ${e.message}" } }
         if parse_mac(m.mac) is .None { fail StateError { message: "$path: ${m.name} has no MAC address such as 02:11:22:33:44:55" } }
+        if !m.via.is_empty() && (try parse_address(m.via)) is .Err(_) { fail StateError { message: "$path: what ${m.name} has in via is not the address of a member" } }
     }
     if file.machines.len() > MAX_MACHINES { fail StateError { message: "$path: more than $MAX_MACHINES machines" } }
     file.machines.clone()
@@ -63,22 +67,26 @@ priv fn save_machines(dir: str, list: Vec<Machine>) needs { std.sys.Fs, std.os.L
     write_file(machines_path(dir), std.json.encode(MachinesFile { machines: list.clone() }))?
 }
 
-/// Runs a request for /machine.
-priv fn route_machine(method: str, parts: Vec<str>, body: [u8], mut d: Desk) -> str
+/// What a user hears who wants more than to wake what is saved.
+priv fn only_saved() -> Refusal { Refusal { status: 403, message: "this takes an administrator of this machine. A user wakes machines that one has saved, with vein wake save NAME MAC via MEMBER" } }
+
+/// Runs a request for /machine. A user may only read.
+priv fn route_machine(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: Desk) -> str
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError, std.json.Bad } {
     if parts.len() == 1 {
         if method != "GET" { fail Refusal { status: 405, message: "$method does not go with this path" } }
         return std.json.encode(d.machines)
     }
+    if access is .User && method != "GET" { fail only_saved() }
     let name = parts[1].clone()
     let next = d.machines.clone()
     next.retain({ m => m.name != name })
     if method == "POST" {
         check_machine(name)?
-        let mac = read_body<MachineBody>(body)?.mac
-        let .Some(m) = parse_mac(mac) else { fail Refusal { status: 400, message: "\"${shown(mac)}\" is not the MAC address of a network card, such as 02:11:22:33:44:55" } }
+        let b = read_body<MachineBody>(body)?
+        let .Some(m) = parse_mac(b.mac) else { fail Refusal { status: 400, message: "\"${shown(b.mac)}\" is not the MAC address of a network card, such as 02:11:22:33:44:55" } }
         if next.len() >= MAX_MACHINES { fail Refusal { status: 409, message: "this node remembers $MAX_MACHINES machines: forget one first" } }
-        next.push(Machine { name: name.clone(), mac: m.text() })
+        next.push(Machine { name: name.clone(), mac: m.text(), via: if b.via.is_empty() { "" } else { parse_address(b.via)?.text() } })
         next.sort_by { a, b => a.name.cmp(b.name) }
         save_machines(d.dir, next)?
         d.machines = next.clone()
@@ -92,8 +100,8 @@ priv fn route_machine(method: str, parts: Vec<str>, body: [u8], mut d: Desk) -> 
     std.json.encode(d.machines[i])
 }
 
-/// Runs a request for /wake.
-priv fn route_wake(method: str, parts: Vec<str>, body: [u8], mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
+/// Runs a request for /wake. A user wakes what an administrator has saved in `machines`, the way that was saved with it.
+priv fn route_wake(method: str, parts: Vec<str>, body: [u8], access: Access, machines: Vec<Machine>, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> str
     fails { Refusal, BadText, std.json.Bad } {
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     if parts.len() == 2 {
@@ -105,6 +113,7 @@ priv fn route_wake(method: str, parts: Vec<str>, body: [u8], mut n: vein.Node, n
     if method != "POST" { fail move wrong }
     let b = read_body<WakeBody>(body)?
     let .Some(mac) = parse_mac(b.mac) else { fail Refusal { status: 400, message: "\"${shown(b.mac)}\" is not the MAC address of a network card, such as 02:11:22:33:44:55" } }
+    if access is .User && !machines.any({ m => m.mac == mac.text() && m.via == (b.via ?? "") }) { fail only_saved() }
     let started = if b.via is .Some(via) { let who = parse_address(via)?; try n.wake_through(who, mac, now, mut out) } else { try n.wake_behind_bridges(mac, now, mut out) }
     let group = match started {
         .Ok(g) => g
@@ -201,8 +210,9 @@ priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } 
     match name_of(words) {
         "wake save" => {
             check_machine(words[2])?
-            let m = read_view<Machine>(fetch(dir, "POST", "/machine/${words[2]}", std.json.encode(MachineBody { mac: words[3].clone() }))?)?
-            return "${m.name} is ${m.mac}\n"
+            let via: str = if words.len() < 6 { "" } else { find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[5])?.address }
+            let m = read_view<Machine>(fetch(dir, "POST", "/machine/${words[2]}", std.json.encode(MachineBody { mac: words[3].clone(), via }))?)?
+            return "${m.name} is ${m.mac}${if m.via.is_empty() { "" } else { ", and ${shown(words[5])} wakes it" }}\n"
         }
         "wake forget" => {
             check_machine(words[2])?
@@ -213,27 +223,31 @@ priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } 
             let t = fetch(dir, "GET", "/machine", "")?
             if json { return "$t\n" }
             let list = read_view<Vec<Machine>>(t)?
-            return if list.is_empty() { "no machines: vein wake save NAME MAC\n" } else { table(["NAME", "MAC"], [[m.name.clone(), m.mac.clone()] for m in list]) }
+            return if list.is_empty() { "no machines: vein wake save NAME MAC\n" } else { table(["NAME", "MAC", "VIA"], [[m.name.clone(), m.mac.clone(), or_dash(m.via)] for m in list]) }
         }
         _ => {}
     }
+    let saved: str = ""
     let mac: str = if parse_mac(words[1]) is .Some(m) { m.text() } else {
         let list = read_view<Vec<Machine>>(fetch(dir, "GET", "/machine", "")?)?
         let .Some(i) = list.find_index({ m => m.name == words[1] }) else { fail CommandError { message: "\"${shown(words[1])}\" is neither a MAC address nor a machine that was saved here: vein wake save NAME MAC" } }
+        saved = list[i].via.clone()
         list[i].mac.clone()
     }
-    let via: Option<str> = if words.len() < 4 { .None } else { .Some(find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[3])?.address) }
+    let via: Option<str> = if words.len() < 4 { if saved.is_empty() { .None } else { .Some(move saved) } } else { .Some(find_peer(read_view<Vec<PeerView>>(fetch(dir, "GET", "/peer", "")?)?, words[3])?.address) }
     let v = read_view<WakeView>(fetch(dir, "POST", "/wake", std.json.encode(WakeBody { mac, via }))?)?
     let end = std.sys.Clock.now() + WAKE_WAIT
     while v.ways.any({ w => w.state == "ASKING" }) && std.sys.Clock.now() < end {
         std.sys.Clock.sleep(std.time.millis(100))
         v = read_view<WakeView>(fetch(dir, "GET", "/wake/${v.id}", "")?)?
     }
-    let said = std.text.join([wake_text(w) for w in v.ways], "\n")
-    // One way that worked is enough.
-    if !v.ways.any({ w => w.state == "SENT" || w.state == "BRIDGED" }) { fail CommandError { message: move said } }
+    // One way that worked is enough. The apps show all of it on one line, so what worked gets a full stop. What did not may end with a command.
+    let said = std.text.join(["${wake_text(w)}${if way_worked(w) { "." } else { "" }}" for w in v.ways], "\n")
+    if !v.ways.any({ w => way_worked(w) }) { fail CommandError { message: move said } }
     "$said\nThe machine takes a moment to start. It wakes only if that is turned on in it: see docs/BRIDGE.md.\n"
 }
+
+priv fn way_worked(w: WayView) -> bool { w.state == "SENT" || w.state == "BRIDGED" }
 
 /// What came of one way, for people.
 priv fn wake_text(w: WayView) -> str {
