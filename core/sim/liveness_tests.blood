@@ -234,7 +234,7 @@ test "the heart restarts and has forgotten its clients" {
             l.w.reboot(HEART)
             time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        check_bound("heart restarts, one speaks", 29 * vein.SECOND) { seed =>
+        check_bound("heart restarts, one speaks", 28 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             some_time(mut l, 40 * vein.SECOND)
             l.w.reboot(HEART)
@@ -245,7 +245,7 @@ test "the heart restarts and has forgotten its clients" {
 
 test "a wall clock that went backwards does not lock a node out" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("clock an hour back after a restart", 18 * vein.SECOND) { seed =>
+        check_bound("clock an hour back after a restart", 17 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.hosts[l.members[1].to_u64()].wall_error = -3600 * 1_000_000_000
