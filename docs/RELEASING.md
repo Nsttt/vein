@@ -3,6 +3,9 @@
 GitHub builds and tests the packages. A person signs them, with a key that GitHub never has. So whoever breaks into the repository can
 change what is offered, and cannot sign it.
 
+**A release can also go out without a signature,** as 0.1.0 did. Its packages and its image work like any other. But `vein check` and `vein newer` have nothing to go by,
+`tools/apt.sh` takes no such release, and nobody can tell its files from others that somebody put there who broke into the repository. Then leave out step 4 below.
+
 | | who | what |
 |---|---|---|
 | 1 | `release-please.yml` | keeps a pull request open with the next version and `CHANGELOG.md`, by the commits on `main` |
@@ -94,8 +97,8 @@ from them.
 ## The image of the container
 
 `ghcr.io/nsttt/vein` has an image for each release, under its version and, for the newest, as `latest`. Both are for amd64 and arm64. `image.yml` makes them once the
-release is published. It takes the program from the `.tar.gz` of the release, and only if that is on the signed list. To make the image again with the newest packages of
-Debian: `gh workflow run image.yml --ref v0.1.0`.
+release is published. It takes the program from the `.tar.gz` of the release. If the release is signed, that has to be on the signed list. To make the image again with the
+newest packages of Debian: `gh workflow run image.yml -f tag=v0.1.0`.
 
 **Nobody signs the image itself.** GitHub makes it, so whoever breaks into the repository could put another one there. Whoever wants to rule that out loads the `.tar.gz` for
 the own processor, checks it as [below](#how-people-check-it), puts it into `out/linux`, and runs `packaging/container/build.sh`.
