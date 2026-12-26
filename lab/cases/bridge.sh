@@ -27,8 +27,10 @@ in_ns bob ip addr add 10.77.0.2/24 dev br0
 in_ns bob ip addr add "$V6" dev br0 nodad
 in_ns bob ip link set br0 up
 
+# Without --no-ping it looks for 3 s whether somebody has an address before it offers it, and lets everybody else wait meanwhile. With two that ask,
+# and ask again at random moments, that took 6 s at best, and now and then too long.
 background dnsmasq alice dnsmasq --keep-in-foreground --conf-file=/dev/null --pid-file= --user=root --log-facility=- --log-dhcp \
-  --port=0 --interface=vein0 --bind-interfaces --dhcp-range=10.77.0.100,10.77.0.150,255.255.255.0,1h \
+  --port=0 --no-ping --interface=vein0 --bind-interfaces --dhcp-range=10.77.0.100,10.77.0.150,255.255.255.0,1h \
   --dhcp-option=26,1320 --dhcp-leasefile="$STATE/leases"
 
 # dhclient, with a script that only sets the address: the usual one would rewrite this machine's resolv.conf.
@@ -55,10 +57,11 @@ refute "before bob may bridge, the office gets no lease" has_ip pc
 check "bob's node refused its frames" [ "$(network_says bob dropped)" -gt "$D" ]
 check "the controller lets bob bridge" vein_in ctl net bridge "$NET" "$(address_of bob)" on
 lease pc 55; lease printer 55
+leased() { wait_for 15 has_ip "$1" || { tail -12 "$STATE/$1.dhcp"; return 1; }; }
 START=$(seconds)
-check "the pc gets a lease" wait_for 15 has_ip pc
+check "the pc gets a lease" leased pc
 echo "      $(ip_of pc), $(since "$START") s after asking"
-check "so does the printer" wait_for 15 has_ip printer
+check "so does the printer" leased printer
 check "the server gave them out" [ "$(cut -d' ' -f3 "$STATE/leases" | sort | xargs)" = "$(printf '%s\n' "$(ip_of pc)" "$(ip_of printer)" | sort | xargs)" ]
 pings() { in_ns "$1" ping -c3 -i0.2 -W2 "$2"; }
 check "the pc pings alice" pings pc 10.77.0.1
