@@ -18,6 +18,7 @@ blood build veind.main -o /root/vein-bin
 ! needs vein-crowd || blood build crowd_check.main -o /root/vein-crowd
 ! needs vein-many || blood build many_check.main -o /root/vein-many
 ! needs vein-mlkem || blood build mlkem_check.main --symbols -o /root/vein-mlkem
+! needs vein-slhdsa || blood build slhdsa_check.main -o /root/vein-slhdsa
 # The same program with keys that anybody can guess, for quantum.sh.
 needs vein-weak || exit 0
 rm -rf /root/vein-weak-src && mkdir /root/vein-weak-src && tar -C /root/vein-src --exclude=.blood -cf - . | tar -C /root/vein-weak-src -xf -

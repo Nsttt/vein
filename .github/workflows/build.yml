@@ -70,7 +70,7 @@ jobs:
         # One after the other, not lab/all.sh: they measure time, and these machines are small. All parts take about as long. The first has
         # the labs that want programs of their own, so that no other part builds those.
         include:
-          - { part: 1, labs: crowd mlkem quantum hostile homes fresh }
+          - { part: 1, labs: crowd mlkem slhdsa quantum hostile homes fresh }
           - { part: 2, labs: cli discover conf basic moved }
           - { part: 3, labs: uplinks tolls lan long spare }
           - { part: 4, labs: tcp twins dual quiet failover }

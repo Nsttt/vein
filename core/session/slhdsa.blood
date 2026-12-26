@@ -1,0 +1,375 @@
+/// SLH-DSA with SHA-256 (FIPS 205): signatures that a quantum computer is not known to forge. Algorithm numbers refer to FIPS 205.
+///
+/// This is ours, written from the standard, since Blood has none. It is made of SHA-256 alone, so it is safe for as long as that is, and there is no
+/// arithmetic in it that could give a secret away.
+///
+/// Nobody outside has reviewed it. What it keeps to:
+///
+/// - No branch and no index depends on a secret. Which leaves sign a message follows from a hash that the signature shows to everybody.
+/// - Secrets are wiped when a function ends. Copies that the compiler makes in registers or on the stack are out of reach.
+/// - Nothing here allocates.
+namespace vein.slhdsa
+
+/// Bytes of every hash in here, for the security of AES-128.
+priv const N: u64 = 16
+/// `SK.seed || SK.prf || PK.seed`: 48 random bytes, from which a key pair follows.
+pub const SLH_SEED_LEN: u64 = 48
+/// `PK.seed || PK.root`.
+pub const SLH_PUBLIC_LEN: u64 = 32
+/// Longest context of a signature.
+pub const SLH_MAX_CONTEXT: u64 = 255
+
+/// Digits of a WOTS+ signature: 32 for the message, 3 for their sum. Each is below 16.
+priv const DIGITS: u64 = 35
+/// The most that any of our sets has: height of one tree, and trees and height of FORS.
+priv const MAX_HEIGHT: u64 = 12
+priv const MAX_FORS: u64 = 33
+
+/// One of the sets of table 2: how many layers of trees there are and how high each is, then the same for FORS.
+@derive(Copy, Eq)
+pub struct SlhSet {
+    priv layers: u64
+    priv height: u64
+    priv fors: u64
+    priv fors_height: u64
+}
+
+/// Short signatures, slow to make: 7856 bytes.
+pub const SLH_128S: SlhSet = SlhSet { layers: 7, height: 9, fors: 14, fors_height: 12 }
+/// Quick to make, and 17,088 bytes long.
+pub const SLH_128F: SlhSet = SlhSet { layers: 22, height: 3, fors: 33, fors_height: 6 }
+
+/// Bytes of a signature.
+pub fn SlhSet.signature_len(s: SlhSet) -> u64 { N * (1 + s.fors * (1 + s.fors_height) + s.layers * (DIGITS + s.height)) }
+
+/// A secret key. Not `Copy`: wipe it when it retires.
+pub struct SlhKey {
+    priv set: SlhSet
+    priv seed: [u8; 16]
+    priv prf: [u8; 16]
+    priv public: [u8; 32]
+}
+
+// ---- addresses and hashes: sections 4 and 11.2 ----
+
+priv const WOTS_HASH: u8 = 0
+priv const WOTS_PK: u8 = 1
+priv const TREE: u8 = 2
+priv const FORS_TREE: u8 = 3
+priv const FORS_ROOTS: u8 = 4
+priv const WOTS_PRF: u8 = 5
+priv const FORS_PRF: u8 = 6
+
+/// Where a hash is in the whole: layer u8, tree u64be, type u8, and three numbers whose meaning depends on the type.
+@derive(Copy)
+priv struct Place { b: [u8; 22] }
+
+priv fn Place.new(layer: u64, tree: u64) -> Place {
+    let p = Place { b: [0; 22] }
+    p.b[0] = layer.to_u8()
+    std.bytes.store_u64_be_slice(mut p.b, 1, tree)
+    p
+}
+
+@inline
+priv fn Place.set(mut p: Place, kind: u8, one: u32, two: u32, three: u32) {
+    p.b[9] = kind
+    std.bytes.store_u32_be_slice(mut p.b, 10, one)
+    std.bytes.store_u32_be_slice(mut p.b, 14, two)
+    std.bytes.store_u32_be_slice(mut p.b, 18, three)
+}
+
+/// SHA-256 after `PK.seed` and zeros up to a whole block, which every hash of a key begins with.
+priv fn begin(public_seed: [u8]) -> std.crypto.Sha256 {
+    let block: [u8; 64] = [0; 64]
+    let _ = std.slice.copy_bytes(mut block[0..16], public_seed)
+    let h = std.crypto.Sha256.new()
+    h.update(block)
+    h
+}
+
+/// F, H, T and PRF are all this.
+@inline
+priv fn hash_at(begun: std.crypto.Sha256, p: Place, m: [u8], mut out: [u8]) requires out.len == 16 {
+    let h = begun
+    h.update(p.b)
+    h.update(m)
+    let whole: [u8; 32] = [0; 32]
+    h.finish_into_wipe(mut whole)
+    let _ = std.slice.copy_bytes(mut out, whole[0..16])
+}
+
+// ---- WOTS+: section 5 ----
+
+/// Algorithm 5: goes on with a chain from step `from` to step `to`.
+priv fn chain(begun: std.crypto.Sha256, mut p: Place, pair: u32, which: u32, from: u32, to: u32, mut x: [u8; 16]) {
+    let next: [u8; 16] = [0; 16]
+    for step in from..to {
+        p.set(WOTS_HASH, pair, which, step)
+        hash_at(begun, p, x, mut next)
+        x = next
+    }
+}
+
+/// The digits of `m`, and of their sum.
+priv fn digits_of(m: [u8]) -> [u8; 35] requires m.len == 16 {
+    let d: [u8; 35] = [0; 35]
+    let sum: u32 = 0
+    for i in 0..16u64 {
+        d[2 * i] = m[i] >> 4
+        d[2 * i + 1] = m[i] & 15
+        sum += 30 - d[2 * i].to_u32() - d[2 * i + 1].to_u32()
+    }
+    d[32] = ((sum >> 8) & 15).to_u8()
+    d[33] = ((sum >> 4) & 15).to_u8()
+    d[34] = (sum & 15).to_u8()
+    d
+}
+
+/// Algorithms 6 and 7 in one: the public key of pair `pair` into `out`, and the signature of `digits` on the way if `sig` is not empty.
+priv fn wots_leaf(begun: std.crypto.Sha256, secret: [u8; 16], mut p: Place, pair: u32, digits: [u8; 35], mut sig: [u8], mut out: [u8]) requires out.len == 16 {
+    let ends: [u8; 560] = [0; 560]
+    let x: [u8; 16] = [0; 16]
+    for i in 0..DIGITS {
+        p.set(WOTS_PRF, pair, i.to_u32(), 0)
+        hash_at(begun, p, secret, mut x)
+        let at: u32 = 0
+        if sig.len != 0 {
+            at = digits[i].to_u32()
+            chain(begun, mut p, pair, i.to_u32(), 0, at, mut x)
+            let _ = std.slice.copy_bytes(mut sig[16 * i..16 * i + 16], x)
+        }
+        chain(begun, mut p, pair, i.to_u32(), at, 15, mut x)
+        let _ = std.slice.copy_bytes(mut ends[16 * i..16 * i + 16], x)
+    }
+    p.set(WOTS_PK, pair, 0, 0)
+    hash_at(begun, p, ends, mut out)
+}
+
+/// Algorithm 8: the public key that `sig` stands for, if it signs `m`.
+priv fn wots_from(begun: std.crypto.Sha256, mut p: Place, pair: u32, m: [u8], sig: [u8], mut out: [u8]) requires sig.len == 560 && out.len == 16 {
+    let digits = digits_of(m)
+    let ends: [u8; 560] = [0; 560]
+    let x: [u8; 16] = [0; 16]
+    for i in 0..DIGITS {
+        let _ = std.slice.copy_bytes(mut x, sig[16 * i..16 * i + 16])
+        chain(begun, mut p, pair, i.to_u32(), digits[i].to_u32(), 15, mut x)
+        let _ = std.slice.copy_bytes(mut ends[16 * i..16 * i + 16], x)
+    }
+    p.set(WOTS_PK, pair, 0, 0)
+    hash_at(begun, p, ends, mut out)
+}
+
+// ---- trees: sections 6 and 8 ----
+
+/// The nodes that wait for their neighbour while a tree is built from the left, one for each height.
+priv struct Waiting { nodes: [[u8; 16]; 13] }
+
+/// Adds leaf number `leaf` of a tree of `height`, and keeps in `path` what somebody with leaf `mine` needs to reach the root. After the last leaf
+/// `node` is the root. `first` is what the number of the tree adds to that of its leaves, and `one` the first number of the place.
+priv fn add_leaf(begun: std.crypto.Sha256, mut p: Place, kind: u8, one: u32, first: u32, height: u64, leaf: u32, mine: u32, mut w: Waiting, mut node: [u8; 16],
+    mut path: [u8]) {
+    let both: [u8; 32] = [0; 32]
+    let at = leaf
+    let h: u64 = 0
+    while h < height {
+        if path.len != 0 && at == (mine >> h.to_u32()) ^ 1 { let _ = std.slice.copy_bytes(mut path[16 * h..16 * h + 16], node) }
+        if at & 1 == 0 { break }
+        let _ = std.slice.copy_bytes(mut both[0..16], w.nodes[h])
+        let _ = std.slice.copy_bytes(mut both[16..32], node)
+        at >>= 1
+        h += 1
+        p.set(kind, one, h.to_u32(), (first >> h.to_u32()) + at)
+        hash_at(begun, p, both, mut node)
+    }
+    w.nodes[h] = node
+}
+
+/// The root that leaf number `leaf` leads to along `path`.
+priv fn climb(begun: std.crypto.Sha256, mut p: Place, kind: u8, one: u32, first: u32, leaf: u32, path: [u8], mut node: [u8; 16]) {
+    let both: [u8; 32] = [0; 32]
+    for h in 0..path.len / 16 {
+        let is_right = (leaf >> h.to_u32()) & 1 == 1
+        let (mine, other): (u64, u64) = if is_right { (16, 0) } else { (0, 16) }
+        let _ = std.slice.copy_bytes(mut both[mine..mine + 16], node)
+        let _ = std.slice.copy_bytes(mut both[other..other + 16], path[16 * h..16 * h + 16])
+        p.set(kind, one, h.to_u32() + 1, (first + leaf) >> (h.to_u32() + 1))
+        hash_at(begun, p, both, mut node)
+    }
+}
+
+/// Algorithms 9 and 10: the root of one tree into `node`. If `sig` is not empty, leaf `mine` signs what `node` was before.
+priv fn sign_layer(set: SlhSet, begun: std.crypto.Sha256, secret: [u8; 16], layer: u64, tree: u64, mine: u32, mut sig: [u8], mut node: [u8; 16]) {
+    let p = Place.new(layer, tree)
+    let digits = digits_of(node)
+    let w = Waiting { nodes: [[0; 16]; 13] }
+    let len = sig.len
+    let from = std.num.min(len, 560)
+    for leaf in 0..(1u32 << set.height.to_u32()) {
+        if sig.len != 0 && leaf == mine {
+            wots_leaf(begun, secret, mut p, leaf, digits, mut sig[0..560], mut node)
+        } else {
+            wots_leaf(begun, secret, mut p, leaf, digits, mut sig[0..0], mut node)
+        }
+        add_leaf(begun, mut p, TREE, 0, 0, set.height, leaf, mine, mut w, mut node, mut sig[from..len])
+    }
+}
+
+/// The leaf of each tree of FORS that signs, from the first bytes of a digest (algorithm 4).
+priv fn fors_leaves(set: SlhSet, digest: [u8]) -> [u32; 33] {
+    let out: [u32; 33] = [0; 33]
+    let bits: u64 = 0
+    let have: u64 = 0
+    let at: u64 = 0
+    for i in 0..set.fors {
+        while have < set.fors_height {
+            bits = (bits << 8) | digest[at].to_u64()
+            at += 1
+            have += 8
+        }
+        have -= set.fors_height
+        out[i] = (bits >> have).to_u32()
+        bits &= (1u64 << have) - 1
+    }
+    out
+}
+
+// ---- the whole: sections 9 and 10 ----
+
+/// Which leaves sign a message, from the digest of algorithm 19.
+priv struct Chosen { fors: [u32; 33], tree: u64, leaf: u32 }
+
+/// The digest of a message, and what it chooses. The message is `0 || context.len || context || message`, as algorithm 22 has it.
+priv fn choose(set: SlhSet, random: [u8], public: [u8; 32], context: [u8], message: [u8]) -> Chosen {
+    let inner = std.crypto.Sha256.new()
+    inner.update(random)
+    inner.update(public)
+    inner.update([0, context.len.to_u8()])
+    inner.update(context)
+    inner.update(message)
+    let first = inner.finish()
+    let digest: [u8; 64] = [0; 64]
+    // Two blocks of MGF1 are more than the longest digest of ours.
+    for i in 0..2u64 {
+        let h = std.crypto.Sha256.new()
+        h.update(random)
+        h.update(public[0..16])
+        h.update(first)
+        h.update([0, 0, 0, i.to_u8()])
+        h.finish_into_wipe(mut digest[32 * i..32 * i + 32])
+    }
+    let at = (set.fors * set.fors_height + 7) / 8
+    let tree_bits = set.height * (set.layers - 1)
+    let tree: u64 = 0
+    for _ in 0..(tree_bits + 7) / 8 { tree = (tree << 8) | digest[at].to_u64(); at += 1 }
+    let leaf: u64 = 0
+    for _ in 0..(set.height + 7) / 8 { leaf = (leaf << 8) | digest[at].to_u64(); at += 1 }
+    Chosen { fors: fors_leaves(set, digest), tree: tree & ((1u64 << tree_bits) - 1), leaf: (leaf & ((1u64 << set.height) - 1)).to_u32() }
+}
+
+/// The key pair that follows from `seed` (algorithm 18). The caller wipes the seed. With SLH_128S this takes a seventh of a signature.
+pub fn SlhKey.from_seed(set: SlhSet, seed: [u8; 48]) -> SlhKey {
+    let k = SlhKey { set, seed: [0; 16], prf: [0; 16], public: [0; 32] }
+    let _ = std.slice.copy_bytes(mut k.seed, seed[0..16])
+    let _ = std.slice.copy_bytes(mut k.prf, seed[16..32])
+    let _ = std.slice.copy_bytes(mut k.public[0..16], seed[32..48])
+    let root: [u8; 16] = [0; 16]
+    let nothing: [u8; 0] = []
+    sign_layer(set, begin(k.public[0..16]), k.seed, set.layers - 1, 0, 0, mut nothing, mut root)
+    let _ = std.slice.copy_bytes(mut k.public[16..32], root)
+    k
+}
+
+pub fn SlhKey.public_key(k: SlhKey) -> [u8; 32] { k.public }
+
+/// Erases the secrets. The public key stays readable.
+pub fn SlhKey.wipe(mut k: SlhKey) {
+    std.mem.volatile_zero(mut k.seed)
+    std.mem.volatile_zero(mut k.prf)
+}
+
+/// Signs `message` (algorithms 19 and 22). `fresh` is 16 random bytes, which make it harder to learn something from a machine while it signs. `PK.seed` in
+/// their place gives the same signature each time.
+pub fn SlhKey.sign_into(k: SlhKey, context: [u8], message: [u8], fresh: [u8; 16], mut out: [u8])
+    requires context.len <= SLH_MAX_CONTEXT && out.len == k.set.signature_len() {
+    let set = k.set
+    let mac = std.crypto.HmacSha256.new(k.prf)
+    mac.update(fresh)
+    mac.update([0, context.len.to_u8()])
+    mac.update(context)
+    mac.update(message)
+    let random = mac.finish()
+    let _ = std.slice.copy_bytes(mut out[0..16], random[0..16])
+    let chosen = choose(set, random[0..16], k.public, context, message)
+    let begun = begin(k.public[0..16])
+    // FORS signs the message (algorithm 16), and gives the key that the lowest tree signs.
+    let p = Place.new(0, chosen.tree)
+    let roots: [u8; 528] = [0; 528]
+    let node: [u8; 16] = [0; 16]
+    let leaf_secret: [u8; 16] = [0; 16]
+    let one_len = 16 * (1 + set.fors_height)
+    for i in 0..set.fors {
+        let at = 16 + i * one_len
+        let first = i.to_u32() << set.fors_height.to_u32()
+        let w = Waiting { nodes: [[0; 16]; 13] }
+        for leaf in 0..(1u32 << set.fors_height.to_u32()) {
+            p.set(FORS_PRF, chosen.leaf, 0, first + leaf)
+            hash_at(begun, p, k.seed, mut leaf_secret)
+            if leaf == chosen.fors[i] { let _ = std.slice.copy_bytes(mut out[at..at + 16], leaf_secret) }
+            p.set(FORS_TREE, chosen.leaf, 0, first + leaf)
+            hash_at(begun, p, leaf_secret, mut node)
+            add_leaf(begun, mut p, FORS_TREE, chosen.leaf, first, set.fors_height, leaf, chosen.fors[i], mut w, mut node, mut out[at + 16..at + one_len])
+        }
+        let _ = std.slice.copy_bytes(mut roots[16 * i..16 * i + 16], node)
+    }
+    std.mem.volatile_zero(mut leaf_secret)
+    p.set(FORS_ROOTS, chosen.leaf, 0, 0)
+    hash_at(begun, p, roots[0..16 * set.fors], mut node)
+    // Each tree signs the root of the one below (algorithm 12).
+    let tree = chosen.tree
+    let leaf = chosen.leaf
+    let layer_len = 16 * (DIGITS + set.height)
+    let at = 16 + set.fors * one_len
+    for layer in 0..set.layers {
+        sign_layer(set, begun, k.seed, layer, tree, leaf, mut out[at..at + layer_len], mut node)
+        at += layer_len
+        leaf = (tree & ((1u64 << set.height) - 1)).to_u32()
+        tree >>= set.height
+    }
+}
+
+/// Whether `signature` is one of `message` by the holder of `public` (algorithms 20 and 24). Takes any bytes.
+pub fn slh_verify(set: SlhSet, public: [u8; 32], context: [u8], message: [u8], signature: [u8]) -> bool {
+    if context.len > SLH_MAX_CONTEXT || signature.len != set.signature_len() { return false }
+    let chosen = choose(set, signature[0..16], public, context, message)
+    let begun = begin(public[0..16])
+    let p = Place.new(0, chosen.tree)
+    let roots: [u8; 528] = [0; 528]
+    let node: [u8; 16] = [0; 16]
+    let one_len = 16 * (1 + set.fors_height)
+    for i in 0..set.fors {
+        let at = 16 + i * one_len
+        let first = i.to_u32() << set.fors_height.to_u32()
+        p.set(FORS_TREE, chosen.leaf, 0, first + chosen.fors[i])
+        hash_at(begun, p, signature[at..at + 16], mut node)
+        climb(begun, mut p, FORS_TREE, chosen.leaf, first, chosen.fors[i], signature[at + 16..at + one_len], mut node)
+        let _ = std.slice.copy_bytes(mut roots[16 * i..16 * i + 16], node)
+    }
+    p.set(FORS_ROOTS, chosen.leaf, 0, 0)
+    hash_at(begun, p, roots[0..16 * set.fors], mut node)
+    let tree = chosen.tree
+    let leaf = chosen.leaf
+    let layer_len = 16 * (DIGITS + set.height)
+    let at = 16 + set.fors * one_len
+    let signed: [u8; 16] = [0; 16]
+    for layer in 0..set.layers {
+        let q = Place.new(layer, tree)
+        signed = node
+        wots_from(begun, mut q, leaf, signed, signature[at..at + 560], mut node)
+        climb(begun, mut q, TREE, 0, 0, leaf, signature[at + 560..at + layer_len], mut node)
+        at += layer_len
+        leaf = (tree & ((1u64 << set.height) - 1)).to_u32()
+        tree >>= set.height
+    }
+    std.bytes.eq(node, public[16..32])
+}
