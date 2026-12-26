@@ -46,7 +46,7 @@ class Phone:
         self.folder, self.wishes, self.changed = folder, [], threading.Condition()
         os.makedirs(folder, 0o700, exist_ok=True)
         self.tunnel, theirs = socket.socketpair()
-        self.spare = [socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM) for _ in range(6)]
+        self.spare = [socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM) for _ in range(24)]
         ours, line = socket.socketpair()
         fds = [line.fileno(), theirs.fileno()] + [there.fileno() for _, there in self.spare]
         self.child = subprocess.Popen([sys.executable, __file__, LIBRARY, str(line.fileno())], pass_fds=fds)
@@ -107,16 +107,60 @@ def udp(source, goal, port, body, from_port=40000):
     return top[:10] + struct.pack("!H", total(top)) + top[12:] + sent
 
 
-def arrives(sender, receiver, packet, seconds=15):
-    """Sends `packet` until it comes out at the other end. The first ones may be lost while the two find each other."""
+def arrives(sender, receiver, packet, seconds=15, got=None):
+    """Sends `packet` until it comes out at the other end, as `got` if that is another one. The first ones may be lost while the two find each other."""
     end = time.time() + seconds
     while time.time() < end:
         sender.packets.send(packet)
         until = time.time() + 0.5
         while select.select([receiver.packets], [], [], max(0, until - time.time()))[0]:
-            if receiver.packets.recv(65536) == packet:
+            if receiver.packets.recv(65536) == (got or packet):
                 return True
     return False
+
+
+def question(name, number, kind):
+    labels = b"".join(bytes([len(x)]) + x.encode() for x in name.split("."))
+    return struct.pack("!HHHHHH", number, 0x0100, 1, 0, 0, 0) + labels + b"\0" + struct.pack("!HH", kind, 1)
+
+
+def asks(phone, wish, name, kind=1, seconds=5):
+    """Asks for a name as the system does. Answers the result code and the addresses, or nothing if no answer comes."""
+    me, server = address(wish, next(r for r in wish["routes"] if ":" in r)), wish["names"][0]
+    number = int.from_bytes(os.urandom(2), "big")
+    phone.packets.send(udp(me, server, 53, question(name, number, kind), 5000 + number % 1000))
+    end = time.time() + seconds
+    while select.select([phone.packets], [], [], max(0, end - time.time()))[0]:
+        p = phone.packets.recv(65536)
+        if p[0] >> 4 != 6 or p[6] != 17 or p[8:24] != ipaddress.ip_address(server).packed or p[48:50] != number.to_bytes(2, "big"):
+            continue
+        assert total(p[8:40] + struct.pack("!II", len(p) - 40, 17) + p[40:]) == 0, "a wrong checksum"
+        assert struct.unpack("!HH", p[40:44]) == (53, 5000 + number % 1000), "wrong ports"
+        body, found = p[48:], []
+        at = 12 + len(name) + 2 + 4
+        for _ in range(struct.unpack("!H", body[6:8])[0]):
+            size = struct.unpack("!H", body[at + 10:at + 12])[0]
+            found.append(str(ipaddress.ip_address(body[at + 12:at + 12 + size])))
+            at += 12 + size
+        return body[3] & 15, found
+    return None
+
+
+class Resolver(threading.Thread):
+    """The name server of the network that the phone is on: every name is at 192.0.2.53."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind(("127.0.0.1", 0))
+        self.place, self.heard = "127.0.0.1:%d" % self.socket.getsockname()[1], []
+        self.start()
+
+    def run(self):
+        while True:
+            q, who = self.socket.recvfrom(4096)
+            self.heard.append(q[12:].split(b"\0")[0])
+            self.socket.sendto(q[:2] + b"\x81\x80" + q[4:6] + b"\0\1\0\0\0\0" + q[12:] + b"\xc0\x0c\0\1\0\1\0\0\0\x0a\0\4\xc0\0\2\x35", who)
 
 
 def until(what, seconds=20):
@@ -141,6 +185,33 @@ def address(wish, inside):
     """Our address on the interface in the range `inside`."""
     where = ipaddress.ip_network(inside)
     return next(a.split("/")[0] for a in wish["addresses"] if (ip := ipaddress.ip_address(a.split("/")[0])).version == where.version and ip in where)
+
+
+def names(folder, phone, nets):
+    resolver = Resolver()
+    around = {"addresses": ["127.0.0.1/8"], "gateways": [], "names": [resolver.place]}
+    phone.tell(around)
+    check("no network answers for names unless the user wants it", not phone.wishes[-1]["names"])
+    for net in nets:
+        ask(folder, "set", net, "allowDNS=1")
+    wish = phone.wish(lambda w: len(w["domains"]) == 2)
+    check("then the phone asks us", len(wish["names"]) == 1 and sorted(wish["domains"]) == ["home.internal", "work.internal"])
+    said = []
+    try:
+        until(lambda: said.append(asks(phone, wish, "first.work.internal", seconds=1)) or (said[-1] or (9,))[0] == 0, 10)
+    except RuntimeError:
+        raise RuntimeError(f"no name: {said[-3:]}, {wish}")
+    check("a member has a name", asks(phone, wish, "first.home.internal") == (0, ["10.77.0.1"]))
+    check("  and in the other network too", asks(phone, wish, "First.WORK.internal") == (0, ["10.78.0.1"]))
+    check("  and an IPv6 address", ":" in asks(phone, wish, "first.home.internal", 28)[1][0])
+    check("nobody else has one", asks(phone, wish, "nobody.home.internal") == (3, []))
+    check("nothing of that went to the server outside", not resolver.heard)
+    check("any other name goes to the server outside", asks(phone, wish, "www.example.com") == (0, ["192.0.2.53"]) and len(resolver.heard) == 1)
+    phone.tell({**around, "names": []})
+    check("without one there is an answer at once", until(lambda: (asks(phone, wish, "www.example.com") or (0,))[0] == 2))
+    for net in nets:
+        ask(folder, "set", net, "allowDNS=0")
+    phone.wish(lambda w: not w["names"])
 
 
 def main(top):
@@ -169,6 +240,13 @@ def main(top):
         check(f"a packet arrives over {'IPv6' if ':' in start_of else 'IPv4, ' + start_of}", arrives(b, a, packet))
         back = udp(address(wa, start_of), address(wb, start_of), 7, b"to two" * 200)
         check("  and one comes back", arrives(a, b, back))
+    # For IPv4 the system may take our address in the other network.
+    ours, theirs = [address(wb, "10.77.0.0/24"), address(wb, "10.78.0.0/24")], address(wa, "10.77.0.0/24")
+    check("a packet with our address in the other network leaves with the right one", arrives(b, a, udp(ours[1], theirs, 7, b"lent"), got=udp(ours[0], theirs, 7, b"lent")))
+    check("  and the answer finds its way back", arrives(a, b, udp(theirs, ours[0], 40000, b"back", 7), got=udp(theirs, ours[1], 40000, b"back", 7)))
+    for net in nets:
+        ask(one, "net", "name", net, a.look()["address"], "First")
+    names(two, b, nets)
     networks = until(lambda: [n for n in b.look()["networks"] if n["state"] == "ok"][1:] and b.look()["networks"])
     check("the app hears that it is connected", {n["name"] for n in networks} == {"home", "work"} and b.look()["state"] == "on")
     b.tell({"addresses": ["127.0.0.1/8", "192.0.2.77/24"], "gateways": ["192.0.2.1"], "names": []})

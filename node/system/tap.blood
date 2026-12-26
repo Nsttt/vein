@@ -271,5 +271,8 @@ pub fn Tap.waits(t: Tap) -> bool { t.is_phone() && !t.phone[0].is_idle() }
 pub fn Tap.reach(t: Tap, goal: [u8; 16]) -> Option<u8> { if t.is_phone() { t.phone[0].reach(goal) } else { .None } }
 pub fn Tap.header(mut t: Tap, packet: [u8], now: u64) -> Option<[u8; 14]> { if t.is_phone() { t.phone[0].header(packet, now) } else { .None } }
 pub fn Tap.take(mut t: Tap, frame: [u8], now: u64) -> Option<u64> { if t.is_phone() { t.phone[0].take(frame, now) } else { .None } }
+/// See ip_source.blood.
+pub fn Tap.lend(mut t: Tap, mut packet: [u8], now: u64) { if t.is_phone() { t.phone[0].lend(mut packet, now) } }
+pub fn Tap.lender(mut t: Tap, packet: [u8], now: u64) -> Option<u32> { if t.is_phone() { t.phone[0].lender(packet, now) } else { .None } }
 /// Takes the frames that wait to go into the network.
 pub fn Tap.frames(mut t: Tap) -> Vec<Vec<u8>> { if t.is_phone() { std.mem.take(mut t.phone[0].frames) } else { [] } }

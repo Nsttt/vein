@@ -33,6 +33,8 @@ pub struct IpCard {
     priv v4: Option<vein.Cidr> = .None
     priv routes: Vec<vein.IpRoute> = []
     priv neighbours: Vec<Neighbour> = []
+    /// See ip_source.blood.
+    priv lent: Vec<Lent> = []
     /// Whole frames for the network, in order.
     pub frames: Vec<Vec<u8>> = []
 }
@@ -45,6 +47,7 @@ pub fn IpCard.configure(mut c: IpCard, v4: Option<vein.Cidr>, routes: Vec<vein.I
     c.v4 = v4
     c.routes = routes.clone()
     c.neighbours.clear()
+    c.lent.clear()
 }
 
 /// The groups that this machine listens to: all machines, and the one in which others look for our address.
