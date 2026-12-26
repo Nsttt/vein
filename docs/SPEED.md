@@ -17,9 +17,10 @@ hearts here have the network themselves, so nothing of that is in the numbers.
 | **Server** | Linux 7.0 on x86-64: a virtual machine with 4 processors of an older generation |
 | **ARM container** | Linux 7.0 on arm64: Docker on a laptop with Apple silicon and 10 processors |
 | **Windows PC** | Windows 11 on x86-64: a recent desktop with 8 cores and a network card of 1 Gbit/s |
+| **Mac** | macOS 27 on arm64: a virtual machine with 3 of the 10 processors of an M1 Max |
 
-macOS itself and small ARM boards have not been measured yet. If you have one of them, or anything else, run the commands below and send us what
-they print.
+A Mac without a virtual machine around it, and small ARM boards, have not been measured yet. If you have one of them, or anything else, run the
+commands below and send us what they print.
 
 ## One machine, both ends
 
@@ -94,6 +95,30 @@ powershell -ExecutionPolicy Bypass -File lab\windows\speed.ps1 -Tunnel ADDRESS_I
 
 If the other end is a container on a Mac after all, do not let Docker pass on the UDP port: it lost up to 7% of plain UDP packets without
 any Vein. `lab/windows/forward.c` does that job, and lost less, but see above.
+
+## macOS
+
+Measured on 26 December 2026. The Mac and a Linux member, each in a virtual machine on the same computer, with a network made of software between
+them. The tables of the other systems are from other machines, so compare the lines here with each other.
+
+| | connections | out, Mbit/s | in, Mbit/s | ping, ms | under load out and in, ms | processor out and in, s per GB |
+|---|---|---|---|---|---|---|
+| Without Vein | 1 | 2377 | 2884 | 0.25 | 14.1 and 8.6 | |
+| Without Vein | 16 | 1358 | 2528 | 0.26 | 51.0 and 20.0 | |
+| Vein, direct | 1 | 1813 | 1600 | 0.37 | 4.8 and 10.6 | 3.5 and 4.0 |
+| Vein, direct | 16 | 1298 | 1517 | 0.36 | 6.5 and 25.7 | 4.5 and 4.1 |
+
+The node on the Mac had 7.4 MB of memory. *Processor* is that of the node alone, and not what macOS does. Each number is the middle one of three
+rounds of a second. The network between the two is no real card, and it gets slower with more connections, also without Vein.
+
+On the other member, with a network whose ID is NET: `python3 lab/speed/load.py serve`. On the Mac, after `vein join NET`, which takes less than
+a minute and needs Python 3:
+
+```sh
+python3 lab/speed/load.py from ADDRESS_IN_THE_NETWORK ADDRESS_ON_THE_LAN
+```
+
+The same command works on Linux, between two machines.
 
 ## The size of a network
 
