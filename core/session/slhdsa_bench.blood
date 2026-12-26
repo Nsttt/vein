@@ -1,0 +1,32 @@
+namespace vein.slhdsa
+
+priv fn sign_each(mut b: std.perf.Bencher, set: SlhSet) -> u64 {
+    let k = SlhKey.from_seed(set, [7; 48])
+    let out = Vec.filled(set.signature_len(), 0u8)
+    let fresh: [u8; 16] = [0; 16]
+    let sum: u64 = 0
+    while b.step() {
+        fresh[0] = fresh[0].wrapping_add(1)
+        k.sign_into(b"bench", b"a message", fresh, mut out)
+        sum = sum.wrapping_add(out[100].to_u64())
+    }
+    sum
+}
+
+priv fn check_each(mut b: std.perf.Bencher, set: SlhSet) -> u64 {
+    let k = SlhKey.from_seed(set, [7; 48])
+    let out = Vec.filled(set.signature_len(), 0u8)
+    k.sign_into(b"bench", b"a message", [1; 16], mut out)
+    let sum: u64 = 0
+    while b.step() { if slh_verify(set, k.public_key(), b"bench", b"a message", out) { sum += 1 } }
+    sum
+}
+
+/// Makes a short signature per step.
+pub fn bench_slh_sign_128s(mut b: std.perf.Bencher) -> u64 { sign_each(mut b, SLH_128S) }
+/// Makes a quick one per step.
+pub fn bench_slh_sign_128f(mut b: std.perf.Bencher) -> u64 { sign_each(mut b, SLH_128F) }
+/// Checks a short one per step.
+pub fn bench_slh_verify_128s(mut b: std.perf.Bencher) -> u64 { check_each(mut b, SLH_128S) }
+/// Checks a quick one per step.
+pub fn bench_slh_verify_128f(mut b: std.perf.Bencher) -> u64 { check_each(mut b, SLH_128F) }

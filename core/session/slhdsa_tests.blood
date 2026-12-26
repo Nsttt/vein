@@ -1,0 +1,92 @@
+/// SLH-DSA against signatures that OpenSSL made. `lab/cases/slhdsa.sh` does that with random keys and messages.
+namespace vein.slhdsa
+
+priv fn key_of(set: SlhSet, from: u8) -> SlhKey {
+    let seed: [u8; 48] = [0; 48]
+    for i in 0..48u64 { seed[i] = from + i.to_u8() }
+    SlhKey.from_seed(set, seed)
+}
+
+priv fn signed_by(k: SlhKey, context: [u8], message: [u8], fresh: u8) -> Vec<u8> {
+    let out = Vec.filled(k.set.signature_len(), 0u8)
+    k.sign_into(context, message, [fresh; 16], mut out)
+    out
+}
+
+priv fn numbers_to_200() -> Vec<u8> { [i.to_u8() for i in 0..200u64] }
+
+/// Made with OpenSSL 4.1: the public key, and the SHA-256 of the signature.
+priv fn matches(set: SlhSet, from: u8, context: [u8], message: [u8], fresh: u8, public: str, digest: str) -> bool {
+    let k = key_of(set, from)
+    let s = signed_by(k, context, message, fresh)
+    std.enc.hex_str(k.public_key()) == public && std.enc.hex_str(std.crypto.sha256(s)) == digest && slh_verify(set, k.public_key(), context, message, s)
+}
+
+test "keys and signatures are those of OpenSSL" {
+    assert matches(SLH_128S, 0, [], b"abc", 1, "202122232425262728292a2b2c2d2e2f990ce6298792b128846a8e4a3a68954c", "d2e49da0042f8ada592fb9f7445e2e3425e26af0708ecee12f8b6d3b6f937386")
+    assert matches(SLH_128S, 50, b"vein", numbers_to_200(), 2, "52535455565758595a5b5c5d5e5f60618d5879aa54f4984005f3a925553a2fb9", "fda20e9b05b60eeb07c133f10f9d4f66f7757afe5782a93ad85d78a7b476b596")
+    assert matches(SLH_128F, 0, [], b"abc", 1, "202122232425262728292a2b2c2d2e2f3b56e816847f000386aeec2e2bb9e1b5", "7e82824972f0efa2f619aefe07ce3b78e3c0166b1b10e8d1e11d456b017678fc")
+    assert matches(SLH_128F, 50, b"vein", numbers_to_200(), 2, "52535455565758595a5b5c5d5e5f6061936c8b879b6dbd85701bc32d69a086b0", "82e92bb96b8a08ae60286b82d64dba2cf99b932316d4750c904cfaeced625bbe")
+}
+
+test "the lengths are those of table 2" {
+    assert SLH_128S.signature_len() == 7856 && SLH_128F.signature_len() == 17_088
+}
+
+test "a signature holds for one message, context, key and set" {
+    let k = key_of(SLH_128F, 3)
+    let s = signed_by(k, b"one", b"message", 9)
+    assert slh_verify(SLH_128F, k.public_key(), b"one", b"message", s)
+    assert !slh_verify(SLH_128F, k.public_key(), b"two", b"message", s)
+    assert !slh_verify(SLH_128F, k.public_key(), b"one", b"messagf", s)
+    // Where the context ends is part of what is signed.
+    assert !slh_verify(SLH_128F, k.public_key(), b"onem", b"essage", s)
+    assert !slh_verify(SLH_128F, key_of(SLH_128F, 4).public_key(), b"one", b"message", s)
+    assert !slh_verify(SLH_128S, k.public_key(), b"one", b"message", s)
+}
+
+test "each part of a signature counts" {
+    let k = key_of(SLH_128F, 5)
+    let s = signed_by(k, b"", b"m", 1)
+    // Every 97th byte: some in the random part, in FORS, in each layer's chains and in its path.
+    for i in 0..s.len() / 97 {
+        s[97 * i] ^= 1
+        assert !slh_verify(SLH_128F, k.public_key(), b"", b"m", s)
+        s[97 * i] ^= 1
+    }
+    assert slh_verify(SLH_128F, k.public_key(), b"", b"m", s)
+}
+
+test "any bytes may come as a signature" {
+    let seed: [u8; 32] = [6; 32]
+    let d = vein.Drbg.new(mut seed)
+    let public: [u8; 32] = [0; 32]
+    for len in [0u64, 1, 16, 7855, 7856, 7857, 17_087, 17_088, 17_089, 40_000] {
+        for fill in 0..3u64 {
+            let s = Vec.filled(len, if fill == 0 { 0u8 } else { 255 })
+            if fill == 2 { d.fill(mut s) }
+            d.fill(mut public)
+            assert !slh_verify(SLH_128S, public, b"", b"m", s) && !slh_verify(SLH_128F, public, b"", b"m", s)
+        }
+    }
+    assert !slh_verify(SLH_128F, public, Vec.filled(256, 1u8), b"m", Vec.filled(17_088, 0u8))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn without_heap(k: SlhKey, mut out: [u8]) -> bool {
+    k.sign_into(b"c", b"m", [1; 16], mut out)
+    slh_verify(SLH_128F, k.public_key(), b"c", b"m", out)
+}
+
+test "signing and checking allocate nothing" {
+    let k = key_of(SLH_128F, 8)
+    let out = Vec.filled(SLH_128F.signature_len(), 0u8)
+    assert without_heap(k, mut out)
+}
+
+test "a wiped key signs nothing that holds" {
+    let k = key_of(SLH_128F, 8)
+    k.wipe()
+    assert k.seed == [0; 16] && k.prf == [0; 16]
+    assert !slh_verify(SLH_128F, k.public_key(), b"", b"m", signed_by(k, b"", b"m", 1))
+}
