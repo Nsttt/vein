@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tries the library of the app without a phone: app/android/test/library.py LIBRARY
+Or is the other end for a real app: app/android/test/library.py LIBRARY serve VEIN HOST PORT
 
+With `serve` it runs a heart with a network at HOST:PORT, prints an invite, and answers pings there until it is stopped. VEIN is the program.
 LIBRARY is the node as a shared library for this machine, which app/android/test/library.sh builds. Each node runs in a process of its own, and this
 script is the app: it makes the interfaces, which are pairs of sockets here, puts packets in and looks where they come out. It needs no root.
 """
@@ -183,8 +185,59 @@ def main(top):
     check("both end when their apps hang up", b.stop() == 1 and a.stop() == 1)
 
 
+def reply(packet):
+    """The answer to a ping, or nothing."""
+    if packet[0] >> 4 == 4 and packet[9] == 1 and packet[20] == 8:
+        body = b"\0\0\0\0" + packet[24:]
+        body = b"\0\0" + struct.pack("!H", total(body)) + body[4:]
+        return packet[:12] + packet[16:20] + packet[12:16] + body
+    if packet[0] >> 4 == 6 and packet[6] == 58 and packet[40] == 128:
+        swapped = packet[24:40] + packet[8:24]
+        body = b"\x81\0\0\0" + packet[44:]
+        body = body[:2] + struct.pack("!H", total(swapped + struct.pack("!II", len(body), 58) + body)) + body[4:]
+        return packet[:8] + swapped + body
+    return None
+
+
+def serve(top, vein, host, port):
+    vein, one = os.path.abspath(vein), os.path.join(top, "one")
+    os.makedirs(one, 0o700)
+    with open(os.path.join(one, "vein.conf"), "w") as f:
+        json.dump({"port": int(port), "advertise": [f"{host}:{port}"] if ipaddress.ip_address(host).is_global else []}, f)
+    a = Phone(one, "Test heart", {"addresses": [f"{host}/24"], "gateways": [], "names": []}, heart=True)
+    until(lambda: open(os.path.join(one, "port")).read())
+
+    def run(*words):
+        done = subprocess.run([vein, "--dir", one, *words], cwd=top, capture_output=True, text=True)
+        if done.returncode:
+            raise RuntimeError(f"{words}: {done.stderr}")
+        return done.stdout
+
+    run("artery", "init", f"{host}:{port}")
+    run("artery", "sign", "artery.json")
+    artery = next(f for f in os.listdir(top) if f.endswith(".artery"))
+    os.makedirs(os.path.join(one, "arteries.d"), exist_ok=True)
+    shutil.copy(os.path.join(top, artery), os.path.join(one, "arteries.d", artery))
+    run("graft", artery.removesuffix(".artery"))
+    net = next(w for w in ask(one, "net", "new", "home", "10.77.0.0/24").split() if len(w) == 20)
+    ask(one, "join", net)
+    ask(one, "net", "allow", net, a.look()["address"])
+    a.wish(lambda w: len(w["addresses"]) == 2)
+    print("invite", next(w for w in ask(one, "net", "invite", net, "hour").split() if w.startswith("vein1")), flush=True)
+    print("here", *[x.split("/")[0] for x in a.wishes[-1]["addresses"]], "in", net, "folder", one, flush=True)
+    while a.child.poll() is None:
+        if select.select([a.packets], [], [], 1)[0]:
+            packet = a.packets.recv(65536)
+            if answer := reply(packet):
+                a.packets.send(answer)
+                print("ping", len(packet), flush=True)
+
+
 folder = tempfile.mkdtemp(prefix="vein-phone-")
 try:
-    main(folder)
+    if len(sys.argv) == 6:
+        serve(folder, *sys.argv[3:])
+    else:
+        main(folder)
 finally:
     shutil.rmtree(folder, ignore_errors=True)

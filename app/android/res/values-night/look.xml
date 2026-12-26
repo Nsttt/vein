@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="red">#c4203a</color>
+  <color name="alarm">#ff8593</color>
+  <color name="sheet">#12171a</color>
+  <color name="side">#1b2226</color>
+  <color name="ink">#edf1f3</color>
+  <color name="soft">#acb8be</color>
+  <color name="line">#2e383d</color>
+  <color name="edge">#76858d</color>
+  <bool name="light">false</bool>
+  <style name="Vein" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:colorPrimary">@color/sheet</item>
+    <item name="android:colorAccent">@color/alarm</item>
+    <item name="android:windowBackground">@color/sheet</item>
+    <item name="android:statusBarColor">@color/sheet</item>
+    <item name="android:navigationBarColor">@color/sheet</item>
+    <item name="android:windowLightStatusBar">@bool/light</item>
+    <item name="android:windowLightNavigationBar">@bool/light</item>
+    <item name="android:textColorPrimary">@color/ink</item>
+    <item name="android:textColorSecondary">@color/soft</item>
+  </style>
+</resources>
