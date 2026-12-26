@@ -14,6 +14,8 @@ static class StandIn {
             // The test may be writing it.
             try { return File.ReadAllText(Path.Combine(dir, name)).Trim(); } catch (IOException) { return null; }
         };
+        // Before the call is written down: a test that has seen the call may already write what the next one should do.
+        var why = read("fail");
         for (int i = 0; ; i++) {
             try { File.AppendAllText(Path.Combine(dir, "calls"), string.Join("|", args).Replace("\r", "").Replace("\n", "\\n") + "\n"); break; } catch (IOException) when (i < 50) { Thread.Sleep(20); }
         }
@@ -29,7 +31,6 @@ static class StandIn {
                 quiet = 0;
             }
         }
-        var why = read("fail");
         if (why != null) {
             using (var error = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false))) error.Write("vein: " + why + "\n");
             return 1;
