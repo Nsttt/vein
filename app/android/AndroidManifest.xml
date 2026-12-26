@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="vein.app">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <!-- Only to be told of the best network on Android 11 and before. -->
+  <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <!-- The keys stay on this phone: no backup, and nothing for a new phone either. They are also in a directory that Android never copies. -->
+  <application android:label="Vein" android:icon="@mipmap/icon" android:theme="@style/Vein" android:allowBackup="false"
+      android:extractNativeLibs="false" android:supportsRtl="true">
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTop">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <activity android:name=".Join" android:exported="true" android:label="Join a network" android:windowSoftInputMode="adjustResize">
+      <!-- An invite that somebody shares with this app, or a link vein:INVITE. Both only fill the field. -->
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="text/plain"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="vein"/>
+      </intent-filter>
+    </activity>
+    <activity android:name=".Network" android:exported="false"/>
+    <activity android:name=".Log" android:exported="false" android:label="What Vein did"/>
+    <service android:name=".Vpn" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"
+        android:foregroundServiceType="systemExempted">
+      <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
+    </service>
+    <receiver android:name=".Boot" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
