@@ -456,7 +456,7 @@ priv fn attend(
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
             if e.token.raw == TOKEN_PHONE {
-                if d.phone.hear() { d.look = true; udp.renew_links() }
+                if d.phone.hear() { d.look = true; n.look_again(); udp.renew_links() }
                 if d.phone.over { log("stopping"); return }
                 for f in std.mem.take(mut d.phone.found) { finder.hear(f.host, f.addresses) }
                 next_tick = 0
