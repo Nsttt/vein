@@ -75,9 +75,11 @@ if [ -n "${DIR:-}" ]; then dir=$DIR; else
   commit=$(git rev-parse --verify "$tag^{commit}")
   run=$(gh run list --workflow release.yml --event workflow_dispatch --branch "$tag" --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
   [ -n "$run" ] || { echo "no run of the workflow release has succeeded for $tag at $commit, which is what the tag is here" >&2; exit 1; }
-  # Only from the jobs that make them. Others run what came through the cache, and that could print anything.
-  built=$(gh run view "$run" --log | awk -F '\t' '$1 == "build / Linux packages" || $1 == "build / macOS" || $1 == "build / Windows package"' |
-    sed -nE 's/.*[ \t]built ([0-9a-f]{64}  [^ ]+)$/\1/p' | sort -u)
+  # Only from the jobs that make them. Others run what came through the cache, and that could print anything. And each job by itself: when a part
+  # of the run has run again, gh does not load the log of all of it.
+  jobs=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "build / Linux packages" or .name == "build / macOS" or .name == "build / Windows package") | .databaseId')
+  [ "$(grep -c . <<<"$jobs")" = 3 ] || { echo "the run $run does not have the three jobs that make the packages" >&2; exit 1; }
+  built=$(for job in $jobs; do gh run view --job "$job" --log || exit 1; done | sed -nE 's/.*[ \t]built ([0-9a-f]{64}  [^ ]+)$/\1/p' | sort -u)
   [ -z "$(cut -c67- <<<"$built" | sort | uniq -d)" ] || { echo "the log has two sums for one file" >&2; exit 1; }
   gh release download "$tag" -D "$dir"
   new=()
