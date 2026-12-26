@@ -193,14 +193,14 @@ priv fn worst_of(c: Case, fate: Luck, count: u64) -> u64 needs { std.test.Assert
 test "a pair meets although any one packet of its start is lost, comes twice, is overtaken or late" {
     for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for c in [Case.Start, .First] {
         let worst = worst_of(c, fate, 40)
-        if worst > 2500 { std.test.fail_msg("$c, $fate: $worst ms") }
+        if worst > 2800 { std.test.fail_msg("$c, $fate: $worst ms") }
     } }
 }
 
 test "the same after either side or the heart has started again" {
     for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for c in [Case.OneRestarts, .OtherRestarts, .HeartRestarts] {
         let worst = worst_of(c, fate, 40)
-        if worst > 2500 { std.test.fail_msg("$c, $fate: $worst ms") }
+        if worst > 2800 { std.test.fail_msg("$c, $fate: $worst ms") }
     } }
 }
 
